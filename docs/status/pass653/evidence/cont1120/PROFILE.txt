@@ -1,0 +1,75 @@
+baseline.report
+total runtime: 17.10s.
+calls to allocation functions: 3171215 (185472/s)
+temporary memory allocations: 219103 (12814/s)
+peak heap memory consumption: 10.27M
+peak RSS (including heaptrack overhead): 105.44M
+total memory leaked: 964B
+
+
+factor.report
+total runtime: 20.89s.
+calls to allocation functions: 5378345 (257460/s)
+temporary memory allocations: 463306 (22178/s)
+peak heap memory consumption: 37.72M
+peak RSS (including heaptrack overhead): 130.83M
+total memory leaked: 964B
+
+
+final.report
+total runtime: 16.66s.
+calls to allocation functions: 3171215 (190360/s)
+temporary memory allocations: 219103 (13152/s)
+peak heap memory consumption: 10.27M
+peak RSS (including heaptrack overhead): 107.39M
+total memory leaked: 964B
+
+
+baseline.strace
+  3.85    0.021820           9      2198           fdatasync
+  0.55    0.003134          27       115           fsync
+
+factor.strace
+  0.11    0.000429           4        86           fsync
+  0.05    0.000206          14        14           fdatasync
+
+final.strace
+  4.05    0.017595           8      2198           fdatasync
+  0.36    0.001561          13       115           fsync
+
+baseline-print.exit: 0
+
+baseline-strace.exit: 0
+
+baseline.exit: 0
+
+factor-print.exit: 0
+
+factor-strace.exit: 0
+
+factor.exit: 0
+
+final-print.exit: 0
+
+final-strace.exit: 0
+
+final.exit: 0
+
+Native allocator phase samples (not global heap):
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=1050840 alloc=1 grow=2 shrink=0 free=1 requested=1792 adopted=0 live_before=1672392 live_after=1672392 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=673222 alloc=1 grow=2 shrink=0 free=1 requested=1792 adopted=0 live_before=1672392 live_after=1672392 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=928296 alloc=3 grow=3 shrink=0 free=3 requested=3936 adopted=0 live_before=1684408 live_after=1684408 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=694184 alloc=1 grow=2 shrink=0 free=1 requested=1792 adopted=0 live_before=1688816 live_after=1688816 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=678701 alloc=1 grow=2 shrink=0 free=1 requested=1792 adopted=0 live_before=1688816 live_after=1688816 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=1038291 alloc=3 grow=3 shrink=0 free=3 requested=3936 adopted=0 live_before=1685776 live_after=1685776 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=996148 alloc=1 grow=2 shrink=0 free=1 requested=1792 adopted=0 live_before=674472 live_after=674472 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=894074 alloc=1 grow=2 shrink=0 free=1 requested=1792 adopted=0 live_before=680096 live_after=680096 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=308905 alloc=1 grow=0 shrink=0 free=1 requested=256 adopted=0 live_before=1669952 live_after=1669952 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=336456 alloc=1 grow=0 shrink=0 free=1 requested=256 adopted=0 live_before=1669952 live_after=1669952 peak_absolute=1928864 failures=0
+
+Profiler package SHA256 74ce93964ce3830164f2fad0c3eb8e6d7b0703df753684922361ade209de4e4f
+
+Binary hashes:
+89bc4c80cb6ca4b937fefd2052b98f8f0aed878b4637cb93fe0552753387cf97  /tmp/kp1119-f
+d10c822edfba1d6f101de62620fd6a822311e5bff684b7735d43690da06eee23  /tmp/kp1120-final
+20e16dd0e810ad439ec88636095c2113d3bfb4e13aab6c9437e66be111a2c966  /tmp/kp1120-forged

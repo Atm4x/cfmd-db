@@ -1,0 +1,445 @@
+# CONT1215 — object and cascade atomic groups; whole-group lease admission
+
+Input canonical CONT1214 D; output D. UTC work marker 2026-12-01T15:06:30+00:00, evidence cutoff 2026-12-01T15:26:19.893304+00:00, elapsed 0:19:49.893304. Packaging excluded. All 5202 input SHA256 entries checked. PASS653 6/7; ZDM 13/17; I strict 2/10; H scoped 5/10. No broad gate promotion.
+
+## #15 — exact object groups
+
+One canonical `commit_revision_group1214` publisher; the single-member `commit_current_schema_intent_with_adoption569` and each private group predecessor consume the same `certify_object_annotations1215` and `certify_object_field_receipts1215`. Canonical field patches must be strictly ordered and unique, annotations must refer to actual changed fields, typed entity identity and physical column binding must be certified against exact source B1/P08 occurrences. Independent semantic fields do not fabricate relation writes. Normalized relation edits are sorted, nonempty per relation, exact source receipts issued once. The existing ownership and lifecycle receipts bind actual Carrier transition and model complement. Live publication, causal and retired retry grammar share exact annotation identity. The group-level object effect is source-issued, never based solely on client annotations. Replay obtains exact source handles from Carrier, independently reissues B1 receipts, validates the same object-field proof and checks ownership/lifecycle; the group marker alone is not semantic authorization.
+
+The object fixture has a survivor, an object with physical I64 and live-reference columns, and a four-member group: create, field update, delete, recreate. Each member observes the previous private state; invalid fourth annotation rolls back the entire group and leaves graph/physical debt and credit unchanged. Original retry, prefix/conflicting retry rejection, pinned prior root, exact survivor handle, materialization, cold replay and retired/compacted retry. Three ordinary profiles and six Building/Staged lease profiles; observed group consumption 4 records, 63 coordinates, 5954 canonical causal bytes, 656 logical work units. Not a universal resource bound. Standalone object ingress regression preserves its previous acceptance, including explicit historical checkpoint blocker where the exact occurrence Γ is not retained.
+
+## #15 — cascade groups
+
+`RevisionGroupMember1214` explicitly selects cascade, rather than automatically treating ordinary deletions as cascade. An ordinary member still has the same exact normalized current-source grammar. Cascade members require a relation removal, all requested relation writes authorized, no object-field annotations in the original cascade request, and explicit original model delta (may be empty). The normalized realized model transition must be nonempty in this scoped cascade grammar. The existing `source_issued_cascade_transition450` derives the closure on each private B1/model predecessor, using the same fixed-point ownership algorithm as single-member ingress. Expanded relation edits, exact inverse model, P08 handles, ownership/lifecycle and `DurableCascadeOrigin` are sealed in the same PREPARE. The original intent (not the expanded effect) is retry authority. A domain-separated operation tag in the existing guard slot distinguishes cascade from ordinary group intents; this is retry identity, not a guard or a grant of authority. The group store accepts the tag only with the matching independently validated cascade receipt; all other guards remain outside this grammar. Causal effect/retired retry validate the exact cascade grammar; cold native replay independently reissues closure from original request and verifies expanded model, relation deltas, B1/P08 and proofs. Existing format reused with no backwards-compatibility reader/adapter. The notification includes all expanded relation identities. Positive-credit field transport receives exact deleted-object set, and private lease prefix charges full realized Carrier/model effect and complement before WAL ACK. No SQL route or second persistent owner.
+
+Cascade fixture: two disjoint three-object ownership chains and duplicated Bag references (4 per chain). Two cascade members remove both owned descendants and their dependent edges/Bag occurrences, change surviving root fields, insert unrelated relation rows. A duplicate cascade of the first chain in the second private prefix and ordinary non-cascade interpretation both reject atomically. Exact surviving handle/row, independently rebuilt extent and validation, materialization, migration, original/retried/cold/retired group identity verified. Three ordinary + six Building/Staged profiles, 15 crash boundaries (before write, torn body, torn root, after sync, uncertain) with full-or-none recovery. Observed lease consumption 2 records, 142 coordinates, 9452 canonical causal bytes, 1716 logical work units. Not an all-catalog or historical group proof. Prior single-member stale cascade regression preserved. No general guarded/stale/source-issued-prefix group grammar, grouped historical exact inverse, or broad I/H certification.
+
+## #15 — whole-group FIFO parking and refund
+
+Explicit `RevisionGroupAdmission1215::{Reject,Park}` is an admission policy on the SAME publisher, not alternative execution. Existing relation-group convenience operation and synchronous lease hook acceptance use Reject. Only exact credit-exhaustion error may select Park. All private roots, lineage candidates, model inverses, prefix/debt charges and root/store/birth guards are discarded before transfer to existing `park1098` FIFO turn. No WAL ACK, txid or prefix has been made visible. Building may revoke according to the existing lease policy; Staged closes the lease while retaining the same head ticket until handoff, returns stale formation after release. Caller must explicitly reissue under new schema (no implicit rebase). Existing cumulative rejection acceptance remains unchanged. New four-group Staged fixture checks exact queue tickets, unchanged head/credit/nonlinear graph/debt during park, all writers complete stale, queue drains, first parked txid can be newly issued under migrated schema and survives independent cold reopen. See exact final candidate ledger before counting PASS. Writer preparation still occurs under admission turn, so this is not a universal bound on pause or proof of arbitrary 1/4/16 writer profiles and Building revocation/refund.
+
+## #14/#16/#17 scope
+
+No new Query operator implementation in this iteration: focus moved to actual independent #15 closure blockers, as permitted by the urgent closure policy. Existing #14 TreeJoin code unchanged; see test ledger for any repeated N4096 physical rolling. General grouped output with different separators, arbitrary typed crossing/Bag Rank and aggregate scratch/touched work remain open. No integrated Q/I/H recertification and no universal pause bound. Object-group dedicated crash with annotated bound fields and guarded/inverse paths remain unverified. Separate cascade/mixed crash matrices cannot be counted as integrated #16.
+
+## Verification scope
+
+Rust 1.100.0 offline locked check -j2 and test -j1, CARGO_PROFILE_TEST_DEBUG=0, CARGO_PROFILE_TEST_CODEGEN_UNITS=256, CARGO_INCREMENTAL=0, 4 GiB cgroup. Temporary scoped integration test registration; all runtime unit tests kept, selected acceptance assertions unchanged except intentional API callsite migration, complete integration source restored byte-for-byte. Candidate A initial object groups, B cascade and independent object replay, C compile failure (obsolete extra argument on test-only call), D fixed call plus explicit group parking. No full workspace execution, no SQLite timing performed. No unrelated Legacy/vendor modifications. OOM counters: low 0; high 0; max 37668; oom 0; oom_kill 0; oom_group_kill 0.
+
+### Exact build exits
+
+- `c1215-A-build` exit 0 — Finished `test` profile [unoptimized] target(s) in 2m 10s; Elapsed (wall clock) time (h:mm:ss or m:ss): 2:10.31; Maximum resident set size (kbytes): 2977432
+- `c1215-B-build` exit 0 — Finished `test` profile [unoptimized] target(s) in 1m 39s; Elapsed (wall clock) time (h:mm:ss or m:ss): 1:39.74; Maximum resident set size (kbytes): 2986644
+- `c1215-C-build` exit 101 — error[E0061]: this method takes 3 arguments but 4 arguments were supplied; Elapsed (wall clock) time (h:mm:ss or m:ss): 0:39.65; Maximum resident set size (kbytes): 2090156
+- `c1215-D-build` exit 0 — Finished `test` profile [unoptimized] target(s) in 1m 19s; Elapsed (wall clock) time (h:mm:ss or m:ss): 1:19.23; Maximum resident set size (kbytes): 2984180
+- `c1215-check1` exit 0 — Finished `dev` profile [unoptimized + debuginfo] target(s) in 51.99s; Elapsed (wall clock) time (h:mm:ss or m:ss): 0:52.02; Maximum resident set size (kbytes): 2197816
+- `c1215-check2` exit 0 — Finished `dev` profile [unoptimized + debuginfo] target(s) in 46.93s; Elapsed (wall clock) time (h:mm:ss or m:ss): 0:47.09; Maximum resident set size (kbytes): 2204084
+- `c1215-checkfinal` exit 0 — Finished `dev` profile [unoptimized + debuginfo] target(s) in 43.91s; Elapsed (wall clock) time (h:mm:ss or m:ss): 0:43.94; Maximum resident set size (kbytes): 2207624
+
+### Exact test ledger
+
+- `A-cont1215_object_group_lease_matrix` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 431 filtered out; finished in 0.29s; WALL=0.29 CPU=0.21 RSS=57140
+- `A-cont1215_object_group_storage_matrix` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 431 filtered out; finished in 0.16s; WALL=0.17 CPU=0.12 RSS=59324
+- `A-ingress_i0018_explicit_object_rolling_lease` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 431 filtered out; finished in 2.48s; WALL=2.48 CPU=2.19 RSS=62360
+- `B-cont1168_group_crash_matrix` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 439 filtered out; finished in 0.02s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 439 filtered out; finished in 0.01s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 439 filtered out; finished in 0.02s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 439 filtered out; finished in 0.63s; WALL=0.64 CPU=0.37 RSS=60448
+- `B-cont1168_group_cumulative_credit_matrix` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 439 filtered out; finished in 0.93s; WALL=0.93 CPU=0.83 RSS=63744
+- `B-cont1168_group_lease_matrix` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 439 filtered out; finished in 0.39s; WALL=0.38 CPU=0.30 RSS=61744
+- `B-cont1168_group_storage_matrix` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 439 filtered out; finished in 0.10s; WALL=0.10 CPU=0.07 RSS=60104
+- `B-cont1168_group_streaming_matrix` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 439 filtered out; finished in 0.31s; WALL=0.31 CPU=0.23 RSS=60236
+- `B-cont1213_exact_group_retry_matrix` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 439 filtered out; finished in 0.16s; WALL=0.16 CPU=0.10 RSS=60132
+- `B-cont1214_mixed_crash_matrix` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 439 filtered out; finished in 0.01s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 439 filtered out; finished in 0.01s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 439 filtered out; finished in 0.01s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 439 filtered out; finished in 0.55s; WALL=0.55 CPU=0.29 RSS=58340
+- `B-cont1214_mixed_group_lease_matrix` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 439 filtered out; finished in 0.27s; WALL=0.27 CPU=0.20 RSS=60080
+- `B-cont1214_mixed_group_storage_matrix` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 439 filtered out; finished in 0.12s; WALL=0.12 CPU=0.05 RSS=58976
+- `B-cont1215_cascade_crash_matrix` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 439 filtered out; finished in 0.03s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 439 filtered out; finished in 0.03s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 439 filtered out; finished in 0.03s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 439 filtered out; finished in 1.16s; WALL=1.16 CPU=0.83 RSS=60996
+- `B-cont1215_cascade_group_lease_matrix` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 439 filtered out; finished in 0.62s; WALL=0.63 CPU=0.49 RSS=61468
+- `B-cont1215_cascade_group_storage_matrix` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 439 filtered out; finished in 0.42s; WALL=0.44 CPU=0.32 RSS=57616
+- `B-cont1215_object_group_lease_matrix` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 439 filtered out; finished in 0.30s; WALL=0.31 CPU=0.22 RSS=60308
+- `B-cont1215_object_group_storage_matrix` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 439 filtered out; finished in 0.25s; WALL=0.25 CPU=0.20 RSS=59004
+- `B-ingress_i0018_explicit_object_rolling_lease` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 439 filtered out; finished in 2.79s; WALL=2.79 CPU=2.49 RSS=62152
+- `B-ingress_i0018_stale_cascade_rolling_lease` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 439 filtered out; finished in 2.70s; WALL=2.71 CPU=2.51 RSS=63384
+- `D-cont1168_group_crash_matrix` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 440 filtered out; finished in 0.01s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 440 filtered out; finished in 0.01s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 440 filtered out; finished in 0.02s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 440 filtered out; finished in 0.75s; WALL=0.75 CPU=0.41 RSS=60636
+- `D-cont1168_group_cumulative_credit_matrix` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 440 filtered out; finished in 0.84s; WALL=0.84 CPU=0.75 RSS=63724
+- `D-cont1168_group_lease_matrix` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 440 filtered out; finished in 0.42s; WALL=0.42 CPU=0.32 RSS=61628
+- `D-cont1168_group_n4096` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 440 filtered out; finished in 2.33s; WALL=2.33 CPU=2.23 RSS=75324
+- `D-cont1168_group_storage_matrix` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 440 filtered out; finished in 0.11s; WALL=0.11 CPU=0.06 RSS=57052
+- `D-cont1168_group_streaming_matrix` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 440 filtered out; finished in 0.34s; WALL=0.34 CPU=0.25 RSS=60208
+- `D-cont1213_exact_group_retry_matrix` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 440 filtered out; finished in 0.17s; WALL=0.17 CPU=0.11 RSS=59652
+- `D-cont1213_multiway_global_rolling_n4096` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 440 filtered out; finished in 30.95s; WALL=30.95 CPU=30.51 RSS=98068
+- `D-cont1214_mixed_crash_matrix` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 440 filtered out; finished in 0.01s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 440 filtered out; finished in 0.01s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 440 filtered out; finished in 0.01s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 440 filtered out; finished in 0.77s; WALL=0.77 CPU=0.39 RSS=58384
+- `D-cont1214_mixed_group_lease_matrix` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 440 filtered out; finished in 0.27s; WALL=0.27 CPU=0.16 RSS=59908
+- `D-cont1214_mixed_group_storage_matrix` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 440 filtered out; finished in 0.14s; WALL=0.14 CPU=0.08 RSS=59020
+- `D-cont1214_tree_global_rolling_n4096` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 440 filtered out; finished in 32.64s; WALL=32.64 CPU=32.34 RSS=98760
+- `D-cont1215_cascade_crash_matrix` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 440 filtered out; finished in 0.04s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 440 filtered out; finished in 0.02s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 440 filtered out; finished in 0.04s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 440 filtered out; finished in 1.51s; WALL=1.51 CPU=1.05 RSS=60356
+- `D-cont1215_cascade_group_lease_matrix` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 440 filtered out; finished in 0.80s; WALL=0.81 CPU=0.64 RSS=61980
+- `D-cont1215_cascade_group_storage_matrix` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 440 filtered out; finished in 0.32s; WALL=0.31 CPU=0.17 RSS=61100
+- `D-cont1215_group_fifo_parking_matrix` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 440 filtered out; finished in 0.24s; WALL=0.25 CPU=0.20 RSS=66628
+- `D-cont1215_object_group_lease_matrix` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 440 filtered out; finished in 0.35s; WALL=0.35 CPU=0.25 RSS=60780
+- `D-cont1215_object_group_storage_matrix` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 440 filtered out; finished in 0.15s; WALL=0.15 CPU=0.10 RSS=59536
+- `D-durability_cascade` exit 0 — test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 712 filtered out; finished in 0.23s; WALL=0.28 CPU=0.06 RSS=30252
+- `D-durability_group` exit 0 — test result: ok. 20 passed; 0 failed; 1 ignored; 0 measured; 699 filtered out; finished in 0.91s; WALL=68.42 CPU=57.11 RSS=1567120
+- `D-ingress_i0018_explicit_object_rolling_lease` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 440 filtered out; finished in 3.01s; WALL=3.01 CPU=2.72 RSS=62300
+- `D-ingress_i0018_stale_cascade_rolling_lease` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 440 filtered out; finished in 2.83s; WALL=2.83 CPU=2.61 RSS=63784
+
+Filters by candidate/exit: {('A', '0'): 3, ('B', '0'): 16, ('D', '0'): 22}; test-result passed counters (including subprocess workers): {'A': 3, 'B': 25, 'D': 57}
+
+### Selected acceptance markers
+
+- `A-cont1215_object_group_lease_matrix: test tests::cont1215_object_group_lease_matrix ... CONT1215_OBJECT_CREDIT mode=0 lease=Some(false) coordinates=63 bytes=5954 work=656`
+- `A-cont1215_object_group_lease_matrix: CONT1215_OBJECT_GROUP mode=0 lease=Some(false) PASS`
+- `A-cont1215_object_group_lease_matrix: CONT1215_OBJECT_CREDIT mode=0 lease=Some(true) coordinates=63 bytes=5954 work=656`
+- `A-cont1215_object_group_lease_matrix: CONT1215_OBJECT_GROUP mode=0 lease=Some(true) PASS`
+- `A-cont1215_object_group_lease_matrix: CONT1215_OBJECT_CREDIT mode=1 lease=Some(false) coordinates=63 bytes=5954 work=656`
+- `A-cont1215_object_group_lease_matrix: CONT1215_OBJECT_GROUP mode=1 lease=Some(false) PASS`
+- `A-cont1215_object_group_lease_matrix: CONT1215_OBJECT_CREDIT mode=1 lease=Some(true) coordinates=63 bytes=5954 work=656`
+- `A-cont1215_object_group_lease_matrix: CONT1215_OBJECT_GROUP mode=1 lease=Some(true) PASS`
+- `A-cont1215_object_group_lease_matrix: CONT1215_OBJECT_CREDIT mode=2 lease=Some(false) coordinates=63 bytes=5954 work=656`
+- `A-cont1215_object_group_lease_matrix: CONT1215_OBJECT_GROUP mode=2 lease=Some(false) PASS`
+- `A-cont1215_object_group_lease_matrix: CONT1215_OBJECT_CREDIT mode=2 lease=Some(true) coordinates=63 bytes=5954 work=656`
+- `A-cont1215_object_group_lease_matrix: CONT1215_OBJECT_GROUP mode=2 lease=Some(true) PASS`
+- `A-cont1215_object_group_storage_matrix: test tests::cont1215_object_group_storage_matrix ... CONT1215_OBJECT_GROUP mode=0 lease=None PASS`
+- `A-cont1215_object_group_storage_matrix: CONT1215_OBJECT_GROUP mode=1 lease=None PASS`
+- `A-cont1215_object_group_storage_matrix: CONT1215_OBJECT_GROUP mode=2 lease=None PASS`
+- `A-ingress_i0018_explicit_object_rolling_lease: I0018 explicit checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `A-ingress_i0018_explicit_object_rolling_lease: I0018 explicit mode=0 staged=false birth_first=false PASS`
+- `A-ingress_i0018_explicit_object_rolling_lease: I0018 explicit checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `A-ingress_i0018_explicit_object_rolling_lease: I0018 explicit mode=0 staged=false birth_first=true PASS`
+- `A-ingress_i0018_explicit_object_rolling_lease: I0018 explicit checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `A-ingress_i0018_explicit_object_rolling_lease: I0018 explicit mode=0 staged=true birth_first=false PASS`
+- `A-ingress_i0018_explicit_object_rolling_lease: I0018 explicit checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `A-ingress_i0018_explicit_object_rolling_lease: I0018 explicit mode=0 staged=true birth_first=true PASS`
+- `A-ingress_i0018_explicit_object_rolling_lease: I0018 explicit checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `A-ingress_i0018_explicit_object_rolling_lease: I0018 explicit mode=1 staged=false birth_first=false PASS`
+- `A-ingress_i0018_explicit_object_rolling_lease: I0018 explicit checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `A-ingress_i0018_explicit_object_rolling_lease: I0018 explicit mode=1 staged=false birth_first=true PASS`
+- `A-ingress_i0018_explicit_object_rolling_lease: I0018 explicit checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `A-ingress_i0018_explicit_object_rolling_lease: I0018 explicit mode=1 staged=true birth_first=false PASS`
+- `A-ingress_i0018_explicit_object_rolling_lease: I0018 explicit checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `A-ingress_i0018_explicit_object_rolling_lease: I0018 explicit mode=1 staged=true birth_first=true PASS`
+- `A-ingress_i0018_explicit_object_rolling_lease: I0018 explicit checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `A-ingress_i0018_explicit_object_rolling_lease: I0018 explicit mode=2 staged=false birth_first=false PASS`
+- `A-ingress_i0018_explicit_object_rolling_lease: I0018 explicit checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `A-ingress_i0018_explicit_object_rolling_lease: I0018 explicit mode=2 staged=false birth_first=true PASS`
+- `A-ingress_i0018_explicit_object_rolling_lease: I0018 explicit checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `A-ingress_i0018_explicit_object_rolling_lease: I0018 explicit mode=2 staged=true birth_first=false PASS`
+- `A-ingress_i0018_explicit_object_rolling_lease: I0018 explicit checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `A-ingress_i0018_explicit_object_rolling_lease: I0018 explicit mode=2 staged=true birth_first=true PASS`
+- `B-cont1168_group_crash_matrix: CONT1168_GROUP_CRASH mode=0 point=before_write committed=false PASS`
+- `B-cont1168_group_crash_matrix: CONT1168_GROUP_CRASH mode=0 point=torn_body committed=false PASS`
+- `B-cont1168_group_crash_matrix: CONT1168_GROUP_CRASH mode=0 point=torn_root committed=false PASS`
+- `B-cont1168_group_crash_matrix: CONT1168_GROUP_CRASH mode=0 point=after_sync committed=true PASS`
+- `B-cont1168_group_crash_matrix: CONT1168_GROUP_CRASH mode=0 point=uncertain committed=true PASS`
+- `B-cont1168_group_crash_matrix: CONT1168_GROUP_CRASH mode=1 point=before_write committed=false PASS`
+- `B-cont1168_group_crash_matrix: CONT1168_GROUP_CRASH mode=1 point=torn_body committed=false PASS`
+- `B-cont1168_group_crash_matrix: CONT1168_GROUP_CRASH mode=1 point=torn_root committed=false PASS`
+- `B-cont1168_group_crash_matrix: CONT1168_GROUP_CRASH mode=1 point=after_sync committed=true PASS`
+- `B-cont1168_group_crash_matrix: CONT1168_GROUP_CRASH mode=1 point=uncertain committed=true PASS`
+- `B-cont1168_group_crash_matrix: CONT1168_GROUP_CRASH mode=2 point=before_write committed=false PASS`
+- `B-cont1168_group_crash_matrix: CONT1168_GROUP_CRASH mode=2 point=torn_body committed=false PASS`
+- `B-cont1168_group_crash_matrix: CONT1168_GROUP_CRASH mode=2 point=torn_root committed=false PASS`
+- `B-cont1168_group_crash_matrix: CONT1168_GROUP_CRASH mode=2 point=after_sync committed=true PASS`
+- `B-cont1168_group_crash_matrix: CONT1168_GROUP_CRASH mode=2 point=uncertain committed=true PASS`
+- `B-cont1168_group_cumulative_credit_matrix: test tests::cont1168_group_cumulative_credit_matrix ... CONT1168_CUMULATIVE mode=0 staged=false coords=2250 remaining=1846 PASS`
+- `B-cont1168_group_cumulative_credit_matrix: CONT1168_CUMULATIVE mode=0 staged=true coords=2250 remaining=1846 PASS`
+- `B-cont1168_group_cumulative_credit_matrix: CONT1168_CUMULATIVE mode=1 staged=false coords=2250 remaining=1846 PASS`
+- `B-cont1168_group_cumulative_credit_matrix: CONT1168_CUMULATIVE mode=1 staged=true coords=2250 remaining=1846 PASS`
+- `B-cont1168_group_cumulative_credit_matrix: CONT1168_CUMULATIVE mode=2 staged=false coords=2250 remaining=1846 PASS`
+- `B-cont1168_group_cumulative_credit_matrix: CONT1168_CUMULATIVE mode=2 staged=true coords=2250 remaining=1846 PASS`
+- `B-cont1168_group_lease_matrix: test tests::cont1168_group_lease_matrix ... CONT1168_GROUP_LEASE mode=0 staged=false charges=[(2251, 468), (2267, 516)] PASS`
+- `B-cont1168_group_lease_matrix: CONT1168_GROUP_LEASE mode=0 staged=true charges=[(2251, 468), (2267, 516)] PASS`
+- `B-cont1168_group_lease_matrix: CONT1168_GROUP_LEASE mode=1 staged=false charges=[(2251, 468), (2267, 516)] PASS`
+- `B-cont1168_group_lease_matrix: CONT1168_GROUP_LEASE mode=1 staged=true charges=[(2251, 468), (2267, 516)] PASS`
+- `B-cont1168_group_lease_matrix: CONT1168_GROUP_LEASE mode=2 staged=false charges=[(2251, 468), (2267, 516)] PASS`
+- `B-cont1168_group_lease_matrix: CONT1168_GROUP_LEASE mode=2 staged=true charges=[(2251, 468), (2267, 516)] PASS`
+- `B-cont1168_group_storage_matrix: test tests::cont1168_group_storage_matrix ... CONT1168_GROUP mode=0 n=4 group_ms=5.173 metadata_requested=2160 persistent_requested=13624 PASS`
+- `B-cont1168_group_storage_matrix: CONT1168_GROUP mode=1 n=4 group_ms=4.834 metadata_requested=2160 persistent_requested=13592 PASS`
+- `B-cont1168_group_storage_matrix: CONT1168_GROUP mode=2 n=4 group_ms=4.891 metadata_requested=2160 persistent_requested=13592 PASS`
+- `B-cont1168_group_streaming_matrix: CONT1168_STREAM mode=0 PASS`
+- `B-cont1168_group_streaming_matrix: CONT1168_STREAM mode=1 PASS`
+- `B-cont1168_group_streaming_matrix: CONT1168_STREAM mode=2 PASS`
+- `B-cont1213_exact_group_retry_matrix: CONT1213_EXACT_GROUP_RETRY mode=0 live/retired/cold PASS`
+- `B-cont1213_exact_group_retry_matrix: CONT1213_EXACT_GROUP_RETRY mode=1 live/retired/cold PASS`
+- `B-cont1213_exact_group_retry_matrix: CONT1213_EXACT_GROUP_RETRY mode=2 live/retired/cold PASS`
+- `B-cont1214_mixed_crash_matrix: CONT1214_MIXED_CRASH mode=0 point=before_write committed=false PASS`
+- `B-cont1214_mixed_crash_matrix: CONT1214_MIXED_CRASH mode=0 point=torn_body committed=false PASS`
+- `B-cont1214_mixed_crash_matrix: CONT1214_MIXED_CRASH mode=0 point=torn_root committed=false PASS`
+- `B-cont1214_mixed_crash_matrix: CONT1214_MIXED_CRASH mode=0 point=after_sync committed=true PASS`
+- `B-cont1214_mixed_crash_matrix: CONT1214_MIXED_CRASH mode=0 point=uncertain committed=true PASS`
+- `B-cont1214_mixed_crash_matrix: CONT1214_MIXED_CRASH mode=1 point=before_write committed=false PASS`
+- `B-cont1214_mixed_crash_matrix: CONT1214_MIXED_CRASH mode=1 point=torn_body committed=false PASS`
+- `B-cont1214_mixed_crash_matrix: CONT1214_MIXED_CRASH mode=1 point=torn_root committed=false PASS`
+- `B-cont1214_mixed_crash_matrix: CONT1214_MIXED_CRASH mode=1 point=after_sync committed=true PASS`
+- `B-cont1214_mixed_crash_matrix: CONT1214_MIXED_CRASH mode=1 point=uncertain committed=true PASS`
+- `B-cont1214_mixed_crash_matrix: CONT1214_MIXED_CRASH mode=2 point=before_write committed=false PASS`
+- `B-cont1214_mixed_crash_matrix: CONT1214_MIXED_CRASH mode=2 point=torn_body committed=false PASS`
+- `B-cont1214_mixed_crash_matrix: CONT1214_MIXED_CRASH mode=2 point=torn_root committed=false PASS`
+- `B-cont1214_mixed_crash_matrix: CONT1214_MIXED_CRASH mode=2 point=after_sync committed=true PASS`
+- `B-cont1214_mixed_crash_matrix: CONT1214_MIXED_CRASH mode=2 point=uncertain committed=true PASS`
+- `B-cont1214_mixed_group_lease_matrix: test tests::cont1214_mixed_group_lease_matrix ... CONT1214_GROUP_CREDIT mode=0 lease=Some(false) before=(256, 4096, 8388608, 1048576) after=(253, 4078, 8386847, 1048458)`
+- `B-cont1214_mixed_group_lease_matrix: CONT1214_MIXED_GROUP mode=0 lease=Some(false) PASS`
+- `B-cont1214_mixed_group_lease_matrix: CONT1214_GROUP_CREDIT mode=0 lease=Some(true) before=(256, 4096, 8388608, 1048576) after=(253, 4078, 8386847, 1048458)`
+- `B-cont1214_mixed_group_lease_matrix: CONT1214_MIXED_GROUP mode=0 lease=Some(true) PASS`
+- `B-cont1214_mixed_group_lease_matrix: CONT1214_GROUP_CREDIT mode=1 lease=Some(false) before=(256, 4096, 8388608, 1048576) after=(253, 4078, 8386847, 1048458)`
+- `B-cont1214_mixed_group_lease_matrix: CONT1214_MIXED_GROUP mode=1 lease=Some(false) PASS`
+- `B-cont1214_mixed_group_lease_matrix: CONT1214_GROUP_CREDIT mode=1 lease=Some(true) before=(256, 4096, 8388608, 1048576) after=(253, 4078, 8386847, 1048458)`
+- `B-cont1214_mixed_group_lease_matrix: CONT1214_MIXED_GROUP mode=1 lease=Some(true) PASS`
+- `B-cont1214_mixed_group_lease_matrix: CONT1214_GROUP_CREDIT mode=2 lease=Some(false) before=(256, 4096, 8388608, 1048576) after=(253, 4078, 8386847, 1048458)`
+- `B-cont1214_mixed_group_lease_matrix: CONT1214_MIXED_GROUP mode=2 lease=Some(false) PASS`
+- `B-cont1214_mixed_group_lease_matrix: CONT1214_GROUP_CREDIT mode=2 lease=Some(true) before=(256, 4096, 8388608, 1048576) after=(253, 4078, 8386847, 1048458)`
+- `B-cont1214_mixed_group_lease_matrix: CONT1214_MIXED_GROUP mode=2 lease=Some(true) PASS`
+- `B-cont1214_mixed_group_storage_matrix: test tests::cont1214_mixed_group_storage_matrix ... CONT1214_MIXED_GROUP mode=0 lease=None PASS`
+- `B-cont1214_mixed_group_storage_matrix: CONT1214_MIXED_GROUP mode=1 lease=None PASS`
+- `B-cont1214_mixed_group_storage_matrix: CONT1214_MIXED_GROUP mode=2 lease=None PASS`
+- `B-cont1215_cascade_crash_matrix: CONT1215_CASCADE_CRASH mode=0 point=before_write committed=false PASS`
+- `B-cont1215_cascade_crash_matrix: CONT1215_CASCADE_CRASH mode=0 point=torn_body committed=false PASS`
+- `B-cont1215_cascade_crash_matrix: CONT1215_CASCADE_CRASH mode=0 point=torn_root committed=false PASS`
+- `B-cont1215_cascade_crash_matrix: CONT1215_CASCADE_CRASH mode=0 point=after_sync committed=true PASS`
+- `B-cont1215_cascade_crash_matrix: CONT1215_CASCADE_CRASH mode=0 point=uncertain committed=true PASS`
+- `B-cont1215_cascade_crash_matrix: CONT1215_CASCADE_CRASH mode=1 point=before_write committed=false PASS`
+- `B-cont1215_cascade_crash_matrix: CONT1215_CASCADE_CRASH mode=1 point=torn_body committed=false PASS`
+- `B-cont1215_cascade_crash_matrix: CONT1215_CASCADE_CRASH mode=1 point=torn_root committed=false PASS`
+- `B-cont1215_cascade_crash_matrix: CONT1215_CASCADE_CRASH mode=1 point=after_sync committed=true PASS`
+- `B-cont1215_cascade_crash_matrix: CONT1215_CASCADE_CRASH mode=1 point=uncertain committed=true PASS`
+- `B-cont1215_cascade_crash_matrix: CONT1215_CASCADE_CRASH mode=2 point=before_write committed=false PASS`
+- `B-cont1215_cascade_crash_matrix: CONT1215_CASCADE_CRASH mode=2 point=torn_body committed=false PASS`
+- `B-cont1215_cascade_crash_matrix: CONT1215_CASCADE_CRASH mode=2 point=torn_root committed=false PASS`
+- `B-cont1215_cascade_crash_matrix: CONT1215_CASCADE_CRASH mode=2 point=after_sync committed=true PASS`
+- `B-cont1215_cascade_crash_matrix: CONT1215_CASCADE_CRASH mode=2 point=uncertain committed=true PASS`
+- `B-cont1215_cascade_group_lease_matrix: test tests::cont1215_cascade_group_lease_matrix ... CONT1215_CASCADE_CREDIT mode=0 lease=Some(false) coordinates=142 bytes=9452 work=1716`
+- `B-cont1215_cascade_group_lease_matrix: CONT1215_CASCADE_GROUP mode=0 lease=Some(false) PASS`
+- `B-cont1215_cascade_group_lease_matrix: CONT1215_CASCADE_CREDIT mode=0 lease=Some(true) coordinates=142 bytes=9452 work=1716`
+- `B-cont1215_cascade_group_lease_matrix: CONT1215_CASCADE_GROUP mode=0 lease=Some(true) PASS`
+- `B-cont1215_cascade_group_lease_matrix: CONT1215_CASCADE_CREDIT mode=1 lease=Some(false) coordinates=142 bytes=9452 work=1716`
+- `B-cont1215_cascade_group_lease_matrix: CONT1215_CASCADE_GROUP mode=1 lease=Some(false) PASS`
+- `B-cont1215_cascade_group_lease_matrix: CONT1215_CASCADE_CREDIT mode=1 lease=Some(true) coordinates=142 bytes=9452 work=1716`
+- `B-cont1215_cascade_group_lease_matrix: CONT1215_CASCADE_GROUP mode=1 lease=Some(true) PASS`
+- `B-cont1215_cascade_group_lease_matrix: CONT1215_CASCADE_CREDIT mode=2 lease=Some(false) coordinates=142 bytes=9452 work=1716`
+- `B-cont1215_cascade_group_lease_matrix: CONT1215_CASCADE_GROUP mode=2 lease=Some(false) PASS`
+- `B-cont1215_cascade_group_lease_matrix: CONT1215_CASCADE_CREDIT mode=2 lease=Some(true) coordinates=142 bytes=9452 work=1716`
+- `B-cont1215_cascade_group_lease_matrix: CONT1215_CASCADE_GROUP mode=2 lease=Some(true) PASS`
+- `B-cont1215_cascade_group_storage_matrix: test tests::cont1215_cascade_group_storage_matrix ... CONT1215_CASCADE_GROUP mode=0 lease=None PASS`
+- `B-cont1215_cascade_group_storage_matrix: CONT1215_CASCADE_GROUP mode=1 lease=None PASS`
+- `B-cont1215_cascade_group_storage_matrix: CONT1215_CASCADE_GROUP mode=2 lease=None PASS`
+- `B-cont1215_object_group_lease_matrix: test tests::cont1215_object_group_lease_matrix ... CONT1215_OBJECT_CREDIT mode=0 lease=Some(false) coordinates=63 bytes=5954 work=656`
+- `B-cont1215_object_group_lease_matrix: CONT1215_OBJECT_GROUP mode=0 lease=Some(false) PASS`
+- `B-cont1215_object_group_lease_matrix: CONT1215_OBJECT_CREDIT mode=0 lease=Some(true) coordinates=63 bytes=5954 work=656`
+- `B-cont1215_object_group_lease_matrix: CONT1215_OBJECT_GROUP mode=0 lease=Some(true) PASS`
+- `B-cont1215_object_group_lease_matrix: CONT1215_OBJECT_CREDIT mode=1 lease=Some(false) coordinates=63 bytes=5954 work=656`
+- `B-cont1215_object_group_lease_matrix: CONT1215_OBJECT_GROUP mode=1 lease=Some(false) PASS`
+- `B-cont1215_object_group_lease_matrix: CONT1215_OBJECT_CREDIT mode=1 lease=Some(true) coordinates=63 bytes=5954 work=656`
+- `B-cont1215_object_group_lease_matrix: CONT1215_OBJECT_GROUP mode=1 lease=Some(true) PASS`
+- `B-cont1215_object_group_lease_matrix: CONT1215_OBJECT_CREDIT mode=2 lease=Some(false) coordinates=63 bytes=5954 work=656`
+- `B-cont1215_object_group_lease_matrix: CONT1215_OBJECT_GROUP mode=2 lease=Some(false) PASS`
+- `B-cont1215_object_group_lease_matrix: CONT1215_OBJECT_CREDIT mode=2 lease=Some(true) coordinates=63 bytes=5954 work=656`
+- `B-cont1215_object_group_lease_matrix: CONT1215_OBJECT_GROUP mode=2 lease=Some(true) PASS`
+- `B-cont1215_object_group_storage_matrix: test tests::cont1215_object_group_storage_matrix ... CONT1215_OBJECT_GROUP mode=0 lease=None PASS`
+- `B-cont1215_object_group_storage_matrix: CONT1215_OBJECT_GROUP mode=1 lease=None PASS`
+- `B-cont1215_object_group_storage_matrix: CONT1215_OBJECT_GROUP mode=2 lease=None PASS`
+- `B-ingress_i0018_explicit_object_rolling_lease: I0018 explicit checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `B-ingress_i0018_explicit_object_rolling_lease: I0018 explicit mode=0 staged=false birth_first=false PASS`
+- `B-ingress_i0018_explicit_object_rolling_lease: I0018 explicit checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `B-ingress_i0018_explicit_object_rolling_lease: I0018 explicit mode=0 staged=false birth_first=true PASS`
+- `B-ingress_i0018_explicit_object_rolling_lease: I0018 explicit checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `B-ingress_i0018_explicit_object_rolling_lease: I0018 explicit mode=0 staged=true birth_first=false PASS`
+- `B-ingress_i0018_explicit_object_rolling_lease: I0018 explicit checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `B-ingress_i0018_explicit_object_rolling_lease: I0018 explicit mode=0 staged=true birth_first=true PASS`
+- `B-ingress_i0018_explicit_object_rolling_lease: I0018 explicit checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `B-ingress_i0018_explicit_object_rolling_lease: I0018 explicit mode=1 staged=false birth_first=false PASS`
+- `B-ingress_i0018_explicit_object_rolling_lease: I0018 explicit checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `B-ingress_i0018_explicit_object_rolling_lease: I0018 explicit mode=1 staged=false birth_first=true PASS`
+- `B-ingress_i0018_explicit_object_rolling_lease: I0018 explicit checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `B-ingress_i0018_explicit_object_rolling_lease: I0018 explicit mode=1 staged=true birth_first=false PASS`
+- `B-ingress_i0018_explicit_object_rolling_lease: I0018 explicit checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `B-ingress_i0018_explicit_object_rolling_lease: I0018 explicit mode=1 staged=true birth_first=true PASS`
+- `B-ingress_i0018_explicit_object_rolling_lease: I0018 explicit checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `B-ingress_i0018_explicit_object_rolling_lease: I0018 explicit mode=2 staged=false birth_first=false PASS`
+- `B-ingress_i0018_explicit_object_rolling_lease: I0018 explicit checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `B-ingress_i0018_explicit_object_rolling_lease: I0018 explicit mode=2 staged=false birth_first=true PASS`
+- `B-ingress_i0018_explicit_object_rolling_lease: I0018 explicit checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `B-ingress_i0018_explicit_object_rolling_lease: I0018 explicit mode=2 staged=true birth_first=false PASS`
+- `B-ingress_i0018_explicit_object_rolling_lease: I0018 explicit checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `B-ingress_i0018_explicit_object_rolling_lease: I0018 explicit mode=2 staged=true birth_first=true PASS`
+- `B-ingress_i0018_stale_cascade_rolling_lease: I0018 checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `B-ingress_i0018_stale_cascade_rolling_lease: I0018 mode=0 staged=false PASS`
+- `B-ingress_i0018_stale_cascade_rolling_lease: I0018 checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `B-ingress_i0018_stale_cascade_rolling_lease: I0018 mode=0 staged=true PASS`
+- `B-ingress_i0018_stale_cascade_rolling_lease: I0018 checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `B-ingress_i0018_stale_cascade_rolling_lease: I0018 mode=1 staged=false PASS`
+- `B-ingress_i0018_stale_cascade_rolling_lease: I0018 checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `B-ingress_i0018_stale_cascade_rolling_lease: I0018 mode=1 staged=true PASS`
+- `B-ingress_i0018_stale_cascade_rolling_lease: I0018 checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `B-ingress_i0018_stale_cascade_rolling_lease: I0018 mode=2 staged=false PASS`
+- `B-ingress_i0018_stale_cascade_rolling_lease: I0018 checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `B-ingress_i0018_stale_cascade_rolling_lease: I0018 mode=2 staged=true PASS`
+- `D-cont1168_group_crash_matrix: CONT1168_GROUP_CRASH mode=0 point=before_write committed=false PASS`
+- `D-cont1168_group_crash_matrix: CONT1168_GROUP_CRASH mode=0 point=torn_body committed=false PASS`
+- `D-cont1168_group_crash_matrix: CONT1168_GROUP_CRASH mode=0 point=torn_root committed=false PASS`
+- `D-cont1168_group_crash_matrix: CONT1168_GROUP_CRASH mode=0 point=after_sync committed=true PASS`
+- `D-cont1168_group_crash_matrix: CONT1168_GROUP_CRASH mode=0 point=uncertain committed=true PASS`
+- `D-cont1168_group_crash_matrix: CONT1168_GROUP_CRASH mode=1 point=before_write committed=false PASS`
+- `D-cont1168_group_crash_matrix: CONT1168_GROUP_CRASH mode=1 point=torn_body committed=false PASS`
+- `D-cont1168_group_crash_matrix: CONT1168_GROUP_CRASH mode=1 point=torn_root committed=false PASS`
+- `D-cont1168_group_crash_matrix: CONT1168_GROUP_CRASH mode=1 point=after_sync committed=true PASS`
+- `D-cont1168_group_crash_matrix: CONT1168_GROUP_CRASH mode=1 point=uncertain committed=true PASS`
+- `D-cont1168_group_crash_matrix: CONT1168_GROUP_CRASH mode=2 point=before_write committed=false PASS`
+- `D-cont1168_group_crash_matrix: CONT1168_GROUP_CRASH mode=2 point=torn_body committed=false PASS`
+- `D-cont1168_group_crash_matrix: CONT1168_GROUP_CRASH mode=2 point=torn_root committed=false PASS`
+- `D-cont1168_group_crash_matrix: CONT1168_GROUP_CRASH mode=2 point=after_sync committed=true PASS`
+- `D-cont1168_group_crash_matrix: CONT1168_GROUP_CRASH mode=2 point=uncertain committed=true PASS`
+- `D-cont1168_group_cumulative_credit_matrix: test tests::cont1168_group_cumulative_credit_matrix ... CONT1168_CUMULATIVE mode=0 staged=false coords=2250 remaining=1846 PASS`
+- `D-cont1168_group_cumulative_credit_matrix: CONT1168_CUMULATIVE mode=0 staged=true coords=2250 remaining=1846 PASS`
+- `D-cont1168_group_cumulative_credit_matrix: CONT1168_CUMULATIVE mode=1 staged=false coords=2250 remaining=1846 PASS`
+- `D-cont1168_group_cumulative_credit_matrix: CONT1168_CUMULATIVE mode=1 staged=true coords=2250 remaining=1846 PASS`
+- `D-cont1168_group_cumulative_credit_matrix: CONT1168_CUMULATIVE mode=2 staged=false coords=2250 remaining=1846 PASS`
+- `D-cont1168_group_cumulative_credit_matrix: CONT1168_CUMULATIVE mode=2 staged=true coords=2250 remaining=1846 PASS`
+- `D-cont1168_group_lease_matrix: test tests::cont1168_group_lease_matrix ... CONT1168_GROUP_LEASE mode=0 staged=false charges=[(2251, 468), (2267, 516)] PASS`
+- `D-cont1168_group_lease_matrix: CONT1168_GROUP_LEASE mode=0 staged=true charges=[(2251, 468), (2267, 516)] PASS`
+- `D-cont1168_group_lease_matrix: CONT1168_GROUP_LEASE mode=1 staged=false charges=[(2251, 468), (2267, 516)] PASS`
+- `D-cont1168_group_lease_matrix: CONT1168_GROUP_LEASE mode=1 staged=true charges=[(2251, 468), (2267, 516)] PASS`
+- `D-cont1168_group_lease_matrix: CONT1168_GROUP_LEASE mode=2 staged=false charges=[(2251, 468), (2267, 516)] PASS`
+- `D-cont1168_group_lease_matrix: CONT1168_GROUP_LEASE mode=2 staged=true charges=[(2251, 468), (2267, 516)] PASS`
+- `D-cont1168_group_n4096: test tests::cont1168_group_n4096 ... CONT1168_GROUP mode=0 n=4096 group_ms=195.597 metadata_requested=2160 persistent_requested=1162504 PASS`
+- `D-cont1168_group_storage_matrix: test tests::cont1168_group_storage_matrix ... CONT1168_GROUP mode=0 n=4 group_ms=4.475 metadata_requested=2160 persistent_requested=13624 PASS`
+- `D-cont1168_group_storage_matrix: CONT1168_GROUP mode=1 n=4 group_ms=4.584 metadata_requested=2160 persistent_requested=13592 PASS`
+- `D-cont1168_group_storage_matrix: CONT1168_GROUP mode=2 n=4 group_ms=4.267 metadata_requested=2160 persistent_requested=13592 PASS`
+- `D-cont1168_group_streaming_matrix: CONT1168_STREAM mode=0 PASS`
+- `D-cont1168_group_streaming_matrix: CONT1168_STREAM mode=1 PASS`
+- `D-cont1168_group_streaming_matrix: CONT1168_STREAM mode=2 PASS`
+- `D-cont1213_exact_group_retry_matrix: CONT1213_EXACT_GROUP_RETRY mode=0 live/retired/cold PASS`
+- `D-cont1213_exact_group_retry_matrix: CONT1213_EXACT_GROUP_RETRY mode=1 live/retired/cold PASS`
+- `D-cont1213_exact_group_retry_matrix: CONT1213_EXACT_GROUP_RETRY mode=2 live/retired/cold PASS`
+- `D-cont1213_multiway_global_rolling_n4096: test tests::cont1213_multiway_global_rolling_n4096 ... CONT1213_MULTIWAY_GLOBAL mode=0 n=4096 attempts=3 ms=12513.059 PASS`
+- `D-cont1213_multiway_global_rolling_n4096: CONT1213_MULTIWAY_GLOBAL mode=1 n=4096 attempts=3 ms=6847.651 PASS`
+- `D-cont1213_multiway_global_rolling_n4096: CONT1213_MULTIWAY_GLOBAL mode=2 n=4096 attempts=3 ms=8674.872 PASS`
+- `D-cont1214_mixed_crash_matrix: CONT1214_MIXED_CRASH mode=0 point=before_write committed=false PASS`
+- `D-cont1214_mixed_crash_matrix: CONT1214_MIXED_CRASH mode=0 point=torn_body committed=false PASS`
+- `D-cont1214_mixed_crash_matrix: CONT1214_MIXED_CRASH mode=0 point=torn_root committed=false PASS`
+- `D-cont1214_mixed_crash_matrix: CONT1214_MIXED_CRASH mode=0 point=after_sync committed=true PASS`
+- `D-cont1214_mixed_crash_matrix: CONT1214_MIXED_CRASH mode=0 point=uncertain committed=true PASS`
+- `D-cont1214_mixed_crash_matrix: CONT1214_MIXED_CRASH mode=1 point=before_write committed=false PASS`
+- `D-cont1214_mixed_crash_matrix: CONT1214_MIXED_CRASH mode=1 point=torn_body committed=false PASS`
+- `D-cont1214_mixed_crash_matrix: CONT1214_MIXED_CRASH mode=1 point=torn_root committed=false PASS`
+- `D-cont1214_mixed_crash_matrix: CONT1214_MIXED_CRASH mode=1 point=after_sync committed=true PASS`
+- `D-cont1214_mixed_crash_matrix: CONT1214_MIXED_CRASH mode=1 point=uncertain committed=true PASS`
+- `D-cont1214_mixed_crash_matrix: CONT1214_MIXED_CRASH mode=2 point=before_write committed=false PASS`
+- `D-cont1214_mixed_crash_matrix: CONT1214_MIXED_CRASH mode=2 point=torn_body committed=false PASS`
+- `D-cont1214_mixed_crash_matrix: CONT1214_MIXED_CRASH mode=2 point=torn_root committed=false PASS`
+- `D-cont1214_mixed_crash_matrix: CONT1214_MIXED_CRASH mode=2 point=after_sync committed=true PASS`
+- `D-cont1214_mixed_crash_matrix: CONT1214_MIXED_CRASH mode=2 point=uncertain committed=true PASS`
+- `D-cont1214_mixed_group_lease_matrix: test tests::cont1214_mixed_group_lease_matrix ... CONT1214_GROUP_CREDIT mode=0 lease=Some(false) before=(256, 4096, 8388608, 1048576) after=(253, 4078, 8386847, 1048458)`
+- `D-cont1214_mixed_group_lease_matrix: CONT1214_MIXED_GROUP mode=0 lease=Some(false) PASS`
+- `D-cont1214_mixed_group_lease_matrix: CONT1214_GROUP_CREDIT mode=0 lease=Some(true) before=(256, 4096, 8388608, 1048576) after=(253, 4078, 8386847, 1048458)`
+- `D-cont1214_mixed_group_lease_matrix: CONT1214_MIXED_GROUP mode=0 lease=Some(true) PASS`
+- `D-cont1214_mixed_group_lease_matrix: CONT1214_GROUP_CREDIT mode=1 lease=Some(false) before=(256, 4096, 8388608, 1048576) after=(253, 4078, 8386847, 1048458)`
+- `D-cont1214_mixed_group_lease_matrix: CONT1214_MIXED_GROUP mode=1 lease=Some(false) PASS`
+- `D-cont1214_mixed_group_lease_matrix: CONT1214_GROUP_CREDIT mode=1 lease=Some(true) before=(256, 4096, 8388608, 1048576) after=(253, 4078, 8386847, 1048458)`
+- `D-cont1214_mixed_group_lease_matrix: CONT1214_MIXED_GROUP mode=1 lease=Some(true) PASS`
+- `D-cont1214_mixed_group_lease_matrix: CONT1214_GROUP_CREDIT mode=2 lease=Some(false) before=(256, 4096, 8388608, 1048576) after=(253, 4078, 8386847, 1048458)`
+- `D-cont1214_mixed_group_lease_matrix: CONT1214_MIXED_GROUP mode=2 lease=Some(false) PASS`
+- `D-cont1214_mixed_group_lease_matrix: CONT1214_GROUP_CREDIT mode=2 lease=Some(true) before=(256, 4096, 8388608, 1048576) after=(253, 4078, 8386847, 1048458)`
+- `D-cont1214_mixed_group_lease_matrix: CONT1214_MIXED_GROUP mode=2 lease=Some(true) PASS`
+- `D-cont1214_mixed_group_storage_matrix: test tests::cont1214_mixed_group_storage_matrix ... CONT1214_MIXED_GROUP mode=0 lease=None PASS`
+- `D-cont1214_mixed_group_storage_matrix: CONT1214_MIXED_GROUP mode=1 lease=None PASS`
+- `D-cont1214_mixed_group_storage_matrix: CONT1214_MIXED_GROUP mode=2 lease=None PASS`
+- `D-cont1214_tree_global_rolling_n4096: test tests::cont1214_tree_global_rolling_n4096 ... CONT1214_TREE_GLOBAL mode=0 n=4096 attempts=3 ms=12921.245 PASS`
+- `D-cont1214_tree_global_rolling_n4096: CONT1214_TREE_GLOBAL mode=1 n=4096 attempts=3 ms=7465.610 PASS`
+- `D-cont1214_tree_global_rolling_n4096: CONT1214_TREE_GLOBAL mode=2 n=4096 attempts=3 ms=9221.668 PASS`
+- `D-cont1215_cascade_crash_matrix: CONT1215_CASCADE_CRASH mode=0 point=before_write committed=false PASS`
+- `D-cont1215_cascade_crash_matrix: CONT1215_CASCADE_CRASH mode=0 point=torn_body committed=false PASS`
+- `D-cont1215_cascade_crash_matrix: CONT1215_CASCADE_CRASH mode=0 point=torn_root committed=false PASS`
+- `D-cont1215_cascade_crash_matrix: CONT1215_CASCADE_CRASH mode=0 point=after_sync committed=true PASS`
+- `D-cont1215_cascade_crash_matrix: CONT1215_CASCADE_CRASH mode=0 point=uncertain committed=true PASS`
+- `D-cont1215_cascade_crash_matrix: CONT1215_CASCADE_CRASH mode=1 point=before_write committed=false PASS`
+- `D-cont1215_cascade_crash_matrix: CONT1215_CASCADE_CRASH mode=1 point=torn_body committed=false PASS`
+- `D-cont1215_cascade_crash_matrix: CONT1215_CASCADE_CRASH mode=1 point=torn_root committed=false PASS`
+- `D-cont1215_cascade_crash_matrix: CONT1215_CASCADE_CRASH mode=1 point=after_sync committed=true PASS`
+- `D-cont1215_cascade_crash_matrix: CONT1215_CASCADE_CRASH mode=1 point=uncertain committed=true PASS`
+- `D-cont1215_cascade_crash_matrix: CONT1215_CASCADE_CRASH mode=2 point=before_write committed=false PASS`
+- `D-cont1215_cascade_crash_matrix: CONT1215_CASCADE_CRASH mode=2 point=torn_body committed=false PASS`
+- `D-cont1215_cascade_crash_matrix: CONT1215_CASCADE_CRASH mode=2 point=torn_root committed=false PASS`
+- `D-cont1215_cascade_crash_matrix: CONT1215_CASCADE_CRASH mode=2 point=after_sync committed=true PASS`
+- `D-cont1215_cascade_crash_matrix: CONT1215_CASCADE_CRASH mode=2 point=uncertain committed=true PASS`
+- `D-cont1215_cascade_group_lease_matrix: test tests::cont1215_cascade_group_lease_matrix ... CONT1215_CASCADE_CREDIT mode=0 lease=Some(false) coordinates=142 bytes=9452 work=1716`
+- `D-cont1215_cascade_group_lease_matrix: CONT1215_CASCADE_GROUP mode=0 lease=Some(false) PASS`
+- `D-cont1215_cascade_group_lease_matrix: CONT1215_CASCADE_CREDIT mode=0 lease=Some(true) coordinates=142 bytes=9452 work=1716`
+- `D-cont1215_cascade_group_lease_matrix: CONT1215_CASCADE_GROUP mode=0 lease=Some(true) PASS`
+- `D-cont1215_cascade_group_lease_matrix: CONT1215_CASCADE_CREDIT mode=1 lease=Some(false) coordinates=142 bytes=9452 work=1716`
+- `D-cont1215_cascade_group_lease_matrix: CONT1215_CASCADE_GROUP mode=1 lease=Some(false) PASS`
+- `D-cont1215_cascade_group_lease_matrix: CONT1215_CASCADE_CREDIT mode=1 lease=Some(true) coordinates=142 bytes=9452 work=1716`
+- `D-cont1215_cascade_group_lease_matrix: CONT1215_CASCADE_GROUP mode=1 lease=Some(true) PASS`
+- `D-cont1215_cascade_group_lease_matrix: CONT1215_CASCADE_CREDIT mode=2 lease=Some(false) coordinates=142 bytes=9452 work=1716`
+- `D-cont1215_cascade_group_lease_matrix: CONT1215_CASCADE_GROUP mode=2 lease=Some(false) PASS`
+- `D-cont1215_cascade_group_lease_matrix: CONT1215_CASCADE_CREDIT mode=2 lease=Some(true) coordinates=142 bytes=9452 work=1716`
+- `D-cont1215_cascade_group_lease_matrix: CONT1215_CASCADE_GROUP mode=2 lease=Some(true) PASS`
+- `D-cont1215_cascade_group_storage_matrix: test tests::cont1215_cascade_group_storage_matrix ... CONT1215_CASCADE_GROUP mode=0 lease=None PASS`
+- `D-cont1215_cascade_group_storage_matrix: CONT1215_CASCADE_GROUP mode=1 lease=None PASS`
+- `D-cont1215_cascade_group_storage_matrix: CONT1215_CASCADE_GROUP mode=2 lease=None PASS`
+- `D-cont1215_group_fifo_parking_matrix: test tests::cont1215_group_fifo_parking_matrix ... CONT1215_GROUP_PARK mode=0 writers=4 private_prefix_refund=true ticket_preserved=true PASS`
+- `D-cont1215_group_fifo_parking_matrix: CONT1215_GROUP_PARK mode=1 writers=4 private_prefix_refund=true ticket_preserved=true PASS`
+- `D-cont1215_group_fifo_parking_matrix: CONT1215_GROUP_PARK mode=2 writers=4 private_prefix_refund=true ticket_preserved=true PASS`
+- `D-cont1215_object_group_lease_matrix: test tests::cont1215_object_group_lease_matrix ... CONT1215_OBJECT_CREDIT mode=0 lease=Some(false) coordinates=63 bytes=5954 work=656`
+- `D-cont1215_object_group_lease_matrix: CONT1215_OBJECT_GROUP mode=0 lease=Some(false) PASS`
+- `D-cont1215_object_group_lease_matrix: CONT1215_OBJECT_CREDIT mode=0 lease=Some(true) coordinates=63 bytes=5954 work=656`
+- `D-cont1215_object_group_lease_matrix: CONT1215_OBJECT_GROUP mode=0 lease=Some(true) PASS`
+- `D-cont1215_object_group_lease_matrix: CONT1215_OBJECT_CREDIT mode=1 lease=Some(false) coordinates=63 bytes=5954 work=656`
+- `D-cont1215_object_group_lease_matrix: CONT1215_OBJECT_GROUP mode=1 lease=Some(false) PASS`
+- `D-cont1215_object_group_lease_matrix: CONT1215_OBJECT_CREDIT mode=1 lease=Some(true) coordinates=63 bytes=5954 work=656`
+- `D-cont1215_object_group_lease_matrix: CONT1215_OBJECT_GROUP mode=1 lease=Some(true) PASS`
+- `D-cont1215_object_group_lease_matrix: CONT1215_OBJECT_CREDIT mode=2 lease=Some(false) coordinates=63 bytes=5954 work=656`
+- `D-cont1215_object_group_lease_matrix: CONT1215_OBJECT_GROUP mode=2 lease=Some(false) PASS`
+- `D-cont1215_object_group_lease_matrix: CONT1215_OBJECT_CREDIT mode=2 lease=Some(true) coordinates=63 bytes=5954 work=656`
+- `D-cont1215_object_group_lease_matrix: CONT1215_OBJECT_GROUP mode=2 lease=Some(true) PASS`
+- `D-cont1215_object_group_storage_matrix: test tests::cont1215_object_group_storage_matrix ... CONT1215_OBJECT_GROUP mode=0 lease=None PASS`
+- `D-cont1215_object_group_storage_matrix: CONT1215_OBJECT_GROUP mode=1 lease=None PASS`
+- `D-cont1215_object_group_storage_matrix: CONT1215_OBJECT_GROUP mode=2 lease=None PASS`
+- `D-ingress_i0018_explicit_object_rolling_lease: I0018 explicit checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `D-ingress_i0018_explicit_object_rolling_lease: I0018 explicit mode=0 staged=false birth_first=false PASS`
+- `D-ingress_i0018_explicit_object_rolling_lease: I0018 explicit checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `D-ingress_i0018_explicit_object_rolling_lease: I0018 explicit mode=0 staged=false birth_first=true PASS`
+- `D-ingress_i0018_explicit_object_rolling_lease: I0018 explicit checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `D-ingress_i0018_explicit_object_rolling_lease: I0018 explicit mode=0 staged=true birth_first=false PASS`
+- `D-ingress_i0018_explicit_object_rolling_lease: I0018 explicit checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `D-ingress_i0018_explicit_object_rolling_lease: I0018 explicit mode=0 staged=true birth_first=true PASS`
+- `D-ingress_i0018_explicit_object_rolling_lease: I0018 explicit checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `D-ingress_i0018_explicit_object_rolling_lease: I0018 explicit mode=1 staged=false birth_first=false PASS`
+- `D-ingress_i0018_explicit_object_rolling_lease: I0018 explicit checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `D-ingress_i0018_explicit_object_rolling_lease: I0018 explicit mode=1 staged=false birth_first=true PASS`
+- `D-ingress_i0018_explicit_object_rolling_lease: I0018 explicit checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `D-ingress_i0018_explicit_object_rolling_lease: I0018 explicit mode=1 staged=true birth_first=false PASS`
+- `D-ingress_i0018_explicit_object_rolling_lease: I0018 explicit checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `D-ingress_i0018_explicit_object_rolling_lease: I0018 explicit mode=1 staged=true birth_first=true PASS`
+- `D-ingress_i0018_explicit_object_rolling_lease: I0018 explicit checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `D-ingress_i0018_explicit_object_rolling_lease: I0018 explicit mode=2 staged=false birth_first=false PASS`
+- `D-ingress_i0018_explicit_object_rolling_lease: I0018 explicit checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `D-ingress_i0018_explicit_object_rolling_lease: I0018 explicit mode=2 staged=false birth_first=true PASS`
+- `D-ingress_i0018_explicit_object_rolling_lease: I0018 explicit checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `D-ingress_i0018_explicit_object_rolling_lease: I0018 explicit mode=2 staged=true birth_first=false PASS`
+- `D-ingress_i0018_explicit_object_rolling_lease: I0018 explicit checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `D-ingress_i0018_explicit_object_rolling_lease: I0018 explicit mode=2 staged=true birth_first=true PASS`
+- `D-ingress_i0018_stale_cascade_rolling_lease: I0018 checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `D-ingress_i0018_stale_cascade_rolling_lease: I0018 mode=0 staged=false PASS`
+- `D-ingress_i0018_stale_cascade_rolling_lease: I0018 checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `D-ingress_i0018_stale_cascade_rolling_lease: I0018 mode=0 staged=true PASS`
+- `D-ingress_i0018_stale_cascade_rolling_lease: I0018 checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `D-ingress_i0018_stale_cascade_rolling_lease: I0018 mode=1 staged=false PASS`
+- `D-ingress_i0018_stale_cascade_rolling_lease: I0018 checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `D-ingress_i0018_stale_cascade_rolling_lease: I0018 mode=1 staged=true PASS`
+- `D-ingress_i0018_stale_cascade_rolling_lease: I0018 checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `D-ingress_i0018_stale_cascade_rolling_lease: I0018 mode=2 staged=false PASS`
+- `D-ingress_i0018_stale_cascade_rolling_lease: I0018 checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })`
+- `D-ingress_i0018_stale_cascade_rolling_lease: I0018 mode=2 staged=true PASS`
+
+## Source scope
+
+- Changed `crates/kernel-durability/src/descriptor/revision.rs`
+- Changed `crates/kernel-durability/src/domain/causal.rs`
+- Changed `crates/kernel-durability/src/domain/transaction.rs`
+- Changed `crates/kernel-durability/src/store/transition.rs`
+- Changed `crates/kernel-plan/src/lib.rs`
+- Changed `crates/kernel-plan/src/runtime_impl/bundle/rowless_durable370.rs`
+- Changed `crates/kernel-plan/src/runtime_impl/durable/admission1090.rs`
+- Changed `crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs`
+- Changed `crates/kernel-plan/src/runtime_impl/types.rs`
+- Changed `crates/kernel-plan/src/test_parts/cont1168_relation_group.rs`
+- Changed `crates/kernel-plan/src/test_parts/parallel_ingress_i0018.rs`
+
+Packaging prepends start page, adds current REPORT/NEXT_AGENT and regenerates source manifest. No Legacy/vendor edits.

@@ -139,6 +139,83 @@ pub struct MaterializedI64IndexState {
 }
 
 impl MaterializedI64IndexState {
+    /// Construct the *same* physical index representation from the sole direct
+    /// physical owner, preserving exact PhysicalRowId and source row order.
+    pub(crate) fn build_root_relative321(
+        binding: I64IndexBinding,
+        root: &crate::direct_relation_root::RootRelativeRelationRead313<'_>,
+        context: &kernel_schema::SemanticContext,
+        registry: &kernel_semantics::SemanticRegistry,
+    ) -> Result<Self, PhysicalExecutionError> {
+        Self::build_root_relative_with_core581(binding, root, context, registry, None)
+    }
+
+    pub(crate) fn build_from_durable_core581(
+        binding: I64IndexBinding,
+        root: &crate::direct_relation_root::RootRelativeRelationRead313<'_>,
+        context: &kernel_schema::SemanticContext,
+        registry: &kernel_semantics::SemanticRegistry,
+        keys_by_ordinal: &[i64],
+    ) -> Result<Self, PhysicalExecutionError> {
+        Self::build_root_relative_with_core581(binding, root, context, registry, Some(keys_by_ordinal))
+    }
+
+    fn build_root_relative_with_core581(
+        binding: I64IndexBinding,
+        root: &crate::direct_relation_root::RootRelativeRelationRead313<'_>,
+        context: &kernel_schema::SemanticContext,
+        registry: &kernel_semantics::SemanticRegistry,
+        durable_keys: Option<&[i64]>,
+    ) -> Result<Self, PhysicalExecutionError> {
+        root.admit_binding(binding.relation, binding.layout)?;
+        if root.semantic_context() != context {
+            return Err(PhysicalExecutionError::InvalidRevisionTransition);
+        }
+        let definition = context.schema.relation(binding.relation)
+            .ok_or(RelQueryError::UnknownRelation(binding.relation))?;
+        let result_type = RelType {
+            columns: definition.columns.clone(),
+            semantics: definition.semantics.clone(),
+        };
+        if &result_type != root.result_type() {
+            return Err(PhysicalExecutionError::PhysicalTypeMismatch);
+        }
+        let Some(resolved) = registry.resolve_primitive_equivalence(context, binding.equivalence)?
+        else { return Err(PhysicalExecutionError::PhysicalTypeMismatch); };
+        if !matches!(resolved.bind_right(&Value::I64(0)),
+            Ok(kernel_semantics::BoundPrimitivePredicate::I64(_)))
+        { return Err(PhysicalExecutionError::PhysicalTypeMismatch); }
+        let rows = root.ordered()?;
+        if durable_keys.is_some_and(|keys| keys.len() != rows.len()) {
+            return Err(PhysicalExecutionError::PhysicalTypeMismatch);
+        }
+        let mut buckets = PersistentOrdMap::<i64, OrderedPhysicalRowBucket>::default();
+        for (ordinal, (id, row)) in rows.into_iter().enumerate() {
+            let Some(Value::I64(actual)) = row.get(binding.key_column) else {
+                return Err(PhysicalExecutionError::PhysicalTypeMismatch);
+            };
+            let key = durable_keys.map_or(*actual, |keys| keys[ordinal]);
+            if key != *actual {
+                return Err(PhysicalExecutionError::PhysicalTypeMismatch);
+            }
+            let mut bucket = buckets.get(&key).cloned().unwrap_or_default();
+            bucket.push(id)?;
+            buckets.insert(key, bucket);
+        }
+        Ok(Self { binding, result_type, buckets })
+    }
+
+    pub(crate) fn direct_probe165(&self, key: i64) -> Vec<PhysicalRowId> {
+        self.probe(key).map_or_else(Vec::new, |bucket| bucket.into_iter().copied().collect())
+    }
+
+    pub(crate) fn apply_direct_delta165(
+        &mut self,
+        delta: &PhysicalRelationDelta,
+    ) -> Result<(), PhysicalExecutionError> {
+        self.validate_physical_delta(delta)?;
+        self.apply_physical_delta(delta)
+    }
      fn build(
         binding: I64IndexBinding,
         relation: &InstalledRelation,
@@ -168,10 +245,11 @@ impl MaterializedI64IndexState {
         let keys = native_i64_column(&relation.data, binding.key_column)
             .ok_or(PhysicalExecutionError::PhysicalTypeMismatch)?;
         let mut buckets = PersistentOrdMap::<i64, OrderedPhysicalRowBucket>::default();
-        for row_index in relation.scan_positions() {
-            let key = keys.value(row_index);
+        for item in relation.ordered_rows_with_positions() {
+            let (id, position) = item?;
+            let key = keys.value(position);
             let mut bucket = buckets.get(&key).cloned().unwrap_or_default();
-            bucket.push(relation.row_id_at(row_index)?)?;
+            bucket.push(id)?;
             buckets.insert(key, bucket);
         }
         Ok(Self {

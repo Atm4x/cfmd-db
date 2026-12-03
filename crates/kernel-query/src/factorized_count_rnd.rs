@@ -87,35 +87,40 @@ impl GammaFactorizedJoinCount {
         context: &SemanticContext,
         registry: &SemanticRegistry,
     ) {
-        let index = self
+        let affected = self
             .bindings
             .iter()
-            .position(|b| b.relation == relation)
-            .unwrap();
-        let column = self.bindings[index].column;
-        let mut removals = BTreeMap::<CanonicalEqKey, ExactNatural>::new();
-        let mut insertions = BTreeMap::<CanonicalEqKey, ExactNatural>::new();
-        for row in &delta.removed {
-            let key = registry
-                .canonical_equivalence_key(context, self.equivalence, &row[column])
-                .unwrap();
-            removals.entry(key).or_default().add_u128(1);
-        }
-        for row in &delta.inserted {
-            let key = registry
-                .canonical_equivalence_key(context, self.equivalence, &row[column])
-                .unwrap();
-            insertions.entry(key).or_default().add_u128(1);
-        }
-        let keys = removals
-            .keys()
-            .chain(insertions.keys())
+            .enumerate()
+            .filter(|(_, binding)| binding.relation == relation)
+            .map(|(index, binding)| {
+                let mut removals = BTreeMap::<CanonicalEqKey, ExactNatural>::new();
+                let mut insertions = BTreeMap::<CanonicalEqKey, ExactNatural>::new();
+                for row in &delta.removed {
+                    let key = registry
+                        .canonical_equivalence_key(context, self.equivalence, &row[binding.column])
+                        .unwrap();
+                    removals.entry(key).or_default().add_u128(1);
+                }
+                for row in &delta.inserted {
+                    let key = registry
+                        .canonical_equivalence_key(context, self.equivalence, &row[binding.column])
+                        .unwrap();
+                    insertions.entry(key).or_default().add_u128(1);
+                }
+                (index, removals, insertions)
+            })
+            .collect::<Vec<_>>();
+        assert!(!affected.is_empty());
+
+        let keys = affected
+            .iter()
+            .flat_map(|(_, removals, insertions)| removals.keys().chain(insertions.keys()))
             .cloned()
             .collect::<BTreeSet<_>>();
         for key in keys {
             let old = Self::contribution(&self.bindings, &key);
-            {
-                let counts = &mut self.bindings[index].counts;
+            for (index, removals, insertions) in &affected {
+                let counts = &mut self.bindings[*index].counts;
                 let mut count = counts.get(&key).cloned().unwrap_or_default();
                 if let Some(remove) = removals.get(&key) {
                     assert!(count.checked_sub_assign(remove));
@@ -386,4 +391,56 @@ fn gamma_factorized_grouped_count_matches_full_join_over_all_small_bag_worlds() 
             evaluated_grouped_counts(&query, &model, &context, &registry, eq)
         );
     }
+}
+
+#[test]
+fn gamma_factorized_self_join_updates_all_relation_occurrences_atomically() {
+    let (context, registry, eq, relations) = fixture();
+    let relation = relations[0];
+    let first = RelExpr::JoinEq {
+        left: Box::new(RelExpr::Scan(relation)),
+        right: Box::new(RelExpr::Scan(relation)),
+        left_column: 0,
+        right_column: 0,
+        equivalence: eq,
+    };
+    let query = RelExpr::Group {
+        input: Box::new(RelExpr::JoinEq {
+            left: Box::new(first),
+            right: Box::new(RelExpr::Scan(relation)),
+            left_column: 0,
+            right_column: 0,
+            equivalence: eq,
+        }),
+        group_columns: vec![],
+        group_equivalences: vec![],
+        aggregate: AggregateSpec::Count {
+            result_equivalence: eq,
+        },
+    };
+    let mut model = model_from_counts(relations, [[2, 1], [0, 0], [0, 0]]);
+    let mut state = GammaFactorizedJoinCount::build(
+        &[(relation, 0), (relation, 0), (relation, 0)],
+        eq,
+        &model,
+        &context,
+        &registry,
+    );
+    let delta = RelationDelta {
+        inserted: vec![vec![Value::I64(1)]],
+        removed: vec![],
+        result_type: RelExpr::Scan(relation)
+            .typecheck(&context, &registry)
+            .unwrap(),
+    };
+    state.apply_delta(relation, &delta, &context, &registry);
+    model
+        .relations
+        .get_mut(&relation)
+        .unwrap()
+        .push(vec![Value::I64(1)]);
+    assert_eq!(
+        state.total.to_u64().unwrap(),
+        evaluated_count(&query, &model, &context, &registry)
+    );
 }

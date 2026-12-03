@@ -46,6 +46,7 @@ pub(in crate::replication) fn encode_effect_vote(vote: &ReplicationEffectVote) -
     let mut out = Vec::new();
     push_u64(&mut out, vote.voter.raw());
     push_u128(&mut out, vote.effect.0);
+    out.extend_from_slice(&vote.effect_digest.0);
     push_u64(&mut out, vote.membership_epoch);
     out
 }
@@ -57,6 +58,7 @@ pub(in crate::replication) fn decode_effect_vote(
     let vote = ReplicationEffectVote {
         voter: ReplicaId::new(cursor.u64()?),
         effect: RevisionEffectId(cursor.u128()?),
+        effect_digest: Sha256Digest(cursor.take(32)?.try_into().map_err(|_| "effect digest decode")?),
         membership_epoch: cursor.u64()?,
     };
     cursor.finish()?;
@@ -311,6 +313,7 @@ pub(in crate::replication) fn encode_decision_vote(vote: &ReplicationDecisionVot
     push_u64(&mut out, vote.leader.raw());
     push_u64(&mut out, vote.position);
     push_u128(&mut out, vote.effect.0);
+    out.extend_from_slice(&vote.effect_digest.0);
     encode_optional_term(&mut out, vote.carried_from_term);
     out
 }
@@ -326,6 +329,7 @@ pub(in crate::replication) fn decode_decision_vote(
         leader: ReplicaId::new(cursor.u64()?),
         position: cursor.u64()?,
         effect: RevisionEffectId(cursor.u128()?),
+        effect_digest: Sha256Digest(cursor.take(32)?.try_into().map_err(|_| "effect digest decode")?),
         carried_from_term: decode_optional_term(&mut cursor)?,
     };
     cursor.finish()?;
@@ -341,6 +345,7 @@ pub(in crate::replication) fn encode_decision_lock(
     push_u64(&mut out, lock.leader.raw());
     push_u64(&mut out, lock.position);
     push_u128(&mut out, lock.effect.0);
+    out.extend_from_slice(&lock.effect_digest.0);
     encode_optional_term(&mut out, lock.carried_from_term);
     push_len(&mut out, lock.acknowledged_by.len())?;
     for voter in &lock.acknowledged_by {
@@ -358,6 +363,7 @@ pub(in crate::replication) fn decode_decision_lock(
     let leader = ReplicaId::new(cursor.u64()?);
     let position = cursor.u64()?;
     let effect = RevisionEffectId(cursor.u128()?);
+    let effect_digest = Sha256Digest(cursor.take(32)?.try_into().map_err(|_| "lock effect digest decode")?);
     let carried_from_term = decode_optional_term(&mut cursor)?;
     let acknowledged_by = decode_replica_set(
         &mut cursor,
@@ -370,6 +376,7 @@ pub(in crate::replication) fn decode_decision_lock(
         leader,
         position,
         effect,
+        effect_digest,
         acknowledged_by,
         carried_from_term,
     })
@@ -457,6 +464,7 @@ pub(super) fn encode_lock_summaries(
         push_u64(out, lock.position);
         push_u64(out, lock.term);
         push_u128(out, lock.effect.0);
+        out.extend_from_slice(&lock.effect_digest.0);
     }
     Ok(())
 }
@@ -472,6 +480,7 @@ pub(super) fn decode_lock_summaries(
             position: cursor.u64()?,
             term: cursor.u64()?,
             effect: RevisionEffectId(cursor.u128()?),
+        effect_digest: Sha256Digest(cursor.take(32)?.try_into().map_err(|_| "effect digest decode")?),
         };
         if previous.is_some_and(|position| position >= lock.position) {
             return Err("replication lock summaries are not sorted and unique");
@@ -501,6 +510,9 @@ pub(crate) fn validate_lock_summaries(
             "replication lock summaries are not sorted and unique",
         ));
     }
+    if locks.iter().any(|lock| lock.effect_digest.0 == [0; 32]) {
+        return Err(protocol("replication lock summary has empty effect digest"));
+    }
     if locks.iter().any(|lock| lock.term == 0) {
         return Err(protocol("replication lock summary has zero term"));
     }
@@ -525,6 +537,12 @@ pub(crate) fn evidence_voter(evidence: &ReplicationPeerEvidence) -> ReplicaId {
         ReplicationPeerEvidence::DecisionVote(value) => value.voter,
         ReplicationPeerEvidence::JointMembershipAck(value) => value.voter,
         ReplicationPeerEvidence::RecoveryAck(value) => value.voter,
+        ReplicationPeerEvidence::CheckpointInstallAck(value) => value.voter,
+        ReplicationPeerEvidence::SourceIssue(value) => value.origin,
+        ReplicationPeerEvidence::InstalledSource(value) => value.installer,
+        ReplicationPeerEvidence::HistoricalOwnerAck923(value) => value.installer,
+        ReplicationPeerEvidence::ReaderCapability970(value) => value.reader,
+        ReplicationPeerEvidence::ReaderRelease970(value) => value.admission.reader,
     }
 }
 

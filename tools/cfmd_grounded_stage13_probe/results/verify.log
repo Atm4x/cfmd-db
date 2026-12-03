@@ -1,0 +1,24 @@
+     Locking 1 package to highest Rust 1.100.0 compatible version
+      Adding cfmd-grounded-stage12-baseline v0.1.0 (/mnt/data/cfmd_stage13_work/tools/cfmd_grounded_stage12_baseline)
+   Compiling kernel-persistent v0.1.0 (/mnt/data/cfmd_stage13_work/crates/kernel-persistent)
+   Compiling kernel-grounded-closure v0.1.0 (/mnt/data/cfmd_stage13_work/crates/kernel-grounded-closure)
+   Compiling cfmd-grounded-stage12-baseline v0.1.0 (/mnt/data/cfmd_stage13_work/tools/cfmd_grounded_stage12_baseline)
+warning: methods `is_empty` and `contains_key` are never used
+   --> /mnt/data/cfmd_stage13_work/crates/kernel-grounded-closure/src/maintenance.rs:763:8
+    |
+736 | impl<T> SortedPageSlots<T> {
+    | -------------------------- methods in this implementation
+...
+763 |     fn is_empty(&self) -> bool {
+    |        ^^^^^^^^
+...
+767 |     fn contains_key(&self, key: &usize) -> bool {
+    |        ^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `kernel-grounded-closure` (lib) generated 1 warning
+   Compiling cfmd-grounded-stage13-probe v0.1.0 (/mnt/data/cfmd_stage13_work/tools/cfmd_grounded_stage13_probe)
+    Finished `release` profile [optimized] target(s) in 8.19s
+     Running `/mnt/data/cfmd_stage13_target/release/cfmd-grounded-stage13-probe verify`
+STAGE13_VERIFY_SMALL PASS states=66000 structural_patches=8400 cow_snapshots=66000 exact_witness_rank_stats_and_full_live_oracle=PASS

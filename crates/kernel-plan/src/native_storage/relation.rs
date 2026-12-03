@@ -70,7 +70,7 @@ impl NativeRelation {
                 .collect::<Vec<_>>();
             columns.push(NativeColumn::from_typed_values(&values, ty)?);
         }
-        Self::typed_columnar(columns)
+        Ok(Self::TypedColumnar { columns, row_count: rows.len() })
     }
 
     pub fn typed_columnar(columns: Vec<NativeColumn>) -> Result<Self, PhysicalExecutionError> {
@@ -113,7 +113,7 @@ fn value_heap_bytes(value: &Value) -> usize {
         | Value::F64Bits(_)
         | Value::LiveEntityRef { .. }
         | Value::HistoricalEntityId { .. } => 0,
-        Value::Text(value) => value.capacity(),
+        Value::Text(value) => value.heap_capacity(),
         Value::Product(values) => values.values().fold(0, |bytes, value| {
             bytes
                 .saturating_add(std::mem::size_of::<(SemanticId, Value)>())

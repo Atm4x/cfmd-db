@@ -49,6 +49,7 @@ fn recovery_ack_streaming_digests_match_legacy_canonical_encoding() {
                 position,
                 term: 11,
                 effect: RevisionEffectId(u128::from(position) << 32),
+                effect_digest: kernel_auth::Sha256Digest([0xA1; 32]),
             })
             .collect(),
     });

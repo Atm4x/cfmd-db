@@ -1,0 +1,26 @@
+{
+  "input_sha256": "64ba3bed502a333324fb88347d4bc407ef1d5d9d920be45896ffa38dcde84cd6",
+  "input_manifest": "4482/4482",
+  "input_crc": "PASS",
+  "modified_non_evidence": [
+    "PASS653_START_HERE.md",
+    "crates/kernel-durability/src/descriptor/physical_image1032.rs",
+    "crates/kernel-durability/src/descriptor/revision.rs",
+    "crates/kernel-durability/src/descriptor/row_local_preimages1095.rs",
+    "crates/kernel-durability/src/native_causal_journal.rs",
+    "crates/kernel-durability/src/wal_payload.rs",
+    "crates/kernel-persistent/src/physical_page_directory121.rs",
+    "crates/kernel-plan/src/test_parts/segment_07.rs",
+    "docs/status/pass653/GATE_SQLITE_PERFORMANCE.md"
+  ],
+  "added": [
+    "crates/kernel-durability/src/native_causal_journal/migration_graph1096.rs"
+  ],
+  "removed": [
+    "crates/kernel-durability/src/native_causal_journal/graph1093.rs"
+  ],
+  "unchanged_non_evidence": 4387,
+  "patch_sha256": "275d46faf34490ab0f7ba539491825103b4828fb98a95f84ee9b0c910a7da5e4",
+  "patch_forward": "PASS exact",
+  "patch_reverse": "PASS exact"
+}

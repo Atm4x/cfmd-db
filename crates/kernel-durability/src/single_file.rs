@@ -1,9 +1,12 @@
+use crate::store::publication_io_h0009 as io_work;
 use std::collections::BTreeSet;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use kernel_types::RevisionId;
+use kernel_change::RevisionEffectId;
+use crate::native_causal_journal::NativeCausalAppendJournal;
 use sha2::{Digest, Sha256};
 
 use crate::FORMAT_VERSION;
@@ -20,9 +23,10 @@ use crate::storage_encryption::{
     StorageEncryptionKey, StorageNonceSequence, WrappedDatabaseMasterKey,
     random_database_master_key, unwrap_database_master_key, wrap_database_master_key,
 };
-use crate::wal::{FileRevisionWal, WalRegionRecovery, WalRegionScanSpec, scan_wal_stream_seeded};
 
 pub(crate) mod compaction_io;
+mod committed_head;
+pub use committed_head::SingleFileCommittedHead;
 mod compaction_protocol;
 use compaction_io::{
     CopyRangeSteps, SingleFileCompactionIo, SingleFileCompactionIoStep, SingleFileCompactionReader,
@@ -61,6 +65,8 @@ const ROOT_AUTHORITY_DIGEST_OFFSET: usize = ROOT_AUTHORITY_OFFSET + ROOT_AUTHORI
 const ROOT_AUTHORITY_END: usize = ROOT_AUTHORITY_DIGEST_OFFSET + 32;
 const ROOT_AUTHORITY_DOMAIN: &[u8] = b"CFMD/single-file-replication-authority-root/v1";
 const GENERATION_HEADER_LEN: usize = 128;
+const GENERATION_MANIFEST_DOMAIN: &[u8] = b"CFMD/single-file-authenticated-generation-manifest/v1";
+const SINGLE_FILE_AUTH_MODE: u16 = 1;
 const GENERATION_HEADER_DIGEST_OFFSET: usize = 88;
 const SECTION_DESCRIPTOR_LEN: usize = 64;
 const MAX_SECTION_COUNT: usize = 65_535;
@@ -86,6 +92,7 @@ pub enum SingleFileSectionKind {
     HistoricalWal = 11,
     PortableHistoricalEpochDescriptor = 12,
     PortableHistoricalEpoch = 13,
+    CommittedHead = 14,
 }
 
 impl SingleFileSectionKind {
@@ -103,6 +110,7 @@ impl SingleFileSectionKind {
             11 => Ok(Self::HistoricalWal),
             12 => Ok(Self::PortableHistoricalEpochDescriptor),
             13 => Ok(Self::PortableHistoricalEpoch),
+            14 => Ok(Self::CommittedHead),
             _ => Err(corruption("single-file section kind is unsupported")),
         }
     }
@@ -153,6 +161,10 @@ pub struct SingleFileSectionInput<'a> {
 
 impl<'a> SingleFileSectionInput<'a> {
     #[must_use]
+    pub fn committed_head(bytes: &'a [u8; 208]) -> Self {
+        Self::bytes(SingleFileSectionKind::CommittedHead, 0, bytes)
+    }
+
     pub const fn physical_realization(bytes: &'a [u8]) -> Self {
         Self::bytes(SingleFileSectionKind::PhysicalArtifact, 0, bytes)
     }
@@ -179,12 +191,18 @@ impl<'a> SingleFileSectionInput<'a> {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct CarriedWalPublication<'a> {
-    pub(crate) start_offset: u64,
+pub(crate) struct CarriedNativePublication<'a> {
     pub(crate) first_lsn: u64,
     pub(crate) base_revision: RevisionId,
     pub(crate) expected_durable_revision: RevisionId,
+    pub(crate) frontier: &'a BTreeSet<RevisionEffectId>,
     pub(crate) seeded_prepares: &'a [(u64, DurableRevisionDescriptor, u32)],
+}
+
+pub(crate) enum NativePublicationSuffixH0017<'a> {
+    Carry(CarriedNativePublication<'a>),
+    Reissue { expected: &'a RecoveryScan, effects: &'a crate::store::CausalEffectsH0007,
+        frontier: &'a BTreeSet<RevisionEffectId> },
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -398,8 +416,8 @@ pub struct SingleFileSectionDescriptor {
     pub digest: [u8; 32],
 }
 
-struct SingleFileSectionReader<'a> {
-    file: &'a mut File,
+struct SingleFileSectionReader<'a, R: Read + Seek> {
+    file: &'a mut R,
     section: SingleFileSectionDescriptor,
     generation: u64,
     crypto: Option<StorageAeadCodec>,
@@ -408,14 +426,15 @@ struct SingleFileSectionReader<'a> {
     remaining_plaintext: u64,
     chunk_count: u32,
     next_chunk: u32,
-    chunk: Vec<u8>,
+    chunk: Vec<u8, cfmd_allocator::CodecAllocation>,
+    envelope: Vec<u8, cfmd_allocator::CodecAllocation>,
     chunk_position: usize,
     verified: bool,
 }
 
-impl<'a> SingleFileSectionReader<'a> {
+impl<'a, R: Read + Seek> SingleFileSectionReader<'a, R> {
     fn open(
-        file: &'a mut File,
+        file: &'a mut R,
         generation: u64,
         section: SingleFileSectionDescriptor,
         crypto: Option<StorageAeadCodec>,
@@ -467,7 +486,8 @@ impl<'a> SingleFileSectionReader<'a> {
                 remaining_plaintext: plaintext_len,
                 chunk_count,
                 next_chunk: 0,
-                chunk: Vec::new(),
+                chunk: Vec::new_in(cfmd_allocator::CodecAllocation),
+                envelope: Vec::new_in(cfmd_allocator::CodecAllocation),
                 chunk_position: 0,
                 verified: false,
             })
@@ -482,7 +502,8 @@ impl<'a> SingleFileSectionReader<'a> {
                 stored_hasher: Sha256::new(),
                 chunk_count: 0,
                 next_chunk: 0,
-                chunk: Vec::new(),
+                chunk: Vec::new_in(cfmd_allocator::CodecAllocation),
+                envelope: Vec::new_in(cfmd_allocator::CodecAllocation),
                 chunk_position: 0,
                 verified: false,
             })
@@ -519,11 +540,11 @@ impl<'a> SingleFileSectionReader<'a> {
         )
         .map_err(|_| DurabilityError::PayloadTooLarge)?;
         let envelope_len = StorageAeadCodec::sealed_len(chunk_plaintext_len)?;
-        let mut envelope = vec![0_u8; envelope_len];
+        self.envelope.resize(envelope_len, 0);
         self.file
-            .read_exact(&mut envelope)
+            .read_exact(&mut self.envelope)
             .map_err(|error| eof_as_corruption(error, "encrypted section chunk is truncated"))?;
-        self.stored_hasher.update(&envelope);
+        self.stored_hasher.update(&self.envelope);
         let context = section_chunk_aad_context(
             self.generation,
             self.section.kind,
@@ -536,7 +557,8 @@ impl<'a> SingleFileSectionReader<'a> {
             .crypto
             .as_ref()
             .ok_or_else(|| corruption("encrypted section reader is missing crypto state"))?;
-        self.chunk = crypto.open(StorageEncryptionDomain::Section, &context, &envelope)?;
+        self.chunk = cfmd_allocator::CodecAllocation::adopt(
+            crypto.open(StorageEncryptionDomain::Section, &context, &self.envelope)?);
         if self.chunk.len() != chunk_plaintext_len {
             return Err(corruption(
                 "encrypted section chunk plaintext length mismatch",
@@ -628,7 +650,7 @@ impl<'a> SingleFileSectionReader<'a> {
     }
 }
 
-impl Read for SingleFileSectionReader<'_> {
+impl<R: Read + Seek> Read for SingleFileSectionReader<'_, R> {
     fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
         self.read_plaintext(out).map_err(|_| {
             std::io::Error::new(
@@ -637,6 +659,28 @@ impl Read for SingleFileSectionReader<'_> {
             )
         })
     }
+
+    fn read_exact(&mut self, mut out: &mut [u8]) -> std::io::Result<()> {
+        // The loaded chunk was fed to the section digest. Most codec reads
+        // are small fixed-width coordinates wholly inside this chunk.
+        let available = self.chunk.len() - self.chunk_position;
+        if out.len() <= available {
+            let end = self.chunk_position + out.len();
+            out.copy_from_slice(&self.chunk[self.chunk_position..end]);
+            self.chunk_position = end;
+            return Ok(());
+        }
+        while !out.is_empty() {
+            let n = self.read(out)?;
+            if n == 0 {
+                return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof,
+                    "single-file section source exhausted"));
+            }
+            out = &mut out[n..];
+        }
+        Ok(())
+    }
+
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -752,6 +796,7 @@ struct SingleFileCompactionValidation<'a> {
     expected_durable_revision: RevisionId,
     expected_next_lsn: u64,
     expected_journal_len: u64,
+    frontier: &'a BTreeSet<RevisionEffectId>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -847,36 +892,15 @@ struct PreparedSingleFileCompaction<'a, F> {
     publication: SingleFileCompactionPublication<'a, F, CompactionSourceSealed>,
 }
 
-fn recover_compaction_wal_with_io(
-    mut region: WalRegionRecovery<'_>,
-    read_step: SingleFileCompactionIoStep,
-    seek_step: SingleFileCompactionIoStep,
-    io: &mut impl SingleFileCompactionIo,
-) -> Result<(FileRevisionWal, RecoveryScan), DurabilityError> {
-    let scan_spec = WalRegionScanSpec {
-        start_offset: region.start_offset,
-        end_offset: region.end_offset,
-        base_revision: region.base_revision,
-        first_lsn: region.first_lsn,
-        seeded_prepares: region.seeded_prepares,
-        crypto: region.crypto.as_ref(),
-    };
-    let backing_len = region.end_offset;
-    let scanned = {
-        let mut reader = SingleFileCompactionReader {
-            io,
-            file: &mut region.file,
-            read_step,
-            seek_step,
-        };
-        FileRevisionWal::scan_region_recovery(&scan_spec, &mut reader, backing_len)?
-    };
-    io.seek(
-        seek_step,
-        &mut region.file,
-        SeekFrom::Start(scanned.good_end()),
-    )?;
-    FileRevisionWal::from_region_scan(region, scanned)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SingleFileCheckpointFaultPoint {
+    AfterWalSealed,
+    AfterReplicationAuthority,
+    AfterHistoricalSources,
+    AfterGenerationWritten,
+    AfterGenerationSynced,
+    AfterRootWritten,
+    AfterRootSynced,
 }
 
 #[derive(Debug)]
@@ -889,7 +913,284 @@ pub struct SingleFileContainer {
     wrapped_key_state: Option<WrappedKeyState>,
 }
 
+/// Immutable root reader over the original locked storage inode, without
+/// mutation methods or an independently issued generation.
+pub(crate) struct SingleFileReplayReaderH0006 {
+    file: crate::pinned_read_h0006::PinnedReadCursorH0006,
+    root: RootRecord,
+    crypto: Option<StorageAeadCodec>,
+}
+
+fn historical_descriptor_in1292(
+    file:&mut (impl Read+Seek), view:&SingleFileGenerationView, crypto:Option<StorageAeadCodec>, generation:u64,
+)->Result<Option<(u32,HistoricalArchiveDescriptor)>,DurabilityError>{
+    for section in view.sections.iter().filter(|section|section.kind==SingleFileSectionKind::HistoricalEpochDescriptor){
+        let mut reader=SingleFileSectionReader::open(file,view.generation,section.clone(),crypto.clone())?;
+        if reader.plaintext_len()!=HISTORICAL_ARCHIVE_DESCRIPTOR_LEN as u64{
+            return Err(corruption("single-file historical epoch descriptor length mismatch"));
+        }
+        let mut bytes=[0;HISTORICAL_ARCHIVE_DESCRIPTOR_LEN];
+        reader.read_exact(&mut bytes)?;
+        reader.finish()?;
+        let descriptor=decode_historical_archive_descriptor(&bytes)?;
+        if descriptor.generation==generation{return Ok(Some((section.ordinal,descriptor)));}
+    }
+    Ok(None)
+}
+fn scan_historical_archive1292(
+    file:&mut (impl Read+Seek), view:&SingleFileGenerationView, crypto:Option<StorageAeadCodec>,
+    ordinal:u32, descriptor:HistoricalArchiveDescriptor, metadata:&crate::metadata::DurableStoreMetadata,
+    seeds:&[(u64,DurableRevisionDescriptor,u32)],
+)->Result<RecoveryScan,DurabilityError>{
+    let section=view.sections.iter().find(|section|section.kind==SingleFileSectionKind::HistoricalWal&&section.ordinal==ordinal)
+        .cloned().ok_or_else(||corruption("single-file historical epoch WAL section is missing"))?;
+    let empty=std::collections::BTreeSet::new();
+    let frontier=metadata.revision_effect_frontiers.get(&descriptor.checkpoint_revision).unwrap_or(&empty);
+    let mut reader=SingleFileSectionReader::open(file,view.generation,section,crypto.clone())?;
+    let plaintext_len=reader.plaintext_len();
+    let mut bytes=Vec::new();
+    bytes.try_reserve_exact(usize::try_from(plaintext_len).map_err(|_|DurabilityError::PayloadTooLarge)?)
+        .map_err(|_|DurabilityError::PayloadTooLarge)?;
+    reader.read_to_end(&mut bytes)?;
+    reader.finish()?;
+    let scan=NativeCausalAppendJournal::scan_complete_bytes(&bytes,descriptor.generation,descriptor.checkpoint_revision,
+        descriptor.journal_first_lsn,frontier,seeds,crypto.as_ref())?;
+    if !matches!(scan.tail_status(),TailStatus::Clean)||scan.next_lsn()!=descriptor.journal_next_lsn
+        ||scan.durable_revision()!=descriptor.durable_head||u64::try_from(scan.last_good_offset())
+            .map_err(|_|DurabilityError::PayloadTooLarge)?!=plaintext_len{
+        return Err(corruption("single-file historical epoch WAL certificate mismatch"));
+    }
+    Ok(scan)
+}
+
+fn portable_historical_epoch_in1280(
+    view:&SingleFileGenerationView,
+    effect:kernel_change::RevisionEffectId,
+    mut read:impl FnMut(SingleFileSectionKind,u32)->Result<Option<Vec<u8>>,DurabilityError>,
+)->Result<Option<Vec<u8>>,DurabilityError>{
+    for section in view.sections.iter().filter(|section|section.kind==SingleFileSectionKind::PortableHistoricalEpochDescriptor){
+        let Some(bytes)=read(SingleFileSectionKind::PortableHistoricalEpochDescriptor,section.ordinal)?else{continue;};
+        let raw:[u8;16]=bytes.as_slice().try_into().map_err(|_|corruption("portable historical epoch descriptor length mismatch"))?;
+        if kernel_change::RevisionEffectId(u128::from_le_bytes(raw))==effect{
+            return read(SingleFileSectionKind::PortableHistoricalEpoch,section.ordinal);
+        }
+    }
+    Ok(None)
+}
+
+impl SingleFileReplayReaderH0006 {
+    pub(crate) fn generation(&self) -> u64 { self.root.generation }
+    pub(crate) fn generation_view(&mut self) -> Result<SingleFileGenerationView, DurabilityError> {
+        read_generation_view(&mut self.file, self.root)
+    }
+    pub(crate) fn portable_historical_epoch1280(&mut self,effect:kernel_change::RevisionEffectId)->Result<Option<Vec<u8>>,DurabilityError>{
+        let view=self.generation_view()?;
+        portable_historical_epoch_in1280(&view,effect,|kind,ordinal|self.with_section_reader(kind,ordinal,|reader,len|{
+            let len=usize::try_from(len).map_err(|_|DurabilityError::PayloadTooLarge)?;
+            let mut bytes=Vec::new();
+            bytes.try_reserve_exact(len).map_err(|_|DurabilityError::PayloadTooLarge)?;
+            reader.read_to_end(&mut bytes)?;
+            Ok(bytes)
+        }))
+    }
+    pub(crate) fn historical_epoch1292(
+        &mut self,generation:u64,
+        decode:impl FnOnce(&mut Self,u32)->Result<(crate::metadata::DurableStoreMetadata,kernel_revision::Revision,Vec<(u64,DurableRevisionDescriptor,u32)>),DurabilityError>,
+    )->Result<Option<(crate::metadata::DurableStoreMetadata,kernel_revision::Revision,RecoveryScan)>,DurabilityError>{
+        let view=self.generation_view()?;
+        let Some((ordinal,descriptor))=historical_descriptor_in1292(&mut self.file,&view,self.crypto.clone(),generation)?
+            else{return Ok(None);};
+        let (metadata,checkpoint,seeds)=decode(self,ordinal)?;
+        if checkpoint.id()!=descriptor.checkpoint_revision{
+            return Err(corruption("single-file historical checkpoint differs from archived WAL base"));
+        }
+        let scan=scan_historical_archive1292(&mut self.file,&view,self.crypto.clone(),ordinal,descriptor,&metadata,&seeds)?;
+        Ok(Some((metadata,checkpoint,scan)))
+    }
+    pub(crate) fn stats(&self) -> crate::pinned_read_h0006::PinnedReadStatsH0006 { self.file.stats() }
+    pub(crate) fn with_section_reader<T>(&mut self, kind: SingleFileSectionKind, ordinal: u32,
+        decode: impl FnOnce(&mut dyn Read, u64) -> Result<T, DurabilityError>) -> Result<Option<T>, DurabilityError> {
+        with_section_reader_h0006(&mut self.file, self.root, self.crypto.clone(), kind, ordinal, decode)
+    }
+}
+
+fn with_section_reader_h0006<T, R: Read + Seek>(file: &mut R, root: RootRecord,
+    crypto: Option<StorageAeadCodec>, kind: SingleFileSectionKind, ordinal: u32,
+    decode: impl FnOnce(&mut dyn Read, u64) -> Result<T, DurabilityError>) -> Result<Option<T>, DurabilityError> {
+    let view = read_generation_view(file, root)?;
+    let Some(section) = view.sections.iter().find(|section| section.kind == kind && section.ordinal == ordinal).cloned()
+    else { return Ok(None); };
+    let mut reader = SingleFileSectionReader::open(file, view.generation, section, crypto)?;
+    let plaintext_len = reader.plaintext_len();
+    let decoded = decode(&mut reader, plaintext_len)?;
+    reader.finish()?;
+    Ok(Some(decoded))
+}
+
+/// Unique stage owns a disjoint physical extent in the old CFNA. The caller
+/// retains the backend generation pin until after publication or cancellation.
+pub(crate) struct SingleFileStageH0011 {
+    file: File,
+    parent: RootRecord,
+    crypto: Option<StorageAeadCodec>,
+    offset: u64,
+    end: u64,
+    layout: GenerationLayout,
+    digest: Option<[u8; 32]>,
+    _owner_h0012: std::sync::Arc<()>,
+    reused_h0012: bool,
+}
+
+struct BoundedStageWriterH0011<'a> {
+    file: &'a mut File,
+    start: u64,
+    end: u64,
+    position: u64,
+}
+impl Write for BoundedStageWriterH0011<'_> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if self.position < self.start || self.position.checked_add(bytes.len() as u64).is_none_or(|end| end > self.end) {
+            return Err(std::io::Error::other("checkpoint stage write outside reservation"));
+        }
+        #[cfg(unix)]
+        let written = {
+            use std::os::unix::fs::FileExt;
+            self.file.write_at(bytes, self.position)?
+        };
+        #[cfg(not(unix))]
+        let written = {
+            self.file.seek(SeekFrom::Start(self.position))?;
+            self.file.write(bytes)?
+        };
+        self.position += written as u64;
+        #[cfg(all(feature = "test-crash697", target_os = "linux"))]
+        {
+            if self.position > self.start && self.position < self.end {
+                crate::native_causal_journal::checkpoint_stage_crash_h0012(26)?;
+                if self.position >= self.start + PAGE_SIZE {
+                    crate::native_causal_journal::checkpoint_stage_crash_h0012(27)?;
+                }
+            }
+        }
+        Ok(written)
+    }
+    fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+}
+impl Seek for BoundedStageWriterH0011<'_> {
+    fn seek(&mut self, from: SeekFrom) -> std::io::Result<u64> {
+        let next = match from {
+            SeekFrom::Start(offset) => Some(offset),
+            SeekFrom::Current(delta) => self.position.checked_add_signed(delta),
+            SeekFrom::End(delta) => self.end.checked_add_signed(delta),
+        }.filter(|offset| *offset >= self.start && *offset <= self.end)
+            .ok_or_else(|| std::io::Error::other("checkpoint stage seek outside reservation"))?;
+        self.position = next;
+        Ok(next)
+    }
+}
+impl SingleFileStageH0011 {
+    pub(crate) fn bytes(&self) -> u64 { self.end - self.offset }
+    pub(crate) fn reused_h0012(&self) -> bool { self.reused_h0012 }
+    pub(crate) fn write(&mut self, sections: &[SingleFileSectionInput<'_>],
+        hook: &mut impl FnMut(SingleFileCheckpointFaultPoint) -> Result<(), DurabilityError>) -> Result<(), DurabilityError> {
+        if self.digest.is_some() { return Err(corruption("checkpoint stage already written")); }
+        if sections.len() != self.layout.descriptors.len() || sections.iter().zip(&self.layout.descriptors).any(|(input, descriptor)|
+            input.kind != descriptor.kind || input.ordinal != descriptor.ordinal) {
+            return Err(corruption("checkpoint stage section identity changed"));
+        }
+        let mut writer = BoundedStageWriterH0011 { file: &mut self.file, start: self.offset, end: self.end, position: self.offset };
+        let digest = write_generation_body_h0011(&mut writer, self.offset, &mut self.layout, sections, self.crypto.as_ref())?;
+        if writer.position != self.end { return Err(corruption("checkpoint stage did not fill exact reserved image")); }
+        hook(SingleFileCheckpointFaultPoint::AfterGenerationWritten)?;
+        io_work::sync_all(&self.file)?;
+        hook(SingleFileCheckpointFaultPoint::AfterGenerationSynced)?;
+        self.digest = Some(digest);
+        Ok(())
+    }
+}
+
 impl SingleFileContainer {
+    pub(crate) fn reserve_checkpoint_stage_h0011(&self, wal: &mut NativeCausalAppendJournal,
+        sections: &[SingleFileSectionInput<'_>]) -> Result<SingleFileStageH0011, DurabilityError> {
+        if self.root.journal_end != 0 || wal.path() != self.path || wal.region_start() != self.root.journal_offset
+            || wal.state().generation != self.root.generation {
+            return Err(corruption("checkpoint stage requires authoritative open CFNA"));
+        }
+        validate_section_inputs(sections)?;
+        let generation = self.root.generation.checked_add(1).ok_or(DurabilityError::LsnExhausted)?;
+        let mut layout = generation_layout(generation, self.root.generation_digest, 0, sections, self.crypto.as_ref())?;
+        #[cfg(unix)]
+        let file = self.file.try_clone()?;
+        #[cfg(not(unix))]
+        let file = {
+            // Use an independent seek cursor on non-Unix platforms, as for
+            // pinned replay reads. The original exclusive namespace remains held.
+            let mut independent = OpenOptions::new().read(true).write(true).open(&self.path)?;
+            let root = choose_authoritative_root(read_root_slot(&mut independent, RootSlot::A)?, read_root_slot(&mut independent, RootSlot::B)?)?;
+            if root != self.root || independent.metadata()?.len() != self.file.metadata()?.len() {
+                return Err(corruption("checkpoint stage handle differs from locked container"));
+            }
+            independent
+        };
+        let (offset, end, owner, reused) = wal.reserve_checkpoint_stage_h0011(layout.total_len)?;
+        for descriptor in &mut layout.descriptors { descriptor.offset = descriptor.offset.checked_add(offset).ok_or(DurabilityError::PayloadTooLarge)?; }
+        Ok(SingleFileStageH0011 { file, parent: self.root, crypto: self.crypto.clone(), offset, end, layout, digest: None, _owner_h0012: owner, reused_h0012: reused })
+    }
+
+    pub(crate) fn validate_checkpoint_stage_h0011(&mut self, wal: &NativeCausalAppendJournal,
+        stage: &SingleFileStageH0011) -> Result<(), DurabilityError> {
+        if stage.parent != self.root || self.root.journal_end != 0 || wal.path() != self.path
+            || wal.state().generation != self.root.generation || wal.region_start() != self.root.journal_offset
+            || wal.region_start().checked_add(wal.region_len()) != Some(stage.end)
+            || self.file.metadata()?.len() != stage.end || stage.digest.is_none() {
+            return Err(corruption("checkpoint stage is stale or incomplete"));
+        }
+        #[cfg(unix)] {
+            use std::os::unix::fs::MetadataExt;
+            let old = self.file.metadata()?;
+            let staged = stage.file.metadata()?;
+            if old.dev() != staged.dev() || old.ino() != staged.ino() { return Err(corruption("checkpoint stage inode changed")); }
+        }
+        let proposed = self.staged_root_h0011(wal.state().next_lsn, stage)?;
+        // Verify the constant-sized generation header and section table against
+        // the issuer's digest before any root mutation. Payload is immutable to
+        // sanctioned writers by the reservation and compaction pin.
+        let view = read_generation_view(&mut self.file, proposed)?;
+        io_work::staged_table_validated_h0012((GENERATION_HEADER_LEN + view.sections.len() * SECTION_DESCRIPTOR_LEN) as u64,
+            view.sections.len() as u64);
+        Ok(())
+    }
+
+    fn staged_root_h0011(&self, first_lsn: u64, stage: &SingleFileStageH0011) -> Result<RootRecord, DurabilityError> {
+        Ok(RootRecord {
+            slot: self.root.slot.other(), sequence: self.root.sequence.checked_add(1).ok_or(DurabilityError::LsnExhausted)?,
+            generation: stage.layout.generation, generation_offset: stage.offset, generation_len: stage.layout.total_len,
+            journal_offset: stage.end, journal_end: 0, journal_first_lsn: first_lsn, journal_next_lsn: 0,
+            section_count: u32::try_from(stage.layout.descriptors.len()).map_err(|_| DurabilityError::PayloadTooLarge)?,
+            generation_digest: stage.digest.ok_or(corruption("checkpoint stage was not synchronized"))?,
+            parent_digest: stage.parent.generation_digest, replication_authority: stage.parent.replication_authority,
+        })
+    }
+
+    pub(crate) fn publish_checkpoint_stage_h0011(&mut self, wal: &NativeCausalAppendJournal,
+        stage: &SingleFileStageH0011,
+        hook: &mut impl FnMut(SingleFileCheckpointFaultPoint) -> Result<(), DurabilityError>) -> Result<SingleFileGenerationView, DurabilityError> {
+        // Validation happens before the caller begins the uncertain publisher.
+        let next_lsn = wal.state().next_lsn;
+        if self.seal_journal_boundary(next_lsn)? != stage.end { return Err(corruption("checkpoint stage is not the sealed tail")); }
+        hook(SingleFileCheckpointFaultPoint::AfterWalSealed)?;
+        // Unencumbered replay cut carries no new replication or historical sections.
+        hook(SingleFileCheckpointFaultPoint::AfterReplicationAuthority)?;
+        hook(SingleFileCheckpointFaultPoint::AfterHistoricalSources)?;
+        let root = self.staged_root_h0011(next_lsn, stage)?;
+        write_root_slot(&mut self.file, root)?;
+        hook(SingleFileCheckpointFaultPoint::AfterRootWritten)?;
+        io_work::sync_all(&self.file)?;
+        hook(SingleFileCheckpointFaultPoint::AfterRootSynced)?;
+        self.root = root;
+        self.generation_view()
+    }
+
     pub fn create(
         path: impl AsRef<Path>,
         sections: &[SingleFileSectionInput<'_>],
@@ -902,6 +1203,19 @@ impl SingleFileContainer {
         sections: &[SingleFileSectionInput<'_>],
         encryption: &StorageEncryption,
     ) -> Result<Self, DurabilityError> {
+        Self::create_with_encryption_at_generation_h0003(path, sections, encryption, 1)
+    }
+
+    /// A private first root of a portable copy can retain the source generation
+    /// coordinate. Its sequence, file identity, encryption nonce space and WAL
+    /// are new; historical source generation coordinates must not be rebased.
+    pub(crate) fn create_with_encryption_at_generation_h0003(
+        path: impl AsRef<Path>,
+        sections: &[SingleFileSectionInput<'_>],
+        encryption: &StorageEncryption,
+        generation: u64,
+    ) -> Result<Self, DurabilityError> {
+        if generation == 0 { return Err(corruption("zero initial generation")); }
         let path = path.as_ref().to_path_buf();
         let (encryption_header, opened) = prepare_encryption_header(encryption)?;
         let crypto = opened.crypto;
@@ -915,8 +1229,16 @@ impl SingleFileContainer {
         file.set_len(DATA_OFFSET)?;
         file.sync_all()?;
         sync_parent(&path)?;
-        let root =
-            publish_generation_to_file(&mut file, None, 1, 1, sections, None, crypto.as_ref())?;
+        let root = publish_generation_to_file(
+            &mut file,
+            None,
+            generation,
+            1,
+            sections,
+            None,
+            crypto.as_ref(),
+            &mut |_| Ok(()),
+        )?;
         Ok(Self {
             path,
             file,
@@ -956,9 +1278,37 @@ impl SingleFileContainer {
         })
     }
 
+    /// A second read cursor of the same locked original container. This does
+    /// not open another WAL, allocate a secondary issuer, or change root state.
+    pub(crate) fn clone_source_reader856(&self) -> Result<Self, DurabilityError> {
+        Ok(Self {
+            path: self.path.clone(),
+            file: self.file.try_clone()?,
+            root: self.root,
+            crypto: self.crypto.clone(),
+            master_key: self.master_key.clone(),
+            wrapped_key_state: self.wrapped_key_state.clone(),
+        })
+    }
+
+    pub(crate) fn clone_namespace_lock_h0006(&self) -> Result<File, DurabilityError> {
+        Ok(self.file.try_clone()?)
+    }
+
+    pub(crate) fn independent_replay_reader_h0006(&self) -> Result<SingleFileReplayReaderH0006, DurabilityError> {
+        Ok(SingleFileReplayReaderH0006 {
+            file: crate::pinned_read_h0006::PinnedReadCursorH0006::new(&self.file, &self.path)?,
+            root: self.root, crypto: self.crypto.clone(),
+        })
+    }
+
     #[must_use]
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    pub(crate) fn native_causal_crypto(&self) -> Option<StorageAeadCodec> {
+        self.crypto.clone()
     }
 
     #[must_use]
@@ -1123,6 +1473,18 @@ impl SingleFileContainer {
         read_generation_view(&mut self.file, self.root)
     }
 
+    pub fn audit_current_generation(&mut self) -> Result<(), DurabilityError> {
+        let view = self.generation_view()?;
+        for section in &view.sections {
+            self.copy_section_descriptor_plaintext_to(
+                view.generation,
+                section,
+                &mut std::io::sink(),
+            )?;
+        }
+        Ok(())
+    }
+
     #[cfg(test)]
     pub(crate) fn test_replication_authority_binding(&self) -> Option<([u8; 32], u64, [u8; 32])> {
         self.root
@@ -1147,6 +1509,90 @@ impl SingleFileContainer {
         journal.replay_single_file_live_frames(live_frames)?;
         journal.ensure_semantic_base_complete()?;
         Ok(journal)
+    }
+
+    /// Reads only the root-bound, exact committed-head commitment. This is a
+    /// canonical locator, not proof that a live WAL tail is semantically replayed.
+    /// A caller must never infer that a historical published head is current.
+    pub fn read_committed_head(&mut self) -> Result<Option<SingleFileCommittedHead>, DurabilityError> {
+        self.with_section_reader(SingleFileSectionKind::CommittedHead, 0, |reader, length| {
+            if length != 208 {
+                return Err(corruption("committed-head section has unexpected length"));
+            }
+            let mut bytes = [0_u8; 208];
+            reader.read_exact(&mut bytes).map_err(|error| {
+                eof_as_corruption(error, "committed-head descriptor is truncated")
+            })?;
+            SingleFileCommittedHead::decode(&bytes)
+        })
+    }
+
+    /// A published commitment can be considered current only if there are
+    /// no bytes after the published generation. A live WAL or abandoned page
+    /// writes invalidate this fast-path without trusting their contents.
+    /// The returned locator still needs exact schema/physical/history proofs
+    /// before it can be used as a Database::open authority.
+    pub fn read_current_committed_head_candidate(
+        &mut self,
+    ) -> Result<Option<SingleFileCommittedHead>, DurabilityError> {
+        if self.root.journal_end != 0
+            || self.file.metadata()?.len() != self.root.journal_offset
+        {
+            return Ok(None);
+        }
+        self.read_committed_head()
+    }
+
+    /// Parse the active single-file checkpoint into an unadmitted source-native
+    /// proposal. It is not a COMMIT or Physical authority until independently
+    /// checked against a pinned B1 reader and the causal/metadata ledger.
+    pub fn parse_source_native_checkpoint_bootstrap550(&mut self) -> Result<crate::CheckpointBootstrapProposal, DurabilityError> {
+        let metadata = self.read_checkpoint_metadata1074()?;
+        self.parse_source_native_checkpoint_bootstrap1074(false, metadata.as_ref())
+    }
+
+    fn read_checkpoint_metadata1074(&mut self) -> Result<Option<crate::metadata::DurableStoreMetadata>, DurabilityError> {
+        self.with_section_reader(SingleFileSectionKind::Metadata, 0, |reader, len| {
+            crate::metadata::decode_from_reader(reader, len).map_err(|reason| DurabilityError::Corruption { offset: 0, reason })
+        })
+    }
+
+    pub(crate) fn parse_source_native_checkpoint_bootstrap1074(&mut self, retain_model: bool, metadata: Option<&crate::metadata::DurableStoreMetadata>) -> Result<crate::CheckpointBootstrapProposal, DurabilityError> {
+        let receipts = metadata.map(|m| crate::checkpoint::ReceiptIndex1074::new(&m.revision_effects)).transpose()?;
+        self.with_section_reader(SingleFileSectionKind::Checkpoint, 0, |reader, len| {
+            crate::checkpoint::parse_checkpoint_bootstrap1074(reader, len, retain_model, receipts.as_ref())
+        })?.ok_or(DurabilityError::Corruption { offset: 0, reason: "single-file source-native checkpoint section is missing" })
+    }
+
+    pub fn verify_source_native_checkpoint550(&mut self, source: &dyn crate::SourceIssuedCheckpointRows) -> Result<crate::SourceNativeCheckpointImage, DurabilityError> {
+        let metadata = self.read_checkpoint_metadata1074()?;
+        self.verify_source_native_checkpoint1074(source, metadata.as_ref())
+    }
+
+    pub(crate) fn verify_source_native_checkpoint1074(&mut self, source: &dyn crate::SourceIssuedCheckpointRows, metadata: Option<&crate::metadata::DurableStoreMetadata>) -> Result<crate::SourceNativeCheckpointImage, DurabilityError> {
+        let receipts = metadata.map(|m| crate::checkpoint::ReceiptIndex1074::new(&m.revision_effects)).transpose()?;
+        self.with_section_reader(SingleFileSectionKind::Checkpoint, 0, |reader, len| {
+            crate::checkpoint::decode_source_native_checkpoint1074(reader, len, source, receipts.as_ref())
+        })?.ok_or(DurabilityError::Corruption { offset: 0, reason: "single-file source-native checkpoint section is missing" })
+    }
+
+    pub fn verify_source_native_births555(&mut self, source: &dyn crate::SourceIssuedCheckpointRows, proposal: &crate::CheckpointBootstrapProposal) -> Result<crate::SourceNativeBirthImage390, DurabilityError> {
+        let metadata = self.read_checkpoint_metadata1074()?;
+        self.verify_source_native_births1074(source, proposal, metadata.as_ref())
+    }
+
+    pub(crate) fn verify_source_native_births1074(&mut self, source: &dyn crate::SourceIssuedCheckpointRows, proposal: &crate::CheckpointBootstrapProposal, metadata: Option<&crate::metadata::DurableStoreMetadata>) -> Result<crate::SourceNativeBirthImage390, DurabilityError> {
+        let receipts = metadata.map(|m| crate::checkpoint::ReceiptIndex1074::new(&m.revision_effects)).transpose()?;
+        self.with_section_reader(SingleFileSectionKind::Checkpoint, 0, |reader, len| {
+            crate::checkpoint::decode_source_native_checkpoint_births1074(reader, len, source, proposal, receipts.as_ref())
+        })?.ok_or(DurabilityError::Corruption { offset: 0, reason: "single-file native birth checkpoint section is missing" })
+    }
+
+    pub(crate) fn verify_source_native_writable1029(&mut self, source: &dyn crate::SourceIssuedCheckpointLineage457, proposal: &crate::CheckpointBootstrapProposal, metadata: &crate::metadata::DurableStoreMetadata) -> Result<(RevisionId, kernel_schema::SemanticContext, kernel_model::ModelNonRelationState), DurabilityError> {
+        let receipts = crate::checkpoint::ReceiptIndex1074::new(&metadata.revision_effects)?;
+        self.with_section_reader(SingleFileSectionKind::Checkpoint, 0, |reader, len| {
+            crate::checkpoint::decode_source_native_checkpoint_writable1074(reader, len, source, proposal, Some(&receipts))
+        })?.ok_or(DurabilityError::Corruption { offset: 0, reason: "single-file writable native checkpoint section is missing" })
     }
 
     pub fn read_section(
@@ -1174,25 +1620,7 @@ impl SingleFileContainer {
         ordinal: u32,
         decode: impl FnOnce(&mut dyn Read, u64) -> Result<T, DurabilityError>,
     ) -> Result<Option<T>, DurabilityError> {
-        let view = self.generation_view()?;
-        let Some(section) = view
-            .sections
-            .iter()
-            .find(|section| section.kind == kind && section.ordinal == ordinal)
-            .cloned()
-        else {
-            return Ok(None);
-        };
-        let mut reader = SingleFileSectionReader::open(
-            &mut self.file,
-            view.generation,
-            section,
-            self.crypto.clone(),
-        )?;
-        let plaintext_len = reader.plaintext_len();
-        let decoded = decode(&mut reader, plaintext_len)?;
-        reader.finish()?;
-        Ok(Some(decoded))
+        with_section_reader_h0006(&mut self.file, self.root, self.crypto.clone(), kind, ordinal, decode)
     }
 
     pub fn copy_section_to(
@@ -1563,191 +1991,94 @@ impl SingleFileContainer {
         self.publish_next_generation(sections)
     }
 
-    pub fn publish_generation_after_wal(
+    /// Publishes a streaming SingleFile cut with native causal suffix staged
+    /// and validated *before* advancing the authoritative root slot.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn publish_generation_with_native_suffix_h0017(
         &mut self,
-        mut wal: FileRevisionWal,
-        sections: &[SingleFileSectionInput<'_>],
-    ) -> Result<SingleFileGenerationView, DurabilityError> {
-        if wal.path() != self.path || wal.start_offset() != self.root.journal_offset {
-            return Err(DurabilityError::Protocol {
-                offset: 0,
-                reason: "single-file WAL does not belong to the active journal",
-            });
-        }
-        wal.durability_barrier()?;
-        let next_lsn = wal.next_lsn();
-        drop(wal);
-        self.seal_journal_boundary(next_lsn)?;
-        self.publish_next_generation(sections)
-    }
-
-    pub(crate) fn publish_generation_after_active_wal(
-        &mut self,
-        wal: &mut FileRevisionWal,
+        issuer: &NativeCausalAppendJournal,
+        suffix: NativePublicationSuffixH0017<'_>,
         sections: &[SingleFileSectionInput<'_>],
         replication_source: &dyn ReplicationAuthorityFrameSource,
         archive_outgoing: Option<HistoricalGenerationArchive>,
         retained_historical_generations: &BTreeSet<u64>,
-        retained_historical_effects: &BTreeSet<kernel_change::RevisionEffectId>,
+        retained_historical_effects: &BTreeSet<RevisionEffectId>,
+        hook: &mut impl FnMut(SingleFileCheckpointFaultPoint) -> Result<(), DurabilityError>,
     ) -> Result<SingleFileGenerationView, DurabilityError> {
-        if wal.path() != self.path || wal.start_offset() != self.root.journal_offset {
-            return Err(DurabilityError::Protocol {
-                offset: 0,
-                reason: "single-file WAL does not belong to the active journal",
-            });
-        }
-        let next_lsn = wal.seal_for_generation_rotation()?;
-        let old_journal_end = self.seal_journal_boundary(next_lsn)?;
-        let replication_authority =
-            self.append_replication_authority_segment(replication_source)?;
-        let historical_sources = self.prepare_historical_publication_sources(
-            old_journal_end,
-            next_lsn,
-            archive_outgoing,
-            retained_historical_generations,
-            retained_historical_effects,
-        )?;
-        let mut historical_inputs = Vec::new();
-        historical_sources.append_inputs(&mut historical_inputs);
-        let mut all_sections = Vec::with_capacity(sections.len() + historical_inputs.len());
-        all_sections.extend_from_slice(sections);
-        all_sections.extend_from_slice(&historical_inputs);
-        self.publish_next_generation_with_authority(&all_sections, replication_authority)
-    }
-
-    #[allow(
-        clippy::too_many_arguments,
-        clippy::too_many_lines,
-        reason = "Keep the complete generation-publication protocol case analysis together."
-    )]
-    pub(crate) fn publish_generation_with_carried_wal(
-        &mut self,
-        wal: &mut FileRevisionWal,
-        carry: CarriedWalPublication<'_>,
-        sections: &[SingleFileSectionInput<'_>],
-        replication_source: &dyn ReplicationAuthorityFrameSource,
-        archive_outgoing: Option<HistoricalGenerationArchive>,
-        retained_historical_generations: &BTreeSet<u64>,
-        retained_historical_effects: &BTreeSet<kernel_change::RevisionEffectId>,
-    ) -> Result<SingleFileGenerationView, DurabilityError> {
-        if wal.path() != self.path || wal.start_offset() != self.root.journal_offset {
-            return Err(DurabilityError::Protocol {
-                offset: 0,
-                reason: "single-file WAL does not belong to the active journal",
-            });
-        }
-        if carry.start_offset < self.root.journal_offset
+        let next_lsn = issuer.state().next_lsn;
+        let carry = match &suffix {
+            NativePublicationSuffixH0017::Carry(carry) => *carry,
+            NativePublicationSuffixH0017::Reissue { expected, frontier, .. } => CarriedNativePublication {
+                first_lsn: next_lsn, base_revision: expected.base_revision(),
+                expected_durable_revision: expected.durable_revision(), frontier, seeded_prepares: &[],
+            },
+        };
+        if issuer.path() != self.path
+            || issuer.region_start() != self.root.journal_offset
+            || issuer.state().generation != self.root.generation
             || carry.first_lsn < self.root.journal_first_lsn
+            || carry.first_lsn > issuer.state().next_lsn
         {
-            return Err(DurabilityError::Protocol {
-                offset: 0,
-                reason: "single-file carried WAL cut precedes active journal authority",
-            });
+            return Err(corruption("native SingleFile streaming issuer/cut is not authoritative"));
         }
-
-        let next_lsn = wal.seal_for_generation_rotation()?;
         let old_journal_end = self.seal_journal_boundary(next_lsn)?;
-        if carry.start_offset > old_journal_end || carry.first_lsn > next_lsn {
-            return Err(DurabilityError::Protocol {
-                offset: 0,
-                reason: "single-file carried WAL cut exceeds sealed journal endpoint",
-            });
-        }
-        let replication_authority =
-            self.append_replication_authority_segment(replication_source)?;
-
+        hook(SingleFileCheckpointFaultPoint::AfterWalSealed)?;
+        let replication_authority = self.append_replication_authority_segment(replication_source)?;
+        hook(SingleFileCheckpointFaultPoint::AfterReplicationAuthority)?;
         let historical_sources = self.prepare_historical_publication_sources(
-            old_journal_end,
-            next_lsn,
-            archive_outgoing,
-            retained_historical_generations,
-            retained_historical_effects,
+            old_journal_end, next_lsn, archive_outgoing,
+            retained_historical_generations, retained_historical_effects,
         )?;
-        let mut historical_inputs = Vec::new();
-        historical_sources.append_inputs(&mut historical_inputs);
-        let mut all_sections = Vec::with_capacity(sections.len() + historical_inputs.len());
+        hook(SingleFileCheckpointFaultPoint::AfterHistoricalSources)?;
+        let mut history_inputs = Vec::new();
+        historical_sources.append_inputs(&mut history_inputs);
+        let mut all_sections = Vec::with_capacity(sections.len() + history_inputs.len());
         all_sections.extend_from_slice(sections);
-        all_sections.extend_from_slice(&historical_inputs);
-
-        let generation = self
-            .root
-            .generation
-            .checked_add(1)
-            .ok_or(DurabilityError::LsnExhausted)?;
+        all_sections.extend_from_slice(&history_inputs);
+        let generation = self.root.generation.checked_add(1).ok_or(DurabilityError::LsnExhausted)?;
         let (generation_offset, generation_len, generation_digest, section_count) =
-            append_generation_without_root(
-                &mut self.file,
-                self.root,
-                generation,
-                &all_sections,
-                self.crypto.as_ref(),
-            )?;
-        let journal_offset = generation_offset
-            .checked_add(generation_len)
+            append_generation_without_root(&mut self.file, self.root, generation,
+                &all_sections, self.crypto.as_ref())?;
+        hook(SingleFileCheckpointFaultPoint::AfterGenerationWritten)?;
+        let journal_offset = generation_offset.checked_add(generation_len)
             .ok_or(DurabilityError::PayloadTooLarge)?;
-        let carried_len = old_journal_end
-            .checked_sub(carry.start_offset)
-            .ok_or(DurabilityError::PayloadTooLarge)?;
-        let journal_end = journal_offset
-            .checked_add(carried_len)
-            .ok_or(DurabilityError::PayloadTooLarge)?;
-
-        // `File::try_clone` may share a seek cursor with the original file on
-        // Unix. Carry-forward needs independent source/destination cursors.
-        let mut source = File::open(&self.path)?;
-        source.seek(SeekFrom::Start(carry.start_offset))?;
-        self.file.seek(SeekFrom::Start(journal_offset))?;
-        let copied = std::io::copy(&mut source.take(carried_len), &mut self.file)?;
-        if copied != carried_len {
-            return Err(corruption("single-file carried WAL copy was truncated"));
-        }
-        self.file.sync_all()?;
-
-        let (_, scan) = FileRevisionWal::open_region_recovered(WalRegionRecovery {
-            path: self.path.clone(),
-            file: OpenOptions::new().read(true).write(true).open(&self.path)?,
-            start_offset: journal_offset,
-            end_offset: journal_end,
-            base_revision: carry.base_revision,
-            first_lsn: carry.first_lsn,
-            seeded_prepares: carry.seeded_prepares,
-            writable: false,
-            crypto: self.crypto.clone(),
-        })?;
-        let logical_len =
-            u64::try_from(scan.last_good_offset()).map_err(|_| DurabilityError::PayloadTooLarge)?;
+        let mut target = NativeCausalAppendJournal::create_in_region(
+            &self.path, self.file.try_clone()?, journal_offset, generation, carry.base_revision,
+            carry.first_lsn, carry.frontier, carry.seeded_prepares, self.crypto.clone(),
+        )?;
+        let scan = match suffix {
+            NativePublicationSuffixH0017::Carry(_) => {
+                issuer.carry_region_since_cut(&mut target, carry.first_lsn)?;
+                let scan = target.state().recovery_scan();
+                if scan.next_lsn() != next_lsn {
+                    return Err(corruption("native SingleFile streaming carry changed endpoint LSN"));
+                }
+                scan
+            }
+            NativePublicationSuffixH0017::Reissue { expected, effects, .. } => {
+                target.reissue_normalized_suffix_h0017(expected, effects)?
+            }
+        };
         if scan.durable_revision() != carry.expected_durable_revision
-            || scan.next_lsn() != next_lsn
-            || !matches!(scan.tail_status(), TailStatus::Clean)
-            || logical_len != carried_len
-        {
-            return Err(DurabilityError::Protocol {
-                offset: 0,
-                reason: "carried WAL does not certify the requested publish endpoint",
-            });
+            || !matches!(scan.tail_status(), TailStatus::Clean) {
+            return Err(corruption("native SingleFile suffix failed endpoint validation"));
         }
-
+        let journal_end = journal_offset.checked_add(target.region_len())
+            .ok_or(DurabilityError::PayloadTooLarge)?;
+        self.file.sync_all()?;
+        hook(SingleFileCheckpointFaultPoint::AfterGenerationSynced)?;
         let root = RootRecord {
             slot: self.root.slot.other(),
-            sequence: self
-                .root
-                .sequence
-                .checked_add(1)
-                .ok_or(DurabilityError::LsnExhausted)?,
-            generation,
-            generation_offset,
-            generation_len,
-            journal_offset,
-            journal_end,
-            journal_first_lsn: carry.first_lsn,
-            journal_next_lsn: next_lsn,
-            section_count,
-            generation_digest,
-            parent_digest: self.root.generation_digest,
-            replication_authority,
+            sequence: self.root.sequence.checked_add(1).ok_or(DurabilityError::LsnExhausted)?,
+            generation, generation_offset, generation_len, journal_offset, journal_end,
+            journal_first_lsn: carry.first_lsn, journal_next_lsn: scan.next_lsn(),
+            section_count, generation_digest,
+            parent_digest: self.root.generation_digest, replication_authority,
         };
         write_root_slot(&mut self.file, root)?;
+        hook(SingleFileCheckpointFaultPoint::AfterRootWritten)?;
         self.file.sync_all()?;
+        hook(SingleFileCheckpointFaultPoint::AfterRootSynced)?;
         self.root = root;
         self.generation_view()
     }
@@ -1763,6 +2094,19 @@ impl SingleFileContainer {
         &mut self,
         sections: &[SingleFileSectionInput<'_>],
         replication_authority: Option<ReplicationAuthorityLocatorRoot>,
+    ) -> Result<SingleFileGenerationView, DurabilityError> {
+        self.publish_next_generation_with_authority_and_hook(
+            sections,
+            replication_authority,
+            &mut |_| Ok(()),
+        )
+    }
+
+    fn publish_next_generation_with_authority_and_hook(
+        &mut self,
+        sections: &[SingleFileSectionInput<'_>],
+        replication_authority: Option<ReplicationAuthorityLocatorRoot>,
+        hook: &mut impl FnMut(SingleFileCheckpointFaultPoint) -> Result<(), DurabilityError>,
     ) -> Result<SingleFileGenerationView, DurabilityError> {
         let next_first_lsn = self.root.journal_next_lsn;
         if self.root.journal_end == 0 || next_first_lsn == 0 {
@@ -1783,6 +2127,7 @@ impl SingleFileContainer {
             sections,
             replication_authority,
             self.crypto.as_ref(),
+            hook,
         )?;
         self.root = next;
         self.generation_view()
@@ -1817,7 +2162,7 @@ impl SingleFileContainer {
                 crypto.as_ref(),
                 nonce_sequence.as_mut(),
                 &mut |bytes| {
-                    self.file.write_all(bytes)?;
+                    io_work::write_all(&mut self.file, bytes)?;
                     Ok(())
                 },
             )?;
@@ -1839,11 +2184,11 @@ impl SingleFileContainer {
                 },
                 self.root.replication_authority,
                 &mut |bytes| {
-                    self.file.write_all(bytes)?;
+                    io_work::write_all(&mut self.file, bytes)?;
                     Ok(())
                 },
             )?;
-            self.file.sync_all()?;
+            io_work::sync_all(&self.file)?;
             Ok(root)
         })();
         match publication {
@@ -1861,22 +2206,7 @@ impl SingleFileContainer {
         generation: u64,
     ) -> Result<Option<(u32, HistoricalArchiveDescriptor)>, DurabilityError> {
         let view = self.generation_view()?;
-        let descriptors: Vec<_> = view
-            .sections
-            .iter()
-            .filter(|section| section.kind == SingleFileSectionKind::HistoricalEpochDescriptor)
-            .cloned()
-            .collect();
-        for section in descriptors {
-            let ordinal = section.ordinal;
-            let mut bytes = Vec::with_capacity(HISTORICAL_ARCHIVE_DESCRIPTOR_LEN);
-            self.copy_section_descriptor_plaintext_to(view.generation, &section, &mut bytes)?;
-            let descriptor = decode_historical_archive_descriptor(&bytes)?;
-            if descriptor.generation == generation {
-                return Ok(Some((ordinal, descriptor)));
-            }
-        }
-        Ok(None)
+        historical_descriptor_in1292(&mut self.file,&view,self.crypto.clone(),generation)
     }
 
     pub(crate) fn has_historical_epoch_archive(
@@ -1913,40 +2243,8 @@ impl SingleFileContainer {
         &mut self,
         effect_id: kernel_change::RevisionEffectId,
     ) -> Result<Option<Vec<u8>>, DurabilityError> {
-        let view = self.generation_view()?;
-        let descriptors: Vec<_> = view
-            .sections
-            .iter()
-            .filter(|section| {
-                section.kind == SingleFileSectionKind::PortableHistoricalEpochDescriptor
-            })
-            .cloned()
-            .collect();
-        for section in descriptors {
-            let Some(bytes) = self.read_section(
-                SingleFileSectionKind::PortableHistoricalEpochDescriptor,
-                section.ordinal,
-            )?
-            else {
-                continue;
-            };
-            if bytes.len() != 16 {
-                return Err(corruption(
-                    "portable historical epoch descriptor length mismatch",
-                ));
-            }
-            let raw: [u8; 16] = bytes
-                .as_slice()
-                .try_into()
-                .map_err(|_| corruption("portable historical epoch descriptor length mismatch"))?;
-            if kernel_change::RevisionEffectId(u128::from_le_bytes(raw)) == effect_id {
-                return self.read_section(
-                    SingleFileSectionKind::PortableHistoricalEpoch,
-                    section.ordinal,
-                );
-            }
-        }
-        Ok(None)
+        let view=self.generation_view()?;
+        portable_historical_epoch_in1280(&view,effect_id,|kind,ordinal|self.read_section(kind,ordinal))
     }
 
     pub(crate) fn scan_historical_epoch_journal(
@@ -1958,131 +2256,152 @@ impl SingleFileContainer {
             return Ok(None);
         };
         let view = self.generation_view()?;
-        let section = view
-            .sections
-            .iter()
-            .find(|section| {
-                section.kind == SingleFileSectionKind::HistoricalWal && section.ordinal == ordinal
-            })
-            .cloned()
-            .ok_or_else(|| corruption("single-file historical epoch WAL section is missing"))?;
-        let mut reader = SingleFileSectionReader::open(
-            &mut self.file,
-            view.generation,
-            section,
-            self.crypto.clone(),
-        )?;
-        let plaintext_len = reader.plaintext_len();
-        let scan = scan_wal_stream_seeded(
-            &mut reader,
-            plaintext_len,
-            descriptor.checkpoint_revision,
-            descriptor.journal_first_lsn,
-            seeded_prepares,
-            self.crypto.as_ref(),
-        )?;
-        reader.finish()?;
-        if !matches!(scan.tail_status(), TailStatus::Clean)
-            || scan.next_lsn() != descriptor.journal_next_lsn
-            || scan.durable_revision() != descriptor.durable_head
-            || u64::try_from(scan.last_good_offset())
-                .map_err(|_| DurabilityError::PayloadTooLarge)?
-                != plaintext_len
-        {
-            return Err(corruption(
-                "single-file historical epoch WAL certificate mismatch",
-            ));
-        }
-        Ok(Some(scan))
+        let metadata=self.with_historical_epoch_section_reader(generation,SingleFileSectionKind::HistoricalMetadata,
+            |reader,len|crate::metadata::decode_from_reader(reader,len)
+                .map_err(|reason|DurabilityError::Corruption{offset:0,reason}))?
+            .ok_or(corruption("historical CFNA archive metadata is missing"))?;
+        scan_historical_archive1292(&mut self.file,&view,self.crypto.clone(),ordinal,descriptor,&metadata,seeded_prepares).map(Some)
     }
 
     pub(crate) fn scan_active_journal_read_only(
         &self,
         base_revision: RevisionId,
+        frontier: &BTreeSet<RevisionEffectId>,
         seeded_prepares: &[(u64, DurableRevisionDescriptor, u32)],
+    ) -> Result<RecoveryScan, DurabilityError> {
+        self.scan_active_journal_bound1047(base_revision, frontier, seeded_prepares, None)
+    }
+
+    pub(crate) fn scan_active_journal_bound1047(
+        &self,
+        base_revision: RevisionId,
+        frontier: &BTreeSet<RevisionEffectId>,
+        seeded_prepares: &[(u64, DurableRevisionDescriptor, u32)],
+        expected_root: Option<[u8; 32]>,
     ) -> Result<RecoveryScan, DurabilityError> {
         let end_offset = if self.root.journal_end == 0 {
             self.file.metadata()?.len()
-        } else {
-            self.root.journal_end
-        };
-        let scan = FileRevisionWal::scan_region_seeded_read_only(
-            &self.path,
-            self.root.journal_offset,
-            end_offset,
-            base_revision,
-            self.root.journal_first_lsn,
-            seeded_prepares,
-            self.crypto.as_ref(),
+        } else { self.root.journal_end };
+        let native = NativeCausalAppendJournal::open_in_region_on_file1029(
+            &self.path, self.file.try_clone()?, self.root.journal_offset, end_offset,
+            self.root.generation, base_revision, self.root.journal_first_lsn,
+            frontier, seeded_prepares, self.crypto.clone(), false,
         )?;
-        if self.root.journal_end != 0
-            && (!matches!(scan.tail_status(), TailStatus::Clean)
-                || u64::try_from(scan.last_good_offset())
-                    .map_err(|_| DurabilityError::PayloadTooLarge)?
-                    != self.root.journal_end - self.root.journal_offset)
-        {
-            return Err(corruption(
-                "single-file sealed journal is not a complete historical WAL prefix",
-            ));
+        if self.root.journal_end != 0 && native.state().next_lsn != self.root.journal_next_lsn {
+            return Err(corruption("sealed native SingleFile journal LSN mismatch"));
         }
-        Ok(scan)
+        if expected_root.is_some_and(|root| root != native.state().root) {
+            return Err(corruption("active native journal differs from pinned source owner"));
+        }
+        Ok(native.state().recovery_scan())
     }
 
-    pub fn open_journal_recovered(
+    pub(crate) fn open_native_journal_recovered(
         &mut self,
         base_revision: RevisionId,
         first_lsn: u64,
-        seeded_prepares: &[(u64, DurableRevisionDescriptor, u32)],
-    ) -> Result<(FileRevisionWal, RecoveryScan), DurabilityError> {
+        frontier: &BTreeSet<RevisionEffectId>,
+        seeds: &[(u64, DurableRevisionDescriptor, u32)],
+    ) -> Result<(NativeCausalAppendJournal, RecoveryScan), DurabilityError> {
         if first_lsn != self.root.journal_first_lsn {
-            return Err(DurabilityError::Protocol {
-                offset: 0,
-                reason: "single-file journal first LSN disagrees with root authority",
-            });
+            return Err(DurabilityError::Protocol { offset: 0,
+                reason: "native single-file journal first LSN differs from publication root" });
         }
+        let length = self.file.metadata()?.len();
+        let journal_end = if self.root.journal_end == 0 { length } else { self.root.journal_end };
+        if journal_end < self.root.journal_offset {
+            return Err(corruption("native single-file journal range precedes publication root"));
+        }
+        let wal = if journal_end == self.root.journal_offset {
+            if self.root.journal_end != 0 || length != journal_end {
+                return Err(corruption("native single-file generation has an empty sealed journal"));
+            }
+            NativeCausalAppendJournal::create_in_region(
+                &self.path, self.file.try_clone()?, self.root.journal_offset, self.root.generation,
+                base_revision, first_lsn, frontier, seeds, self.crypto.clone(),
+            )?
+        } else if self.root.journal_end == 0 {
+            NativeCausalAppendJournal::open_in_region_on_file1029(
+                &self.path, self.file.try_clone()?, self.root.journal_offset, journal_end, self.root.generation,
+                base_revision, first_lsn, frontier, seeds, self.crypto.clone(), true,
+            )?
+        } else {
+            NativeCausalAppendJournal::open_in_region_on_file1029(
+                &self.path, self.file.try_clone()?, self.root.journal_offset, journal_end, self.root.generation,
+                base_revision, first_lsn, frontier, seeds, self.crypto.clone(), false,
+            )?
+        };
         if self.root.journal_end != 0 {
-            let sealed_len = self.root.journal_end - self.root.journal_offset;
-            let (wal, scan) = FileRevisionWal::open_region_recovered(WalRegionRecovery {
-                path: self.path.clone(),
-                file: OpenOptions::new().read(true).write(true).open(&self.path)?,
-                start_offset: self.root.journal_offset,
-                end_offset: self.root.journal_end,
-                base_revision,
-                first_lsn,
-                seeded_prepares,
-                writable: false,
-                crypto: self.crypto.clone(),
-            })?;
-            if !matches!(scan.tail_status(), TailStatus::Clean)
-                || u64::try_from(scan.last_good_offset())
-                    .map_err(|_| DurabilityError::PayloadTooLarge)?
-                    != sealed_len
-            {
-                return Err(corruption(
-                    "single-file sealed journal is not a complete WAL prefix",
-                ));
+            if wal.state().next_lsn != self.root.journal_next_lsn {
+                return Err(corruption("native single-file sealed LSN is inconsistent"));
             }
             self.reopen_sealed_journal()?;
-            return Ok((wal, scan));
         }
-        let end = self.file.metadata()?.len();
-        FileRevisionWal::open_region_recovered(WalRegionRecovery {
-            path: self.path.clone(),
-            file: OpenOptions::new().read(true).write(true).open(&self.path)?,
-            start_offset: self.root.journal_offset,
-            end_offset: end,
-            base_revision,
-            first_lsn,
-            seeded_prepares,
-            writable: true,
-            crypto: self.crypto.clone(),
-        })
+        let scan = wal.state().recovery_scan();
+        Ok((wal, scan))
     }
 
-    pub(crate) fn compact_active_generation(
+    pub(crate) fn publish_generation_after_active_causal(
         &mut self,
-        wal: &mut FileRevisionWal,
+        wal: &NativeCausalAppendJournal,
+        sections: &[SingleFileSectionInput<'_>],
+        replication_source: &dyn ReplicationAuthorityFrameSource,
+        archive_outgoing: Option<HistoricalGenerationArchive>,
+        retained_historical_generations: &BTreeSet<u64>,
+        retained_historical_effects: &BTreeSet<kernel_change::RevisionEffectId>,
+        hook: &mut impl FnMut(SingleFileCheckpointFaultPoint) -> Result<(), DurabilityError>,
+    ) -> Result<SingleFileGenerationView, DurabilityError> {
+        if wal.path() != self.path
+            || wal.region_start() != self.root.journal_offset
+            || wal.state().generation != self.root.generation {
+            return Err(DurabilityError::Protocol { offset: 0,
+                reason: "native SingleFile journal is not bound to the active container generation" });
+        }
+        let next_lsn = wal.state().next_lsn;
+        let old_journal_end = self.seal_journal_boundary(next_lsn)?;
+        hook(SingleFileCheckpointFaultPoint::AfterWalSealed)?;
+        let replication_authority = self.append_replication_authority_segment(replication_source)?;
+        hook(SingleFileCheckpointFaultPoint::AfterReplicationAuthority)?;
+        let historical_sources = self.prepare_historical_publication_sources(
+            old_journal_end, next_lsn, archive_outgoing,
+            retained_historical_generations, retained_historical_effects,
+        )?;
+        hook(SingleFileCheckpointFaultPoint::AfterHistoricalSources)?;
+        let mut historical_inputs = Vec::new();
+        historical_sources.append_inputs(&mut historical_inputs);
+        let mut all_sections = Vec::with_capacity(sections.len() + historical_inputs.len());
+        all_sections.extend_from_slice(sections);
+        all_sections.extend_from_slice(&historical_inputs);
+        self.publish_next_generation_with_authority_and_hook(
+            &all_sections, replication_authority, hook,
+        )
+    }
+
+    pub(crate) fn rebase_empty_native_first_lsn(
+        &mut self, first_lsn: u64,
+    ) -> Result<(), DurabilityError> {
+        if first_lsn <= self.root.journal_first_lsn || self.root.journal_end != 0
+            || self.file.metadata()?.len() < self.root.journal_offset
+        {
+            return Err(corruption("persistence-image SingleFile LSN import requires an open first generation"));
+        }
+        let root = RootRecord {
+            slot: self.root.slot.other(),
+            sequence: self.root.sequence.checked_add(1).ok_or(DurabilityError::LsnExhausted)?,
+            journal_first_lsn: first_lsn,
+            ..self.root
+        };
+        write_root_slot(&mut self.file, root)?;
+        self.file.sync_all()?;
+        self.root = root;
+        Ok(())
+    }
+
+    pub(crate) fn compact_active_native_generation(
+        &mut self,
+        wal: &mut NativeCausalAppendJournal,
         base_revision: RevisionId,
+        frontier: &BTreeSet<RevisionEffectId>,
         seeded_prepares: &[(u64, DurableRevisionDescriptor, u32)],
         expected_durable_revision: RevisionId,
         fault: &mut impl FnMut(SingleFileCompactionIoStep) -> Result<(), DurabilityError>,
@@ -2098,38 +2417,41 @@ impl SingleFileContainer {
             expected_durable_revision,
             expected_next_lsn: plan.next_lsn,
             expected_journal_len: plan.journal_len,
+            frontier,
         };
         let (relocated, publication) =
             self.relocate_compaction_image(&plan, validation, publication, io)?;
         self.root = relocated;
 
         let sealed_len = relocated.journal_end - relocated.journal_offset;
-        let (replacement, reopened_scan) = recover_compaction_wal_with_io(
-            WalRegionRecovery {
-                path: self.path.clone(),
-                file: io
-                    .open_read_write(SingleFileCompactionIoStep::JournalReopenOpen, &self.path)
-                    .map_err(DurabilityError::Io)?,
-                start_offset: relocated.journal_offset,
-                end_offset: relocated.journal_end,
-                base_revision,
-                first_lsn: relocated.journal_first_lsn,
-                seeded_prepares,
-                writable: false,
-                crypto: self.crypto.clone(),
-            },
-            SingleFileCompactionIoStep::JournalReopenWalRead,
-            SingleFileCompactionIoStep::JournalReopenWalSeek,
-            io,
-        )?;
-        if !matches!(reopened_scan.tail_status(), TailStatus::Clean)
-            || u64::try_from(reopened_scan.last_good_offset())
-                .map_err(|_| DurabilityError::PayloadTooLarge)?
-                != sealed_len
+        let mut journal_reader = io.open_read_write(
+            SingleFileCompactionIoStep::JournalReopenOpen, &self.path,
+        ).map_err(DurabilityError::Io)?;
+        io.seek(SingleFileCompactionIoStep::JournalReopenWalSeek,
+            &mut journal_reader, SeekFrom::Start(relocated.journal_offset))
+            .map_err(DurabilityError::Io)?;
+        let mut native_header = [0_u8;4];
         {
-            return Err(corruption(
-                "single-file compacted sealed journal is not a complete WAL prefix",
-            ));
+            let mut reader = SingleFileCompactionReader {
+                io, file: &mut journal_reader,
+                read_step: SingleFileCompactionIoStep::JournalReopenWalRead,
+                seek_step: SingleFileCompactionIoStep::JournalReopenWalSeek,
+            };
+            reader.read_exact(&mut native_header).map_err(|error| eof_as_corruption(error,
+                "compacted native journal is truncated at reopen"))?;
+        }
+        if &native_header != b"CFNA" {
+            return Err(corruption("compacted native journal is missing CFNA header"));
+        }
+        let mut replacement = NativeCausalAppendJournal::open_in_region_on_file1029(
+            &self.path, self.file.try_clone()?, relocated.journal_offset, relocated.journal_end,
+            relocated.generation, base_revision, relocated.journal_first_lsn,
+            frontier, seeded_prepares, self.crypto.clone(), false,
+        )?;
+        let reopened_scan = replacement.state().recovery_scan();
+        if u64::try_from(reopened_scan.last_good_offset()).map_err(|_| DurabilityError::PayloadTooLarge)?
+            != sealed_len {
+            return Err(corruption("single-file compacted native causal journal length mismatch"));
         }
         let publication =
             publication.advance_after(|step| self.reclaim_sealed_journal_tail_with_io(io, step))?;
@@ -2159,20 +2481,21 @@ impl SingleFileContainer {
                 reason: "compacted single-file journal did not reopen at certified endpoint",
             });
         }
+        replacement.reset_region_writer_after_compaction()?;
         *wal = replacement;
         Ok(true)
     }
 
     fn prepare_compaction_plan<'a, F>(
         &mut self,
-        wal: &mut FileRevisionWal,
+        wal: &mut NativeCausalAppendJournal,
         fault: &'a mut F,
         io: &mut impl SingleFileCompactionIo,
     ) -> Result<Option<PreparedSingleFileCompaction<'a, F>>, DurabilityError>
     where
         F: FnMut(SingleFileCompactionIoStep) -> Result<(), DurabilityError>,
     {
-        if wal.path() != self.path || wal.start_offset() != self.root.journal_offset {
+        if wal.path() != self.path || wal.region_start() != self.root.journal_offset {
             return Err(DurabilityError::Protocol {
                 offset: 0,
                 reason: "single-file WAL does not belong to the active journal",
@@ -2234,9 +2557,13 @@ impl SingleFileContainer {
             return Ok(None);
         }
 
-        let next_lsn = wal.seal_for_generation_rotation_with(|file| {
-            io.sync_data(SingleFileCompactionIoStep::SourceWalSync, file)
-        })?;
+        io.sync_data(SingleFileCompactionIoStep::SourceWalSync, &self.file)
+            .map_err(DurabilityError::Io)?;
+        let next_lsn = wal.state().next_lsn;
+        if wal.region_len()
+            != journal_len {
+            return Err(corruption("native single-file compaction source length differs from certified causal journal"));
+        }
         let publication = SingleFileCompactionPublication::new(fault);
         let (old_journal_end, publication) =
             self.seal_journal_boundary_with_io(next_lsn, publication, io)?;
@@ -2571,37 +2898,32 @@ impl SingleFileContainer {
                 read_step: kind.validation_read_op(),
                 seek_step: kind.validation_seek_op(),
             };
-            let digest = hash_file_range(
-                &mut reader,
-                candidate.generation_offset,
-                candidate.generation_len,
-            )?;
-            if digest != candidate.generation_digest {
-                return Err(corruption(
-                    "single-file compacted generation digest mismatch",
-                ));
-            }
+            read_generation_view(&mut reader, candidate)?;
             validate_replication_authority_objects(&mut reader, &path, candidate, crypto.as_ref())?;
         }
-        let validation_file = io
+        let mut validation_file = io
             .open_read_write(kind.validation_open_op(), &path)
             .map_err(DurabilityError::Io)?;
-        let (_, scan) = recover_compaction_wal_with_io(
-            WalRegionRecovery {
-                path,
-                file: validation_file,
-                start_offset: candidate.journal_offset,
-                end_offset: candidate.journal_end,
-                base_revision: validation.base_revision,
-                first_lsn: candidate.journal_first_lsn,
-                seeded_prepares: validation.seeded_prepares,
-                writable: false,
-                crypto: self.crypto.clone(),
-            },
-            kind.wal_read_op(),
-            kind.wal_seek_op(),
-            io,
+        io.seek(kind.wal_seek_op(), &mut validation_file,
+            SeekFrom::Start(candidate.journal_offset)).map_err(DurabilityError::Io)?;
+        let mut probe = [0u8;4];
+        {
+            let mut reader = SingleFileCompactionReader {
+                io, file: &mut validation_file,
+                read_step: kind.wal_read_op(), seek_step: kind.wal_seek_op(),
+            };
+            reader.read_exact(&mut probe).map_err(|error| eof_as_corruption(error,
+                "native compaction journal header is truncated"))?;
+        }
+        if &probe != b"CFNA" {
+            return Err(corruption("compaction retained a framed WAL instead of CFNA"));
+        }
+        let native = NativeCausalAppendJournal::open_in_region(
+            &path, candidate.journal_offset, candidate.journal_end,
+            candidate.generation, validation.base_revision, candidate.journal_first_lsn,
+            validation.frontier, validation.seeded_prepares, self.crypto.clone(),
         )?;
+        let scan = native.state().recovery_scan();
         let logical_len =
             u64::try_from(scan.last_good_offset()).map_err(|_| DurabilityError::PayloadTooLarge)?;
         if scan.durable_revision() != validation.expected_durable_revision
@@ -2632,7 +2954,7 @@ impl SingleFileContainer {
             }
             return Ok(self.root.journal_end);
         }
-        self.file.sync_all()?;
+        io_work::sync_all(&self.file)?;
         let journal_end = self.file.metadata()?.len();
         if journal_end < self.root.journal_offset {
             return Err(corruption("single-file journal end precedes journal start"));
@@ -3317,8 +3639,7 @@ fn stored_section_len(
 }
 
 fn write_stored_section(
-    file: &mut File,
-    generation_hasher: &mut Sha256,
+    file: &mut impl Write,
     crypto: Option<&StorageAeadCodec>,
     nonce_sequence: Option<&mut StorageNonceSequence>,
     generation: u64,
@@ -3333,7 +3654,7 @@ fn write_stored_section(
             written = written
                 .checked_add(len)
                 .ok_or(DurabilityError::PayloadTooLarge)?;
-            write_dual_hashed(file, &mut digest, generation_hasher, bytes)
+            write_hashed(file, &mut digest, bytes)
         })?;
         if written != plaintext_len {
             return Err(corruption(
@@ -3358,7 +3679,7 @@ fn write_stored_section(
     );
     put_u64(&mut header[12..20], plaintext_len);
     put_u32(&mut header[20..24], chunk_count);
-    write_dual_hashed(file, &mut digest, generation_hasher, &header)?;
+    write_hashed(file, &mut digest, &header)?;
 
     let mut chunk_index = 0_u32;
     let mut written_plaintext = 0_u64;
@@ -3379,7 +3700,7 @@ fn write_stored_section(
             &context,
             chunk,
         )?;
-        write_dual_hashed(file, &mut digest, generation_hasher, &envelope)?;
+        write_hashed(file, &mut digest, &envelope)?;
         chunk_index = chunk_index
             .checked_add(1)
             .ok_or(DurabilityError::PayloadTooLarge)?;
@@ -3466,6 +3787,7 @@ fn publish_generation_to_file(
     sections: &[SingleFileSectionInput<'_>],
     replication_authority: Option<ReplicationAuthorityLocatorRoot>,
     crypto: Option<&StorageAeadCodec>,
+    hook: &mut impl FnMut(SingleFileCheckpointFaultPoint) -> Result<(), DurabilityError>,
 ) -> Result<RootRecord, DurabilityError> {
     if journal_first_lsn == 0 {
         return Err(DurabilityError::Protocol {
@@ -3494,7 +3816,9 @@ fn publish_generation_to_file(
     )?;
     let generation_digest =
         write_generation_streaming(file, generation_offset, &mut layout, sections, crypto)?;
-    file.sync_all()?;
+    hook(SingleFileCheckpointFaultPoint::AfterGenerationWritten)?;
+    io_work::sync_all(file)?;
+    hook(SingleFileCheckpointFaultPoint::AfterGenerationSynced)?;
 
     let slot = current.map_or(RootSlot::A, |root| root.slot.other());
     let root = RootRecord {
@@ -3516,7 +3840,9 @@ fn publish_generation_to_file(
         replication_authority,
     };
     write_root_slot(file, root)?;
-    file.sync_all()?;
+    hook(SingleFileCheckpointFaultPoint::AfterRootWritten)?;
+    io_work::sync_all(file)?;
+    hook(SingleFileCheckpointFaultPoint::AfterRootSynced)?;
     Ok(root)
 }
 
@@ -3617,7 +3943,7 @@ fn generation_layout(
     let mut header = [0_u8; GENERATION_HEADER_LEN];
     header[0..4].copy_from_slice(&GENERATION_MAGIC);
     put_u16(&mut header[4..6], FORMAT_VERSION);
-    put_u16(&mut header[6..8], 0);
+    put_u16(&mut header[6..8], SINGLE_FILE_AUTH_MODE);
     put_u64(&mut header[8..16], generation);
     header[16..48].copy_from_slice(&parent_digest);
     put_u32(
@@ -3645,12 +3971,23 @@ fn generation_layout(
     })
 }
 
+fn generation_manifest_digest(header: &[u8; GENERATION_HEADER_LEN], table: &[u8]) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(GENERATION_MANIFEST_DOMAIN);
+    hasher.update(header);
+    hasher.update(table);
+    hasher.finalize().into()
+}
+
 fn write_section_table_hashed(
-    file: &mut File,
-    generation_hasher: &mut Sha256,
+    file: &mut impl Write,
     generation_offset: u64,
+    header: &[u8; GENERATION_HEADER_LEN],
     descriptors: &[SingleFileSectionDescriptor],
-) -> Result<(), DurabilityError> {
+) -> Result<[u8; 32], DurabilityError> {
+    let mut manifest = Sha256::new();
+    manifest.update(GENERATION_MANIFEST_DOMAIN);
+    manifest.update(header);
     for descriptor in descriptors {
         let mut descriptor_bytes = [0_u8; SECTION_DESCRIPTOR_LEN];
         put_u16(&mut descriptor_bytes[0..2], descriptor.kind as u16);
@@ -3662,9 +3999,10 @@ fn write_section_table_hashed(
         );
         put_u64(&mut descriptor_bytes[16..24], descriptor.len);
         descriptor_bytes[24..56].copy_from_slice(&descriptor.digest);
-        write_hashed(file, generation_hasher, &descriptor_bytes)?;
+        io_work::write_all(file, &descriptor_bytes)?;
+        manifest.update(descriptor_bytes);
     }
-    Ok(())
+    Ok(manifest.finalize().into())
 }
 
 fn write_generation_streaming(
@@ -3678,14 +4016,16 @@ fn write_generation_streaming(
         .checked_add(layout.total_len)
         .ok_or(DurabilityError::PayloadTooLarge)?;
     file.set_len(generation_end)?;
+    write_generation_body_h0011(file, generation_offset, layout, sections, crypto)
+}
+
+fn write_generation_body_h0011(
+    file: &mut (impl Write + Seek), generation_offset: u64, layout: &mut GenerationLayout,
+    sections: &[SingleFileSectionInput<'_>], crypto: Option<&StorageAeadCodec>,
+) -> Result<[u8; 32], DurabilityError> {
     file.seek(SeekFrom::Start(generation_offset))?;
-    let mut generation_hasher = Sha256::new();
-    write_hashed(file, &mut generation_hasher, &layout.header)?;
-    write_zeroes_hashed(
-        file,
-        &mut generation_hasher,
-        layout.data_start - GENERATION_HEADER_LEN as u64,
-    )?;
+    io_work::write_all(file, &layout.header)?;
+    write_zeroes(file, layout.data_start - GENERATION_HEADER_LEN as u64)?;
     let mut nonce_sequence = crypto.map(|_| StorageNonceSequence::random()).transpose()?;
     let mut relative_cursor = layout.data_start;
     for ((section, descriptor), plaintext_len) in sections
@@ -3697,14 +4037,9 @@ fn write_generation_streaming(
         if relative_offset < relative_cursor {
             return Err(corruption("single-file generation section layout overlaps"));
         }
-        write_zeroes_hashed(
-            file,
-            &mut generation_hasher,
-            relative_offset - relative_cursor,
-        )?;
+        write_zeroes(file, relative_offset - relative_cursor)?;
         descriptor.digest = write_stored_section(
             file,
-            &mut generation_hasher,
             crypto,
             nonce_sequence.as_mut(),
             layout.generation,
@@ -3725,7 +4060,7 @@ fn write_generation_streaming(
             .checked_add(descriptor.len)
             .ok_or(DurabilityError::PayloadTooLarge)?;
         let aligned = align_up(relative_cursor, PAGE_SIZE)?;
-        write_zeroes_hashed(file, &mut generation_hasher, aligned - relative_cursor)?;
+        write_zeroes(file, aligned - relative_cursor)?;
         relative_cursor = aligned;
     }
     if relative_cursor != layout.table_offset {
@@ -3742,48 +4077,32 @@ fn write_generation_streaming(
             "single-file generation section table length changed",
         ));
     }
-    write_section_table_hashed(
+    let root_digest = write_section_table_hashed(
         file,
-        &mut generation_hasher,
         generation_offset,
+        &layout.header,
         &layout.descriptors,
     )?;
     let after_table = layout
         .table_offset
         .checked_add(layout.table_len)
         .ok_or(DurabilityError::PayloadTooLarge)?;
-    write_zeroes_hashed(file, &mut generation_hasher, layout.total_len - after_table)?;
-    Ok(generation_hasher.finalize().into())
+    write_zeroes(file, layout.total_len - after_table)?;
+    io_work::single_file_generation_written(layout.total_len, layout.descriptors.iter().map(|section| section.len).sum());
+    Ok(root_digest)
 }
 
-fn write_hashed(file: &mut File, hasher: &mut Sha256, bytes: &[u8]) -> Result<(), DurabilityError> {
-    file.write_all(bytes)?;
+fn write_hashed(file: &mut impl Write, hasher: &mut Sha256, bytes: &[u8]) -> Result<(), DurabilityError> {
+    io_work::write_all(file, bytes)?;
     hasher.update(bytes);
     Ok(())
 }
 
-fn write_dual_hashed(
-    file: &mut File,
-    first: &mut Sha256,
-    second: &mut Sha256,
-    bytes: &[u8],
-) -> Result<(), DurabilityError> {
-    file.write_all(bytes)?;
-    first.update(bytes);
-    second.update(bytes);
-    Ok(())
-}
-
-fn write_zeroes_hashed(
-    file: &mut File,
-    hasher: &mut Sha256,
-    mut len: u64,
-) -> Result<(), DurabilityError> {
+fn write_zeroes(file: &mut impl Write, mut len: u64) -> Result<(), DurabilityError> {
     let zeroes = [0_u8; PAGE_SIZE_USIZE];
     while len != 0 {
-        let chunk =
-            usize::try_from(len.min(PAGE_SIZE)).map_err(|_| DurabilityError::PayloadTooLarge)?;
-        write_hashed(file, hasher, &zeroes[..chunk])?;
+        let chunk = usize::try_from(len.min(PAGE_SIZE)).map_err(|_| DurabilityError::PayloadTooLarge)?;
+        io_work::write_all(file, &zeroes[..chunk])?;
         len -= chunk as u64;
     }
     Ok(())
@@ -3793,7 +4112,7 @@ fn encode_root_page(root: RootRecord) -> [u8; PAGE_SIZE_USIZE] {
     let mut page = [0_u8; PAGE_SIZE_USIZE];
     page[0..4].copy_from_slice(&ROOT_MAGIC);
     put_u16(&mut page[4..6], FORMAT_VERSION);
-    put_u16(&mut page[6..8], 0);
+    put_u16(&mut page[6..8], SINGLE_FILE_AUTH_MODE);
     put_u64(&mut page[8..16], root.sequence);
     put_u64(&mut page[16..24], root.generation);
     put_u64(&mut page[24..32], root.generation_offset);
@@ -3827,7 +4146,7 @@ fn encode_root_page(root: RootRecord) -> [u8; PAGE_SIZE_USIZE] {
 fn write_root_slot(file: &mut File, root: RootRecord) -> Result<(), DurabilityError> {
     let page = encode_root_page(root);
     file.seek(SeekFrom::Start(root.slot.offset()))?;
-    file.write_all(&page)?;
+    io_work::write_all(file, &page)?;
     Ok(())
 }
 
@@ -3860,7 +4179,7 @@ fn read_root_slot(file: &mut File, slot: RootSlot) -> Result<Option<RootRecord>,
     }
     if page[0..4] != ROOT_MAGIC
         || get_u16(&page[4..6]) != FORMAT_VERSION
-        || get_u16(&page[6..8]) != 0
+        || get_u16(&page[6..8]) != SINGLE_FILE_AUTH_MODE
         || get_u32(&page[76..80]) != 0
         || page[ROOT_AUTHORITY_END..].iter().any(|byte| *byte != 0)
     {
@@ -4018,7 +4337,12 @@ fn roots_form_valid_transition(older: RootRecord, newer: RootRecord) -> bool {
         && newer.journal_next_lsn == older.journal_next_lsn
         && newer.journal_first_lsn >= older.journal_first_lsn
         && newer.journal_first_lsn <= older.journal_next_lsn;
-    ordinary_rotation || certified_carry_forward
+    // A normalized suffix starts at the old endpoint and uses new LSNs.
+    // The sealed root commits the whole reissued suffix before it is reopened.
+    let normalized_suffix_reissue = newer.journal_end >= newer.journal_offset
+        && newer.journal_first_lsn == older.journal_next_lsn
+        && newer.journal_next_lsn > newer.journal_first_lsn;
+    ordinary_rotation || certified_carry_forward || normalized_suffix_reissue
 }
 
 fn rewrite_root_journal_boundary(
@@ -4039,7 +4363,7 @@ fn rewrite_root_journal_boundary(
         ..current
     };
     write_root_slot(file, next)?;
-    file.sync_all()?;
+    io_work::sync_all(file)?;
     Ok(next)
 }
 
@@ -4059,12 +4383,6 @@ fn validate_authoritative_generation(
     }
     if root.journal_end != 0 && root.journal_end > file_len {
         return Err(corruption("authoritative single-file journal is truncated"));
-    }
-    let digest = hash_file_range(file, root.generation_offset, root.generation_len)?;
-    if digest != root.generation_digest {
-        return Err(corruption(
-            "authoritative single-file generation digest mismatch",
-        ));
     }
     let view = read_generation_view(file, root)?;
     if view.generation != root.generation
@@ -4090,8 +4408,8 @@ fn validate_replication_authority_objects<R: Read + Seek>(
     replay_indexed_segment_object_chain(file, &index, crypto, &mut journal)
 }
 
-fn read_generation_view(
-    file: &mut File,
+fn read_generation_view<R: Read + Seek>(
+    file: &mut R,
     root: RootRecord,
 ) -> Result<SingleFileGenerationView, DurabilityError> {
     let header = read_generation_header(file, root)?;
@@ -4105,6 +4423,9 @@ fn read_generation_view(
     ))?;
     file.read_exact(&mut table)
         .map_err(|error| eof_as_corruption(error, "single-file section table is truncated"))?;
+    if generation_manifest_digest(&header.raw_bytes, &table) != root.generation_digest {
+        return Err(corruption("single-file generation manifest digest mismatch"));
+    }
     let sections = decode_section_table(
         &table,
         header.section_count,
@@ -4128,6 +4449,7 @@ fn read_generation_view(
 }
 
 struct DecodedGenerationHeader {
+    raw_bytes: [u8; GENERATION_HEADER_LEN],
     generation: u64,
     parent_digest: [u8; 32],
     section_count: usize,
@@ -4136,8 +4458,8 @@ struct DecodedGenerationHeader {
     table_offset: u64,
 }
 
-fn read_generation_header(
-    file: &mut File,
+fn read_generation_header<R: Read + Seek>(
+    file: &mut R,
     root: RootRecord,
 ) -> Result<DecodedGenerationHeader, DurabilityError> {
     let mut header = [0_u8; GENERATION_HEADER_LEN];
@@ -4146,7 +4468,7 @@ fn read_generation_header(
         .map_err(|error| eof_as_corruption(error, "single-file generation header is truncated"))?;
     if header[0..4] != GENERATION_MAGIC
         || get_u16(&header[4..6]) != FORMAT_VERSION
-        || get_u16(&header[6..8]) != 0
+        || get_u16(&header[6..8]) != SINGLE_FILE_AUTH_MODE
         || get_u32(&header[52..56]) != 0
         || header[GENERATION_HEADER_DIGEST_OFFSET + 32..]
             .iter()
@@ -4194,6 +4516,7 @@ fn read_generation_header(
         return Err(corruption("single-file generation layout mismatch"));
     }
     Ok(DecodedGenerationHeader {
+        raw_bytes: header,
         generation,
         parent_digest,
         section_count,
@@ -4282,26 +4605,6 @@ fn validate_section_inputs(sections: &[SingleFileSectionInput<'_>]) -> Result<()
         }
     }
     Ok(())
-}
-
-fn hash_file_range<R: Read + Seek>(
-    file: &mut R,
-    offset: u64,
-    len: u64,
-) -> Result<[u8; 32], DurabilityError> {
-    file.seek(SeekFrom::Start(offset))?;
-    let mut remaining = len;
-    let mut buffer = [0_u8; IO_BUFFER_SIZE];
-    let mut hasher = Sha256::new();
-    while remaining != 0 {
-        let chunk = usize::try_from(remaining.min(buffer.len() as u64))
-            .map_err(|_| DurabilityError::PayloadTooLarge)?;
-        file.read_exact(&mut buffer[..chunk])
-            .map_err(|error| eof_as_corruption(error, "single-file generation is truncated"))?;
-        hasher.update(&buffer[..chunk]);
-        remaining -= chunk as u64;
-    }
-    Ok(hasher.finalize().into())
 }
 
 fn sync_parent(path: &Path) -> Result<(), DurabilityError> {
@@ -4397,34 +4700,54 @@ mod tests {
         ]
     }
 
-    fn descriptor(source: u64, target: u64, value: i64) -> DurableRevisionDescriptor {
-        let registry = SemanticRegistry::default();
-        let context = SemanticContext {
-            schema: Schema::new(SchemaRevisionId::new(7)),
-            environment: SemanticEnvironment::new(SemanticEnvId::new(9)),
-        };
-        let target_revision = kernel_revision::Revision::build(
-            RevisionId::new(target),
-            &context,
-            &registry,
-            DatabaseState::default(),
-        )
-        .unwrap();
-        DurableRevisionDescriptor::relation_data(
-            ClientTransactionId::new(u128::from(target)),
-            RevisionId::new(source),
-            &target_revision,
-            target_revision.semantic_revision(),
-            vec![DurableRelationMutation {
-                relation: SemanticId::new(11),
-                inserted: vec![vec![Value::I64(value)]],
-                removed: Vec::new(),
-                object_field_writes: Vec::new(),
-                authorization: crate::DurableRelationAuthorization::default(),
-            }],
-            &registry,
-        )
-        .unwrap()
+    #[test]
+    fn cont1075_section_exact_reads_preserve_chunk_authentication() {
+        let bytes: Vec<u8> = (0..ENCRYPTED_SECTION_CHUNK_SIZE * 2 + 19)
+            .map(|i| (i % 251) as u8).collect();
+        for encrypted in [false, true] {
+            let path = test_file("cont1075-exact-chunk-reads");
+            let encryption = if encrypted {
+                StorageEncryption::aes256_gcm_siv(StorageEncryptionKey::try_new([0x57; 32]).unwrap())
+            } else { StorageEncryption::None };
+            let mut store = SingleFileContainer::create_with_encryption(&path,
+                &sections(&bytes, b"metadata"), &encryption).unwrap();
+            let view = store.generation_view().unwrap();
+            let section = view.sections.iter().find(|s| s.kind == SingleFileSectionKind::Checkpoint).unwrap();
+            let offset = section.offset + section.len - 1;
+            let verified = store.with_section_reader(SingleFileSectionKind::Checkpoint, 0, |reader, len| {
+                assert_eq!(len as usize, bytes.len());
+                let mut scratch = vec![0u8; ENCRYPTED_SECTION_CHUNK_SIZE + 7];
+                let mut at = 0usize;
+                for n in [1, 16, ENCRYPTED_SECTION_CHUNK_SIZE - 19, 7, ENCRYPTED_SECTION_CHUNK_SIZE + 7, 7] {
+                    reader.read_exact(&mut scratch[..n])?;
+                    assert_eq!(&scratch[..n], &bytes[at..at+n]);
+                    at += n;
+                }
+                reader.read_exact(&mut scratch[..bytes.len()-at])?;
+                assert_eq!(&scratch[..bytes.len()-at], &bytes[at..]);
+                assert_eq!(reader.read_exact(&mut [0u8;1]).unwrap_err().kind(), std::io::ErrorKind::UnexpectedEof);
+                Ok(())
+            }).unwrap();
+            assert_eq!(verified, Some(()));
+            assert!(store.with_section_reader(SingleFileSectionKind::Checkpoint, 0, |reader, _| {
+                reader.read_exact(&mut [0u8; 1])?;
+                Ok(())
+            }).is_err(), "partial consumption must not certify");
+            drop(store);
+            let mut file = OpenOptions::new().read(true).write(true).open(&path).unwrap();
+            file.seek(SeekFrom::Start(offset)).unwrap();
+            let mut byte = [0]; file.read_exact(&mut byte).unwrap(); byte[0] ^= 1;
+            file.seek(SeekFrom::Start(offset)).unwrap(); file.write_all(&byte).unwrap(); file.sync_all().unwrap();
+            drop(file);
+            let mut store = SingleFileContainer::open_with_encryption(&path, &encryption).unwrap();
+            assert!(store.with_section_reader(SingleFileSectionKind::Checkpoint, 0, |reader, _| {
+                let mut scratch = [0u8; 16];
+                for _ in 0..bytes.len()/16 { reader.read_exact(&mut scratch)?; }
+                reader.read_exact(&mut scratch[..bytes.len()%16])?;
+                Ok(())
+            }).is_err());
+            drop(store); fs::remove_file(path).unwrap();
+        }
     }
 
     #[test]
@@ -4482,6 +4805,79 @@ mod tests {
                 .unwrap(),
             Some(b"metadata-3".to_vec())
         );
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn committed_head_commitment_is_bound_to_single_file_generation() {
+        let path = test_file("committed-head");
+        let head = SingleFileCommittedHead {
+            checkpoint_revision: RevisionId::new(1),
+            head_revision: RevisionId::new(1),
+            causal_floor: RevisionId::new(1),
+            next_wal_lsn: 1,
+            schema_root_digest: [0x11; 32],
+            physical_root_digest: [0x22; 32],
+            history_root_digest: [0x33; 32],
+            receipt_root_digest: [0x44; 32],
+        };
+        let encoded = head.encode().unwrap();
+        let inputs = [
+            SingleFileSectionInput::bytes(SingleFileSectionKind::Checkpoint, 0, b"checkpoint-1"),
+            SingleFileSectionInput::bytes(SingleFileSectionKind::Metadata, 0, b"metadata-1"),
+            SingleFileSectionInput::committed_head(&encoded),
+        ];
+        let store = SingleFileContainer::create(&path, &inputs).unwrap();
+        drop(store);
+        let mut reopened = SingleFileContainer::open(&path).unwrap();
+        assert_eq!(reopened.read_current_committed_head_candidate().unwrap(), Some(head));
+        assert_eq!(reopened.read_committed_head().unwrap(), Some(head));
+        drop(reopened);
+
+        // Orphan bytes or an unconfirmed WAL tail must not be misidentified as
+        // an already-published complete head.
+        let mut file = OpenOptions::new().append(true).open(&path).unwrap();
+        file.write_all(b"orphaned-page").unwrap();
+        file.sync_data().unwrap();
+        drop(file);
+        let mut reopened = SingleFileContainer::open(&path).unwrap();
+        assert!(reopened.read_current_committed_head_candidate().unwrap().is_none());
+        assert_eq!(reopened.read_committed_head().unwrap(), Some(head));
+        drop(reopened);
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn committed_head_commitment_rejects_section_corruption() {
+        let path = test_file("committed-head-corruption");
+        let head = SingleFileCommittedHead {
+            checkpoint_revision: RevisionId::new(1),
+            head_revision: RevisionId::new(1),
+            causal_floor: RevisionId::new(1),
+            next_wal_lsn: 1,
+            schema_root_digest: [1; 32],
+            physical_root_digest: [2; 32],
+            history_root_digest: [3; 32],
+            receipt_root_digest: [4; 32],
+        };
+        let encoded = head.encode().unwrap();
+        let inputs = [
+            SingleFileSectionInput::bytes(SingleFileSectionKind::Checkpoint, 0, b"checkpoint-1"),
+            SingleFileSectionInput::bytes(SingleFileSectionKind::Metadata, 0, b"metadata-1"),
+            SingleFileSectionInput::committed_head(&encoded),
+        ];
+        let mut store = SingleFileContainer::create(&path, &inputs).unwrap();
+        let view = store.generation_view().unwrap();
+        let section = view.sections.iter().find(|section| section.kind == SingleFileSectionKind::CommittedHead).unwrap();
+        let offset = section.offset + 90;
+        drop(store);
+        let mut file = OpenOptions::new().write(true).open(&path).unwrap();
+        file.seek(SeekFrom::Start(offset)).unwrap();
+        file.write_all(&[0xff]).unwrap();
+        file.sync_data().unwrap();
+        drop(file);
+        let mut reopened = SingleFileContainer::open(&path).unwrap();
+        assert!(reopened.read_committed_head().is_err());
         fs::remove_file(path).unwrap();
     }
 
@@ -4547,192 +4943,6 @@ mod tests {
             Some(checkpoint)
         );
         fs::remove_file(path).unwrap();
-    }
-
-    #[test]
-    fn single_file_live_wal_roundtrips_without_sidecar() {
-        let path = test_file("live-wal");
-        let mut store =
-            SingleFileContainer::create(&path, &sections(b"checkpoint-1", b"metadata-1")).unwrap();
-        let (mut wal, initial) = store
-            .open_journal_recovered(RevisionId::new(1), 1, &[])
-            .unwrap();
-        assert_eq!(initial.durable_revision(), RevisionId::new(1));
-        let prepared = wal.durably_prepare(&descriptor(1, 2, 11)).unwrap();
-        wal.durably_commit(prepared).unwrap();
-        drop(wal);
-        drop(store);
-
-        let mut reopened = SingleFileContainer::open(&path).unwrap();
-        let (_wal, recovered) = reopened
-            .open_journal_recovered(RevisionId::new(1), 1, &[])
-            .unwrap();
-        assert_eq!(recovered.durable_revision(), RevisionId::new(2));
-        assert_eq!(recovered.next_lsn(), 3);
-        fs::remove_file(path).unwrap();
-    }
-
-    #[test]
-    fn torn_single_file_wal_tail_is_truncated_inside_container() {
-        let path = test_file("torn-wal");
-        let mut store =
-            SingleFileContainer::create(&path, &sections(b"checkpoint-1", b"metadata-1")).unwrap();
-        let journal_offset = store.generation_view().unwrap().journal_offset;
-        let (mut wal, _) = store
-            .open_journal_recovered(RevisionId::new(1), 1, &[])
-            .unwrap();
-        let prepared = wal.durably_prepare(&descriptor(1, 2, 12)).unwrap();
-        wal.durably_commit(prepared).unwrap();
-        drop(wal);
-        drop(store);
-
-        let good_len = fs::metadata(&path).unwrap().len();
-        let mut file = OpenOptions::new().append(true).open(&path).unwrap();
-        file.write_all(b"CFWL\0\0\0").unwrap();
-        file.sync_all().unwrap();
-        drop(file);
-
-        let mut reopened = SingleFileContainer::open(&path).unwrap();
-        let (mut wal, recovered) = reopened
-            .open_journal_recovered(RevisionId::new(1), 1, &[])
-            .unwrap();
-        assert_eq!(recovered.durable_revision(), RevisionId::new(2));
-        assert_eq!(fs::metadata(&path).unwrap().len(), good_len);
-        assert!(good_len > journal_offset);
-        let prepared = wal.durably_prepare(&descriptor(2, 3, 13)).unwrap();
-        wal.durably_commit(prepared).unwrap();
-        drop(wal);
-        fs::remove_file(path).unwrap();
-    }
-
-    #[test]
-    fn sealed_journal_makes_orphan_generation_recoverable_without_guessing() {
-        let path = test_file("sealed-orphan");
-        let mut store =
-            SingleFileContainer::create(&path, &sections(b"checkpoint-1", b"metadata-1")).unwrap();
-        let (mut wal, _) = store
-            .open_journal_recovered(RevisionId::new(1), 1, &[])
-            .unwrap();
-        let prepared = wal.durably_prepare(&descriptor(1, 2, 14)).unwrap();
-        wal.durably_commit(prepared).unwrap();
-        wal.durability_barrier().unwrap();
-        let next_lsn = wal.next_lsn();
-        drop(wal);
-        let sealed_end = store.seal_journal_boundary(next_lsn).unwrap();
-        let root = store.root;
-        let orphan_offset = align_up(sealed_end, PAGE_SIZE).unwrap();
-        let orphan_sections = sections(b"checkpoint-2", b"metadata-2");
-        let mut layout = generation_layout(
-            2,
-            root.generation_digest,
-            orphan_offset,
-            &orphan_sections,
-            None,
-        )
-        .unwrap();
-        store.file.set_len(orphan_offset).unwrap();
-        write_generation_streaming(
-            &mut store.file,
-            orphan_offset,
-            &mut layout,
-            &orphan_sections,
-            None,
-        )
-        .unwrap();
-        store.file.sync_all().unwrap();
-        drop(store);
-
-        let mut reopened = SingleFileContainer::open(&path).unwrap();
-        assert_eq!(reopened.generation(), 1);
-        let (mut wal, recovered) = reopened
-            .open_journal_recovered(RevisionId::new(1), 1, &[])
-            .unwrap();
-        assert_eq!(recovered.durable_revision(), RevisionId::new(2));
-        assert_eq!(recovered.next_lsn(), 3);
-        assert_eq!(fs::metadata(&path).unwrap().len(), sealed_end);
-        let prepared = wal.durably_prepare(&descriptor(2, 3, 15)).unwrap();
-        wal.durably_commit(prepared).unwrap();
-        drop(wal);
-        fs::remove_file(path).unwrap();
-    }
-
-    #[test]
-    fn wal_rotation_carries_exact_next_lsn_into_new_generation() {
-        let path = test_file("wal-rotation");
-        let mut store =
-            SingleFileContainer::create(&path, &sections(b"checkpoint-1", b"metadata-1")).unwrap();
-        let (mut wal, _) = store
-            .open_journal_recovered(RevisionId::new(1), 1, &[])
-            .unwrap();
-        let prepared = wal.durably_prepare(&descriptor(1, 2, 16)).unwrap();
-        wal.durably_commit(prepared).unwrap();
-        let view = store
-            .publish_generation_after_wal(wal, &sections(b"checkpoint-2", b"metadata-2"))
-            .unwrap();
-        assert_eq!(view.generation, 2);
-        assert_eq!(view.journal_first_lsn, 3);
-        assert_eq!(view.journal_end, None);
-        let (mut wal2, scan2) = store
-            .open_journal_recovered(RevisionId::new(2), 3, &[])
-            .unwrap();
-        assert_eq!(scan2.next_lsn(), 3);
-        let prepared = wal2.durably_prepare(&descriptor(2, 3, 17)).unwrap();
-        wal2.durably_commit(prepared).unwrap();
-        drop(wal2);
-        drop(store);
-
-        let mut reopened = SingleFileContainer::open(&path).unwrap();
-        let (_wal, recovered) = reopened
-            .open_journal_recovered(RevisionId::new(2), 3, &[])
-            .unwrap();
-        assert_eq!(recovered.durable_revision(), RevisionId::new(3));
-        assert_eq!(recovered.next_lsn(), 5);
-        fs::remove_file(path).unwrap();
-    }
-
-    #[test]
-    fn every_single_file_wal_prefix_exposes_only_fully_durable_commits() {
-        let source = test_file("wal-prefix-source");
-        let mut store =
-            SingleFileContainer::create(&source, &sections(b"checkpoint-10", b"metadata-10"))
-                .unwrap();
-        let journal_offset = store.generation_view().unwrap().journal_offset;
-        let (mut wal, _) = store
-            .open_journal_recovered(RevisionId::new(10), 1, &[])
-            .unwrap();
-        let first = wal.durably_prepare(&descriptor(10, 20, 20)).unwrap();
-        wal.durably_commit(first).unwrap();
-        let first_end = fs::metadata(&source).unwrap().len();
-        let second = wal.durably_prepare(&descriptor(20, 30, 30)).unwrap();
-        wal.durably_commit(second).unwrap();
-        let second_end = fs::metadata(&source).unwrap().len();
-        drop(wal);
-        drop(store);
-
-        for cut in journal_offset..=second_end {
-            let candidate = test_file("wal-prefix-cut");
-            fs::copy(&source, &candidate).unwrap();
-            OpenOptions::new()
-                .write(true)
-                .open(&candidate)
-                .unwrap()
-                .set_len(cut)
-                .unwrap();
-            let mut reopened = SingleFileContainer::open(&candidate).unwrap();
-            let (_wal, scan) = reopened
-                .open_journal_recovered(RevisionId::new(10), 1, &[])
-                .unwrap();
-            let expected = if cut >= second_end {
-                RevisionId::new(30)
-            } else if cut >= first_end {
-                RevisionId::new(20)
-            } else {
-                RevisionId::new(10)
-            };
-            assert_eq!(scan.durable_revision(), expected, "cut={cut}");
-            fs::remove_file(candidate).unwrap();
-        }
-        fs::remove_file(source).unwrap();
     }
 
     #[test]
@@ -4814,6 +5024,25 @@ mod tests {
     }
 
     #[test]
+    fn obsolete_flat_generation_authority_is_not_accepted_as_manifest_authority() {
+        let path = test_file("obsolete-flat-root");
+        let store = SingleFileContainer::create(&path, &sections(b"checkpoint", b"metadata")).unwrap();
+        let root = store.root;
+        drop(store);
+        let mut file = OpenOptions::new().read(true).write(true).open(&path).unwrap();
+        let mut page = encode_root_page(root);
+        page[6..8].copy_from_slice(&0_u16.to_le_bytes());
+        let digest = sha256(&page[..ROOT_DIGEST_OFFSET]);
+        page[ROOT_DIGEST_OFFSET..ROOT_DIGEST_OFFSET + 32].copy_from_slice(&digest);
+        file.seek(SeekFrom::Start(root.slot.offset())).unwrap();
+        file.write_all(&page).unwrap();
+        file.sync_all().unwrap();
+        drop(file);
+        assert!(SingleFileContainer::open(&path).is_err());
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn valid_new_root_pointing_to_corrupt_generation_never_falls_back() {
         let path = test_file("no-fallback");
         let mut store =
@@ -4828,8 +5057,9 @@ mod tests {
             .write(true)
             .open(&path)
             .unwrap();
+        let header = read_generation_header(&mut file, root2).unwrap();
         file.seek(SeekFrom::Start(
-            root2.generation_offset + root2.generation_len - 1,
+            root2.generation_offset + header.table_offset + 24,
         ))
         .unwrap();
         file.write_all(&[0x7f]).unwrap();
@@ -4838,7 +5068,7 @@ mod tests {
         assert!(matches!(
             SingleFileContainer::open(&path),
             Err(DurabilityError::Corruption {
-                reason: "authoritative single-file generation digest mismatch",
+                reason: "single-file generation manifest digest mismatch",
                 ..
             })
         ));
@@ -4857,7 +5087,6 @@ mod tests {
             .find(|section| section.kind == SingleFileSectionKind::Checkpoint)
             .unwrap()
             .clone();
-        let root = store.root;
         drop(store);
         let mut file = OpenOptions::new()
             .read(true)
@@ -4866,14 +5095,10 @@ mod tests {
             .unwrap();
         file.seek(SeekFrom::Start(checkpoint.offset)).unwrap();
         file.write_all(b"X").unwrap();
-        let generation_digest =
-            hash_file_range(&mut file, root.generation_offset, root.generation_len).unwrap();
-        let mut rewritten = root;
-        rewritten.generation_digest = generation_digest;
-        write_root_slot(&mut file, rewritten).unwrap();
         file.sync_all().unwrap();
         drop(file);
         let mut reopened = SingleFileContainer::open(&path).unwrap();
+        assert!(reopened.audit_current_generation().is_err());
         assert!(matches!(
             reopened.read_section(SingleFileSectionKind::Checkpoint, 0),
             Err(DurabilityError::Corruption {
@@ -5103,5 +5328,131 @@ mod tests {
             }) if version == FORMAT_VERSION + 1
         ));
         fs::remove_file(path).unwrap();
+    }
+
+    fn native_test_descriptor(source: u64, target: u64, value: i64) -> DurableRevisionDescriptor {
+        let registry = kernel_semantics::SemanticRegistry::default();
+        let context = kernel_schema::SemanticContext {
+            schema: kernel_schema::Schema::new(kernel_types::SchemaRevisionId::new(7)),
+            environment: kernel_schema::SemanticEnvironment::new(kernel_types::SemanticEnvId::new(9)),
+        };
+        let target_revision = kernel_revision::Revision::build(
+            RevisionId::new(target), &context, &registry, kernel_model::DatabaseState::default(),
+        ).unwrap();
+        DurableRevisionDescriptor::relation_data(
+            kernel_types::ClientTransactionId::new(u128::from(target)),
+            RevisionId::new(source), &target_revision, target_revision.semantic_revision(),
+            vec![crate::DurableRelationMutation {
+                relation: kernel_types::SemanticId::new(11),
+                inserted: vec![vec![kernel_model::Value::I64(value)]],
+                removed: Vec::new(), object_field_writes: Vec::new(),
+                authorization: crate::DurableRelationAuthorization::default(),
+            }], &registry,
+        ).unwrap()
+    }
+
+    fn native_test_effect(
+        descriptor: &DurableRevisionDescriptor,
+        prerequisites: BTreeSet<RevisionEffectId>,
+    ) -> crate::domain::DurableRevisionEffectRecord {
+        crate::domain::DurableRevisionEffectRecord {
+            atomic_group1213: None,
+            id: descriptor.revision_effect_id.unwrap_or(
+                RevisionEffectId(descriptor.transaction_id.raw()),
+            ),
+            prerequisites,
+            transaction_epoch: descriptor.idempotency_epoch,
+            transaction_id: descriptor.transaction_id,
+            intent: descriptor.intent.clone(),
+            change: descriptor.change.canonical_causal_projection(),
+            source_revision: descriptor.source_revision,
+            target_revision: descriptor.target_revision,
+        }
+    }
+
+    #[test]
+    fn cont963_single_file_native_causal_recovery_has_no_sidecar() {
+        for encrypted in [false, true] {
+            let path = test_file(if encrypted {"cont963-aes"} else {"cont963-plain"});
+            let encryption = crate::storage_encryption::StorageEncryption::aes256_gcm_siv(
+                crate::storage_encryption::StorageEncryptionKey::try_new([0x93; 32]).unwrap(),
+            );
+            let mut container = if encrypted {
+                SingleFileContainer::create_with_encryption(
+                    &path, &sections(b"checkpoint", b"metadata"), &encryption,
+                )
+            } else {
+                SingleFileContainer::create(&path, &sections(b"checkpoint", b"metadata"))
+            }.unwrap();
+            let (mut journal, initial) = container.open_native_journal_recovered(
+                RevisionId::new(1), 1, &BTreeSet::new(), &[],
+            ).unwrap();
+            assert_eq!(initial.durable_revision(), RevisionId::new(1));
+            let descriptor = native_test_descriptor(1, 2, 11);
+            let effect = native_test_effect(&descriptor, BTreeSet::new());
+            let token = journal.prepare(&descriptor).unwrap();
+            journal.commit(token, &effect).unwrap();
+            drop(journal);
+            drop(container);
+            let mut reopened = if encrypted {
+                SingleFileContainer::open_with_encryption(&path, &encryption)
+            } else {
+                SingleFileContainer::open(&path)
+            }.unwrap();
+            let (mut journal, recovered) = reopened.open_native_journal_recovered(
+                RevisionId::new(1), 1, &BTreeSet::new(), &[],
+            ).unwrap();
+            assert_eq!(recovered.durable_revision(), RevisionId::new(2));
+            assert_eq!(recovered.next_lsn(), 3);
+            let next = native_test_descriptor(2, 3, 12);
+            let next_effect = native_test_effect(&next, BTreeSet::from([effect.id]));
+            let token = journal.prepare(&next).unwrap();
+            journal.commit(token, &next_effect).unwrap();
+            drop(journal);
+            drop(reopened);
+            assert_eq!(std::fs::read_dir(path.parent().unwrap()).unwrap()
+                .filter_map(Result::ok)
+                .filter(|entry| entry.path().file_stem() == path.file_stem())
+                .count(), 1);
+            let mut final_container = if encrypted {
+                SingleFileContainer::open_with_encryption(&path, &encryption)
+            } else {SingleFileContainer::open(&path)}.unwrap();
+            let (_, final_scan) = final_container.open_native_journal_recovered(
+                RevisionId::new(1), 1, &BTreeSet::new(), &[],
+            ).unwrap();
+            assert_eq!(final_scan.durable_revision(), RevisionId::new(3));
+            drop(final_container);
+            std::fs::remove_file(path).unwrap();
+        }
+    }
+
+    #[test]
+    fn cont963_single_file_torn_native_tail_recovers_issued_prefix() {
+        let path = test_file("cont963-torn");
+        let mut container = SingleFileContainer::create(
+            &path, &sections(b"checkpoint", b"metadata"),
+        ).unwrap();
+        let (mut journal, _) = container.open_native_journal_recovered(
+            RevisionId::new(1), 1, &BTreeSet::new(), &[],
+        ).unwrap();
+        let first = native_test_descriptor(1, 2, 17);
+        let effect = native_test_effect(&first, BTreeSet::new());
+        let token = journal.prepare(&first).unwrap();
+        journal.commit(token, &effect).unwrap();
+        drop(journal);
+        drop(container);
+        let complete = std::fs::metadata(&path).unwrap().len();
+        let mut file = OpenOptions::new().append(true).open(&path).unwrap();
+        file.write_all(&[12, 0, 0]).unwrap();
+        file.sync_all().unwrap();
+        drop(file);
+        let mut reopened = SingleFileContainer::open(&path).unwrap();
+        let (_, scan) = reopened.open_native_journal_recovered(
+            RevisionId::new(1), 1, &BTreeSet::new(), &[],
+        ).unwrap();
+        assert_eq!(scan.durable_revision(), RevisionId::new(2));
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), complete);
+        drop(reopened);
+        std::fs::remove_file(path).unwrap();
     }
 }

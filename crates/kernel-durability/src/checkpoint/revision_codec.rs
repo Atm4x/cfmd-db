@@ -1,16 +1,18 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
+use std::sync::Arc;
 
+use kernel_model::{Carrier, CarrierSemanticCoordinate};
 use kernel_revision::Revision;
 use kernel_schema::{
     AccessCapabilityDef, AccessRoleDef, CapabilityDef, ExactAggregateMeasureExpr,
     ExactAggregateRange, ExactMeasureConstraint, FieldDef, FieldRule, FiniteF64, ModelRuleExpr,
-    ModuleDigest, OrphanPolicyDef, OwnedRelationshipDef, PermissionCoordinate, RelationDef,
-    RelationSemantics, RuleOrderComparison, RuleValueExpr, Schema, SchemaAccess, SemanticContext,
-    SemanticEnvironment, SemanticRuleExpr, Symbol, TextPattern,
+    ModuleDigest, ObjectDef, OrphanPolicyDef, OwnedRelationshipDef, PermissionCoordinate,
+    RelationDef, RelationSemantics, RuleOrderComparison, RuleValueExpr, Schema, SchemaAccess,
+    SemanticContext, SemanticEnvironment, SemanticRuleExpr, Symbol, TextPattern,
 };
 use kernel_semantics::SemanticRegistry;
-use kernel_types::{RevisionId, SchemaRevisionId, SemanticEnvId, SemanticId};
+use kernel_types::{RevisionId, SchemaRevisionId, SemanticEnvId, SemanticId, StableRowHandle};
 
 use crate::binary_codec::{
     BinarySink, BinarySource, CountingBinarySink, Cursor, ReadBinarySource, StreamingBinarySink,
@@ -25,7 +27,7 @@ use super::semantic_codec::{
 };
 use super::state_codec::{decode_state, decode_type_expr, encode_state, encode_type_expr};
 
-pub(crate) const CHECKPOINT_CODEC_VERSION: u16 = 1;
+pub(crate) const CHECKPOINT_CODEC_VERSION: u16 = 3;
 
 pub(crate) fn encode_revision(revision: &Revision) -> Result<Vec<u8>, CodecError> {
     let mut out = Vec::new();
@@ -48,6 +50,89 @@ pub(crate) fn stream_revision(
     sink.finish()
 }
 
+/// Canonical v3 checkpoint encoding without constructing a full Revision or a
+/// second row payload. Rows are borrowed from a pinned Physical cursor; B1
+/// handles and Carrier metadata are consumed in exactly the same rank order.
+/// The independent source-native decoder validates this stream on recovery.
+pub fn stream_source_native_revision457(
+    id: RevisionId,
+    context: &SemanticContext,
+    non_relation: kernel_model::ModelNonRelationView<'_>,
+    source: &dyn crate::store::SourceIssuedCheckpointLineage457,
+    emit: &mut dyn FnMut(&[u8]) -> Result<(), DurabilityError>,
+) -> Result<(), DurabilityError> {
+    use super::state_codec::encode_non_relation_view457;
+    if source.source_revision() != id || source.semantic_context() != context {
+        return Err(DurabilityError::Protocol {
+            offset: 0,
+            reason: "Physical checkpoint source does not bind semantic head",
+        });
+    }
+    let mut sink = StreamingBinarySink::new(emit);
+    push_u16(&mut sink, CHECKPOINT_CODEC_VERSION);
+    push_u64(&mut sink, id.raw());
+    encode_context(&mut sink, context)?;
+    encode_non_relation_view457(&mut sink, non_relation)?;
+    let relations: Vec<_> = context.schema.relations().map(|r| r.id).collect();
+    push_len(&mut sink, relations.len())?;
+    for &relation in &relations {
+        push_u128(&mut sink, relation.raw());
+        let mut expected = 0usize;
+        source.visit_handles(relation, &mut |_| {
+            expected = expected.checked_add(1).ok_or(DurabilityError::PayloadTooLarge)?;
+            Ok(())
+        })?;
+        push_len(&mut sink, expected)?;
+        let mut actual = 0usize;
+        source.visit_occurrences(relation, &mut |handle, row| {
+            actual = actual.checked_add(1).ok_or(DurabilityError::PayloadTooLarge)?;
+            if actual > expected {
+                return Err(DurabilityError::Protocol { offset: 0, reason: "Physical checkpoint rows exceed B1 count" });
+            }
+            let _ = handle; // B1 order is independently checked below for lineage.
+            push_len(&mut sink, row.len())?;
+            for value in row { crate::binary_codec::encode_value(&mut sink, value, 0)?; }
+            Ok(())
+        })?;
+        if actual != expected {
+            return Err(DurabilityError::Protocol { offset: 0, reason: "Physical checkpoint rows differ from B1 count" });
+        }
+    }
+    // Every rowless relation is Carrier-owned: an explicit empty sequence is
+    // still recorded for an empty relation. Never assume a legacy v1 origin.
+    push_len(&mut sink, relations.len())?;
+    for &relation in &relations {
+        push_u128(&mut sink, relation.raw());
+        let mut expected = 0usize;
+        source.visit_handles(relation, &mut |_| { expected = expected.checked_add(1).ok_or(DurabilityError::PayloadTooLarge)?; Ok(()) })?;
+        push_len(&mut sink, expected)?;
+        let mut rank = 0usize;
+        source.visit_carrier_lineage457(relation, &mut |handle, birth, coordinates| {
+            if birth > id || rank == expected {
+                return Err(DurabilityError::Protocol { offset: 0, reason: "Carrier lineage beyond checkpoint epoch or count" });
+            }
+            // Ordering is part of the source-issued lineage capability. The
+            // independent checkpoint decoder rechecks every encoded handle
+            // against the separately pinned B1 cursor before admission.
+            push_u64(&mut sink, birth.raw());
+            push_u64(&mut sink, u64::try_from(handle.slot).map_err(|_| DurabilityError::PayloadTooLarge)?);
+            push_u64(&mut sink, handle.generation);
+            push_len(&mut sink, coordinates.len())?;
+            for coordinate in coordinates {
+                push_u128(&mut sink, coordinate.coordinate().raw());
+                push_u128(&mut sink, coordinate.equivalence().raw());
+                push_bytes(&mut sink, coordinate.key())?;
+            }
+            rank += 1;
+            Ok(())
+        })?;
+        if rank != expected {
+            return Err(DurabilityError::Protocol { offset: 0, reason: "Carrier lineage cardinality differs from Physical" });
+        }
+    }
+    sink.finish()
+}
+
 pub(crate) fn encode_revision_into(
     out: &mut impl BinarySink,
     revision: &Revision,
@@ -56,6 +141,7 @@ pub(crate) fn encode_revision_into(
     push_u64(out, revision.id().raw());
     encode_context(out, revision.semantic_context())?;
     encode_state(out, revision.state())?;
+    encode_carrier_relation_roots(out, revision)?;
     Ok(())
 }
 
@@ -64,7 +150,7 @@ pub(crate) fn decode_revision(
     registry: &SemanticRegistry,
 ) -> Result<Revision, DurabilityError> {
     let mut cursor = Cursor::new(bytes);
-    decode_revision_from_cursor(&mut cursor, registry)
+    decode_revision_from_cursor(&mut cursor, registry, None)
 }
 
 pub(crate) fn decode_revision_from_reader(
@@ -73,23 +159,245 @@ pub(crate) fn decode_revision_from_reader(
     registry: &SemanticRegistry,
 ) -> Result<Revision, DurabilityError> {
     let mut cursor = ReadBinarySource::new(reader, len);
-    decode_revision_from_cursor(&mut cursor, registry)
+    decode_revision_from_cursor(&mut cursor, registry, None)
+}
+
+pub(crate) fn decode_revision_from_reader1074(
+    reader: &mut dyn Read, len: u64, registry: &SemanticRegistry,
+    metadata: &crate::metadata::DurableStoreMetadata,
+) -> Result<Revision, DurabilityError> {
+    let mut cursor = ReadBinarySource::new(reader, len);
+    let receipts = super::compact_native1074::ReceiptIndex1074::new(&metadata.revision_effects)?;
+    decode_revision_from_cursor(&mut cursor, registry, Some(&receipts))
 }
 
 fn decode_revision_from_cursor(
     cursor: &mut impl BinarySource,
     registry: &SemanticRegistry,
+    receipts: Option<&super::compact_native1074::ReceiptIndex1074<'_>>,
 ) -> Result<Revision, DurabilityError> {
     let version = cursor.u16().map_err(corrupt)?;
-    if version != CHECKPOINT_CODEC_VERSION {
+    if version != CHECKPOINT_CODEC_VERSION && version != super::compact_native1074::VERSION1074 {
         return Err(corrupt("unsupported checkpoint codec version"));
     }
     let revision_id = RevisionId::new(cursor.u64().map_err(corrupt)?);
-    let context = decode_context(cursor, version)?;
-    let state = decode_state(cursor)?;
+    let context = decode_context(cursor, version.min(CHECKPOINT_CODEC_VERSION))?;
+    if version == super::compact_native1074::VERSION1074 {
+        return super::compact_native1074::full1074(cursor, revision_id, context, registry,
+            receipts.ok_or_else(|| corrupt("compact checkpoint requires pinned causal metadata"))?);
+    }
+    let mut state = decode_state(cursor)?;
+    decode_carrier_relation_roots(cursor, revision_id, &mut state)?;
     cursor.finish().map_err(corrupt)?;
     Revision::build(revision_id, &context, registry, state)
         .map_err(|_| corrupt("checkpoint revision validation failed"))
+}
+
+/// Compare a canonical checkpoint frame with the already admitted immutable
+/// native checkpoint. No full Revision or relation payload is constructed.
+pub(crate) fn verify_pinned_rowless_frame1028(
+    bytes: &[u8],
+    semantic: &kernel_revision::RowlessRevisionCandidate,
+    source: &dyn crate::store::SourceIssuedCheckpointRows,
+) -> Result<(), DurabilityError> {
+    use super::state_codec::encode_non_relation_view457;
+    struct Match<'a, 'b> {
+        cursor: &'a mut Cursor<'b>,
+        equal: bool,
+    }
+    impl BinarySink for Match<'_, '_> {
+        fn push(&mut self, byte: u8) { self.extend_from_slice(&[byte]); }
+        fn extend_from_slice(&mut self, bytes: &[u8]) {
+            self.equal &= self.cursor.take(bytes.len()).is_ok_and(|part| part == bytes);
+        }
+    }
+    fn compare(
+        cursor: &mut Cursor<'_>,
+        encode: impl FnOnce(&mut Match<'_, '_>) -> Result<(), CodecError>,
+    ) -> Result<(), DurabilityError> {
+        let mut sink = Match { cursor, equal: true };
+        encode(&mut sink)?;
+        if !sink.equal { return Err(corrupt("native checkpoint frame differs from pinned canonical source")); }
+        Ok(())
+    }
+    let id = semantic.id();
+    let context = semantic.semantic_context();
+    if source.source_revision() != id || source.semantic_context() != context {
+        return Err(corrupt("native checkpoint frame has a different pinned owner"));
+    }
+    let mut cursor = Cursor::new(bytes);
+    compare(&mut cursor, |sink| {
+        push_u16(sink, CHECKPOINT_CODEC_VERSION);
+        push_u64(sink, id.raw());
+        encode_context(sink, context)?;
+        encode_non_relation_view457(sink, semantic.non_relation_view())
+    })?;
+    let mut counts = BTreeMap::new();
+    let mut previous = None;
+    for _ in 0..cursor.len().map_err(corrupt)? {
+        let relation = ordered_semantic_id(&mut cursor, &mut previous,
+            "native checkpoint frame relations not strictly sorted")?;
+        if context.schema.relation(relation).is_none() {
+            return Err(corrupt("native checkpoint frame has undefined relation"));
+        }
+        let count = cursor.len().map_err(corrupt)?;
+        let mut seen = 0;
+        source.visit_occurrences(relation, &mut |_, row| {
+            if seen == count { return Err(corrupt("native checkpoint frame omits physical row")); }
+            compare(&mut cursor, |sink| {
+                push_len(sink, row.len())?;
+                for value in row { crate::binary_codec::encode_value(sink, value, 0)?; }
+                Ok(())
+            })?;
+            seen += 1;
+            Ok(())
+        })?;
+        if seen != count { return Err(corrupt("native checkpoint frame has extra row")); }
+        counts.insert(relation, count);
+    }
+    for relation in context.schema.relations() {
+        if !counts.contains_key(&relation.id) {
+            source.visit_occurrences(relation.id, &mut |_, _| {
+                Err(corrupt("native checkpoint frame omits nonempty physical relation"))
+            })?;
+        }
+    }
+    let mut previous = None;
+    for _ in 0..cursor.len().map_err(corrupt)? {
+        let relation = ordered_semantic_id(&mut cursor, &mut previous,
+            "native checkpoint frame Carrier relations not strictly sorted")?;
+        let count = cursor.len().map_err(corrupt)?;
+        if counts.remove(&relation) != Some(count) {
+            return Err(corrupt("native checkpoint frame Carrier count mismatch"));
+        }
+        let mut seen = 0;
+        source.visit_handles(relation, &mut |handle| {
+            if seen == count { return Err(corrupt("native checkpoint frame omits physical handle")); }
+            let birth = RevisionId::new(cursor.u64().map_err(corrupt)?);
+            let slot = usize::try_from(cursor.u64().map_err(corrupt)?)
+                .map_err(|_| corrupt("native checkpoint frame Carrier slot overflow"))?;
+            let generation = cursor.u64().map_err(corrupt)?;
+            if birth > id || slot != handle.slot || generation != handle.generation {
+                return Err(corrupt("native checkpoint frame Carrier identity mismatch"));
+            }
+            for _ in 0..cursor.len().map_err(corrupt)? {
+                let _ = cursor.u128().map_err(corrupt)?;
+                let _ = cursor.u128().map_err(corrupt)?;
+                let key_len = cursor.len().map_err(corrupt)?;
+                cursor.take(key_len).map_err(corrupt)?;
+            }
+            seen += 1;
+            Ok(())
+        })?;
+        if seen != count { return Err(corrupt("native checkpoint frame has extra handle")); }
+    }
+    // Canonical row-only relations have implicit rank handles. This is the
+    // existing representation, not a reconstruction or a serving fallback.
+    for (relation, count) in counts {
+        let mut seen = 0;
+        source.visit_handles(relation, &mut |handle| {
+            if seen == count || handle.slot != seen || handle.generation != 0 {
+                return Err(corrupt("native checkpoint frame lacks explicit Carrier lineage"));
+            }
+            seen += 1;
+            Ok(())
+        })?;
+        if seen != count { return Err(corrupt("native checkpoint frame implicit handle count mismatch")); }
+    }
+    cursor.finish().map_err(corrupt)
+}
+
+fn encode_carrier_relation_roots(
+    out: &mut impl BinarySink,
+    revision: &Revision,
+) -> Result<(), CodecError> {
+    let carrier_relations = revision
+        .semantic_context()
+        .schema
+        .relations()
+        .filter_map(|definition| {
+            revision
+                .state()
+                .model
+                .relations
+                .get_shared(&definition.id)
+                .filter(|rows| rows.is_carrier_owned())
+                .map(|rows| (definition.id, rows))
+        })
+        .collect::<Vec<_>>();
+    push_len(out, carrier_relations.len())?;
+    for (relation, rows) in carrier_relations {
+        push_u128(out, relation.raw());
+        push_len(out, rows.len())?;
+        for position in 0..rows.len() {
+            let carrier = rows
+                .carrier_at(position)
+                .ok_or(CodecError::LengthOverflow)?;
+            push_u64(out, carrier.source_revision().raw());
+            push_u64(
+                out,
+                u64::try_from(carrier.occurrence().slot).map_err(|_| CodecError::LengthOverflow)?,
+            );
+            push_u64(out, carrier.occurrence().generation);
+            push_len(out, carrier.semantic_coordinates().len())?;
+            for coordinate in carrier.semantic_coordinates() {
+                push_u128(out, coordinate.coordinate().raw());
+                push_u128(out, coordinate.equivalence().raw());
+                push_bytes(out, coordinate.key())?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn decode_carrier_relation_roots(
+    cursor: &mut impl BinarySource,
+    revision_id: RevisionId,
+    state: &mut kernel_model::DatabaseState,
+) -> Result<(), DurabilityError> {
+    let relation_count = cursor.len().map_err(corrupt)?;
+    for _ in 0..relation_count {
+        let relation = SemanticId::new(cursor.u128().map_err(corrupt)?);
+        let row_count = cursor.len().map_err(corrupt)?;
+        let rows = state
+            .model
+            .relations
+            .remove(&relation)
+            .ok_or_else(|| corrupt("checkpoint Carrier relation missing logical rows"))?
+            .into_unique_materialized_rows()
+            .map_err(|_| corrupt("checkpoint Carrier rows are not uniquely owned"))?;
+        if rows.len() != row_count {
+            return Err(corrupt("checkpoint Carrier row count mismatch"));
+        }
+        let mut carriers = Vec::with_capacity(row_count);
+        for row in rows {
+            let source_revision = RevisionId::new(cursor.u64().map_err(corrupt)?);
+            let slot = usize::try_from(cursor.u64().map_err(corrupt)?)
+                .map_err(|_| corrupt("checkpoint Carrier slot overflow"))?;
+            let generation = cursor.u64().map_err(corrupt)?;
+            let coordinate_count = cursor.len().map_err(corrupt)?;
+            let mut coordinates = Vec::with_capacity(coordinate_count);
+            for _ in 0..coordinate_count {
+                let coordinate = SemanticId::new(cursor.u128().map_err(corrupt)?);
+                let equivalence = SemanticId::new(cursor.u128().map_err(corrupt)?);
+                let key_len = cursor.len().map_err(corrupt)?;
+                let key = cursor.take_owned(key_len).map_err(corrupt)?;
+                coordinates.push(CarrierSemanticCoordinate::new(coordinate, equivalence, key));
+            }
+            carriers.push(Arc::new(Carrier::new_relation_occurrence(
+                relation,
+                Arc::new(row),
+                source_revision,
+                StableRowHandle { slot, generation },
+                Arc::<[CarrierSemanticCoordinate]>::from(coordinates),
+            )));
+        }
+        if !state.model.relations.insert_carriers(relation, carriers) {
+            return Err(corrupt("checkpoint Carrier relation binding failed"));
+        }
+    }
+    let _ = revision_id;
+    Ok(())
 }
 
 fn corrupt(reason: &'static str) -> DurabilityError {
@@ -100,6 +408,20 @@ fn corrupt(reason: &'static str) -> DurabilityError {
     clippy::too_many_lines,
     reason = "Keep the complete operator or protocol case analysis together."
 )]
+/// The minimum mandatory bytes of one existing codec entry; checked before
+/// walking or reserving any section. No alternate schema wire format.
+fn bounded_schema_count1374<T>(out:&impl BinarySink,mut items:impl Iterator<Item=T>,min:usize)->Result<usize,CodecError>{
+    let max=out.remaining_bytes1374().map_or(usize::MAX,|remaining|remaining.saturating_sub(4)/min);
+    items.try_fold(0usize,|n,_|n.checked_add(1).filter(|n|*n<=max).ok_or(CodecError::CollectionTooLarge))
+}
+fn push_schema_count1374(out:&mut impl BinarySink,n:usize,min:usize)->Result<(),CodecError>{
+    if out.remaining_bytes1374().is_some_and(|remaining|
+        n.checked_mul(min).and_then(|bytes|bytes.checked_add(4)).is_none_or(|required|required>remaining)){
+        return Err(CodecError::CollectionTooLarge);
+    }
+    push_len(out,n)
+}
+
 pub(crate) fn encode_context(
     out: &mut impl crate::binary_codec::BinarySink,
     context: &SemanticContext,
@@ -107,23 +429,23 @@ pub(crate) fn encode_context(
     let schema = &context.schema;
     push_u64(out, schema.revision.raw());
 
-    let symbols: Vec<_> = schema.symbols().collect();
-    push_len(out, symbols.len())?;
+    let symbols=schema.symbols();
+    push_schema_count1374(out,symbols.len(),21)?;
     for symbol in symbols {
         push_u128(out, symbol.id.raw());
         out.push(encode_symbol_kind(symbol.kind));
         push_bytes(out, symbol.presentation_name.as_bytes())?;
     }
 
-    let types: Vec<_> = schema.type_definitions().collect();
-    push_len(out, types.len())?;
+    let types=schema.type_definitions();
+    push_schema_count1374(out,types.len(),17)?;
     for (id, definition) in types {
         push_u128(out, id.raw());
         encode_type_expr(out, definition, 0)?;
     }
 
-    let capabilities: Vec<_> = schema.capabilities().collect();
-    push_len(out, capabilities.len())?;
+    let capabilities=schema.capabilities();
+    push_schema_count1374(out,capabilities.len(),20)?;
     for capability in capabilities {
         push_u128(out, capability.id.raw());
         push_len(out, capability.required_fields.len())?;
@@ -133,30 +455,30 @@ pub(crate) fn encode_context(
         }
     }
 
-    let fields: Vec<_> = schema.fields().collect();
-    push_len(out, fields.len())?;
+    let fields=schema.fields();
+    push_schema_count1374(out,fields.len(),33)?;
     for field in fields {
         push_u128(out, field.id.raw());
         push_u128(out, field.owner.raw());
         encode_type_expr(out, &field.value, 0)?;
     }
 
-    let field_rules: Vec<_> = schema.all_field_rules().collect();
-    push_len(out, field_rules.len())?;
+    let field_rules=schema.all_field_rules();
+    push_schema_count1374(out,bounded_schema_count1374(out,schema.all_field_rules(),17)?,17)?;
     for (field, rule) in field_rules {
         push_u128(out, field.raw());
         encode_field_rule(out, rule)?;
     }
 
-    let entity_rules: Vec<_> = schema.all_entity_rules().collect();
-    push_len(out, entity_rules.len())?;
+    let entity_rules=schema.all_entity_rules();
+    push_schema_count1374(out,bounded_schema_count1374(out,schema.all_entity_rules(),17)?,17)?;
     for (owner, rule) in entity_rules {
         push_u128(out, owner.raw());
         encode_semantic_rule_expr(out, rule, 0)?;
     }
 
-    let relations: Vec<_> = schema.relations().collect();
-    push_len(out, relations.len())?;
+    let relations=schema.relations();
+    push_schema_count1374(out,relations.len(),25)?;
     for relation in relations {
         push_u128(out, relation.id.raw());
         let column_ids = schema
@@ -185,18 +507,29 @@ pub(crate) fn encode_context(
 
     encode_schema_access(out, schema.schema_access())?;
 
-    let owned_relationships: Vec<_> = schema.owned_relationships().collect();
-    push_len(out, owned_relationships.len())?;
+    let owned_relationships=schema.owned_relationships();
+    push_schema_count1374(out,owned_relationships.len(),49)?;
     for definition in owned_relationships {
+        out.check_budget1369()?;
         push_u128(out, definition.relation.raw());
         push_u128(out, definition.target_relation.raw());
+        push_u128(out, definition.target_column.raw());
         out.push(match definition.orphan_policy {
             OrphanPolicyDef::Keep => 0,
             OrphanPolicyDef::DeleteIfUnowned => 1,
         });
     }
 
-    push_len(out, schema.model_rules().len())?;
+    let objects=schema.objects();
+    push_schema_count1374(out,objects.len(),48)?;
+    for definition in objects {
+        out.check_budget1369()?;
+        push_u128(out, definition.relation.raw());
+        push_u128(out, definition.entity_type.raw());
+        push_u128(out, definition.identity_column.raw());
+    }
+
+    push_schema_count1374(out,schema.model_rules().len(),1)?;
     for rule in schema.model_rules() {
         match rule {
             ModelRuleExpr::RelationExactMeasure { constraint } => {
@@ -216,43 +549,45 @@ pub(crate) fn encode_context(
         }
     }
 
-    let relation_column_rules: Vec<_> = schema.all_relation_column_rules().collect();
-    push_len(out, relation_column_rules.len())?;
+    let relation_column_rules=schema.all_relation_column_rules();
+    push_schema_count1374(out,bounded_schema_count1374(out,schema.all_relation_column_rules(),33)?,33)?;
     for ((relation, column), rule) in relation_column_rules {
         push_u128(out, relation.raw());
         push_u128(out, column.raw());
         encode_field_rule(out, rule)?;
     }
 
-    let structural: Vec<_> = schema.structural_equivalences().collect();
-    push_len(out, structural.len())?;
+    let structural=schema.structural_equivalences();
+    push_schema_count1374(out,structural.len(),17)?;
     for (id, definition) in structural {
         push_u128(out, id.raw());
         encode_structural_equivalence(out, definition)?;
     }
 
-    let orderings: Vec<_> = schema.structural_orderings().collect();
-    push_len(out, orderings.len())?;
+    let orderings=schema.structural_orderings();
+    push_schema_count1374(out,orderings.len(),17)?;
     for (id, definition) in orderings {
         push_u128(out, id.raw());
         encode_structural_ordering(out, definition)?;
     }
 
-    let inclusions: Vec<_> = schema.inclusions().collect();
-    push_len(out, inclusions.len())?;
+    let inclusions=schema.inclusions();
+    push_schema_count1374(out,inclusions.len(),32)?;
     for (subtype, supertype) in inclusions {
+        out.check_budget1369()?;
         push_u128(out, subtype.raw());
         push_u128(out, supertype.raw());
     }
 
     push_u64(out, context.environment.revision.raw());
-    let modules: Vec<_> = context.environment.modules().collect();
-    push_len(out, modules.len())?;
+    let modules=context.environment.modules();
+    push_schema_count1374(out,modules.len(),48)?;
     for (id, digest) in modules {
+        out.check_budget1369()?;
         push_u128(out, id.raw());
         out.extend_from_slice(&digest.0);
     }
-    Ok(())
+    out.check_budget1369()
 }
 
 pub(crate) fn decode_context(
@@ -268,15 +603,22 @@ pub(crate) fn decode_context(
     decode_capabilities(cursor, &mut schema)?;
     decode_fields(cursor, &mut schema)?;
     decode_field_rules(cursor, &mut schema)?;
-    decode_entity_rules(cursor, &mut schema)?;
+    let pending_entity_rules = decode_entity_rules(cursor)?;
     decode_relations(cursor, &mut schema)?;
     decode_schema_access(cursor, &mut schema)?;
     decode_owned_relationships(cursor, &mut schema)?;
+    decode_objects(cursor, &mut schema)?;
     decode_model_rules(cursor, &mut schema)?;
     decode_relation_column_rules(cursor, &mut schema)?;
     decode_structural_equivalences(cursor, &mut schema)?;
     decode_structural_orderings(cursor, &mut schema)?;
     decode_inclusions(cursor, &mut schema)?;
+    // The serialized rule section precedes the inclusion section. Validate
+    // field ownership only after the complete subtype graph is available.
+    for (owner, rule) in pending_entity_rules {
+        schema.add_entity_rule(owner, rule)
+            .map_err(|_| corrupt("invalid checkpoint entity rule"))?;
+    }
     let environment = decode_environment(cursor)?;
     Ok(SemanticContext {
         schema,
@@ -430,6 +772,7 @@ fn decode_owned_relationships(
     for _ in 0..count {
         let relation = SemanticId::new(cursor.u128().map_err(corrupt)?);
         let target_relation = SemanticId::new(cursor.u128().map_err(corrupt)?);
+        let target_column = SemanticId::new(cursor.u128().map_err(corrupt)?);
         let orphan_policy = match cursor.u8().map_err(corrupt)? {
             0 => OrphanPolicyDef::Keep,
             1 => OrphanPolicyDef::DeleteIfUnowned,
@@ -439,9 +782,27 @@ fn decode_owned_relationships(
             .define_owned_relationship(OwnedRelationshipDef {
                 relation,
                 target_relation,
+                target_column,
                 orphan_policy,
             })
             .map_err(|_| corrupt("invalid owned relationship schema"))?;
+    }
+    Ok(())
+}
+
+fn decode_objects(
+    cursor: &mut impl BinarySource,
+    schema: &mut Schema,
+) -> Result<(), DurabilityError> {
+    let count = cursor.len().map_err(corrupt)?;
+    for _ in 0..count {
+        schema
+            .define_object(ObjectDef {
+                relation: SemanticId::new(cursor.u128().map_err(corrupt)?),
+                entity_type: SemanticId::new(cursor.u128().map_err(corrupt)?),
+                identity_column: SemanticId::new(cursor.u128().map_err(corrupt)?),
+            })
+            .map_err(|_| corrupt("invalid object identity schema"))?;
     }
     Ok(())
 }
@@ -461,8 +822,10 @@ fn encode_schema_access(
     push_len(out, policy.roles.len())?;
     for role in policy.roles.values() {
         push_u128(out, role.id.raw());
-        encode_semantic_ids(out, &role.capabilities.iter().copied().collect::<Vec<_>>())?;
-        encode_semantic_ids(out, &role.includes.iter().copied().collect::<Vec<_>>())?;
+        for set in [&role.capabilities,&role.includes]{
+            push_schema_count1374(out,set.len(),16)?;
+            for id in set{push_u128(out,id.raw());out.check_budget1369()?;}
+        }
     }
     Ok(())
 }
@@ -1255,17 +1618,15 @@ pub(crate) fn decode_semantic_rule_expr(
 
 fn decode_entity_rules(
     cursor: &mut impl BinarySource,
-    schema: &mut Schema,
-) -> Result<(), DurabilityError> {
+) -> Result<Vec<(SemanticId, SemanticRuleExpr), cfmd_allocator::MetadataAllocation>, DurabilityError> {
     let count = cursor.len().map_err(corrupt)?;
+    let mut rules = Vec::new_in(cfmd_allocator::MetadataAllocation);
     for _ in 0..count {
         let owner = SemanticId::new(cursor.u128().map_err(corrupt)?);
         let rule = decode_semantic_rule_expr(cursor, 0)?;
-        schema
-            .add_entity_rule(owner, rule)
-            .map_err(|_| corrupt("invalid checkpoint entity rule"))?;
+        rules.push((owner, rule));
     }
-    Ok(())
+    Ok(rules)
 }
 
 fn decode_field_rules(

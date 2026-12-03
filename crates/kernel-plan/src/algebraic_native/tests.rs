@@ -21,8 +21,8 @@ mod tests {
                 ])),
                 vec![Value::Product(BTreeMap::from([
                     (a, Value::I64(7)),
-                    (b, Value::Option(Some(Box::new(Value::Text("x".into()))))),
-                ]))],
+                    (b, Value::Option(Some(kernel_model::PayloadBox::new(Value::Text("x".into()))))),
+                ]).into())],
             ),
             (
                 TypeExpr::Sum(BTreeMap::from([
@@ -32,17 +32,17 @@ mod tests {
                 vec![
                     Value::Variant {
                         tag: left,
-                        value: Box::new(Value::I64(9)),
+                        value: kernel_model::PayloadBox::new(Value::I64(9)),
                     },
                     Value::Variant {
                         tag: right,
-                        value: Box::new(Value::Text("r".into())),
+                        value: kernel_model::PayloadBox::new(Value::Text("r".into())),
                     },
                 ],
             ),
             (
                 TypeExpr::Seq(Box::new(TypeExpr::Scalar(ScalarType::I64))),
-                vec![Value::Seq(vec![Value::I64(1), Value::I64(2)])],
+                vec![Value::Seq(vec![Value::I64(1), Value::I64(2)].into())],
             ),
             (
                 TypeExpr::Set {
@@ -51,7 +51,7 @@ mod tests {
                 },
                 vec![Value::Set {
                     equivalence: eq,
-                    elements: vec![Value::I64(1), Value::I64(2)],
+                    elements: vec![Value::I64(1), Value::I64(2)].into(),
                 }],
             ),
             (
@@ -61,7 +61,7 @@ mod tests {
                 },
                 vec![Value::Bag {
                     equivalence: eq,
-                    entries: vec![(Value::Text("a".into()), 3)],
+                    entries: vec![(Value::Text("a".into()), 3)].into(),
                 }],
             ),
             (
@@ -72,7 +72,7 @@ mod tests {
                 },
                 vec![Value::Map {
                     key_equivalence: eq,
-                    entries: vec![(Value::Text("a".into()), Value::I64(3))],
+                    entries: vec![(Value::Text("a".into()), Value::I64(3))].into(),
                 }],
             ),
         ];
@@ -104,9 +104,9 @@ mod tests {
             (
                 TypeExpr::Option(Box::new(TypeExpr::Scalar(ScalarType::I64))),
                 vec![
-                    Value::Option(Some(Box::new(Value::I64(1)))),
+                    Value::Option(Some(kernel_model::PayloadBox::new(Value::I64(1)))),
                     Value::Option(None),
-                    Value::Option(Some(Box::new(Value::I64(3)))),
+                    Value::Option(Some(kernel_model::PayloadBox::new(Value::I64(3)))),
                 ],
             ),
             (
@@ -117,24 +117,24 @@ mod tests {
                 vec![
                     Value::Variant {
                         tag: left,
-                        value: Box::new(Value::I64(1)),
+                        value: kernel_model::PayloadBox::new(Value::I64(1)),
                     },
                     Value::Variant {
                         tag: right,
-                        value: Box::new(Value::Text("two".into())),
+                        value: kernel_model::PayloadBox::new(Value::Text("two".into())),
                     },
                     Value::Variant {
                         tag: left,
-                        value: Box::new(Value::I64(3)),
+                        value: kernel_model::PayloadBox::new(Value::I64(3)),
                     },
                 ],
             ),
             (
                 TypeExpr::Seq(Box::new(TypeExpr::Scalar(ScalarType::I64))),
                 vec![
-                    Value::Seq(vec![Value::I64(1)]),
-                    Value::Seq(vec![Value::I64(2), Value::I64(20)]),
-                    Value::Seq(vec![Value::I64(3), Value::I64(30), Value::I64(300)]),
+                    Value::Seq(vec![Value::I64(1)].into()),
+                    Value::Seq(vec![Value::I64(2), Value::I64(20)].into()),
+                    Value::Seq(vec![Value::I64(3), Value::I64(30), Value::I64(300)].into()),
                 ],
             ),
         ];
@@ -155,15 +155,15 @@ mod tests {
                 vec![
                     Value::Set {
                         equivalence: eq,
-                        elements: vec![Value::I64(1)],
+                        elements: vec![Value::I64(1)].into(),
                     },
                     Value::Set {
                         equivalence: eq,
-                        elements: vec![Value::I64(2), Value::I64(20)],
+                        elements: vec![Value::I64(2), Value::I64(20)].into(),
                     },
                     Value::Set {
                         equivalence: eq,
-                        elements: vec![Value::I64(3)],
+                        elements: vec![Value::I64(3)].into(),
                     },
                 ],
             ),
@@ -175,15 +175,15 @@ mod tests {
                 vec![
                     Value::Bag {
                         equivalence: eq,
-                        entries: vec![(Value::I64(1), 1)],
+                        entries: vec![(Value::I64(1), 1)].into(),
                     },
                     Value::Bag {
                         equivalence: eq,
-                        entries: vec![(Value::I64(2), 2), (Value::I64(20), 1)],
+                        entries: vec![(Value::I64(2), 2), (Value::I64(20), 1)].into(),
                     },
                     Value::Bag {
                         equivalence: eq,
-                        entries: vec![(Value::I64(3), 3)],
+                        entries: vec![(Value::I64(3), 3)].into(),
                     },
                 ],
             ),
@@ -196,15 +196,15 @@ mod tests {
                 vec![
                     Value::Map {
                         key_equivalence: eq,
-                        entries: vec![(Value::I64(1), Value::Text("one".into()))],
+                        entries: vec![(Value::I64(1), Value::Text("one".into()))].into(),
                     },
                     Value::Map {
                         key_equivalence: eq,
-                        entries: vec![(Value::I64(2), Value::Text("two".into()))],
+                        entries: vec![(Value::I64(2), Value::Text("two".into()))].into(),
                     },
                     Value::Map {
                         key_equivalence: eq,
-                        entries: vec![(Value::I64(3), Value::Text("three".into()))],
+                        entries: vec![(Value::I64(3), Value::Text("three".into()))].into(),
                     },
                 ],
             ),
@@ -237,14 +237,14 @@ mod tests {
         };
         let nil_value = Value::Variant {
             tag: nil,
-            value: Box::new(Value::Unit),
+            value: kernel_model::PayloadBox::new(Value::Unit),
         };
         let one = Value::Variant {
             tag: cons,
-            value: Box::new(Value::Product(BTreeMap::from([
+            value: kernel_model::PayloadBox::new(Value::Product(BTreeMap::from([
                 (head, Value::I64(1)),
-                (tail, Value::Option(Some(Box::new(nil_value.clone())))),
-            ]))),
+                (tail, Value::Option(Some(kernel_model::PayloadBox::new(nil_value.clone())))),
+            ]).into())),
         };
         let native =
             AlgebraicNativeColumn::from_values(&[nil_value.clone(), one.clone()], &ty).unwrap();
@@ -264,7 +264,7 @@ mod tests {
             AlgebraicNativeColumn::from_values(
                 &[Value::Set {
                     equivalence: wrong_eq,
-                    elements: vec![Value::I64(1)],
+                    elements: vec![Value::I64(1)].into(),
                 }],
                 &set_ty,
             ),
@@ -278,7 +278,7 @@ mod tests {
             AlgebraicNativeColumn::from_values(
                 &[Value::Variant {
                     tag: unknown,
-                    value: Box::new(Value::I64(1)),
+                    value: kernel_model::PayloadBox::new(Value::I64(1)),
                 }],
                 &sum_ty,
             ),
@@ -298,7 +298,7 @@ mod tests {
             body: Box::new(TypeExpr::Var(binder)),
         };
         assert_eq!(
-            AlgebraicNativeColumn::from_values(&[Value::Seq(Vec::new())], &unguarded),
+            AlgebraicNativeColumn::from_values(&[Value::Seq(Vec::new().into())], &unguarded),
             Err(PhysicalExecutionError::PhysicalTypeMismatch)
         );
     }
@@ -424,41 +424,41 @@ mod tests {
         Value::Product(BTreeMap::from([
             (
                 fixture.fields[0],
-                Value::Option(Some(Box::new(Value::Text(a.into())))),
+                Value::Option(Some(kernel_model::PayloadBox::new(Value::Text(a.into())))),
             ),
             (
                 fixture.fields[1],
-                Value::Seq(vec![Value::Text(a.into()), Value::Text(b.into())]),
+                Value::Seq(vec![Value::Text(a.into()), Value::Text(b.into())].into()),
             ),
             (
                 fixture.fields[2],
                 Value::Set {
                     equivalence: eq,
-                    elements: vec![Value::Text(b.into()), Value::Text(a.into())],
+                    elements: vec![Value::Text(b.into()), Value::Text(a.into())].into(),
                 },
             ),
             (
                 fixture.fields[3],
                 Value::Bag {
                     equivalence: eq,
-                    entries: vec![(Value::Text(b.into()), 1), (Value::Text(a.into()), 2)],
+                    entries: vec![(Value::Text(b.into()), 1), (Value::Text(a.into()), 2)].into(),
                 },
             ),
             (
                 fixture.fields[4],
                 Value::Map {
                     key_equivalence: eq,
-                    entries: vec![(Value::Text(a.into()), Value::Text(b.into()))],
+                    entries: vec![(Value::Text(a.into()), Value::Text(b.into()))].into(),
                 },
             ),
             (
                 fixture.fields[5],
                 Value::Variant {
                     tag: fixture.text_tag,
-                    value: Box::new(Value::Text(a.into())),
+                    value: kernel_model::PayloadBox::new(Value::Text(a.into())),
                 },
             ),
-        ]))
+        ]).into())
     }
 
     #[test]
@@ -491,7 +491,7 @@ mod tests {
     fn selection_push_and_swap_remove_preserve_exact_values() {
         let field = SemanticId::new(1);
         let ty = TypeExpr::Product(BTreeMap::from([(field, TypeExpr::Scalar(ScalarType::I64))]));
-        let row = |value| Value::Product(BTreeMap::from([(field, Value::I64(value))]));
+        let row = |value| Value::Product(BTreeMap::from([(field, Value::I64(value))]).into());
         let mut native =
             AlgebraicNativeColumn::from_values(&[row(1), row(2), row(3)], &ty).unwrap();
         let selected = native.select_positions(&[2, 0]).unwrap();
@@ -510,7 +510,7 @@ mod tests {
         let product_ty =
             TypeExpr::Product(BTreeMap::from([(field, TypeExpr::Scalar(ScalarType::I64))]));
         let column_types = vec![product_ty, TypeExpr::Scalar(ScalarType::I64)];
-        let product = |value| Value::Product(BTreeMap::from([(field, Value::I64(value))]));
+        let product = |value| Value::Product(BTreeMap::from([(field, Value::I64(value))]).into());
         let rows = vec![
             vec![product(1), Value::I64(10)],
             vec![product(2), Value::I64(20)],
@@ -552,7 +552,7 @@ mod tests {
         let rows = (0_i64..100_000)
             .map(|value| Value::Variant {
                 tag: if value % 3 == 0 { left } else { right },
-                value: Box::new(Value::I64(value)),
+                value: kernel_model::PayloadBox::new(Value::I64(value)),
             })
             .collect::<Vec<_>>();
         let native = AlgebraicNativeColumn::from_values(&rows, &ty).unwrap();
@@ -603,7 +603,7 @@ mod tests {
                     (a, Value::I64(value)),
                     (b, Value::I64(value * 2)),
                     (c, Value::I64(value * 3)),
-                ]))
+                ]).into())
             })
             .collect::<Vec<_>>();
         let native = AlgebraicNativeColumn::from_values(&rows, &ty).unwrap();

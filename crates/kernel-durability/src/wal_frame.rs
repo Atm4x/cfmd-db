@@ -15,6 +15,7 @@ pub(crate) enum RecordKind {
     CommitRevision = 2,
     ReplicationAuthority = 3,
     SealClientIntent = 4,
+    AbortPrepared = 5,
 }
 
 impl TryFrom<u8> for RecordKind {
@@ -26,6 +27,7 @@ impl TryFrom<u8> for RecordKind {
             2 => Ok(Self::CommitRevision),
             3 => Ok(Self::ReplicationAuthority),
             4 => Ok(Self::SealClientIntent),
+            5 => Ok(Self::AbortPrepared),
             _ => Err(()),
         }
     }

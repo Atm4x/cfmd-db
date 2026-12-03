@@ -1,0 +1,1 @@
+No complete isolated new 31-op matrix: release examples build did not finish within the iteration. CONT1125 remains the last verified comparison (14/31 median ratios <=1.5, 10/31 all pairs). No new full-matrix ratios claimed.

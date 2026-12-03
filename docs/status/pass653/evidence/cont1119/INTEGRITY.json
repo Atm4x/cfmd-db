@@ -1,0 +1,9 @@
+{
+  "baseline_sha256": "8114dff51b9aca684a455d994f8612257d04ed88f0da0bb98f6367eebf43cd4f",
+  "baseline_manifest_entries": 4791,
+  "modified": 11,
+  "removed": 0,
+  "reversible_patch": "PASS",
+  "source_only": true,
+  "raw_evidence_sha256": "a90a4ccc8742ee202f53618c266d9a22a4765d820986594bf7f96117c055fed0"
+}

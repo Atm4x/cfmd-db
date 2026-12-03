@@ -1,0 +1,652 @@
+# CONT1223 — fresh reference prefix and mixed historical inverse crash
+
+Canonical input CONT1222 D; output D. First observed UTC 2026-12-01T19:07:35+00:00, evidence cutoff 2026-12-01T19:26:56.671144+00:00, elapsed 0:19:21.671144. Packaging excluded. All 5222 input SHA256 entries checked before editing. Rust 1.100.0 offline locked check -j2 test -j1 under 4 GiB; CARGO_PROFILE_TEST_DEBUG=0, CARGO_PROFILE_TEST_CODEGEN_UNITS=256, CARGO_INCREMENTAL=0. PASS653 6/7; ZDM 13/17; I strict 2/10; H scoped 5/10. No broad gate promotion.
+
+## Required #15 cutover
+
+The existing fresh group prefix validator now accepts admitted typed relation payloads, including typed live references. Each virtual mutation is still an annotation-free ordered literal prefix of that member’s own canonical writes, restricted to query scan relations; direct object and owned-relationship edits remain rejected. Check each live reference (including recursively visited payload references) against exact typed extents of the member’s private predecessor. No hidden lifecycle formation or foreign writes. Charge semantic payload work and live reference visits in the same cumulative admission, and reissue the same check during WAL replay. The ordinary fixture is scalar LiveEntityRef, not proof of all nested payload combinations. Existing independent capsule/relational Γ and exact retry contracts unchanged. No backwards compatibility, SQL route, fallback, second physical owner, weakened guard, factor limit increase or unrelated vendor changes.
+
+New acceptance uses a two-member group: private field edit then a relation mutation containing a live reference and a virtual read prefix. Invalid variants use an absent target, a forged write prefix and a false observed result. Verify atomic rollback, unchanged credits/debt, correct model and exact physical rows/materialization, rejection of changed retry observation ID, cold retry, and ordinary checkpoint, compaction and causal retirement. All six Building/Staged scenarios use original Query migration with left Filter/right Union. Charge per accepted group: 12 coordinates, 3929 bytes, 1324 logical work. No stale, locally born target, object/owned incidence prefix or cross-epoch inverse claim.
+
+Mixed/model same-epoch inverse crash matrix: reuse the existing CONT1222 four-member submission (unchanged earlier test assertions), including exact Create/Delete/Update, model complement, unrelated private relation edits, away-and-return field chain, duplicate handle identity. Inject before_write/torn_body/torn_root/after_sync/uncertain in all three storage modes. Require atomic original/target state, exact retry, no forged original effect, semantic oracle, checkpoint, compaction, retirement, and cold retry. 15/15 markers on A/B; see final candidate ledger.
+
+## Checkpoint blocker and candidate separation
+
+A ordinary reference matrix passed, but the new lease matrix failed in Directory Building on checkpoint after successful commit, migration, and cold retry. Existing error: historical checkpoint requires exact occurrence Γ beyond migration-only history. B retained the original production guard and explicitly tested the precise fail-closed error across all six lease scenarios, verifying unchanged live state and reopening. These are bounded functional passes, not checkpoint passes. No inherited acceptance was altered.
+
+D restores the original new acceptance requirement of successful checkpoint and compaction after migration. The durability gate admits the narrowly scoped fresh relation-only guarded effect only when the exact original causal record is independently available in the certified archived native WAL prefix through a retained Query/Rows migration source. Receipt equality is full record equality (not digest or retry identity alone). The upper historical checkpoint path independently replays the original native prefix, including actual guarded private B1 verification, compares semantic context, nonrelation state, exact logical relations and archived stable occurrence handles/frontiers. Existing cold Γ and pinned observation checks still run. Scalar/joint or mixed guarded history, stale sources, unavailable archived receipts and other existing checkpoint guard classes are not broadly admitted. C first type check rejected comparing borrowed nonrelation views; D uses existing exact nonrelation-state equality. This is a required archival certificate extension for the observed #15 blocker, not a bypass. No claim of bounded archive cost, full H closure or arbitrary prefix support.
+
+## Remaining mandatory acceptance
+
+#15: grouped cross-epoch historical inverse still missing (reuse actual archive transport authority of single source_mixed_epoch_inverse865); general stale/reference-rich/owned incidence and local birth/retire prefixes remain. Fresh live-reference scope and mixed inverse crash certification do not close #15. Verified archived fresh relation guard checkpoint only, broader historical checkpoint and complete budget remain. #14 unchanged: original arbitrary typed crossing/Bag Rank, structural/shared forest and aggregate scratch including Global/work remain. #16 integrated Q/I/H and #17 bounded writer pause/progress remain. No full workspace suite.
+
+## Changed source files
+
+- `crates/kernel-durability/src/store/migration_history.rs`
+- `crates/kernel-plan/src/runtime_impl/bundle/rowless_durable370.rs`
+- `crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs`
+- `crates/kernel-plan/src/runtime_impl/durable/runtime_open.rs`
+- `crates/kernel-plan/src/test_parts/cont1168_relation_group.rs`
+
+## Build and verification scope
+
+Full kernel-plan --tests check of final selected candidate. Temporary scoped integration registration retains original test helpers and assertions except the explicit new B fail-closed expectation described above. All original complete test registration restored byte-for-byte; see logs. Candidate-specific test results below.
+- A check: exit 0 — Finished `dev` profile [unoptimized + debuginfo] target(s) in 36.65s
+- A build: exit 0 — Finished `test` profile [unoptimized] target(s) in 1m 16s; Elapsed (wall clock) time (h:mm:ss or m:ss): 1:16.28; Maximum resident set size (kbytes): 3024912
+- B check: exit 0 — Finished `dev` profile [unoptimized + debuginfo] target(s) in 42.54s
+- B build: exit 0 — Finished `test` profile [unoptimized] target(s) in 1m 23s; Elapsed (wall clock) time (h:mm:ss or m:ss): 1:23.24; Maximum resident set size (kbytes): 3017304
+- C initial archive experiment check: exit 101 — error[E0369]: binary operation `!=` cannot be applied to type `ModelNonRelationView<'_>`; error: could not compile `kernel-plan` (lib) due to 1 previous error; 18 warnings emitted; error: could not compile `kernel-plan` (lib test) due to 1 previous error; 41 warnings emitted
+- D corrected archive experiment check: exit 0 — Finished `dev` profile [unoptimized + debuginfo] target(s) in 57.65s
+- D corrected archive experiment build: exit 0 — Finished `test` profile [unoptimized] target(s) in 1m 53s; Elapsed (wall clock) time (h:mm:ss or m:ss): 1:53.86; Maximum resident set size (kbytes): 2968720
+
+## Exact integration test ledger — A
+
+- cont1213_exact_group_retry_matrix exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.25s; WALL=0.26 CPU=0.16 RSS=61832
+  - CONT1167_PUBLISH ReplayCutPublicationIoH0009 { write_calls: 0, write_successes: 0, write_requested_bytes: 0, write_completed_bytes: 0, sync_all_calls: 1, sync_all_successes: 1, sync_all_elapsed_ns: 270269, sync_data_calls: 0, sync_data_successes: 0, sync_data_elapsed_ns: 0, metadata_pages_written: 0, metadata_pages_linked: 0, metadata_bytes_linked: 0, metadata_page_hash_bytes: 0, checkpoint_chunks_written: 0, manifest_hash_read_calls: 0, manifest_hash_read_bytes: 0, single_file_generation_bytes: 0, single_file_stored_section_bytes: 0, staged_file_validations_h0012: 17, staged_table_validation_bytes_h0012: 0, staged_section_validations_h0012: 0, physical_digest_passes1167: 0, causal_validation_passes1167: 0, replay_image_commitment_passes1167: 0, replay_image_payload_bytes1167: 0, verified_payload_checks1167: 1 }
+  - CONT1213_EXACT_GROUP_RETRY mode=0 live/retired/cold PASS
+  - CONT1167_PUBLISH ReplayCutPublicationIoH0009 { write_calls: 3, write_successes: 3, write_requested_bytes: 8256, write_completed_bytes: 8256, sync_all_calls: 4, sync_all_successes: 4, sync_all_elapsed_ns: 766163, sync_data_calls: 0, sync_data_successes: 0, sync_data_elapsed_ns: 0, metadata_pages_written: 0, metadata_pages_linked: 0, metadata_bytes_linked: 0, metadata_page_hash_bytes: 0, checkpoint_chunks_written: 0, manifest_hash_read_calls: 0, manifest_hash_read_bytes: 0, single_file_generation_bytes: 0, single_file_stored_section_bytes: 0, staged_file_validations_h0012: 0, staged_table_validation_bytes_h0012: 320, staged_section_validations_h0012: 3, physical_digest_passes1167: 0, causal_validation_passes1167: 0, replay_image_commitment_passes1167: 0, replay_image_payload_bytes1167: 0, verified_payload_checks1167: 1 }
+  - CONT1213_EXACT_GROUP_RETRY mode=1 live/retired/cold PASS
+  - CONT1167_PUBLISH ReplayCutPublicationIoH0009 { write_calls: 3, write_successes: 3, write_requested_bytes: 8256, write_completed_bytes: 8256, sync_all_calls: 4, sync_all_successes: 4, sync_all_elapsed_ns: 1148198, sync_data_calls: 0, sync_data_successes: 0, sync_data_elapsed_ns: 0, metadata_pages_written: 0, metadata_pages_linked: 0, metadata_bytes_linked: 0, metadata_page_hash_bytes: 0, checkpoint_chunks_written: 0, manifest_hash_read_calls: 0, manifest_hash_read_bytes: 0, single_file_generation_bytes: 0, single_file_stored_section_bytes: 0, staged_file_validations_h0012: 0, staged_table_validation_bytes_h0012: 320, staged_section_validations_h0012: 3, physical_digest_passes1167: 0, causal_validation_passes1167: 0, replay_image_commitment_passes1167: 0, replay_image_payload_bytes1167: 0, verified_payload_checks1167: 1 }
+  - CONT1213_EXACT_GROUP_RETRY mode=2 live/retired/cold PASS
+- cont1215_cascade_group_crash_matrix exit 0 — test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 458 filtered out; finished in 0.00s; WALL=0.01 CPU=0.00 RSS=8424
+- cont1219_guarded_crash_matrix exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.01s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.03s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.63s; WALL=0.63 CPU=0.34 RSS=60436
+  - CONT1219_GUARDED_CRASH mode=0 point=before_write committed=false PASS
+  - CONT1219_GUARDED_CRASH mode=0 point=torn_body committed=false PASS
+  - CONT1219_GUARDED_CRASH mode=0 point=torn_root committed=false PASS
+  - CONT1219_GUARDED_CRASH mode=0 point=after_sync committed=true PASS
+  - CONT1219_GUARDED_CRASH mode=0 point=uncertain committed=true PASS
+  - CONT1219_GUARDED_CRASH mode=1 point=before_write committed=false PASS
+  - CONT1219_GUARDED_CRASH mode=1 point=torn_body committed=false PASS
+  - CONT1219_GUARDED_CRASH mode=1 point=torn_root committed=false PASS
+  - CONT1219_GUARDED_CRASH mode=1 point=after_sync committed=true PASS
+  - CONT1219_GUARDED_CRASH mode=1 point=uncertain committed=true PASS
+  - CONT1219_GUARDED_CRASH mode=2 point=before_write committed=false PASS
+  - CONT1219_GUARDED_CRASH mode=2 point=torn_body committed=false PASS
+  - CONT1219_GUARDED_CRASH mode=2 point=torn_root committed=false PASS
+  - CONT1219_GUARDED_CRASH mode=2 point=after_sync committed=true PASS
+  - CONT1219_GUARDED_CRASH mode=2 point=uncertain committed=true PASS
+- cont1219_guarded_group_lease_matrix exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.61s; WALL=0.61 CPU=0.40 RSS=62604
+  - CONT1219_GUARDED_CREDIT 0 Some(false) prefixed=false (256, 4096, 8388608, 1048576) (253, 4075, 8385640, 1047594)
+  - CONT1219_GUARDED_GROUP 0 Some(false) prefixed=false PASS
+  - CONT1219_GUARDED_CREDIT 0 Some(false) prefixed=true (256, 4096, 8388608, 1048576) (253, 4073, 8385106, 1047440)
+  - CONT1219_GUARDED_GROUP 0 Some(false) prefixed=true PASS
+  - CONT1219_GUARDED_CREDIT 0 Some(true) prefixed=false (256, 4096, 8388608, 1048576) (253, 4075, 8385640, 1047594)
+  - CONT1219_GUARDED_GROUP 0 Some(true) prefixed=false PASS
+  - CONT1219_GUARDED_CREDIT 0 Some(true) prefixed=true (256, 4096, 8388608, 1048576) (253, 4073, 8385106, 1047440)
+  - CONT1219_GUARDED_GROUP 0 Some(true) prefixed=true PASS
+  - CONT1219_GUARDED_CREDIT 1 Some(false) prefixed=false (256, 4096, 8388608, 1048576) (253, 4075, 8385640, 1047594)
+  - CONT1219_GUARDED_GROUP 1 Some(false) prefixed=false PASS
+  - CONT1219_GUARDED_CREDIT 1 Some(false) prefixed=true (256, 4096, 8388608, 1048576) (253, 4073, 8385106, 1047440)
+  - CONT1219_GUARDED_GROUP 1 Some(false) prefixed=true PASS
+  - CONT1219_GUARDED_CREDIT 1 Some(true) prefixed=false (256, 4096, 8388608, 1048576) (253, 4075, 8385640, 1047594)
+  - CONT1219_GUARDED_GROUP 1 Some(true) prefixed=false PASS
+  - CONT1219_GUARDED_CREDIT 1 Some(true) prefixed=true (256, 4096, 8388608, 1048576) (253, 4073, 8385106, 1047440)
+  - CONT1219_GUARDED_GROUP 1 Some(true) prefixed=true PASS
+  - CONT1219_GUARDED_CREDIT 2 Some(false) prefixed=false (256, 4096, 8388608, 1048576) (253, 4075, 8385640, 1047594)
+  - CONT1219_GUARDED_GROUP 2 Some(false) prefixed=false PASS
+  - CONT1219_GUARDED_CREDIT 2 Some(false) prefixed=true (256, 4096, 8388608, 1048576) (253, 4073, 8385106, 1047440)
+  - CONT1219_GUARDED_GROUP 2 Some(false) prefixed=true PASS
+  - CONT1219_GUARDED_CREDIT 2 Some(true) prefixed=false (256, 4096, 8388608, 1048576) (253, 4075, 8385640, 1047594)
+  - CONT1219_GUARDED_GROUP 2 Some(true) prefixed=false PASS
+  - CONT1219_GUARDED_CREDIT 2 Some(true) prefixed=true (256, 4096, 8388608, 1048576) (253, 4073, 8385106, 1047440)
+  - CONT1219_GUARDED_GROUP 2 Some(true) prefixed=true PASS
+- cont1219_guarded_group_storage_matrix exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.25s; WALL=0.25 CPU=0.14 RSS=61148
+  - CONT1219_GUARDED_GROUP 0 None prefixed=false PASS
+  - CONT1219_GUARDED_GROUP 0 None prefixed=true PASS
+  - CONT1219_GUARDED_GROUP 1 None prefixed=false PASS
+  - CONT1219_GUARDED_GROUP 1 None prefixed=true PASS
+  - CONT1219_GUARDED_GROUP 2 None prefixed=false PASS
+  - CONT1219_GUARDED_GROUP 2 None prefixed=true PASS
+- cont1222_mixed_inverse_group_lease_matrix exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 1.45s; WALL=1.45 CPU=1.29 RSS=63152
+  - CONT1222_MIXED_INVERSE_CREDIT mode=0 lease=Some(false) coordinates=18 bytes=2371 work=160
+  - CONT1222_MIXED_INVERSE_GROUP mode=0 lease=Some(false) returning_field=true exact_duplicate_identity=true private_model_inverse=true cold_retry=true PASS
+  - CONT1222_MIXED_INVERSE_CREDIT mode=0 lease=Some(true) coordinates=18 bytes=2371 work=160
+  - CONT1222_MIXED_INVERSE_GROUP mode=0 lease=Some(true) returning_field=true exact_duplicate_identity=true private_model_inverse=true cold_retry=true PASS
+  - CONT1222_MIXED_INVERSE_CREDIT mode=1 lease=Some(false) coordinates=18 bytes=2371 work=160
+  - CONT1222_MIXED_INVERSE_GROUP mode=1 lease=Some(false) returning_field=true exact_duplicate_identity=true private_model_inverse=true cold_retry=true PASS
+  - CONT1222_MIXED_INVERSE_CREDIT mode=1 lease=Some(true) coordinates=18 bytes=2371 work=160
+  - CONT1222_MIXED_INVERSE_GROUP mode=1 lease=Some(true) returning_field=true exact_duplicate_identity=true private_model_inverse=true cold_retry=true PASS
+  - CONT1222_MIXED_INVERSE_CREDIT mode=2 lease=Some(false) coordinates=18 bytes=2371 work=160
+  - CONT1222_MIXED_INVERSE_GROUP mode=2 lease=Some(false) returning_field=true exact_duplicate_identity=true private_model_inverse=true cold_retry=true PASS
+  - CONT1222_MIXED_INVERSE_CREDIT mode=2 lease=Some(true) coordinates=18 bytes=2371 work=160
+  - CONT1222_MIXED_INVERSE_GROUP mode=2 lease=Some(true) returning_field=true exact_duplicate_identity=true private_model_inverse=true cold_retry=true PASS
+- cont1222_mixed_inverse_group_storage_matrix exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.17s; WALL=0.16 CPU=0.10 RSS=60068
+  - CONT1222_MIXED_INVERSE_GROUP mode=0 lease=None returning_field=true exact_duplicate_identity=true private_model_inverse=true cold_retry=true PASS
+  - CONT1222_MIXED_INVERSE_GROUP mode=1 lease=None returning_field=true exact_duplicate_identity=true private_model_inverse=true cold_retry=true PASS
+  - CONT1222_MIXED_INVERSE_GROUP mode=2 lease=None returning_field=true exact_duplicate_identity=true private_model_inverse=true cold_retry=true PASS
+- cont1223_mixed_inverse_crash_matrix exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.01s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.01s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 1.18s; WALL=1.19 CPU=0.70 RSS=60456
+  - CONT1223_MIXED_INVERSE_CRASH mode=0 point=before_write committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=0 point=torn_body committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=0 point=torn_root committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=0 point=after_sync committed=true PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=0 point=uncertain committed=true PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=1 point=before_write committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=1 point=torn_body committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=1 point=torn_root committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=1 point=after_sync committed=true PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=1 point=uncertain committed=true PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=2 point=before_write committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=2 point=torn_body committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=2 point=torn_root committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=2 point=after_sync committed=true PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=2 point=uncertain committed=true PASS
+- cont1223_reference_prefix_lease_matrix exit 101 — thread 'tests::cont1223_reference_prefix_lease_matrix' (98639) panicked at crates/kernel-plan/src/test_parts/cont1168_relation_group.rs:943:34:; called `Result::unwrap()` on an `Err` value: Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" }); test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.38s; WALL=0.38 CPU=0.27 RSS=81024
+  - CONT1223_REFERENCE_CREDIT 0 Some(false) coordinates=12 bytes=3929 work=1324
+- cont1223_reference_prefix_storage_matrix exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.26s; WALL=0.28 CPU=0.17 RSS=61820
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=None PASS
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=None PASS
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=None PASS
+
+## Exact integration test ledger — EXTRA (A production)
+
+- cont1215_cascade_crash_matrix exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.03s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.04s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 1.87s; WALL=1.88 CPU=1.12 RSS=58848
+  - CONT1215_CASCADE_CRASH mode=0 point=before_write committed=false PASS
+  - CONT1215_CASCADE_CRASH mode=0 point=torn_body committed=false PASS
+  - CONT1215_CASCADE_CRASH mode=0 point=torn_root committed=false PASS
+  - CONT1215_CASCADE_CRASH mode=0 point=after_sync committed=true PASS
+  - CONT1215_CASCADE_CRASH mode=0 point=uncertain committed=true PASS
+  - CONT1215_CASCADE_CRASH mode=1 point=before_write committed=false PASS
+  - CONT1215_CASCADE_CRASH mode=1 point=torn_body committed=false PASS
+  - CONT1215_CASCADE_CRASH mode=1 point=torn_root committed=false PASS
+  - CONT1215_CASCADE_CRASH mode=1 point=after_sync committed=true PASS
+  - CONT1215_CASCADE_CRASH mode=1 point=uncertain committed=true PASS
+  - CONT1215_CASCADE_CRASH mode=2 point=before_write committed=false PASS
+  - CONT1215_CASCADE_CRASH mode=2 point=torn_body committed=false PASS
+  - CONT1215_CASCADE_CRASH mode=2 point=torn_root committed=false PASS
+  - CONT1215_CASCADE_CRASH mode=2 point=after_sync committed=true PASS
+  - CONT1215_CASCADE_CRASH mode=2 point=uncertain committed=true PASS
+- ingress_i0017_reference_prefix_baseline_negative exit 0 — test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 457 filtered out; finished in 0.00s; WALL=0.00 CPU=0.00 RSS=8108
+- ingress_i0017_reference_prefix_crash_matrix exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 2.46s; WALL=2.46 CPU=1.38 RSS=59844
+  - I0017 incident ABA rejected
+  - I0017 crash mode=0 staged=false incidence=false point=before_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=0 staged=false incidence=false point=after_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=0 staged=false incidence=false point=after_commit recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=0 staged=false incidence=true point=before_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=0 staged=false incidence=true point=after_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=0 staged=false incidence=true point=after_commit recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=0 staged=true incidence=false point=before_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=0 staged=true incidence=false point=after_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=0 staged=true incidence=false point=after_commit recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=0 staged=true incidence=true point=before_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=0 staged=true incidence=true point=after_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=0 staged=true incidence=true point=after_commit recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=1 staged=false incidence=false point=before_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=1 staged=false incidence=false point=after_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=1 staged=false incidence=false point=after_commit recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=1 staged=false incidence=true point=before_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=1 staged=false incidence=true point=after_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=1 staged=false incidence=true point=after_commit recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=1 staged=true incidence=false point=before_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=1 staged=true incidence=false point=after_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=1 staged=true incidence=false point=after_commit recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=1 staged=true incidence=true point=before_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=1 staged=true incidence=true point=after_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=1 staged=true incidence=true point=after_commit recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=2 staged=false incidence=false point=before_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=2 staged=false incidence=false point=after_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=2 staged=false incidence=false point=after_commit recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=2 staged=false incidence=true point=before_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=2 staged=false incidence=true point=after_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=2 staged=false incidence=true point=after_commit recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=2 staged=true incidence=false point=before_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=2 staged=true incidence=false point=after_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=2 staged=true incidence=false point=after_commit recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=2 staged=true incidence=true point=before_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=2 staged=true incidence=true point=after_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=2 staged=true incidence=true point=after_commit recovery PASS
+- ingress_i0017_reference_prefix_rolling_lease exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 3.21s; WALL=3.21 CPU=2.93 RSS=62660
+  - I0017 incident ABA rejected
+  - I0017 model ABA rejected
+  - I0017 incident ABA rejected and reference prefix accepted mode=0 staged=false incidence=false work=3630
+  - I0017 checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })
+  - I0017 mode=0 staged=false incidence=false PASS
+  - I0017 incident ABA rejected
+  - I0017 model ABA rejected
+  - I0017 incident ABA rejected and reference prefix accepted mode=0 staged=false incidence=true work=3438
+  - I0017 checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })
+  - I0017 mode=0 staged=false incidence=true PASS
+  - I0017 incident ABA rejected
+  - I0017 model ABA rejected
+  - I0017 incident ABA rejected and reference prefix accepted mode=0 staged=true incidence=false work=3630
+  - I0017 checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })
+  - I0017 mode=0 staged=true incidence=false PASS
+  - I0017 incident ABA rejected
+  - I0017 model ABA rejected
+  - I0017 incident ABA rejected and reference prefix accepted mode=0 staged=true incidence=true work=3438
+  - I0017 checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })
+  - I0017 mode=0 staged=true incidence=true PASS
+  - I0017 incident ABA rejected
+  - I0017 model ABA rejected
+  - I0017 incident ABA rejected and reference prefix accepted mode=1 staged=false incidence=false work=3630
+  - I0017 checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })
+  - I0017 mode=1 staged=false incidence=false PASS
+  - I0017 incident ABA rejected
+  - I0017 model ABA rejected
+  - I0017 incident ABA rejected and reference prefix accepted mode=1 staged=false incidence=true work=3438
+  - I0017 checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })
+  - I0017 mode=1 staged=false incidence=true PASS
+  - I0017 incident ABA rejected
+  - I0017 model ABA rejected
+  - I0017 incident ABA rejected and reference prefix accepted mode=1 staged=true incidence=false work=3630
+  - I0017 checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })
+  - I0017 mode=1 staged=true incidence=false PASS
+  - I0017 incident ABA rejected
+  - I0017 model ABA rejected
+  - I0017 incident ABA rejected and reference prefix accepted mode=1 staged=true incidence=true work=3438
+  - I0017 checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })
+  - I0017 mode=1 staged=true incidence=true PASS
+  - I0017 incident ABA rejected
+  - I0017 model ABA rejected
+  - I0017 incident ABA rejected and reference prefix accepted mode=2 staged=false incidence=false work=3630
+  - I0017 checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })
+  - I0017 mode=2 staged=false incidence=false PASS
+  - I0017 incident ABA rejected
+  - I0017 model ABA rejected
+  - I0017 incident ABA rejected and reference prefix accepted mode=2 staged=false incidence=true work=3438
+  - I0017 checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })
+  - I0017 mode=2 staged=false incidence=true PASS
+  - I0017 incident ABA rejected
+  - I0017 model ABA rejected
+  - I0017 incident ABA rejected and reference prefix accepted mode=2 staged=true incidence=false work=3630
+  - I0017 checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })
+  - I0017 mode=2 staged=true incidence=false PASS
+  - I0017 incident ABA rejected
+  - I0017 model ABA rejected
+  - I0017 incident ABA rejected and reference prefix accepted mode=2 staged=true incidence=true work=3438
+  - I0017 checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })
+  - I0017 mode=2 staged=true incidence=true PASS
+
+## Exact integration test ledger — B
+
+- cont1223_mixed_inverse_crash_matrix exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.02s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.02s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 1.46s; WALL=1.46 CPU=0.88 RSS=60340
+  - CONT1223_MIXED_INVERSE_CRASH mode=0 point=before_write committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=0 point=torn_body committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=0 point=torn_root committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=0 point=after_sync committed=true PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=0 point=uncertain committed=true PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=1 point=before_write committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=1 point=torn_body committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=1 point=torn_root committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=1 point=after_sync committed=true PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=1 point=uncertain committed=true PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=2 point=before_write committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=2 point=torn_body committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=2 point=torn_root committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=2 point=after_sync committed=true PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=2 point=uncertain committed=true PASS
+- cont1223_reference_prefix_lease_matrix exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 1.76s; WALL=1.76 CPU=1.59 RSS=63624
+  - CONT1223_REFERENCE_CREDIT 0 Some(false) coordinates=12 bytes=3929 work=1324
+  - CONT1223_REFERENCE_CHECKPOINT_BLOCKED mode=0 lease=Some(false)
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=Some(false) PASS
+  - CONT1223_REFERENCE_CREDIT 0 Some(true) coordinates=12 bytes=3929 work=1324
+  - CONT1223_REFERENCE_CHECKPOINT_BLOCKED mode=0 lease=Some(true)
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=Some(true) PASS
+  - CONT1223_REFERENCE_CREDIT 1 Some(false) coordinates=12 bytes=3929 work=1324
+  - CONT1223_REFERENCE_CHECKPOINT_BLOCKED mode=1 lease=Some(false)
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=Some(false) PASS
+  - CONT1223_REFERENCE_CREDIT 1 Some(true) coordinates=12 bytes=3929 work=1324
+  - CONT1223_REFERENCE_CHECKPOINT_BLOCKED mode=1 lease=Some(true)
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=Some(true) PASS
+  - CONT1223_REFERENCE_CREDIT 2 Some(false) coordinates=12 bytes=3929 work=1324
+  - CONT1223_REFERENCE_CHECKPOINT_BLOCKED mode=2 lease=Some(false)
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=Some(false) PASS
+  - CONT1223_REFERENCE_CREDIT 2 Some(true) coordinates=12 bytes=3929 work=1324
+  - CONT1223_REFERENCE_CHECKPOINT_BLOCKED mode=2 lease=Some(true)
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=Some(true) PASS
+- cont1223_reference_prefix_storage_matrix exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.31s; WALL=0.31 CPU=0.19 RSS=61732
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=None PASS
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=None PASS
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=None PASS
+
+## Exact integration test ledger — D
+
+- cont1172_compound_rank_n4096 exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 17.28s; WALL=17.28 CPU=17.13 RSS=104096
+  - CONT1172_RANK_N4096 left_mass=8192 cancelled=4096 survivors=4096 groups=32 build_ms=778.019 commit_ms=3256.804 native_requested=19072144 PASS
+- cont1179_shared_rank_runtime_n4096 exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 9.68s; WALL=9.68 CPU=9.49 RSS=106120
+  - CONT1180_PHASE build 0.000s
+  - CONT1180_PHASE initial_stats 0.937s
+  - CONT1180_PHASE initial_group 0.946s
+  - CONT1180_PHASE create 0.947s
+  - CONT1180_PHASE checkpoint 1.163s
+  - CONT1180_PHASE authority 1.693s
+  - CONT1180_PHASE issue 1.754s
+  - CONT1180_PHASE commit 3.036s
+  - CONT1180_PHASE signed_mass 4.248s
+  - CONT1180_PHASE range_address 4.249s
+  - CONT1180_PHASE pinned_stats 4.278s
+  - CONT1180_PHASE current_stats 4.284s
+  - CONT1180_PHASE cold_open 4.299s
+  - CONT1180_PHASE cold_verify 6.859s
+  - CONT1180_PHASE cold_checkpoint 6.868s
+  - CONT1180_PHASE compact 7.873s
+  - CONT1180_PHASE reopen 7.888s
+  - CONT1180_PHASE reopen_verify 9.641s
+  - CONT1179_SHARED_RANK_N4096 input_mass=68719476736 projected_classes=4096 intersection=16 selected=68585259008->68585324544 build_ms=936.603 commit_ms=1212.723 native_requested=25346488 before=(35781, 68585259008, 1442968, 68585259008) after=(71561, 68585324544, 1443152, 68585324544) PASS
+- cont1213_exact_group_retry_matrix exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.14s; WALL=0.14 CPU=0.09 RSS=61656
+  - CONT1167_PUBLISH ReplayCutPublicationIoH0009 { write_calls: 0, write_successes: 0, write_requested_bytes: 0, write_completed_bytes: 0, sync_all_calls: 1, sync_all_successes: 1, sync_all_elapsed_ns: 181859, sync_data_calls: 0, sync_data_successes: 0, sync_data_elapsed_ns: 0, metadata_pages_written: 0, metadata_pages_linked: 0, metadata_bytes_linked: 0, metadata_page_hash_bytes: 0, checkpoint_chunks_written: 0, manifest_hash_read_calls: 0, manifest_hash_read_bytes: 0, single_file_generation_bytes: 0, single_file_stored_section_bytes: 0, staged_file_validations_h0012: 17, staged_table_validation_bytes_h0012: 0, staged_section_validations_h0012: 0, physical_digest_passes1167: 0, causal_validation_passes1167: 0, replay_image_commitment_passes1167: 0, replay_image_payload_bytes1167: 0, verified_payload_checks1167: 1 }
+  - CONT1213_EXACT_GROUP_RETRY mode=0 live/retired/cold PASS
+  - CONT1167_PUBLISH ReplayCutPublicationIoH0009 { write_calls: 3, write_successes: 3, write_requested_bytes: 8256, write_completed_bytes: 8256, sync_all_calls: 4, sync_all_successes: 4, sync_all_elapsed_ns: 1652184, sync_data_calls: 0, sync_data_successes: 0, sync_data_elapsed_ns: 0, metadata_pages_written: 0, metadata_pages_linked: 0, metadata_bytes_linked: 0, metadata_page_hash_bytes: 0, checkpoint_chunks_written: 0, manifest_hash_read_calls: 0, manifest_hash_read_bytes: 0, single_file_generation_bytes: 0, single_file_stored_section_bytes: 0, staged_file_validations_h0012: 0, staged_table_validation_bytes_h0012: 320, staged_section_validations_h0012: 3, physical_digest_passes1167: 0, causal_validation_passes1167: 0, replay_image_commitment_passes1167: 0, replay_image_payload_bytes1167: 0, verified_payload_checks1167: 1 }
+  - CONT1213_EXACT_GROUP_RETRY mode=1 live/retired/cold PASS
+  - CONT1167_PUBLISH ReplayCutPublicationIoH0009 { write_calls: 3, write_successes: 3, write_requested_bytes: 8256, write_completed_bytes: 8256, sync_all_calls: 4, sync_all_successes: 4, sync_all_elapsed_ns: 991767, sync_data_calls: 0, sync_data_successes: 0, sync_data_elapsed_ns: 0, metadata_pages_written: 0, metadata_pages_linked: 0, metadata_bytes_linked: 0, metadata_page_hash_bytes: 0, checkpoint_chunks_written: 0, manifest_hash_read_calls: 0, manifest_hash_read_bytes: 0, single_file_generation_bytes: 0, single_file_stored_section_bytes: 0, staged_file_validations_h0012: 0, staged_table_validation_bytes_h0012: 320, staged_section_validations_h0012: 3, physical_digest_passes1167: 0, causal_validation_passes1167: 0, replay_image_commitment_passes1167: 0, replay_image_payload_bytes1167: 0, verified_payload_checks1167: 1 }
+  - CONT1213_EXACT_GROUP_RETRY mode=2 live/retired/cold PASS
+- cont1214_mixed_crash_matrix exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.01s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.01s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.55s; WALL=0.55 CPU=0.32 RSS=59740
+  - CONT1214_MIXED_CRASH mode=0 point=before_write committed=false PASS
+  - CONT1214_MIXED_CRASH mode=0 point=torn_body committed=false PASS
+  - CONT1214_MIXED_CRASH mode=0 point=torn_root committed=false PASS
+  - CONT1214_MIXED_CRASH mode=0 point=after_sync committed=true PASS
+  - CONT1214_MIXED_CRASH mode=0 point=uncertain committed=true PASS
+  - CONT1214_MIXED_CRASH mode=1 point=before_write committed=false PASS
+  - CONT1214_MIXED_CRASH mode=1 point=torn_body committed=false PASS
+  - CONT1214_MIXED_CRASH mode=1 point=torn_root committed=false PASS
+  - CONT1214_MIXED_CRASH mode=1 point=after_sync committed=true PASS
+  - CONT1214_MIXED_CRASH mode=1 point=uncertain committed=true PASS
+  - CONT1214_MIXED_CRASH mode=2 point=before_write committed=false PASS
+  - CONT1214_MIXED_CRASH mode=2 point=torn_body committed=false PASS
+  - CONT1214_MIXED_CRASH mode=2 point=torn_root committed=false PASS
+  - CONT1214_MIXED_CRASH mode=2 point=after_sync committed=true PASS
+  - CONT1214_MIXED_CRASH mode=2 point=uncertain committed=true PASS
+- cont1215_cascade_crash_matrix exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.02s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.03s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 1.33s; WALL=1.33 CPU=1.00 RSS=62088
+  - CONT1215_CASCADE_CRASH mode=0 point=before_write committed=false PASS
+  - CONT1215_CASCADE_CRASH mode=0 point=torn_body committed=false PASS
+  - CONT1215_CASCADE_CRASH mode=0 point=torn_root committed=false PASS
+  - CONT1215_CASCADE_CRASH mode=0 point=after_sync committed=true PASS
+  - CONT1215_CASCADE_CRASH mode=0 point=uncertain committed=true PASS
+  - CONT1215_CASCADE_CRASH mode=1 point=before_write committed=false PASS
+  - CONT1215_CASCADE_CRASH mode=1 point=torn_body committed=false PASS
+  - CONT1215_CASCADE_CRASH mode=1 point=torn_root committed=false PASS
+  - CONT1215_CASCADE_CRASH mode=1 point=after_sync committed=true PASS
+  - CONT1215_CASCADE_CRASH mode=1 point=uncertain committed=true PASS
+  - CONT1215_CASCADE_CRASH mode=2 point=before_write committed=false PASS
+  - CONT1215_CASCADE_CRASH mode=2 point=torn_body committed=false PASS
+  - CONT1215_CASCADE_CRASH mode=2 point=torn_root committed=false PASS
+  - CONT1215_CASCADE_CRASH mode=2 point=after_sync committed=true PASS
+  - CONT1215_CASCADE_CRASH mode=2 point=uncertain committed=true PASS
+- cont1219_guarded_crash_matrix exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.01s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.01s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.60s; WALL=0.61 CPU=0.35 RSS=60328
+  - CONT1219_GUARDED_CRASH mode=0 point=before_write committed=false PASS
+  - CONT1219_GUARDED_CRASH mode=0 point=torn_body committed=false PASS
+  - CONT1219_GUARDED_CRASH mode=0 point=torn_root committed=false PASS
+  - CONT1219_GUARDED_CRASH mode=0 point=after_sync committed=true PASS
+  - CONT1219_GUARDED_CRASH mode=0 point=uncertain committed=true PASS
+  - CONT1219_GUARDED_CRASH mode=1 point=before_write committed=false PASS
+  - CONT1219_GUARDED_CRASH mode=1 point=torn_body committed=false PASS
+  - CONT1219_GUARDED_CRASH mode=1 point=torn_root committed=false PASS
+  - CONT1219_GUARDED_CRASH mode=1 point=after_sync committed=true PASS
+  - CONT1219_GUARDED_CRASH mode=1 point=uncertain committed=true PASS
+  - CONT1219_GUARDED_CRASH mode=2 point=before_write committed=false PASS
+  - CONT1219_GUARDED_CRASH mode=2 point=torn_body committed=false PASS
+  - CONT1219_GUARDED_CRASH mode=2 point=torn_root committed=false PASS
+  - CONT1219_GUARDED_CRASH mode=2 point=after_sync committed=true PASS
+  - CONT1219_GUARDED_CRASH mode=2 point=uncertain committed=true PASS
+- cont1219_guarded_group_lease_matrix exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.85s; WALL=0.85 CPU=0.68 RSS=62736
+  - CONT1219_GUARDED_CREDIT 0 Some(false) prefixed=false (256, 4096, 8388608, 1048576) (253, 4075, 8385640, 1047594)
+  - CONT1219_GUARDED_GROUP 0 Some(false) prefixed=false PASS
+  - CONT1219_GUARDED_CREDIT 0 Some(false) prefixed=true (256, 4096, 8388608, 1048576) (253, 4073, 8385106, 1047440)
+  - CONT1219_GUARDED_GROUP 0 Some(false) prefixed=true PASS
+  - CONT1219_GUARDED_CREDIT 0 Some(true) prefixed=false (256, 4096, 8388608, 1048576) (253, 4075, 8385640, 1047594)
+  - CONT1219_GUARDED_GROUP 0 Some(true) prefixed=false PASS
+  - CONT1219_GUARDED_CREDIT 0 Some(true) prefixed=true (256, 4096, 8388608, 1048576) (253, 4073, 8385106, 1047440)
+  - CONT1219_GUARDED_GROUP 0 Some(true) prefixed=true PASS
+  - CONT1219_GUARDED_CREDIT 1 Some(false) prefixed=false (256, 4096, 8388608, 1048576) (253, 4075, 8385640, 1047594)
+  - CONT1219_GUARDED_GROUP 1 Some(false) prefixed=false PASS
+  - CONT1219_GUARDED_CREDIT 1 Some(false) prefixed=true (256, 4096, 8388608, 1048576) (253, 4073, 8385106, 1047440)
+  - CONT1219_GUARDED_GROUP 1 Some(false) prefixed=true PASS
+  - CONT1219_GUARDED_CREDIT 1 Some(true) prefixed=false (256, 4096, 8388608, 1048576) (253, 4075, 8385640, 1047594)
+  - CONT1219_GUARDED_GROUP 1 Some(true) prefixed=false PASS
+  - CONT1219_GUARDED_CREDIT 1 Some(true) prefixed=true (256, 4096, 8388608, 1048576) (253, 4073, 8385106, 1047440)
+  - CONT1219_GUARDED_GROUP 1 Some(true) prefixed=true PASS
+  - CONT1219_GUARDED_CREDIT 2 Some(false) prefixed=false (256, 4096, 8388608, 1048576) (253, 4075, 8385640, 1047594)
+  - CONT1219_GUARDED_GROUP 2 Some(false) prefixed=false PASS
+  - CONT1219_GUARDED_CREDIT 2 Some(false) prefixed=true (256, 4096, 8388608, 1048576) (253, 4073, 8385106, 1047440)
+  - CONT1219_GUARDED_GROUP 2 Some(false) prefixed=true PASS
+  - CONT1219_GUARDED_CREDIT 2 Some(true) prefixed=false (256, 4096, 8388608, 1048576) (253, 4075, 8385640, 1047594)
+  - CONT1219_GUARDED_GROUP 2 Some(true) prefixed=false PASS
+  - CONT1219_GUARDED_CREDIT 2 Some(true) prefixed=true (256, 4096, 8388608, 1048576) (253, 4073, 8385106, 1047440)
+  - CONT1219_GUARDED_GROUP 2 Some(true) prefixed=true PASS
+- cont1219_guarded_group_storage_matrix exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.25s; WALL=0.25 CPU=0.16 RSS=61208
+  - CONT1219_GUARDED_GROUP 0 None prefixed=false PASS
+  - CONT1219_GUARDED_GROUP 0 None prefixed=true PASS
+  - CONT1219_GUARDED_GROUP 1 None prefixed=false PASS
+  - CONT1219_GUARDED_GROUP 1 None prefixed=true PASS
+  - CONT1219_GUARDED_GROUP 2 None prefixed=false PASS
+  - CONT1219_GUARDED_GROUP 2 None prefixed=true PASS
+- cont1222_mixed_inverse_group_lease_matrix exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 1.19s; WALL=1.19 CPU=1.04 RSS=63960
+  - CONT1222_MIXED_INVERSE_CREDIT mode=0 lease=Some(false) coordinates=18 bytes=2371 work=160
+  - CONT1222_MIXED_INVERSE_GROUP mode=0 lease=Some(false) returning_field=true exact_duplicate_identity=true private_model_inverse=true cold_retry=true PASS
+  - CONT1222_MIXED_INVERSE_CREDIT mode=0 lease=Some(true) coordinates=18 bytes=2371 work=160
+  - CONT1222_MIXED_INVERSE_GROUP mode=0 lease=Some(true) returning_field=true exact_duplicate_identity=true private_model_inverse=true cold_retry=true PASS
+  - CONT1222_MIXED_INVERSE_CREDIT mode=1 lease=Some(false) coordinates=18 bytes=2371 work=160
+  - CONT1222_MIXED_INVERSE_GROUP mode=1 lease=Some(false) returning_field=true exact_duplicate_identity=true private_model_inverse=true cold_retry=true PASS
+  - CONT1222_MIXED_INVERSE_CREDIT mode=1 lease=Some(true) coordinates=18 bytes=2371 work=160
+  - CONT1222_MIXED_INVERSE_GROUP mode=1 lease=Some(true) returning_field=true exact_duplicate_identity=true private_model_inverse=true cold_retry=true PASS
+  - CONT1222_MIXED_INVERSE_CREDIT mode=2 lease=Some(false) coordinates=18 bytes=2371 work=160
+  - CONT1222_MIXED_INVERSE_GROUP mode=2 lease=Some(false) returning_field=true exact_duplicate_identity=true private_model_inverse=true cold_retry=true PASS
+  - CONT1222_MIXED_INVERSE_CREDIT mode=2 lease=Some(true) coordinates=18 bytes=2371 work=160
+  - CONT1222_MIXED_INVERSE_GROUP mode=2 lease=Some(true) returning_field=true exact_duplicate_identity=true private_model_inverse=true cold_retry=true PASS
+- cont1222_mixed_inverse_group_storage_matrix exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.16s; WALL=0.16 CPU=0.08 RSS=60572
+  - CONT1222_MIXED_INVERSE_GROUP mode=0 lease=None returning_field=true exact_duplicate_identity=true private_model_inverse=true cold_retry=true PASS
+  - CONT1222_MIXED_INVERSE_GROUP mode=1 lease=None returning_field=true exact_duplicate_identity=true private_model_inverse=true cold_retry=true PASS
+  - CONT1222_MIXED_INVERSE_GROUP mode=2 lease=None returning_field=true exact_duplicate_identity=true private_model_inverse=true cold_retry=true PASS
+- cont1223_mixed_inverse_crash_matrix exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.01s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.02s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 1.24s; WALL=1.24 CPU=0.84 RSS=60204
+  - CONT1223_MIXED_INVERSE_CRASH mode=0 point=before_write committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=0 point=torn_body committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=0 point=torn_root committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=0 point=after_sync committed=true PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=0 point=uncertain committed=true PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=1 point=before_write committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=1 point=torn_body committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=1 point=torn_root committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=1 point=after_sync committed=true PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=1 point=uncertain committed=true PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=2 point=before_write committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=2 point=torn_body committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=2 point=torn_root committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=2 point=after_sync committed=true PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=2 point=uncertain committed=true PASS
+- cont1223_reference_prefix_lease_matrix exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 1.84s; WALL=1.84 CPU=1.65 RSS=63692
+  - CONT1223_REFERENCE_CREDIT 0 Some(false) coordinates=12 bytes=3929 work=1324
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=Some(false) PASS
+  - CONT1223_REFERENCE_CREDIT 0 Some(true) coordinates=12 bytes=3929 work=1324
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=Some(true) PASS
+  - CONT1223_REFERENCE_CREDIT 1 Some(false) coordinates=12 bytes=3929 work=1324
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=Some(false) PASS
+  - CONT1223_REFERENCE_CREDIT 1 Some(true) coordinates=12 bytes=3929 work=1324
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=Some(true) PASS
+  - CONT1223_REFERENCE_CREDIT 2 Some(false) coordinates=12 bytes=3929 work=1324
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=Some(false) PASS
+  - CONT1223_REFERENCE_CREDIT 2 Some(true) coordinates=12 bytes=3929 work=1324
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=Some(true) PASS
+- cont1223_reference_prefix_storage_matrix exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.23s; WALL=0.23 CPU=0.15 RSS=61608
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=None PASS
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=None PASS
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=None PASS
+- ingress_i0017_reference_prefix_crash_matrix exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 2.02s; WALL=2.02 CPU=1.23 RSS=63108
+  - I0017 incident ABA rejected
+  - I0017 crash mode=0 staged=false incidence=false point=before_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=0 staged=false incidence=false point=after_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=0 staged=false incidence=false point=after_commit recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=0 staged=false incidence=true point=before_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=0 staged=false incidence=true point=after_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=0 staged=false incidence=true point=after_commit recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=0 staged=true incidence=false point=before_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=0 staged=true incidence=false point=after_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=0 staged=true incidence=false point=after_commit recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=0 staged=true incidence=true point=before_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=0 staged=true incidence=true point=after_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=0 staged=true incidence=true point=after_commit recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=1 staged=false incidence=false point=before_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=1 staged=false incidence=false point=after_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=1 staged=false incidence=false point=after_commit recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=1 staged=false incidence=true point=before_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=1 staged=false incidence=true point=after_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=1 staged=false incidence=true point=after_commit recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=1 staged=true incidence=false point=before_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=1 staged=true incidence=false point=after_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=1 staged=true incidence=false point=after_commit recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=1 staged=true incidence=true point=before_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=1 staged=true incidence=true point=after_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=1 staged=true incidence=true point=after_commit recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=2 staged=false incidence=false point=before_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=2 staged=false incidence=false point=after_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=2 staged=false incidence=false point=after_commit recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=2 staged=false incidence=true point=before_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=2 staged=false incidence=true point=after_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=2 staged=false incidence=true point=after_commit recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=2 staged=true incidence=false point=before_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=2 staged=true incidence=false point=after_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=2 staged=true incidence=false point=after_commit recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=2 staged=true incidence=true point=before_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=2 staged=true incidence=true point=after_prepare recovery PASS
+  - I0017 incident ABA rejected
+  - I0017 crash mode=2 staged=true incidence=true point=after_commit recovery PASS
+- ingress_i0017_reference_prefix_rolling_lease exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 3.08s; WALL=3.08 CPU=2.79 RSS=64864
+  - I0017 incident ABA rejected
+  - I0017 model ABA rejected
+  - I0017 incident ABA rejected and reference prefix accepted mode=0 staged=false incidence=false work=3630
+  - I0017 checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })
+  - I0017 mode=0 staged=false incidence=false PASS
+  - I0017 incident ABA rejected
+  - I0017 model ABA rejected
+  - I0017 incident ABA rejected and reference prefix accepted mode=0 staged=false incidence=true work=3438
+  - I0017 checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })
+  - I0017 mode=0 staged=false incidence=true PASS
+  - I0017 incident ABA rejected
+  - I0017 model ABA rejected
+  - I0017 incident ABA rejected and reference prefix accepted mode=0 staged=true incidence=false work=3630
+  - I0017 checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })
+  - I0017 mode=0 staged=true incidence=false PASS
+  - I0017 incident ABA rejected
+  - I0017 model ABA rejected
+  - I0017 incident ABA rejected and reference prefix accepted mode=0 staged=true incidence=true work=3438
+  - I0017 checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })
+  - I0017 mode=0 staged=true incidence=true PASS
+  - I0017 incident ABA rejected
+  - I0017 model ABA rejected
+  - I0017 incident ABA rejected and reference prefix accepted mode=1 staged=false incidence=false work=3630
+  - I0017 checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })
+  - I0017 mode=1 staged=false incidence=false PASS
+  - I0017 incident ABA rejected
+  - I0017 model ABA rejected
+  - I0017 incident ABA rejected and reference prefix accepted mode=1 staged=false incidence=true work=3438
+  - I0017 checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })
+  - I0017 mode=1 staged=false incidence=true PASS
+  - I0017 incident ABA rejected
+  - I0017 model ABA rejected
+  - I0017 incident ABA rejected and reference prefix accepted mode=1 staged=true incidence=false work=3630
+  - I0017 checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })
+  - I0017 mode=1 staged=true incidence=false PASS
+  - I0017 incident ABA rejected
+  - I0017 model ABA rejected
+  - I0017 incident ABA rejected and reference prefix accepted mode=1 staged=true incidence=true work=3438
+  - I0017 checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })
+  - I0017 mode=1 staged=true incidence=true PASS
+  - I0017 incident ABA rejected
+  - I0017 model ABA rejected
+  - I0017 incident ABA rejected and reference prefix accepted mode=2 staged=false incidence=false work=3630
+  - I0017 checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })
+  - I0017 mode=2 staged=false incidence=false PASS
+  - I0017 incident ABA rejected
+  - I0017 model ABA rejected
+  - I0017 incident ABA rejected and reference prefix accepted mode=2 staged=false incidence=true work=3438
+  - I0017 checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })
+  - I0017 mode=2 staged=false incidence=true PASS
+  - I0017 incident ABA rejected
+  - I0017 model ABA rejected
+  - I0017 incident ABA rejected and reference prefix accepted mode=2 staged=true incidence=false work=3630
+  - I0017 checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })
+  - I0017 mode=2 staged=true incidence=false PASS
+  - I0017 incident ABA rejected
+  - I0017 model ABA rejected
+  - I0017 incident ABA rejected and reference prefix accepted mode=2 staged=true incidence=true work=3438
+  - I0017 checkpoint BLOCKED Durability(Protocol { offset: 0, reason: "historical checkpoint requires exact occurrence Γ beyond migration-only history" })
+  - I0017 mode=2 staged=true incidence=true PASS
+
+## Targeted low-level durability verification (D)
+
+- Build: exit 0 — Finished `test` profile [unoptimized] target(s) in 39.60s; Elapsed (wall clock) time (h:mm:ss or m:ss): 0:39.63; Maximum resident set size (kbytes): 1576952
+- cont1151_checkpoint_container exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 719 filtered out; finished in 0.00s
+- cont690_wide_early_source exit 0 — test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 718 filtered out; finished in 1.02s; WALL=1.01 CPU=0.46 RSS=30232
+- cont695_mixed_checkpoint exit 0 — test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 718 filtered out; finished in 0.00s
+- cont864_exact_mixed exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 719 filtered out; finished in 0.00s
+- metadata::tests exit 0 — test result: ok. 29 passed; 0 failed; 0 ignored; 0 measured; 691 filtered out; finished in 0.42s; WALL=0.41 CPU=0.37 RSS=89260
+- store::migration_history::tests exit 0 — test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 720 filtered out; finished in 0.00s; WALL=0.00 CPU=0.00 RSS=5976
+
+The A filter cont1215_cascade_group_crash_matrix matched zero tests; the corrected name cont1215_cascade_crash_matrix was executed in the extra ledger. The I0017 baseline negative is ignored, not a pass. Existing single I0017 rolling lease uses an explicit historical checkpoint blocker for its own distinct contract.
+
+Cgroup memory.events at cutoff:
+```
+low 0
+high 0
+max 80483
+oom 0
+oom_kill 0
+oom_group_kill 0
+```

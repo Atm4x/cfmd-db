@@ -1,4 +1,7 @@
-use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
+use std::sync::{
+    Arc,
+    atomic::{AtomicU64, Ordering as AtomicOrdering},
+};
 
 use crate::{EquivalenceId, Error, ErrorKind, OrderingId, RelationId, Row, Value};
 
@@ -497,6 +500,7 @@ pub struct PreparedQuery {
     pub(crate) inner: kernel_query::PreparedRelExpr,
     pub(crate) node: QueryNodeId,
     pub(crate) source: QuerySource,
+    pub(crate) footprint: Option<Arc<kernel_query::RelReadFootprint>>,
 }
 
 impl PreparedQuery {

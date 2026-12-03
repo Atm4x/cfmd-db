@@ -63,7 +63,7 @@ fn canonical_eq_key_heap_bytes(key: &kernel_semantics::CanonicalEqKey) -> usize 
         | CanonicalEqKey::LiveEntityId { .. }
         | CanonicalEqKey::HistoricalEntityId { .. } => 0,
         CanonicalEqKey::TextExact(value) | CanonicalEqKey::TextAsciiCaseInsensitive(value) => {
-            value.capacity()
+            value.heap_capacity()
         }
         CanonicalEqKey::Product(fields) => fields
             .capacity()
@@ -132,7 +132,7 @@ fn semantic_index_binding_heap_bytes(binding: &SemanticIndexBinding) -> usize {
         .saturating_mul(std::mem::size_of::<SemanticIndexKeyPart>())
 }
 
-fn observable_atom_estimated_retained_bytes(state: &MaterializedObservableAtomState) -> usize {
+pub(crate) fn observable_atom_estimated_retained_bytes(state: &MaterializedObservableAtomState) -> usize {
     let class_bytes = std::mem::size_of::<kernel_types::EqClassId>();
     let row_bytes = std::mem::size_of::<PhysicalRowId>();
     let atom_rows = state.fabric.row_count();
@@ -150,7 +150,7 @@ fn observable_atom_estimated_retained_bytes(state: &MaterializedObservableAtomSt
         .saturating_add(projected_classes.saturating_mul(class_bytes))
 }
 
-fn i64_index_estimated_retained_bytes(state: &MaterializedI64IndexState) -> usize {
+pub(crate) fn i64_index_estimated_retained_bytes(state: &MaterializedI64IndexState) -> usize {
     state.buckets.iter().fold(
         std::mem::size_of::<MaterializedI64IndexState>(),
         |bytes, (_, identities)| {
@@ -161,7 +161,7 @@ fn i64_index_estimated_retained_bytes(state: &MaterializedI64IndexState) -> usiz
     )
 }
 
-fn quotient_factor_estimated_retained_bytes(
+pub(crate) fn quotient_factor_estimated_retained_bytes(
     state: &MaterializedSemanticQuotientFactorState,
 ) -> usize {
     std::mem::size_of::<MaterializedSemanticQuotientFactorState>()
@@ -179,7 +179,7 @@ fn quotient_factor_estimated_retained_bytes(
         )
 }
 
-fn semantic_statistics_estimated_retained_bytes(
+pub(crate) fn semantic_statistics_estimated_retained_bytes(
     state: &MaterializedSemanticStatisticsState,
 ) -> usize {
     state.counts.iter().fold(

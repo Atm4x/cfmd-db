@@ -1,0 +1,3529 @@
+--- a/crates/cfmd-allocator/src/payload.rs
++++ b/crates/cfmd-allocator/src/payload.rs
+@@ -75,11 +75,6 @@
+     }
+ }
+ impl<T> PayloadVec<T> {
+-    /// Allocation-free empty payload, including static authority defaults.
+-    pub const fn new() -> Self { Self { ptr: None, marker: PhantomData } }
+-    /// Drop this owner without cloning a previously shared payload.
+-    pub fn clear(&mut self) { *self=Self::new(); }
+-
+     /// Requested allocation layout, including the shared header and padding.
+     pub fn requested_layout_bytes(capacity: usize) -> Option<usize> {
+         if capacity == 0 { Some(0) } else { Some(checked_layout::<T>(capacity)?.0.size()) }
+--- a/crates/cfmd-atomic-publish/src/lib.rs
++++ b/crates/cfmd-atomic-publish/src/lib.rs
+@@ -342,3 +342,53 @@
+ ) -> Result<bool, PublishFailure> {
+     owned_staging_publish::reconcile_with_parent1013(destination, Some(parent), validate)
+ }
++
++/// A Linux open-file-description lock on the relocation namespace of this
++/// exact inode. Byte zero is only the *lock coordinate*, not a data write.
++/// OFD locks are independent of BSD flock used for writer rendezvous.
++#[cfg(target_os="linux")]
++pub struct FileRelocationLease(std::fs::File);
++
++#[cfg(target_os="linux")]
++impl FileRelocationLease{
++    fn set(fd:&std::fs::File,kind:libc::c_short)->std::io::Result<()>{
++        use std::os::fd::AsRawFd;
++        // libc supplies the kernel ABI; zero padding and pid are required by
++        // F_OFD_SETLK. The call borrows this live fd for the syscall only.
++        let mut range:libc::flock=unsafe{std::mem::zeroed()};
++        range.l_type=kind;
++        range.l_whence=libc::SEEK_SET as libc::c_short;
++        range.l_start=0;range.l_len=1;
++        loop {
++            let result=unsafe{libc::fcntl(fd.as_raw_fd(),libc::F_OFD_SETLK,&range)};
++            if result==0{return Ok(());}
++            let error=std::io::Error::last_os_error();
++            if error.kind()!=std::io::ErrorKind::Interrupted{return Err(error);}
++        }
++    }
++
++    /// Lock the supplied inode before issuing a detached reader.
++    pub fn try_shared(fd:std::fs::File)->std::io::Result<Option<Self>>{Self::try_acquire(fd,libc::F_RDLCK as libc::c_short)}
++
++    /// Lock the supplied inode before any physical relocation can start.
++    pub fn try_exclusive(fd:std::fs::File)->std::io::Result<Option<Self>>{Self::try_acquire(fd,libc::F_WRLCK as libc::c_short)}
++
++    fn try_acquire(fd:std::fs::File,kind:libc::c_short)->std::io::Result<Option<Self>>{
++        match Self::set(&fd,kind){
++            Ok(())=>Ok(Some(Self(fd))),
++            Err(error) if matches!(error.raw_os_error(),Some(libc::EAGAIN|libc::EACCES))=>Ok(None),
++            Err(error)=>Err(error),
++        }
++    }
++}
++
++#[cfg(target_os="linux")]
++impl Drop for FileRelocationLease{
++    fn drop(&mut self){
++        // A relocation lease borrows a duplicate of the writer's file
++        // description, so release explicitly; a read lease owns its sole
++        // independent fd and close would also release it.
++        let _=Self::set(&self.0,libc::F_UNLCK as libc::c_short);
++    }
++}
++
+--- a/crates/cfmd-runtime/src/runtime/source_ownership476.rs
++++ b/crates/cfmd-runtime/src/runtime/source_ownership476.rs
+@@ -411,14 +411,14 @@
+                     |(carrier, removed)| kernel_durability::DurableCarrierPatch {
+                         carrier,
+                         target_present: true,
+-                        inserted: (Vec::new()).into(),
+-                        removed: removed.into(),
++                        inserted: Vec::new(),
++                        removed,
+                     },
+                 )
+                 .collect(),
+             fields,
+             lifecycle_entities_removed: deleted_live.into_iter().collect(),
+-            lifecycle_roots_removed: (removed_roots).into(),
++            lifecycle_roots_removed: removed_roots,
+             lifecycle_keeps_alive: keeps_alive,
+             ..Default::default()
+         });
+--- a/crates/cfmd-runtime/src/security.rs
++++ b/crates/cfmd-runtime/src/security.rs
+@@ -1716,11 +1716,11 @@
+             carriers: vec![kernel_durability::DurableCarrierPatch {
+                 carrier: kernel_types::SemanticId::new(carrier.raw()),
+                 target_present: true,
+-                inserted: (vec![kernel_types::EntityId::new(member.raw())]).into(),
+-                removed: (Vec::new()).into(),
++                inserted: vec![kernel_types::EntityId::new(member.raw())],
++                removed: Vec::new(),
+             }],
+-            lifecycle_entities_inserted: (vec![kernel_types::EntityId::new(member.raw())]).into(),
+-            lifecycle_roots_inserted: (vec![kernel_types::EntityId::new(member.raw())]).into(),
++            lifecycle_entities_inserted: vec![kernel_types::EntityId::new(member.raw())],
++            lifecycle_roots_inserted: vec![kernel_types::EntityId::new(member.raw())],
+             lifecycle_keeps_alive: vec![kernel_durability::DurableKeepsAlivePatch {
+                 parent: kernel_types::EntityId::new(parent.raw()),
+                 target_present: true,
+--- a/crates/cfmd-runtime/src/source_plan479.rs
++++ b/crates/cfmd-runtime/src/source_plan479.rs
+@@ -1284,7 +1284,7 @@
+             inserted.sort_unstable();
+             removed.sort_unstable();
+             kernel_durability::DurableCarrierPatch {
+-                carrier: kind.into(), target_present: true, inserted: inserted.into(), removed: removed.into(),
++                carrier: kind.into(), target_present: true, inserted, removed,
+             }
+         }).collect();
+         let mut fields = self.model_fields480.iter().map(|(&(field, owner), value)| {
+@@ -1297,10 +1297,10 @@
+         fields.sort_by_key(|patch| (patch.field, patch.owner));
+         kernel_durability::DurableModelDelta::from_parts(kernel_durability::DurableModelDeltaFields {
+             carriers,
+-            lifecycle_entities_inserted: (born.clone()).into(),
+-            lifecycle_roots_inserted: (born).into(),
+-            lifecycle_entities_removed: (dead.clone()).into(),
+-            lifecycle_roots_removed: (dead).into(),
++            lifecycle_entities_inserted: born.clone(),
++            lifecycle_roots_inserted: born,
++            lifecycle_entities_removed: dead.clone(),
++            lifecycle_roots_removed: dead,
+             fields,
+             ..Default::default()
+         })
+--- a/crates/kernel-durability/src/domain/cascade_origin.rs
++++ b/crates/kernel-durability/src/domain/cascade_origin.rs
+@@ -66,8 +66,8 @@
+             carriers.push(DurableCarrierPatch {
+                 carrier: patch.carrier,
+                 target_present: origin.original_target_present,
+-                inserted: (project_indices(&patch.inserted, &origin.inserted)?).into(),
+-                removed: (project_indices(&patch.removed, &origin.removed)?).into(),
++                inserted: project_indices(&patch.inserted, &origin.inserted)?,
++                removed: project_indices(&patch.removed, &origin.removed)?,
+             });
+             previous = Some(origin.index);
+         }
+@@ -91,22 +91,22 @@
+         Some(DurableModelDelta::from_parts(crate::DurableModelDeltaFields {
+             carriers,
+             fields: project_indices(&normalized.fields, &self.model.fields)?,
+-            lifecycle_entities_inserted: (project_indices(
++            lifecycle_entities_inserted: project_indices(
+                 &normalized.lifecycle_entities_inserted,
+                 &self.model.lifecycle_entities_inserted,
+-            )?).into(),
+-            lifecycle_entities_removed: (project_indices(
++            )?,
++            lifecycle_entities_removed: project_indices(
+                 &normalized.lifecycle_entities_removed,
+                 &self.model.lifecycle_entities_removed,
+-            )?).into(),
+-            lifecycle_roots_inserted: (project_indices(
++            )?,
++            lifecycle_roots_inserted: project_indices(
+                 &normalized.lifecycle_roots_inserted,
+                 &self.model.lifecycle_roots_inserted,
+-            )?).into(),
+-            lifecycle_roots_removed: (project_indices(
++            )?,
++            lifecycle_roots_removed: project_indices(
+                 &normalized.lifecycle_roots_removed,
+                 &self.model.lifecycle_roots_removed,
+-            )?).into(),
++            )?,
+             lifecycle_keeps_alive: keeps_alive,
+         }))
+     }
+--- a/crates/kernel-durability/src/domain/transaction.rs
++++ b/crates/kernel-durability/src/domain/transaction.rs
+@@ -560,8 +560,8 @@
+ pub struct DurableCarrierPatch {
+     pub carrier: SemanticId,
+     pub target_present: bool,
+-    pub inserted: cfmd_allocator::PayloadVec<EntityId>,
+-    pub removed: cfmd_allocator::PayloadVec<EntityId>,
++    pub inserted: Vec<EntityId>,
++    pub removed: Vec<EntityId>,
+ }
+ 
+ #[derive(Debug, Clone, PartialEq, Eq)]
+@@ -587,10 +587,10 @@
+ pub struct DurableModelDeltaFields {
+     pub carriers: Vec<DurableCarrierPatch>,
+     pub fields: Vec<DurableFieldPatch>,
+-    pub lifecycle_entities_inserted: cfmd_allocator::PayloadVec<EntityId>,
+-    pub lifecycle_entities_removed: cfmd_allocator::PayloadVec<EntityId>,
+-    pub lifecycle_roots_inserted: cfmd_allocator::PayloadVec<EntityId>,
+-    pub lifecycle_roots_removed: cfmd_allocator::PayloadVec<EntityId>,
++    pub lifecycle_entities_inserted: Vec<EntityId>,
++    pub lifecycle_entities_removed: Vec<EntityId>,
++    pub lifecycle_roots_inserted: Vec<EntityId>,
++    pub lifecycle_roots_removed: Vec<EntityId>,
+     pub lifecycle_keeps_alive: Vec<DurableKeepsAlivePatch>,
+ }
+ 
+@@ -602,55 +602,13 @@
+ pub struct DurableModelDelta(Option<cfmd_allocator::PayloadBox<DurableModelDeltaFields>>);
+ 
+ static EMPTY_MODEL_DELTA1705: DurableModelDeltaFields=DurableModelDeltaFields {
+-    carriers:Vec::new(),fields:Vec::new(),lifecycle_entities_inserted:cfmd_allocator::PayloadVec::new(),
+-    lifecycle_entities_removed:cfmd_allocator::PayloadVec::new(),lifecycle_roots_inserted:cfmd_allocator::PayloadVec::new(),
+-    lifecycle_roots_removed:cfmd_allocator::PayloadVec::new(),lifecycle_keeps_alive:Vec::new(),
++    carriers:Vec::new(),fields:Vec::new(),lifecycle_entities_inserted:Vec::new(),
++    lifecycle_entities_removed:Vec::new(),lifecycle_roots_inserted:Vec::new(),
++    lifecycle_roots_removed:Vec::new(),lifecycle_keeps_alive:Vec::new(),
+ };
+ 
+-impl DurableModelDeltaFields {
+-    /// Record-local lossless coalescing of identical member arrays. Semantic
+-    /// roles still carry their own signs, scopes and target-present flags;
+-    /// only immutable ordered payload bytes share an owner. No digest proof.
+-    fn share_identical_rosters1711(&mut self){
+-        use cfmd_allocator::PayloadVec;
+-        use std::{cmp::Ordering,collections::BTreeSet};
+-        #[derive(PartialEq,Eq)]
+-        struct Roster(PayloadVec<EntityId>);
+-        impl Ord for Roster {
+-            fn cmp(&self,other:&Self)->Ordering{
+-                self.0.len().cmp(&other.0.len()).then_with(||self.0.cmp(&other.0))
+-            }
+-        }
+-        impl PartialOrd for Roster {
+-            fn partial_cmp(&self,other:&Self)->Option<Ordering>{Some(self.cmp(other))}
+-        }
+-        let mut owners=BTreeSet::<Roster>::new();
+-        let mut share=|payload:&mut PayloadVec<EntityId>|{
+-            if payload.is_empty(){return;}
+-            let key=Roster(payload.clone());
+-            if let Some(owner)=owners.get(&key){
+-                if !payload.ptr_eq(&owner.0){*payload=owner.0.clone();}
+-            }else{owners.insert(key);}
+-        };
+-        share(&mut self.lifecycle_entities_inserted);
+-        share(&mut self.lifecycle_entities_removed);
+-        share(&mut self.lifecycle_roots_inserted);
+-        share(&mut self.lifecycle_roots_removed);
+-        for patch in &mut self.carriers{share(&mut patch.inserted);share(&mut patch.removed);}
+-    }
+-}
+-
+ impl DurableModelDelta {
+-    pub fn from_parts(mut parts:DurableModelDeltaFields)->Self{
+-        if parts==EMPTY_MODEL_DELTA1705{Self::default()}
+-        else{
+-            parts.share_identical_rosters1711();
+-            Self(Some(cfmd_allocator::PayloadBox::new(parts)))
+-        }
+-    }
+-    /// The canonical decoder admitted every member array into its exact
+-    /// record-local pool; do not compare/allocate those same rosters twice.
+-    pub(crate) fn from_checked_roster_parts1711(parts:DurableModelDeltaFields)->Self{
++    pub fn from_parts(parts:DurableModelDeltaFields)->Self{
+         if parts==EMPTY_MODEL_DELTA1705{Self::default()}
+         else{Self(Some(cfmd_allocator::PayloadBox::new(parts)))}
+     }
+@@ -685,8 +643,8 @@
+ #[test]
+ fn cont1705_model_payload_clone_and_copy_on_write_keep_exact_durable_identity(){
+     let frozen=DurableModelDelta::from_parts(DurableModelDeltaFields{
+-        lifecycle_entities_inserted: (1..=4096).map(EntityId::new).collect(),
+-        lifecycle_roots_inserted: (1..=4096).map(EntityId::new).collect(),
++        lifecycle_entities_inserted:(1..=4096).map(EntityId::new).collect(),
++        lifecycle_roots_inserted:(1..=4096).map(EntityId::new).collect(),
+         ..Default::default()
+     });
+     let independent=DurableModelDelta::from_parts((&*frozen).clone());
+@@ -922,8 +880,8 @@
+                         carriers.push(DurableCarrierPatch {
+                             carrier: *carrier,
+                             target_present: target_set.is_some(),
+-                            inserted: inserted.into(),
+-                            removed: removed.into(),
++                            inserted,
++                            removed,
+                         });
+                     }
+                 },
+@@ -1026,10 +984,10 @@
+         Self::from_parts(DurableModelDeltaFields {
+             carriers,
+             fields,
+-            lifecycle_entities_inserted: lifecycle_entities_inserted.into(),
+-            lifecycle_entities_removed: lifecycle_entities_removed.into(),
+-            lifecycle_roots_inserted: lifecycle_roots_inserted.into(),
+-            lifecycle_roots_removed: lifecycle_roots_removed.into(),
++            lifecycle_entities_inserted,
++            lifecycle_entities_removed,
++            lifecycle_roots_inserted,
++            lifecycle_roots_removed,
+             lifecycle_keeps_alive,
+         })
+     }
+@@ -1061,8 +1019,8 @@
+             .map(|patch| DurableCarrierPatch {
+                 carrier: patch.carrier,
+                 target_present: source.carriers.contains_key(&patch.carrier),
+-                inserted: (patch.removed.clone()).into(),
+-                removed: (patch.inserted.clone()).into(),
++                inserted: patch.removed.clone(),
++                removed: patch.inserted.clone(),
+             })
+             .collect();
+ 
+@@ -1090,10 +1048,10 @@
+         Self::from_parts(DurableModelDeltaFields {
+             carriers,
+             fields,
+-            lifecycle_entities_inserted: (self.lifecycle_entities_removed.clone()).into(),
+-            lifecycle_entities_removed: (self.lifecycle_entities_inserted.clone()).into(),
+-            lifecycle_roots_inserted: (self.lifecycle_roots_removed.clone()).into(),
+-            lifecycle_roots_removed: (self.lifecycle_roots_inserted.clone()).into(),
++            lifecycle_entities_inserted: self.lifecycle_entities_removed.clone(),
++            lifecycle_entities_removed: self.lifecycle_entities_inserted.clone(),
++            lifecycle_roots_inserted: self.lifecycle_roots_removed.clone(),
++            lifecycle_roots_removed: self.lifecycle_roots_inserted.clone(),
+             lifecycle_keeps_alive,
+         })
+     }
+@@ -2685,7 +2643,7 @@
+     fn patch(seed: &mut u64) -> DurableModelDelta {
+         let carriers = (0..next(seed, 4)).map(|_| DurableCarrierPatch {
+             carrier: SemanticId::new(next(seed, 3) as u128), target_present: next(seed, 2) == 1,
+-            inserted: (entities(seed)).into(), removed: (entities(seed)).into(),
++            inserted: entities(seed), removed: entities(seed),
+         }).collect();
+         let fields = (0..next(seed, 5)).map(|_| DurableFieldPatch {
+             field: SemanticId::new(next(seed, 3) as u128), owner: EntityId::new(next(seed, 5) as u128),
+@@ -2697,8 +2655,8 @@
+         }).collect();
+         DurableModelDelta::from_parts(crate::DurableModelDeltaFields {
+             carriers, fields, lifecycle_keeps_alive,
+-            lifecycle_entities_inserted: (entities(seed)).into(), lifecycle_entities_removed: (entities(seed)).into(),
+-            lifecycle_roots_inserted: (entities(seed)).into(), lifecycle_roots_removed: (entities(seed)).into(),
++            lifecycle_entities_inserted: entities(seed), lifecycle_entities_removed: entities(seed),
++            lifecycle_roots_inserted: entities(seed), lifecycle_roots_removed: entities(seed),
+         })
+     }
+ 
+@@ -2758,15 +2716,15 @@
+             d.carriers.clear();
+             let members=(d.lifecycle_entities_inserted.clone(),d.lifecycle_entities_removed.clone());
+             d.carriers.push(DurableCarrierPatch { carrier: kind, target_present: true,
+-                inserted: (members.0).into(), removed: (members.1).into()});
++                inserted: members.0, removed: members.1 });
+             if i % 3 == 0 { d.carriers.push(DurableCarrierPatch { carrier: kind, target_present: false,
+-                inserted: (Vec::new()).into(), removed: (Vec::new()).into()}); }
++                inserted: Vec::new(), removed: Vec::new() }); }
+             if i % 5 == 0 { d.carriers.push(DurableCarrierPatch { carrier: kind, target_present: true,
+-                inserted: (entities(&mut rng)).into(), removed: (entities(&mut rng)).into()}); }
++                inserted: entities(&mut rng), removed: entities(&mut rng) }); }
+             if i % 7 == 0 {
+                 let members=(d.lifecycle_entities_inserted.clone(),d.lifecycle_entities_removed.clone());
+                 d.carriers.push(DurableCarrierPatch { carrier: other, target_present: true,
+-                    inserted: (members.0).into(), removed: (members.1).into()});
++                    inserted: members.0, removed: members.1 });
+             }
+             let mut expected: BTreeMap<_, BTreeSet<_>> = old.model.carriers.iter()
+                 .map(|(&k, v)| (k, v.iter().copied().collect())).collect();
+@@ -2808,13 +2766,13 @@
+                 let inserted: Vec<_> = new.difference(&old).copied().collect();
+                 let removed: Vec<_> = old.difference(&new).copied().collect();
+                 let mut forward = DurableModelDelta::from_parts(crate::DurableModelDeltaFields {
+-                    lifecycle_entities_inserted: (inserted.clone()).into(), lifecycle_entities_removed: (removed.clone()).into(),
+-                    lifecycle_roots_inserted: (inserted.clone()).into(), lifecycle_roots_removed: (removed.clone()).into(),
++                    lifecycle_entities_inserted: inserted.clone(), lifecycle_entities_removed: removed.clone(),
++                    lifecycle_roots_inserted: inserted.clone(), lifecycle_roots_removed: removed.clone(),
+                     ..Default::default()
+                 });
+                 if before != after {
+                     forward.carriers.push(DurableCarrierPatch { carrier: kind, target_present: true,
+-                        inserted: inserted.into(), removed: removed.into()});
++                        inserted, removed });
+                 }
+                 let inverse = forward.complement_from_source(&source);
+                 assert!(forward.certifies_canonical_pair1063(&inverse, source.non_relation_view()));
+@@ -2918,10 +2876,10 @@
+         let mut after = DatabaseState::default();
+         after.model.carriers.entry(kind).or_default().extend([a, b]);
+         let reverse = DurableModelDelta::from_parts(crate::DurableModelDeltaFields { carriers: vec![DurableCarrierPatch {
+-            carrier: kind, target_present: false, inserted: (vec![]).into(), removed: (vec![]).into(),
++            carrier: kind, target_present: false, inserted: vec![], removed: vec![],
+         }], ..Default::default() });
+         let mut forward = DurableModelDelta::from_parts(crate::DurableModelDeltaFields { carriers: vec![DurableCarrierPatch {
+-            carrier: kind, target_present: true, inserted: (vec![a]).into(), removed: (vec![]).into(),
++            carrier: kind, target_present: true, inserted: vec![a], removed: vec![],
+         }], ..Default::default() });
+         let mut scratch = HistoricalModelRoundtripScratch1056::default();
+         assert!(!forward.certifies_reverse_roundtrip1056(&reverse, after.non_relation_view(), &mut scratch));
+--- a/crates/kernel-durability/src/lib.rs
++++ b/crates/kernel-durability/src/lib.rs
+@@ -14,6 +14,9 @@
+ pub use store::owner_resource1011::SourceCustody1011;
+ #[doc(hidden)]
+ pub use store::NativeMigrationIoScope1694;
++#[cfg(unix)]
++pub use store::NativeReplayRecordOwner1725;
++pub use store::{NativeSealedReceipt1722,NativeSealedReceiptNamespace1722};
+ pub use store::{ReplayCutAuthorityH0001, ReplayCutResultH0001, PartialReplayBoundaryH0016, PartialProductReplay1166, ReplayCutInputH0005, VerifiedReplayCutH0005, ReplayCutWorkH0005, ReplayCutScratchDebtH0012, ReplayCutPublicationIoH0009};
+ mod transport_sequence1014;
+ pub use transport_sequence1014::{TransportLanePins1014, TransportTargetPins1019, TransportSequenceAdmission1017, TransportSequenceProposal1014, TransportTargetObservation1014, TransportSequencePhase1014, TransportSequenceRecord1014, TransportSequenceLedger1014, TransportSequenceQuery1014, TransportSequenceReply1014, TransportTargetRecovery1014, TcpTransportSequenceServer1014, TcpTransportSequenceClient1014};
+--- a/crates/kernel-durability/src/metadata/model_delta_codec.rs
++++ b/crates/kernel-durability/src/metadata/model_delta_codec.rs
+@@ -18,44 +18,11 @@
+ }
+ 
+ fn decode_entities(cursor: &mut impl BinarySource) -> Result<Vec<EntityId>, &'static str> {
+-    let count=entity_roster_len1711(cursor)?;
+-    let mut entities=Vec::with_capacity(count);
+-    decode_entity_atoms1711(cursor,count,|id|entities.push(id))?;
+-    Ok(entities)
+-}
+-
+-/// One reusable typed buffer per admitted delta. Each raw sequence is still
+-/// fully read and strictly validated; only one eventual ValueAllocation is
+-/// created per distinct exact roster. No retained table or probabilistic key.
+-/// Group by length first, then compare the complete raw EntityId sequence.
+-struct DecodeRosterPool1711 {
+-    scratch: Vec<EntityId,cfmd_allocator::MetadataAllocation>,
+-    owners: std::collections::BTreeMap<usize,std::collections::BTreeSet<cfmd_allocator::PayloadVec<EntityId>>>,
+-}
+-impl DecodeRosterPool1711 {
+-    fn new()->Self{
+-        Self{scratch:Vec::new_in(cfmd_allocator::MetadataAllocation),owners:Default::default()}
+-    }
+-    fn decode(&mut self,cursor:&mut impl BinarySource)->Result<cfmd_allocator::PayloadVec<EntityId>,&'static str>{
+-        let count=entity_roster_len1711(cursor)?;
+-        self.scratch.clear();
+-        if count==0{return Ok(cfmd_allocator::PayloadVec::new());}
+-        self.scratch.try_reserve_exact(count).map_err(|_|"entity roster scratch allocation failed")?;
+-        decode_entity_atoms1711(cursor,count,|id|self.scratch.push(id))?;
+-        let owners=self.owners.entry(count).or_default();
+-        if let Some(owner)=owners.get(self.scratch.as_slice()){return Ok(owner.clone());}
+-        let result=self.scratch.iter().copied().collect::<cfmd_allocator::PayloadVec<_>>();
+-        owners.insert(result.clone());Ok(result)
+-    }
+-}
+-fn entity_roster_len1711(cursor:&mut impl BinarySource)->Result<usize,&'static str>{
+-    let count=cursor.len()?;
+-    if count as u64>cursor.remaining()/16{return Err("truncated entity id collection");}
+-    Ok(count)
+-}
+-
+-fn decode_entity_atoms1711(cursor:&mut impl BinarySource,count:usize,
+-    mut push_entity:impl FnMut(EntityId))->Result<(),&'static str>{
++    let count = cursor.len()?;
++    if count as u64 > cursor.remaining() / 16 {
++        return Err("truncated entity id collection");
++    }
++    let mut entities = Vec::with_capacity(count);
+     let mut previous = None;
+     let mut push = |raw| {
+         let entity = EntityId::new(raw);
+@@ -63,7 +30,7 @@
+             return Err("entity ids are not strictly sorted");
+         }
+         previous = Some(entity);
+-        push_entity(entity);
++        entities.push(entity);
+         Ok(())
+     };
+     if count <= 8 {
+@@ -81,7 +48,7 @@
+             remaining -= batch;
+         }
+     }
+-    Ok(())
++    Ok(entities)
+ }
+ 
+ fn encode_bool(out: &mut impl crate::binary_codec::BinarySink, value: bool) {
+@@ -140,7 +107,6 @@
+     cursor: &mut impl BinarySource,
+ ) -> Result<DurableModelDelta, &'static str> {
+     let _phase = cfmd_allocator::AllocationPhase::start("cont1075_decode_model_delta");
+-    let mut pool=DecodeRosterPool1711::new();
+     let carrier_count = cursor.len()?;
+     let mut carriers = Vec::with_capacity(cursor.bounded_capacity(carrier_count));
+     let mut previous_carrier = None;
+@@ -151,8 +117,8 @@
+         }
+         previous_carrier = Some(carrier);
+         let target_present = decode_bool(cursor)?;
+-        let inserted = pool.decode(cursor)?;
+-        let removed = pool.decode(cursor)?;
++        let inserted = decode_entities(cursor)?;
++        let removed = decode_entities(cursor)?;
+         if inserted
+             .iter()
+             .any(|entity| removed.binary_search(entity).is_ok())
+@@ -162,8 +128,8 @@
+         carriers.push(DurableCarrierPatch {
+             carrier,
+             target_present,
+-            inserted: inserted.into(),
+-            removed: removed.into(),
++            inserted,
++            removed,
+         });
+     }
+ 
+@@ -190,10 +156,10 @@
+         });
+     }
+ 
+-    let lifecycle_entities_inserted = pool.decode(cursor)?;
+-    let lifecycle_entities_removed = pool.decode(cursor)?;
+-    let lifecycle_roots_inserted = pool.decode(cursor)?;
+-    let lifecycle_roots_removed = pool.decode(cursor)?;
++    let lifecycle_entities_inserted = decode_entities(cursor)?;
++    let lifecycle_entities_removed = decode_entities(cursor)?;
++    let lifecycle_roots_inserted = decode_entities(cursor)?;
++    let lifecycle_roots_removed = decode_entities(cursor)?;
+     if lifecycle_entities_inserted
+         .iter()
+         .any(|entity| lifecycle_entities_removed.binary_search(entity).is_ok())
+@@ -230,13 +196,13 @@
+         });
+     }
+ 
+-    Ok(DurableModelDelta::from_checked_roster_parts1711(crate::DurableModelDeltaFields {
++    Ok(DurableModelDelta::from_parts(crate::DurableModelDeltaFields {
+         carriers,
+         fields,
+-        lifecycle_entities_inserted: lifecycle_entities_inserted.into(),
+-        lifecycle_entities_removed: lifecycle_entities_removed.into(),
+-        lifecycle_roots_inserted: lifecycle_roots_inserted.into(),
+-        lifecycle_roots_removed: lifecycle_roots_removed.into(),
++        lifecycle_entities_inserted,
++        lifecycle_entities_removed,
++        lifecycle_roots_inserted,
++        lifecycle_roots_removed,
+         lifecycle_keeps_alive,
+     }))
+ }
+@@ -283,12 +249,12 @@
+         put_list(&mut wire,&[]);
+         let owned=DurableModelDelta::from_parts(crate::DurableModelDeltaFields{
+             carriers:vec![DurableCarrierPatch{carrier:SemanticId::new(53),target_present:true,
+-                inserted: (vec![EntityId::new(2),EntityId::new(9)]).into(),removed: (vec![EntityId::new(19)]).into()}],
++                inserted:vec![EntityId::new(2),EntityId::new(9)],removed:vec![EntityId::new(19)]}],
+             fields:vec![DurableFieldPatch{field:SemanticId::new(54),owner:EntityId::new(2),value:None}],
+-            lifecycle_entities_inserted: (vec![EntityId::new(2),EntityId::new(9)]).into(),
+-            lifecycle_entities_removed: (vec![EntityId::new(19)]).into(),
+-            lifecycle_roots_inserted: (vec![EntityId::new(2)]).into(),
+-            lifecycle_roots_removed: (vec![EntityId::new(19)]).into(),
++            lifecycle_entities_inserted:vec![EntityId::new(2),EntityId::new(9)],
++            lifecycle_entities_removed:vec![EntityId::new(19)],
++            lifecycle_roots_inserted:vec![EntityId::new(2)],
++            lifecycle_roots_removed:vec![EntityId::new(19)],
+             lifecycle_keeps_alive:vec![DurableKeepsAlivePatch{parent:EntityId::new(2),target_present:true,
+                 inserted:vec![EntityId::new(9)],removed:vec![]}]
+         });
+@@ -299,49 +265,6 @@
+         assert!(!independent.shares_owner1705(&owned));
+         let shared=independent.clone();assert!(independent.shares_owner1705(&shared));
+         let mut roundtrip=Vec::new();encode_model_delta(&mut roundtrip,&shared).unwrap();assert_eq!(roundtrip,wire);
+-    }
+-
+-    #[test]
+-    fn cont1711_same_roster_bytes_share_one_owner_not_the_semantic_roles(){
+-        use cfmd_allocator::PayloadVec;
+-        use std::collections::BTreeSet;
+-        let primary:Vec<_>=(0..4096u128).map(|i|EntityId::new(i*3+9)).collect();
+-        let mut independent=primary.clone();
+-        independent[200]=EntityId::new(independent[200].raw()+1);
+-        assert!(independent.windows(2).all(|p|p[0]<p[1]));
+-        let make=|values:&[EntityId]|values.iter().copied().collect::<PayloadVec<_>>();
+-        let patch=|scope,values:&[EntityId]|DurableCarrierPatch{
+-            carrier:SemanticId::new(scope),target_present:true,inserted:make(values),removed:PayloadVec::new()
+-        };
+-        let single=DurableModelDelta::from_parts(crate::DurableModelDeltaFields{
+-            carriers:vec![patch(100,&primary),patch(101,&independent)],
+-            lifecycle_entities_inserted:make(&primary),lifecycle_roots_inserted:make(&primary),
+-            ..Default::default()
+-        });
+-        let owners=|d:&DurableModelDelta|{
+-            let lists=[&d.carriers[0].inserted,&d.carriers[1].inserted,
+-                       &d.lifecycle_entities_inserted,&d.lifecycle_roots_inserted];
+-            lists.into_iter().map(|p|p.as_ptr()).collect::<BTreeSet<_>>()
+-        };
+-        assert_eq!(owners(&single).len(),2);
+-        let one=PayloadVec::<EntityId>::requested_layout_bytes(4096).unwrap();
+-        println!("CONT1711 verified roster owner geometry {} -> {} B (4 independently built lists, two distinct raws)",4*one,2*one);
+-        let mut encoded=Vec::new();
+-        encode_model_delta(&mut encoded,&single).unwrap();
+-        let mut input=Cursor::new(&encoded);
+-        let decoded=decode_model_delta(&mut input).unwrap();
+-        assert_eq!(decoded,single);assert_eq!(owners(&decoded).len(),2);
+-        let original=decoded.clone();
+-        let mut fork=decoded;
+-        fork.lifecycle_roots_inserted[200]=independent[200];
+-        assert_eq!(fork.carriers[0].inserted.as_slice(),primary);
+-        assert_eq!(fork.lifecycle_entities_inserted.as_slice(),primary);
+-        assert_eq!(original.lifecycle_roots_inserted.as_slice(),primary);
+-        assert_eq!(fork.lifecycle_roots_inserted.as_slice(),independent);
+-        assert_ne!(fork,original);
+-        let mut retained=Vec::new();
+-        encode_model_delta(&mut retained,&original).unwrap();
+-        assert_eq!(retained,encoded);
+     }
+ 
+     #[test]
+--- a/crates/kernel-durability/src/native_causal_journal/migration_graph1096.rs
++++ b/crates/kernel-durability/src/native_causal_journal/migration_graph1096.rs
+@@ -856,13 +856,22 @@
+ pub(super) fn read_graph1096(file: &mut (impl Read+Seek), start: u64, generation: u64,
+     base: RevisionId, root: u64, extents: &BTreeMap<u64,Extent1092>, crypto: Option<&StorageAeadCodec>,
+     require_unused: bool) -> Result<(DurableRevisionDescriptor, Ordinals,[u8;32]), DurabilityError> {
+-    let get = |ordinal| extents.get(&ordinal).filter(|e| e.used != require_unused)
+-        .ok_or(invalid("migration directory references unavailable extent"));
++    read_graph_with_extent_source1719(file,start,generation,base,root,crypto,|ordinal|
++        extents.get(&ordinal).filter(|e| e.used != require_unused).copied()
++            .ok_or(invalid("migration directory references unavailable extent")))
++}
++
++/// The same original authenticated directory/pack/projection reader, with a
++/// bounded and exact private extent source. Never a replacement for admission.
++pub(super) fn read_graph_with_extent_source1719(
++    file:&mut (impl Read+Seek),start:u64,generation:u64,base:RevisionId,root:u64,
++    crypto:Option<&StorageAeadCodec>, mut get:impl FnMut(u64)->Result<Extent1092,DurabilityError>,
++)->Result<(DurableRevisionDescriptor,Ordinals,[u8;32]),DurabilityError>{
+     let mut ordinal = root;
+     let mut packs = Vec::new_in(JournalAllocation);
+     let mut dependencies = Ordinals::new_in(JournalAllocation);
+     while ordinal != 0 {
+-        let pack = read_pack1094(file,start,generation,base,ordinal,get(ordinal)?,crypto)?;
++        let pack = read_pack1094(file,start,generation,base,ordinal,&get(ordinal)?,crypto)?;
+         dependencies.push(ordinal);
+         ordinal = pack.previous;
+         packs.push(pack);
+--- a/crates/kernel-durability/src/native_causal_journal.rs
++++ b/crates/kernel-durability/src/native_causal_journal.rs
+@@ -50,7 +50,7 @@
+ mod extent1092;
+ mod migration_graph1096;
+ pub use migration_graph1096::MigrationExtentReuse1093;
+-use migration_graph1096::{EncodedGraph1096, MigrationGraphRoot1096, Ordinals, encode_graph1096, pack_aad1093, read_graph1096, encode_carried_graph1096, decode_carried_graph1096, graph_checksum1096};
++use migration_graph1096::{EncodedGraph1096, MigrationGraphRoot1096, Ordinals, encode_graph1096, pack_aad1093, read_graph1096, read_graph_with_extent_source1719, encode_carried_graph1096, decode_carried_graph1096, graph_checksum1096};
+ const CARRIED_TYPED_PREPARE1096: u8 = 9;
+ // A private checkpoint staging extent is not a migration extent and can never
+ // be referenced by PREPARE. Its payload is not part of the semantic WAL.
+@@ -620,6 +620,30 @@
+     AtomicGroup(Vec<(NativePreparedTransition, DurableRevisionEffectRecord), JournalAllocation>),
+ }
+ 
++#[derive(Debug,Clone,Copy,PartialEq,Eq)]
++struct PhysicalPrefixFence1712 {
++    root: [u8;32],
++    encoded_end: usize,
++    /// Exact stored envelope length (e.g. encrypted bytes). Does not
++    /// include length/footer or reserved checkpoint/extent bytes.
++    stored_len: u32,
++}
++type PhysicalPrefixIndex1715=kernel_persistent::PersistentOrdMap<u64,PhysicalPrefixFence1712>;
++
++/// Raw canonical seed authority already independently admitted at the
++/// published checkpoint cut. The ordinary replay decoder still owns all
++/// existing seed guards. This freezes bounded lookup bytes, not a second
++/// decoded descriptor graph and not an arbitrary requester-supplied offset.
++#[derive(Debug,Clone)]
++struct PreparedSeedBytes1720{
++    target:RevisionId,
++    crc:u32,
++    payload:Arc<[u8]>,
++}
++type PreparedSeedIndex1720=kernel_persistent::PersistentOrdMap<u64,PreparedSeedBytes1720>;
++
++
++
+ #[derive(Debug, Clone)]
+ pub(crate) struct NativeCausalJournalState {
+     pub(crate) generation: u64,
+@@ -627,7 +651,17 @@
+     pub(crate) head: RevisionId,
+     pub(crate) next_lsn: u64,
+     pub(crate) root: [u8; 32],
+-    pub(crate) physical_prefix_roots: BTreeMap<u64, [u8; 32]>,
++    physical_prefix_roots: PhysicalPrefixIndex1715,
++    first_physical_lsn1720:u64,
++    prepared_seed_bytes1720:PreparedSeedIndex1720,
++    /// One structural persistent append index; no full receipt graph copy
++    /// at pin. Entries may be issued only by actual committed admission.
++    receipt_locators1721:kernel_persistent::PersistentOrdMap<RevisionEffectId,NativeReceiptIdentity1716>,
++    /// Index by original WAL publication ordinal. A historical pin shares
++    /// sealed pages; it must never rebuild the order from expanded records.
++    receipt_order1730:NativeCommitPages1501<RevisionEffectId>,
++    #[cfg(unix)]
++    compact_prefix1731: Option<Arc<NativeCompactCommitTape1730>>,
+     pub(crate) prepares: BTreeMap<u64, NativePreparedTransition>,
+     prepared_keys: BTreeMap<DurableTransactionKey, u64>,
+     prepared_targets: BTreeSet<RevisionId>,
+@@ -649,6 +683,10 @@
+ }
+ 
+ impl NativeCausalJournalState {
++    pub(crate) fn physical_root_at1712(&self,lsn:u64)->Option<[u8;32]>{
++        self.physical_prefix_roots.get(&lsn).map(|p|p.root)
++    }
++
+     fn new(
+         generation: u64,
+         base_revision: RevisionId,
+@@ -662,7 +700,13 @@
+             head: base_revision,
+             next_lsn: first_lsn,
+             root: genesis(header),
+-            physical_prefix_roots: BTreeMap::from([(first_lsn - 1, genesis(header))]),
++            physical_prefix_roots: std::iter::once((first_lsn - 1, PhysicalPrefixFence1712{root:genesis(header),encoded_end:HEADER_LEN,stored_len:0})).collect(),
++            first_physical_lsn1720:first_lsn,
++            prepared_seed_bytes1720:PreparedSeedIndex1720::default(),
++            receipt_locators1721:kernel_persistent::PersistentOrdMap::default(),
++            receipt_order1730:Default::default(),
++            #[cfg(unix)]
++            compact_prefix1731:None,
+             prepares: BTreeMap::new(),
+             prepared_keys: BTreeMap::new(),
+             prepared_targets: BTreeSet::new(),
+@@ -690,7 +734,11 @@
+     ) -> Result<(), DurabilityError> {
+         let first_lsn = self.next_lsn;
+         for (lsn, descriptor, checksum) in seeds {
+-            if *lsn == 0 || *lsn >= first_lsn || crc32c(&encode_prepare_payload(descriptor)?) != *checksum {
++            if *lsn == 0 || *lsn >= first_lsn {
++                return Err(invalid("native checkpoint PREPARE seed is out of range or has wrong checksum"));
++            }
++            let bytes=encode_prepare_payload(descriptor)?;
++            if crc32c(&bytes)!=*checksum{
+                 return Err(invalid("native checkpoint PREPARE seed is out of range or has wrong checksum"));
+             }
+             let key = DurableTransactionKey::new(descriptor.idempotency_epoch, descriptor.transaction_id);
+@@ -707,6 +755,9 @@
+             );
+             self.prepared_keys.insert(key, *lsn);
+             self.prepares.insert(*lsn, NativePreparedTransition { token, descriptor: Arc::new(descriptor.clone()),checked_live_projection1300:None });
++            self.prepared_seed_bytes1720.insert(*lsn, PreparedSeedBytes1720{
++                target:descriptor.target_revision,crc:*checksum,payload:bytes.into(),
++            });
+         }
+         Ok(())
+     }
+@@ -792,7 +843,7 @@
+             // validates the full bytes and semantic projection.
+             validate_commit_projection1070(&pending.descriptor,&effect)?;
+         }
+-        self.validate_commit_authority1238(&effect,self.head,self.last_effect,self.committed.is_empty(),None)?;
++        self.validate_commit_authority1238(&effect,self.head,self.last_effect,self.receipt_order1730.is_empty(),None)?;
+         let record=serialize_commit_binding1284(self.next_lsn,token,&effect)?;
+         if record.len()>MAX_RECORD{return Err(DurabilityError::PayloadTooLarge);}
+         Ok((record,NativeCausalOperation::Commit{prepare_lsn,effect,coalesce_exact_live1704:pending.checked_live_projection1300.is_none()}))
+@@ -818,7 +869,7 @@
+                 return Err(invalid("native atomic group member LSN is not contiguous"));
+             }
+             self.validate_prepare_authority1238(&prepared.descriptor,head,|key|prefix_contains1239(&keys, &key, index))?;
+-            self.validate_commit_authority1238(effect,head,last,self.committed.is_empty() && index == 0,Some((&effects, index)))?;
++            self.validate_commit_authority1238(effect,head,last,self.receipt_order1730.is_empty() && index == 0,Some((&effects, index)))?;
+             head = effect.target_revision;
+             last = Some(effect.id);
+             lsn += 2;
+@@ -855,7 +906,7 @@
+                     .ok_or(invalid("native COMMIT has no pending PREPARE"))?;
+                 let prepare_lsn = binding.prepare_lsn;
+                 let effect = self.admit_commit1080(prepared, binding, self.head,
+-                    self.last_effect, self.committed.is_empty(), None)?;
++                    self.last_effect, self.receipt_order1730.is_empty(), None)?;
+                 NativeCausalOperation::Commit { prepare_lsn, effect:Arc::new(effect),coalesce_exact_live1704:false }
+             }
+             3 => {
+@@ -920,7 +971,7 @@
+                     return Err(invalid("native client intent seal is repeated"));
+                 }
+                 let valid = if let Some(index) = self.committed_keys.get(&seal.key) {
+-                    self.committed.get(*index).is_some_and(|effect| {
++                    self.projected_commit_at1731(*index)?.is_some_and(|(_,effect)| {
+                         effect.target_revision == seal.committed.target_revision()
+                             && seal.committed.same_client_intent(&effect.intent)
+                     })
+@@ -1052,16 +1103,29 @@
+     fn publish_committed1080(&mut self, prepared: NativePreparedTransition,
+         effect: Arc<DurableRevisionEffectRecord>, commit_lsn: u64)
+     {
++        let identity=NativeReceiptIdentity1716 {
++            id:effect.id,source:effect.source_revision,target:effect.target_revision,
++            key:DurableTransactionKey::new(effect.transaction_epoch,effect.transaction_id),
++            prepare_lsn:prepared.token.prepare_lsn(),commit_lsn,crc:prepared.token.prepare_payload_crc32c(),
++        };
++        // Same already-admitted raw descriptor/effect and exact original
++        // COMMIT result as the canonical binding. No extra decode or compare
++        // path to issue replayable metadata.
++        debug_assert_eq!(prepared.descriptor.source_revision,identity.source);
++        debug_assert_eq!(prepared.descriptor.target_revision,identity.target);
++        let prior=self.receipt_locators1721.insert(identity.id,identity);
++        debug_assert!(prior.is_none(),"validated native commit may not repeat an effect identity");
+         self.committed_bindings.push(CommittedRevision {
+             descriptor: prepared.descriptor,
+             prepare_lsn: prepared.token.prepare_lsn(),
+             prepare_payload_crc32c: prepared.token.prepare_payload_crc32c(), commit_lsn,
+         });
+         let key = DurableTransactionKey::new(effect.transaction_epoch, effect.transaction_id);
+-        self.committed_keys.insert(key, self.committed.len());
++        self.committed_keys.insert(key, self.receipt_order1730.len());
+         self.head = effect.target_revision;
+         self.known_effects.insert(effect.id);
+         self.last_effect = Some(effect.id);
++        self.receipt_order1730.push(effect.id);
+         self.committed.push(effect);
+     }
+ 
+@@ -1152,7 +1216,7 @@
+                 self.next_lsn += count as u64;
+                 self.encoded_len += 4 + record_len + 32;
+                 self.root = new_root;
+-                self.physical_prefix_roots.insert(self.next_lsn - 1, new_root);
++                self.physical_prefix_roots.insert(self.next_lsn - 1, PhysicalPrefixFence1712{root:new_root,encoded_end:self.encoded_len,stored_len:record_len as u32});
+                 return;
+             }
+         }
+@@ -1160,24 +1224,34 @@
+         self.next_lsn += 1;
+         self.encoded_len += 4 + record_len + 32 + extent_len;
+         self.root = new_root;
+-        self.physical_prefix_roots.insert(self.next_lsn - 1, new_root);
+-    }
+-
+-    pub(crate) fn recovery_scan(&self) -> RecoveryScan {
++        self.physical_prefix_roots.insert(self.next_lsn - 1, PhysicalPrefixFence1712{root:new_root,encoded_end:self.encoded_len,stored_len:record_len as u32});
++    }
++
++    fn projected_commit_at1731(&self,index:usize)
++      ->Result<Option<(CommittedRevision,Arc<DurableRevisionEffectRecord>)>,DurabilityError>{
++        #[cfg(unix)]
++        let index=if let Some(prefix)=&self.compact_prefix1731 {
++            if index<prefix.len(){
++                return Ok(prefix.read_at(index)?.map(|(binding,effect)|(binding,Arc::new(effect))));
++            }
++            index-prefix.len()
++        }else{index};
++        Ok(self.committed_bindings.get(index).zip(self.committed.get(index))
++           .map(|(binding,effect)|(binding.clone(),Arc::clone(effect))))
++    }
++
++    pub(crate) fn recovery_scan(&self) -> Result<RecoveryScan,DurabilityError> {
+         use crate::runtime::RecoveredAuthorityState;
+         let _phase = cfmd_allocator::AllocationPhase::start("recovery1069_native_scan");
+-        let mut committed_transactions: BTreeMap<DurableTransactionKey, DurableCommittedTransaction> = self
+-            .committed
+-            .iter()
+-            .map(|effect| {
+-                let key =
+-                    DurableTransactionKey::new(effect.transaction_epoch, effect.transaction_id);
+-                (
+-                    key,
+-                    DurableCommittedTransaction::from_effect(Arc::clone(effect)),
+-                )
+-            })
+-            .collect();
++        let mut committed_bindings=Vec::with_capacity(self.receipt_order1730.len());
++        let mut committed_transactions=BTreeMap::new();
++        for index in 0..self.receipt_order1730.len() {
++            let (binding,effect)=self.projected_commit_at1731(index)?
++                .ok_or(invalid("native compact recovery tape omitted a committed record"))?;
++            let key=DurableTransactionKey::new(effect.transaction_epoch,effect.transaction_id);
++            committed_transactions.insert(key, DurableCommittedTransaction::from_effect(effect));
++            committed_bindings.push(binding);
++        }
+         for seal in &self.seals {
+             committed_transactions.insert(seal.key, seal.committed.clone());
+         }
+@@ -1192,9 +1266,9 @@
+                 )
+             })
+             .collect();
+-        RecoveryScan::recovered(
++        Ok(RecoveryScan::recovered(
+             self.base_revision,
+-            self.committed_bindings.iter().cloned().collect(),
++            committed_bindings,
+             self.encoded_len,
+             self.next_lsn,
+             TailStatus::Clean,
+@@ -1203,7 +1277,7 @@
+                 unresolved_prepares,
+                 replication_authority_frames: self.authority_frames.clone(),
+             },
+-        )
++        ))
+     }
+ 
+     fn apply(&mut self, record: &[u8]) -> Result<(), DurabilityError> {
+@@ -1355,6 +1429,308 @@
+     has_stage_h0011: bool,
+ }
+ 
++/// Detached I/O capability over a single already admitted physical frame.
++/// It does not expose a causality/semantic proof, an append owner, an fd or
++/// a pathname. Decoding the envelope does not by itself admit a transaction.
++pub(crate) struct NativeBoundedFrameRead1713{
++    reader: crate::pinned_read_h0006::PinnedReadCursorH0006,
++    generation:u64,
++    base:RevisionId,
++    first:u64,
++    end:u64,
++    absolute:u64,
++    size:usize,
++    before:[u8;32],
++    after:[u8;32],
++    crypto:Option<StorageAeadCodec>,
++}
++impl NativeBoundedFrameRead1713 {
++    pub(crate) fn read(mut self)->Result<(u64,u64,Vec<u8>,crate::pinned_read_h0006::PinnedReadStatsH0006),DurabilityError>{
++        self.reader.seek(SeekFrom::Start(self.absolute))?;
++        let mut header=[0u8;4];self.reader.read_exact(&mut header)?;
++        if u32::from_le_bytes(header) as usize!=self.size{
++            return Err(invalid("native frame size differs from prior proof"));
++        }
++        let mut stored=Vec::new();
++        stored.try_reserve_exact(self.size).map_err(|_|DurabilityError::PayloadTooLarge)?;
++        stored.resize(self.size,0);
++        self.reader.read_exact(&mut stored)?;
++        let mut digest=[0u8;32];self.reader.read_exact(&mut digest)?;
++        if digest!=self.after||advance(&self.before,&stored)!=digest{
++            return Err(invalid("native bounded frame differs from full prefix admission"));
++        }
++        let plain=if let Some(crypto)=self.crypto.as_ref(){
++            crypto.open(StorageEncryptionDomain::Wal,&single_file_causal_aad_parts1091(
++                self.generation,self.base,self.first,&self.before),&stored)?
++        }else{stored};
++        if plain.len()<9||u64::from_le_bytes(plain[1..9].try_into().unwrap())!=self.first{
++            return Err(invalid("native bounded frame has a foreign logical LSN"));
++        }
++        Ok((self.first,self.end,plain,self.reader.stats()))
++    }
++}
++
++fn build_admitted_frame1715(
++    reader:crate::pinned_read_h0006::PinnedReadCursorH0006,
++    index:&PhysicalPrefixIndex1715, offset:u64,generation:u64,base:RevisionId,
++    crypto:Option<StorageAeadCodec>,lsn:u64,
++)->Result<NativeBoundedFrameRead1713,DurabilityError>{
++    let rank=index.rank_before(&lsn);
++    let prior_rank=rank.checked_sub(1).ok_or(invalid("native frame has no admitted predecessor"))?;
++    let mut witnesses=index.iter_from_rank1103(prior_rank);
++    let (prior_lsn,previous)=witnesses.next().ok_or(invalid("missing physical predecessor"))?;
++    let (end,current)=witnesses.next().ok_or(invalid("native frame outside exact admitted capture"))?;
++    let first=prior_lsn.checked_add(1).ok_or(DurabilityError::LsnExhausted)?;
++    let size=current.stored_len as usize;
++    let absolute=offset.checked_add(previous.encoded_end as u64).ok_or(DurabilityError::PayloadTooLarge)?;
++    if first>lsn||lsn>*end||!(9..=MAX_RECORD).contains(&size)
++        ||current.encoded_end.checked_sub(previous.encoded_end).is_none_or(|span|span<36+size){
++        return Err(invalid("native admitted frame has invalid exact length or logical interval"));
++    }
++    Ok(NativeBoundedFrameRead1713{reader,generation,base,first,end:*end,absolute,size,before:previous.root,after:current.root,crypto})
++}
++
++#[cfg(unix)]
++pub(crate) struct NativeFrameEpoch1715{
++    reader:crate::pinned_read_h0006::PinnedReadCursorH0006,
++    index:PhysicalPrefixIndex1715,
++    first_physical_lsn:u64,
++    seeds:PreparedSeedIndex1720,
++    offset:u64,
++    generation:u64,
++    base:RevisionId,
++    crypto:Option<StorageAeadCodec>,
++}
++#[cfg(unix)]
++impl NativeFrameEpoch1715{
++    fn read_extent1719(&self,ordinal:u64)->Result<Extent1092,DurabilityError>{
++        let rank=self.index.rank_before(&ordinal);
++        let mut pair=self.index.iter_from_rank1103(rank.checked_sub(1)
++            .ok_or(invalid("native detached extent has no admitted predecessor"))?);
++        let (before_ordinal,before)=pair.next().ok_or(invalid("native detached extent predecessor missing"))?;
++        let (after_ordinal,after)=pair.next().ok_or(invalid("native detached extent suffix missing"))?;
++        if before_ordinal.checked_add(1)!=Some(ordinal)||*after_ordinal!=ordinal{
++            return Err(invalid("native detached extent is not a standalone reservation frame"));
++        }
++        let (first,last,frame,_)=self.read(ordinal)?;
++        if first!=last||first!=ordinal||frame[0]!=EXTENT_RESERVATION1092{
++            return Err(invalid("native detached extent has foreign reservation identity"));
++        }
++        let reservation=ExtentReservation1092::decode(&frame[9..])?;
++        let offset=before.encoded_end.checked_add(36+after.stored_len as usize)
++            .ok_or(DurabilityError::PayloadTooLarge)?;
++        if reservation.len==0||offset.checked_add(reservation.len)!=Some(after.encoded_end){
++            return Err(invalid("native detached extent reserved span differs from exact physical prefix"));
++        }
++        // Physical envelope is exact already admitted bytes. The original
++        // graph reader still independently hashes/authenticates the extent.
++        Ok(Extent1092{reservation,offset,used:true})
++    }
++
++    fn from_descriptor1719(lsn:u64,descriptor:DurableRevisionDescriptor,crc:u32)->NativePreparedTransition{
++        let token=DurablePrepareToken::from_wal(descriptor.transaction_id,descriptor.target_revision,
++            descriptor.revision_effect_id.unwrap_or(RevisionEffectId(descriptor.transaction_id.raw())),lsn,crc);
++        NativePreparedTransition{token,descriptor:Arc::new(descriptor),checked_live_projection1300:None}
++    }
++
++    fn read_prepare1719(&self,lsn:u64)->Result<NativePreparedTransition,DurabilityError>{
++        let mut replacements=Vec::<(u64,DurablePrepareToken,RevisionEffectId),JournalAllocation>::new_in(JournalAllocation);
++        let mut cursor=lsn;
++        let mut prepared=loop{
++            // The authenticated cut defines two disjoint physical origin
++            // types. No attempt to read an arbitrary frame on a missing seed.
++            if cursor<self.first_physical_lsn{
++                let seed=self.seeds.get(&cursor).ok_or(invalid("native detached PREPARE is absent from the exact published seed cut"))?;
++                if crc32c(&seed.payload)!=seed.crc{return Err(invalid("native detached seed bytes disagree with the admitted checksum"));}
++                let descriptor=decode_prepare_payload(seed.target,&seed.payload).map_err(invalid)?;
++                break Self::from_descriptor1719(cursor,descriptor,seed.crc);
++            }
++            let (first,last,frame,_)=self.read(cursor)?;
++            if first!=cursor||last!=cursor{return Err(invalid("native detached PREPARE is not a standalone exact frame"));}
++            let body=&frame[9..];
++            match frame[0] {
++                1=>break decode_native_prepare1238(cursor,body)?,
++                CARRIED_TYPED_PREPARE1096=>{
++                    let (descriptor,crc)=decode_carried_graph1096(body)?;
++                    break Self::from_descriptor1719(cursor,descriptor,crc);
++                },
++                EXTENT_PREPARE1092=>{
++                    let (root,digest)=extent_reference1092(body)?;
++                    let first=self.read_extent1719(root)?;
++                    if root>=cursor||first.reservation.digest!=digest{
++                        return Err(invalid("native detached PREPARE extent is not the exact earlier reservation"));
++                    }
++                    let mut before=cursor;
++                    let mut reader=self.reader.fork_read1715()?;
++                    let (descriptor,_,root_digest)=read_graph_with_extent_source1719(&mut reader,self.offset,
++                        self.generation,self.base,root,self.crypto.as_ref(),|ordinal|{
++                            if ordinal>=before{return Err(invalid("native detached extent graph is not strictly backward"));}
++                            before=ordinal;
++                            if ordinal==root{Ok(first)}else{self.read_extent1719(ordinal)}
++                        })?;
++                    let crc=graph_checksum1096(descriptor.target_revision,root_digest);
++                    break Self::from_descriptor1719(cursor,descriptor,crc);
++                },
++                REPREPARE1153=>{
++                    if body.len()!=REPREPARE_BODY1153||replacements.len()>=MAX_RECORDS{
++                        return Err(invalid("native detached replacement PREPARE geometry differs"));
++                    }
++                    let target=RevisionId::new(u64::from_le_bytes(body[..8].try_into().unwrap()));
++                    let prior=decode_prepare_abort_payload(target,&body[8..54]).map_err(invalid)?;
++                    let id=RevisionEffectId(u128::from_le_bytes(body[54..].try_into().unwrap()));
++                    if prior.prepare_lsn()>=cursor||id.0==0||id.0>u128::from(u64::MAX){
++                        return Err(invalid("native detached replacement PREPARE has foreign predecessor or id"));
++                    }
++                    replacements.push((cursor,prior,id));
++                    cursor=prior.prepare_lsn();
++                },
++                _=>return Err(invalid("native detached PREPARE has foreign frame kind")),
++            }
++        };
++        while let Some((ord,prior,id))=replacements.pop(){
++            if prepared.token!=prior||!prepared.descriptor.is_native_reprepare1153(){
++                return Err(invalid("native detached replacement does not match exact original PREPARE"));
++            }
++            let crc=if prepared.descriptor.revision_effect_id==Some(id){
++                prior.prepare_payload_crc32c()
++            }else{
++                Arc::make_mut(&mut prepared.descriptor).revision_effect_id=Some(id);
++                let mut payload=JournalBuffer::new_in(JournalAllocation);
++                append_prepare_payload1036(&prepared.descriptor,&mut payload)?;
++                crc32c(&payload)
++            };
++            prepared.token=DurablePrepareToken::from_wal(prior.transaction_id(),prepared.descriptor.target_revision,id,ord,crc);
++        }
++        Ok(prepared)
++    }
++
++    pub(crate) fn read(&self,lsn:u64)->Result<(u64,u64,Vec<u8>,crate::pinned_read_h0006::PinnedReadStatsH0006),DurabilityError>{
++        build_admitted_frame1715(self.reader.fork_read1715()?,&self.index,self.offset,
++            self.generation,self.base,self.crypto.clone(),lsn)?.read()
++    }
++}
++
++/// Compact receipt identity retained independently of decoded intent/change.
++#[derive(Clone,Copy,Debug,Eq,PartialEq)]
++pub(crate) struct NativeReceiptIdentity1716 {
++    id: RevisionEffectId,
++    source: RevisionId,
++    target: RevisionId,
++    key: DurableTransactionKey,
++    prepare_lsn: u64,
++    commit_lsn: u64,
++    crc: u32,
++}
++
++#[cfg(unix)]
++pub(crate) struct NativeReceiptEpoch1716 {
++    frames: NativeFrameEpoch1715,
++    identities: kernel_persistent::PersistentOrdMap<RevisionEffectId,NativeReceiptIdentity1716>,
++}
++
++/// Compact frozen commitment tape, in WAL publication order. The
++/// receipt reader pins only authenticated file/frontier owners.
++#[cfg(unix)]
++struct NativeCompactCommitTape1730 {
++    epoch: NativeReceiptEpoch1716,
++    ordered_ids: NativeCommitPages1501<RevisionEffectId>,
++}
++
++#[cfg(unix)]
++impl std::fmt::Debug for NativeCompactCommitTape1730{
++    fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{
++        f.debug_struct("NativeCompactCommitTape").field("len",&self.len()).finish()
++    }
++}
++
++#[cfg(unix)]
++impl NativeCompactCommitTape1730 {
++    fn len(&self)->usize { self.ordered_ids.len() }
++
++    fn read_at(&self,index:usize)
++       ->Result<Option<(CommittedRevision,DurableRevisionEffectRecord)>,DurabilityError>{
++        let Some(&id)=self.ordered_ids.get(index) else {return Ok(None)};
++        self.epoch.read_exact_binding1729(id)?
++          .ok_or(invalid("native compact commitment tape points outside its admitted epoch"))
++          .map(Some)
++    }
++}
++
++#[cfg(unix)]
++impl NativeReceiptEpoch1716 {
++    pub(crate) fn certify_requested_receipt1722(&self,id:RevisionEffectId,source:RevisionId,target:RevisionId)
++      ->Result<(),DurabilityError>{
++        let admitted=self.identities.get(&id).ok_or(invalid("detached receipt key is absent from sealed extent"))?;
++        if admitted.source!=source||admitted.target!=target{
++            return Err(invalid("detached receipt key and requested exact historical interval differ"));
++        }
++        Ok(())
++    }
++
++    /// A sealed read never relies on a caller-chosen offset, does not decode
++    /// preceding records, and makes no admitted historical effect inference.
++    /// Each actual read reauthenticates its known copy of the exact WAL bytes.
++    pub(crate) fn read(&self,id:RevisionEffectId)
++       ->Result<Option<DurableRevisionEffectRecord>,DurabilityError>{
++        Ok(self.read_exact_binding1729(id)?.map(|(_,effect)|effect))
++    }
++
++    /// The one authenticated positional lookup serves both receipt reads and
++    /// callers which also need the exact original admitted PREPARE envelope.
++    /// The descriptor must not be reconstructed from the projected effect:
++    /// projection need not preserve all original client and staging inputs.
++    pub(crate) fn read_exact_binding1729(&self,id:RevisionEffectId)
++       ->Result<Option<(CommittedRevision,DurableRevisionEffectRecord)>,DurabilityError>{
++        let Some(identity)=self.identities.get(&id) else{return Ok(None)};
++        let (first,end,frame,_)=self.frames.read(identity.commit_lsn)?;
++        let (prepared,binding)=match frame[0] {
++            2 if first==identity.commit_lsn&&first==end=>{
++                let binding=CommitBinding1080::decode(&frame[9..])?;
++                if binding.prepare_lsn!=identity.prepare_lsn||identity.prepare_lsn>=identity.commit_lsn{
++                    return Err(invalid("native bounded receipt has foreign PREPARE position"));
++                }
++                (self.frames.read_prepare1719(binding.prepare_lsn)?,binding)
++            }
++            6=>{
++                let mut pos=4;
++                let body=&frame[9..];
++                let count=u32::from_le_bytes(body.get(..4).ok_or(invalid("native bounded receipt group count missing"))?.try_into().unwrap()) as usize;
++                if count<2||count>MAX_GROUP*2||count%2!=0||first.checked_add(count as u64-1)!=Some(end)
++                    ||identity.prepare_lsn.checked_add(1)!=Some(identity.commit_lsn){
++                    return Err(invalid("native bounded receipt group shape differs"));
++                }
++                let mut found=None;
++                for i in 0..count/2{
++                    let p=first+2*i as u64;
++                    let a=group_member1080(body,&mut pos,p,1)?;
++                    let b=group_member1080(body,&mut pos,p+1,2)?;
++                    if p==identity.prepare_lsn{
++                        found=Some((decode_native_prepare1238(p,a)?,CommitBinding1080::decode(b)?));
++                    }
++                }
++                if pos!=body.len(){return Err(invalid("native bounded receipt group trailing bytes"));}
++                found.ok_or(invalid("native bounded receipt was not in exact admitted group"))?
++            }
++            _=>return Err(invalid("native bounded receipt COMMIT has foreign slot or form")),
++        };
++        if binding.crc!=identity.crc||binding.id!=id{
++            return Err(invalid("native bounded receipt binding differs from original admission"));
++        }
++        let effect=project_native_commit1238(&prepared,binding)?;
++        if effect.id!=identity.id||effect.source_revision!=identity.source||effect.target_revision!=identity.target
++            ||DurableTransactionKey::new(effect.transaction_epoch,effect.transaction_id)!=identity.key{
++            return Err(invalid("native bounded receipt exact identity differs from admission"));
++        }
++        let admitted=CommittedRevision{
++            descriptor:prepared.descriptor,
++            prepare_lsn:identity.prepare_lsn,
++            prepare_payload_crc32c:identity.crc,
++            commit_lsn:identity.commit_lsn,
++        };
++        Ok(Some((admitted,effect)))
++    }
++}
++
+ impl NativeReplayRangeH0006 {
+     pub(crate) fn len(&self) -> u64 { self.cut.encoded_len as u64 }
+     pub(crate) fn start(&self) -> u64 { self.start }
+@@ -1390,7 +1766,7 @@
+             || (!state.checkpoint_stages_h0011.is_empty()) != self.has_stage_h0011 || self.digest()? != digest {
+             return Err(invalid("pinned replay WAL differs from captured CFNA cut"));
+         }
+-        Ok((state.recovery_scan(), digest, self.file.stats()))
++        Ok((state.recovery_scan()?, digest, self.file.stats()))
+     }
+ }
+ 
+@@ -1782,7 +2158,7 @@
+             || state.next_lsn < first_lsn || state.encoded_len != bytes.len() {
+             return Err(invalid("historical CFNA archive fails complete native causal verification"));
+         }
+-        Ok(state.recovery_scan())
++        state.recovery_scan()
+     }
+ 
+     pub(crate) fn open_in_region(
+@@ -1852,7 +2228,7 @@
+         if self.poisoned || first_lsn <= self.state.next_lsn
+             || self.state.encoded_len != HEADER_LEN
+             || !self.state.prepares.is_empty()
+-            || !self.state.committed.is_empty()
++            || !self.state.receipt_order1730.is_empty()
+             || !self.state.authority_frames.is_empty()
+             || !self.state.seals.is_empty()
+             || self.file.metadata()?.len() != self.start_offset + HEADER_LEN as u64
+@@ -2146,6 +2522,74 @@
+         Ok(lsn)
+     }
+ 
++    /// Capture adjacent previously admitted fences without a disk read,
++    /// allocating no prefix tape. The caller must put this bounded physical
++    /// read under the generation/namespace lease before releasing the store.
++    pub(crate) fn pin_admitted_physical_frame1713(&self,lsn:u64)->Result<NativeBoundedFrameRead1713,DurabilityError>{
++        let reader=crate::pinned_read_h0006::PinnedReadCursorH0006::new(&self.file,&self.path)?;
++        build_admitted_frame1715(reader,&self.state.physical_prefix_roots,self.start_offset,
++            self.state.generation,self.state.base_revision,self.crypto.clone(),lsn)
++    }
++
++    /// Shares the original immutable prefix-rank owner and exactly one
++    /// pinned file descriptor with all later bounds in the same generation.
++    #[cfg(unix)]
++    pub(crate) fn pin_admitted_frame_epoch1715(&self)->Result<NativeFrameEpoch1715,DurabilityError>{
++        let reader=crate::pinned_read_h0006::PinnedReadCursorH0006::new_independent_detached1722(&self.file,&self.path)?.into_epoch_owner1715();
++        Ok(NativeFrameEpoch1715{reader,index:self.state.physical_prefix_roots.clone(),offset:self.start_offset,
++            first_physical_lsn:self.state.first_physical_lsn1720,seeds:self.state.prepared_seed_bytes1720.clone(),
++            generation:self.state.generation,base:self.state.base_revision,crypto:self.crypto.clone()})
++    }
++
++    /// Reuses the exact incrementally admitted append index; capture work
++    /// does not grow with old receipts and never copies a retained row graph.
++    #[cfg(unix)]
++    pub(crate) fn pin_admitted_receipt_epoch1716(&self)->Result<NativeReceiptEpoch1716,DurabilityError>{
++        let state=&self.state;
++        let expanded=state.committed.len();
++        let total=expanded+state.compact_prefix1731.as_ref().map_or(0,|prefix|prefix.len());
++        if state.committed_bindings.len()!=expanded||state.receipt_locators1721.len()!=total{
++            return Err(invalid("native receipt journal commitment roster differs"));
++        }
++        Ok(NativeReceiptEpoch1716{frames:self.pin_admitted_frame_epoch1715()?,
++            identities:state.receipt_locators1721.clone()})
++    }
++
++    /// Freeze one admitted roster, never a descriptor or effect Arc.
++    /// No decoding or historical comparison occurs during capture: all IDs,
++    /// temporal order and frame positions come from the same commit publication.
++    /// Writer-side transition for an unchanged, verified native file epoch.
++    /// Must be called under the enclosing exclusive authority. A journal
++    /// clone or public historical witness still needs its own retention lease.
++    #[cfg(unix)]
++    fn retire_expanded_commits1731(&mut self)->Result<(),DurabilityError>{
++        let tape=Arc::new(self.capture_compact_commit_tape1730()?);
++        self.state.compact_prefix1731=Some(tape);
++        self.state.committed=Default::default();
++        self.state.committed_bindings=Default::default();
++        Ok(())
++    }
++
++    #[cfg(unix)]
++    fn capture_compact_commit_tape1730(&self)->Result<NativeCompactCommitTape1730,DurabilityError>{
++        let epoch=self.pin_admitted_receipt_epoch1716()?;
++        let order=&self.state.receipt_order1730;
++        if order.len()!=epoch.identities.len(){
++            return Err(invalid("native compact tape order differs from admitted identity count"));
++        }
++        let terminal=order.len().checked_sub(1).and_then(|i|order.get(i))
++            .and_then(|id|epoch.identities.get(id)).map(|last|last.target);
++        if terminal.unwrap_or(self.state.base_revision)!=self.state.head {
++            return Err(invalid("native compact tape does not reach original HEAD"));
++        }
++        Ok(NativeCompactCommitTape1730{epoch,ordered_ids:order.clone()})
++    }
++
++    #[cfg(test)]
++    fn read_admitted_physical_frame1712(&self,lsn:u64)->Result<(u64,u64,Vec<u8>,crate::pinned_read_h0006::PinnedReadStatsH0006),DurabilityError>{
++        self.pin_admitted_physical_frame1713(lsn)?.read()
++    }
++
+     /// Reissues the verified complete source records after a checkpoint cut under
+     /// the destination generation's independent CFNA hash and AEAD domain.
+     pub(crate) fn carry_region_since_cut(
+@@ -2163,17 +2607,18 @@
+         let mut previous_root = genesis(&source_header);
+         let mut previous_next_lsn = u64::from_le_bytes(source_header[24..32].try_into().unwrap());
+         let mut copied_len = HEADER_LEN;
+-        if self.state.physical_prefix_roots.get(&(previous_next_lsn - 1)) != Some(&previous_root) {
++        if self.state.physical_root_at1712(previous_next_lsn - 1) != Some(previous_root) {
+             return Err(invalid("native CFNA streaming carry has no certified genesis"));
+         }
+-        for (&end_lsn, &expected_root) in self.state.physical_prefix_roots.range(previous_next_lsn..) {
++        for (&end_lsn, expected_fence) in self.state.physical_prefix_roots.iter_from_rank1103(
++            self.state.physical_prefix_roots.rank_before(&previous_next_lsn)) {
+             // target and source can be duplicates of the same locked file.
+             source.seek(SeekFrom::Start(self.start_offset.checked_add(copied_len as u64)
+                 .ok_or(DurabilityError::PayloadTooLarge)?))?;
+             let mut encoded_len = [0u8; 4];
+             source.read_exact(&mut encoded_len)?;
+             let size = u32::from_le_bytes(encoded_len) as usize;
+-            if !(9..=MAX_RECORD).contains(&size) {
++            if !(9..=MAX_RECORD).contains(&size)||size!=expected_fence.stored_len as usize{
+                 return Err(invalid("native streaming causal record length is invalid"));
+             }
+             let mut stored = JournalBuffer::new_in(JournalAllocation);
+@@ -2181,7 +2626,7 @@
+             source.read_exact(&mut stored)?;
+             let mut physical_root = [0u8; 32];
+             source.read_exact(&mut physical_root)?;
+-            if advance(&previous_root, &stored) != physical_root || physical_root != expected_root {
++            if advance(&previous_root, &stored) != physical_root || physical_root != expected_fence.root {
+                 return Err(invalid("native streaming causal source hash chain changed"));
+             }
+             if end_lsn < previous_next_lsn {
+@@ -2229,6 +2674,9 @@
+             } else { self.state.checkpoint_stages_h0011.get(&end_lsn).copied().unwrap_or(0) };
+             copied_len = copied_len.checked_add(4 + size + 32 + extent_len)
+                 .ok_or(DurabilityError::PayloadTooLarge)?;
++            if copied_len!=expected_fence.encoded_end{
++                return Err(invalid("native carried prefix end differs from its admitted geometry"));
++            }
+             previous_root = physical_root;
+             previous_next_lsn = end_lsn.checked_add(1).ok_or(DurabilityError::LsnExhausted)?;
+         }
+@@ -2569,7 +3017,7 @@
+             }
+             self.commit_group(&group)?;
+         }
+-        let scan = self.state().recovery_scan();
++        let scan = self.state().recovery_scan()?;
+         if scan.base_revision() != expected.base_revision()
+             || scan.committed().len() != expected.committed().len()
+             || scan.committed().iter().zip(expected.committed()).any(|(a,b)| a.descriptor != b.descriptor)
+@@ -2659,7 +3107,7 @@
+             || suffix.next_lsn != self.state.next_lsn
+         { return Err(invalid("native causal suffix cannot certify exact published endpoint")); }
+         let first_offset = first_offset.ok_or(invalid("native causal suffix LSN is missing"))?;
+-        Ok((first_offset, offset, suffix.recovery_scan(), digest.finalize().into()))
++        Ok((first_offset, offset, suffix.recovery_scan()?, digest.finalize().into()))
+     }
+ 
+     pub(crate) fn path(&self) -> &Path {
+@@ -2716,8 +3164,8 @@
+             expected.encoded_len = state.encoded_len + 4 + record.len() + 32;
+             expected.root = advance(&state.root, record);
+             expected.physical_prefix_roots = state.physical_prefix_roots.clone();
+-            expected.physical_prefix_roots.insert(expected.next_lsn - 1, expected.root);
+-            assert_eq!(actual.recovery_scan(), expected.recovery_scan());
++            expected.physical_prefix_roots.insert(expected.next_lsn - 1, PhysicalPrefixFence1712{root:expected.root,encoded_end:expected.encoded_len,stored_len:record.len() as u32});
++            assert_eq!(actual.recovery_scan().unwrap(), expected.recovery_scan().unwrap());
+             assert_eq!(actual.root, expected.root);
+             assert_eq!(actual.physical_prefix_roots, expected.physical_prefix_roots);
+             assert_eq!(actual.known_effects, expected.known_effects);
+@@ -2730,7 +3178,7 @@
+             assert_eq!(actual.next_lsn, expected.next_lsn);
+             assert_eq!(actual.encoded_len, expected.encoded_len);
+         } else {
+-            assert_eq!(actual.recovery_scan(), state.recovery_scan());
++            assert_eq!(actual.recovery_scan().unwrap(), state.recovery_scan().unwrap());
+             assert_eq!(actual.root, state.root);
+             assert_eq!(actual.physical_prefix_roots, state.physical_prefix_roots);
+         }
+@@ -2895,6 +3343,66 @@
+         (TestJournalDir(dir), path)
+     }
+ 
++
++    #[cfg(unix)]
++    #[test]
++    fn cont1712_bounded_owned_frames_match_exact_original_offsets_across_three_profiles(){
++        for profile in 0..3{
++            let (_dir,path)=fresh_path("bounded-frames");
++            let (mut owner,start,crypto)=extent_fixture1092(&path,profile,1712,RevisionId::new(1),11,&BTreeSet::new());
++            let first=descriptor(1,2);
++            let e=effect(&first,BTreeSet::new());
++            let token=owner.prepare(&first).unwrap();
++            assert_eq!(token.prepare_lsn(),11);
++            owner.commit(token,&e).unwrap();
++            let second=descriptor(2,3);
++            let third=descriptor(3,4);
++            let b=effect(&second,BTreeSet::from([e.id]));
++            let c=effect(&third,BTreeSet::from([b.id]));
++            owner.commit_group(&[(&second,&b),(&third,&c)]).unwrap();
++            let original=std::fs::read(&path).unwrap();
++            let mut cursor=(start as usize)+HEADER_LEN;
++            assert!(owner.read_admitted_physical_frame1712(10).is_err());
++            assert!(owner.read_admitted_physical_frame1712(17).is_err());
++            for (lo,hi) in [(11,11),(12,12),(13,16)]{
++                let stored_size=u32::from_le_bytes(original[cursor..cursor+4].try_into().unwrap()) as usize;
++                let next=cursor+36+stored_size;
++                let stored=&original[cursor+4..cursor+4+stored_size];
++                let prior=if lo==11{genesis(&original[start as usize..start as usize+HEADER_LEN].try_into().unwrap())}
++                    else{original[cursor-32..cursor].try_into().unwrap()};
++                let expected=if let Some(codec)=&crypto{
++                    codec.open(StorageEncryptionDomain::Wal,&single_file_causal_aad_parts1091(1712,RevisionId::new(1),lo,&prior),stored).unwrap()
++                }else{stored.to_vec()};
++                for logical in lo..=hi{
++                    let (first,last,body,work)=owner.read_admitted_physical_frame1712(logical).unwrap();
++                    assert_eq!((first,last),(lo,hi));
++                    assert_eq!(body,expected);
++                    assert_eq!(work.bytes,(36+stored_size) as u64);
++                }
++                cursor=next;
++            }
++            assert_eq!(cursor,original.len());
++            // Open pins own the original inode; a same-length replacement
++            // under the same name is not allowed to supply payload bytes.
++            let moved=path.with_extension("old");
++            std::fs::rename(&path,&moved).unwrap();
++            std::fs::write(&path,vec![0;original.len()]).unwrap();
++            assert!(owner.read_admitted_physical_frame1712(15).is_ok());
++            // Mutation of the actual pinned inode is detected even if the
++            // envelope length and stored footer stay identical.
++            let addr=start+HEADER_LEN as u64+4+9;
++            let mut raw=OpenOptions::new().write(true).open(&moved).unwrap();
++            raw.seek(SeekFrom::Start(addr)).unwrap();
++            raw.write_all(&[original[addr as usize]^1]).unwrap();
++            raw.sync_data().unwrap();
++            assert!(owner.read_admitted_physical_frame1712(11).is_err());
++            assert!(owner.read_admitted_physical_frame1712(15).is_ok());
++            let mut independent=File::open(&moved).unwrap();
++            independent.seek(SeekFrom::Start(start)).unwrap();
++            assert!(NativeCausalAppendJournal::scan_reader_seeded(&mut independent,&BTreeSet::new(),
++                None,&[],crypto.as_ref(),false,None).is_err());
++        }
++    }
+ 
+     fn extent_fixture1092(path: &Path, profile: usize, generation: u64,
+         base: RevisionId, first_lsn: u64, established: &BTreeSet<RevisionEffectId>)
+@@ -3069,7 +3577,7 @@
+             let cold=cold.state();
+             assert_eq!(cold.root,root);
+             assert_eq!(cold.committed.len(),67);
+-            let scan=cold.recovery_scan();
++            let scan=cold.recovery_scan().unwrap();
+             for (i,(d,e)) in independent.iter().enumerate() {
+                 assert_eq!(cold.committed[i].as_ref(),e.as_ref());
+                 assert_eq!(scan.committed()[i].descriptor.as_ref(),d);
+@@ -3418,6 +3926,9 @@
+                 let target = extent_reopen1092(&target_path, tstart, 2, base, first_lsn, &frontier, tcrypto).unwrap();
+                 assert_eq!(target.state.root, root);
+                 assert_eq!(target.state.last_committed1501().unwrap().as_ref(), &expected);
++                #[cfg(unix)]
++                assert_eq!(target.pin_admitted_receipt_epoch1716().unwrap().read(expected.id).unwrap().as_ref(),Some(&expected),
++                    "independent original cold carried typed descriptor must roundtrip");
+             }
+             let root = journal.state.root;
+             drop(journal);
+@@ -3425,12 +3936,19 @@
+                 &BTreeSet::new(), crypto.clone()).unwrap();
+             assert_eq!(reopened.state.root, root);
+             assert_eq!(reopened.state.last_committed1501().unwrap().as_ref(), &expected);
++            #[cfg(unix)]
++            let detached=reopened.pin_admitted_receipt_epoch1716().unwrap();
++            #[cfg(unix)]
++            assert_eq!(detached.read(expected.id).unwrap().as_ref(),Some(&expected),
++                "ordinary physical referenced extent must reconstruct the exact admitted receipt");
+             // Corrupt a referenced extent without touching its reservation or WAL chain.
+             let mut file = OpenOptions::new().read(true).write(true).open(&path).unwrap();
+             file.seek(SeekFrom::Start(start + extent_offset as u64 + 32)).unwrap();
+             let mut byte = [0]; file.read_exact(&mut byte).unwrap();
+             file.seek(SeekFrom::Current(-1)).unwrap(); file.write_all(&[byte[0] ^ 1]).unwrap();
+             file.sync_all().unwrap(); drop(file);
++            #[cfg(unix)]
++            assert!(detached.read(expected.id).is_err(),"an unchanged reservation frame cannot hide modified extent bytes");
+             let (_target_dir, target_path) = fresh_path("corrupt-carry.cfnj");
+             let frontier = BTreeSet::from([expected.id]);
+             let cut = reopened.state.next_lsn;
+@@ -3673,7 +4191,7 @@
+             volatile.replication_authority(&[4, 5, 6]).unwrap());
+         assert_eq!(volatile.state().root, disk.state().root);
+         assert_eq!(volatile.state().next_lsn, disk.state().next_lsn);
+-        assert_eq!(volatile.state().recovery_scan(), disk.state().recovery_scan());
++        assert_eq!(volatile.state().recovery_scan().unwrap(), disk.state().recovery_scan().unwrap());
+         assert!(volatile.state().prepares.is_empty());
+     }
+ 
+@@ -3695,7 +4213,7 @@
+         assert_eq!((receipts[1].prepare_lsn(), receipts[1].commit_lsn()), (93, 94));
+         assert_eq!(volatile.state().next_lsn, 95);
+         assert_eq!(volatile.state().head, RevisionId::new(12));
+-        let scan = volatile.state().recovery_scan();
++        let scan = volatile.state().recovery_scan().unwrap();
+         assert_eq!(scan.base_revision(), RevisionId::new(10));
+         assert_eq!(scan.committed().len(), 2);
+         assert_eq!(scan.committed_transactions().len(), 2);
+@@ -3756,10 +4274,10 @@
+             assert_eq!((receipts[0].prepare_lsn(),receipts[1].commit_lsn()),(2,5));
+             assert_eq!(journal.state.root,next_root);
+             assert_eq!(journal.state.head,RevisionId::new(3));
+-            let expected = journal.state.recovery_scan();
++            let expected = journal.state.recovery_scan().unwrap();
+             drop(journal);
+             let reopened = extent_reopen1092(&path,start,3,base,1,&established,crypto).unwrap();
+-            assert_eq!(reopened.state.recovery_scan(),expected);
++            assert_eq!(reopened.state.recovery_scan().unwrap(),expected);
+             assert_eq!(reopened.state.root,next_root);
+             println!("CONT1238_GROUP_WAL profile={profile} bytes={expected_bytes} stale=true foreign=true cold=true PASS");
+         }
+@@ -3781,9 +4299,9 @@
+         assert_eq!(b.state.head,base);
+         let token = a.prepare(&descriptor(1,3)).unwrap();
+         let staged = a.reserve_group_sealer1238().seal(&group).unwrap();
+-        let before = a.state.recovery_scan();
++        let before = a.state.recovery_scan().unwrap();
+         assert!(a.commit_staged_group1238(staged).is_err());
+-        assert_eq!(a.state.recovery_scan(),before);
++        assert_eq!(a.state.recovery_scan().unwrap(),before);
+         a.abort(token).unwrap();
+         let staged = a.reserve_group_sealer1238().seal(&group).unwrap();
+         a.commit_staged_group1238(staged).unwrap();
+@@ -3804,21 +4322,21 @@
+             let e1 = effect(&first,BTreeSet::new());
+             let e2 = effect(&second,BTreeSet::from([e1.id]));
+             let group = [(&first,&e1),(&second,&e2)];
+-            let before = journal.state.recovery_scan();
++            let before = journal.state.recovery_scan().unwrap();
+             let start_seal = std::time::Instant::now();
+             let staged = journal.reserve_group_sealer1238().unwrap().seal(&group).unwrap();
+             let seal_ns = start_seal.elapsed().as_nanos();
+             let bytes = staged.stored.len();
+             assert!(bytes > 1_000_000);
+-            assert_eq!(journal.state.recovery_scan(),before);
++            assert_eq!(journal.state.recovery_scan().unwrap(),before);
+             let start_append = std::time::Instant::now();
+             let receipts = journal.commit_staged_group1238(staged).unwrap();
+             let append_ns = start_append.elapsed().as_nanos();
+             assert_eq!(receipts.len(),2);
+-            let expected = journal.state.recovery_scan();
++            let expected = journal.state.recovery_scan().unwrap();
+             drop(journal);
+             let reopened = extent_reopen1092(&path,start,3,base,1,&established,crypto).unwrap();
+-            assert_eq!(reopened.state.recovery_scan(),expected);
++            assert_eq!(reopened.state.recovery_scan().unwrap(),expected);
+             assert_eq!(reopened.state.committed[0].as_ref(),&e1);
+             assert_eq!(reopened.state.committed[1].as_ref(),&e2);
+             println!("CONT1238_LARGE_WAL profile={profile} bytes={bytes} seal_ns={seal_ns} append_ns={append_ns} PASS");
+@@ -3846,8 +4364,8 @@
+         assert_eq!(std::fs::read(&path).unwrap()[HEADER_LEN + 4], 6);
+         drop(journal);
+         let recovered = NativeCausalAppendJournal::read(&path).unwrap();
+-        assert_eq!(recovered.recovery_scan().committed().len(), 2);
+-        assert_eq!(recovered.recovery_scan().committed()[1].commit_lsn, 4);
++        assert_eq!(recovered.recovery_scan().unwrap().committed().len(), 2);
++        assert_eq!(recovered.recovery_scan().unwrap().committed()[1].commit_lsn, 4);
+         let mut reopened = NativeCausalAppendJournal::open(&path).unwrap();
+         let last_token = reopened.prepare(&third).unwrap();
+         assert_eq!(last_token.prepare_lsn(), 5);
+@@ -3913,8 +4431,8 @@
+         assert_eq!(journal.state().prepares.get(&token.prepare_lsn()).unwrap().token, token);
+         drop(journal);
+         let recovered = NativeCausalAppendJournal::read(&path).unwrap();
+-        assert_eq!(recovered.recovery_scan().unresolved_prepares().len(), 1);
+-        assert_eq!(recovered.recovery_scan().committed().len(), 2);
++        assert_eq!(recovered.recovery_scan().unwrap().unresolved_prepares().len(), 1);
++        assert_eq!(recovered.recovery_scan().unwrap().committed().len(), 2);
+     }
+ 
+ 
+@@ -4047,7 +4565,7 @@
+             for effect_id in [RevisionEffectId(0), RevisionEffectId(u128::from(u64::MAX)+1)] {
+                 assert!(journal.reprepare1153(original, effect_id).is_err());
+             }
+-            assert_eq!(journal.state.recovery_scan(), before.recovery_scan());
++            assert_eq!(journal.state.recovery_scan().unwrap(), before.recovery_scan().unwrap());
+             let replacement = journal.reprepare1153(original, RevisionEffectId(3)).unwrap();
+             assert_eq!(replacement.prepare_lsn(), original.prepare_lsn()+1);
+             assert_ne!(replacement.prepare_payload_crc32c(), original.prepare_payload_crc32c());
+@@ -4067,6 +4585,9 @@
+             assert_eq!(source.state.root, source_root);
+             assert!(source.state.prepares.is_empty());
+             assert_eq!(source.state.committed[0].as_ref(), &expected);
++            #[cfg(unix)]
++            assert_eq!(source.pin_admitted_receipt_epoch1716().unwrap().read(expected.id).unwrap().as_ref(),Some(&expected),
++                "effect-id-changing and equal-id replacement chain reissues the exact original checked projection");
+             // Carry all physical records, and carry just the suffix whose original
+             // PREPARE is an authenticated checkpoint seed. Both must preserve LSNs.
+             for seeded in [false, true] {
+@@ -4083,6 +4604,22 @@
+                 source.carry_region_since_cut(&mut target, cut).unwrap();
+                 assert_eq!(target.state.next_lsn, source.state.next_lsn);
+                 assert_eq!(target.state.head, source.state.head);
++                #[cfg(unix)] {
++                    let detached=target.pin_admitted_receipt_epoch1716().unwrap();
++                    let (binding, receipt)=detached.read_exact_binding1729(expected.id).unwrap().unwrap();
++                    assert_eq!(receipt,expected);
++                    let eager_binding=target.state.committed_bindings.get(0).unwrap();
++                    assert_eq!(&binding, eager_binding, "authenticated cold envelope remains exact under carried/replaced/seeded PREPARE");
++                    assert!(!Arc::ptr_eq(&binding.descriptor,&eager_binding.descriptor),"no terminal binding may keep original expanded descriptor alive");
++                    if seeded{
++                        let key=original.prepare_lsn();
++                        let first=target.state.prepared_seed_bytes1720.get(&key).unwrap();
++                        let pinned=detached.frames.seeds.get(&key).unwrap();
++                        assert!(Arc::ptr_eq(&first.payload,&pinned.payload),"epoch lookup pins the one exact admitted raw seed allocation");
++                        assert!(detached.frames.read(key).is_err(),"an out-of-prefix seed cannot be supplied by a physical frame");
++                        assert_eq!(pinned.payload.as_ref(),encode_prepare_payload(&seeds[0].1).unwrap().as_slice());
++                    }
++                }
+                 let root = target.state.root;
+                 drop(target);
+                 let cold = if profile == 0 {
+@@ -4098,6 +4635,120 @@
+                 println!("CONT1153_CARRY profile={profile} seeded={seeded} PASS");
+             }
+         }
++    }
++
++    #[cfg(unix)]
++    #[test]
++    fn cont1731_cold_compact_wal_keeps_exact_append_and_retry_seal(){
++        let (_dir,path)=fresh_path("cont1731-writable-tape.cfna");
++        let p=RevisionId::new(1);
++        let mut writer=NativeCausalAppendJournal::create(&path,1,p,1).unwrap();
++        let d=large_descriptor1092(1,2);
++        let first=effect(&d,BTreeSet::new());
++        let token=writer.prepare(&d).unwrap();
++        writer.commit(token,&first).unwrap();
++        let old_binding=Arc::downgrade(&writer.state.committed_bindings.get(0).unwrap().descriptor);
++        let old_effect=Arc::downgrade(writer.state.committed.get(0).unwrap());
++        writer.retire_expanded_commits1731().unwrap();
++        assert!(old_binding.upgrade().is_none()&&old_effect.upgrade().is_none());
++        assert_eq!(writer.state.committed_bindings.len(),0);
++        let second_desc=large_descriptor1092(2,3);
++        let second=effect(&second_desc,BTreeSet::from([first.id]));
++        let token=writer.prepare(&second_desc).unwrap();
++        writer.commit(token,&second).unwrap();
++        assert_eq!(writer.state.committed_bindings.len(),1);
++        let bad=IntentSealRecord{
++            key:DurableTransactionKey::new(first.transaction_epoch,first.transaction_id),
++            committed:DurableCommittedTransaction::from_effect(Arc::new(second.clone())),
++        };
++        assert!(writer.seal(&bad).is_err(),"an exact detached old intent must not accept another transaction");
++        let good=IntentSealRecord{
++            key:bad.key,committed:DurableCommittedTransaction::from_effect(Arc::new(first.clone())),
++        };
++        writer.seal(&good).unwrap();
++        let eager=NativeCausalAppendJournal::read_with_frontier(&path,&BTreeSet::new()).unwrap().recovery_scan().unwrap();
++        assert_eq!(writer.state.recovery_scan().unwrap(),eager);
++        writer.retire_expanded_commits1731().unwrap();
++        assert_eq!(writer.state.committed_bindings.len(),0);
++        assert_eq!(writer.state.recovery_scan().unwrap(),eager);
++        let first_source=writer.state.projected_commit_at1731(0).unwrap().unwrap();
++        assert_eq!(first_source.1.as_ref(),&first);
++    }
++
++    #[cfg(unix)]
++    #[test]
++    fn cont1730_compact_commit_tape_drops_original_wal_owners_in_order(){
++        let (_dir,path)=fresh_path("cont1730-commit-tape.cfna");
++        let mut wal=NativeCausalAppendJournal::create(&path,1,RevisionId::new(1),1).unwrap();
++        let mut prior=None;
++        for revision in 1..=7 {
++            let d=large_descriptor1092(revision,revision+1);
++            let e=effect(&d,prior.into_iter().collect());
++            let token=wal.prepare(&d).unwrap();
++            wal.commit(token,&e).unwrap();
++            prior=Some(e.id);
++        }
++        let tape=wal.capture_compact_commit_tape1730().unwrap();
++        assert!(tape.ordered_ids.shares_page_with(&wal.state.receipt_order1730,0));
++        let weak:Vec<_>=wal.state.committed_bindings.iter().zip(wal.state.committed.iter())
++            .map(|(binding,effect)|(Arc::downgrade(&binding.descriptor),Arc::downgrade(effect))).collect();
++        let oracle:Vec<_>=wal.state.committed_bindings.iter().zip(wal.state.committed.iter())
++            .map(|(binding,effect)|(encode_prepare_payload(&binding.descriptor).unwrap(),
++                effect.canonical_wire_len1090().unwrap(),effect.id,binding.prepare_lsn,binding.commit_lsn,binding.prepare_payload_crc32c)).collect();
++        drop(wal);
++        assert!(weak.iter().all(|(binding,effect)|binding.upgrade().is_none()&&effect.upgrade().is_none()));
++        assert_eq!(tape.len(),oracle.len());
++        for (i,(bytes,len,id,prepared,committed,crc)) in oracle.iter().enumerate(){
++            let (binding,effect)=tape.read_at(i).unwrap().unwrap();
++            assert_eq!(encode_prepare_payload(&binding.descriptor).unwrap().as_slice(),bytes.as_slice());
++            assert_eq!(effect.canonical_wire_len1090().unwrap(),*len);
++            assert_eq!((effect.id,binding.prepare_lsn,binding.commit_lsn,binding.prepare_payload_crc32c),(*id,*prepared,*committed,*crc));
++        }
++        assert!(tape.read_at(oracle.len()).unwrap().is_none());
++    }
++
++    #[cfg(unix)]
++    #[test]
++    fn cont1721_incremental_receipt_location_root_never_rebuilds_or_reads_future_frames(){
++        let (_dir,path)=fresh_path("cont1721-receipt-root.cfna");
++        let empty=BTreeSet::new();
++        let base=RevisionId::new(1);
++        let mut journal=NativeCausalAppendJournal::create(&path,1,base,1).unwrap();
++        let mut expected=BTreeMap::new();
++        let mut prior=None;
++        for head in 1..=129{
++            let d=descriptor(head,head+1);
++            let e=effect(&d,prior.into_iter().collect());
++            let token=journal.prepare(&d).unwrap();
++            journal.commit(token,&e).unwrap();
++            prior=Some(e.id);expected.insert(e.id,e);
++        }
++        let epoch=journal.pin_admitted_receipt_epoch1716().unwrap();
++        let first_key=epoch.identities.rooted_group_key1707();
++        assert_ne!(first_key,0);
++        assert_eq!(first_key,journal.state.receipt_locators1721.rooted_group_key1707(),
++            "private capture must share one existing immutable locator root");
++        let d=descriptor(130,131);
++        let after=effect(&d,prior.into_iter().collect());
++        let token=journal.prepare(&d).unwrap();
++        journal.commit(token,&after).unwrap();
++        assert_eq!(epoch.identities.rooted_group_key1707(),first_key);
++        assert_ne!(journal.state.receipt_locators1721.rooted_group_key1707(),first_key);
++        assert!(epoch.read(after.id).unwrap().is_none());
++        for (id,e) in &expected{assert_eq!(epoch.read(*id).unwrap().as_ref(),Some(e));}
++        drop(journal);
++        let reopened=NativeCausalAppendJournal::open_in_region(&path,0,fs::metadata(&path).unwrap().len(),
++            1,base,1,&empty,&[],None).unwrap();
++        let cold=reopened.pin_admitted_receipt_epoch1716().unwrap();
++        for (id,e) in expected{
++            let (binding, receipt)=cold.read_exact_binding1729(id).unwrap().unwrap();
++            assert_eq!(receipt,e);
++            let original=reopened.state.committed_bindings.iter().find(|r|r.descriptor.target_revision==e.target_revision).unwrap();
++            assert_eq!(&binding,original);
++        }
++        let (binding,receipt)=cold.read_exact_binding1729(after.id).unwrap().unwrap();
++        assert_eq!(receipt,after);
++        assert_eq!(&binding,reopened.state.committed_bindings.get(129).unwrap());
+     }
+ 
+     #[test]
+@@ -4327,7 +4978,7 @@
+         assert_eq!(pending.prepare_lsn(), 13);
+         drop(writer);
+         let journal = NativeCausalAppendJournal::read(&path).unwrap();
+-        let scan = journal.recovery_scan();
++        let scan = journal.recovery_scan().unwrap();
+         assert_eq!(scan.durable_revision(), RevisionId::new(6));
+         assert_eq!(scan.committed().len(), 1);
+         assert_eq!(scan.committed()[0].descriptor.as_ref(), &first);
+--- a/crates/kernel-durability/src/pinned_read_h0006.rs
++++ b/crates/kernel-durability/src/pinned_read_h0006.rs
+@@ -9,11 +9,24 @@
+     pub(crate) calls: u64,
+ }
+ 
++#[cfg(unix)]
++enum PinnedFile1715{
++    Owned(File),
++    Epoch(std::sync::Arc<File>),
++}
++#[cfg(unix)]
++impl PinnedFile1715{
++    fn file(&self)->&File{match self{Self::Owned(file)=>file,Self::Epoch(file)=>file}}
++}
++
+ /// On supported Unix storage profiles, all reads use the already locked inode
+ /// via pread, even if the pathname is replaced. No shared writer seek cursor.
+ /// Other platforms use an independently opened read handle and retain the same
+ /// exact root/digest validation; their concurrent I/O behavior is unrecertified.
+ pub(crate) struct PinnedReadCursorH0006 {
++    #[cfg(unix)]
++    file: PinnedFile1715,
++    #[cfg(not(unix))]
+     file: File,
+     position: u64,
+     stats: PinnedReadStatsH0006,
+@@ -22,7 +35,7 @@
+ impl PinnedReadCursorH0006 {
+     pub(crate) fn new(original: &File, _path: &Path) -> io::Result<Self> {
+         #[cfg(unix)]
+-        let file = original.try_clone()?;
++        let file = PinnedFile1715::Owned(original.try_clone()?);
+         #[cfg(not(unix))]
+         let file = {
+             let reader = File::open(_path)?;
+@@ -34,7 +47,43 @@
+         Ok(Self { file, position: 0, stats: PinnedReadStatsH0006::default() })
+     }
+ 
+-    pub(crate) fn len(&self) -> io::Result<u64> { Ok(self.file.metadata()?.len()) }
++    /// A long-lived detached receipt epoch needs its *own* open file
++    /// description. dup/try_clone would keep the writer's flock alive even
++    /// when the writable store is dropped. Verify the actual opened inode,
++    /// not mere path equivalence or byte length; keep it pinned thereafter.
++    #[cfg(unix)]
++    pub(crate) fn new_independent_detached1722(original:&File,path:&Path)->io::Result<Self>{
++        use std::os::unix::fs::MetadataExt;
++        let reader=File::open(path)?;
++        let source=original.metadata()?;
++        let offered=reader.metadata()?;
++        if (source.dev(),source.ino())!=(offered.dev(),offered.ino()){
++            return Err(io::Error::other("detached read owner is not the pinned original inode"));
++        }
++        Ok(Self{file:PinnedFile1715::Owned(reader),position:0,stats:PinnedReadStatsH0006::default()})
++    }
++
++    /// One pinned Unix inode/fd for the epoch; each exact bounded read has
++    /// its own offset and independent accounting. Never clone a writer cursor.
++    #[cfg(unix)]
++    pub(crate) fn into_epoch_owner1715(mut self)->Self{
++        self.file=match self.file{PinnedFile1715::Owned(file)=>PinnedFile1715::Epoch(std::sync::Arc::new(file)),owner=>owner};
++        self
++    }
++
++    #[cfg(unix)]
++    pub(crate) fn fork_read1715(&self)->io::Result<Self>{
++        let PinnedFile1715::Epoch(file)=&self.file else{
++            return Err(io::Error::other("bounded shared lookup needs an exact epoch file owner"));
++        };
++        Ok(Self{file:PinnedFile1715::Epoch(file.clone()),position:0,stats:PinnedReadStatsH0006::default()})
++    }
++
++    pub(crate) fn len(&self) -> io::Result<u64> {
++        #[cfg(unix)] let file=self.file.file();
++        #[cfg(not(unix))] let file=&self.file;
++        Ok(file.metadata()?.len())
++    }
+     pub(crate) fn stats(&self) -> PinnedReadStatsH0006 { self.stats }
+ }
+ 
+@@ -43,7 +92,7 @@
+         #[cfg(unix)]
+         let n = {
+             use std::os::unix::fs::FileExt;
+-            self.file.read_at(out, self.position)?
++            self.file.file().read_at(out, self.position)?
+         };
+         #[cfg(not(unix))]
+         let n = {
+--- a/crates/kernel-durability/src/single_file.rs
++++ b/crates/kernel-durability/src/single_file.rs
+@@ -1289,6 +1289,22 @@
+             master_key: self.master_key.clone(),
+             wrapped_key_state: self.wrapped_key_state.clone(),
+         })
++    }
++
++    #[cfg(target_os="linux")]
++    pub(crate) fn detached_compaction_lease1726(&self)->Result<cfmd_atomic_publish::FileRelocationLease,DurabilityError>{
++        use std::os::unix::fs::MetadataExt;
++        // An independent open file description owns its own OFD read lock,
++        // not the exclusive writer flock. Check the actual opened inode.
++        let fd=File::open(&self.path)?;
++        let original=self.file.metadata()?;
++        let read=fd.metadata()?;
++        if (original.dev(),original.ino())!=(read.dev(),read.ino()){
++            return Err(corruption("detached compaction lease is on a different native inode"));
++        }
++        let guard=cfmd_atomic_publish::FileRelocationLease::try_shared(fd)?
++            .ok_or(DurabilityError::Protocol{offset:0,reason:"native single-file compaction already holds relocation lease"})?;
++        Ok(guard)
+     }
+ 
+     pub(crate) fn clone_namespace_lock_h0006(&self) -> Result<File, DurabilityError> {
+@@ -2049,7 +2065,7 @@
+         let scan = match suffix {
+             NativePublicationSuffixH0017::Carry(_) => {
+                 issuer.carry_region_since_cut(&mut target, carry.first_lsn)?;
+-                let scan = target.state().recovery_scan();
++                let scan = target.state().recovery_scan()?;
+                 if scan.next_lsn() != next_lsn {
+                     return Err(corruption("native SingleFile streaming carry changed endpoint LSN"));
+                 }
+@@ -2293,7 +2309,7 @@
+         if expected_root.is_some_and(|root| root != native.state().root) {
+             return Err(corruption("active native journal differs from pinned source owner"));
+         }
+-        Ok(native.state().recovery_scan())
++        native.state().recovery_scan()
+     }
+ 
+     pub(crate) fn open_native_journal_recovered(
+@@ -2337,7 +2353,7 @@
+             }
+             self.reopen_sealed_journal()?;
+         }
+-        let scan = wal.state().recovery_scan();
++        let scan = wal.state().recovery_scan()?;
+         Ok((wal, scan))
+     }
+ 
+@@ -2407,6 +2423,12 @@
+         fault: &mut impl FnMut(SingleFileCompactionIoStep) -> Result<(), DurabilityError>,
+         io: &mut impl SingleFileCompactionIo,
+     ) -> Result<bool, DurabilityError> {
++        #[cfg(target_os="linux")]
++        let Some(_relocation_lease)=cfmd_atomic_publish::FileRelocationLease::try_exclusive(self.file.try_clone()?)? else{
++                // Same documented no-op as process-local replay pins. This
++                // also covers an exact detached reader on a previous store.
++                return Ok(false);
++            };
+         let Some(prepared) = self.prepare_compaction_plan(wal, fault, io)? else {
+             return Ok(false);
+         };
+@@ -2448,7 +2470,7 @@
+             relocated.generation, base_revision, relocated.journal_first_lsn,
+             frontier, seeded_prepares, self.crypto.clone(), false,
+         )?;
+-        let reopened_scan = replacement.state().recovery_scan();
++        let reopened_scan = replacement.state().recovery_scan()?;
+         if u64::try_from(reopened_scan.last_good_offset()).map_err(|_| DurabilityError::PayloadTooLarge)?
+             != sealed_len {
+             return Err(corruption("single-file compacted native causal journal length mismatch"));
+@@ -2923,7 +2945,7 @@
+             candidate.generation, validation.base_revision, candidate.journal_first_lsn,
+             validation.frontier, validation.seeded_prepares, self.crypto.clone(),
+         )?;
+-        let scan = native.state().recovery_scan();
++        let scan = native.state().recovery_scan()?;
+         let logical_len =
+             u64::try_from(scan.last_good_offset()).map_err(|_| DurabilityError::PayloadTooLarge)?;
+         if scan.durable_revision() != validation.expected_durable_revision
+--- a/crates/kernel-durability/src/store/backend.rs
++++ b/crates/kernel-durability/src/store/backend.rs
+@@ -195,6 +195,14 @@
+             Self::Directory(backend) => backend.replay_reads_h0006.pin(generation, backend._lock.try_clone()?),
+             Self::SingleFile(backend) => backend.replay_reads_h0006.pin(generation, backend.container.clone_namespace_lock_h0006()?),
+             Self::Volatile(_) => Err(DurabilityError::Protocol { offset: 0, reason: "volatile source cannot pin durable generation" }),
++        }
++    }
++
++    #[cfg(target_os="linux")]
++    pub(super) fn detached_compaction_lease1726(&self)->Result<cfmd_atomic_publish::FileRelocationLease,DurabilityError>{
++        match self {
++            Self::SingleFile(backend)=>backend.container.detached_compaction_lease1726(),
++            _=>Err(DurabilityError::Protocol{offset:0,reason:"single-file detached lease requires native single-file owner"}),
+         }
+     }
+ 
+--- a/crates/kernel-durability/src/store/bootstrap.rs
++++ b/crates/kernel-durability/src/store/bootstrap.rs
+@@ -217,7 +217,7 @@
+             }
+         }
+         drop(observed);
+-        let scan = wal.state().recovery_scan();
++        let scan = wal.state().recovery_scan()?;
+         let (metadata, published_metadata) = read_published_metadata_owned1035(directory, manifest)?;
+         let mut canonical = recover_canonical_state_with_authority382(
+             metadata, CheckpointAuthority::Rowless { semantic: head.clone(), physical: source },
+--- a/crates/kernel-durability/src/store/freshness.rs
++++ b/crates/kernel-durability/src/store/freshness.rs
+@@ -299,7 +299,7 @@
+     }
+ 
+     fn digest_at_lsn(&self, target_lsn: u64) -> Result<AuthorityDigest, DurabilityError> {
+-        self.native_state()?.physical_prefix_roots.get(&target_lsn).copied()
++        self.native_state()?.physical_root_at1712(target_lsn)
+             .map(AuthorityDigest).ok_or(DurabilityError::Protocol {
+                 offset: 0,
+                 reason: "external native freshness cut crosses an unissued physical record",
+--- a/crates/kernel-durability/src/store/migration_history.rs
++++ b/crates/kernel-durability/src/store/migration_history.rs
+@@ -976,10 +976,10 @@
+                                 && b.iter().filter(|m| !a.contains(m)).copied().eq(removed.iter().copied())
+                         }));
+                         let forward = DurableModelDelta::from_parts(crate::DurableModelDeltaFields { carriers: vec![DurableCarrierPatch {
+-                            carrier, target_present: after_present, inserted: (inserted.clone()).into(), removed: (removed.clone()).into(),
++                            carrier, target_present: after_present, inserted: inserted.clone(), removed: removed.clone(),
+                         }], ..Default::default() });
+                         let reverse = DurableModelDelta::from_parts(crate::DurableModelDeltaFields { carriers: vec![DurableCarrierPatch {
+-                            carrier, target_present: before_present, inserted: (removed.clone()).into(), removed: (inserted.clone()).into(),
++                            carrier, target_present: before_present, inserted: removed.clone(), removed: inserted.clone(),
+                         }], ..Default::default() });
+                         assert_eq!(certifies_exact_model_graph_complement695(&forward, &reverse), expected);
+                         let forward = DurableModelDelta::from_parts(crate::DurableModelDeltaFields { lifecycle_keeps_alive: vec![DurableKeepsAlivePatch {
+@@ -1120,7 +1120,7 @@
+             if candidates.is_empty() { continue; }
+             let evidence = material.certified_native_replay_evidence789(migration.source_revision)?;
+             for record in candidates {
+-                if crate::PublishedNativeReplayEvidence557::receipt(&evidence, record.target_revision)
++                if crate::PublishedNativeReplayEvidence557::receipt(&evidence, record.target_revision)?
+                     .is_some_and(|receipt| receipt.as_ref() == record.as_ref()) {
+                     archived_guarded.insert(record.id);
+                 }
+--- a/crates/kernel-durability/src/store/recovery.rs
++++ b/crates/kernel-durability/src/store/recovery.rs
+@@ -1,5 +1,6 @@
+ use std::collections::{BTreeMap, BTreeSet};
+ use std::path::Path;
++use std::sync::Arc;
+ 
+ use kernel_change::RevisionEffectId;
+ use kernel_revision::Revision;
+@@ -184,7 +185,7 @@
+                     || image.source_issued_query722 || !image.row_local_preimages718.is_empty()
+                 { return None; }
+                 let evidence = self.certified_native_replay_evidence789(record.target_revision).ok()?;
+-                if !evidence.receipt(record.target_revision).is_some_and(|r| r.as_ref() == record) { return None; }
++                if !evidence.receipt(record.target_revision).ok()?.is_some_and(|r| r.as_ref() == record) { return None; }
+                 let transport = program.verify(context, &self.semantic_registry).ok()?;
+                 return transport.certifies_bijective_field_rename1225().then_some(transport);
+             }
+@@ -440,7 +441,7 @@
+     let frontier = metadata.revision_effect_frontiers.get(&manifest.base_revision)
+         .cloned().unwrap_or_default();
+     let wal = NativeCausalAppendJournal::open_with_cut_seeds(&path, &frontier, &prepared_capsule.scan_seeds())?;
+-    let scan = wal.state().recovery_scan();
++    let scan = wal.state().recovery_scan()?;
+     if wal.state().generation != manifest.generation
+         || scan.base_revision() != checkpoint.id()
+         || wal.state().next_lsn < manifest.wal_first_lsn
+@@ -523,7 +524,7 @@
+         return Err(DurabilityError::Protocol {offset: 0,
+             reason: "read-only native journal identity mismatch"});
+     }
+-    let scan = state.recovery_scan();
++    let scan = state.recovery_scan()?;
+     certify_published_manifest_tail_h0006(manifest, &scan)?;
+     Ok(scan)
+ }
+@@ -998,6 +999,103 @@
+     head: RevisionId,
+     next_lsn: u64,
+     _pin: super::backend::ReplayGenerationPinH0006,
++}
++
++/// Owns the exact native generation lease until the detached bounded read
++/// completes. The raw returned bytes no longer borrow the original file.
++pub(super) struct PinnedNativeFrameRead1713{
++    owner:crate::native_causal_journal::NativeBoundedFrameRead1713,
++    generation:u64,
++    lease:super::backend::ReplayGenerationPinH0006,
++}
++impl PinnedNativeFrameRead1713{
++    pub(super) fn read(self)->Result<(u64,u64,u64,Vec<u8>,crate::pinned_read_h0006::PinnedReadStatsH0006),DurabilityError>{
++        let Self{owner,generation,lease}=self;
++        let (first,end,bytes,work)=owner.read()?;
++        drop(lease);
++        Ok((generation,first,end,bytes,work))
++    }
++}
++
++/// A reusable detached index over exactly one already admitted generation.
++#[cfg(unix)]
++pub(super) struct PinnedNativeFrameEpoch1715{
++    owner:crate::native_causal_journal::NativeFrameEpoch1715,
++    generation:u64,
++    _lease:super::backend::ReplayGenerationPinH0006,
++}
++#[cfg(unix)]
++impl PinnedNativeFrameEpoch1715{
++    pub(super) fn read(&self,lsn:u64)->Result<(u64,u64,u64,Vec<u8>,crate::pinned_read_h0006::PinnedReadStatsH0006),DurabilityError>{
++        let (first,end,bytes,work)=self.owner.read(lsn)?;
++        Ok((self.generation,first,end,bytes,work))
++    }
++}
++
++#[cfg(unix)]
++pub(super) struct PinnedNativeReceiptEpoch1716 {
++    owner:crate::native_causal_journal::NativeReceiptEpoch1716,
++    generation:u64,
++    _lease:NativeReceiptEpochLease1726,
++}
++#[cfg(unix)]
++enum NativeReceiptEpochLease1726{
++    Short{_pin:super::backend::ReplayGenerationPinH0006},
++    #[cfg(target_os="linux")]
++    SingleFileDetached{_pin:cfmd_atomic_publish::FileRelocationLease},
++}
++#[cfg(unix)]
++impl PinnedNativeReceiptEpoch1716 {
++    pub(super) fn read(&self,id:kernel_change::RevisionEffectId)
++      ->Result<Option<crate::DurableRevisionEffectRecord>,DurabilityError>{self.owner.read(id)}
++}
++
++/// Reusable receipt namespace captured from already-admitted native HEAD.
++/// A reference keeps the original epoch reader/lease, never the expanded
++/// receipt graph. Not a current-store permission or a COMMIT receipt.
++#[cfg(unix)]
++#[derive(Clone)]
++pub struct NativeSealedReceiptNamespace1722(Arc<PinnedNativeReceiptEpoch1716>);
++
++#[cfg(unix)]
++#[derive(Clone)]
++pub struct NativeSealedReceipt1722{
++    namespace:NativeSealedReceiptNamespace1722,
++    id:kernel_change::RevisionEffectId,
++    source:RevisionId,
++    target:RevisionId,
++}
++
++#[cfg(unix)]
++impl std::fmt::Debug for NativeSealedReceipt1722{
++    fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{
++        f.debug_struct("NativeSealedReceipt")
++            .field("generation",&self.namespace.0.generation)
++            .field("id",&self.id).field("source",&self.source).field("target",&self.target).finish()
++    }
++}
++#[cfg(unix)]
++impl NativeSealedReceiptNamespace1722{
++    /// The requester supplies desired identity only. All positions, generation,
++    /// epoch pins and crypto come from the already sealed original owner.
++    pub fn hold(&self,id:kernel_change::RevisionEffectId,source:RevisionId,target:RevisionId)
++      ->Result<NativeSealedReceipt1722,DurabilityError>{
++        self.0.owner.certify_requested_receipt1722(id,source,target)?;
++        Ok(NativeSealedReceipt1722{namespace:self.clone(),id,source,target})
++    }
++}
++#[cfg(unix)]
++impl NativeSealedReceipt1722{
++    pub fn id(&self)->kernel_change::RevisionEffectId{self.id}
++    pub fn source_revision(&self)->RevisionId{self.source}
++    pub fn target_revision(&self)->RevisionId{self.target}
++
++    /// Deliberately no OnceLock and no optimistic route to a retained expanded
++    /// owner. Callers materialize exactly one borrowed/owned read scope each.
++    pub fn read(&self)->Result<crate::DurableRevisionEffectRecord,DurabilityError>{
++        self.namespace.0.owner.certify_requested_receipt1722(self.id,self.source,self.target)?;
++        self.namespace.0.read(self.id)?.ok_or_else(invalid_replay_source_h0006)
++    }
+ }
+ 
+ fn invalid_replay_source_h0006() -> DurabilityError {
+@@ -1227,6 +1325,66 @@
+ }
+ 
+ impl DurableRevisionStore {
++    pub(super) fn pin_native_physical_frame1713(&self,lsn:u64)->Result<PinnedNativeFrameRead1713,DurabilityError>{
++        let (wal,generation,lease)=self.pin_bounded_wal_owner1715()?;
++        let owner=wal.pin_admitted_physical_frame1713(lsn)?;
++        Ok(PinnedNativeFrameRead1713{owner,generation,lease})
++    }
++
++    #[cfg(unix)]
++    pub(super) fn pin_native_frame_epoch1715(&self)->Result<PinnedNativeFrameEpoch1715,DurabilityError>{
++        let (wal,generation,lease)=self.pin_bounded_wal_owner1715()?;
++        let owner=wal.pin_admitted_frame_epoch1715()?;
++        Ok(PinnedNativeFrameEpoch1715{owner,generation,_lease:lease})
++    }
++
++    #[cfg(unix)]
++    pub(super) fn pin_native_receipt_epoch1716(&self)->Result<PinnedNativeReceiptEpoch1716,DurabilityError>{
++        let (wal,generation,lease)=self.pin_bounded_wal_owner1715()?;
++        Ok(PinnedNativeReceiptEpoch1716{owner:wal.pin_admitted_receipt_epoch1716()?,generation,
++            _lease:NativeReceiptEpochLease1726::Short{_pin:lease}})
++    }
++
++    /// At most one sealed receipt namespace should be kept per exact original
++    /// prefix/root. The receiver can clone references without duplicating fds,
++    /// index roots or the old expanded receipt owners.
++    #[cfg(unix)]
++    pub fn pin_sealed_receipt_namespace1722(&self)->Result<NativeSealedReceiptNamespace1722,DurabilityError>{
++        #[cfg(target_os="linux")]
++        if self.backend.is_single_file(){
++            // The old pin's writer lease is only needed across this atomic
++            // capture. The detached relocation read lease then protects the
++            // same inode even when the current writable store is dropped.
++            let (wal,generation,short)=self.pin_bounded_wal_owner1715()?;
++            let lease=self.backend.detached_compaction_lease1726()?;
++            let owner=wal.pin_admitted_receipt_epoch1716()?;
++            drop(short);
++            return Ok(NativeSealedReceiptNamespace1722(Arc::new(PinnedNativeReceiptEpoch1716{
++                owner,generation,_lease:NativeReceiptEpochLease1726::SingleFileDetached{_pin:lease},
++            })));
++        }
++        Ok(NativeSealedReceiptNamespace1722(Arc::new(self.pin_native_receipt_epoch1716()?)))
++    }
++
++    fn pin_bounded_wal_owner1715(&self)->Result<(
++       &crate::native_causal_journal::NativeCausalAppendJournal,u64,super::backend::ReplayGenerationPinH0006,
++    ),DurabilityError>{
++        let invalid=invalid_replay_source_h0006;
++        if self.poisoned||self.backend.is_volatile()||self.streaming_checkpoint.is_some(){return Err(invalid());}
++        let wal=self.wal.native_ref().ok_or_else(invalid)?;
++        let generation=self.generation;
++        if wal.state().generation!=generation||wal.state().base_revision!=self.checkpoint.id()
++            ||wal.state().head!=self.durable_head{return Err(invalid());}
++        if self.backend.is_single_file(){
++            if self.backend.single_file_replay_reader_h0006()?.generation()!=generation{return Err(invalid());}
++        }else{
++            let directory=self.backend.directory_root()?;
++            if wal.path()!=super::generation_layout::native_causal_path(directory,generation){return Err(invalid());}
++        }
++        let lease=self.backend.pin_replay_generation_h0006(generation)?;
++        Ok((wal,generation,lease))
++    }
++
+     pub(super) fn pin_replay_read_source_h0006(&self) -> Result<ReplayReadSourceH0006, DurabilityError> {
+         self.pin_replay_read_source_with_stream1430(false)
+     }
+@@ -1942,8 +2100,135 @@
+ 
+ /// Common authenticated receipt interface for native replay. Directory and
+ /// single-file each independently admit their physical WAL generation.
++/// Unknown target (None) is distinct from a failed authenticating read.
++/// A caller receives a scoped owned receipt, not a reference requiring the
++/// original full expanded graph to remain resident.
++#[derive(Debug,Clone)]
++pub struct NativeReplayRecordOwner1725(NativeReplayRecordBacking1725);
++
++#[derive(Debug,Clone)]
++enum NativeReplayRecordBacking1725{
++    Expanded(Arc<DurableRevisionEffectRecord>),
++    #[cfg(unix)]
++    Sealed{receipt:NativeSealedReceipt1722,exact_canonical_wire_bytes:u64},
++}
++
++impl NativeReplayRecordOwner1725{
++    #[doc(hidden)]
++    pub fn expanded_for_identity_oracle1727(&self)->Option<&Arc<DurableRevisionEffectRecord>>{
++        match &self.0{
++            NativeReplayRecordBacking1725::Expanded(r)=>Some(r),
++            #[cfg(unix)]
++            NativeReplayRecordBacking1725::Sealed{..}=>None,
++        }
++    }
++
++    #[doc(hidden)]
++    pub fn owner_identity_for_oracle1727(&self)->(usize,u128){
++        match &self.0{
++            NativeReplayRecordBacking1725::Expanded(r)=>(Arc::as_ptr(r).addr(),0),
++            #[cfg(unix)]
++            NativeReplayRecordBacking1725::Sealed{receipt,..}=>(Arc::as_ptr(&receipt.namespace.0).addr(),receipt.id.0),
++        }
++    }
++
++    pub fn from_live_verified_record(record:Arc<DurableRevisionEffectRecord>)->Self{Self::expanded(record)}
++
++    pub fn materialized(&self)->Result<Arc<DurableRevisionEffectRecord>,DurabilityError>{
++        self.clone().materialize()
++    }
++
++    pub(super) fn expanded(record:Arc<DurableRevisionEffectRecord>)->Self{
++        Self(NativeReplayRecordBacking1725::Expanded(record))
++    }
++
++    /// The original certificate caller has independently validated the exact
++    /// existing receipt against its actual native descriptor and publication
++    /// cut. Derive and seal the budget on those bytes, not on caller input.
++    #[cfg(unix)]
++    pub(super) fn sealed_from_admission1725(receipt:NativeSealedReceipt1722,original:&DurableRevisionEffectRecord)
++        ->Result<Self,DurabilityError>{
++        if receipt.id()!=original.id||receipt.source_revision()!=original.source_revision
++            ||receipt.target_revision()!=original.target_revision{
++            return Err(invalid_replay_source_h0006());
++        }
++        let exact_canonical_wire_bytes=original.canonical_wire_len1090().map_err(DurabilityError::Encode)?;
++        Ok(Self(NativeReplayRecordBacking1725::Sealed{receipt,exact_canonical_wire_bytes}))
++    }
++
++    pub fn is_sealed(&self)->bool{
++        match &self.0 {
++            NativeReplayRecordBacking1725::Expanded(_)=>false,
++            #[cfg(unix)]
++            NativeReplayRecordBacking1725::Sealed{..}=>true,
++        }
++    }
++
++    pub fn effect_id(&self)->RevisionEffectId{
++        match &self.0{
++            NativeReplayRecordBacking1725::Expanded(r)=>r.id,
++            #[cfg(unix)]
++            NativeReplayRecordBacking1725::Sealed{receipt,..}=>receipt.id(),
++        }
++    }
++
++    pub fn source_revision(&self)->RevisionId{
++        match &self.0{
++            NativeReplayRecordBacking1725::Expanded(r)=>r.source_revision,
++            #[cfg(unix)]
++            NativeReplayRecordBacking1725::Sealed{receipt,..}=>receipt.source_revision(),
++        }
++    }
++
++    pub fn target_revision(&self)->RevisionId{
++        match &self.0{
++            NativeReplayRecordBacking1725::Expanded(r)=>r.target_revision,
++            #[cfg(unix)]
++            NativeReplayRecordBacking1725::Sealed{receipt,..}=>receipt.target_revision(),
++        }
++    }
++
++    /// The sealed variant carries the exact count derived while the original
++    /// receipt was admitted. Admission must be able to know this before a read,
++    /// without materializing the retained record just to count its own cost.
++    pub fn canonical_wire_bytes(&self)->Result<u64,crate::CodecError>{
++        match &self.0{
++            NativeReplayRecordBacking1725::Expanded(r)=>r.canonical_wire_len1090(),
++            #[cfg(unix)]
++            NativeReplayRecordBacking1725::Sealed{exact_canonical_wire_bytes,..}=>Ok(*exact_canonical_wire_bytes),
++        }
++    }
++
++    pub fn materialize(self)->Result<Arc<DurableRevisionEffectRecord>,DurabilityError>{
++        match self.0{
++            NativeReplayRecordBacking1725::Expanded(r)=>Ok(r),
++            #[cfg(unix)]
++            NativeReplayRecordBacking1725::Sealed{receipt,..}=>receipt.read().map(Arc::new),
++        }
++    }
++}
++
++impl PartialEq for NativeReplayRecordOwner1725{
++    fn eq(&self,other:&Self)->bool{
++        match (&self.0,&other.0){
++            (NativeReplayRecordBacking1725::Expanded(a),NativeReplayRecordBacking1725::Expanded(b))=>return a==b,
++            #[cfg(unix)]
++            (NativeReplayRecordBacking1725::Sealed{receipt:a,..},NativeReplayRecordBacking1725::Sealed{receipt:b,..})
++                if Arc::ptr_eq(&a.namespace.0,&b.namespace.0)&&a.id==b.id&&a.source==b.source&&a.target==b.target=>return true,
++            _=>{}
++        }
++        // Structural equality is not a storage-admission shortcut. For two
++        // independently issued owners the old full raw equality still applies.
++        self.materialized().ok().zip(other.materialized().ok()).is_some_and(|(a,b)|a==b)
++    }
++}
++impl Eq for NativeReplayRecordOwner1725{}
++
+ pub trait PublishedNativeReplayEvidence557 {
+-    fn receipt(&self, target: RevisionId) -> Option<&std::sync::Arc<DurableRevisionEffectRecord>>;
++    fn receipt_owner1725(&self,target:RevisionId)->Result<Option<NativeReplayRecordOwner1725>,DurabilityError>;
++    fn receipt(&self,target:RevisionId)->Result<Option<Arc<DurableRevisionEffectRecord>>,DurabilityError>{
++        self.receipt_owner1725(target)?.map(NativeReplayRecordOwner1725::materialize).transpose()
++    }
+     fn physical_artifact_specs(&self) -> &[DurablePhysicalArtifactSpec];
+ }
+ 
+@@ -1955,8 +2240,8 @@
+ }
+ 
+ impl PublishedNativeReplayEvidence557 for HistoricalNativeReplayEvidence789 {
+-    fn receipt(&self, target: RevisionId) -> Option<&std::sync::Arc<DurableRevisionEffectRecord>> {
+-        self.receipts.get(&target)
++    fn receipt_owner1725(&self,target:RevisionId)->Result<Option<NativeReplayRecordOwner1725>,DurabilityError>{
++        Ok(self.receipts.get(&target).cloned().map(NativeReplayRecordOwner1725::expanded))
+     }
+ 
+     fn physical_artifact_specs(&self) -> &[DurablePhysicalArtifactSpec] {
+@@ -1965,8 +2250,8 @@
+ }
+ 
+ impl PublishedNativeReplayEvidence557 for PublishedNativeTail381 {
+-    fn receipt(&self, target: RevisionId) -> Option<&std::sync::Arc<DurableRevisionEffectRecord>> {
+-        self.receipts.get(&target)
++    fn receipt_owner1725(&self,target:RevisionId)->Result<Option<NativeReplayRecordOwner1725>,DurabilityError>{
++        Ok(self.receipts.get(&target).cloned().map(NativeReplayRecordOwner1725::expanded))
+     }
+     fn physical_artifact_specs(&self) -> &[DurablePhysicalArtifactSpec] {
+         &self.metadata.physical_artifacts
+@@ -2111,7 +2396,7 @@
+                 &path, &frontier, next_lsn, root)?,
+             None => NativeCausalAppendJournal::open_with_frontier(&path, &frontier)?,
+         };
+-        let writable_scan = wal.state().recovery_scan();
++        let writable_scan = wal.state().recovery_scan()?;
+         if writable_scan.durable_revision() != self.scan.durable_revision()
+             || writable_scan.committed() != self.scan.committed()
+             || read_current_manifest(&self.directory)? != self.manifest
+@@ -2211,7 +2496,7 @@
+             return Err(DurabilityError::Protocol {offset: 0,
+                 reason: "native published tail generation identity disagrees with manifest"});
+         }
+-        let scan = native.recovery_scan();
++        let scan = native.recovery_scan()?;
+         if scan.next_lsn() <= manifest.published_tail_lsn {
+             return Err(DurabilityError::Corruption {
+                 offset: scan.last_good_offset(),
+--- a/crates/kernel-durability/src/store/retention_cut748.rs
++++ b/crates/kernel-durability/src/store/retention_cut748.rs
+@@ -112,10 +112,10 @@
+                 });
+             }
+         }
+-        let in_memory = candidate.state().recovery_scan();
++        let in_memory = candidate.state().recovery_scan()?;
+         drop(candidate);
+         let reopened = NativeCausalAppendJournal::read_with_frontier(path, &frontier)?;
+-        let durable = reopened.recovery_scan();
++        let durable = reopened.recovery_scan()?;
+         if in_memory != durable
+             || durable.base_revision() != boundary
+             || durable.durable_revision() != head
+--- a/crates/kernel-durability/src/store/single_file_backend.rs
++++ b/crates/kernel-durability/src/store/single_file_backend.rs
+@@ -269,12 +269,14 @@
+ #[derive(Debug)]
+ pub struct PublishedSingleFileNativeTail557 {
+     physical_artifacts: Vec<DurablePhysicalArtifactSpec>,
+-    receipts: BTreeMap<kernel_types::RevisionId, Arc<crate::DurableRevisionEffectRecord>>,
++    // The publication evidence carries one checked physical lease reference
++    // per receipt, rather than a strong ref to its expanded Carrier graph.
++    receipts: BTreeMap<kernel_types::RevisionId, crate::NativeReplayRecordOwner1725>,
+ }
+ 
+ impl super::PublishedNativeReplayEvidence557 for PublishedSingleFileNativeTail557 {
+-    fn receipt(&self, target: kernel_types::RevisionId) -> Option<&Arc<crate::DurableRevisionEffectRecord>> {
+-        self.receipts.get(&target)
++    fn receipt_owner1725(&self,target:kernel_types::RevisionId)->Result<Option<crate::NativeReplayRecordOwner1725>,DurabilityError>{
++        Ok(self.receipts.get(&target).cloned())
+     }
+ 
+     fn physical_artifact_specs(&self) -> &[DurablePhysicalArtifactSpec] {
+@@ -1554,8 +1556,7 @@
+             return Err(DurabilityError::Protocol { offset: 0,
+                 reason: "single-file native causal evidence disagrees with the writable WAL" });
+         }
+-        let container = self.backend.single_file_container()?;
+-        let view = container.generation_view()?;
++        let view = self.backend.single_file_container()?.generation_view()?;
+         if view.generation != self.generation {
+             return Err(DurabilityError::Protocol { offset: 0,
+                 reason: "single-file native causal certificate has a different generation" });
+@@ -1574,6 +1575,8 @@
+                 reason: "single-file causal root or artifact recipes differ from admitted checkpoint",
+             });
+         }
++        #[cfg(unix)]
++        let namespace=self.pin_sealed_receipt_namespace1722()?;
+         let mut receipts = BTreeMap::new();
+         for committed in scan.committed() {
+             let descriptor = &committed.descriptor;
+@@ -1590,15 +1593,25 @@
+                 || receipt.transaction_epoch != descriptor.idempotency_epoch
+                 || receipt.intent != descriptor.intent
+                 || !descriptor.change.matches_causal_projection1069(&receipt.change)
+-                || receipts.insert(descriptor.target_revision, Arc::clone(receipt)).is_some()
+             {
+                 return Err(DurabilityError::Protocol {
+                     offset: 0,
+                     reason: "single-file native WAL causal receipt does not bind descriptor",
+                 });
+             }
+-        }
+-        if container.generation_view()? != view {
++            #[cfg(unix)]
++            let admitted=crate::NativeReplayRecordOwner1725::sealed_from_admission1725(
++                namespace.hold(id,descriptor.source_revision,descriptor.target_revision)?,
++                receipt,
++            )?;
++            #[cfg(not(unix))]
++            let admitted=crate::NativeReplayRecordOwner1725::expanded(Arc::clone(receipt));
++            if receipts.insert(descriptor.target_revision,admitted).is_some(){
++                return Err(DurabilityError::Protocol{offset:0,
++                    reason:"single-file native WAL causal receipt does not bind descriptor"});
++            }
++        }
++        if self.backend.single_file_container()?.generation_view()? != view {
+             return Err(DurabilityError::Protocol {
+                 offset: 0,
+                 reason: "single-file checkpoint changed during causal certification",
+--- a/crates/kernel-durability/src/store/streaming_checkpoint.rs
++++ b/crates/kernel-durability/src/store/streaming_checkpoint.rs
+@@ -816,7 +816,7 @@
+         self.wal.native_mut().ok_or(DurabilityError::Protocol {offset: 0,
+             reason: "native streaming publisher lost its original causal source"})?
+             .carry_since_cut(&mut candidate, job.wal_first_lsn)?;
+-        let scan = candidate.state().recovery_scan();
++        let scan = candidate.state().recovery_scan()?;
+         if candidate.state().head != self.durable_head
+             || scan.next_lsn() != self.wal.next_lsn()
+             || !matches!(scan.tail_status(), TailStatus::Clean)
+--- a/crates/kernel-durability/src/store/tests.rs
++++ b/crates/kernel-durability/src/store/tests.rs
+@@ -3604,7 +3604,7 @@
+     assert_eq!(journal.state().head, RevisionId::new(52));
+     drop(journal);
+     let scan = crate::native_causal_journal::NativeCausalAppendJournal::read(&path)
+-        .unwrap().recovery_scan();
++        .unwrap().recovery_scan().unwrap();
+     assert_eq!(scan.committed().len(), 2);
+     for (committed, (descriptor, effect)) in scan.committed().iter().zip(&certified) {
+         assert_eq!(committed.descriptor.as_ref(), *descriptor);
+@@ -12890,7 +12890,7 @@
+     assert_eq!(store.rowless_checkpoint_source_revision(), Some(base.id()));
+     assert_eq!(scan.durable_revision(), base.id());
+     let empty_evidence = store.certify_single_file_native_tail557(&scan).unwrap();
+-    assert!(super::PublishedNativeReplayEvidence557::receipt(&empty_evidence, base.id()).is_none());
++    assert!(super::PublishedNativeReplayEvidence557::receipt(&empty_evidence, base.id()).unwrap().is_none());
+     let descriptor = committed_descriptor(&base, &registry, relation, 552_002, 8);
+     let receipts = store.durably_commit_group(&[descriptor.clone()]).unwrap();
+     assert_eq!(receipts.len(), 1);
+@@ -12905,7 +12905,7 @@
+     let evidence = reopened.certify_single_file_native_tail557(&replay).unwrap();
+     let receipt = super::PublishedNativeReplayEvidence557::receipt(
+         &evidence, RevisionId::new(552_002),
+-    ).unwrap();
++    ).unwrap().unwrap();
+     assert_eq!(receipt.transaction_id, ClientTransactionId::new(552_002));
+     assert_eq!(reopened.durable_head(), RevisionId::new(552_002));
+     assert_eq!(
+@@ -13152,7 +13152,7 @@
+     let evidence = reopened.certify_single_file_native_tail557(&scan).unwrap();
+     assert!(super::PublishedNativeReplayEvidence557::receipt(
+         &evidence, descriptor.target_revision,
+-    ).is_some());
++    ).unwrap().is_some());
+ 
+     let view = reopened.backend.single_file_container().unwrap().generation_view().unwrap();
+     reopened.certify_single_file_checkpoint_generation558(&view).unwrap();
+@@ -13165,7 +13165,7 @@
+ 
+     let effect_id = super::PublishedNativeReplayEvidence557::receipt(
+         &evidence, descriptor.target_revision,
+-    ).unwrap().id;
++    ).unwrap().unwrap().id;
+     let authentic = reopened.revision_effects.remove(&effect_id).unwrap();
+     assert!(reopened.certify_single_file_native_tail557(&scan).is_err());
+     let mut forged = (*authentic).clone();
+@@ -16972,7 +16972,7 @@
+         assert_ne!(mapping[0].original_commit_lsn, mapping[0].normalized_commit_lsn);
+         let normalized = crate::native_causal_journal::NativeCausalAppendJournal::read_with_frontier(
+             &path, &frontier,
+-        ).unwrap().recovery_scan();
++        ).unwrap().recovery_scan().unwrap();
+         assert_eq!(normalized.committed().len(), 1);
+         assert_eq!(normalized.durable_revision(), head.id());
+         assert_eq!(normalized.committed()[0].descriptor.as_ref(), &original.dependencies.retained_descriptors[0]);
+@@ -16986,7 +16986,7 @@
+             assert_eq!(cold.issue_original_relation_retained_scan808(head.id(), 10).unwrap(), original);
+             assert_eq!(crate::native_causal_journal::NativeCausalAppendJournal::read_with_frontier(
+                 &path, &frontier,
+-            ).unwrap().recovery_scan(), normalized);
++            ).unwrap().recovery_scan().unwrap(), normalized);
+         }
+         fs::remove_dir_all(dir).unwrap();
+     }
+@@ -22187,7 +22187,7 @@
+         let admission = DurableRevisionStore::begin_single_file_native_admission1029(&path, &key).unwrap();
+         let (store, scan, evidence) = admission.recover_serving(source, false).unwrap();
+         assert_eq!(scan.durable_revision(), RevisionId::new(102_901));
+-        assert!(super::PublishedNativeReplayEvidence557::receipt(&evidence, RevisionId::new(102_901)).is_some());
++        assert!(super::PublishedNativeReplayEvidence557::receipt(&evidence, RevisionId::new(102_901)).unwrap().is_some());
+         assert_eq!(store.transaction_outcome(descriptor.transaction_id), DurableTransactionOutcome::Committed {
+             target_revision: RevisionId::new(102_901),
+         });
+@@ -22727,6 +22727,246 @@
+     std::fs::remove_dir_all(dir).unwrap();
+ }
+ 
++#[cfg(unix)]
++#[test]
++fn cont1724_public_native_tail_evidence_does_not_hold_expanded_owner_after_current_store_drop(){
++    use super::PublishedNativeReplayEvidence557 as _;
++    let root=test_dir("cont1724-native-evidence-owner");
++    let path=root.join("db");
++    let (base,_,_,registry,_,first,_)=cont685_relation_history_fixture();
++    let target=first.target_revision;
++    let mut store=DurableRevisionStore::create_single_file(&path,&base,&registry).unwrap();
++    let token=store.durably_prepare(&first).unwrap();
++    store.durably_commit(token).unwrap();
++    drop((store,first));
++    let (evidence,weak,expected)={
++        let (mut store,scan)=DurableRevisionStore::open_single_file(&path).unwrap();
++        assert_eq!(scan.durable_revision(),target);
++        let receipt=store.revision_effects.values().find(|r|r.target_revision==target).unwrap();
++        let weak=Arc::downgrade(receipt);
++        let mut expected=Vec::new();
++        crate::native_causal_codec::encode_effect(&mut expected,receipt).unwrap();
++        let evidence=store.certify_single_file_native_tail557(&scan).unwrap();
++        (evidence,weak,expected)
++    };
++    assert!(weak.upgrade().is_none(),"public native evidence cannot pin an expanded receipt");
++    let sealed=evidence.receipt_owner1725(target).unwrap().unwrap();
++    assert!(sealed.is_sealed());
++    assert_eq!(sealed.canonical_wire_bytes().unwrap(),expected.len() as u64);
++    assert_eq!(sealed.source_revision(),base.id());
++    assert_eq!(sealed.target_revision(),target);
++    let from_native=evidence.receipt(target).unwrap().unwrap();
++    assert_eq!(sealed.effect_id(),from_native.id);
++    assert!(weak.upgrade().is_none(),"read must not cache an expanded retained record");
++    let mut actual=Vec::new();
++    crate::native_causal_codec::encode_effect(&mut actual,&from_native).unwrap();
++    assert_eq!(actual,expected);
++    assert!(evidence.receipt(base.id()).unwrap().is_none());
++    drop(evidence);
++    fs::remove_dir_all(root).unwrap();
++}
++
++#[cfg(unix)]
++#[test]
++fn cont1722_sealed_receipt_survives_without_expanded_receipt_carrier_or_row_owner(){
++    let root=test_dir("cont1722-native-sealed-owner");
++    let path=root.join("db");
++    let (held,prior_receipt,prior_carrier,prior_row,expected_wire,middle)={
++        let (base,middle,_,registry,_,first,_)=cont685_relation_history_fixture();
++        let storage=crate::StorageEncryption::aes256_gcm_siv(crate::StorageEncryptionKey::try_new([0x92;32]).unwrap());
++        let mut store=DurableRevisionStore::create_single_file_with_encryption(&path,&storage,&base,&registry).unwrap();
++        let token=store.durably_prepare(&first).unwrap();
++        store.durably_commit(token).unwrap();
++        let (id,original)=store.revision_effects.iter().next().unwrap();
++        let crate::DurableRevisionChange::RelationData{carrier_effect:Some(native),..}=&original.change else{panic!("exact source must retain a real Carrier");};
++        let [kernel_semantics::CarrierMutation::Create{new}]=native.mutations() else{panic!("fixture has one exact record");};
++        let row=new.relation_row_arc().expect("typed row owns the expanded input");
++        let ns=store.pin_sealed_receipt_namespace1722().unwrap();
++        assert!(ns.hold(*id,original.target_revision,original.target_revision).is_err());
++        assert!(ns.hold(RevisionEffectId(u128::MAX),original.source_revision,original.target_revision).is_err());
++        let kept=ns.hold(*id,original.source_revision,original.target_revision).unwrap();
++        let mut expected=Vec::new();
++        crate::native_causal_codec::encode_effect(&mut expected,original).unwrap();
++        (kept,Arc::downgrade(original),Arc::downgrade(new),Arc::downgrade(&row),expected,middle)
++        // The original durability store and every expanded source fixture
++        // inhabit this scope only; the sealed proof carries no decoded Arc.
++    };
++    assert!(prior_receipt.upgrade().is_none(),"still retains the expanded causal receipt");
++    assert!(prior_carrier.upgrade().is_none(),"still retains the expanded native Carrier");
++    assert!(prior_row.upgrade().is_none(),"still retains the original enlarged raw row");
++    let storage=crate::StorageEncryption::aes256_gcm_siv(crate::StorageEncryptionKey::try_new([0x92;32]).unwrap());
++    // Detached reader keeps the inode but must not keep the writable flock.
++    // Retry an exact native reopen with the old receipt handle still alive.
++    let (mut fresh,scan)=DurableRevisionStore::open_single_file_with_encryption(&path,&storage).unwrap();
++    assert_eq!(scan.durable_revision(),held.target_revision());
++    #[cfg(target_os="linux")]
++    let before_compact={
++        fresh.rotate_checkpoint(&middle).unwrap();
++        let size=fs::metadata(&path).unwrap().len();
++        fresh.compact_obsolete_generations().unwrap();
++        assert_eq!(fs::metadata(&path).unwrap().len(),size,
++            "a detached reader owned by the earlier store prevents relocation in the reopened writer");
++        size
++    };
++    for _ in 0..3{
++        let actual=held.read().unwrap();
++        assert_eq!(held.id(),actual.id);
++        assert_eq!(held.source_revision(),actual.source_revision);
++        assert_eq!(held.target_revision(),actual.target_revision);
++        let mut bytes=Vec::new();
++        crate::native_causal_codec::encode_effect(&mut bytes,&actual).unwrap();
++        assert_eq!(bytes,expected_wire,"the independently admitted original full receipt stays exact");
++    }
++    drop(held);
++    #[cfg(target_os="linux")] {
++        fresh.compact_obsolete_generations().unwrap();
++        assert!(fs::metadata(&path).unwrap().len()<before_compact,
++            "the last detached pin alone must not prevent later reclamation");
++    }
++    drop(fresh);
++    fs::remove_dir_all(root).unwrap();
++}
++
++#[cfg(unix)]
++#[test]
++fn cont1716_exact_receipt_epoch_reads_ordinary_and_atomic_group_after_rotation(){
++    let root=test_dir("cont1716-receipt-index");
++    let path=root.join("db");
++    let (base,registry,relation)=setup_revision(17_160_000,&[1]);
++    let crypto=crate::StorageEncryption::aes256_gcm_siv(
++        crate::StorageEncryptionKey::try_new([0x86;32]).unwrap());
++    let mut store=DurableRevisionStore::create_single_file_with_encryption(&path,&crypto,&base,&registry).unwrap();
++    let (one,d)=transition_from(&base,&registry,relation,17_160_001,2);
++    let p=store.durably_prepare(&d).unwrap();
++    store.durably_commit(p).unwrap();
++    let (two,g1)=transition_from(&one,&registry,relation,17_160_002,3);
++    let (three,g2)=transition_from(&two,&registry,relation,17_160_003,4);
++    let receipts=store.durably_commit_group(&[g1,g2]).unwrap();
++    assert_eq!(receipts.len(),2);
++    // Receipt atomic_group1213 is optional semantic formation metadata.
++    // Prove the physical group frame rather than infer it from that tag.
++    let (_,first,last,frame,_)=store.pin_native_physical_frame1713(receipts[0].commit_lsn()).unwrap().read().unwrap();
++    assert_eq!((first,last,frame[0]),(receipts[0].prepare_lsn(),receipts[1].commit_lsn(),6),
++        "both exact members must physically share the original group frame");
++    let mut old=store.revision_effects.iter().map(|(k,r)|(*k,Arc::clone(r))).collect::<Vec<_>>();
++    old.sort_by_key(|(_,effect)|effect.target_revision);
++    assert_eq!(old.len(),3);
++    assert!(old[0].1.atomic_group1213.is_none());
++    assert_eq!(old[1].1.target_revision,two.id());
++    assert_eq!(old[2].1.target_revision,three.id());
++    let epoch=store.pin_native_receipt_epoch1716().unwrap();
++    let (four,d)=transition_from(&three,&registry,relation,17_160_004,5);
++    let p=store.durably_prepare(&d).unwrap();
++    store.durably_commit(p).unwrap();
++    let added=store.revision_effects.iter().find(|(_,r)|r.target_revision==four.id()).unwrap();
++    assert!(epoch.read(*added.0).unwrap().is_none());
++    assert!(epoch.read(RevisionEffectId(u128::MAX)).unwrap().is_none());
++    store.rotate_checkpoint(&four).unwrap();
++    store.compact_obsolete_generations().unwrap();
++    for (id,prior) in old{
++        let after=epoch.read(id).unwrap().unwrap();
++        assert_eq!(&after,prior.as_ref());
++    }
++    drop(epoch);
++    store.compact_obsolete_generations().unwrap();
++    drop(store);fs::remove_dir_all(root).unwrap();
++}
++
++#[cfg(unix)]
++#[test]
++fn cont1715_one_pinned_epoch_reuses_exact_immutable_index_across_concurrent_reads_and_appends(){
++    let root=test_dir("cont1715-pinned-index");
++    let path=root.join("db");
++    let (base,registry,relation)=setup_revision(17_150_000,&[1]);
++    let crypto=crate::StorageEncryption::aes256_gcm_siv(
++        crate::StorageEncryptionKey::try_new([0x85;32]).unwrap());
++    let mut store=DurableRevisionStore::create_single_file_with_encryption(&path,&crypto,&base,&registry).unwrap();
++    let generation=store.generation();
++    let (one,d)=transition_from(&base,&registry,relation,17_150_001,2);
++    let first=store.durably_commit_group(&[d]).unwrap().remove(0);
++    let (two,d)=transition_from(&one,&registry,relation,17_150_002,3);
++    let second=store.durably_commit_group(&[d]).unwrap().remove(0);
++    let ids=[first.prepare_lsn(),first.commit_lsn(),second.prepare_lsn(),second.commit_lsn()];
++    let expected=ids.iter().map(|&id|store.pin_native_physical_frame1713(id).unwrap().read().unwrap()).collect::<Vec<_>>();
++    let snapshot=store.pin_native_frame_epoch1715().unwrap();
++    let (three,d)=transition_from(&two,&registry,relation,17_150_003,4);
++    let third=std::thread::scope(|ctx|{
++        let workers=ids.iter().zip(&expected).map(|(&id,answer)|{
++            let snapshot=&snapshot;
++            ctx.spawn(move||{
++                for _ in 0..50{assert_eq!(&snapshot.read(id).unwrap(),answer);}
++            })
++        }).collect::<Vec<_>>();
++        let third=store.durably_commit_group(&[d]).unwrap().remove(0);
++        for w in workers{w.join().unwrap();}
++        third
++    });
++    assert!(snapshot.read(third.prepare_lsn()).is_err(),"an owner cannot read an append outside its captured prefix");
++    store.rotate_checkpoint(&three).unwrap();
++    assert_ne!(store.generation(),generation);
++    let length=fs::metadata(&path).unwrap().len();
++    store.compact_obsolete_generations().unwrap();
++    assert_eq!(fs::metadata(&path).unwrap().len(),length);
++    assert_eq!(snapshot.read(second.commit_lsn()).unwrap(),expected[3]);
++    drop(snapshot);
++    store.compact_obsolete_generations().unwrap();
++    assert!(fs::metadata(&path).unwrap().len()<length);
++    drop(store);fs::remove_dir_all(root).unwrap();
++}
++
++#[cfg(unix)]
++#[test]
++fn cont1713_bounded_frame_generation_lease_survives_append_same_head_rotation_and_gc(){
++    for profile in 0..3{
++        let root=test_dir(&format!("cont1713-bounded-pinned-{profile}"));
++        let path=root.join("db");
++        let (base,registry,relation)=setup_revision(17_130_000,&[1,2]);
++        let encryption=crate::StorageEncryption::aes256_gcm_siv(
++            crate::StorageEncryptionKey::try_new([0x83;32]).unwrap());
++        let mut store=match profile{
++            0=>DurableRevisionStore::create(&path,&base,&registry),
++            1=>DurableRevisionStore::create_single_file(&path,&base,&registry),
++            _=>DurableRevisionStore::create_single_file_with_encryption(&path,&encryption,&base,&registry),
++        }.unwrap();
++        let generation=store.generation();
++        let (first,descriptor)=transition_from(&base,&registry,relation,17_130_001,3);
++        let receipt=store.durably_commit_group(&[descriptor]).unwrap().remove(0);
++        let lsn=receipt.prepare_lsn();
++        let expected=store.pin_native_physical_frame1713(lsn).unwrap().read().unwrap();
++        assert_eq!((expected.0,expected.1,expected.2),(generation,lsn,receipt.commit_lsn()));
++        assert!(expected.4.bytes>0);
++        let bound=store.pin_native_physical_frame1713(receipt.commit_lsn()).unwrap();
++        assert_eq!(store.backend.replay_generation_pins_h0006().unwrap(),BTreeSet::from([generation]));
++        let (second,descriptor)=transition_from(&first,&registry,relation,17_130_002,4);
++        store.durably_commit_group(&[descriptor]).unwrap();
++        assert_eq!(store.durable_head(),second.id());
++        store.rotate_checkpoint(&second).unwrap();
++        assert_ne!(store.generation(),generation);
++        assert_eq!(store.durable_head(),second.id());
++        assert!(store.pin_native_physical_frame1713(lsn).is_err(),
++            "a stale old LSN cannot be minted in a new same-head generation");
++        let length=if profile==0{0}else{fs::metadata(&path).unwrap().len()};
++        store.compact_obsolete_generations().unwrap();
++        if profile==0{
++            assert!(super::generation_layout::native_causal_path(&path,generation).is_file());
++        }else{assert_eq!(fs::metadata(&path).unwrap().len(),length);}
++        let (third,d)=transition_from(&second,&registry,relation,17_130_003,5);
++        let decoded=std::thread::scope(|ctx|{
++            let task=ctx.spawn(move||bound.read().unwrap());
++            store.durably_commit_group(&[d]).unwrap();
++            task.join().unwrap()
++        });
++        assert_eq!(decoded,expected,"one exact authenticated atom survives real writer and physical cut");
++        assert_eq!(store.durable_head(),third.id());
++        assert!(store.backend.replay_generation_pins_h0006().unwrap().is_empty());
++        store.compact_obsolete_generations().unwrap();
++        if profile==0{
++            assert!(!super::generation_layout::native_causal_path(&path,generation).exists());
++        }else{assert!(fs::metadata(&path).unwrap().len()<length);}
++        drop(store);fs::remove_dir_all(root).unwrap();
++    }
++}
++
+ #[test]
+ fn parallel_history_h0006_pinned_read_append_rotation_gc() {
+     for profile in 0..3 {
+--- a/crates/kernel-durability/src/store.rs
++++ b/crates/kernel-durability/src/store.rs
+@@ -417,7 +417,9 @@
+ pub use portable_history::PreparedNativeHistoricalCheckpoint1453;
+ pub use directory_stage_h0010::{HistoricalDirectoryCheckpointReservation1466,HistoricalDirectoryCheckpointStage1466};
+ pub use portable_history::{HistoricalSegment1034, PortableCheckpointCandidate796, encode_portable_checkpoint_candidate796, decode_portable_checkpoint_candidate796};
+-pub use recovery::{PublishedCheckpointBootstrap378, PublishedNativeTail381, PublishedNativeReplayEvidence557};
++pub use recovery::{PublishedCheckpointBootstrap378, PublishedNativeTail381, PublishedNativeReplayEvidence557, NativeReplayRecordOwner1725};
++#[cfg(unix)]
++pub use recovery::{NativeSealedReceipt1722,NativeSealedReceiptNamespace1722};
+ pub use single_file_backend::{NativeCheckpointCertificationError1072, CertifiedSingleFileNativeAdmission1072, SingleFileNativeAdmission1029, PublishedSingleFileCheckpointBootstrap555, PublishedSingleFileNativeTail557};
+ mod replication_facade;
+ mod retry_history;
+--- a/crates/kernel-durability/src/tests.rs
++++ b/crates/kernel-durability/src/tests.rs
+@@ -615,8 +615,8 @@
+     assert_eq!(delta.fields[1].value, Some(kernel_model::Value::I64(9)));
+     assert_eq!(delta.fields[2].owner, EntityId::new(803));
+     assert_eq!(delta.carriers.len(), 3);
+-    assert_eq!(delta.carriers[0].inserted.as_slice(), &[new]);
+-    assert_eq!(delta.carriers[0].removed.as_slice(), &[old]);
++    assert_eq!(delta.carriers[0].inserted, vec![new]);
++    assert_eq!(delta.carriers[0].removed, vec![old]);
+     assert!(!delta.carriers[1].target_present);
+     assert!(delta.carriers[2].target_present);
+     assert_eq!(delta.lifecycle_keeps_alive.len(), 3);
+@@ -1564,7 +1564,7 @@
+     prepare.change = DurableRevisionChange::MixedRevision {
+         semantic_revision, relation_mutations: Vec::new(),
+         model_delta: DurableModelDelta::from_parts(crate::DurableModelDeltaFields {
+-            lifecycle_entities_removed: (vec![EntityId::new(31)]).into(),
++            lifecycle_entities_removed: vec![EntityId::new(31)],
+             ..Default::default()
+         }),
+         model_complement: None,
+@@ -1689,7 +1689,7 @@
+     realized.removed.push(row);
+     let raw_model = DurableModelDelta::default();
+     let realized_model = DurableModelDelta::from_parts(crate::DurableModelDeltaFields {
+-        lifecycle_entities_removed: (vec![EntityId::new(31)]).into(),
++        lifecycle_entities_removed: vec![EntityId::new(31)],
+         ..Default::default()
+     });
+     prepare.intent = DurableTransactionIntent::MixedRevision {
+--- a/crates/kernel-durability/src/wal/runtime.rs
++++ b/crates/kernel-durability/src/wal/runtime.rs
+@@ -76,7 +76,7 @@
+     pub(crate) fn current_end_offset(&mut self) -> Result<u64, DurabilityError> {
+         match self {
+             Self::Native(wal) => Ok(std::fs::metadata(wal.path())?.len()),
+-            Self::Volatile(wal) => Ok(wal.state().recovery_scan().last_good_offset() as u64),
++            Self::Volatile(wal) => Ok(wal.state().recovery_scan()?.last_good_offset() as u64),
+         }
+     }
+ 
+@@ -95,7 +95,7 @@
+             Self::Native(_) => Ok(None),
+             Self::Volatile(wal) => {
+                 let _ = base_revision;
+-                Ok(Some(wal.state().recovery_scan()))
++                Ok(Some(wal.state().recovery_scan()?))
+             },
+         }
+     }
+--- a/crates/kernel-plan/src/runtime_impl/bundle/history_index.rs
++++ b/crates/kernel-plan/src/runtime_impl/bundle/history_index.rs
+@@ -366,14 +366,45 @@
+         &mut self,
+         effect: kernel_semantics::CarrierCommitEffect,
+     ) {
+-        self.carrier_effects.insert(effect.target_revision(), effect);
++        self.carrier_effects.insert(effect.target_revision(), RuntimeCarrierHistoryOwner1728::Prepared(effect));
++    }
++
++    fn index_admitted_carrier_owner1728(&mut self,owner:kernel_durability::NativeReplayRecordOwner1725,
++        original:&DurableRevisionEffectRecord, expected:&kernel_semantics::CarrierCommitEffect)->Result<(),PhysicalExecutionError>{
++        // This is a cold publication handoff after the caller has recomputed
++        // physical/B1 applicability. The same validated receipt owns the exact
++        // original raw mutation graph. Reject rather than falling back.
++        if !owner.is_sealed()||owner.effect_id()!=original.id||owner.source_revision()!=expected.source_revision()
++            ||owner.target_revision()!=expected.target_revision()||original.source_revision!=expected.source_revision()
++            ||original.target_revision!=expected.target_revision(){
++            return Err(PhysicalExecutionError::InvalidRevisionTransition);
++        }
++        let admitted=match &original.change{
++            kernel_durability::DurableRevisionChange::RelationData{carrier_effect:Some(x),..}
++                | kernel_durability::DurableRevisionChange::MixedRevision{carrier_effect:Some(x),..}=>x,
++            _=>return Err(PhysicalExecutionError::InvalidRevisionTransition),
++        };
++        if admitted!=expected{return Err(PhysicalExecutionError::InvalidRevisionTransition);}
++        self.carrier_effects.insert(expected.target_revision(),RuntimeCarrierHistoryOwner1728::Sealed(owner));
++        Ok(())
+     }
+ 
+     pub(crate) fn carrier_effect_at(
+         &self,
+         target_revision: RevisionId,
+-    ) -> Option<&kernel_semantics::CarrierCommitEffect> {
+-        self.carrier_effects.get(&target_revision)
++    ) -> Option<kernel_semantics::CarrierCommitEffect> {
++        match self.carrier_effects.get(&target_revision)?{
++            RuntimeCarrierHistoryOwner1728::Prepared(effect)=>Some(effect.clone()),
++            RuntimeCarrierHistoryOwner1728::Sealed(owner)=>{
++                let receipt=owner.materialized().ok()?;
++                if receipt.target_revision!=target_revision{return None;}
++                match &receipt.change{
++                    kernel_durability::DurableRevisionChange::RelationData{carrier_effect:Some(x),..}
++                      | kernel_durability::DurableRevisionChange::MixedRevision{carrier_effect:Some(x),..}=>Some(x.clone()),
++                    _=>None,
++                }
++            },
++        }
+     }
+ 
+     fn from_current(
+@@ -436,11 +467,16 @@
+         result_type: kernel_query::RelType,
+     ) -> Result<(), PhysicalExecutionError> {
+         receipt.validate_identity().map_err(|_| PhysicalExecutionError::InvalidRevisionTransition)?;
++        self.index_admitted_relation_owner1727(kernel_durability::NativeReplayRecordOwner1725::from_live_verified_record(receipt),relation,result_type)
++    }
++
++    fn index_admitted_relation_owner1727(&mut self,receipt:kernel_durability::NativeReplayRecordOwner1725,
++        relation:SemanticId,result_type:kernel_query::RelType)->Result<(),PhysicalExecutionError>{
+         let mut timeline = self.relation_deltas.get(&relation).cloned().unwrap_or_default();
+-        let target = receipt.target_revision;
++        let target = receipt.target_revision();
+         timeline.insert(target, RuntimeIndexedRelationTransition::Pinned {
+             relation,
+-            source_revision: receipt.source_revision,
++            source_revision: receipt.source_revision(),
+             target_revision: target,
+             receipt,
+             result_type: cfmd_allocator::PayloadBox::new(result_type),
+@@ -758,7 +794,7 @@
+             relation,
+             source_revision: receipt.source_revision,
+             target_revision: target,
+-            receipt,
++            receipt:kernel_durability::NativeReplayRecordOwner1725::from_live_verified_record(receipt),
+             result_type: cfmd_allocator::PayloadBox::new(result_type),
+         });
+         self.relation_deltas.insert(relation, timeline);
+@@ -2660,10 +2696,10 @@
+         let b = kernel_types::EntityId::new(2);
+         let delta = DurableModelDelta::from_parts(kernel_durability::DurableModelDeltaFields {
+             carriers: vec![DurableCarrierPatch { carrier: SemanticId::new(10),
+-                target_present: true, inserted: (vec![a]).into(), removed: (vec![b]).into()}],
++                target_present: true, inserted: vec![a], removed: vec![b] }],
+             fields: vec![DurableFieldPatch { field: SemanticId::new(20), owner: a, value: None }],
+-            lifecycle_entities_inserted: (vec![a]).into(), lifecycle_entities_removed: (vec![b]).into(),
+-            lifecycle_roots_inserted: (vec![a]).into(), lifecycle_roots_removed: (vec![b]).into(),
++            lifecycle_entities_inserted: vec![a], lifecycle_entities_removed: vec![b],
++            lifecycle_roots_inserted: vec![a], lifecycle_roots_removed: vec![b],
+             lifecycle_keeps_alive: vec![DurableKeepsAlivePatch { parent: a,
+                 target_present: true, inserted: vec![b], removed: vec![a] }],
+         });
+--- a/crates/kernel-plan/src/runtime_impl/bundle/rowless_durable370.rs
++++ b/crates/kernel-plan/src/runtime_impl/bundle/rowless_durable370.rs
+@@ -275,7 +275,7 @@
+         {
+             return Err(PhysicalExecutionError::InvalidRevisionTransition.into());
+         }
+-        let effect = issue_delete_order1110(&self.source.physical, effect)?;
++        let effect = issue_delete_order1110(&self.source.physical, &effect)?;
+         let mut descriptor = if let Some((model_delta, inverse)) = model_transition {
+             DurableRevisionDescriptor::mixed_revision_with_carrier_authority(
+                 transaction_id,
+@@ -325,7 +325,7 @@
+     ) -> Result<(), PhysicalExecutionError> {
+         bind_durable_relation_history1085(
+             &mut self.candidate.historical, self.source.revision.id(), self.candidate.revision.id(),
+-            self.candidate.revision.semantic_context(), receipt, mutations, registry, model_transition,
++            self.candidate.revision.semantic_context(), receipt, None, mutations, registry, model_transition,
+         )
+     }
+ }
+@@ -336,6 +336,7 @@
+     target_revision: RevisionId,
+     context: &kernel_schema::SemanticContext,
+     receipt: Arc<DurableRevisionEffectRecord>,
++    owner:Option<kernel_durability::NativeReplayRecordOwner1725>,
+     mutations: &[RevisionRelationMutation<'_>],
+     registry: &kernel_semantics::SemanticRegistry,
+     model_transition: Option<(&DurableModelDelta, &DurableModelDelta)>,
+@@ -348,14 +349,18 @@
+     {
+         return Err(PhysicalExecutionError::InvalidRevisionTransition);
+     }
++    let owner=owner.unwrap_or_else(||kernel_durability::NativeReplayRecordOwner1725::from_live_verified_record(Arc::clone(&receipt)));
++    if owner.effect_id()!=receipt.id||owner.source_revision()!=source_revision||owner.target_revision()!=target_revision{
++        return Err(PhysicalExecutionError::InvalidRevisionTransition);
++    }
+     let phase1060 = cfmd_allocator::AllocationPhase::start("history1060_footprint");
+     let capacity = mutations.iter().map(|mutation| relation_history_action_count1067(
+         mutation.delta, mutation.object_field_writes.len(), mutation.authorization,
+     )).sum::<usize>() + model_transition.map_or(0, |(delta, _)| model_history_action_count1067(delta));
+     let mut footprint = RuntimeHistoryActionBatch1060::with_capacity(capacity);
+     for mutation in mutations {
+-        historical.index_pinned_relation_delta(
+-            Arc::clone(&receipt),
++        historical.index_admitted_relation_owner1727(
++            owner.clone(),
+             mutation.relation,
+             mutation.delta.result_type.clone(),
+         )?;
+@@ -647,7 +652,7 @@
+             || !Arc::ptr_eq(&source.physical, &births.head) {
+             return Err(PhysicalExecutionError::StalePreparedTransition.into());
+         }
+-        let groups = source_issued_finite_rows655(effect)?;
++        let groups = source_issued_finite_rows655(&effect)?;
+         let edits = source_finite_views655(&groups);
+         let deltas = source_finite_deltas655(&groups, source.revision.semantic_context(), registry)?;
+         let mutations = deltas.iter().map(|(relation, delta)| RevisionRelationMutation {
+@@ -660,7 +665,7 @@
+         )?;
+         let issued = prepared.candidate.historical.carrier_effect_at(effect.target_revision())
+             .ok_or(PhysicalExecutionError::InvalidRevisionTransition)?;
+-        if issued != effect { return Err(PhysicalExecutionError::InvalidRevisionTransition.into()); }
++        if issued != *effect { return Err(PhysicalExecutionError::InvalidRevisionTransition.into()); }
+         let guard_digest = guard.unwrap_or_else(|| kernel_durability::native_finite_ordinary_guard851(
+             effect.source_revision(), effect.target_revision(),
+         ));
+@@ -1203,8 +1208,7 @@
+         let certified_effect = prepared
+             .candidate
+             .historical
+-            .carrier_effect_at(target_revision)
+-            .cloned();
++            .carrier_effect_at(target_revision);
+         // Pre-admit both old origins and new occurrence uniqueness before WAL.
+         // The exact origin overlay shares immutable pages; staging a private
+         // successor never clones the accumulated WAL tail or checkpoint basis.
+@@ -1835,7 +1839,7 @@
+                         let borrowed = exact.iter().map(|edit|(edit.relation,crate::direct_relation_root::SourceIssuedRelationEdits647::MixedExact {removed:&edit.removed,updated:&edit.updated,created:&edit.created})).collect::<Vec<_>>();
+                         let prepared = RuntimeRevisionCell::prepare_source_issued_mixed_from_root1101(Arc::clone(&private),lineage,target,&borrowed,&self.registry,model_transition)?;
+                         let effect = prepared.candidate.historical.carrier_effect_at(target).ok_or_else(invalid)?;
+-                        let groups = source_issued_finite_rows655(effect)?;
++                        let groups = source_issued_finite_rows655(&effect)?;
+                         let finite = source_finite_deltas655(&groups,private.revision.semantic_context(),&self.registry)?;
+                         let edits = finite.iter().map(|(relation,delta)|RevisionRelationMutation{relation:*relation,delta,object_field_writes:&[],authorization:kernel_durability::DurableRelationAuthorization::default()}).collect::<Vec<_>>();
+                         (RuntimeRevisionCell::prepare_native_durable_publication1102(prepared,tx,&edits,target,&self.registry,model_transition,Some(lineage),None,None,Some(authority),None,None,true,None)?, finite)
+--- a/crates/kernel-plan/src/runtime_impl/durable/admission1090.rs
++++ b/crates/kernel-plan/src/runtime_impl/durable/admission1090.rs
+@@ -811,12 +811,13 @@
+                         let revision = timeline.key_at_rank(rank).ok_or_else(invalid)?;
+                         if *revision > source.revision_id() { break; }
+                         let RuntimeIndexedRelationTransition::Pinned { receipt, .. } = timeline.get(revision).ok_or_else(invalid)?;
+-                        let bytes = receipt.canonical_wire_len1090().map_err(DurabilityError::Encode)
++                        let bytes = receipt.canonical_wire_bytes().map_err(DurabilityError::Encode)
+                             .map_err(DurableRuntimeCommitError::PrepareDurability)?;
+                         history_bytes = history_bytes.saturating_add(usize::try_from(bytes).unwrap_or(usize::MAX));
+                         let scan_uses = shape.scan_uses(history_relation);
+                         if scan_uses != 0 && (variable_payload || shape.quotient_nodes != 0) {
+-                            payload_mass.history(receipt, history_relation, scan_uses, variable_payload.then_some(binding)).map_err(PhysicalExecutionError::Query)?;
++                            let receipt=receipt.materialized().map_err(DurableRuntimeCommitError::PrepareDurability)?;
++                            payload_mass.history(&receipt, history_relation, scan_uses, variable_payload.then_some(binding)).map_err(PhysicalExecutionError::Query)?;
+                             history_visits = history_visits.saturating_add(1);
+                         }
+                         rank += 1;
+--- a/crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs
++++ b/crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs
+@@ -714,7 +714,7 @@
+             return Err(PhysicalExecutionError::StalePreparedTransition.into());
+         }
+         let effect = prepared.candidate.historical.carrier_effect_at(target_revision)
+-            .cloned().ok_or(PhysicalExecutionError::InvalidRevisionTransition)?;
++            .ok_or(PhysicalExecutionError::InvalidRevisionTransition)?;
+         source_issued_finite_rows655(&effect)?;
+         {
+             let store = self.durability.lock_supported1098().map_err(|_| {
+@@ -1601,11 +1601,11 @@
+         let RuntimeIndexedRelationTransition::Pinned {
+             receipt, relation: pinned_relation, source_revision, target_revision, result_type,
+         } = transition;
+-        let mut fake = (**receipt).clone();
++        let mut fake = (*receipt.materialized().unwrap()).clone();
+         fake.transaction_id = kernel_types::ClientTransactionId::new(u128::MAX);
+         let mut changed = timeline.clone();
+         changed.insert(revision, RuntimeIndexedRelationTransition::Pinned {
+-            receipt: Arc::new(fake), relation: *pinned_relation,
++            receipt: kernel_durability::NativeReplayRecordOwner1725::from_live_verified_record(Arc::new(fake)), relation: *pinned_relation,
+             source_revision: *source_revision, target_revision: *target_revision,
+             result_type: result_type.clone(),
+         });
+@@ -1652,7 +1652,8 @@
+                 receipt, relation: pinned_relation, source_revision,
+                 target_revision, ..
+             } = transition;
+-            let canonical = exact_effect(revision, receipt.id.0)?;
++            let canonical = exact_effect(revision, receipt.effect_id().0)?;
++            let receipt=receipt.materialized()?;
+             if *pinned_relation != relation
+                 || *target_revision != revision
+                 || *source_revision != canonical.source_revision
+@@ -1882,7 +1883,7 @@
+                 receipt, source_revision, target_revision, result_type, ..
+             } = transition;
+             if *target_revision != revision
+-                || !index.exact_effects.get(&revision).is_some_and(|id| *id == receipt.id.0)
++                || !index.exact_effects.get(&revision).is_some_and(|id| *id == receipt.effect_id().0)
+                 || !support_at(relation, *source_revision)
+                     .is_some_and(|witness| witness.result_type() == result_type.as_ref())
+                 || !support_at(relation, revision)
+@@ -9824,9 +9825,8 @@
+                        bundle: &RuntimeRevisionBundle<kernel_revision::RowlessRevisionCandidate>,
+                        lineage: &CheckpointCarrierOrigins382|
+         -> Result<(), RuntimeRecoveryError> {
+-        let receipt = authority.receipt(descriptor.target_revision)
+-            .ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
+-        if !receipt_matches_native_descriptor598(receipt, descriptor)
++        let receipt = exact_published_receipt1723(Some(authority),descriptor.target_revision)?;
++        if !receipt_matches_native_descriptor598(&receipt, descriptor)
+             || receipt.source_revision != descriptor.source_revision
+             || receipt.target_revision != descriptor.target_revision
+         {
+@@ -10091,9 +10091,8 @@
+                        bundle: &RuntimeRevisionBundle<kernel_revision::RowlessRevisionCandidate>,
+                        lineage: &CheckpointCarrierOrigins382|
+         -> Result<(), RuntimeRecoveryError> {
+-        let receipt = evidence.receipt(descriptor.target_revision)
+-            .ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
+-        if !receipt_matches_native_descriptor598(receipt, descriptor)
++        let receipt = exact_published_receipt1723(Some(&evidence),descriptor.target_revision)?;
++        if !receipt_matches_native_descriptor598(&receipt, descriptor)
+             || receipt.source_revision != descriptor.source_revision
+             || receipt.target_revision != descriptor.target_revision
+         {
+@@ -10426,11 +10425,11 @@
+                      lineage: &CheckpointCarrierOrigins382|
+         -> Result<(), RuntimeRecoveryError> {
+         let step = chronological.get(expired + observed).ok_or_else(invalid)?;
+-        let receipt = source.receipt(descriptor.target_revision).ok_or_else(invalid)?;
++        let receipt = exact_published_receipt1723(Some(&source),descriptor.target_revision)?;
+         let counts = gamma_pair_counts794(bundle, anti_id, group_id)?;
+         let physical = gamma_pair_physical_commitment801(bundle)?;
+         let rows = gamma_pair_native_owners802(bundle, lineage)?;
+-        if !receipt_matches_native_descriptor598(receipt, descriptor)
++        if !receipt_matches_native_descriptor598(&receipt, descriptor)
+             || descriptor.source_revision != step.receipt.source_revision
+             || descriptor.target_revision != step.receipt.target_revision
+             || &step.receipt != receipt.as_ref()
+@@ -12365,9 +12364,7 @@
+                 reason: "historical relational observation requires certified WAL lineage",
+             },
+         ))?;
+-        let receipt = durable
+-            .receipt(cursor)
+-            .ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
++        let receipt = exact_published_receipt1723(Some(durable),cursor)?;
+         let effect = source
+             .historical
+             .carrier_effect_at(cursor)
+@@ -12410,7 +12407,7 @@
+             || receipt.source_revision < earliest
+             || effect.target_revision() != cursor
+             || effect.source_revision() != receipt.source_revision
+-            || effect != committed
++            || effect != *committed
+             || *semantic_revision != context.revision()
+         {
+             return Err(RuntimeRecoveryError::BaseRevisionMismatch);
+@@ -12581,6 +12578,14 @@
+     )
+ }
+ 
++fn exact_published_receipt1723(
++    certified:Option<&dyn kernel_durability::PublishedNativeReplayEvidence557>,target:RevisionId,
++)->Result<Arc<kernel_durability::DurableRevisionEffectRecord>,RuntimeRecoveryError>{
++    certified.ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?
++        .receipt(target).map_err(RuntimeRecoveryError::Durability)?
++        .ok_or(RuntimeRecoveryError::BaseRevisionMismatch)
++}
++
+ fn replay_native_relation_wal_observed794(
+     checkpoint: RuntimeRevisionBundle<kernel_revision::RowlessRevisionCandidate>,
+     scan: &kernel_durability::RecoveryScan,
+@@ -12631,9 +12636,8 @@
+         }
+         if let Some(formations) = formations1162.remove(&source.revision_id()) {
+             for future in formations {
+-                let receipt = certified.and_then(|durable| durable.receipt(future.target_revision))
+-                    .ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
+-                if !receipt_matches_native_descriptor598(receipt,future) { return Err(RuntimeRecoveryError::BaseRevisionMismatch); }
++                let receipt = exact_published_receipt1723(certified,future.target_revision)?;
++                if !receipt_matches_native_descriptor598(&receipt,future) { return Err(RuntimeRecoveryError::BaseRevisionMismatch); }
+                 let capsules = if future.intent.client_guard_digest().is_some_and(kernel_durability::ClientIntentGuardDigest::is_atomic_group_guarded1219) {
+                     if group_formations1227.insert(future.target_revision,source.clone()).is_some() { return Err(RuntimeRecoveryError::BaseRevisionMismatch); }
+                     reconstruct_group_relational_capsules1226(&source.root,future.intent.relational_causal_observations(),registry,certified)?
+@@ -12653,10 +12657,8 @@
+                     reason: "schema migration requires independently certified durable authority",
+                 },
+             ))?;
+-            let receipt = durable
+-                .receipt(descriptor.target_revision)
+-                .ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
+-            if !receipt_matches_native_descriptor598(receipt, descriptor)
++            let receipt = exact_published_receipt1723(Some(durable),descriptor.target_revision)?;
++            if !receipt_matches_native_descriptor598(&receipt, descriptor)
+             {
+                 return Err(RuntimeRecoveryError::BaseRevisionMismatch);
+             }
+@@ -12780,10 +12782,8 @@
+                     reason: "full replacement requires independently certified durable authority",
+                 },
+             ))?;
+-            let receipt = durable
+-                .receipt(descriptor.target_revision)
+-                .ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
+-            if !receipt_matches_native_descriptor598(receipt, descriptor)
++            let receipt = exact_published_receipt1723(Some(durable),descriptor.target_revision)?;
++            if !receipt_matches_native_descriptor598(&receipt, descriptor)
+             {
+                 return Err(RuntimeRecoveryError::BaseRevisionMismatch);
+             }
+@@ -13088,32 +13088,39 @@
+             let computed = prepared.candidate.historical
+                 .carrier_effect_at(descriptor.target_revision)
+                 .ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
+-            if !native_carrier_effect_matches_wal380(computed, expected_effect) {
++            if !native_carrier_effect_matches_wal380(&computed, expected_effect) {
+                 return Err(RuntimeRecoveryError::BaseRevisionMismatch);
+             }
+             let certified_receipt = if let Some(durable) = certified {
+-                let receipt = durable.receipt(descriptor.target_revision)
+-                    .ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
+-                if !receipt_matches_native_descriptor598(receipt, descriptor) {
++                let owner=durable.receipt_owner1725(descriptor.target_revision)
++                    .map_err(RuntimeRecoveryError::Durability)?.ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
++                let receipt=owner.clone().materialize().map_err(RuntimeRecoveryError::Durability)?;
++                if !receipt_matches_native_descriptor598(&receipt, descriptor) {
+                     return Err(RuntimeRecoveryError::BaseRevisionMismatch);
+                 }
+-                Some(receipt)
++                Some((receipt,owner))
+             } else { None };
+             drop(source);
+             let lineage_target1098 = Arc::clone(&prepared.candidate.physical);
+             cell = prepared.publish_private_replay1085(cell, |historical, context| {
+-                if let Some(receipt) = certified_receipt {
++                if let Some((receipt,owner)) = certified_receipt {
+                     let native = canonical_deltas.iter().map(|(relation, delta)| {
+                         RevisionRelationMutation {
+                             relation: *relation, delta, object_field_writes: &[],
+                             authorization: kernel_durability::DurableRelationAuthorization::default(),
+                         }
+                     }).collect::<Vec<_>>();
++                    if owner.is_sealed(){
++                        historical.index_admitted_carrier_owner1728(owner.clone(),&receipt,expected_effect)?;
++                    }else{
++                        historical.index_carrier_effect(expected_effect.clone());
++                    }
+                     bind_durable_relation_history1085(historical, descriptor.source_revision,
+-                        descriptor.target_revision, context, Arc::clone(receipt), &native, registry, model_transition)?;
++                        descriptor.target_revision, context, Arc::clone(&receipt), Some(owner), &native, registry, model_transition)?;
++                }else{
++                    historical.index_carrier_effect(expected_effect.clone());
+                 }
+                 lineage.verify_and_advance(expected_effect, lineage_target1098)?;
+-                historical.index_carrier_effect(expected_effect.clone());
+                 Ok(())
+             })?;
+             drop(phase1060);
+@@ -13127,14 +13134,14 @@
+         // Authenticate the receipt before evaluating potentially expensive
+         // user-authored relational observation plans from its canonical intent.
+         let certified_receipt = if let Some(durable) = certified {
+-            let receipt = durable
+-                .receipt(descriptor.target_revision)
+-                .ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
+-            if !receipt_matches_native_descriptor598(receipt, descriptor)
++            let owner=durable.receipt_owner1725(descriptor.target_revision)
++                    .map_err(RuntimeRecoveryError::Durability)?.ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
++                let receipt=owner.clone().materialize().map_err(RuntimeRecoveryError::Durability)?;
++            if !receipt_matches_native_descriptor598(&receipt, descriptor)
+             {
+                 return Err(RuntimeRecoveryError::BaseRevisionMismatch);
+             }
+-            Some(receipt)
++            Some((receipt,owner))
+         } else {
+             None
+         };
+@@ -13229,9 +13236,9 @@
+                     let mut history = Vec::new_in(cfmd_allocator::HistoryScratchAllocation);
+                     let mut cursor = source.revision_id();
+                     while cursor > formation.revision_id() {
+-                        let receipt = certified.and_then(|e| e.receipt(cursor)).ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
++                        let receipt = exact_published_receipt1723(certified,cursor)?;
+                         if receipt.target_revision != cursor || receipt.source_revision >= cursor { return Err(RuntimeRecoveryError::BaseRevisionMismatch); }
+-                        history.push(Arc::clone(receipt));
++                        history.push(Arc::clone(&receipt));
+                         cursor = receipt.source_revision;
+                     }
+                     if cursor != formation.revision_id() { return Err(RuntimeRecoveryError::BaseRevisionMismatch); }
+@@ -13340,7 +13347,7 @@
+             .historical
+             .carrier_effect_at(descriptor.target_revision)
+             .ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
+-        if !native_carrier_effect_matches_wal380(replayed, expected_effect) {
++        if !native_carrier_effect_matches_wal380(&replayed, expected_effect) {
+             return Err(RuntimeRecoveryError::Durability(
+                 DurabilityError::Protocol {
+                     offset: 0,
+@@ -13374,16 +13381,22 @@
+             ));
+         }
+         cell = prepared.publish_private_replay1085(cell, |historical, context| {
+-            if let Some(receipt) = certified_receipt {
++            if let Some((receipt,owner)) = certified_receipt {
++                if owner.is_sealed(){
++                    historical.index_admitted_carrier_owner1728(owner.clone(),&receipt,expected_effect)?;
++                }else{
++                    historical.index_carrier_effect(expected_effect.clone());
++                }
+                 bind_durable_relation_history1085(historical, descriptor.source_revision,
+-                    descriptor.target_revision, context, Arc::clone(receipt), &native_mutations, registry, model_transition)?;
++                    descriptor.target_revision, context, Arc::clone(&receipt), Some(owner), &native_mutations, registry, model_transition)?;
+                 for (observation_id, capsule) in &relational_capsules {
+                     historical.index_relational_causal_capsule(
+                         descriptor.target_revision, receipt.id.0, *observation_id, capsule,
+                     )?;
+                 }
+-            }
+-            historical.index_carrier_effect(expected_effect.clone());
++            }else{
++                historical.index_carrier_effect(expected_effect.clone());
++            }
+             Ok(())
+         })?;
+         drop(phase1060);
+--- a/crates/kernel-plan/src/runtime_impl/durable/runtime_admin.rs
++++ b/crates/kernel-plan/src/runtime_impl/durable/runtime_admin.rs
+@@ -697,7 +697,6 @@
+                             .root()
+                             .historical
+                             .carrier_effect_at(record.target_revision)
+-                            .cloned()
+                     });
+                     RuntimeHistoryEffect::from_durable(record).with_carrier_effect(carrier_effect)
+                 })
+--- a/crates/kernel-plan/src/runtime_impl/durable/schema_walker.rs
++++ b/crates/kernel-plan/src/runtime_impl/durable/schema_walker.rs
+@@ -629,10 +629,10 @@
+ fn non_field_model_delta(delta: &DurableModelDelta) -> DurableModelDelta {
+     DurableModelDelta::from_parts(kernel_durability::DurableModelDeltaFields {
+         carriers: delta.carriers.clone(),
+-        lifecycle_entities_inserted: (delta.lifecycle_entities_inserted.clone()).into(),
+-        lifecycle_entities_removed: (delta.lifecycle_entities_removed.clone()).into(),
+-        lifecycle_roots_inserted: (delta.lifecycle_roots_inserted.clone()).into(),
+-        lifecycle_roots_removed: (delta.lifecycle_roots_removed.clone()).into(),
++        lifecycle_entities_inserted: delta.lifecycle_entities_inserted.clone(),
++        lifecycle_entities_removed: delta.lifecycle_entities_removed.clone(),
++        lifecycle_roots_inserted: delta.lifecycle_roots_inserted.clone(),
++        lifecycle_roots_removed: delta.lifecycle_roots_removed.clone(),
+         lifecycle_keeps_alive: delta.lifecycle_keeps_alive.clone(),
+         ..Default::default()
+     })
+--- a/crates/kernel-plan/src/runtime_impl/owner_types.rs
++++ b/crates/kernel-plan/src/runtime_impl/owner_types.rs
+@@ -254,7 +254,7 @@
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ enum RuntimeIndexedRelationTransition {
+     Pinned {
+-        receipt: Arc<DurableRevisionEffectRecord>,
++        receipt: kernel_durability::NativeReplayRecordOwner1725,
+         relation: SemanticId,
+         source_revision: RevisionId,
+         target_revision: RevisionId,
+@@ -276,6 +276,7 @@
+                 target_revision,
+                 result_type,
+             } => {
++                let receipt=receipt.materialized().ok()?;
+                 if *relation != expected_relation
+                     || *target_revision != expected_target
+                     || receipt.source_revision != *source_revision
+@@ -286,7 +287,7 @@
+                 }
+                 // Reuse the durable decoder's Carrier/legacy selection law; the
+                 // row vectors are *transient* and do not become retained roots.
+-                let decoded = RuntimeHistoryEffect::from_durable(receipt);
++                let decoded = RuntimeHistoryEffect::from_durable(&receipt);
+                 if decoded.effect_id != receipt.id.0
+                     || decoded.source_revision != *source_revision
+                     || decoded.target_revision != *target_revision
+@@ -384,6 +385,12 @@
+     index: RuntimeRetainedEpochIndex,
+ }
+ 
++#[derive(Debug,Clone,PartialEq,Eq)]
++enum RuntimeCarrierHistoryOwner1728{
++    Prepared(kernel_semantics::CarrierCommitEffect),
++    Sealed(kernel_durability::NativeReplayRecordOwner1725),
++}
++
+ #[derive(Debug, Clone, PartialEq, Eq, Default)]
+ struct RuntimeHistoricalDerivedIndex {
+     lineage_floor: Option<RevisionId>,
+@@ -392,7 +399,7 @@
+     /// Process-local exact Carrier transition authority for migrated slices.
+     /// Durable replay still reconstructs legacy row mutations until the
+     /// durability framing cut-over is completed.
+-    carrier_effects: PersistentOrdMap<RevisionId, kernel_semantics::CarrierCommitEffect>,
++    carrier_effects: PersistentOrdMap<RevisionId, RuntimeCarrierHistoryOwner1728>,
+     relation_supports:
+         PersistentOrdMap<SemanticId, RuntimeSupportTimeline1568>,
+     relation_deltas: PersistentOrdMap<
+@@ -836,7 +843,7 @@
+     { return Err(invalid()); }
+     let receipts = archive.certified_native_replay_evidence789(target_revision)
+         .map_err(|_| invalid())?;
+-    let migration_receipt = receipts.receipt(target_revision).ok_or_else(invalid)?;
++    let migration_receipt = receipts.receipt(target_revision).map_err(|_|invalid())?.ok_or_else(invalid)?;
+     if migration_receipt.source_revision != source_revision
+         || migration_receipt.target_revision != target_revision
+         || migration_receipt.transaction_id != descriptor.transaction_id
+@@ -896,7 +903,7 @@
+             || step.prepare_lsn >= step.commit_lsn
+             || step.prepare_lsn == 0
+         { return Err(invalid()); }
+-        let receipt = receipts.receipt(descriptor.target_revision).ok_or_else(invalid)?;
++        let receipt = receipts.receipt(descriptor.target_revision).map_err(|_|invalid())?.ok_or_else(invalid)?;
+         if receipt.source_revision != descriptor.source_revision
+             || receipt.target_revision != descriptor.target_revision
+             || receipt.transaction_id != descriptor.transaction_id
+--- a/crates/kernel-plan/src/runtime_impl/test_support.rs
++++ b/crates/kernel-plan/src/runtime_impl/test_support.rs
+@@ -158,7 +158,7 @@
+     /// H1: counts per-relation coordinates, unique pinned causal allocations,
+     /// and legacy prepared row-payload coordinates across sealed schema epochs.
+     pub(crate) fn retained_causal_payload_census_for_test(&self) -> (usize, usize, usize) {
+-        let mut pinned_allocations = BTreeSet::<usize>::new();
++        let mut pinned_allocations = BTreeSet::<(usize,u128)>::new();
+         let mut coordinates = 0;
+         let legacy = 0;
+         for (_, epoch) in &self.root.historical.retained_schema_epochs {
+@@ -167,7 +167,7 @@
+                     coordinates += 1;
+                     match transition {
+                         RuntimeIndexedRelationTransition::Pinned { receipt, .. } => {
+-                            pinned_allocations.insert(Arc::as_ptr(receipt) as usize);
++                            pinned_allocations.insert(receipt.owner_identity_for_oracle1727());
+                         }
+                     }
+                 }
+@@ -708,6 +708,7 @@
+                     let RuntimeIndexedRelationTransition::Pinned {receipt, ..} = entry else {
+                         return false;
+                     };
++                    let Some(receipt)=receipt.expanded_for_identity_oracle1727() else{return false;};
+                     let Some(ledger_receipt) = durability.revision_effect_record(receipt.id) else {
+                         return false;
+                     };
+--- a/crates/kernel-plan/src/test_parts/segment_07.rs
++++ b/crates/kernel-plan/src/test_parts/segment_07.rs
+@@ -4022,12 +4022,12 @@
+     assert!(!prepared.current_model_delta().fields.is_empty());
+     assert_eq!(prepared.current_model_delta().carriers.len(), 1);
+     assert_eq!(
+-        prepared.current_model_delta().lifecycle_entities_inserted.as_slice(),
+-        &[added_entity]
++        prepared.current_model_delta().lifecycle_entities_inserted,
++        vec![added_entity]
+     );
+     assert_eq!(
+-        prepared.current_model_delta().lifecycle_roots_inserted.as_slice(),
+-        &[added_entity]
++        prepared.current_model_delta().lifecycle_roots_inserted,
++        vec![added_entity]
+     );
+     assert_eq!(
+         prepared.current_model_delta().lifecycle_keeps_alive.len(),
+@@ -4167,7 +4167,7 @@
+     let mut satisfied_state = source.state().clone();
+     satisfied_state.lifecycle.roots.remove(&child);
+     let stale_client_delta = DurableModelDelta::between(source.state(), &satisfied_state);
+-    assert_eq!(stale_client_delta.lifecycle_roots_removed.as_slice(), &[child]);
++    assert_eq!(stale_client_delta.lifecycle_roots_removed, vec![child]);
+     let satisfied_revision = kernel_revision::Revision::build(
+         RevisionId::new(9_891),
+         &source_context,
+@@ -9725,7 +9725,7 @@
+     assert_eq!(combined_with_explicit_bag.relations.mutations.iter()
+         .find(|(relation, _)| *relation == bag_relation).unwrap().1.removed.len(), 2);
+     let explicit_nonrelation = DurableModelDelta::from_parts(kernel_durability::DurableModelDeltaFields {
+-        lifecycle_roots_removed: (vec![entities[0]]).into(),
++        lifecycle_roots_removed: vec![entities[0]],
+         ..Default::default()
+     });
+     let partitioned = crate::runtime_impl::source_issued_cascade_transition450(
+@@ -9741,10 +9741,10 @@
+     invalid_relation_origin.relations[1].removed_prefix = 3;
+     assert!(invalid_relation_origin.raw_relation_view(&combined_with_explicit_bag.relations).is_none());
+ 
+-    assert_eq!(combined_effect.model_delta.lifecycle_entities_removed.as_slice(),
+-        &[entities[1], entities[2]]);
+-    assert_eq!(combined_effect.model_delta.lifecycle_roots_removed.as_slice(),
+-        &[entities[1], entities[2]]);
++    assert_eq!(combined_effect.model_delta.lifecycle_entities_removed,
++        vec![entities[1], entities[2]]);
++    assert_eq!(combined_effect.model_delta.lifecycle_roots_removed,
++        vec![entities[1], entities[2]]);
+     let mut replay_nonrelation = source_nonrelation.clone();
+     combined_effect.model_delta.apply_to_nonrelation(replay_nonrelation.non_relation_mut());
+     assert!(replay_nonrelation.view().lifecycle.entities.contains(&entities[0]));
+@@ -9771,7 +9771,7 @@
+         &[(edges[0], &edge_ab)], &DurableModelDelta::default(), &registry,
+     ).is_err());
+     let conflicting_nonrelation = DurableModelDelta::from_parts(kernel_durability::DurableModelDeltaFields {
+-        lifecycle_roots_inserted: (vec![entities[1]]).into(),
++        lifecycle_roots_inserted: vec![entities[1]],
+         ..Default::default()
+     });
+     assert!(crate::runtime_impl::source_issued_cascade_transition450(
+@@ -9917,7 +9917,7 @@
+         &original_mutations, &DurableModelDelta::default(),
+     ).unwrap(), DurableRuntimeCommitOutcome::AlreadyCommitted { .. }));
+     let divergent = DurableModelDelta::from_parts(kernel_durability::DurableModelDeltaFields {
+-        lifecycle_roots_removed: (vec![entities[0]]).into(), ..Default::default()
++        lifecycle_roots_removed: vec![entities[0]], ..Default::default()
+     });
+     assert!(matches!(reopened.commit_current_schema_cascade_intent455(
+         transaction, RevisionId::new(47_100), context.revision(),
+@@ -11104,8 +11104,8 @@
+         source.non_relation_view(), desired.non_relation_view(),
+     );
+     assert_eq!(creation.carriers.len(), 1);
+-    assert_eq!(creation.lifecycle_entities_inserted.as_slice(), &[newborn]);
+-    assert_eq!(creation.lifecycle_roots_inserted.as_slice(), &[newborn]);
++    assert_eq!(creation.lifecycle_entities_inserted, vec![newborn]);
++    assert_eq!(creation.lifecycle_roots_inserted, vec![newborn]);
+     assert_eq!(creation.lifecycle_keeps_alive.len(), 1);
+     let full = create_migration_runtime(&dir, relation, source.clone(), "A", &registry);
+     full.checkpoint().unwrap();

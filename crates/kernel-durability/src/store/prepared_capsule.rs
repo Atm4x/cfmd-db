@@ -6,7 +6,7 @@ use kernel_types::RevisionId;
 
 use crate::binary_codec::{crc32c, crc32c_update, read_u16, read_u32, read_u64};
 use crate::descriptor::DurableRevisionDescriptor;
-use crate::wal_frame::MAX_PAYLOAD_LEN;
+use crate::binary_codec::MAX_CANONICAL_PAYLOAD_LEN as MAX_PAYLOAD_LEN;
 use crate::wal_payload::{decode_prepare_payload, encode_prepare_payload};
 
 use super::file_io::{read_exact_file_payload, read_exact_or_corruption, require_file_eof};

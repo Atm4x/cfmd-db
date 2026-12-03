@@ -48,7 +48,7 @@ impl From<Value> for kernel_model::Value {
             Value::Bool(value) => Self::Bool(value),
             Value::I64(value) => Self::I64(value),
             Value::F64Bits(value) => Self::F64Bits(value),
-            Value::Text(value) => Self::Text(value),
+            Value::Text(value) => Self::Text(value.into()),
             Value::LiveEntityRef(value) => Self::LiveEntityRef {
                 entity_type: value.entity_type.into(),
                 id: kernel_types::EntityId::new(value.id),
@@ -63,10 +63,10 @@ impl From<Value> for kernel_model::Value {
                     .map(|(key, value)| (kernel_types::SemanticId::new(key.raw()), value.into()))
                     .collect(),
             ),
-            Value::Option(value) => Self::Option(value.map(|value| Box::new((*value).into()))),
+            Value::Option(value) => Self::Option(value.map(|value| kernel_model::PayloadBox::new((*value).into()))),
             Value::Variant { tag, value } => Self::Variant {
                 tag: kernel_types::SemanticId::new(tag.raw()),
-                value: Box::new((*value).into()),
+                value: kernel_model::PayloadBox::new((*value).into()),
             },
             Value::Seq(values) => Self::Seq(values.into_iter().map(Into::into).collect()),
             Value::Set {
@@ -107,7 +107,7 @@ impl From<kernel_model::Value> for Value {
             kernel_model::Value::Bool(value) => Self::Bool(value),
             kernel_model::Value::I64(value) => Self::I64(value),
             kernel_model::Value::F64Bits(value) => Self::F64Bits(value),
-            kernel_model::Value::Text(value) => Self::Text(value),
+            kernel_model::Value::Text(value) => Self::Text(value.to_string()),
             kernel_model::Value::LiveEntityRef { entity_type, id } => {
                 Self::LiveEntityRef(EntityRef {
                     entity_type: TypeId::new(entity_type.raw()),
@@ -127,11 +127,11 @@ impl From<kernel_model::Value> for Value {
                     .collect(),
             ),
             kernel_model::Value::Option(value) => {
-                Self::Option(value.map(|value| Box::new((*value).into())))
+                Self::Option(value.map(|value| Box::new(value.into_inner().into())))
             }
             kernel_model::Value::Variant { tag, value } => Self::Variant {
                 tag: VariantTagId::new(tag.raw()),
-                value: Box::new((*value).into()),
+                value: Box::new(value.into_inner().into()),
             },
             kernel_model::Value::Seq(values) => {
                 Self::Seq(values.into_iter().map(Into::into).collect())

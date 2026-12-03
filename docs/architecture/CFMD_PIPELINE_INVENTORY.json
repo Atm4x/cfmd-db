@@ -1,0 +1,484 @@
+{
+  "schema_version": 1,
+  "baseline": "R&D-133 code / R&D-134 documentation",
+  "stage_count": 23,
+  "stages": [
+    {
+      "id": "P00",
+      "name": "Product ingress / typed context",
+      "input": "Plan, IntentJournal, Query, Context<A>",
+      "output": "revision-pinned intent / requested read",
+      "owners": [
+        {
+          "path": "crates/cfmd-runtime/src/plan.rs",
+          "exists": true
+        },
+        {
+          "path": "crates/cfmd-runtime/src/runtime.rs",
+          "exists": true
+        },
+        {
+          "path": "crates/cfmd-runtime/src/schema_model.rs",
+          "exists": true
+        }
+      ],
+      "scope": "PUBLIC",
+      "status": "DUPLICATE-RISK",
+      "invariant": "Context must not reinterpret a stale A intent as current B"
+    },
+    {
+      "id": "P01",
+      "name": "Session and authorization ingress",
+      "input": "principal, capabilities, intent",
+      "output": "authorized source-relative request",
+      "owners": [
+        {
+          "path": "crates/cfmd-runtime/src/security.rs",
+          "exists": true
+        },
+        {
+          "path": "crates/kernel-auth/src/lib.rs",
+          "exists": true
+        }
+      ],
+      "scope": "PUBLIC",
+      "status": "ACTIVE",
+      "invariant": "Permission checked before publication; old grants not minted by transport"
+    },
+    {
+      "id": "P02",
+      "name": "Source pin / revision identity",
+      "input": "request, source revision id",
+      "output": "RuntimeRevisionSnapshot / pinned Source",
+      "owners": [
+        {
+          "path": "crates/kernel-plan/src/runtime_impl/owner_types.rs",
+          "exists": true
+        }
+      ],
+      "scope": "PUBLIC",
+      "status": "ACTIVE",
+      "invariant": "One source revision for all readers and writes"
+    },
+    {
+      "id": "P03",
+      "name": "Schema / Γ compilation",
+      "input": "Schema, SemanticEnvironment, registry",
+      "output": "pinned equivalence/order/certified modules",
+      "owners": [
+        {
+          "path": "crates/kernel-semantics/src/certified_relation_coordinate.rs",
+          "exists": true
+        },
+        {
+          "path": "crates/kernel-schema/src/lib.rs",
+          "exists": true
+        },
+        {
+          "path": "crates/kernel-semantics/src/lib.rs",
+          "exists": true
+        }
+      ],
+      "scope": "KERNEL",
+      "status": "ACTIVE",
+      "invariant": "Rust Eq/Hash/Ord cannot replace Γ"
+    },
+    {
+      "id": "P04",
+      "name": "Plan → Candidate preview",
+      "input": "typed Plan and source snapshot",
+      "output": "queryable Candidate future world / explanations",
+      "owners": [
+        {
+          "path": "crates/cfmd-runtime/src/candidate.rs",
+          "exists": true
+        },
+        {
+          "path": "crates/cfmd-runtime/src/runtime.rs",
+          "exists": true
+        },
+        {
+          "path": "crates/kernel-plan/src/runtime_impl/bundle/revision_prepare.rs",
+          "exists": true
+        }
+      ],
+      "scope": "PUBLIC",
+      "status": "ACTIVE",
+      "invariant": "Preview and COMMIT must use the same semantic authority"
+    },
+    {
+      "id": "P05",
+      "name": "Admission / semantic validation",
+      "input": "Candidate and source rules",
+      "output": "valid mutation intent or explicit failure",
+      "owners": [
+        {
+          "path": "crates/kernel-validation/src/lib.rs",
+          "exists": true
+        },
+        {
+          "path": "crates/kernel-change/src/rewrite/mod.rs",
+          "exists": true
+        },
+        {
+          "path": "crates/kernel-plan/src/runtime_impl/bundle/revision_prepare.rs",
+          "exists": true
+        }
+      ],
+      "scope": "KERNEL",
+      "status": "ACTIVE",
+      "invariant": "Fail before public commit"
+    },
+    {
+      "id": "P06",
+      "name": "Rebase / multi-epoch transport",
+      "input": "source A, migration A→B, observation seals",
+      "output": "effect Δ_B, current-world causal certificate",
+      "owners": [
+        {
+          "path": "crates/kernel-transport/src/lib.rs",
+          "exists": true
+        },
+        {
+          "path": "crates/kernel-plan/src/runtime_impl/durable/schema_walker.rs",
+          "exists": true
+        }
+      ],
+      "scope": "KERNEL",
+      "status": "ACTIVE",
+      "invariant": "A-only formation guard, seal at first migration boundary"
+    },
+    {
+      "id": "P07",
+      "name": "Canonical Carrier ingress",
+      "input": "accepted typed write + source handles",
+      "output": "CarrierCommitEffect / immutable payload",
+      "owners": [
+        {
+          "path": "crates/kernel-semantics/src/carrier_effect.rs",
+          "exists": true
+        },
+        {
+          "path": "crates/kernel-model/src/lib.rs",
+          "exists": true
+        }
+      ],
+      "scope": "KERNEL",
+      "status": "PARTIAL",
+      "invariant": "No value recoding and no replacement of source-bound handles"
+    },
+    {
+      "id": "P08",
+      "name": "Γ class / Bag / Set transition",
+      "input": "Carrier effect, pinned Γ, occurrence class",
+      "output": "exact class/FIFO/Set witness + successor",
+      "owners": [
+        {
+          "path": "crates/kernel-semantics/src/certified_relation_coordinate.rs",
+          "exists": true
+        },
+        {
+          "path": "crates/kernel-query/src/relation_state.rs",
+          "exists": true
+        }
+      ],
+      "scope": "KERNEL",
+      "status": "PARTIAL",
+      "invariant": "Γ class equality, duplicate multiplicity, FIFO and source generation"
+    },
+    {
+      "id": "P09",
+      "name": "Physical change planner",
+      "input": "Carrier/source relation and layout",
+      "output": "physical COW root candidate + stable→physical map",
+      "owners": [
+        {
+          "path": "crates/kernel-plan/src/direct_relation_root.rs",
+          "exists": true
+        },
+        {
+          "path": "crates/kernel-plan/src/native_storage/chunk_authority_cont62_rnd.rs",
+          "exists": true
+        }
+      ],
+      "scope": "KERNEL",
+      "status": "PARTIAL",
+      "invariant": "Physical atoms are projection not meaning; B1 successor is certified by pinned authority (not full Γ world equality); source generational locators and physical layout remain separately checked; no shadow second row store; CONT302: producer-owned exact changed-relation certificate, no second locator-map construction at Carrier boundary; CONT304 exact same-epoch Γ identity-lift for untouched relations skips empty physical plan/Apply and retains source/generation checks"
+    },
+    {
+      "id": "P10",
+      "name": "Query / materialization delta",
+      "input": "relation change and prepared RelExpr",
+      "output": "exact maintained state/delta or unsupported",
+      "owners": [
+        {
+          "path": "crates/kernel-query/src/maintained_plan.rs",
+          "exists": true
+        },
+        {
+          "path": "crates/kernel-query/src/differential_program.rs",
+          "exists": true
+        },
+        {
+          "path": "crates/kernel-plan/src/runtime_impl/bundle/revision_prepare.rs",
+          "exists": true
+        }
+      ],
+      "scope": "KERNEL",
+      "status": "PARTIAL",
+      "invariant": "Exact derivatives; no silent approx/fallback"
+    },
+    {
+      "id": "P11",
+      "name": "History/causal/ownership proof",
+      "input": "source effects, observation capsules, lifecycle",
+      "output": "durable history receipt/causal coverage/proof",
+      "owners": [
+        {
+          "path": "crates/kernel-plan/src/runtime_impl/bundle/cell_durable.rs",
+          "exists": true
+        },
+        {
+          "path": "crates/kernel-plan/src/runtime_impl/durable/schema_walker.rs",
+          "exists": true
+        },
+        {
+          "path": "crates/kernel-lifecycle/src/lib.rs",
+          "exists": true
+        }
+      ],
+      "scope": "KERNEL",
+      "status": "ACTIVE",
+      "invariant": "Causal observers survive migration and rebasing"
+    },
+    {
+      "id": "P12",
+      "name": "Prepared runtime successor",
+      "input": "validated changes + physical/delta/materialization",
+      "output": "PreparedRuntimeRevisionTransition",
+      "owners": [
+        {
+          "path": "crates/kernel-plan/src/runtime_impl/owner_types.rs",
+          "exists": true
+        },
+        {
+          "path": "crates/kernel-plan/src/runtime_impl/bundle/revision_prepare.rs",
+          "exists": true
+        }
+      ],
+      "scope": "KERNEL",
+      "status": "DUPLICATE-RISK",
+      "invariant": "Current bundle still owns Revision + physical + historical"
+    },
+    {
+      "id": "P13",
+      "name": "Durability PREPARE",
+      "input": "prepared descriptor/effect/expected source",
+      "output": "source-bound PREPARE token + LSN",
+      "owners": [
+        {
+          "path": "crates/kernel-durability/src/store/transition.rs",
+          "exists": true
+        },
+        {
+          "path": "crates/kernel-durability/src/wal/file.rs",
+          "exists": true
+        }
+      ],
+      "scope": "KERNEL",
+      "status": "ACTIVE",
+      "invariant": "Reject invalid intent before authoritative publish"
+    },
+    {
+      "id": "P14",
+      "name": "Durability COMMIT + barrier",
+      "input": "prepared tokens and append frames",
+      "output": "COMMIT receipt/LSN after durability barrier",
+      "owners": [
+        {
+          "path": "crates/kernel-durability/src/store/transition.rs",
+          "exists": true
+        },
+        {
+          "path": "crates/kernel-durability/src/wal/file.rs",
+          "exists": true
+        }
+      ],
+      "scope": "KERNEL",
+      "status": "ACTIVE",
+      "invariant": "Two WAL barriers in current production group path"
+    },
+    {
+      "id": "P15",
+      "name": "Runtime publication",
+      "input": "ack receipt + prepared coherent bundle",
+      "output": "single visible revision-pinned Arc snapshot",
+      "owners": [
+        {
+          "path": "crates/kernel-plan/src/runtime_impl/bundle/cell_durable.rs",
+          "exists": true
+        },
+        {
+          "path": "crates/kernel-plan/src/runtime_impl/owner_types.rs",
+          "exists": true
+        }
+      ],
+      "scope": "KERNEL",
+      "status": "DUPLICATE-RISK",
+      "invariant": "No mixed semantic/physical revisions; old and new authorities coexist"
+    },
+    {
+      "id": "P16",
+      "name": "Checkpoint / snapshot persistence",
+      "input": "published state + durability backend",
+      "output": "single-file generation or directory checkpoint",
+      "owners": [
+        {
+          "path": "crates/kernel-durability/src/store/single_file_backend.rs",
+          "exists": true
+        },
+        {
+          "path": "crates/kernel-durability/src/single_file.rs",
+          "exists": true
+        }
+      ],
+      "scope": "KERNEL",
+      "status": "ACTIVE",
+      "invariant": "CONT334 P16 image issue now fail-closes foreign catalog revision, semantic context and relation layout registry, then encodes inherited sparse leaves through root-issued reads; eager full Revision still persists and is decoded; independent full Γ/durable root seal remains OPEN"
+    },
+    {
+      "id": "P17",
+      "name": "Reopen / WAL recovery",
+      "input": "checkpoint + WAL frames + semantic registry",
+      "output": "recovered coherent RuntimeRevisionBundle",
+      "owners": [
+        {
+          "path": "crates/kernel-plan/src/runtime_impl/durable/runtime_open.rs",
+          "exists": true
+        },
+        {
+          "path": "crates/kernel-plan/src/recovery.rs",
+          "exists": true
+        },
+        {
+          "path": "crates/kernel-durability/src/store/single_file_backend.rs",
+          "exists": true
+        }
+      ],
+      "scope": "KERNEL",
+      "status": "DUPLICATE-RISK",
+      "invariant": "CONT303 source-bound recovery borrows B1 from exact DirectRelationSetRoot, never retains an independent witness map; general logical-only replay still maintains a witness chain; eager logical Revision plus historical index remain OPEN for G07; CONT304 direct relation-only WAL folds visit touched Γ witnesses, with root-level epoch transport for untouched relations; mixed lifecycle remains complete"
+    },
+    {
+      "id": "P18",
+      "name": "Pinned current/historical read",
+      "input": "Arc snapshot, requested revision, auth",
+      "output": "ReadContext / historical world / prepared query",
+      "owners": [
+        {
+          "path": "crates/cfmd-runtime/src/runtime.rs",
+          "exists": true
+        },
+        {
+          "path": "crates/cfmd-runtime/src/query.rs",
+          "exists": true
+        },
+        {
+          "path": "crates/kernel-plan/src/runtime_impl/owner_types.rs",
+          "exists": true
+        },
+        {
+          "path": "crates/kernel-plan/src/runtime_impl/bundle/snapshot.rs",
+          "exists": true
+        },
+        {
+          "path": "crates/kernel-plan/src/direct_relation_root.rs",
+          "exists": true
+        }
+      ],
+      "scope": "PUBLIC",
+      "status": "ACTIVE",
+      "invariant": "CONT333 Pinned RelationReadSource consumes root-issued catalog epoch admission for inherited sparse Γ/physical leaf; raw revision-stamped reader rejects inherited leaves; historical is not an alternate current schema authority"
+    },
+    {
+      "id": "P19",
+      "name": "Typed query compilation",
+      "input": "pinned Γ, RelExpr, source schema",
+      "output": "PreparedQuery or certified lowering",
+      "owners": [
+        {
+          "path": "crates/kernel-query/src/prepared_rel.rs",
+          "exists": true
+        },
+        {
+          "path": "crates/kernel-query/src/rel_eval.rs",
+          "exists": true
+        },
+        {
+          "path": "crates/cfmd-runtime/src/query.rs",
+          "exists": true
+        }
+      ],
+      "scope": "KERNEL",
+      "status": "ACTIVE",
+      "invariant": "Exact typed query and checked lowering"
+    },
+    {
+      "id": "P20",
+      "name": "Execute / materialize result",
+      "input": "prepared plan + pinned revision + physical/Γ",
+      "output": "RelationResult + typed objects",
+      "owners": [
+        {
+          "path": "crates/cfmd-runtime/src/runtime.rs",
+          "exists": true
+        },
+        {
+          "path": "crates/kernel-query/src/rel_eval.rs",
+          "exists": true
+        },
+        {
+          "path": "crates/cfmd-runtime/src/object.rs",
+          "exists": true
+        }
+      ],
+      "scope": "PUBLIC",
+      "status": "ACTIVE",
+      "invariant": "Query output extensional equivalence to (S,Γ,M)"
+    },
+    {
+      "id": "P21",
+      "name": "Exact watch publication",
+      "input": "query-result delta + committed revision",
+      "output": "revision-tagged batch/catch-up",
+      "owners": [
+        {
+          "path": "crates/cfmd-runtime/src/runtime.rs",
+          "exists": true
+        },
+        {
+          "path": "crates/kernel-query/src/maintained_plan.rs",
+          "exists": true
+        }
+      ],
+      "scope": "PUBLIC",
+      "status": "ACTIVE",
+      "invariant": "Watch is exact result delta not table-changed notification"
+    },
+    {
+      "id": "X01",
+      "name": "Experimental R&D-130 rooted Bag",
+      "input": "I64 Bag page root + synthetic Γ COUNT",
+      "output": "test-only authenticated receipt",
+      "owners": [
+        {
+          "path": "crates/kernel-plan/src/native_storage.rs",
+          "exists": true
+        }
+      ],
+      "scope": "TEST ONLY",
+      "status": "NOT REPLACEMENT",
+      "invariant": "Cannot substitute for full Γ/Set/history/causal"
+    }
+  ]
+}

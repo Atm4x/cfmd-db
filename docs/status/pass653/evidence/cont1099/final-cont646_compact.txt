@@ -1,0 +1,7 @@
+test tests::cont646_multirelation_source_update_enforces_set_uniqueness_atomically ... ok
+test tests::cont646_root_source_issued_update_preserves_b1_physical_and_i64_index ... ok
+test tests::cont646_root_source_issued_update_rejects_conflicts_before_publication ... ok
+test tests::cont646_set_same_handle_swap_is_order_independent_and_preserves_ids ... ok
+test tests::cont646_source_born_carrier_update_issues_one_full_physical_root ... ok
+test tests::cont646_source_update_refreshes_quotient_without_new_physical_identity ... ok
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 1071 filtered out; finished in 0.03s

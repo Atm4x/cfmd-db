@@ -688,7 +688,11 @@ impl MemoryStore {
         let mut trace = LifecycleTrace {
             base_graph: (*ancestor_revision.state().lifecycle).clone(),
             intent: LifecycleIntent::default(),
-            base_to_descendant: IdentityTransport::identity(&base_ids),
+            // Lifecycle stores a persistent set; identity transport consumes
+            // an ordinary ordered set. Materialize only this boundary's IDs.
+            base_to_descendant: IdentityTransport::identity(
+                &base_ids.iter().copied().collect::<std::collections::BTreeSet<_>>(),
+            ),
         };
         if ancestor == descendant {
             return Ok(trace);
@@ -796,11 +800,11 @@ mod tests {
         state
             .lifecycle
             .keeps_alive
-            .insert(id(1), BTreeSet::from([id(2)]));
+            .insert(id(1), [id(2)].into_iter().collect());
         state
             .model
             .carriers
-            .insert(entity_type, BTreeSet::from([id(2)]));
+            .insert(entity_type, [id(2)].into_iter().collect());
         state.model.fields.insert((field, id(2)), Value::I64(42));
         state
     }
@@ -811,14 +815,14 @@ mod tests {
         let mut state = DatabaseState::default();
         let root = id(1);
         let dead = id(2);
-        state.lifecycle.entities = BTreeSet::from([root, dead]);
+        state.lifecycle.entities = [root, dead].into_iter().collect();
         state.lifecycle.roots.insert(root);
 
         let mut store = MemoryStore::default();
         let revision_id = store.bootstrap(&context, state).unwrap();
         let revision = store.revision(revision_id).unwrap();
         assert_eq!(revision.semantic_revision(), context.revision());
-        assert_eq!(revision.state().lifecycle.entities, BTreeSet::from([root]));
+        assert_eq!(revision.state().lifecycle.entities, [root].into_iter().collect());
         assert_eq!(
             store.head().map(kernel_revision::Revision::id),
             Some(revision_id)
@@ -893,7 +897,7 @@ mod tests {
         initial
             .lifecycle
             .keeps_alive
-            .insert(id(1), BTreeSet::from([id(2)]));
+            .insert(id(1), [id(2)].into_iter().collect());
 
         let mut store = MemoryStore::default();
         let base = store.bootstrap(&context, initial).unwrap();
@@ -1052,7 +1056,7 @@ mod tests {
         state
             .lifecycle
             .keeps_alive
-            .insert(id(1), BTreeSet::from([id(2)]));
+            .insert(id(1), [id(2)].into_iter().collect());
         let base = store.bootstrap(&source, state).unwrap();
 
         let mut left_intent = LifecycleIntent::default();
@@ -1149,7 +1153,7 @@ mod tests {
         state
             .model
             .carriers
-            .insert(entity_type, BTreeSet::from([entity]));
+            .insert(entity_type, [entity].into_iter().collect());
         state
             .model
             .fields
@@ -1207,7 +1211,7 @@ mod tests {
         state
             .lifecycle
             .keeps_alive
-            .insert(id(1), BTreeSet::from([id(2)]));
+            .insert(id(1), [id(2)].into_iter().collect());
         let mut store = MemoryStore::with_semantic_registry(registry);
         let base = store.bootstrap(&source, state).unwrap();
 
@@ -1311,7 +1315,7 @@ mod tests {
         state
             .lifecycle
             .keeps_alive
-            .insert(id(1), BTreeSet::from([id(2)]));
+            .insert(id(1), [id(2)].into_iter().collect());
         let mut store = MemoryStore::with_semantic_registry(registry);
         let base = store.bootstrap(&source, state).unwrap();
 
@@ -1375,7 +1379,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             store.revision(merged).unwrap().state().lifecycle.roots,
-            BTreeSet::from([id(11)])
+            [id(11)].into_iter().collect()
         );
     }
     #[test]
@@ -1501,7 +1505,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             store.revision(merged).unwrap().state().lifecycle.roots,
-            BTreeSet::from([id(11)])
+            [id(11)].into_iter().collect()
         );
     }
 }

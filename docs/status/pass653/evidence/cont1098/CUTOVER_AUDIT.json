@@ -1,0 +1,550 @@
+{
+  "gate_state": "6/7 unchanged; B0/1; B00-B12 0/13; B07 FAIL; B10 OPEN",
+  "changed": [
+    "PASS653_START_HERE.md",
+    "crates/cfmd/tests/cont1086_online_migration.rs",
+    "crates/kernel-durability/src/store/transition.rs",
+    "crates/kernel-plan/src/direct_relation_root.rs",
+    "crates/kernel-plan/src/runtime_impl/bundle/gamma_pair.rs",
+    "crates/kernel-plan/src/runtime_impl/bundle/rowless_durable370.rs",
+    "crates/kernel-plan/src/runtime_impl/durable/admission1090.rs",
+    "crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs",
+    "crates/kernel-plan/src/test_parts/segment_06.rs",
+    "crates/kernel-plan/src/test_parts/segment_07.rs",
+    "crates/kernel-query/src/relation_state.rs"
+  ],
+  "inventory_sites": 135,
+  "lease_supported_class": "narrow fixed-width scalar, exact ordinary relation writer, no query/model/materialization",
+  "test_final": [
+    {
+      "name": "sealed1098",
+      "stage": "final source",
+      "exit": "0",
+      "start": "2026-11-27T20:22:07Z",
+      "end": "2026-11-27T20:23:02Z",
+      "test_counts": [
+        {
+          "status": "ok",
+          "pass": 2,
+          "fail": 0,
+          "skip": 0
+        }
+      ],
+      "failures": [],
+      "log_sha256": "d111f92bd4006444ff4aa258424ef421cb6eecbac09fbcb97ea26e9a47aeabb3"
+    },
+    {
+      "name": "cont1091",
+      "stage": "final source",
+      "exit": "0",
+      "start": "2026-11-27T20:23:03Z",
+      "end": "2026-11-27T20:23:03Z",
+      "test_counts": [
+        {
+          "status": "ok",
+          "pass": 2,
+          "fail": 0,
+          "skip": 0
+        }
+      ],
+      "failures": [
+        "thread 'runtime_impl::cont1091_admission_reservation_cancels_and_bucket_collisions_are_fifo' (6772) panicked at crates/kernel-plan/src/runtime_impl/durable/admission1090.rs:357:9:"
+      ],
+      "log_sha256": "2bd8cfb563295952ba01326b64506eb24226f346aaae7ec50bb3ae9e53eb4a7c"
+    },
+    {
+      "name": "cont1090",
+      "stage": "final source",
+      "exit": "0",
+      "start": "2026-11-27T20:23:03Z",
+      "end": "2026-11-27T20:23:04Z",
+      "test_counts": [
+        {
+          "status": "ok",
+          "pass": 3,
+          "fail": 0,
+          "skip": 0
+        }
+      ],
+      "failures": [
+        "thread '<unnamed>' (6839) panicked at crates/kernel-plan/src/runtime_impl/durable/admission1090.rs:296:74:"
+      ],
+      "log_sha256": "9a528ffd03b0f1be02b22498e7b8b9a97ca379f0b4936b1344868287a133bed7"
+    },
+    {
+      "name": "cont645",
+      "stage": "final source",
+      "exit": "0",
+      "start": "2026-11-27T20:23:04Z",
+      "end": "2026-11-27T20:23:04Z",
+      "test_counts": [
+        {
+          "status": "ok",
+          "pass": 4,
+          "fail": 0,
+          "skip": 0
+        }
+      ],
+      "failures": [],
+      "log_sha256": "207f2360c4023377b0bb717b04144d4ccfcfcf6fe6b10b9d22743253d14fc68b"
+    },
+    {
+      "name": "cont646",
+      "stage": "final source",
+      "exit": "0",
+      "start": "2026-11-27T20:23:04Z",
+      "end": "2026-11-27T20:23:04Z",
+      "test_counts": [
+        {
+          "status": "ok",
+          "pass": 6,
+          "fail": 0,
+          "skip": 0
+        }
+      ],
+      "failures": [],
+      "log_sha256": "8112c86c77d6398dca4a43ec7f6b4432dbe58fdd70950af45b7392256b70b992"
+    },
+    {
+      "name": "cont619",
+      "stage": "final source",
+      "exit": "0",
+      "start": "2026-11-27T20:23:04Z",
+      "end": "2026-11-27T20:23:05Z",
+      "test_counts": [
+        {
+          "status": "ok",
+          "pass": 1,
+          "fail": 0,
+          "skip": 0
+        }
+      ],
+      "failures": [],
+      "log_sha256": "f34edec508c37ff0ac4a6a01cbd4df12c11628b72a0f214401604137fd599eef"
+    },
+    {
+      "name": "migration",
+      "stage": "final source",
+      "exit": "0",
+      "start": "2026-11-27T20:23:05Z",
+      "end": "2026-11-27T20:23:07Z",
+      "test_counts": [
+        {
+          "status": "ok",
+          "pass": 25,
+          "fail": 0,
+          "skip": 0
+        }
+      ],
+      "failures": [],
+      "log_sha256": "d718a3f8f9f7a06248d6533fbdc3e7926dbf338316c7db1ab0eddf18ddd0cd92"
+    },
+    {
+      "name": "rowlocal",
+      "stage": "final source",
+      "exit": "0",
+      "start": "2026-11-27T20:23:07Z",
+      "end": "2026-11-27T20:23:26Z",
+      "test_counts": [
+        {
+          "status": "ok",
+          "pass": 13,
+          "fail": 0,
+          "skip": 0
+        }
+      ],
+      "failures": [],
+      "log_sha256": "82cd2c258d40d122b4c13808d7a85bfdcb6ad2fde8f1077114afcf0b9098a42f"
+    },
+    {
+      "name": "gamma",
+      "stage": "final source",
+      "exit": "0",
+      "start": "2026-11-27T20:23:26Z",
+      "end": "2026-11-27T20:23:47Z",
+      "test_counts": [
+        {
+          "status": "ok",
+          "pass": 80,
+          "fail": 0,
+          "skip": 8
+        }
+      ],
+      "failures": [],
+      "log_sha256": "db90e55422b86701d9048efbf9c85f43f1bfc19fd17ba8686ae9718fa3b8feab"
+    },
+    {
+      "name": "retention",
+      "stage": "final source",
+      "exit": "0",
+      "start": "2026-11-27T20:23:47Z",
+      "end": "2026-11-27T20:23:48Z",
+      "test_counts": [
+        {
+          "status": "ok",
+          "pass": 15,
+          "fail": 0,
+          "skip": 2
+        }
+      ],
+      "failures": [],
+      "log_sha256": "853a6971e0b16b67a530bbb45bd17aa36cba5340786f7e2081676a24c68bf129"
+    },
+    {
+      "name": "cont723_joint_query_rowlocal_checkpoint_compaction_cold_provenance",
+      "stage": "final source",
+      "exit": "0",
+      "start": "2026-11-27T20:23:48Z",
+      "end": "2026-11-27T20:23:50Z",
+      "test_counts": [
+        {
+          "status": "ok",
+          "pass": 1,
+          "fail": 0,
+          "skip": 0
+        }
+      ],
+      "failures": [],
+      "log_sha256": "e4fdc79703fefafc6d475bc88629ed61c7a6ef99ecd3cb92d6925738b969ce29"
+    },
+    {
+      "name": "cont866",
+      "stage": "final source",
+      "exit": "0",
+      "start": "2026-11-27T20:23:50Z",
+      "end": "2026-11-27T20:23:50Z",
+      "test_counts": [
+        {
+          "status": "ok",
+          "pass": 1,
+          "fail": 0,
+          "skip": 0
+        }
+      ],
+      "failures": [],
+      "log_sha256": "54d320a051775a12b40838fd02b446fc98637be7c9e7e940cd4453f26b4f53a0"
+    },
+    {
+      "name": "cont868",
+      "stage": "final source",
+      "exit": "0",
+      "start": "2026-11-27T20:23:50Z",
+      "end": "2026-11-27T20:23:51Z",
+      "test_counts": [
+        {
+          "status": "ok",
+          "pass": 1,
+          "fail": 0,
+          "skip": 0
+        }
+      ],
+      "failures": [],
+      "log_sha256": "939986b173869769401174acbc5066f9173347629be9d239b62f96268bbf1724"
+    },
+    {
+      "name": "cont1084",
+      "stage": "final source",
+      "exit": "0",
+      "start": "2026-11-27T20:24:04Z",
+      "end": "2026-11-27T20:24:04Z",
+      "test_counts": [
+        {
+          "status": "ok",
+          "pass": 1,
+          "fail": 0,
+          "skip": 0
+        }
+      ],
+      "failures": [],
+      "log_sha256": "42b1eac2ebb2125aee8b9c0e5c0a0d8535fdd9d324b457b374ab498e1ed6d4d8"
+    },
+    {
+      "name": "cont1073",
+      "stage": "final source",
+      "exit": "0",
+      "start": "2026-11-27T20:24:05Z",
+      "end": "2026-11-27T20:24:05Z",
+      "test_counts": [
+        {
+          "status": "ok",
+          "pass": 2,
+          "fail": 0,
+          "skip": 0
+        }
+      ],
+      "failures": [],
+      "log_sha256": "4a817dc61da66a642e0ea9ab2fd30d8c343c35f975ccb12fd00218a2a6fd21fd"
+    },
+    {
+      "name": "cont1087",
+      "stage": "final source",
+      "exit": "0",
+      "start": "2026-11-27T20:24:05Z",
+      "end": "2026-11-27T20:24:07Z",
+      "test_counts": [
+        {
+          "status": "ok",
+          "pass": 3,
+          "fail": 0,
+          "skip": 0
+        }
+      ],
+      "failures": [],
+      "log_sha256": "c8f15e40e081009077ae7fe3aa58a92273b6d5240eaf576b0223fde4e8e3439a"
+    },
+    {
+      "name": "cont1096",
+      "stage": "final source",
+      "exit": "0",
+      "start": "2026-11-27T20:24:07Z",
+      "end": "2026-11-27T20:24:11Z",
+      "test_counts": [
+        {
+          "status": "ok",
+          "pass": 1,
+          "fail": 0,
+          "skip": 0
+        }
+      ],
+      "failures": [],
+      "log_sha256": "faff11eb213eeb619c35b6f1fb71a97e86d519399fc04c7d95add49ef625a482"
+    },
+    {
+      "name": "cont1097",
+      "stage": "final source",
+      "exit": "0",
+      "start": "2026-11-27T20:24:11Z",
+      "end": "2026-11-27T20:24:12Z",
+      "test_counts": [
+        {
+          "status": "ok",
+          "pass": 1,
+          "fail": 0,
+          "skip": 0
+        }
+      ],
+      "failures": [],
+      "log_sha256": "a31a7e052589aea14d5b909879d4736b14d200a151500e0c17f7650091d24794"
+    },
+    {
+      "name": "replication",
+      "stage": "final source",
+      "exit": "0",
+      "start": "2026-11-27T20:24:12Z",
+      "end": "2026-11-27T20:24:12Z",
+      "test_counts": [
+        {
+          "status": "ok",
+          "pass": 2,
+          "fail": 0,
+          "skip": 0
+        }
+      ],
+      "failures": [],
+      "log_sha256": "bb3ef31e7e223174b6eb4a559e264f4122aa4ecefc0d73964ddb3ff11c4909fd"
+    },
+    {
+      "name": "inverse",
+      "stage": "final source",
+      "exit": "0",
+      "start": "2026-11-27T20:24:12Z",
+      "end": "2026-11-27T20:24:17Z",
+      "test_counts": [
+        {
+          "status": "ok",
+          "pass": 36,
+          "fail": 0,
+          "skip": 0
+        }
+      ],
+      "failures": [],
+      "log_sha256": "44fa1c623a9a5ea30d1ae8289f52f8926f931b81ba72d124a0b9edb13f0a4980"
+    },
+    {
+      "name": "checkpoint",
+      "stage": "final source",
+      "exit": "124",
+      "start": "2026-11-27T20:24:17Z",
+      "end": "2026-11-27T20:24:57Z",
+      "test_counts": [],
+      "failures": [],
+      "log_sha256": "3a41a0d7c9e176806745bc710bd4b5a2e136220e93e7bd2634fe26c40ba8f58e"
+    },
+    {
+      "name": "phase",
+      "stage": "final source",
+      "exit": "0",
+      "start": null,
+      "end": null,
+      "test_counts": [
+        {
+          "status": "ok",
+          "pass": 1,
+          "fail": 0,
+          "skip": 0
+        }
+      ],
+      "failures": [],
+      "log_sha256": "6e19a8793d6791c8d7589a5e1de1609cd936342202e6220d63f3cbca2212d048"
+    },
+    {
+      "name": "phase-scale",
+      "stage": "final source",
+      "exit": "0",
+      "start": "2026-11-27T20:24:28Z",
+      "end": "2026-11-27T20:24:33Z",
+      "test_counts": [
+        {
+          "status": "ok",
+          "pass": 1,
+          "fail": 0,
+          "skip": 0
+        }
+      ],
+      "failures": [],
+      "log_sha256": "36fb7da6c51c428044988d968ca35634a57bbb2a8e10db44cdbcd214d268ed63"
+    },
+    {
+      "name": "public-targeted",
+      "stage": "final source",
+      "exit": "0",
+      "start": "2026-11-27T20:25:57Z",
+      "end": "2026-11-27T20:26:02Z",
+      "test_counts": [
+        {
+          "status": "ok",
+          "pass": 6,
+          "fail": 0,
+          "skip": 0
+        },
+        {
+          "status": "ok",
+          "pass": 7,
+          "fail": 0,
+          "skip": 0
+        }
+      ],
+      "failures": [],
+      "log_sha256": "d7d884912bf510063572286189be2782324183343d437bf38e037890763bfddc"
+    },
+    {
+      "name": "public-two-migrations",
+      "stage": "final source",
+      "exit": "0",
+      "start": "2026-11-27T20:26:21Z",
+      "end": "2026-11-27T20:26:25Z",
+      "test_counts": [
+        {
+          "status": "ok",
+          "pass": 8,
+          "fail": 0,
+          "skip": 0
+        }
+      ],
+      "failures": [],
+      "log_sha256": "d948d160e92e143ba16e7da963e45856488f4991ca63c40e9ea046627624e420"
+    },
+    {
+      "name": "public-debug",
+      "stage": "final source",
+      "exit": "0",
+      "start": "2026-11-27T20:24:47Z",
+      "end": "2026-11-27T20:25:43Z",
+      "test_counts": [],
+      "failures": [],
+      "log_sha256": "daca6f861b72da41d62ae63ae0e21da4cc3d636eb3a3d6503c92f229393e177b"
+    },
+    {
+      "name": "debug-admission-1",
+      "stage": "final source",
+      "exit": "0",
+      "start": "2026-11-27T20:25:43Z",
+      "end": "2026-11-27T20:25:43Z",
+      "test_counts": [],
+      "failures": [],
+      "log_sha256": "a6f7f9d17501475345be8eea0b204a64fb568bd7f4387d1acfe18124528ffc09"
+    },
+    {
+      "name": "debug-admission-4",
+      "stage": "final source",
+      "exit": "0",
+      "start": "2026-11-27T20:25:43Z",
+      "end": "2026-11-27T20:25:44Z",
+      "test_counts": [],
+      "failures": [],
+      "log_sha256": "fef31ac27a205cbdb07882769780b0093cbd66b58c9701d12bd5dc677f410ca3"
+    },
+    {
+      "name": "debug-admission-16",
+      "stage": "final source",
+      "exit": "0",
+      "start": "2026-11-27T20:25:44Z",
+      "end": "2026-11-27T20:25:44Z",
+      "test_counts": [],
+      "failures": [],
+      "log_sha256": "5c7a748f39e7711f856d9cb937ad69ebff12d14b55aac86771e2120fc65baf34"
+    },
+    {
+      "name": "release",
+      "stage": "final source",
+      "exit": "143",
+      "start": "2026-11-27T20:23:03Z",
+      "end": "2026-11-27T20:27:47Z",
+      "test_counts": [],
+      "failures": [],
+      "log_sha256": "bfe299f1cb730f6d2e499f124a5c8e345d387792b3b295280e632d7a5628062b"
+    },
+    {
+      "name": "admission-1",
+      "stage": "final source",
+      "exit": "NOT COMPLETED",
+      "start": null,
+      "end": null,
+      "test_counts": [],
+      "failures": [],
+      "log_sha256": null
+    },
+    {
+      "name": "admission-4",
+      "stage": "final source",
+      "exit": "NOT COMPLETED",
+      "start": null,
+      "end": null,
+      "test_counts": [],
+      "failures": [],
+      "log_sha256": null
+    },
+    {
+      "name": "admission-16",
+      "stage": "final source",
+      "exit": "NOT COMPLETED",
+      "start": null,
+      "end": null,
+      "test_counts": [],
+      "failures": [],
+      "log_sha256": null
+    },
+    {
+      "name": "sqlite-scalar",
+      "stage": "final source",
+      "exit": "NOT COMPLETED",
+      "start": null,
+      "end": null,
+      "test_counts": [],
+      "failures": [],
+      "log_sha256": null
+    },
+    {
+      "name": "sqlite-gamma",
+      "stage": "final source",
+      "exit": "NOT COMPLETED",
+      "start": null,
+      "end": null,
+      "test_counts": [],
+      "failures": [],
+      "log_sha256": null
+    }
+  ],
+  "no_time_bound": true,
+  "full_recertification": false
+}

@@ -1,0 +1,29 @@
+{
+  "input_sha256": "b80a54f5fa45878957f99df2a7146a009ded514c2ba3d65d81428c3bdc0ca733",
+  "input_manifest": "4432/4432",
+  "input_crc": "PASS",
+  "modified_non_evidence": [
+    "PASS653_START_HERE.md",
+    "crates/kernel-durability/src/lib.rs",
+    "crates/kernel-durability/src/store.rs",
+    "crates/kernel-durability/src/store/bootstrap.rs",
+    "crates/kernel-durability/src/store/causal_ledger.rs",
+    "crates/kernel-durability/src/store/recovery.rs",
+    "crates/kernel-durability/src/store/retention_cut735.rs",
+    "crates/kernel-durability/src/store/retention_cut748.rs",
+    "crates/kernel-durability/src/store/single_file_backend.rs",
+    "crates/kernel-durability/src/store/tests.rs",
+    "crates/kernel-plan/src/direct_relation_root.rs",
+    "crates/kernel-plan/src/runtime_impl/bundle/gamma_pair.rs",
+    "crates/kernel-plan/src/runtime_impl/bundle/revision_build.rs",
+    "crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs",
+    "crates/kernel-plan/src/test_parts/segment_07.rs",
+    "docs/status/pass653/GATE_SQLITE_PERFORMANCE.md"
+  ],
+  "added": [],
+  "removed": [],
+  "unchanged_non_evidence": 4374,
+  "patch_sha256": "bc5ad21f32826b27a4a19eab7e295b3b3c38570bc877830fbded7ded01dd6730",
+  "patch_forward": "PASS exact",
+  "patch_reverse": "PASS exact"
+}

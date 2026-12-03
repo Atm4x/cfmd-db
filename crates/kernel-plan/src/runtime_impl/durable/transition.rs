@@ -1,4 +1,106 @@
 impl PreparedRuntimeRevisionTransition {
+    pub(crate) fn durable_physical_transition187(
+        &self,
+    ) -> Result<kernel_durability::DurablePhysicalTransitionImage, PhysicalExecutionError> {
+        let revision = self.candidate.revision();
+        let physical = self.candidate.physical_direct_root();
+        let incremental = self.source_context.schema.revision
+            == revision.semantic_context().schema.revision
+            && matches!(
+                self.descriptor.change(),
+                RevisionCommitChange::RelationData { .. }
+                    | RevisionCommitChange::MixedRevision { .. }
+            );
+        if physical.revision() != revision.id()
+            || self.target_revision() != revision.id()
+            || self.source_revision() >= self.target_revision()
+            || physical.semantic_context() != revision.semantic_context()
+            || (!incremental
+                && physical.relation_count()
+                    != revision.semantic_context().schema.relations().count())
+        {
+            return Err(PhysicalExecutionError::InvalidRevisionTransition);
+        }
+        if incremental {
+            if !self
+                .descriptor
+                .target()
+                .schema_binding()
+                .same_authority(revision.schema_binding())
+            {
+                return Err(PhysicalExecutionError::StalePreparedTransition);
+            }
+            // The only legal incremental producer is P09. Its weak, source-
+            // issued admission binds this immutable physical successor without
+            // repeating the all-relations P16 scan from CONT337.
+            self.p09_admission338
+                .as_ref()
+                .ok_or(PhysicalExecutionError::InvalidRevisionTransition)?
+                .admit(
+                    &self.candidate.physical,
+                    self.source_revision(),
+                    self.target_revision(),
+                    &self.candidate.relation_layouts,
+                    revision.schema_binding(),
+                )?;
+            let mut receipts = Vec::new();
+            if matches!(
+                self.descriptor.change(),
+                RevisionCommitChange::MixedRevision { .. }
+            ) {
+                for receipt in &self.physical_receipts196 {
+                    receipts.push(kernel_durability::DurablePhysicalRelationImage {
+                        relation: receipt.relation,
+                        next_occurrence_slot: u64::try_from(physical.relation(receipt.relation)
+                            .ok_or(PhysicalExecutionError::MissingRuntimeRelationBinding(receipt.relation))?
+                            .occurrence().next_occurrence_slot())
+                            .map_err(|_| PhysicalExecutionError::InvalidRevisionTransition)?,
+                        bytes: receipt.encode()?.into(),
+                    });
+                }
+                receipts.sort_by_key(|receipt| receipt.relation);
+            }
+            return Ok(kernel_durability::DurablePhysicalTransitionImage {
+                incremental: true,
+                source_revision: self.source_revision(),
+                target_revision: self.target_revision(),
+                target_schema_revision: revision.semantic_context().schema.revision,
+                relations: std::sync::Arc::new(receipts),
+                transition_receipt438: None,
+                row_local_preimages718:Default::default(),
+                source_issued_finite656: false,
+                source_issued_query722: false,
+                original_target_physical_digest819: None,
+            });
+        }
+        // Full/schema-transition images already enumerate all relations.
+        // They are not admitted by the sparse P09 proof.
+        self.candidate.certify_relation_layout_registry()?;
+        for definition in revision.semantic_context().schema.relations() {
+            let pinned = physical.pin_relation_epoch307(definition.id)?;
+            if self.candidate.relation_layouts.get(&definition.id)
+                != Some(&pinned.source().layout())
+            {
+                return Err(PhysicalExecutionError::LogicalPhysicalStateMismatch(
+                    definition.id,
+                ));
+            }
+        }
+        let relations = physical.durable_physical_images324()?;
+        Ok(kernel_durability::DurablePhysicalTransitionImage {
+            incremental: false,
+            source_revision: self.source_revision(),
+            target_revision: self.target_revision(),
+            target_schema_revision: revision.semantic_context().schema.revision,
+            relations: std::sync::Arc::new(relations),
+            transition_receipt438: None,
+            row_local_preimages718:Default::default(),
+            source_issued_finite656: false,
+            source_issued_query722: false,
+            original_target_physical_digest819: None,
+})
+    }
+
     #[must_use]
     pub fn with_causal_observations(
         mut self,
@@ -53,6 +155,28 @@ impl PreparedRuntimeRevisionTransition {
         self
     }
 
+    /// The only full target is the prepared candidate. The descriptor owns
+    /// independent, rowless semantic authority and must agree before encoding.
+    pub(crate) fn durable_descriptor_from_candidate362(
+        &self,
+        transaction_id: kernel_types::ClientTransactionId,
+        registry: &kernel_semantics::SemanticRegistry,
+    ) -> Result<kernel_durability::DurableRevisionDescriptor, kernel_durability::DurabilityError>
+    {
+        let history = &self.source_historical;
+        if self.descriptor.relational_causal_observations().iter().any(|observation| {
+            history.lineage_floor != Some(observation.observed_revision)
+                && !history.exact_effects.contains_key(&observation.observed_revision)
+        }) {
+            return Err(kernel_durability::DurabilityError::Protocol {
+                offset: 0,
+                reason: "relational observation lacks current source-issued historical lineage",
+            });
+        }
+        self.descriptor
+            .durable_descriptor(self.candidate.revision(), transaction_id, registry)
+    }
+
     #[must_use]
     pub const fn descriptor(&self) -> &RevisionCommitDescriptor {
         &self.descriptor
@@ -73,7 +197,7 @@ impl PreparedRuntimeRevisionTransition {
     /// changed relations; unaffected materializations are carried forward by the
     /// runtime bundle without rebinding or re-execution.
     #[must_use]
-    pub const fn output_deltas(&self) -> &BTreeMap<kernel_types::MaterializationId, RelationDelta> {
+    pub const fn output_deltas(&self) -> &MaterializationOutputDeltaMap {
         &self.output_deltas
     }
 
@@ -87,7 +211,7 @@ impl PreparedRuntimeRevisionTransition {
         registry: &kernel_semantics::SemanticRegistry,
     ) -> Result<OrderedViewSnapshot, OrderedViewError> {
         if snapshot.revision != self.source_revision()
-            || snapshot.semantic_context != *self.candidate.revision().semantic_context()
+            || snapshot.semantic_context.context() != self.candidate.revision().semantic_context()
         {
             return Err(OrderedViewError::SnapshotBindingMismatch);
         }
@@ -98,9 +222,9 @@ impl PreparedRuntimeRevisionTransition {
         if maintained.query() != &snapshot.logical {
             return Err(OrderedViewError::MaterializationQueryMismatch);
         }
-        snapshot.advance_with_delta(
+        snapshot.advance_with_publication(
             self.target_revision(),
-            self.output_deltas.get(&materialization),
+            &self.output_deltas, materialization,
             registry,
         )
     }
@@ -233,7 +357,7 @@ impl SealedRuntimeRevisionTransition<'_> {
     }
 
     #[must_use]
-    pub const fn output_deltas(&self) -> &BTreeMap<kernel_types::MaterializationId, RelationDelta> {
+    pub const fn output_deltas(&self) -> &MaterializationOutputDeltaMap {
         &self.output_deltas
     }
 
@@ -245,7 +369,7 @@ impl SealedRuntimeRevisionTransition<'_> {
     /// Infallible reader-visible publication. No semantic validation, freshness
     /// check, row lookup or index planning occurs after the seal boundary.
     #[must_use]
-    pub fn publish(mut self) -> BTreeMap<kernel_types::MaterializationId, RelationDelta> {
+    pub fn publish(mut self) -> MaterializationOutputDeltaMap {
         *self.live = RuntimeRevisionCellState::Serving(Arc::new(self.candidate));
         self.output_deltas
     }

@@ -1,0 +1,293 @@
+--- /mnt/data/cfmd_stage22_work/tools/cfmd_persistent_stage21_baseline/src/vector.rs	2026-11-13 22:58:00.000000000 +0000
++++ /mnt/data/cfmd_stage22_work/crates/kernel-persistent/src/vector.rs	2026-11-14 00:06:13.148940526 +0000
+@@ -144,7 +144,11 @@
+                         .clone()
+                 });
+                 let page = mutable_page(&mut self.root, self.levels, page_index);
+-                page.remove(if page_index == first_page { index % PAGE_SIZE } else { 0 });
++                page.remove(if page_index == first_page {
++                    index % PAGE_SIZE
++                } else {
++                    0
++                });
+                 if let Some(value) = successor {
+                     page.push(value);
+                 }
+@@ -170,10 +174,17 @@
+             mutable_page(&mut self.root, self.levels, left / PAGE_SIZE)
+                 .swap(left % PAGE_SIZE, right % PAGE_SIZE);
+         } else {
+-            let left_value = self[left].clone();
+-            let right_value = self[right].clone();
+-            self.set(left, right_value);
+-            self.set(right, left_value);
++            let (first, second) = (left.min(right), left.max(right));
++            let (first_page, second_page) = mutable_two_pages(
++                &mut self.root,
++                self.levels,
++                first / PAGE_SIZE,
++                second / PAGE_SIZE,
++            );
++            std::mem::swap(
++                &mut first_page[first % PAGE_SIZE],
++                &mut second_page[second % PAGE_SIZE],
++            );
+         }
+     }
+ 
+@@ -184,16 +195,23 @@
+             return self.pop_last();
+         }
+         self.clear_cache();
+-        let removed = self[index].clone();
+-        if index / PAGE_SIZE == last_index / PAGE_SIZE {
++        let removed = if index / PAGE_SIZE == last_index / PAGE_SIZE {
+             mutable_page(&mut self.root, self.levels, index / PAGE_SIZE)
+-                .swap_remove(index % PAGE_SIZE);
+-            self.len -= 1;
++                .swap_remove(index % PAGE_SIZE)
+         } else {
+-            let last = self[last_index].clone();
+-            self.set(index, last);
+-            self.pop_last();
++            let (first_page, last_page) = mutable_two_pages(
++                &mut self.root,
++                self.levels,
++                index / PAGE_SIZE,
++                last_index / PAGE_SIZE,
++            );
++            let tail = last_page.pop().expect("persistent last page has a value");
++            std::mem::replace(&mut first_page[index % PAGE_SIZE], tail)
++        };
++        if last_index % PAGE_SIZE == 0 {
++            prune_suffix(&mut self.root, self.levels, last_index / PAGE_SIZE);
+         }
++        self.len -= 1;
+         removed
+     }
+ 
+@@ -850,12 +868,7 @@
+ 
+ /// Installs an append-only leaf with path COW: private branches are reused,
+ /// and shared branches are copied only when a retained snapshot owns them.
+-fn install_page<T: Clone>(
+-    root: &mut Arc<Node<T>>,
+-    levels: usize,
+-    page_index: usize,
+-    page: Vec<T>,
+-) {
++fn install_page<T: Clone>(root: &mut Arc<Node<T>>, levels: usize, page_index: usize, page: Vec<T>) {
+     if Arc::strong_count(root) > 1 {
+         diagnostics::vec_child_cow();
+     }
+@@ -921,13 +934,85 @@
+     }
+ }
+ 
++/// Borrows distinct leaves together by splitting their first different radix
++/// child. Shared paths are copied only when they are about to be mutated.
++fn mutable_two_pages<T: Clone>(
++    root: &mut Arc<Node<T>>,
++    levels: usize,
++    first_page: usize,
++    second_page: usize,
++) -> (&mut Vec<T>, &mut Vec<T>) {
++    assert!(
++        first_page < second_page,
++        "page order must be strictly increasing"
++    );
++    mutable_two_pages_path(root, levels, first_page, second_page, true)
++}
++
++fn mutable_two_pages_path<T: Clone>(
++    root: &mut Arc<Node<T>>,
++    levels: usize,
++    first_page: usize,
++    second_page: usize,
++    at_root: bool,
++) -> (&mut Vec<T>, &mut Vec<T>) {
++    if Arc::strong_count(root) > 1 {
++        if at_root {
++            diagnostics::vec_root_cow();
++        } else {
++            diagnostics::vec_child_cow();
++        }
++    }
++    let Node::Branch(children) = Arc::make_mut(root) else {
++        unreachable!("persistent vector radix node must be a branch")
++    };
++    let divisor = page_capacity(levels.saturating_sub(1));
++    let first_slot = (first_page / divisor) % BRANCH;
++    let second_slot = (second_page / divisor) % BRANCH;
++    if first_slot == second_slot {
++        let child = children[first_slot]
++            .as_mut()
++            .expect("existing shared radix prefix");
++        return mutable_two_pages_path(
++            child,
++            levels - 1,
++            first_page % divisor,
++            second_page % divisor,
++            false,
++        );
++    }
++    let (left_children, right_children) = children.split_at_mut(second_slot);
++    let left = left_children[first_slot]
++        .as_mut()
++        .expect("existing first radix child");
++    let right = right_children[0]
++        .as_mut()
++        .expect("existing second radix child");
++    if levels == 1 {
++        if Arc::strong_count(left) > 1 {
++            diagnostics::vec_child_cow();
++        }
++        if Arc::strong_count(right) > 1 {
++            diagnostics::vec_child_cow();
++        }
++        let Node::Leaf(first) = Arc::make_mut(left) else {
++            unreachable!("first radix child must be a leaf")
++        };
++        let Node::Leaf(second) = Arc::make_mut(right) else {
++            unreachable!("second radix child must be a leaf")
++        };
++        (first, second)
++    } else {
++        (
++            mutable_page_path(left, levels - 1, first_page % divisor, false),
++            mutable_page_path(right, levels - 1, second_page % divisor, false),
++        )
++    }
++}
++
+ /// Drops an entire suffix of radix leaves in one depth-bounded traversal.
+ /// Whole subtrees are detached, while a shared boundary path is COW-copied.
+-fn prune_suffix<T: Clone>(
+-    node: &mut Arc<Node<T>>,
+-    levels: usize,
+-    first_removed_page: usize,
+-) {
++fn prune_suffix<T: Clone>(node: &mut Arc<Node<T>>, levels: usize, first_removed_page: usize) {
+     prune_suffix_path(node, levels, first_removed_page, true);
+ }
+ 
+@@ -1061,7 +1146,10 @@
+         assert_eq!(values[254], 254);
+         assert_eq!(values[255], 77);
+         assert_eq!(values[514], 77);
+-        assert_eq!(values.changed_indices(&original), (255..515).collect::<Vec<_>>());
++        assert_eq!(
++            values.changed_indices(&original),
++            (255..515).collect::<Vec<_>>()
++        );
+         values.truncate(257);
+         values.resize_with(521, || 19);
+         assert_eq!(values[256], 77);
+@@ -1084,7 +1172,10 @@
+         values.swap(1, 2);
+         values.swap_remove(7);
+         assert_eq!(root_ptr, Arc::as_ptr(&values.root));
+-        assert_eq!(leaf_ptr, Arc::as_ptr(leaf_arc(&values.root, values.levels, 0).unwrap()));
++        assert_eq!(
++            leaf_ptr,
++            Arc::as_ptr(leaf_arc(&values.root, values.levels, 0).unwrap())
++        );
+         let snapshot = values.clone();
+         values.swap(1, 33);
+         assert_eq!(snapshot[1], 2);
+@@ -1145,3 +1236,95 @@
+         }
+     }
+ }
++
++#[cfg(test)]
++mod stage22_move_aware_tests {
++    use super::PersistentVecStorage;
++    use std::sync::Arc;
++
++    #[test]
++    fn disjoint_leaf_swap_moves_string_payload_without_cloning() {
++        let mut values = PersistentVecStorage::<String, 8>::from_vec(
++            (0..300)
++                .map(|i| format!("{i:04}-{}", "z".repeat(256)))
++                .collect(),
++        );
++        let left_address = values[3].as_ptr();
++        let right_address = values[291].as_ptr();
++        values.swap(291, 3);
++        assert_eq!(values[291].as_ptr(), left_address);
++        assert_eq!(values[3].as_ptr(), right_address);
++        let original = values.clone();
++        values.swap(5, 289);
++        assert_eq!(original[5].as_str(), "0005-".to_owned() + &"z".repeat(256));
++        assert_eq!(
++            original[289].as_str(),
++            "0289-".to_owned() + &"z".repeat(256)
++        );
++        assert_ne!(original[5], values[5]);
++        assert_eq!(values.len(), 300);
++    }
++
++    #[test]
++    fn cross_leaf_swap_remove_moves_tail_string_and_preserves_history() {
++        let mut values = PersistentVecStorage::<String, 8>::from_vec(
++            (0..274)
++                .map(|i| format!("{i}-{}", "q".repeat(384)))
++                .collect(),
++        );
++        let tail_address = values[273].as_ptr();
++        let removed_address = values[17].as_ptr();
++        let removed = values.swap_remove(17);
++        assert_eq!(removed.as_ptr(), removed_address);
++        assert_eq!(values[17].as_ptr(), tail_address);
++        assert_eq!(values.len(), 273);
++        let snapshot = values.clone();
++        values.swap_remove(13);
++        assert_eq!(snapshot.len(), 273);
++        assert_eq!(snapshot[13].as_str(), format!("13-{}", "q".repeat(384)));
++        assert_eq!(snapshot[17].as_str(), format!("273-{}", "q".repeat(384)));
++    }
++
++    #[test]
++    fn remove_preserves_values_and_cow_across_radix_siblings() {
++        let mut origin: Vec<String> = (0..1033)
++            .map(|i| format!("{i}-{}", "r".repeat(256)))
++            .collect();
++        let mut values = PersistentVecStorage::<String, 8>::from_vec(origin.clone());
++        let expected = origin.remove(3);
++        let actual = values.remove(3);
++        assert_eq!(actual, expected);
++        assert_eq!(values.iter().cloned().collect::<Vec<_>>(), origin);
++        let historical = values.clone();
++        let mut next = origin.clone();
++        for index in [1031, 1023, 255, 32, 7, 0] {
++            let removed = next.remove(index);
++            assert_eq!(values.remove(index), removed);
++        }
++        assert_eq!(values.iter().cloned().collect::<Vec<_>>(), next);
++        assert_eq!(historical.iter().cloned().collect::<Vec<_>>(), origin);
++        assert!(!values.shares_page_with(&historical, 16));
++    }
++
++    #[test]
++    fn no_shared_page_is_destroyed_during_cross_leaf_move() {
++        let mut values = PersistentVecStorage::<Arc<[u8]>, 8>::from_vec(
++            (0..1040)
++                .map(|i| Arc::<[u8]>::from(vec![(i % 256) as u8; 128]))
++                .collect(),
++        );
++        let snapshot = values.clone();
++        let mut expected = values.iter().cloned().collect::<Vec<_>>();
++        expected.swap(1, 1038);
++        values.swap(1, 1038);
++        expected.swap_remove(7);
++        values.swap_remove(7);
++        expected.remove(12);
++        values.remove(12);
++        assert_eq!(values.iter().cloned().collect::<Vec<_>>(), expected);
++        assert_eq!(snapshot.len(), 1040);
++        for index in [0, 1, 7, 12, 256, 1038, 1039] {
++            assert_eq!(snapshot[index][0], (index % 256) as u8);
++        }
++    }
++}

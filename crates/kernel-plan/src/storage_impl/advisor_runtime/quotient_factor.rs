@@ -57,10 +57,9 @@ fn semantic_quotient_factor_advice_choices(
                 None,
             )
         } else {
-            let relation = store.installed(binding.relation, binding.layout)?;
             let candidate = MaterializedSemanticQuotientFactorState::build(
                 binding.clone(),
-                relation,
+                store,
                 context,
                 registry,
             )?;

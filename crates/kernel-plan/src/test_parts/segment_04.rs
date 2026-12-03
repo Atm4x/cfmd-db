@@ -204,8 +204,8 @@ fn install_cyclic_text_rows(
                 relation,
                 binding,
                 NativeRelation::typed_columnar(vec![
-                    NativeColumn::Text(first.clone().into()),
-                    NativeColumn::Text(second.clone().into()),
+                    NativeColumn::Text(first.clone().into_iter().map(kernel_model::PayloadText::from).collect::<Vec<_>>().into()),
+                    NativeColumn::Text(second.clone().into_iter().map(kernel_model::PayloadText::from).collect::<Vec<_>>().into()),
                 ])
                 .unwrap(),
             )
@@ -215,7 +215,7 @@ fn install_cyclic_text_rows(
             first
                 .into_iter()
                 .zip(second)
-                .map(|(first, second)| vec![Value::Text(first), Value::Text(second)])
+                .map(|(first, second)| vec![Value::Text(first.into()), Value::Text(second.into())])
                 .collect(),
         );
     }
@@ -823,7 +823,7 @@ fn structural_gamma_quotient_factors_are_materialized_and_delta_maintained() {
         equivalence: structural,
     };
     let prepared = prepare_with_catalog(logical.clone(), &context, &registry, &catalog).unwrap();
-    let option_text = |value: &str| Value::Option(Some(Box::new(Value::Text(value.into()))));
+    let option_text = |value: &str| Value::Option(Some(kernel_model::PayloadBox::new(Value::Text(value.into()))));
     let relation_rows = [
         vec![vec![option_text("Alpha")], vec![option_text("Beta")]],
         vec![vec![option_text("alpha")], vec![option_text("beta")]],
@@ -910,7 +910,7 @@ fn structural_observable_atom_drives_persisted_join_without_primitive_gate() {
         id: LayoutId(1_211),
         family: LayoutFamily::RowStore,
     };
-    let option_text = |value: &str| Value::Option(Some(Box::new(Value::Text(value.into()))));
+    let option_text = |value: &str| Value::Option(Some(kernel_model::PayloadBox::new(Value::Text(value.into()))));
     let left_rows = vec![vec![option_text("ALPHA")], vec![option_text("missing")]];
     let mut right_rows = vec![vec![option_text("Alpha")], vec![option_text("alpha")]];
     for index in 0..126 {
@@ -994,7 +994,7 @@ fn persisted_structural_semantic_index_is_consumed_and_delta_maintained() {
         id: LayoutId(1_220),
         family: LayoutFamily::RowStore,
     };
-    let option_text = |value: &str| Value::Option(Some(Box::new(Value::Text(value.into()))));
+    let option_text = |value: &str| Value::Option(Some(kernel_model::PayloadBox::new(Value::Text(value.into()))));
     let mut rows = vec![vec![option_text("Alpha")], vec![option_text("alpha")]];
     for index in 0..64 {
         rows.push(vec![option_text(&format!("other-{index}"))]);

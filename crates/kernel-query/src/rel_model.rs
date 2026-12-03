@@ -4,6 +4,58 @@ use kernel_model::Value;
 
 pub type Row = Vec<Value>;
 
+/// Borrowed scan from the published revision authority. A visitor does not
+/// acquire a second row owner; its values remain scoped to the scan operation.
+pub trait RelationReadSource {
+    fn visit_rows(
+        &self,
+        relation: kernel_types::SemanticId,
+        visitor: &mut dyn FnMut(&[Value]) -> Result<(), RelQueryError>,
+    ) -> Result<(), RelQueryError>;
+
+    fn row_count(&self, relation: kernel_types::SemanticId) -> Result<usize, RelQueryError>;
+
+    fn filter_equal(
+        &self,
+        relation: kernel_types::SemanticId,
+        column: usize,
+        value: &Value,
+        equivalence: kernel_types::SemanticId,
+        context: &kernel_schema::SemanticContext,
+        registry: &kernel_semantics::SemanticRegistry,
+    ) -> Result<Vec<Row>, RelQueryError> {
+        let mut output = Vec::new();
+        self.visit_rows(relation, &mut |row| {
+            let candidate = row.get(column).ok_or(RelQueryError::ColumnOutOfBounds)?;
+            if registry.equivalent(context, equivalence, candidate, value)? {
+                output.push(row.to_vec());
+            }
+            Ok(())
+        })?;
+        Ok(output)
+    }
+}
+
+impl RelationReadSource for kernel_model::FiniteModel {
+    fn visit_rows(
+        &self,
+        relation: kernel_types::SemanticId,
+        visitor: &mut dyn FnMut(&[Value]) -> Result<(), RelQueryError>,
+    ) -> Result<(), RelQueryError> {
+        if let Some(rows) = self.relations.get(&relation) {
+            for row in rows.iter() {
+                visitor(row)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn row_count(&self, relation: kernel_types::SemanticId) -> Result<usize, RelQueryError> {
+        Ok(self.relations.get(&relation).map_or(0, kernel_model::SharedRelationRows::len))
+    }
+}
+
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RelationValue {
     Bag(Vec<Row>),
@@ -31,6 +83,9 @@ impl RelationValue {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RelQueryError {
+    OccurrenceWorkBudgetExceeded1105,
+    OccurrenceSharedBudgetBusy1252,
+    UnsupportedOccurrenceOrder1105,
     UnknownRelation(kernel_types::SemanticId),
     ColumnOutOfBounds,
     EquivalenceArityMismatch,
@@ -52,6 +107,7 @@ pub enum RelQueryError {
     NonFiniteRecursiveMultiplicity,
     PositiveBagFixpoint(kernel_fixpoint::PositiveBagFixpointError),
     Semantic(kernel_semantics::SemanticError),
+    SchemaAuthority(kernel_semantics::SchemaAuthorityError),
     Aggregate(kernel_aggregate::AggregateError),
 }
 
@@ -70,6 +126,12 @@ impl From<kernel_fixpoint::PositiveBagFixpointError> for RelQueryError {
 impl From<kernel_semantics::SemanticError> for RelQueryError {
     fn from(value: kernel_semantics::SemanticError) -> Self {
         Self::Semantic(value)
+    }
+}
+
+impl From<kernel_semantics::SchemaAuthorityError> for RelQueryError {
+    fn from(value: kernel_semantics::SchemaAuthorityError) -> Self {
+        Self::SchemaAuthority(value)
     }
 }
 
@@ -198,6 +260,30 @@ pub enum RelExpr {
 }
 
 impl RelExpr {
+    /// A source-identity certificate for Bag outputs whose rows are unmodified
+    /// occurrences of physical input relations. It proves only row provenance,
+    /// not chronological output order. A causal event witness is additionally
+    /// required, and the caller must typecheck the compiled Bag query.
+    #[must_use]
+    pub fn causal_identity_sources414(&self) -> Option<Vec<kernel_types::SemanticId>> {
+        match self {
+            Self::AntiJoin { left, right, .. } | Self::Difference { left, right }
+                if matches!(left.as_ref(), Self::Scan(_))
+                    && matches!(right.as_ref(), Self::Scan(_)) => {
+                let Self::Scan(left) = left.as_ref() else { unreachable!() };
+                Some(vec![*left])
+            }
+            Self::Union { left, right }
+                if matches!(left.as_ref(), Self::Scan(_))
+                    && matches!(right.as_ref(), Self::Scan(_)) => {
+                let (Self::Scan(left), Self::Scan(right)) =
+                    (left.as_ref(), right.as_ref()) else { unreachable!() };
+                Some(vec![*left, *right])
+            }
+            _ => None,
+        }
+    }
+
     /// Retargets every scan coordinate through one exact relation map while
     /// preserving the relational operator tree verbatim.
     ///

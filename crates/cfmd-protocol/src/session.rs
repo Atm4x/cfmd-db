@@ -1,9 +1,12 @@
 use std::{
     collections::BTreeMap,
-    sync::{Arc, Mutex, TryLockError},
+    sync::{Arc, Mutex},
 };
 
-use cfmd_runtime::{ExactRelationMutation, RevisionId, SessionDatabase, TransactionId};
+use cfmd_runtime::{
+    ExactRelationMutation, NativeQueryWatch529, RevisionId, SessionDatabase, TransactionId,
+    WatchAuthorization, WatchCancellation,
+};
 
 use crate::{
     HistoryEntryDto, OpenWatchRequest, OpenWatchResponse, ProtocolError, ProtocolErrorCode,
@@ -136,111 +139,45 @@ pub enum HostedResponse {
 }
 
 #[derive(Debug)]
-struct HostedSubscription {
-    watch: Mutex<cfmd_runtime::QueryWatch>,
-    cancellation: cfmd_runtime::WatchCancellation,
-    authorization: cfmd_runtime::WatchAuthorization,
+struct NativeSubscription {
+    watch: Mutex<NativeQueryWatch529>,
+    cancellation: WatchCancellation,
+    authorization: WatchAuthorization,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct SubscriptionRegistryState {
-    next_id: u64,
     closed: bool,
-    subscriptions: BTreeMap<SubscriptionId, Arc<HostedSubscription>>,
+    watches: BTreeMap<SubscriptionId, Arc<NativeSubscription>>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct SubscriptionRegistry {
-    state: Mutex<SubscriptionRegistryState>,
+    inner: Mutex<SubscriptionRegistryState>,
 }
 
 impl SubscriptionRegistry {
     fn new() -> Self {
-        Self {
-            state: Mutex::new(SubscriptionRegistryState {
-                next_id: 1,
-                closed: false,
-                subscriptions: BTreeMap::new(),
-            }),
-        }
-    }
-
-    fn insert(
-        &self,
-        watch: cfmd_runtime::QueryWatch,
-        max_subscriptions: usize,
-    ) -> Result<SubscriptionId> {
-        let cancellation = watch.cancellation();
-        let authorization = watch.authorization();
-        let mut state = self.state.lock().map_err(|_| protocol_internal())?;
-        if state.closed {
-            return Err(session_closed());
-        }
-        if state.subscriptions.len() >= max_subscriptions {
-            return Err(ProtocolError::new(
-                ProtocolErrorCode::ResourceLimit,
-                "hosted session reached its watch subscription limit",
-            ));
-        }
-        let id = SubscriptionId::new(state.next_id);
-        state.next_id = state.next_id.checked_add(1).ok_or_else(protocol_internal)?;
-        state.subscriptions.insert(
-            id,
-            Arc::new(HostedSubscription {
-                watch: Mutex::new(watch),
-                cancellation,
-                authorization,
-            }),
-        );
-        Ok(id)
-    }
-
-    fn get(&self, id: SubscriptionId) -> Result<Arc<HostedSubscription>> {
-        let state = self.state.lock().map_err(|_| protocol_internal())?;
-        if state.closed {
-            return Err(session_closed());
-        }
-        state
-            .subscriptions
-            .get(&id)
-            .cloned()
-            .ok_or_else(|| unknown_subscription(id))
-    }
-
-    fn remove(&self, id: SubscriptionId) -> Result<Arc<HostedSubscription>> {
-        let mut state = self.state.lock().map_err(|_| protocol_internal())?;
-        if state.closed {
-            return Err(session_closed());
-        }
-        state
-            .subscriptions
-            .remove(&id)
-            .ok_or_else(|| unknown_subscription(id))
+        Self::default()
     }
 
     fn cancel_all(&self) -> Result<()> {
-        let subscriptions = {
-            let state = self.state.lock().map_err(|_| protocol_internal())?;
-            if state.closed {
-                return Err(session_closed());
-            }
-            state.subscriptions.values().cloned().collect::<Vec<_>>()
-        };
-        for subscription in subscriptions {
+        let state = self.inner.lock().map_err(|_| protocol_internal())?;
+        if state.closed {
+            return Err(session_closed());
+        }
+        for subscription in state.watches.values() {
             subscription.cancellation.cancel();
         }
         Ok(())
     }
 
     fn reauthorize_all(&self) -> Result<()> {
-        let subscriptions = {
-            let state = self.state.lock().map_err(|_| protocol_internal())?;
-            if state.closed {
-                return Err(session_closed());
-            }
-            state.subscriptions.values().cloned().collect::<Vec<_>>()
-        };
-        for subscription in subscriptions {
+        let state = self.inner.lock().map_err(|_| protocol_internal())?;
+        if state.closed {
+            return Err(session_closed());
+        }
+        for subscription in state.watches.values() {
             if subscription.authorization.reauthorize().is_err() {
                 subscription.cancellation.cancel();
             }
@@ -248,29 +185,69 @@ impl SubscriptionRegistry {
         Ok(())
     }
 
+    fn register(&self, watch: NativeQueryWatch529, limit: usize) -> Result<SubscriptionId> {
+        let mut state = self.inner.lock().map_err(|_| protocol_internal())?;
+        if state.closed {
+            return Err(session_closed());
+        }
+        if state.watches.len() >= limit {
+            return Err(ProtocolError::new(
+                ProtocolErrorCode::ResourceLimit,
+                "native hosted watch subscription limit exceeded",
+            ));
+        }
+        let id = SubscriptionId::new(watch.subscription_id().raw());
+        state.watches.insert(
+            id,
+            Arc::new(NativeSubscription {
+                cancellation: watch.cancellation(),
+                authorization: watch.authorization(),
+                watch: Mutex::new(watch),
+            }),
+        );
+        Ok(id)
+    }
+
+    fn subscription(&self, id: SubscriptionId) -> Result<Arc<NativeSubscription>> {
+        let state = self.inner.lock().map_err(|_| protocol_internal())?;
+        if state.closed {
+            return Err(session_closed());
+        }
+        state
+            .watches
+            .get(&id)
+            .cloned()
+            .ok_or_else(|| unknown_subscription(id))
+    }
+
+    fn remove(&self, id: SubscriptionId) -> Result<()> {
+        let mut state = self.inner.lock().map_err(|_| protocol_internal())?;
+        let subscription = state
+            .watches
+            .remove(&id)
+            .ok_or_else(|| unknown_subscription(id))?;
+        subscription.cancellation.cancel();
+        Ok(())
+    }
+
     fn close(&self) -> Result<()> {
-        let subscriptions = {
-            let mut state = self.state.lock().map_err(|_| protocol_internal())?;
-            if state.closed {
-                return Ok(());
-            }
-            state.closed = true;
-            std::mem::take(&mut state.subscriptions)
-        };
-        for subscription in subscriptions.into_values() {
+        let mut state = self.inner.lock().map_err(|_| protocol_internal())?;
+        state.closed = true;
+        for subscription in state.watches.values() {
             subscription.cancellation.cancel();
         }
+        state.watches.clear();
         Ok(())
     }
 
     fn is_closed(&self) -> Result<bool> {
-        Ok(self.state.lock().map_err(|_| protocol_internal())?.closed)
+        Ok(self.inner.lock().map_err(|_| protocol_internal())?.closed)
     }
 }
 
 #[derive(Debug, Clone)]
 pub struct HostedSession {
-    database: SessionDatabase,
+    database: SessionDatabase<kernel_revision::RowlessRevisionCandidate>,
     limits: ProtocolLimits,
     subscriptions: Arc<SubscriptionRegistry>,
 }
@@ -294,7 +271,7 @@ impl HostedSession {
     }
 
     #[must_use]
-    pub fn new(database: SessionDatabase) -> Self {
+    pub fn new(database: SessionDatabase<kernel_revision::RowlessRevisionCandidate>) -> Self {
         Self {
             database,
             limits: ProtocolLimits::default(),
@@ -303,7 +280,10 @@ impl HostedSession {
     }
 
     #[must_use]
-    pub fn with_limits(database: SessionDatabase, limits: ProtocolLimits) -> Self {
+    pub fn with_limits(
+        database: SessionDatabase<kernel_revision::RowlessRevisionCandidate>,
+        limits: ProtocolLimits,
+    ) -> Self {
         Self {
             database,
             limits,
@@ -376,42 +356,73 @@ impl HostedSession {
         })
     }
 
-    fn context(&self, target: SnapshotTarget) -> Result<cfmd_runtime::ReadContext> {
-        Ok(match target {
-            SnapshotTarget::Head => self.database.snapshot()?,
-            SnapshotTarget::ContractHead { schema_revision } => {
-                self.database.snapshot_for_contract(schema_revision)?
+    fn context(
+        &self,
+        target: SnapshotTarget,
+    ) -> Result<cfmd_runtime::ReadContext<kernel_revision::RowlessRevisionCandidate>> {
+        let current = self.database.snapshot()?;
+        match target {
+            SnapshotTarget::Head => Ok(current),
+            SnapshotTarget::ContractHead { schema_revision }
+                if schema_revision == current.schema_revision() =>
+            {
+                Ok(current)
             }
-            SnapshotTarget::Revision(revision) => self.database.at(RevisionId::new(revision))?,
-        })
+            SnapshotTarget::ContractHead { schema_revision } => {
+                Ok(current.bridge_to_schema_revision530(schema_revision)?)
+            },
+            SnapshotTarget::Revision(_) => Err(ProtocolError::new(
+                ProtocolErrorCode::ContractNotRepresentable,
+                "historical worlds use the detached read-only context",
+            )),
+        }
     }
 
     fn query(&self, request: QueryRequest) -> Result<QueryResponse> {
         validate_query(&request.query, self.limits)?;
+        let query = request.query.into_runtime();
+        if let SnapshotTarget::Revision(revision) = request.target {
+            let context = self.database.snapshot()?;
+            let target = RevisionId::new(revision);
+            let result = context.query_at(target, &query)?;
+            return Ok(QueryResponse::from_runtime(target, result));
+        }
         let context = self.context(request.target)?;
         let revision = context.revision();
-        let result = context.execute(&request.query.into_runtime())?;
+        let result = context.execute(&query)?;
         Ok(QueryResponse::from_runtime(revision, result))
     }
 
     fn history(&self, target: SnapshotTarget) -> Result<HostedResponse> {
-        let context = self.context(target)?;
-        let anchor_revision = context.revision().raw();
-        let history = context.history()?;
+        self.database
+            .session()
+            .require(cfmd_runtime::Permission::HistoryRead)?;
+        let history = match target {
+            SnapshotTarget::Revision(revision) => self.database.at(RevisionId::new(revision))?.history()?,
+            _ => self.context(target)?.native_history528()?,
+        };
         Ok(HostedResponse::History {
-            anchor_revision,
-            entries: history.entries().iter().map(Into::into).collect(),
+            anchor_revision: history.revision().raw(),
+            entries: history
+                .entries()
+                .iter()
+                .map(HistoryEntryDto::from)
+                .collect(),
         })
     }
 
     fn open_watch(&self, request: OpenWatchRequest) -> Result<OpenWatchResponse> {
         validate_query(&request.query, self.limits)?;
+        self.database
+            .session()
+            .require(cfmd_runtime::Permission::Watch)?;
         let context = self.context(request.target)?;
-        let watch = context.watch(&request.query.into_runtime())?;
-        let initial = QueryResponse::from_runtime(watch.revision(), watch.initial().clone());
+        let query = context.hosted_bridged_query530(&request.query.into_runtime())?;
+        let watch = NativeQueryWatch529::new(self.database.clone(), query)?;
+        let initial = QueryResponse::from_runtime(watch.status_revision(), watch.initial().clone());
         let subscription = self
             .subscriptions
-            .insert(watch, self.limits.max_watch_subscriptions)?;
+            .register(watch, self.limits.max_watch_subscriptions)?;
         Ok(OpenWatchResponse {
             subscription,
             initial,
@@ -419,29 +430,34 @@ impl HostedSession {
     }
 
     fn next_watch(&self, subscription: SubscriptionId) -> Result<WatchEventDto> {
-        let subscription_state = self.subscriptions.get(subscription)?;
-        let mut watch = try_lock_watch(&subscription_state)?;
+        let subscription_state = self.subscriptions.subscription(subscription)?;
+        let mut watch = subscription_state
+            .watch
+            .lock()
+            .map_err(|_| protocol_internal())?;
         let event = watch.recv()?;
         Ok(WatchEventDto::from_runtime(subscription, &event))
     }
 
     fn watch_status(&self, subscription: SubscriptionId) -> Result<WatchStatusDto> {
-        let subscription_state = self.subscriptions.get(subscription)?;
-        let watch = try_lock_watch(&subscription_state)?;
+        let subscription_state = self.subscriptions.subscription(subscription)?;
+        let watch = subscription_state.watch.try_lock().map_err(|_| {
+            ProtocolError::new(
+                ProtocolErrorCode::InvalidRequest,
+                "native watch already has an active consumer",
+            )
+        })?;
         Ok(watch.status()?.into())
     }
 
     fn cancel_watch(&self, subscription: SubscriptionId) -> Result<()> {
-        self.subscriptions.get(subscription)?.cancellation.cancel();
+        let state = self.subscriptions.subscription(subscription)?;
+        state.cancellation.cancel();
         Ok(())
     }
 
     fn close_watch(&self, subscription: SubscriptionId) -> Result<()> {
-        self.subscriptions
-            .remove(subscription)?
-            .cancellation
-            .cancel();
-        Ok(())
+        self.subscriptions.remove(subscription)
     }
 
     fn commit(&self, request: CommitRequest) -> Result<CommitResponse> {
@@ -492,19 +508,6 @@ impl HostedSession {
                 }
             }
         })
-    }
-}
-
-fn try_lock_watch(
-    subscription: &HostedSubscription,
-) -> Result<std::sync::MutexGuard<'_, cfmd_runtime::QueryWatch>> {
-    match subscription.watch.try_lock() {
-        Ok(watch) => Ok(watch),
-        Err(TryLockError::WouldBlock) => Err(ProtocolError::new(
-            ProtocolErrorCode::InvalidRequest,
-            "watch subscription already has an in-flight consumer",
-        )),
-        Err(TryLockError::Poisoned(_)) => Err(protocol_internal()),
     }
 }
 

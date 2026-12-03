@@ -1,0 +1,19 @@
+CONT1099_RULE_LEASE_CRASH,0,before_prepare,parked=false,PASS
+CONT1099_RULE_LEASE_CRASH,0,after_prepare,parked=false,PASS
+CONT1099_RULE_LEASE_CRASH,0,after_commit,parked=false,PASS
+CONT1099_RULE_LEASE_CRASH,1,before_prepare,parked=false,PASS
+CONT1099_RULE_LEASE_CRASH,1,after_prepare,parked=false,PASS
+CONT1099_RULE_LEASE_CRASH,1,after_commit,parked=false,PASS
+CONT1099_RULE_LEASE_CRASH,2,before_prepare,parked=false,PASS
+CONT1099_RULE_LEASE_CRASH,2,after_prepare,parked=false,PASS
+CONT1099_RULE_LEASE_CRASH,2,after_commit,parked=false,PASS
+CONT1099_RULE_LEASE_CRASH,0,before_prepare,parked=true,PASS
+CONT1099_RULE_LEASE_CRASH,0,after_prepare,parked=true,PASS
+CONT1099_RULE_LEASE_CRASH,0,after_commit,parked=true,PASS
+CONT1099_RULE_LEASE_CRASH,1,before_prepare,parked=true,PASS
+CONT1099_RULE_LEASE_CRASH,1,after_prepare,parked=true,PASS
+CONT1099_RULE_LEASE_CRASH,1,after_commit,parked=true,PASS
+CONT1099_RULE_LEASE_CRASH,2,before_prepare,parked=true,PASS
+CONT1099_RULE_LEASE_CRASH,2,after_prepare,parked=true,PASS
+CONT1099_RULE_LEASE_CRASH,2,after_commit,parked=true,PASS
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1078 filtered out; finished in 2.84s

@@ -1,0 +1,11 @@
+[package]
+name = "cfmd-radix-stage22-probe"
+version = "0.1.0"
+edition = "2024"
+publish = false
+[workspace]
+[dependencies]
+kernel-persistent = { path = "../../crates/kernel-persistent" }
+cfmd-persistent-stage21-baseline = { path = "../cfmd_persistent_stage21_baseline" }
+[features]
+raw = []

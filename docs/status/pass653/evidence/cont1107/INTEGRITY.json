@@ -1,0 +1,23 @@
+{
+  "input_sha256": "4d3ea8ad09f1f8ba0f8b223389914619d3e6affce87605cd606f5b55bbfaa685",
+  "input_manifest_entries": 4680,
+  "input_manifest_all_match": true,
+  "input_crc": "PASS",
+  "modified": [
+    "PASS653_START_HERE.md",
+    "crates/cfmd/tests/cont1086_online_migration.rs",
+    "crates/kernel-plan/src/direct_relation_root.rs",
+    "crates/kernel-plan/src/runtime_impl/durable/admission1090.rs",
+    "crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs",
+    "crates/kernel-plan/src/test_parts/segment_07.rs",
+    "crates/kernel-query/src/differential_program/ordered_occurrence1105.rs",
+    "crates/kernel-query/src/lib.rs",
+    "crates/kernel-query/src/parts/relational_tests.rs"
+  ],
+  "new_source": [],
+  "legacy_obsolete_modified": false,
+  "forward_patch": "PASS",
+  "reverse_patch": "PASS",
+  "normative_gates_and_work_items_unchanged": true,
+  "source_only": true
+}

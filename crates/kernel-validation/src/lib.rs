@@ -83,7 +83,7 @@ mod tests {
         state
             .model
             .carriers
-            .insert(person, BTreeSet::from([id(10)]));
+            .insert(person, [id(10)].into_iter().collect());
         state
             .model
             .fields
@@ -97,11 +97,30 @@ mod tests {
                 },
                 Value::Set {
                     equivalence: text_eq,
-                    elements: vec![Value::Text("db".into())],
+                    elements: vec![Value::Text("db".into())].into(),
                 },
             ]],
         );
         (context, registry, state)
+    }
+
+    #[test]
+    fn cont367_rowless_insert_validation_matches_full_state_for_nested_values() {
+        let (context, registry, state) = fixture();
+        let extents = DenseTypeExtents::compile(&state.model, &context.schema).unwrap();
+        let relation = SemanticId::new(3);
+        let valid = state.model.relations.materialize_owned(&relation).unwrap();
+        let malformed = vec![vec![Value::I64(17), Value::Text("invalid".into())]];
+        for rows in [&valid, &malformed] {
+            assert_eq!(
+                validate_relation_delta_insertions_with_extents(
+                    &context, &registry, &state, &extents, relation, rows,
+                ),
+                validate_relation_delta_insertions_rowless_with_extents(
+                    &context, &registry, &extents, relation, rows,
+                )
+            );
+        }
     }
 
     #[test]
@@ -812,6 +831,29 @@ mod tests {
     }
 
     #[test]
+    fn cont1051_sparse_zero_measure_checks_actual_live_reference_tag() {
+        let (mut context, registry, mut state) = fixture();
+        let person = SemanticId::new(1);
+        let subtype = SemanticId::new(1051001);
+        let relation = SemanticId::new(3);
+        context.schema.include(subtype, person).unwrap();
+        let extents = DenseTypeExtents::compile(&state.model, &context.schema).unwrap();
+        let witnesses = ModelRuleWitnessState::build(&context, &registry, &state).unwrap();
+        let mut rows = state.model.relations.get(&relation).unwrap().to_vec();
+        assert!(relation_delta_preserves_zero_dynamic_measure1051(
+            &context, &extents, [(relation, rows.as_slice())], &witnesses,
+        ).unwrap());
+        rows[0][0] = Value::LiveEntityRef { entity_type: subtype, id: id(10) };
+        assert!(validate_value(&rows[0][0], &TypeExpr::Scalar(ScalarType::LiveEntityRef(person)),
+            &context, &registry, &extents, &BTreeMap::new()).is_ok());
+        assert!(!relation_delta_preserves_zero_dynamic_measure1051(
+            &context, &extents, [(relation, rows.as_slice())], &witnesses,
+        ).unwrap());
+        state.model.relations.insert(relation, rows);
+        assert!(!dynamic_violation_measure(&context, &registry, &state, &extents).unwrap().is_zero());
+    }
+
+    #[test]
     fn wrong_field_type_is_rejected() {
         let (context, registry, mut state) = fixture();
         state
@@ -833,14 +875,13 @@ mod tests {
         let value = Value::Product(BTreeMap::from([
             (SemanticId::new(20), Value::I64(1)),
             (SemanticId::new(22), Value::Text("wrong field".into())),
-        ]));
+        ]).into());
         let (context, registry, state) = fixture();
         let entity_types = DenseTypeExtents::compile(&state.model, &context.schema).unwrap();
         assert_eq!(
             validate_value(
                 &value,
                 &product_type,
-                &state.model,
                 &context,
                 &registry,
                 &entity_types,
@@ -878,12 +919,12 @@ mod tests {
         state
             .model
             .carriers
-            .insert(SemanticId::new(1), BTreeSet::from([id(10)]));
+            .insert(SemanticId::new(1), [id(10)].into_iter().collect());
         state.model.fields.insert(
             (set_field, id(10)),
             Value::Set {
                 equivalence: text_eq,
-                elements: vec![Value::Text("only".into())],
+                elements: vec![Value::Text("only".into())].into(),
             },
         );
         assert!(matches!(
@@ -983,7 +1024,7 @@ mod tests {
         state
             .model
             .carriers
-            .insert(owner_type, BTreeSet::from([id(1)]));
+            .insert(owner_type, [id(1)].into_iter().collect());
         state.model.fields.insert((field, id(1)), Value::Unit);
         assert_eq!(validate_state(&context, &registry, &state), Ok(()));
     }
@@ -1035,18 +1076,18 @@ mod tests {
         state
             .model
             .carriers
-            .insert(owner_type, BTreeSet::from([id(1)]));
+            .insert(owner_type, [id(1)].into_iter().collect());
         let key = |name: &str| {
             Value::Product(BTreeMap::from([
                 (name_field, Value::Text(name.into())),
                 (age_field, Value::I64(30)),
-            ]))
+            ]).into())
         };
         state.model.fields.insert(
             (field, id(1)),
             Value::Set {
                 equivalence: product_eq,
-                elements: vec![key("ALICE"), key("alice")],
+                elements: vec![key("ALICE"), key("alice")].into(),
             },
         );
         assert_eq!(
@@ -1098,11 +1139,13 @@ mod tests {
         let mut model = FiniteModel::default();
         model
             .carriers
-            .insert(concrete, BTreeSet::from([id(1), id(2)]));
+            .insert(concrete, [id(1), id(2)].into_iter().collect());
         model
             .carriers
-            .insert(secondary, BTreeSet::from([id(2), id(3)]));
-        model.carriers.insert(unrelated, BTreeSet::from([id(4)]));
+            .insert(secondary, [id(2), id(3)].into_iter().collect());
+        model
+            .carriers
+            .insert(unrelated, [id(4)].into_iter().collect());
 
         let extents = DenseTypeExtents::compile(&model, &schema).unwrap();
         assert_eq!(extents.entity_count(), 4);
@@ -1139,7 +1182,7 @@ mod tests {
         state
             .model
             .carriers
-            .insert(concrete, BTreeSet::from([id(1)]));
+            .insert(concrete, [id(1)].into_iter().collect());
         state.model.fields.insert((field, id(1)), Value::I64(7));
         state.lifecycle.entities.insert(id(1));
         state.lifecycle.roots.insert(id(1));
@@ -1175,7 +1218,7 @@ mod tests {
         state
             .model
             .carriers
-            .insert(concrete, BTreeSet::from([id(1), id(2)]));
+            .insert(concrete, [id(1), id(2)].into_iter().collect());
         state.lifecycle.entities.extend([id(1), id(2)]);
         state.lifecycle.roots.extend([id(1), id(2)]);
         state
@@ -1230,11 +1273,11 @@ mod tests {
         state
             .model
             .carriers
-            .insert(concrete, BTreeSet::from([id(1)]));
+            .insert(concrete, [id(1)].into_iter().collect());
         state
             .model
             .carriers
-            .insert(secondary, BTreeSet::from([id(1)]));
+            .insert(secondary, [id(1)].into_iter().collect());
         state.lifecycle.entities.insert(id(1));
         state.lifecycle.roots.insert(id(1));
         let extents = DenseTypeExtents::compile(&state.model, &context.schema).unwrap();
@@ -1277,7 +1320,7 @@ mod tests {
         state
             .model
             .carriers
-            .insert(concrete, BTreeSet::from([id(1)]));
+            .insert(concrete, [id(1)].into_iter().collect());
         state.lifecycle.entities.insert(id(1));
         state.lifecycle.roots.insert(id(1));
         state.model.fields.insert((field, id(1)), Value::I64(7));
@@ -1319,7 +1362,7 @@ mod tests {
         state
             .model
             .carriers
-            .insert(concrete, BTreeSet::from([id(1)]));
+            .insert(concrete, [id(1)].into_iter().collect());
         state.lifecycle.entities.insert(id(1));
         state.lifecycle.roots.insert(id(1));
         state.model.fields.insert((field, id(1)), Value::I64(7));
@@ -1350,7 +1393,9 @@ mod tests {
                 .map(id)
                 .collect::<BTreeSet<_>>();
             probes.extend(entities.iter().copied());
-            model.carriers.insert(actual, entities);
+            model
+                .carriers
+                .insert(actual, entities.into_iter().collect());
         }
         let compile_start = Instant::now();
         let dense = DenseTypeExtents::compile(&model, &schema).unwrap();
@@ -1390,6 +1435,57 @@ mod entity_rule_hostile_tests {
     use super::*;
     use kernel_schema::{RuleValueExpr, SemanticRuleExpr, TextPattern};
     use kernel_types::SemanticId;
+
+    #[test]
+    fn vmf_semantic_equivalence_agrees_with_validated_entity_rule() {
+        let (mut context, registry, state) = super::tests::fixture();
+        let owner = SemanticId::new(1);
+        let field = SemanticId::new(2);
+        context
+            .schema
+            .add_entity_rule(
+                owner,
+                SemanticRuleExpr::Equivalent {
+                    left: RuleValueExpr::Field(field),
+                    right: RuleValueExpr::Field(field),
+                    equivalence: SemanticId::new(4),
+                },
+            )
+            .unwrap();
+        assert_eq!(validate_state(&context, &registry, &state), Ok(()));
+        let extents = DenseTypeExtents::compile(&state.model, &context.schema).unwrap();
+        let measure = dynamic_violation_measure(&context, &registry, &state, &extents).unwrap();
+        assert!(measure.is_zero());
+    }
+
+    #[test]
+    fn vmf_semantic_ordering_agrees_with_validated_entity_rule() {
+        use kernel_schema::RuleOrderComparison;
+        use kernel_semantics::OrderingModule;
+
+        let (mut context, mut registry, state) = super::tests::fixture();
+        let ordering = SemanticId::new(70);
+        let digest = registry.install_ordering(OrderingModule::TextAsciiCaseInsensitive);
+        context.environment.pin_module(ordering, digest);
+        let owner = SemanticId::new(1);
+        let field = SemanticId::new(2);
+        context
+            .schema
+            .add_entity_rule(
+                owner,
+                SemanticRuleExpr::Ordered {
+                    left: RuleValueExpr::Field(field),
+                    right: RuleValueExpr::Field(field),
+                    ordering,
+                    comparison: RuleOrderComparison::LessOrEqual,
+                },
+            )
+            .unwrap();
+        assert_eq!(validate_state(&context, &registry, &state), Ok(()));
+        let extents = DenseTypeExtents::compile(&state.model, &context.schema).unwrap();
+        let measure = dynamic_violation_measure(&context, &registry, &state, &extents).unwrap();
+        assert!(measure.is_zero());
+    }
 
     #[test]
     fn entity_rule_uses_stable_field_coordinate_in_validation_and_vmf() {
@@ -1776,5 +1872,245 @@ mod pass524_grouped_measure_product_tests {
         witness.remove_one(&alice_upper).unwrap();
         assert_eq!(witness.min_key(), Some(&bob));
         assert_eq!(witness.max_key(), Some(&bob));
+    }
+}
+
+#[cfg(test)]
+mod cont355_source_model_rule_tests {
+    use super::{ModelRuleWitnessState, RelationRuleSource, RuleEvaluationError};
+    use kernel_model::Value;
+    use kernel_schema::{
+        ExactAggregateMeasureExpr, ExactAggregateRange, ExactMeasureConstraint, ModelRuleExpr,
+        SemanticRuleExpr,
+    };
+    use kernel_types::SemanticId;
+
+    struct BorrowedSource {
+        rows: Vec<Vec<Value>>,
+        reject: bool,
+    }
+
+    impl RelationRuleSource for BorrowedSource {
+        fn visit_rule_rows(
+            &self,
+            relation: SemanticId,
+            visitor: &mut dyn FnMut(&[Value]) -> Result<(), RuleEvaluationError>,
+        ) -> Result<(), RuleEvaluationError> {
+            if relation != SemanticId::new(3) || self.reject {
+                return Err(RuleEvaluationError::Semantic);
+            }
+            for row in &self.rows {
+                visitor(row)?;
+            }
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn cont1099_rule_delta_reads_exact_ranks_and_rejects_duplicate_missing() {
+        use std::cell::Cell;
+        struct RankOnly<'a> { rows: &'a [Vec<Value>], reads: Cell<usize> }
+        impl RelationRuleSource for RankOnly<'_> {
+            fn visit_rule_rows(&self, _: SemanticId, _: &mut dyn FnMut(&[Value]) -> Result<(), RuleEvaluationError>) -> Result<(), RuleEvaluationError> {
+                panic!("live delta must not visit complete relation")
+            }
+            fn visit_rule_ranks1058(&self, relation: SemanticId, ranks: &mut dyn Iterator<Item=usize>, visitor: &mut dyn FnMut(usize, &[Value]) -> Result<(), RuleEvaluationError>) -> Result<(), RuleEvaluationError> {
+                if relation != SemanticId::new(3) { return Err(RuleEvaluationError::Semantic); }
+                let mut previous = None;
+                for rank in ranks {
+                    if previous.is_some_and(|p| p >= rank) { return Err(RuleEvaluationError::TypeMismatch); }
+                    let row = self.rows.get(rank).ok_or(RuleEvaluationError::MissingValue)?;
+                    self.reads.set(self.reads.get()+1);
+                    visitor(rank, row)?; previous = Some(rank);
+                }
+                Ok(())
+            }
+        }
+        let (mut context, registry, mut model) = super::tests::fixture();
+        let relation = SemanticId::new(3);
+        context.schema.add_model_rule(ModelRuleExpr::RelationExactMeasure {
+            constraint: ExactMeasureConstraint::Range { measure: ExactAggregateMeasureExpr::Count { relation, predicate: SemanticRuleExpr::True },
+                range: ExactAggregateRange::Count { min: 0, max: None } },
+        }).unwrap();
+        let seed = model.model.relations.get(&relation).unwrap().iter().next().unwrap().clone();
+        let rows = vec![seed.clone(); 4096];
+        model.model.relations.insert(relation, rows.clone());
+        let initial = ModelRuleWitnessState::build(&context, &registry, &model).unwrap();
+        let plan = super::CompiledRulePlan::compile(&context);
+        let footprint = super::RelationMutationFootprint::full();
+        let source = RankOnly { rows: &rows, reads: Cell::new(0) };
+        let apply = |ranks: &[usize]| initial.clone().apply_source_relation_delta1099(&context, &registry, &plan, &source, relation, &footprint, ranks, &[]);
+        let next = apply(&[10, 4000]).unwrap();
+        assert_eq!(source.reads.get(), 2);
+        model.model.relations.insert(relation, vec![seed; 4094]);
+        assert_eq!(next, ModelRuleWitnessState::build(&context, &registry, &model).unwrap());
+        assert!(apply(&[10, 10]).is_err());
+        assert!(apply(&[4096]).is_err());
+        assert_ne!(next, initial);
+    }
+
+    #[test]
+    fn cont355_compiled_rules_use_borrowed_source_not_eager_model() {
+        let (mut context, registry, mut model) = super::tests::fixture();
+        let relation = SemanticId::new(3);
+        context
+            .schema
+            .add_model_rule(ModelRuleExpr::RelationExactMeasure {
+                constraint: ExactMeasureConstraint::Range {
+                    measure: ExactAggregateMeasureExpr::Count {
+                        relation,
+                        predicate: SemanticRuleExpr::True,
+                    },
+                    range: ExactAggregateRange::Count {
+                        min: 1,
+                        max: Some(1),
+                    },
+                },
+            })
+            .unwrap();
+        let baseline = ModelRuleWitnessState::build(&context, &registry, &model).unwrap();
+        assert_eq!(baseline.violation_mass(&context, 0), Ok(0));
+        let rows = model
+            .model
+            .relations
+            .get(&relation)
+            .unwrap()
+            .iter()
+            .cloned()
+            .collect();
+        let exact = BorrowedSource {
+            rows,
+            reject: false,
+        };
+        assert_eq!(
+            ModelRuleWitnessState::build_from_source(&context, &registry, &exact).unwrap(),
+            baseline,
+        );
+        // The stale eager state is never consulted by this entrypoint.
+        model.model.relations.insert(relation, vec![]);
+        let physical =
+            ModelRuleWitnessState::build_from_source(&context, &registry, &exact).unwrap();
+        let stale = ModelRuleWitnessState::build(&context, &registry, &model).unwrap();
+        assert_ne!(physical, stale);
+        assert_eq!(physical.violation_mass(&context, 0), Ok(0));
+        assert_eq!(stale.violation_mass(&context, 0), Ok(1));
+        let failed = BorrowedSource {
+            rows: exact.rows,
+            reject: true,
+        };
+        assert_eq!(
+            ModelRuleWitnessState::build_from_source(&context, &registry, &failed),
+            Err(RuleEvaluationError::Semantic),
+        );
+    }
+}
+
+#[cfg(test)]
+mod cont361_source_violation_tests {
+    use super::*;
+    use kernel_model::Value;
+    use kernel_schema::{
+        ExactAggregateMeasureExpr, ExactAggregateRange, ExactMeasureConstraint, ModelRuleExpr,
+        RelationDef, RelationSemantics, ScalarType, SemanticRuleExpr, TypeExpr,
+    };
+    use kernel_types::SemanticId;
+
+    struct RejectingSource;
+
+    impl RelationRuleSource for RejectingSource {
+        fn visit_rule_rows(
+            &self,
+            _relation: SemanticId,
+            _visitor: &mut dyn FnMut(&[Value]) -> Result<(), RuleEvaluationError>,
+        ) -> Result<(), RuleEvaluationError> {
+            Err(RuleEvaluationError::Semantic)
+        }
+    }
+
+    #[test]
+    fn cont361_rooted_vmf_uses_physical_source_and_matches_gamma_oracle() {
+        let (mut context, registry, mut state) = super::tests::fixture();
+        let source_relation = SemanticId::new(3);
+        let set_relation = SemanticId::new(361);
+        let eq = SemanticId::new(4);
+        context
+            .schema
+            .define_relation(RelationDef {
+                id: set_relation,
+                columns: vec![TypeExpr::Scalar(ScalarType::Text)],
+                semantics: RelationSemantics::Set {
+                    column_equivalences: vec![eq],
+                },
+            })
+            .unwrap();
+        context
+            .schema
+            .add_model_rule(ModelRuleExpr::RelationExactMeasure {
+                constraint: ExactMeasureConstraint::Range {
+                    measure: ExactAggregateMeasureExpr::Count {
+                        relation: source_relation,
+                        predicate: SemanticRuleExpr::True,
+                    },
+                    range: ExactAggregateRange::Count {
+                        min: 2,
+                        max: Some(3),
+                    },
+                },
+            })
+            .unwrap();
+        state.model.relations.insert(
+            set_relation,
+            vec![
+                vec![Value::Text("duplicate".into())],
+                vec![Value::Text("duplicate".into())],
+            ],
+        );
+        let extents = DenseTypeExtents::compile(&state.model, &context.schema).unwrap();
+        let physical_witnesses =
+            ModelRuleWitnessState::build_from_source(&context, &registry, &state).unwrap();
+        let oracle = dynamic_violation_measure(&context, &registry, &state, &extents).unwrap();
+        let rooted = dynamic_violation_measure_from_source(
+            &context,
+            &registry,
+            &state.model.fields,
+            &extents,
+            &state,
+            &physical_witnesses,
+        )
+        .unwrap();
+        assert_eq!(rooted, oracle);
+        assert!(!rooted.is_zero());
+
+        // Deliberately stale semantic relation state; field/lifecycle authority
+        // remains identical, but relation observations must use the issuer.
+        let mut stale = state.clone();
+        stale.model.relations.insert(source_relation, vec![]);
+        stale.model.relations.insert(set_relation, vec![]);
+        let from_issuer = dynamic_violation_measure_from_source(
+            &context,
+            &registry,
+            &stale.model.fields,
+            &extents,
+            &state,
+            &physical_witnesses,
+        )
+        .unwrap();
+        assert_eq!(from_issuer, oracle);
+        assert_ne!(
+            from_issuer,
+            dynamic_violation_measure(&context, &registry, &stale, &extents).unwrap(),
+        );
+
+        assert!(
+            dynamic_violation_measure_from_source(
+                &context,
+                &registry,
+                &state.model.fields,
+                &extents,
+                &RejectingSource,
+                &physical_witnesses,
+            )
+            .is_err()
+        );
     }
 }

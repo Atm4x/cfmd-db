@@ -1,0 +1,499 @@
+--- a/PASS653_START_HERE.md
++++ b/PASS653_START_HERE.md
+@@ -1,3 +1,7 @@
++# CFMD PASS653 — CONT1113: synchronized native prefix and bounded residual encoder
++
++Main 6/7; B0/1; B00–B12 0/13 B07 FAIL B10 OPEN. No gate promotion. Only successful synced staging may advance the private target. Final fenced native encode requires same owner/generation synced prefix and bounded selected encoder work; not a full pause bound. Runtime indexed historical relation transition shares immutable RelType via allocator-owned PayloadBox. External heaptrack/strace/Callgrind verified and used; separate profiler evidence, no raw profiles in source ZIP. Rolling-refund crash matrix, stage-failure and regression status in evidence/cont1113/. Deferred consuming batch preserved.
++
+ # CFMD PASS653 — CONT1112: rolling credit debt and net physical placement
+ 
+ Main 6/7; B0/1; B00–B12 0/13 B07 FAIL B10 OPEN. No gate promotion. Source-bound committed credit ledger retires only synced target prefixes, no reopening closed lease. Immutable graph pin decouples writer preview from record log. Stable-placement windows compose exact edits, preserving ephemeral births/rebirth and free-stack order. Restricted source-derived variable-value extension, see actual typed fixture status. Native pack/causal/lease telemetry is not a universal pause bound. Evidence: docs/status/pass653/evidence/cont1112/. Deferred consuming batch preserved.
+--- a/crates/kernel-durability/src/native_causal_journal.rs
++++ b/crates/kernel-durability/src/native_causal_journal.rs
+@@ -151,14 +151,18 @@
+ impl NativeMigrationSealer1091 {
+     #[cfg(test)]
+     pub(crate) fn stage(self, descriptor: DurableRevisionDescriptor) -> Result<StagedNativeMigration1090, DurabilityError> {
+-        self.stage_graph1093(descriptor, None, false)
++        self.stage_graph1093(descriptor, None, false, false)
+     }
+     pub(crate) fn stage_graph1093(self, descriptor: DurableRevisionDescriptor,
+-        prior: Option<&MigrationExtentReuse1093>, online: bool) -> Result<StagedNativeMigration1090, DurabilityError> {
++        prior: Option<&MigrationExtentReuse1093>, online: bool, residual: bool) -> Result<StagedNativeMigration1090, DurabilityError> {
+         let prior = prior.filter(|p| online && p.generation == self.cut.generation
+             && std::sync::Weak::ptr_eq(&p.owner, &self.owner));
+         let descriptor = Arc::new(descriptor);
+-        let graph = encode_graph1096(Arc::clone(&descriptor), prior)?;
++        if residual && prior.is_none() {
++            return Err(invalid("residual staging requires a synchronized native prefix"));
++        }
++        let graph = migration_graph1096::encode_graph_with_limits1113(Arc::clone(&descriptor), prior,
++            residual.then_some(migration_graph1096::ResidualNativeLimits1113::DEFAULT))?;
+         let (record, checksum, dependencies, directory) = graph.into_parts();
+         let aad = self.cut.aad();
+         let stored = {
+@@ -2205,7 +2209,7 @@
+             let (mut journal,start,crypto)=extent_fixture1092(&path,profile,1,RevisionId::new(1),1,&BTreeSet::new());
+             let original=large_descriptor_variant1093(1,2,false);
+             let (_,sealer)=journal.reserve_migration_sealer1091().unwrap();
+-            let mut pending=journal.reserve_migration_extent1092(sealer.stage_graph1093(original.clone(),None,true).unwrap()).unwrap();
++            let mut pending=journal.reserve_migration_extent1092(sealer.stage_graph1093(original.clone(),None,true,false).unwrap()).unwrap();
+             let first=pending.reservation_lsn;
+             let first_len=pending.stage.stored.len();
+             assert!(!journal.write_migration_extent_chunk1092(&mut pending).unwrap());
+@@ -2221,7 +2225,7 @@
+             let (_,sealer)=journal.reserve_migration_sealer1091().unwrap();
+             let graph=encode_graph1096(Arc::new(second_desc.clone()),Some(&prior)).unwrap();
+             assert!(graph.reused_bytes > graph.new_bytes);
+-            let stage=sealer.stage_graph1093(second_desc,Some(&prior),true).unwrap();
++            let stage=sealer.stage_graph1093(second_desc,Some(&prior),true,false).unwrap();
+             assert_eq!(stage.dependencies.as_slice(), &[first]);
+             let second_len=stage.stored.len();
+             let normal=descriptor(2,3);
+@@ -2237,7 +2241,7 @@
+             let graph=encode_graph1096(Arc::new(final_desc.clone()),Some(&prior)).unwrap();
+             assert!(graph.reused_bytes > graph.new_bytes*2);
+             let (_,sealer)=journal.reserve_migration_sealer1091().unwrap();
+-            let stage=sealer.stage_graph1093(final_desc.clone(),Some(&prior),true).unwrap();
++            let stage=sealer.stage_graph1093(final_desc.clone(),Some(&prior),true,true).unwrap();
+             assert_eq!(stage.dependencies.as_slice(),&[first,second]);
+             let final_len=stage.stored.len();
+             assert!(final_len < first_len/2);
+--- a/crates/kernel-durability/src/native_causal_journal/migration_graph1096.rs
++++ b/crates/kernel-durability/src/native_causal_journal/migration_graph1096.rs
+@@ -16,6 +16,28 @@
+ const OBJECT: usize = 64 * 1024;
+ const MAX_OBJECTS: usize = 1_000_000;
+ 
++#[derive(Clone, Copy)]
++pub(super) struct ResidualNativeLimits1113 {
++    fragments: usize,
++    inspected_bytes: usize,
++    pack_bytes: usize,
++    node_records: usize,
++    arena_reads: usize,
++    predecessors: usize,
++}
++impl ResidualNativeLimits1113 {
++    pub(super) const DEFAULT: Self = Self {
++        fragments: 4096, inspected_bytes: 16 * 1024 * 1024,
++        pack_bytes: 16 * 1024 * 1024, node_records: 65_536,
++        arena_reads: 262_144, predecessors: 256,
++    };
++    fn charge_replace(&mut self, fragments: usize, bytes: usize) -> Result<(), CodecError> {
++        self.fragments = self.fragments.checked_sub(fragments).ok_or(CodecError::CollectionTooLarge)?;
++        self.inspected_bytes = self.inspected_bytes.checked_sub(bytes).ok_or(CodecError::CollectionTooLarge)?;
++        Ok(())
++    }
++}
++
+ fn canonical_limit1093() -> usize {
+     MAX_RECORD - 9 - CARRY_HEADER - StorageAeadCodec::sealed_len(0).expect("fixed AEAD overhead")
+ }
+@@ -85,13 +107,14 @@
+     bytes: JournalBuffer,
+     nodes: NodeSegment1094,
+     oversized: bool,
++    limits: Option<ResidualNativeLimits1113>,
+ }
+ impl WriteArena1094 {
+-    fn new(prior: Option<&MigrationExtentReuse1093>) -> Self {
++    fn new(prior: Option<&MigrationExtentReuse1093>, limits: Option<ResidualNativeLimits1113>) -> Self {
+         let base = prior.map_or(0, |p| p.candidate.end);
+         let mut bytes = JournalBuffer::with_capacity_in(HEADER, JournalAllocation);
+         bytes.resize(HEADER, 0);
+-        Self { base, pos: base, bytes, oversized: false, nodes: NodeSegment1094 {
++        Self { base, pos: base, bytes, oversized: false, limits, nodes: NodeSegment1094 {
+             records: JournalBuffer::new_in(JournalAllocation), offsets: NodeIndex1094::new_in(JournalAllocation),
+             previous: prior.map(|p| Arc::clone(&p.candidate.nodes)),
+         } }
+@@ -106,6 +129,13 @@
+ }
+ impl Read for WriteArena1094 {
+     fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
++        if let Some(limits) = &mut self.limits {
++            let Some(remaining) = limits.arena_reads.checked_sub(1) else {
++                self.oversized = true;
++                return Err(io::Error::new(io::ErrorKind::InvalidInput, "residual directory read budget exceeded"));
++            };
++            limits.arena_reads = remaining;
++        }
+         let bytes = if self.pos >= self.base {
+             self.bytes.get(HEADER + (self.pos - self.base) as usize..)
+         } else { self.nodes.node_bytes(self.pos) };
+@@ -118,7 +148,9 @@
+ }
+ impl Write for WriteArena1094 {
+     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+-        if bytes.len() > (MAX_RECORD - StorageAeadCodec::sealed_len(0).expect("fixed AEAD overhead")).saturating_sub(self.bytes.len()) {
++        let capacity = self.limits.map_or(MAX_RECORD, |l| l.pack_bytes)
++            .min(MAX_RECORD).saturating_sub(StorageAeadCodec::sealed_len(0).expect("fixed AEAD overhead"));
++        if bytes.len() > capacity.saturating_sub(self.bytes.len()) {
+             self.oversized = true;
+             return Err(io::Error::new(io::ErrorKind::InvalidInput, "migration arena capacity exceeded"));
+         }
+@@ -133,6 +165,10 @@
+ }
+ impl PhysicalDirectoryWriteStream1094 for WriteArena1094 {
+     fn remember_directory_node1094(&mut self, offset: u64, record: &[u8]) -> Result<(), PhysicalDirectoryDiskError122> {
++        if self.limits.is_some_and(|limits| self.nodes.offsets.len() >= limits.node_records) {
++            self.oversized = true;
++            return Err(PhysicalDirectoryDiskError122::CapacityExceeded);
++        }
+         if self.nodes.offsets.last().is_some_and(|x| x.0 >= offset) {
+             return Err(PhysicalDirectoryDiskError122::InvalidAnchor);
+         }
+@@ -210,12 +246,13 @@
+     total: usize,
+     count: usize,
+     oversized: bool,
++    limits: Option<ResidualNativeLimits1113>,
+ }
+ impl<'a> TypedGraph1096<'a> {
+-    fn new(prior: Option<&'a MigrationGraphRoot1096>) -> Self {
++    fn new(prior: Option<&'a MigrationGraphRoot1096>, limits: Option<ResidualNativeLimits1113>) -> Self {
+         Self { prior, metadata: JournalBuffer::new_in(JournalAllocation), owned: JournalBuffer::new_in(JournalAllocation),
+             pages: Vec::new_in(JournalAllocation), removed: PageKeys1096::new_in(JournalAllocation),
+-            total: prior.map_or(0,|p|p.payload_len), count: prior.map_or(0,|p|p.directory.page_count1095()), oversized: false }
++            total: prior.map_or(0,|p|p.payload_len), count: prior.map_or(0,|p|p.directory.page_count1095()), oversized: false, limits }
+     }
+     fn prior_digest(&self, key: PageKey1096) -> Option<[u8;32]> {
+         self.prior.and_then(|p|p.directory.digest_at(key.0,key.1))
+@@ -224,6 +261,9 @@
+         if new_len > canonical_limit1093() { return Err(CodecError::CollectionTooLarge); }
+         let old = old_len.div_ceil(OBJECT); let new = new_len.div_ceil(OBJECT);
+         if old.max(new) > (PART_MASK as usize)+1 { return Err(CodecError::CollectionTooLarge); }
++        if let Some(limits) = &mut self.limits {
++            limits.charge_replace(old.max(new), old_len.checked_add(new_len).ok_or(CodecError::LengthOverflow)?)?;
++        }
+         self.total = self.total.checked_sub(old_len).and_then(|v|v.checked_add(new_len)).ok_or(CodecError::LengthOverflow)?;
+         self.count = self.count.checked_sub(old).and_then(|v|v.checked_add(new)).ok_or(CodecError::LengthOverflow)?;
+         for part in new..old {
+@@ -396,7 +436,8 @@
+ impl BinarySink for TypedGraph1096<'_> {
+     fn push(&mut self, byte: u8) { self.extend_from_slice(&[byte]); }
+     fn extend_from_slice(&mut self, bytes: &[u8]) {
+-        if self.oversized || bytes.len() > canonical_limit1093().saturating_sub(self.metadata.len()) {
++        let limit = self.limits.map_or(canonical_limit1093(), |l| l.inspected_bytes).min(canonical_limit1093());
++        if self.oversized || bytes.len() > limit.saturating_sub(self.metadata.len()) {
+             self.oversized = true;
+         } else { self.metadata.extend_from_slice(bytes); }
+     }
+@@ -437,7 +478,11 @@
+     }
+ }
+ fn build_graph1096<'a>(descriptor: &DurableRevisionDescriptor,prior:Option<&'a MigrationGraphRoot1096>) -> Result<TypedGraph1096<'a>, DurabilityError> {
+-    let mut graph = TypedGraph1096::new(prior);
++    build_graph_with_limits1113(descriptor, prior, None)
++}
++fn build_graph_with_limits1113<'a>(descriptor: &DurableRevisionDescriptor, prior: Option<&'a MigrationGraphRoot1096>,
++    limits: Option<ResidualNativeLimits1113>) -> Result<TypedGraph1096<'a>, DurabilityError> {
++    let mut graph = TypedGraph1096::new(prior, limits);
+     encode_prepare_body1093(descriptor, &mut graph).map_err(|e| match e {CodecError::CollectionTooLarge=>DurabilityError::PayloadTooLarge,_=>e.into()})?;
+     if let Some(old)=prior.and_then(|p|p.descriptor.physical_transition.as_ref()) {
+         let next=descriptor.physical_transition.as_ref();
+@@ -632,8 +677,18 @@
+ 
+ pub(super) fn encode_graph1096(descriptor: Arc<DurableRevisionDescriptor>,
+     prior: Option<&MigrationExtentReuse1093>) -> Result<EncodedGraph1096, DurabilityError> {
++    encode_graph_with_limits1113(descriptor, prior, None)
++}
++pub(super) fn encode_graph_with_limits1113(descriptor: Arc<DurableRevisionDescriptor>,
++    prior: Option<&MigrationExtentReuse1093>, limits: Option<ResidualNativeLimits1113>) -> Result<EncodedGraph1096, DurabilityError> {
++    if let Some(limits) = limits {
++        let previous = prior.ok_or(invalid("bounded residual requires native prefix"))?;
++        if previous.candidate.predecessors.len() >= limits.predecessors {
++            return Err(DurabilityError::PayloadTooLarge);
++        }
++    }
+     let _phase = cfmd_allocator::AllocationPhase::start("migration1096_typed_graph");
+-    let graph = build_graph1096(&descriptor,prior.map(|p|&p.candidate))?;
++    let graph = build_graph_with_limits1113(&descriptor,prior.map(|p|&p.candidate),limits)?;
+     let count=graph.count;
+     let new_bytes=graph.pages.iter().map(|p|p.bytes(&graph).len()).sum::<usize>();
+     let reused_bytes=graph.total.checked_sub(new_bytes).ok_or(invalid("typed graph size underflow"))?;
+@@ -648,7 +703,7 @@
+     } else {graph.logical_directory()?};
+     if directory.page_count1095()!=count{return Err(invalid("typed graph page cardinality mismatch"));}
+     let checksum = graph_checksum1096(descriptor.target_revision,directory.root_digest());
+-    let mut arena = WriteArena1094::new(prior);
++    let mut arena = WriteArena1094::new(prior, limits);
+     let old = prior.map(|p| (&p.candidate.directory, p.candidate.anchor));
+     let result = directory.persist_payloads_to_arena1094(old, &mut arena, |kind,index| Ok(graph.page(kind,index)));
+     let anchor = result.map_err(|error| if arena.oversized { DurabilityError::PayloadTooLarge } else { disk_error1094(error) })?;
+@@ -838,6 +893,17 @@
+         frames.set(n/64,frame(n/2,true));
+         let transition=descriptor.physical_transition.as_mut().unwrap();transition.relations[0].bytes=image(frames.clone());transition.row_local_preimages718[0].old_occurrences=next.clone();transition.row_local_preimages718[0].source_next_occurrence_slot719=Some((n+1) as u64);
+         let delta=encode_graph1096(Arc::new(descriptor.clone()),Some(&prior)).unwrap();let full=encode_graph1096(Arc::new(descriptor.clone()),None).unwrap();
++        let bounded=encode_graph_with_limits1113(Arc::new(descriptor.clone()),Some(&prior),Some(ResidualNativeLimits1113::DEFAULT)).unwrap();
++        assert_eq!(bounded.bytes,delta.bytes);assert_eq!(bounded.checksum,delta.checksum);
++        assert!(encode_graph_with_limits1113(Arc::new(descriptor.clone()),None,Some(ResidualNativeLimits1113::DEFAULT)).is_err());
++        for limits in [
++            ResidualNativeLimits1113{fragments:0,..ResidualNativeLimits1113::DEFAULT},
++            ResidualNativeLimits1113{inspected_bytes:0,..ResidualNativeLimits1113::DEFAULT},
++            ResidualNativeLimits1113{pack_bytes:HEADER,..ResidualNativeLimits1113::DEFAULT},
++            ResidualNativeLimits1113{node_records:0,..ResidualNativeLimits1113::DEFAULT},
++            ResidualNativeLimits1113{predecessors:0,..ResidualNativeLimits1113::DEFAULT},
++        ] { assert!(encode_graph_with_limits1113(Arc::new(descriptor.clone()),Some(&prior),Some(limits)).is_err()); }
++        eprintln!("CONT1113_NATIVE_BUDGET n={n} bounded_pack={} negative_limits=5 PASS",bounded.bytes.len());
+         assert_ne!(first_root,delta.candidate.directory.root_digest());assert_eq!(delta.checksum,full.checksum);assert_eq!(delta.candidate.directory.root_digest(),full.candidate.directory.root_digest());assert_eq!(delta.candidate.payload_len,full.candidate.payload_len);assert_eq!(delta.candidate.directory.page_count1095(),full.candidate.directory.page_count1095());assert!(delta.bytes.len()<full.bytes.len());
+         let carried=encode_carried_graph1096(&descriptor,delta.candidate.directory.root_digest()).unwrap();let (cold,checksum)=decode_carried_graph1096(&carried).unwrap();assert_eq!(cold,descriptor);assert_eq!(checksum,delta.checksum);
+         let mut forged=carried;*forged.last_mut().unwrap()^=1;assert!(decode_carried_graph1096(&forged).is_err());
+@@ -933,7 +999,7 @@
+         let page = b"abcdef";
+         let digest = Sha256::digest(page).into();
+         let directory = PhysicalPageDirectory121::from_sorted_pages1073(&[(METADATA,0,digest)]).unwrap();
+-        let mut arena = WriteArena1094::new(None);
++        let mut arena = WriteArena1094::new(None, None);
+         let anchor = directory.persist_payloads_to_arena1094(None,&mut arena, |_,_|Ok(Some(page.as_slice()))).unwrap();
+         arena.bytes[..8].copy_from_slice(MAGIC);
+         arena.bytes[8..16].copy_from_slice(&2u64.to_le_bytes());
+--- a/crates/kernel-durability/src/store/transition.rs
++++ b/crates/kernel-durability/src/store/transition.rs
+@@ -266,10 +266,10 @@
+ 
+ impl MigrationPrepareBinding1090 {
+     pub fn stage(&mut self, descriptor: DurableRevisionDescriptor) -> Result<EncodedMigrationPrepare1092, DurabilityError> {
+-        self.stage_graph1093(descriptor, None, false)
++        self.stage_graph1093(descriptor, None, false, false)
+     }
+     pub fn stage_graph1093(&mut self, mut descriptor: DurableRevisionDescriptor,
+-        prior: Option<&crate::MigrationExtentReuse1093>, online: bool) -> Result<EncodedMigrationPrepare1092, DurabilityError> {
++        prior: Option<&crate::MigrationExtentReuse1093>, online: bool, residual: bool) -> Result<EncodedMigrationPrepare1092, DurabilityError> {
+         let sealer = self.sealer.take().ok_or(DurabilityError::Protocol { offset: 0, reason: "migration PREPARE sealer already consumed" })?;
+         if descriptor.source_revision != self.cut.source || descriptor.remote_adoption566.is_some()
+             || !matches!(descriptor.intent, crate::DurableTransactionIntent::SchemaMigration { .. }) {
+@@ -281,11 +281,14 @@
+         if std::env::var_os("CFMD_MIGRATION_TIMING1112").is_some() {
+             eprintln!("CONT1112_CAUSAL_PREPARE prerequisites={}",self.prerequisites.len());
+         }
++        if residual && self.prerequisites.len() > 4096 {
++            return Err(DurabilityError::PayloadTooLarge);
++        }
+         let receipt = {
+             let _phase = cfmd_allocator::AllocationPhase::start("migration1091_stage_causal_receipt");
+             super::causal_ledger::issue_causal_record1091(&descriptor, std::mem::take(&mut self.prerequisites))?
+         };
+-        Ok(EncodedMigrationPrepare1092 { binding: self.cut.clone(), native: sealer.stage_graph1093(descriptor, prior, online)?, receipt })
++        Ok(EncodedMigrationPrepare1092 { binding: self.cut.clone(), native: sealer.stage_graph1093(descriptor, prior, online, residual)?, receipt })
+     }
+ }
+ 
+--- a/crates/kernel-plan/src/runtime_impl/bundle/history_index.rs
++++ b/crates/kernel-plan/src/runtime_impl/bundle/history_index.rs
+@@ -300,7 +300,7 @@
+             source_revision: receipt.source_revision,
+             target_revision: target,
+             receipt,
+-            result_type,
++            result_type: cfmd_allocator::PayloadBox::new(result_type),
+         });
+         self.relation_deltas.insert(relation, timeline);
+         Ok(())
+@@ -625,7 +625,7 @@
+             source_revision: receipt.source_revision,
+             target_revision: target,
+             receipt,
+-            result_type,
++            result_type: cfmd_allocator::PayloadBox::new(result_type),
+         });
+         self.relation_deltas.insert(relation, timeline);
+         Ok(())
+--- a/crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs
++++ b/crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs
+@@ -1988,9 +1988,9 @@
+             if *target_revision != revision
+                 || !index.exact_effects.get(&revision).is_some_and(|id| *id == receipt.id.0)
+                 || !support_at(relation, *source_revision)
+-                    .is_some_and(|witness| witness.result_type() == result_type)
++                    .is_some_and(|witness| witness.result_type() == result_type.as_ref())
+                 || !support_at(relation, revision)
+-                    .is_some_and(|witness| witness.result_type() == result_type)
++                    .is_some_and(|witness| witness.result_type() == result_type.as_ref())
+             {
+                 return Err(invalid());
+             }
+@@ -3991,7 +3991,11 @@
+         });
+         let staged: Result<_, DurableRuntimeCommitError> = (|| {
+             let _phase = cfmd_allocator::AllocationPhase::start("migration1090_stage_prepare");
+-            let encoded = binding.stage_graph1093(descriptor?, stage_reuse1093.as_ref(), fixed_target.is_none())
++            #[cfg(test)]
++            if attempt == 1 && std::env::var_os("CFMD_QUERY_STAGE_FAILURE1113").is_some() {
++                return Err(DurableRuntimeCommitError::PrepareDurability(DurabilityError::PayloadTooLarge));
++            }
++            let encoded = binding.stage_graph1093(descriptor?, stage_reuse1093.as_ref(), fixed_target.is_none(), fenced)
+                 .map_err(DurableRuntimeCommitError::PrepareDurability)?;
+             // Strict one-attempt migrations retain one staging/publication turn.
+             // Concurrent identical txids observe the winner's committed outcome,
+@@ -4050,6 +4054,9 @@
+             let _ = self.cell.force_recovery_required();
+             return Err(PhysicalExecutionError::RuntimeRecoveryRequired.into());
+         }
++        // Keep idempotent winner/recovery checks, but never advance a private
++        // candidate after an unsuccessful synchronization of its physical prefix.
++        let staged = staged?;
+         let mut births = self.rowless_births.lock().map_err(|_| {
+             DurableRuntimeCommitError::PrepareDurability(DurabilityError::Poisoned)
+         })?;
+@@ -4073,9 +4080,17 @@
+                 if advanced && max_attempts.saturating_sub(attempt) <= 2 {
+                     if let Some(lease) = &lease { lease.close1098(); }
+                 }
+-                let retired_steps1112 = if advanced && staged.is_ok() {
++                #[cfg(test)]
++                if advanced && lease.as_ref().is_some_and(|lease| !lease.is_closed1108()) {
++                    Self::native_migration_crash_boundary630("before_credit_refund", attempt);
++                }
++                let retired_steps1112 = if advanced {
+                     lease.as_ref().and_then(|lease| lease.retire_staged_prefix1112(issued.prepared.source.source_revision_id460()))
+                 } else { None };
++                #[cfg(test)]
++                if retired_steps1112.is_some() {
++                    Self::native_migration_crash_boundary630("after_credit_refund", attempt);
++                }
+                 drop(live);
+                 drop(births);
+                 drop(durable);
+@@ -4102,7 +4117,6 @@
+         if let Some(lease) = &lease { lease.close1098(); }
+         drop(live);
+         let rebound = issued.births;
+-        let staged = staged?;
+         let unwind = PublicationUnwind1090(&self.cell);
+         publication_observer(false, &issued.prepared.source);
+         #[cfg(test)]
+--- a/crates/kernel-plan/src/runtime_impl/owner_types.rs
++++ b/crates/kernel-plan/src/runtime_impl/owner_types.rs
+@@ -184,7 +184,7 @@
+         relation: SemanticId,
+         source_revision: RevisionId,
+         target_revision: RevisionId,
+-        result_type: kernel_query::RelType,
++        result_type: cfmd_allocator::PayloadBox<kernel_query::RelType>,
+     },
+ }
+ 
+@@ -226,7 +226,7 @@
+                 Some(RelationDelta {
+                     inserted: mutation.inserted.clone(),
+                     removed: mutation.removed.clone(),
+-                    result_type: result_type.clone(),
++                    result_type: result_type.as_ref().clone(),
+                 })
+             }
+         }
+--- a/crates/kernel-plan/src/test_parts/segment_07.rs
++++ b/crates/kernel-plan/src/test_parts/segment_07.rs
+@@ -23244,12 +23244,29 @@
+     let native=if mode==0{DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_rowless_authority(&file).unwrap()}else{DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_single_file_rowless_authority558(&file,&encryption).unwrap()};
+     let native=Arc::new(native);
+     let parked=std::env::var_os("CFMD_QUERY_PARKED1108").is_some();
++    let rolling=std::env::var_os("CFMD_QUERY_ROLLING1113").is_some();
++    let stage_failure=std::env::var_os("CFMD_QUERY_STAGE_FAILURE1113").is_some();
+     let old=native.snapshot().unwrap();let context=old.source_semantic_context460().clone();let relation=context.schema.relations().next().unwrap().id;let out=sid(base+50);let def=context.schema.relation(relation).unwrap();let mut target=context.clone();target.schema=Schema::new(SchemaRevisionId::new(base+50));target.schema.define_relation(RelationDef{id:out,columns:def.columns.clone(),semantics:def.semantics.clone()}).unwrap();
+     let expr=RelExpr::Union{left:Box::new(RelExpr::Scan(relation)),right:Box::new(RelExpr::Scan(relation))};let program=kernel_transport::SchemaMigrationProgram::new(target,vec![],vec![kernel_transport::MigrationRelationRewrite::Query(kernel_transport::RelationRewrite{target_relation:out,transform:expr})]);
+     let complement=DurableMigrationComplement::from_capsule(kernel_lens::ComplementCapsule{source_schema:context.schema.revision,target_schema:program.target().schema.revision,lens_spec:kernel_lens::LensSpecId(sid(base+20)),semantic_pins:kernel_lens::SemanticManifestId(sid(base+21)),encoding_version:1,complement:Value::Unit},kernel_lens::ComplementRetention::Forever);
+     let mut worker=None;
+-    native.test_migrate_schema_progress1091(ClientTransactionId::new(u128::from(base+2)),&context,&program,&complement,2,|attempt,candidate|{
++    let mut attempts=0;
++    let migration_tx=ClientTransactionId::new(u128::from(base+50));
++    let result=native.test_migrate_schema_progress1091(migration_tx,&context,&program,&complement,if rolling{5}else{2},|attempt,candidate|{
++        attempts+=1;
+         assert!(native.test_nonlinear_lease1107().unwrap().2);
++        if rolling {
++            let leaf=candidate.target.physical_direct_root().relation(out).unwrap();
++            assert_eq!(leaf.occurrence().occurrence_count(),2*(400+100*attempt));
++            let expected_debt=if attempt==0{0}else if attempt==4{2}else{1};
++            assert_eq!(native.test_lease_remaining1098().unwrap().0,256-expected_debt);
++            if attempt<4 {
++                let source=RevisionId::new(base+attempt as u64);
++                let effect=native.issue_source_issued_finite_effect657(source,RevisionId::new(source.raw()+1),&[crate::SourceIssuedFiniteRelationEdit657{relation,removed:vec![],updated:vec![],created:((400+100*attempt)as i64..(500+100*attempt)as i64).map(cont1107_crash_row).collect()}]).unwrap();
++                assert!(matches!(native.commit_source_issued_finite655(ClientTransactionId::new(u128::from(base+1+attempt as u64)),&effect).unwrap(),DurableRuntimeCommitOutcome::Committed(_)));
++            }
++            return;
++        }
+         if attempt==0{let effect=native.issue_source_issued_finite_effect657(RevisionId::new(base),RevisionId::new(base+1),&[crate::SourceIssuedFiniteRelationEdit657{relation,removed:vec![],updated:vec![],created:(400..700).map(cont1107_crash_row).collect()}]).unwrap();native.commit_source_issued_finite655(ClientTransactionId::new(u128::from(base+1)),&effect).unwrap();
+             if parked {
+                 let before=native.test_lease_remaining1098();let graph=native.test_nonlinear_lease1107();
+@@ -23265,27 +23282,70 @@
+             }
+         }
+         else{assert_eq!(attempt,1);let leaf=candidate.target.physical_direct_root().relation(out).unwrap();let handles=leaf.occurrence().occurrence_handles_in_logical_order();assert_eq!(handles.len(),1400);assert!(handles.windows(2).any(|p|p[0]>p[1]));}
+-    }).unwrap();if let Some(worker)=worker{let _=worker.join();}panic!("nonlinear worker missed killpoint");
++    });
++    if stage_failure {
++        assert!(matches!(result,Err(DurableRuntimeCommitError::PrepareDurability(DurabilityError::PayloadTooLarge))));
++        assert_eq!(attempts,2);
++        assert_eq!(native.snapshot().unwrap().revision_id(),RevisionId::new(base+2));
++        assert!(native.test_lease_remaining1098().is_none());
++        drop(old);
++        drop(native);
++        let native=if mode==0{DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_rowless_authority(&file).unwrap()}else{DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_single_file_rowless_authority558(&file,&encryption).unwrap()};
++        {
++            let cold=native.snapshot().unwrap();
++            assert_eq!(cold.revision_id(),RevisionId::new(base+2));
++            assert_eq!(cold.source_semantic_context460().schema.revision,context.schema.revision);
++            assert_eq!(cold.physical_direct_root().relation(relation).unwrap().ordered().unwrap().into_iter().map(|(_,r)|r).collect::<Vec<_>>(),(0..600).map(cont1107_crash_row).collect::<Vec<_>>());
++        }
++        let outcome=native.test_migrate_schema_progress1091(migration_tx,&context,&program,&complement,2,|attempt,candidate|{
++            assert_eq!(attempt,0);
++            assert_eq!(candidate.source.revision_id(),RevisionId::new(base+2));
++        }).unwrap();
++        assert!(matches!(outcome,DurableRuntimeCommitOutcome::Committed(_)));
++        assert_eq!(native.snapshot().unwrap().revision_id(),RevisionId::new(base+3));
++        println!("CONT1113_FAILED_STAGE_RETRY,{mode},source=2,attempts=2,PASS");
++        return;
++    }
++    result.unwrap();if let Some(worker)=worker{let _=worker.join();}panic!("nonlinear worker missed killpoint");
+ }
+ #[test]
+ #[cfg(target_os="linux")]
+ fn cont1107_nonlinear_residual_staging_wal_crash(){
+-    cont1108_residual_crash_matrix(false);
++    cont1108_residual_crash_matrix(false,false,false);
+ }
+ #[test]
+ #[cfg(target_os="linux")]
+ fn cont1108_parked_exact_writer_residual_crash(){
+-    cont1108_residual_crash_matrix(true);
+-}
++    cont1108_residual_crash_matrix(true,false,false);
++}
++#[test]
+ #[cfg(target_os="linux")]
+-fn cont1108_residual_crash_matrix(parked:bool){
+-    for mode in 0..3_u64{for (index,point) in ["extent_reserved","extent_partial","extent_staged","before_prepare","after_prepare","after_commit"].into_iter().enumerate(){
+-        let base=1_119_000+mode*1000+100*index as u64+u64::from(parked)*20_000;let dir=durable_test_dir(&format!("cont1107-query-crash-{mode}-{point}"));let file=if mode==0{dir.clone()}else{dir.with_extension("cfmd")};
++fn cont1113_rolling_refund_crash(){
++    cont1108_residual_crash_matrix(false,true,false);
++}
++#[test]
++#[cfg(target_os="linux")]
++fn cont1113_failed_stage_does_not_promote_private_prefix(){
++    cont1108_residual_crash_matrix(false,true,true);
++}
++#[cfg(target_os="linux")]
++fn cont1108_residual_crash_matrix(parked:bool,rolling:bool,stage_failure:bool){
++    let points: &[&str]=if stage_failure { &["stage_failure"] } else if rolling {&["extent_staged","before_credit_refund","after_credit_refund","before_prepare","after_prepare","after_commit"]}else{&["extent_reserved","extent_partial","extent_staged","before_prepare","after_prepare","after_commit"]};
++    for mode in 0..3_u64{for (index,&point) in points.iter().enumerate(){
++        let base=1_119_000+mode*1000+100*index as u64+u64::from(parked)*20_000+u64::from(rolling)*40_000;let dir=durable_test_dir(&format!("cont1107-query-crash-{mode}-{point}"));let file=if mode==0{dir.clone()}else{dir.with_extension("cfmd")};
+         let encryption=if mode==2{kernel_durability::StorageEncryption::aes256_gcm_siv(kernel_durability::StorageEncryptionKey::try_new([0x44;32]).unwrap())}else{kernel_durability::StorageEncryption::None};let (mut context,registry,relation)=planning_context();let eq=match &context.schema.relation(relation).unwrap().semantics{RelationSemantics::Bag{column_equivalences}=>column_equivalences[0],_=>panic!("Bag expected")};let mut schema=Schema::new(context.schema.revision);schema.define_relation(RelationDef{id:relation,columns:vec![TypeExpr::Scalar(ScalarType::I64);16],semantics:RelationSemantics::Bag{column_equivalences:vec![eq;16]}}).unwrap();context.schema=schema;
+         let rows=(0..400).map(cont1107_crash_row).collect::<Vec<_>>();let mut model=kernel_model::FiniteModel::default();model.relations.insert(relation,rows.clone());let mut physical=PhysicalStore::default();physical.install(relation,LayoutBinding::RECOVERY_ROW_STORE,NativeRelation::row_store(rows)).unwrap();let revision=kernel_revision::Revision::build(RevisionId::new(base),&context,&registry,kernel_model::DatabaseState{model,..Default::default()}).unwrap();let bundle=RuntimeRevisionBundle::build(revision,physical,BTreeMap::from([(relation,LayoutBinding::RECOVERY_ROW_STORE)]),&[],&registry).unwrap();let storage=RuntimeStorageOptions::new(if mode==0{RuntimeDurabilityBackend::Directory}else{RuntimeDurabilityBackend::SingleFile}).with_encryption(encryption.clone());let full=DurableRuntime::create_with_storage_options(bundle,&file,&registry,&storage).unwrap();full.checkpoint().unwrap();drop(full);
+-        let marker=dir.with_extension("marker1107");let mut cmd=Command::new(std::env::current_exe().unwrap());if parked{cmd.env("CFMD_QUERY_PARKED1108","1");}let mut child=cmd.arg("--exact").arg("tests::cont1107_nonlinear_crash_worker").arg("--nocapture").env("CFMD_QUERY_WORKER1107","1").env("CFMD_QUERY_FILE1107",&file).env("CFMD_QUERY_MODE1107",mode.to_string()).env("CFMD_QUERY_BASE1107",base.to_string()).env("CFMD_NATIVE_MIGRATION_FAULT630",point).env("CFMD_NATIVE_MIGRATION_FAULT_ATTEMPT1107","1").env("CFMD_NATIVE_MIGRATION_MARKER630",&marker).spawn().unwrap();let deadline=std::time::Instant::now()+std::time::Duration::from_secs(40);
+-        while !marker.is_file(){if let Some(status)=child.try_wait().unwrap(){panic!("nonlinear worker exited before {mode}/{point}: {status}");}if std::time::Instant::now()>=deadline{child.kill().unwrap();child.wait().unwrap();panic!("nonlinear crash timeout {mode}/{point}");}std::thread::sleep(std::time::Duration::from_millis(5));}child.kill().unwrap();child.wait().unwrap();std::fs::remove_file(marker).unwrap();
+-        let committed=point=="after_commit";let cold=if mode==0{DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_rowless_authority(&file).unwrap()}else{DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_single_file_rowless_authority558(&file,&encryption).unwrap()};let head=cold.snapshot().unwrap();assert_eq!(head.revision_id(),RevisionId::new(base+1+u64::from(committed)));assert_eq!(head.source_semantic_context460().schema.revision,if committed{SchemaRevisionId::new(base+50)}else{context.schema.revision});let leaf=head.physical_direct_root().relation(if committed{sid(base+50)}else{relation}).unwrap();let mut expected=(0..700).map(cont1107_crash_row).collect::<Vec<_>>();if committed{expected.extend(expected.clone());assert!(leaf.occurrence().occurrence_handles_in_logical_order().windows(2).any(|p|p[0]>p[1]));}assert_eq!(leaf.ordered().unwrap().into_iter().map(|(_,r)|r).collect::<Vec<_>>(),expected);cont1089_verify_semantic_oracle(head.root(),&registry);drop(head);drop(cold);if mode==0{std::fs::remove_dir_all(&file).unwrap()}else{std::fs::remove_file(&file).unwrap()};println!("CONT1107_RESIDUAL_CRASH,{mode},{point},parked={parked},PASS");
++        let marker=dir.with_extension("marker1107");let mut cmd=Command::new(std::env::current_exe().unwrap());if parked{cmd.env("CFMD_QUERY_PARKED1108","1");}if rolling{cmd.env("CFMD_QUERY_ROLLING1113","1");}if stage_failure{cmd.env("CFMD_QUERY_STAGE_FAILURE1113","1");}let mut child=cmd.arg("--exact").arg("tests::cont1107_nonlinear_crash_worker").arg("--nocapture").env("CFMD_QUERY_WORKER1107","1").env("CFMD_QUERY_FILE1107",&file).env("CFMD_QUERY_MODE1107",mode.to_string()).env("CFMD_QUERY_BASE1107",base.to_string()).env("CFMD_NATIVE_MIGRATION_FAULT630",point).env("CFMD_NATIVE_MIGRATION_FAULT_ATTEMPT1107",if rolling&&index>=3{"4"}else{"1"}).env("CFMD_NATIVE_MIGRATION_MARKER630",&marker).spawn().unwrap();let deadline=std::time::Instant::now()+std::time::Duration::from_secs(40);
++        if stage_failure {
++            loop {
++                if let Some(status)=child.try_wait().unwrap(){assert!(status.success());break;}
++                if std::time::Instant::now()>=deadline{child.kill().unwrap();child.wait().unwrap();panic!("stage failure timeout {mode}");}
++                std::thread::sleep(std::time::Duration::from_millis(5));
++            }
++        } else {
++            while !marker.is_file(){if let Some(status)=child.try_wait().unwrap(){panic!("nonlinear worker exited before {mode}/{point}: {status}");}if std::time::Instant::now()>=deadline{child.kill().unwrap();child.wait().unwrap();panic!("nonlinear crash timeout {mode}/{point}");}std::thread::sleep(std::time::Duration::from_millis(5));}child.kill().unwrap();child.wait().unwrap();std::fs::remove_file(marker).unwrap();
++        }
++        let committed=stage_failure||point=="after_commit";let commits=if rolling{if index<3{2}else{4}}else{1};let cold=if mode==0{DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_rowless_authority(&file).unwrap()}else{DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_single_file_rowless_authority558(&file,&encryption).unwrap()};let head=cold.snapshot().unwrap();assert_eq!(head.revision_id(),RevisionId::new(base+commits+u64::from(committed)));assert_eq!(head.source_semantic_context460().schema.revision,if committed{SchemaRevisionId::new(base+50)}else{context.schema.revision});let leaf=head.physical_direct_root().relation(if committed{sid(base+50)}else{relation}).unwrap();let mut expected=(0..if rolling{400+100*commits as i64}else{700}).map(cont1107_crash_row).collect::<Vec<_>>();if committed{expected.extend(expected.clone());if !stage_failure{assert!(leaf.occurrence().occurrence_handles_in_logical_order().windows(2).any(|p|p[0]>p[1]));}}assert_eq!(leaf.ordered().unwrap().into_iter().map(|(_,r)|r).collect::<Vec<_>>(),expected);cont1089_verify_semantic_oracle(head.root(),&registry);drop(head);drop(cold);if mode==0{std::fs::remove_dir_all(&file).unwrap()}else{std::fs::remove_file(&file).unwrap()};println!("CONT1107_RESIDUAL_CRASH,{mode},{point},parked={parked},rolling={rolling},PASS");
+     }}
+ }
+ 

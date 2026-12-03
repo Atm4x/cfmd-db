@@ -5,13 +5,13 @@ use super::{
 };
 use crate::replication::codec::{
     KIND_AUTHENTICATED_MEMBERSHIP_VOTE_REF, KIND_AUTHENTICATED_PEER_EVIDENCE,
-    KIND_AUTHENTICATED_RECOVERY_ACK_REF, KIND_DECISION_LOCK, KIND_DECISION_VOTE, KIND_EFFECT_VOTE,
-    KIND_INGEST, KIND_JOINT_MEMBERSHIP_CERTIFICATE, KIND_LEADER_CERTIFICATE, KIND_LEADER_VOTE,
+    KIND_AUTHENTICATED_RECOVERY_ACK_REF, KIND_NATIVE_SOURCE_BIRTH, KIND_HISTORICAL_TRUST_ANCHOR, KIND_HISTORICAL_TRUST_TRANSITION, KIND_DECISION_LOCK, KIND_DECISION_VOTE, KIND_EFFECT_VOTE,
+    KIND_INGEST, KIND_HISTORICAL_REPLACEMENT922, KIND_JOINT_MEMBERSHIP_CERTIFICATE, KIND_LEADER_CERTIFICATE, KIND_LEADER_VOTE,
     KIND_MEMBERSHIP, KIND_MEMBERSHIP_SUCCESSOR_OWNER, KIND_MEMBERSHIP_VOTE,
     KIND_MEMBERSHIP_VOTE_REF, KIND_PEER_AUTH_POLICY, KIND_PUBLISH, KIND_QUORUM, KIND_QUORUM_LOSS,
     KIND_QUORUM_RECOVERY, KIND_RECOVERY_LOCK_FRONTIER_OWNER, KIND_RETIRE,
     KIND_SEMANTIC_AUTHORITY_BASE_BEGIN, KIND_SEMANTIC_AUTHORITY_BASE_END,
-    KIND_SEMANTIC_AUTHORITY_BASE_RECORD, KIND_TERM_PROMISE, SignedMembershipVoteRef,
+    KIND_SEMANTIC_AUTHORITY_BASE_RECORD, KIND_TERM_PROMISE, KIND_TRANSPORT_COMMIT913, SignedMembershipVoteRef,
     authentication_receipt, decode_decision_lock, decode_decision_vote, decode_effect_vote,
     decode_ingest, decode_joint_membership_certificate, decode_leader_certificate,
     decode_leader_vote, decode_membership_change, decode_membership_successor_owner,
@@ -31,6 +31,9 @@ impl ReplicationAuthorityJournal {
         &mut self,
         signed: &SignedReplicationPeerEvidence,
     ) -> Result<(), DurabilityError> {
+        if self.transport_lane_pins1015(signed.trust_epoch, crate::replication::codec::evidence_voter(&signed.evidence)).is_some() {
+            return Err(corruption(0, "strict sender evidence outside joint transport transaction"));
+        }
         self.validate_replayed_peer_evidence(signed)?;
         let receipt = authentication_receipt(signed)?;
         self.validate_authenticated_evidence_index(signed)?;
@@ -67,6 +70,24 @@ impl ReplicationAuthorityJournal {
                     .map_err(|reason| DurabilityError::Corruption { offset, reason })?;
                 self.validate_replayed_peer_auth_policy(&policy)?;
                 self.peer_auth_policy = Some(policy);
+                return Ok(true);
+            }
+            KIND_HISTORICAL_TRUST_ANCHOR => {
+                let anchor = crate::replication::historical_trust_journal::decode_trust_anchor861(payload)
+                    .map_err(|reason| DurabilityError::Corruption { offset, reason })?;
+                self.replay_historical_trust_anchor861(anchor)?;
+                return Ok(true);
+            }
+            KIND_HISTORICAL_TRUST_TRANSITION => {
+                let transition = crate::replication::historical_trust_journal::decode_trust_transition861(payload)
+                    .map_err(|reason| DurabilityError::Corruption { offset, reason })?;
+                self.replay_historical_trust_transition861(transition)?;
+                return Ok(true);
+            }
+            KIND_NATIVE_SOURCE_BIRTH => {
+                let signed = decode_signed_peer_evidence(payload)
+                    .map_err(|reason| DurabilityError::Corruption { offset: 0, reason })?;
+                self.replay_native_source_birth859(&signed)?;
                 return Ok(true);
             }
             KIND_AUTHENTICATED_PEER_EVIDENCE => decode_signed_peer_evidence(payload)
@@ -207,7 +228,7 @@ impl ReplicationAuthorityJournal {
                         envelope.ordered_by.position,
                         vote.voter,
                     ),
-                    vote.effect,
+                    vote,
                 );
             }
             KIND_MEMBERSHIP_VOTE => {
@@ -357,6 +378,73 @@ impl ReplicationAuthorityJournal {
             return Ok(());
         }
         match kind {
+            crate::replication::codec::KIND_RECEIVER_WITNESS_ENROLLMENT980 => {
+                let enrolled = crate::ReceiverWitnessEnrollment980::decode(payload)
+                    .map_err(|reason| corruption(offset, reason))?;
+                self.apply_receiver_witness_enrollment980(enrolled)
+                    .map_err(|_| corruption(offset, "untrusted or conflicting witness enrollment"))?;
+            }
+            crate::replication::codec::KIND_OBSERVED_EXTERNAL_FLOOR978 => {
+                let observed = super::observed_external_floor978::decode_observed978(payload)
+                    .map_err(|reason| corruption(offset, reason))?;
+                self.apply_observed_external_floor978(observed)
+                    .map_err(|_| corruption(offset, "external signed floor observation rolled back"))?;
+            }
+            crate::replication::codec::KIND_RECEIVER_EXTERNAL_ENROLLMENT976 => {
+                let pinned = crate::source_external_fence974::decode_enrollment976(payload)
+                    .map_err(|reason| corruption(offset, reason))?;
+                self.apply_external_receiver_enrollment976(pinned)
+                    .map_err(|_| corruption(offset, "contradictory or unauthorized receiver external enrollment"))?;
+            }
+            crate::replication::codec::KIND_SOURCE_OWNER_ROSTER969 => {
+                let roster = super::owner_roster969::decode_roster969(payload)
+                    .map_err(|reason| corruption(offset, reason))?;
+                self.apply_source_owner_roster969(roster)
+                    .map_err(|_| corruption(offset, "source owner roster journal contradiction"))?;
+            }
+            crate::replication::codec::KIND_SOURCE_RETIREMENT_PREPARE968 => {
+                let (issue, birth) = super::source_retirement968::decode_preparation968(payload)
+                    .map_err(|reason| corruption(offset, reason))?;
+                self.apply_source_retirement_preparation968(issue, birth)
+                    .map_err(|_| corruption(offset, "source retirement preparation has no original native birth"))?;
+            }
+            crate::replication::codec::KIND_REMOTE_SOURCE_FLOOR925 => {
+                let floor = super::remote_floor925::decode_remote_source_floor925(payload)
+                    .map_err(|reason| corruption(offset, reason))?;
+                self.apply_remote_source_floor925(floor)
+                    .map_err(|_| corruption(offset, "nonmonotone remote source floor"))?;
+            }
+            KIND_HISTORICAL_REPLACEMENT922 => {
+                let (key, value) = Self::decode_historical_replacement922(payload)
+                    .map_err(|reason| corruption(offset, reason))?;
+                self.apply_historical_replacement922(key, value)
+                    .map_err(|_| corruption(offset, "invalid historical replacement journal witness"))?;
+            }
+            crate::replication::codec::KIND_TRANSPORT_LANE1015 => {
+                self.apply_transport_lane1015(payload)
+                    .map_err(|_| corruption(offset, "invalid transport lane provisioning"))?;
+            }
+            crate::replication::codec::KIND_TRANSPORT_ANCHORED1015 => {
+                self.apply_anchored_transport1015(payload)
+                    .map_err(|_| corruption(offset, "invalid anchored transport commit"))?;
+            }
+            crate::replication::codec::KIND_TRANSPORT_JOINT1018 => {
+                self.apply_joint_transport1018(payload)
+                    .map_err(|_| corruption(offset, "invalid joint transport authority effect"))?;
+            }
+            crate::replication::codec::KIND_TRANSPORT_SLOT1012 => {
+                let receipt = super::TransportSlotReceipt1012::decode(payload)
+                    .map_err(|reason| corruption(offset, reason))?;
+                self.apply_transport_slot1012(receipt)
+                    .map_err(|_| corruption(offset, "invalid or conflicting execution slot transport commit"))?;
+            }
+            KIND_TRANSPORT_COMMIT913 => {
+                let (epoch, sender, sequence, proof) =
+                    Self::decode_transport_commit913(payload)
+                        .map_err(|reason| corruption(offset, reason))?;
+                self.apply_transport_commit913(epoch, sender, sequence, proof)
+                    .map_err(|_| corruption(offset, "non-monotone or unbound transport commit during replay"))?;
+            }
             KIND_INGEST => self.apply_ingest(
                 decode_ingest(payload)
                     .map_err(|reason| DurabilityError::Corruption { offset, reason })?,

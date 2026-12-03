@@ -7,9 +7,9 @@ mod types;
 
 pub use context::{ContextError, ModuleDigest, SemanticContext, SemanticEnvironment};
 pub use definitions::{
-    AccessCapabilityDef, AccessRoleDef, CapabilityDef, FieldDef, FieldRule, OrphanPolicyDef,
-    OwnedRelationshipDef, PermissionCoordinate, RelationDef, RelationSemantics, SchemaAccess,
-    StructuralEquivalenceDef, StructuralOrderingDef,
+    AccessCapabilityDef, AccessRoleDef, CapabilityDef, FieldDef, FieldRule, ObjectDef,
+    OrphanPolicyDef, OwnedRelationshipDef, PermissionCoordinate, RelationDef, RelationSemantics,
+    SchemaAccess, StructuralEquivalenceDef, StructuralOrderingDef,
 };
 pub use rules::{
     ExactAggregateMeasureExpr, ExactAggregateRange, ExactMeasureConstraint, FiniteF64,
@@ -28,6 +28,61 @@ mod tests {
     use kernel_types::{SchemaRevisionId, SemanticEnvId, SemanticId};
 
     use super::*;
+
+    #[test]
+    fn object_definition_explicitly_selects_identity_and_rejects_ambiguous_entity_owners() {
+        let kind = SemanticId::new(991);
+        let object_relation = SemanticId::new(992);
+        let second_relation = SemanticId::new(993);
+        let first_column = SemanticId::new(994);
+        let identity_column = SemanticId::new(995);
+        let mut schema = Schema::new(SchemaRevisionId::new(1));
+        for relation in [object_relation, second_relation] {
+            schema
+                .define_relation_with_column_ids(
+                    RelationDef {
+                        id: relation,
+                        columns: vec![
+                            TypeExpr::Scalar(ScalarType::HistoricalEntityId(kind)),
+                            TypeExpr::Scalar(ScalarType::HistoricalEntityId(kind)),
+                        ],
+                        semantics: RelationSemantics::Set {
+                            column_equivalences: vec![SemanticId::new(101), SemanticId::new(101)],
+                        },
+                    },
+                    vec![first_column, identity_column],
+                )
+                .unwrap();
+        }
+        let definition = ObjectDef {
+            relation: object_relation,
+            entity_type: kind,
+            identity_column,
+        };
+        schema.define_object(definition.clone()).unwrap();
+        assert_eq!(schema.object(object_relation), Some(&definition));
+        assert_eq!(schema.objects().count(), 1);
+        assert_eq!(
+            schema.define_object(definition),
+            Err(SchemaError::DuplicateObjectEntityType(kind))
+        );
+        assert_eq!(
+            schema.define_object(ObjectDef {
+                relation: second_relation,
+                entity_type: kind,
+                identity_column: first_column,
+            }),
+            Err(SchemaError::DuplicateObjectEntityType(kind))
+        );
+        assert_eq!(
+            schema.define_object(ObjectDef {
+                relation: second_relation,
+                entity_type: SemanticId::new(1000),
+                identity_column,
+            }),
+            Err(SchemaError::InvalidObjectIdentity(second_relation))
+        );
+    }
 
     #[test]
     fn rename_preserves_semantic_identity() {
@@ -465,5 +520,59 @@ mod schema_access_tests {
             schema.set_schema_access(cyclic),
             Err(SchemaError::AccessRoleCycle(_))
         ));
+    }
+}
+
+#[cfg(test)]
+mod cont448_owned_selector_tests {
+    use super::*;
+    use kernel_types::{SchemaRevisionId, SemanticId};
+
+    #[test]
+    fn owned_target_selector_is_explicit_typed_and_independent_of_ordinal() {
+        let id = SemanticId::new;
+        let object = id(48001);
+        let edge = id(48002);
+        let owner_type = id(48003);
+        let target_type = id(48004);
+        let columns = [id(48010), id(48011), id(48012)];
+        let object_id_column = id(48013);
+        let mut schema = Schema::new(SchemaRevisionId::new(48000));
+        schema.define_relation_with_column_ids(RelationDef {
+            id: object,
+            columns: vec![TypeExpr::Scalar(ScalarType::HistoricalEntityId(target_type))],
+            semantics: RelationSemantics::Set { column_equivalences: vec![id(48020)] },
+        }, vec![object_id_column]).unwrap();
+        schema.define_object(ObjectDef {
+            relation: object,
+            entity_type: target_type,
+            identity_column: object_id_column,
+        }).unwrap();
+        schema.define_relation_with_column_ids(RelationDef {
+            id: edge,
+            columns: vec![
+                TypeExpr::Scalar(ScalarType::HistoricalEntityId(target_type)),
+                TypeExpr::Scalar(ScalarType::HistoricalEntityId(owner_type)),
+                TypeExpr::Scalar(ScalarType::HistoricalEntityId(target_type)),
+            ],
+            semantics: RelationSemantics::Bag {
+                column_equivalences: vec![id(48021), id(48022), id(48021)],
+            },
+        }, columns.to_vec()).unwrap();
+        let descriptor = |column| OwnedRelationshipDef {
+            relation: edge,
+            target_relation: object,
+            target_column: column,
+            orphan_policy: OrphanPolicyDef::DeleteIfUnowned,
+        };
+        assert_eq!(schema.define_owned_relationship(descriptor(id(48099))),
+            Err(SchemaError::InvalidOwnedTargetColumn(edge)));
+        assert_eq!(schema.define_owned_relationship(descriptor(columns[1])),
+            Err(SchemaError::InvalidOwnedTargetColumn(edge)));
+        schema.define_owned_relationship(descriptor(columns[2])).unwrap();
+        assert_eq!(schema.owned_target_column_binding(&descriptor(columns[2])),
+            Some((2, target_type)));
+        assert_eq!(schema.owned_target_column_binding(&descriptor(columns[0])),
+            Some((0, target_type)));
     }
 }

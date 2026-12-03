@@ -248,6 +248,22 @@ impl LocalHistoricalComplementChain {
 }
 
 impl DurableMigrationComplement {
+    /// True only for an unreleased, indefinitely retained local authority.
+    #[must_use]
+    pub const fn retains_permanent_source_preimage718(&self) -> bool {
+        matches!(self.retention, ComplementRetention::Forever) && !self.released
+            && self.local_complement.is_some()
+    }
+
+    /// Forward replay authority is independent of permission to invert the migration.
+    /// Forget discards the local inverse complement, not the native forward archive.
+    #[must_use]
+    pub const fn allows_native_forward_archive1042(&self) -> bool {
+        self.retains_permanent_source_preimage718()
+            || (matches!(self.retention, ComplementRetention::Forget)
+                && self.released && self.local_complement.is_none())
+    }
+
     #[must_use]
     pub fn from_capsule(capsule: ComplementCapsule, retention: ComplementRetention) -> Self {
         let local_required = retention.requires_local_storage();

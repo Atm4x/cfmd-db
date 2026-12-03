@@ -1,0 +1,36 @@
+{
+  "input_sha256": "a06304c25f73c037e8dcc32ad5d2f034b6b60f950456d3f0bbb7d1e26a5a89bd",
+  "input_manifest": "4474/4474",
+  "input_crc": "PASS",
+  "modified_non_evidence": [
+    "PASS653_START_HERE.md",
+    "crates/kernel-durability/src/descriptor.rs",
+    "crates/kernel-durability/src/descriptor/physical_image1032.rs",
+    "crates/kernel-durability/src/descriptor/revision.rs",
+    "crates/kernel-durability/src/lib.rs",
+    "crates/kernel-durability/src/native_causal_journal.rs",
+    "crates/kernel-durability/src/native_causal_journal/graph1093.rs",
+    "crates/kernel-durability/src/store/metadata_storage.rs",
+    "crates/kernel-durability/src/tests.rs",
+    "crates/kernel-durability/src/wal_payload.rs",
+    "crates/kernel-persistent/src/physical_page_directory121.rs",
+    "crates/kernel-plan/src/direct_relation_root.rs",
+    "crates/kernel-plan/src/native_storage/chunk_authority_cont62_rnd.rs",
+    "crates/kernel-plan/src/native_storage/direct_physical_checkpoint_codec177.rs",
+    "crates/kernel-plan/src/native_storage/physical_row_reader125.rs",
+    "crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs",
+    "crates/kernel-plan/src/runtime_impl/owner_types.rs",
+    "crates/kernel-plan/src/storage_impl/physical_store/capabilities.rs",
+    "crates/kernel-plan/src/test_parts/segment_02.rs",
+    "crates/kernel-plan/src/test_parts/segment_06.rs",
+    "crates/kernel-plan/src/test_parts/segment_07.rs"
+  ],
+  "added": [
+    "crates/kernel-durability/src/descriptor/row_local_preimages1095.rs"
+  ],
+  "removed": [],
+  "unchanged_non_evidence": 4375,
+  "patch_sha256": "7b89944321785dd62b464863d862b1e80c2e4a1741f94bdf1e02efb4a704b8e4",
+  "patch_forward": "PASS exact",
+  "patch_reverse": "PASS exact"
+}

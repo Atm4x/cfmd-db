@@ -68,15 +68,21 @@ fn anti_entropy_detects_divergence_without_treating_digest_as_authority() {
             position: 1,
             term: 3,
             effect: RevisionEffectId(10),
+                effect_digest: kernel_auth::Sha256Digest([0xA1; 32]),
         },
         ReplicationLockSummary {
             position: 2,
             term: 3,
             effect: RevisionEffectId(11),
+                effect_digest: kernel_auth::Sha256Digest([0xA1; 32]),
         },
     ];
     let local = replication_anti_entropy_summary(4, 3, &locks).unwrap();
     let remote = replication_anti_entropy_summary(4, 3, &locks[..1]).unwrap();
+    let mut divergent = locks.clone();
+    divergent[0].effect_digest.0[0] ^= 1;
+    let divergent = replication_anti_entropy_summary(4, 3, &divergent).unwrap();
+    assert_eq!(compare_replication_anti_entropy(&local, &divergent), ReplicationAntiEntropyRelation::ExchangeRequired);
     assert_eq!(
         compare_replication_anti_entropy(&local, &local),
         ReplicationAntiEntropyRelation::InSync
@@ -114,6 +120,7 @@ fn recovery_frontier_wire_owner_is_shared_without_changing_semantic_signatures()
             position,
             term: 9,
             effect: RevisionEffectId(u128::from(position)),
+                effect_digest: kernel_auth::Sha256Digest([0xA1; 32]),
         })
         .collect::<Vec<_>>();
 
@@ -265,4 +272,29 @@ fn failure_detector_only_reports_loss_and_never_creates_recovery_authority() {
         })
     );
     assert!(detector.advance_to(5).is_err());
+}
+
+#[test]
+fn cont1044_transport_v3_rejects_previous_formats() {
+    let (policy, trust, signed) = signed_heartbeat();
+    for old_version in [1_u16,2] {
+        let mut old_wire=encode_signed_replication_transport_frame(&signed).unwrap();
+        old_wire[4..6].copy_from_slice(&old_version.to_le_bytes());
+        assert!(decode_signed_replication_transport_frame(&old_wire).is_err());
+    }
+    let mut v2_message=replication_transport_signing_message(&signed.frame).unwrap();
+    let domain=b"CFMD-REPLICATION-TRANSPORT-v3\0";
+    v2_message[domain.len()-2]=b'2';
+    let mut v2_signed=signed.clone();
+    v2_signed.signature=SigningKey::from_bytes(&[7;32]).sign(&v2_message).to_bytes();
+    assert!(ReplicationTransportIngress::new().accept(&policy,&trust,&v2_signed).is_err());
+    let mut old_message=replication_transport_signing_message(&signed.frame).unwrap();
+    let domain=b"CFMD-REPLICATION-TRANSPORT-v3\0";
+    assert!(old_message.starts_with(domain));
+    let kind=domain.len()+56; assert_eq!(old_message[kind],5);
+    old_message[domain.len()-2]=b'1';old_message.remove(kind);
+    let mut old_signed=signed.clone();old_signed.signature=SigningKey::from_bytes(&[7;32]).sign(&old_message).to_bytes();
+    assert!(ReplicationTransportIngress::new().accept(&policy,&trust,&old_signed).is_err());
+    let bytes=encode_signed_replication_transport_frame(&signed).unwrap();
+    assert_eq!(ReplicationTransportIngress::new().accept_wire(&policy,&trust,&bytes).unwrap(),signed);
 }

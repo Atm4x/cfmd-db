@@ -1,4 +1,5 @@
 use cfmd::prelude::*;
+use cfmd::{Database, TransactionId};
 
 #[derive(Debug, Clone, PartialEq, Eq, CfmdEntity)]
 #[cfmd(key = "example.todo", authoritative)]
@@ -21,8 +22,9 @@ fn main() -> Result<()> {
         .schema(TodoSchema::definition()?)
         .create()?;
 
-    let context = db.context::<TodoSchema>()?;
-    context.add(
+    let context = db.context::<TodoSchema>()?
+        .with_idempotency_key(TransactionId::new(1))?;
+    context.add_in(
         |schema| &schema.todos,
         Todo {
             id: Id::new(1),

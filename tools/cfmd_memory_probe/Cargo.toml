@@ -1,0 +1,16 @@
+[package]
+name = "cfmd-memory-contour-probe"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+kernel-fixpoint = { path = "../../crates/kernel-fixpoint" }
+kernel-types = { path = "../../crates/kernel-types" }
+cfmd-fixpoint-baseline-for-differential = { path = "../cfmd_fixpoint_baseline_for_differential" }
+
+cfmd-fixpoint-stage3-for-differential = { path = "../cfmd_fixpoint_stage3_for_differential" }
+
+cfmd-fixpoint-stage4-for-differential = { path = "../cfmd_fixpoint_stage4_for_differential" }

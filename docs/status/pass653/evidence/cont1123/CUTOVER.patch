@@ -1,0 +1,1104 @@
+--- a/crates/kernel-durability/src/descriptor/causal_checkpoint416.rs
++++ b/crates/kernel-durability/src/descriptor/causal_checkpoint416.rs
+@@ -147,7 +147,7 @@
+                 .map_err(|_| "bad 415 next event")?);
+             let binding = format!("{:?}", (&spec.query, &result_type));
+             let mut integrity = Sha256::new();
+-            integrity.update(b"CFMD/causal-order-checkpoint/415/v1");
++            integrity.update(b"CFMD/causal-order-checkpoint/1123/v1");
+             integrity.update(Self::domain416(physical));
+             integrity.update(spec.id.raw().to_le_bytes());
+             integrity.update(self.revision.raw().to_le_bytes());
+@@ -793,7 +793,7 @@
+                 .map_err(|_| "row-bearing Union rebound query type invalid")?;
+             let binding = format!("{:?}", (&spec.query, &result_type));
+             let mut hash = Sha256::new();
+-            hash.update(b"CFMD/causal-order-checkpoint/415/v1");
++            hash.update(b"CFMD/causal-order-checkpoint/1123/v1");
+             hash.update(domain);
+             hash.update(spec.id.raw().to_le_bytes());
+             hash.update(head.revision.raw().to_le_bytes());
+@@ -846,7 +846,7 @@
+                 .map_err(|_| "bad Union next event")?);
+             let query_binding = format!("{:?}", (&spec.query, &result_type));
+             let mut integrity = Sha256::new();
+-            integrity.update(b"CFMD/causal-order-checkpoint/415/v1");
++            integrity.update(b"CFMD/causal-order-checkpoint/1123/v1");
+             integrity.update(Self::domain416(physical));
+             integrity.update(spec.id.raw().to_le_bytes());
+             integrity.update(self.revision.raw().to_le_bytes());
+@@ -942,7 +942,7 @@
+                 .map_err(|_| "Union head type is invalid")?;
+             let query_binding = format!("{:?}", (&spec.query, &result_type));
+             let mut integrity = Sha256::new();
+-            integrity.update(b"CFMD/causal-order-checkpoint/415/v1");
++            integrity.update(b"CFMD/causal-order-checkpoint/1123/v1");
+             integrity.update(domain);
+             integrity.update(spec.id.raw().to_le_bytes());
+             integrity.update(head.revision.raw().to_le_bytes());
+@@ -1087,7 +1087,7 @@
+                 .map_err(|_| "B1 identity scan does not typecheck under pinned context")?;
+             let query_binding = format!("{:?}", (&spec.query, &result_type));
+             let mut integrity = Sha256::new();
+-            integrity.update(b"CFMD/causal-order-checkpoint/415/v1");
++            integrity.update(b"CFMD/causal-order-checkpoint/1123/v1");
+             integrity.update(Self::domain416(physical));
+             integrity.update(spec.id.raw().to_le_bytes());
+             integrity.update(self.revision.raw().to_le_bytes());
+@@ -1325,7 +1325,7 @@
+                 }
+                 continue;
+             }
+-            if &image.bytes[..8] != b"CFCO4151" {
++            if &image.bytes[..8] != b"CFCO1123" {
+                 return Err("causal checkpoint has an unknown output image kind");
+             }
+         }
+--- a/crates/kernel-durability/src/metadata/tests.rs
++++ b/crates/kernel-durability/src/metadata/tests.rs
+@@ -576,7 +576,7 @@
+         }],
+     };
+     let domain = crate::DurableCausalCheckpoint416::domain416(&physical);
+-    let mut bytes = b"CFCO4151".to_vec();
++    let mut bytes = b"CFCO1123".to_vec();
+     bytes.extend_from_slice(&id.raw().to_le_bytes());
+     bytes.extend_from_slice(&physical.revision.raw().to_le_bytes());
+     bytes.extend_from_slice(&8_u64.to_le_bytes());
+@@ -629,7 +629,7 @@
+     metadata_without_root.physical_checkpoint = None;
+     assert!(encode(&metadata_without_root).is_err());
+     let mut damaged = encoded;
+-    let needle = b"CFCO4151";
++    let needle = b"CFCO1123";
+     let image_start = damaged.windows(needle.len()).position(|v| v == needle).unwrap();
+     damaged[image_start + 40] ^= 1;
+     assert!(decode(&damaged).is_err());
+@@ -1198,7 +1198,7 @@
+             relation, bytes: vec![0x5a; MAX_COLLECTION_LEN + 1].into(),
+         }],
+     };
+-    let mut causal = b"CFCO4151".to_vec();
++    let mut causal = b"CFCO1123".to_vec();
+     causal.extend_from_slice(&id.raw().to_le_bytes());
+     causal.extend_from_slice(&physical.revision.raw().to_le_bytes());
+     causal.extend_from_slice(&0_u64.to_le_bytes());
+--- a/crates/kernel-durability/src/store/tests.rs
++++ b/crates/kernel-durability/src/store/tests.rs
+@@ -12149,7 +12149,7 @@
+     physical: &crate::DurablePhysicalCheckpointImage,
+     materialization: kernel_types::MaterializationId,
+ ) -> crate::DurableCausalCheckpoint416 {
+-    let mut bytes = b"CFCO4151".to_vec();
++    let mut bytes = b"CFCO1123".to_vec();
+     bytes.extend_from_slice(&materialization.raw().to_le_bytes());
+     bytes.extend_from_slice(&physical.revision.raw().to_le_bytes());
+     bytes.extend_from_slice(&8_u64.to_le_bytes());
+@@ -16464,7 +16464,7 @@
+     let binding = format!("{:?}", (&spec.query, &result_type));
+     let make = |historical: bool| {
+         let mut bytes = Vec::new();
+-        bytes.extend_from_slice(b"CFCO4151");
++        bytes.extend_from_slice(b"CFCO1123");
+         bytes.extend_from_slice(&spec.id.raw().to_le_bytes());
+         bytes.extend_from_slice(&target.id().raw().to_le_bytes());
+         bytes.extend_from_slice(&1u64.to_le_bytes());
+@@ -16482,7 +16482,7 @@
+             bytes.extend_from_slice(&payload);
+         }
+         let mut hash = Sha256::new();
+-        hash.update(b"CFMD/causal-order-checkpoint/415/v1");
++        hash.update(b"CFMD/causal-order-checkpoint/1123/v1");
+         hash.update(domain);
+         hash.update(spec.id.raw().to_le_bytes());
+         hash.update(target.id().raw().to_le_bytes());
+--- a/crates/kernel-plan/src/runtime_impl/bundle/gamma_pair.rs
++++ b/crates/kernel-plan/src/runtime_impl/bundle/gamma_pair.rs
+@@ -773,7 +773,7 @@
+             }
+             let can_seed_causal414 = !can_defer_output413
+                 && CausalOutputOrderWitness414::source_relations(&spec.query).is_some()
+-                && observation_plan.is_some();
++                && observation_plan.as_ref().is_some_and(|plan| !matches!(&spec.query, RelExpr::Difference { .. }) || plan.certifies_lazy_bag1123(&spec.query, revision.semantic_context()));
+             let materialization = if can_defer_output413 || can_seed_causal414 {
+                 let plan = observation_plan.as_ref().ok_or(
+                     PhysicalExecutionError::UnsupportedPhysicalPlan,
+@@ -784,7 +784,7 @@
+                         .ok_or(PhysicalExecutionError::MissingRuntimeRelationBinding(relation))
+                 }).collect::<Result<BTreeMap<_, _>, _>>()?;
+                 let causal_order = if can_seed_causal414 {
+-                    if let Some(witness) = CausalOutputOrderWitness414::seed_lazy_antijoin1122(&spec.query, &sources, plan, revision.semantic_context())? { Some(witness) } else {
++                    if let Some(witness) = CausalOutputOrderWitness414::seed_lazy_bag1123(&spec.query, &sources, plan, revision.semantic_context())? { Some(witness) } else {
+                     let output = spec.query.evaluate(
+                         &physical_view, revision.semantic_context(), registry,
+                     )?;
+--- a/crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs
++++ b/crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs
+@@ -3680,7 +3680,7 @@
+         if !source.root().materializations().is_empty() {
+             for (&id, state) in source.root().materializations() {
+                 if let RuntimeMaterializationState::DeferredPhysicalObservation(view) = state {
+-                    let causal_transport = view.observation_plan.certifies_lazy_antijoin1122(&view.static_owner.query, transport.target())
++                    let causal_transport = view.observation_plan.certifies_lazy_bag1123(&view.static_owner.query, transport.target())
+                         && view.static_owner.query.scan_relations().into_iter().any(|relation| !matches!(transport.relation_slice(relation), Some(kernel_transport::MigrationRelationSlice::Passthrough { relation: original }) if original == relation));
+                     if (view.causal_order.is_some() && !causal_transport) || view.static_owner.semantic_context.context() != transport.source()
+                         || !matches!(view.observation_plan.certifies_migration_derivative1119(&view.static_owner.query,
+@@ -8052,7 +8052,8 @@
+     causal: Option<&kernel_durability::DurableCausalCheckpoint416>,
+ ) -> Result<(), RuntimeRecoveryError> {
+     for spec in specs {
+-        if spec.query.causal_identity_sources414().is_none() {
++        if spec.query.causal_identity_sources414().is_none()
++            || (matches!(&spec.query, kernel_query::RelExpr::Difference { .. }) && !kernel_query::WorkloadSelectedObservationPlan::certifies_lazy_bag_shape1123(&spec.query, context)) {
+             continue;
+         }
+         let result_type = spec.query.typecheck(context, registry)
+--- a/crates/kernel-plan/src/runtime_impl/owner_types.rs
++++ b/crates/kernel-plan/src/runtime_impl/owner_types.rs
+@@ -366,6 +366,7 @@
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ struct CausalCheckpointEvent415 {
+     sequence: u64,
++    mass: u64,
+     relation: SemanticId,
+     source_revision: RevisionId,
+     handle: kernel_types::StableRowHandle,
+@@ -435,7 +436,7 @@
+     let mut lifted = Vec::with_capacity(events.len());
+     let mut previous_sequence = None;
+     for event in events {
+-        if event.source_revision != source_revision || event.historical_row.is_some()
++        if event.mass != 1 || event.source_revision != source_revision || event.historical_row.is_some()
+             || previous_sequence.is_some_and(|seq| seq >= event.sequence)
+             || !emitted.insert((event.relation, event.handle))
+         {
+@@ -444,7 +445,7 @@
+         let (relation, handle) = *by_old.get(&(event.relation, event.handle))
+             .ok_or_else(invalid)?;
+         lifted.push(CausalCheckpointEvent415 {
+-            sequence: event.sequence, relation,
++            sequence: event.sequence, mass: 1, relation,
+             source_revision: target_revision, handle,
+             historical_row: None,
+         });
+@@ -591,7 +592,7 @@
+     for witness in witnesses {
+         for (handle, _) in witness.old_occurrences.iter() {
+             rank_events.push(CausalCheckpointEvent415 {
+-                sequence: rank_events.len() as u64,
++                sequence: rank_events.len() as u64, mass: 1,
+                 relation: witness.source_relation, source_revision,
+                 handle: *handle, historical_row: None,
+             });
+@@ -821,8 +822,9 @@
+         if self.integrity != self.compute_integrity()? {
+             return Err(invalid());
+         }
++        self.validate_run_geometry1123()?;
+         let mut out = Vec::new();
+-        out.extend_from_slice(b"CFCO4151");
++        out.extend_from_slice(b"CFCO1123");
+         out.extend_from_slice(&self.materialization_id.raw().to_le_bytes());
+         out.extend_from_slice(&self.checkpoint_revision.raw().to_le_bytes());
+         out.extend_from_slice(&self.next_event.to_le_bytes());
+@@ -834,14 +836,14 @@
+             out.extend_from_slice(&event.source_revision.raw().to_le_bytes());
+             out.extend_from_slice(&u64::try_from(event.handle.slot).map_err(|_| invalid())?.to_le_bytes());
+             out.extend_from_slice(&event.handle.generation.to_le_bytes());
++            let weighted = event.mass > 1;
++            out.push(u8::from(event.historical_row.is_some()) | if weighted { 2 } else { 0 });
++            if weighted { out.extend_from_slice(&event.mass.to_le_bytes()); }
+             if let Some(row) = &event.historical_row {
+-                out.push(1);
+                 let encoded = kernel_durability::encode_checkpoint_rows(&[row.clone()])
+                     .map_err(|_| invalid())?;
+                 out.extend_from_slice(&u64::try_from(encoded.len()).map_err(|_| invalid())?.to_le_bytes());
+                 out.extend_from_slice(&encoded);
+-            } else {
+-                out.push(0);
+             }
+         }
+         out.extend_from_slice(&self.integrity);
+@@ -867,7 +869,7 @@
+             return Err(invalid());
+         }
+         let mut position = 0;
+-        if take(bytes, &mut position, 8) != Some(&b"CFCO4151"[..]) {
++        if take(bytes, &mut position, 8) != Some(&b"CFCO1123"[..]) {
+             return Err(invalid());
+         }
+         let materialization_id = kernel_types::MaterializationId::new(
+@@ -890,7 +892,14 @@
+             let slot = usize::try_from(u64::from_le_bytes(number(bytes, &mut position).ok_or_else(invalid)?))
+                 .map_err(|_| invalid())?;
+             let generation = u64::from_le_bytes(number(bytes, &mut position).ok_or_else(invalid)?);
+-            let historical_row = match take(bytes, &mut position, 1).ok_or_else(invalid)?[0] {
++            let flag = take(bytes, &mut position, 1).ok_or_else(invalid)?[0];
++            if flag > 3 { return Err(invalid()); }
++            let mass = if flag & 2 != 0 {
++                let mass = u64::from_le_bytes(number(bytes, &mut position).ok_or_else(invalid)?);
++                if mass <= 1 { return Err(invalid()); }
++                mass
++            } else { 1 };
++            let historical_row = match flag & 1 {
+                 0 => None,
+                 1 => {
+                     let size = usize::try_from(u64::from_le_bytes(
+@@ -904,7 +913,7 @@
+                 _ => return Err(invalid()),
+             };
+             events.push(CausalCheckpointEvent415 {
+-                sequence, relation, source_revision,
++                sequence, mass, relation, source_revision,
+                 handle: kernel_types::StableRowHandle { slot, generation },
+                 historical_row,
+             });
+@@ -919,9 +928,21 @@
+         if image.compute_integrity()? != image.integrity {
+             return Err(invalid());
+         }
++        image.validate_run_geometry1123()?;
+         Ok(image)
+     }
+ 
++    fn validate_run_geometry1123(&self) -> Result<(), kernel_query::RelQueryError> {
++        let invalid = || kernel_query::RelQueryError::InconsistentIncrementalDelta;
++        let mut end = 0u64;
++        for event in &self.events {
++            if event.mass == 0 || event.sequence < end || event.source_revision > self.checkpoint_revision { return Err(invalid()); }
++            end = event.sequence.checked_add(event.mass).ok_or_else(invalid)?;
++            if end > self.next_event { return Err(invalid()); }
++        }
++        Ok(())
++    }
++
+     /// Derive a new Bag chronology from the *original* authenticated 415
+     /// order and the single canonical RowLocal B1 transition. The target rows
+     /// must come from the pinned native Physical/B1 owners, never a candidate
+@@ -994,7 +1015,7 @@
+     fn compute_integrity(&self) -> Result<[u8; 32], kernel_query::RelQueryError> {
+         use sha2::Digest;
+         let mut hash = sha2::Sha256::new();
+-        hash.update(b"CFMD/causal-order-checkpoint/415/v1");
++        hash.update(b"CFMD/causal-order-checkpoint/1123/v1");
+         hash.update(self.domain_token);
+         hash.update(self.materialization_id.raw().to_le_bytes());
+         hash.update(self.checkpoint_revision.raw().to_le_bytes());
+@@ -1009,14 +1030,14 @@
+             hash.update(item.source_revision.raw().to_le_bytes());
+             hash.update(u64::try_from(item.handle.slot).map_err(|_| kernel_query::RelQueryError::InconsistentIncrementalDelta)?.to_le_bytes());
+             hash.update(item.handle.generation.to_le_bytes());
++            let weighted = item.mass > 1;
++            hash.update([u8::from(item.historical_row.is_some()) | if weighted { 2 } else { 0 }]);
++            if weighted { hash.update(item.mass.to_le_bytes()); }
+             if let Some(row) = &item.historical_row {
+-                hash.update([1]);
+                 let payload = kernel_durability::encode_checkpoint_rows(&[row.clone()])
+                     .map_err(|_| kernel_query::RelQueryError::InconsistentIncrementalDelta)?;
+                 hash.update(u64::try_from(payload.len()).map_err(|_| kernel_query::RelQueryError::InconsistentIncrementalDelta)?.to_le_bytes());
+                 hash.update(payload);
+-            } else {
+-                hash.update([0]);
+             }
+         }
+         Ok(hash.finalize().into())
+@@ -1037,6 +1058,7 @@
+         }
+         let mut verified = 0usize;
+         for event in &self.events {
++            if event.mass != 1 { return Err(invalid()); }
+             let Some(row) = &event.historical_row else { continue; };
+             if event.source_revision >= self.checkpoint_revision {
+                 return Err(invalid());
+@@ -1130,36 +1152,75 @@
+     }
+ }
+ 
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++enum CausalBaselineLaw1123 {
++    AntiJoin(usize),
++    Difference,
++    Union,
++}
++
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ struct CausalBaseline1122 {
+     left: Arc<crate::DirectRelationRoot>,
+     right: Arc<crate::DirectRelationRoot>,
+-    left_column: usize,
++    law: CausalBaselineLaw1123,
+     retired: PersistentOrdMap<kernel_query::CanonicalRowKey, u64>,
+ }
+ 
+ impl CausalBaseline1122 {
+-    fn visible1122(&self, row: &[Value]) -> Result<bool, kernel_query::RelQueryError> {
+-        Ok(self.right.occurrence().live_gamma_class_mass1122(std::slice::from_ref(row.get(self.left_column).ok_or(kernel_query::RelQueryError::InconsistentIncrementalDelta)?))? == 0)
++    fn blocked_prefix1123(&self, row: &[Value]) -> Result<u64, kernel_query::RelQueryError> {
++        let invalid = || kernel_query::RelQueryError::InconsistentIncrementalDelta;
++        let left_mass = self.left.occurrence().live_gamma_class_mass1122(row)?;
++        let blocked = match self.law {
++            CausalBaselineLaw1123::AntiJoin(column) => {
++                if self.right.occurrence().live_gamma_class_mass1122(std::slice::from_ref(row.get(column).ok_or_else(invalid)?))? == 0 { 0 } else { left_mass }
++            }
++            CausalBaselineLaw1123::Difference => left_mass.min(self.right.occurrence().live_gamma_class_mass1122(row)?),
++            CausalBaselineLaw1123::Union => 0,
++        };
++        u64::try_from(blocked).map_err(|_| invalid())
+     }
++
++    fn initial_mass1123(&self, row: &[Value]) -> Result<u64, kernel_query::RelQueryError> {
++        let invalid = || kernel_query::RelQueryError::InconsistentIncrementalDelta;
++        let left = u64::try_from(self.left.occurrence().live_gamma_class_mass1122(row)?).map_err(|_| invalid())?;
++        if self.law == CausalBaselineLaw1123::Union {
++            let right = u64::try_from(self.right.occurrence().live_gamma_class_mass1122(row)?).map_err(|_| invalid())?;
++            return left.checked_add(right).ok_or_else(invalid);
++        }
++        left.checked_sub(self.blocked_prefix1123(row)?).ok_or_else(invalid)
++    }
++
+     fn consume1122(&mut self, row: &[Value], key: &kernel_query::CanonicalRowKey, mass: u64) -> Result<u64, kernel_query::RelQueryError> {
+-        if !self.visible1122(row)? { return Ok(mass); }
+-        let initial = u64::try_from(self.left.occurrence().live_gamma_class_mass1122(row)?).map_err(|_| kernel_query::RelQueryError::DerivedIdentityExhausted)?;
++        let initial = self.initial_mass1123(row)?;
+         let retired = self.retired.get(key).copied().unwrap_or(0);
+         let consumed = mass.min(initial.checked_sub(retired).ok_or(kernel_query::RelQueryError::InconsistentIncrementalDelta)?);
+         if consumed != 0 { self.retired.insert(key.clone(), retired + consumed); }
+         Ok(mass - consumed)
+     }
++
+     fn visit1122(&self, mut visit: impl FnMut(u64, &CausalPhysicalOccurrence414) -> Result<(), kernel_query::RelQueryError>) -> Result<(), kernel_query::RelQueryError> {
+         let invalid = || kernel_query::RelQueryError::InconsistentIncrementalDelta;
+         let mut skip = BTreeMap::<&kernel_query::CanonicalRowKey, u64>::new();
+-        for (key, mass) in self.retired.iter() { skip.insert(key, *mass); }
+-        for (rank, handle) in self.left.occurrence().iter_occurrence_handles_in_logical_order().enumerate() {
+-            let row = self.left.row(handle).ok_or_else(invalid)?;
+-            if !self.visible1122(&row)? { continue; }
+-            let key = self.left.occurrence().canonical_class_key1122(handle).ok_or_else(invalid)?;
+-            if let Some(left) = skip.get_mut(key) { if *left != 0 { *left -= 1; continue; } }
+-            visit(u64::try_from(rank).map_err(|_| invalid())?, &CausalPhysicalOccurrence414 { source: CausalOccurrenceSource415::Physical(Arc::clone(&self.left)), handle })?;
++        let sources = [&self.left, &self.right];
++        let count = if self.law == CausalBaselineLaw1123::Union { 2 } else { 1 };
++        let mut sequence = 0u64;
++        for source in &sources[..count] {
++            for handle in source.occurrence().iter_occurrence_handles_in_logical_order() {
++                let rank = sequence;
++                sequence = sequence.checked_add(1).ok_or_else(invalid)?;
++                let key = source.occurrence().canonical_class_key1122(handle).ok_or_else(invalid)?;
++                let remaining = match skip.entry(key) {
++                    std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
++                    std::collections::btree_map::Entry::Vacant(entry) => {
++                        let row = source.row(handle).ok_or_else(invalid)?;
++                        let blocked = self.blocked_prefix1123(&row)?;
++                        entry.insert(blocked.checked_add(self.retired.get(key).copied().unwrap_or(0)).ok_or_else(invalid)?)
++                    }
++                };
++                if *remaining != 0 { *remaining -= 1; continue; }
++                visit(rank, &CausalPhysicalOccurrence414 { source: CausalOccurrenceSource415::Physical(Arc::clone(source)), handle })?;
++            }
+         }
+         if skip.values().any(|mass| *mass != 0) { return Err(invalid()); }
+         Ok(())
+@@ -1314,16 +1375,61 @@
+         Ok(())
+     }
+ 
+-    fn seed_lazy_antijoin1122(query: &RelExpr, roots: &BTreeMap<SemanticId, Arc<crate::DirectRelationRoot>>,
+-        plan: &kernel_query::WorkloadSelectedObservationPlan, context: &kernel_schema::SemanticContext,
+-    ) -> Result<Option<Self>, kernel_query::RelQueryError> {
+-        if !plan.certifies_lazy_antijoin1122(query, context) { return Ok(None); }
+-        let RelExpr::AntiJoin { left, right, left_column, .. } = query else { unreachable!() };
++    fn visit_runs1123(&self, mut visit: impl FnMut(u64, u64, &CausalPhysicalOccurrence414) -> Result<(), kernel_query::RelQueryError>) -> Result<(), kernel_query::RelQueryError> {
++        if let Some(baseline) = &self.baseline { baseline.visit1122(|sequence, occurrence| visit(sequence, 1, occurrence))?; }
++        for (sequence, run) in self.ordered.iter() { visit(*sequence, run.mass, &run.occurrence)?; }
++        Ok(())
++    }
++
++    fn bind_baseline1123(query: &RelExpr, roots: &BTreeMap<SemanticId, Arc<crate::DirectRelationRoot>>,
++        context: &kernel_schema::SemanticContext,
++    ) -> Result<Option<CausalBaseline1122>, kernel_query::RelQueryError> {
++        if !kernel_query::WorkloadSelectedObservationPlan::certifies_lazy_bag_shape1123(query, context) { return Ok(None); }
++        let (left, right, law) = match query {
++            RelExpr::AntiJoin { left, right, left_column, .. } => (left, right, CausalBaselineLaw1123::AntiJoin(*left_column)),
++            RelExpr::Difference { left, right } => (left, right, CausalBaselineLaw1123::Difference),
++            RelExpr::Union { left, right } => (left, right, CausalBaselineLaw1123::Union),
++            _ => unreachable!(),
++        };
+         let (RelExpr::Scan(left), RelExpr::Scan(right)) = (left.as_ref(), right.as_ref()) else { unreachable!() };
+         let left = roots.get(left).ok_or(kernel_query::RelQueryError::UnknownRelation(*left))?.clone();
+         let right = roots.get(right).ok_or(kernel_query::RelQueryError::UnknownRelation(*right))?.clone();
+-        let next_event = u64::try_from(left.occurrence().occurrence_count()).map_err(|_| kernel_query::RelQueryError::DerivedIdentityExhausted)?;
+-        Ok(Some(Self { baseline: Some(CausalBaseline1122 { left, right, left_column: *left_column, retired: PersistentOrdMap::default() }), ordered: PersistentOrdMap::default(), by_class: PersistentOrdMap::default(), next_event, result_type: plan.result_type().clone() }))
++        Ok(Some(CausalBaseline1122 { left, right, law, retired: PersistentOrdMap::default() }))
++    }
++
++    fn seed_lazy_bag1123(query: &RelExpr, roots: &BTreeMap<SemanticId, Arc<crate::DirectRelationRoot>>,
++        plan: &kernel_query::WorkloadSelectedObservationPlan, context: &kernel_schema::SemanticContext,
++    ) -> Result<Option<Self>, kernel_query::RelQueryError> {
++        if !plan.certifies_lazy_bag1123(query, context) { return Ok(None); }
++        let baseline = Self::bind_baseline1123(query, roots, context)?.ok_or(kernel_query::RelQueryError::InconsistentIncrementalDelta)?;
++        let next_event = baseline.left.occurrence().occurrence_count().checked_add(if baseline.law == CausalBaselineLaw1123::Union { baseline.right.occurrence().occurrence_count() } else { 0 }).and_then(|mass| u64::try_from(mass).ok()).ok_or(kernel_query::RelQueryError::DerivedIdentityExhausted)?;
++        Ok(Some(Self { baseline: Some(baseline), ordered: PersistentOrdMap::default(), by_class: PersistentOrdMap::default(), next_event, result_type: plan.result_type().clone() }))
++    }
++
++    // Verify the extensional multiplicity of the imported chronology against
++    // the independently admitted B1 class indexes, not expanded output rows.
++    // This does not replace authentication of the historical birth/order.
++    fn certify_direct_bag_mass1123(&self, baseline: &CausalBaseline1122) -> Result<(), kernel_query::RelQueryError> {
++        let invalid = || kernel_query::RelQueryError::InconsistentIncrementalDelta;
++        let mut seen = BTreeSet::new();
++        let mut nonempty = 0usize;
++        let sources = [&baseline.left, &baseline.right];
++        let count = if baseline.law == CausalBaselineLaw1123::Union { 2 } else { 1 };
++        for source in &sources[..count] {
++            for handle in source.occurrence().iter_occurrence_handles_in_logical_order() {
++                let key = source.occurrence().canonical_class_key1122(handle).ok_or_else(invalid)?;
++                if !seen.insert(key) { continue; }
++                let row = source.row(handle).ok_or_else(invalid)?;
++                let expected = baseline.initial_mass1123(&row)?;
++                let actual = if let Some(bucket) = self.by_class.get(key) {
++                    bucket.iter().try_fold(0u64, |total, event| total.checked_add(self.ordered.get(event).ok_or_else(invalid)?.mass).ok_or_else(invalid))?
++                } else { 0 };
++                if expected != actual { return Err(invalid()); }
++                if expected != 0 { nonempty += 1; }
++            }
++        }
++        if nonempty != self.by_class.len() { return Err(invalid()); }
++        Ok(())
+     }
+ 
+     fn seed(
+@@ -1394,9 +1500,9 @@
+         let permitted = Self::checkpoint_source_relations572(query)
+             .ok_or(kernel_query::RelQueryError::InconsistentIncrementalDelta)?;
+         let mut events = Vec::new();
+-        events.try_reserve_exact(self.logical_mass1122()?)
++        events.try_reserve_exact(self.ordered.len())
+             .map_err(|_| kernel_query::RelQueryError::DerivedIdentityExhausted)?;
+-        self.visit_occurrences1122(|sequence, occurrence| {
++        self.visit_runs1123(|sequence, mass, occurrence| {
+             let (relation, source_revision, historical_row) = match &occurrence.source {
+                 CausalOccurrenceSource415::Physical(source) => {
+                     let relation = source.relation();
+@@ -1412,7 +1518,7 @@
+                 return Err(kernel_query::RelQueryError::InconsistentIncrementalDelta);
+             }
+             events.push(CausalCheckpointEvent415 {
+-                sequence, relation, source_revision,
++                sequence, mass, relation, source_revision,
+                 handle: occurrence.handle, historical_row,
+             });
+             Ok(())
+@@ -1443,9 +1549,9 @@
+         let mut verified = 0usize;
+         let mut inherited = 0usize;
+         let mut events = image.events.iter();
+-        self.visit_occurrences1122(|sequence, occurrence| {
++        self.visit_runs1123(|sequence, mass, occurrence| {
+             let event = events.next().ok_or_else(invalid)?;
+-            if sequence != event.sequence || occurrence.handle != event.handle {
++            if sequence != event.sequence || mass != event.mass || occurrence.handle != event.handle {
+                 return Err(invalid());
+             }
+             match &occurrence.source {
+@@ -1462,7 +1568,7 @@
+                     {
+                         return Err(invalid());
+                     }
+-                    if old { verified += 1; }
++                    if old { verified = verified.checked_add(usize::try_from(mass).map_err(|_| invalid())?).ok_or_else(invalid)?; }
+                 }
+                 CausalOccurrenceSource415::Historical(capsule) => {
+                     if capsule.relation != event.relation
+@@ -1472,7 +1578,7 @@
+                     {
+                         return Err(invalid());
+                     }
+-                    inherited += 1;
++                    inherited = inherited.checked_add(usize::try_from(mass).map_err(|_| invalid())?).ok_or_else(invalid)?;
+                 }
+             }
+             Ok(())
+@@ -1509,7 +1615,7 @@
+             let selected = row_preserving_matches881(query, &row, context, registry)?;
+             if selected {
+                 events.push(CausalCheckpointEvent415 {
+-                    sequence: u64::try_from(events.len())
++                    mass: 1, sequence: u64::try_from(events.len())
+                         .map_err(|_| kernel_query::RelQueryError::TransitionEpochExhausted)?,
+                     relation, source_revision: checkpoint_revision,
+                     handle, historical_row: None,
+@@ -1571,7 +1677,7 @@
+                 || event.source_revision != expected_revision
+                 || event.handle != handle
+                 || event.historical_row.is_some()
+-                || event.sequence >= image.next_event
++                || event.mass != 1 || event.sequence >= image.next_event
+                 || previous.is_some_and(|old| old >= event.sequence)
+             { return Err(invalid()); }
+             previous = Some(event.sequence);
+@@ -1604,8 +1710,20 @@
+         {
+             return Err(kernel_query::RelQueryError::InconsistentIncrementalDelta);
+         }
++        image.validate_run_geometry1123()?;
+         let permitted = Self::checkpoint_source_relations572(expected_query)
+             .ok_or(kernel_query::RelQueryError::InconsistentIncrementalDelta)?;
++        // A range wire can encode a huge mass in a few bytes. Bound it by
++        // independently admitted physical input cardinalities before creating
++        // an owner, including non-I64 legacy direct causal shapes. Repeated
++        // Union aliases intentionally count the same input twice.
++        let invalid = || kernel_query::RelQueryError::InconsistentIncrementalDelta;
++        let ceiling = permitted.iter().try_fold(0u64, |total, relation| {
++            let count = admitted.get(relation).ok_or_else(invalid)?.occurrence().occurrence_count();
++            total.checked_add(u64::try_from(count).map_err(|_| invalid())?).ok_or_else(invalid)
++        })?;
++        let declared_mass = image.events.iter().try_fold(0u64, |total, event| total.checked_add(event.mass).ok_or_else(invalid))?;
++        if declared_mass > ceiling || (matches!(expected_query, RelExpr::Union { .. }) && declared_mass != ceiling) { return Err(invalid()); }
+         if let RelExpr::Scan(relation) = expected_query {
+             if matches!(expected_type.semantics, kernel_schema::RelationSemantics::Bag { .. }) {
+                 let leaf = admitted.get(relation)
+@@ -1615,7 +1733,7 @@
+                     return Err(kernel_query::RelQueryError::InconsistentIncrementalDelta);
+                 }
+                 for (event, handle) in image.events.iter().zip(issued.iter()) {
+-                    if event.relation != *relation
++                    if event.mass != 1 || event.relation != *relation
+                         || event.source_revision != expected_revision
+                         || event.handle != *handle
+                         || event.historical_row.is_some()
+@@ -1640,7 +1758,7 @@
+             if image.events.len() != exact.events.len()
+                 || source_handles != live_handles
+                 || image.events.iter().any(|event|
+-                    event.source_revision != expected_revision
++                    event.mass != 1 || event.source_revision != expected_revision
+                         || event.historical_row.is_some())
+             {
+                 return Err(kernel_query::RelQueryError::InconsistentIncrementalDelta);
+@@ -1682,7 +1800,10 @@
+                 CausalOccurrenceSource415::Physical(Arc::clone(live))
+             };
+             let occurrence = CausalPhysicalOccurrence414 { source, handle: item.handle };
+-            next.insert_run_at1122(item.sequence, occurrence, 1, &canonicalizer)?;
++            next.insert_run_at1122(item.sequence, occurrence, item.mass, &canonicalizer)?;
++        }
++        if let Some(baseline) = Self::bind_baseline1123(expected_query, admitted, context)? {
++            next.certify_direct_bag_mass1123(&baseline)?;
+         }
+         Ok(next)
+     }
+@@ -1698,7 +1819,8 @@
+         let mut next = self.clone();
+         if let Some(baseline) = next.baseline.take() {
+             baseline.visit1122(|sequence, occurrence| {
+-                let key = baseline.left.occurrence().canonical_class_key1122(occurrence.handle).ok_or(kernel_query::RelQueryError::InconsistentIncrementalDelta)?.clone();
++                let CausalOccurrenceSource415::Physical(source) = &occurrence.source else { return Err(kernel_query::RelQueryError::InconsistentIncrementalDelta); };
++                let key = source.occurrence().canonical_class_key1122(occurrence.handle).ok_or(kernel_query::RelQueryError::InconsistentIncrementalDelta)?.clone();
+                 let mut bucket = next.by_class.get(&key).cloned().unwrap_or_default();
+                 if !bucket.insert(sequence) || next.ordered.insert(sequence, CausalEventRun1122 { occurrence: occurrence.clone(), mass: 1 }).is_some() { return Err(kernel_query::RelQueryError::InconsistentIncrementalDelta); }
+                 next.by_class.insert(key, bucket);
+@@ -1827,6 +1949,34 @@
+         Ok(next)
+     }
+ 
++    fn successor_direct_union1123(
++        &self,
++        target_roots: &BTreeMap<SemanticId, Arc<crate::DirectRelationRoot>>,
++        effect: &kernel_query::CarrierObservationEffect,
++        context: &kernel_schema::SemanticContext,
++        registry: &kernel_semantics::SemanticRegistry,
++    ) -> Result<Self, kernel_query::RelQueryError> {
++        let invalid = || kernel_query::RelQueryError::InconsistentIncrementalDelta;
++        if effect.result_type != self.result_type { return Err(invalid()); }
++        let canonicalizer = kernel_query::RelationRowCanonicalizer::compile(self.result_type.clone(), context, registry)?;
++        let mut next = self.clone();
++        for removed in &effect.removed {
++            let row = removed.row()?;
++            next.remove_weighted1122(row, Self::key(row, &canonicalizer)?, 1)?;
++        }
++        // A direct Union's linear producer emits the original Carrier birth,
++        // including repeated scan aliases. Never resolve the birth by row equality.
++        for inserted in &effect.inserted {
++            let carrier = inserted.carrier().ok_or_else(invalid)?;
++            let kernel_model::CarrierOwner::Relation(relation) = carrier.owner() else { return Err(invalid()); };
++            let leaf = target_roots.get(&relation).ok_or_else(invalid)?;
++            let handle = carrier.occurrence();
++            if leaf.row(handle).as_ref() != Some(inserted.row()?) { return Err(invalid()); }
++            next.insert(CausalPhysicalOccurrence414 { source: CausalOccurrenceSource415::Physical(Arc::clone(leaf)), handle }, &canonicalizer)?;
++        }
++        Ok(next)
++    }
++
+     fn successor(
+         &self,
+         query: &RelExpr,
+@@ -1900,6 +2050,56 @@
+ 
+ impl DeferredPhysicalObservation413 {
+     #[cfg(test)]
++    pub(crate) fn test_weighted_checkpoint1123(&self, id: kernel_types::MaterializationId,
++        context: &kernel_schema::SemanticContext, registry: &kernel_semantics::SemanticRegistry,
++    ) -> Result<(usize, u64, usize), kernel_query::RelQueryError> {
++        let invalid = || kernel_query::RelQueryError::InconsistentIncrementalDelta;
++        let witness = self.causal_order.as_ref().ok_or_else(invalid)?;
++        let domain = [0x23; 32];
++        let query = &self.static_owner.query;
++        let image = witness.checkpoint_image415(id, self.revision, query, domain, &self.sources, false)?;
++        let encoded = image.encode415()?;
++        let decoded = CausalOrderCheckpointImage415::decode415(&encoded, query, &witness.result_type)?;
++        assert_eq!(decoded, image);
++        let import = |candidate: &CausalOrderCheckpointImage415| CausalOutputOrderWitness414::from_checkpoint_image415(candidate, id, self.revision, query, &witness.result_type, domain, &self.sources, context, registry);
++        let rebuilt = import(&decoded)?;
++        assert_eq!(rebuilt.output_value()?, witness.output_value()?);
++        let count = image.events.len();
++        let mass = image.events.iter().try_fold(0u64, |total, event| total.checked_add(event.mass).ok_or_else(invalid))?;
++        if count > 0 {
++            // SHA-valid forged mass, with a correspondingly extended frontier;
++            // geometry alone would accept this candidate.
++            let mut forged = image.clone();
++            let last = forged.events.last_mut().unwrap();
++            last.mass += 1;
++            forged.next_event = forged.next_event.max(last.sequence + last.mass);
++            forged.integrity = forged.compute_integrity()?;
++            let forged_wire = forged.encode415()?;
++            let forged = CausalOrderCheckpointImage415::decode415(&forged_wire, query, &witness.result_type)?;
++            assert!(import(&forged).is_err(), "B1 mass proof accepted a forged range");
++            let mut zero = image.clone();
++            zero.events[0].mass = 0;
++            zero.integrity = zero.compute_integrity()?;
++            assert!(zero.encode415().is_err());
++            assert!(import(&zero).is_err());
++            let mut overrun = image.clone();
++            overrun.events.last_mut().unwrap().mass = u64::MAX;
++            overrun.integrity = overrun.compute_integrity()?;
++            assert!(overrun.encode415().is_err());
++            assert!(import(&overrun).is_err());
++        }
++        if count > 1 {
++            let mut overlap = image.clone();
++            overlap.events[1].sequence = overlap.events[0].sequence;
++            overlap.integrity = overlap.compute_integrity()?;
++            assert!(overlap.encode415().is_err());
++            assert!(import(&overlap).is_err());
++        }
++        assert!(CausalOrderCheckpointImage415::decode415(&encoded[..encoded.len()-1], query, &witness.result_type).is_err());
++        Ok((count, mass, encoded.len()))
++    }
++
++    #[cfg(test)]
+     pub(crate) fn test_causal_runs1122(&self) -> Option<(usize, usize, bool)> { self.causal_order.as_ref().map(|order| (order.ordered.len(), order.logical_mass1122().unwrap(), order.baseline.is_some())) }
+     #[cfg(test)]
+     pub(crate) fn test_static_owner_identity1119(&self) -> usize { Arc::as_ptr(&self.static_owner) as usize }
+@@ -1935,7 +2135,7 @@
+         binding: &kernel_semantics::SchemaBinding, registry: &kernel_semantics::SemanticRegistry,
+     ) -> Result<Option<Self>, PhysicalExecutionError> {
+         let context = binding.context();
+-        if (self.causal_order.is_some() && !self.observation_plan.certifies_lazy_antijoin1122(&self.static_owner.query, context)) || self.static_owner.semantic_context.context() != context
++        if (self.causal_order.is_some() && !self.observation_plan.certifies_lazy_bag1123(&self.static_owner.query, context)) || self.static_owner.semantic_context.context() != context
+             || prior.semantic_context() != context || target.semantic_context() != context
+             || self.observation_plan.bound_revision() != Some(self.revision) || self.revision > prior.revision()
+             || prior.revision() >= target.revision() { return Ok(None); }
+@@ -1961,7 +2161,7 @@
+                 }
+                 Ok(())
+             })? else { return Ok(None); };
+-        let causal_order = if self.causal_order.is_some() { Some(CausalOutputOrderWitness414::seed_lazy_antijoin1122(&self.static_owner.query, &sources, &observation_plan, context)?.ok_or_else(invalid)?) } else { None };
++        let causal_order = if self.causal_order.is_some() { Some(CausalOutputOrderWitness414::seed_lazy_bag1123(&self.static_owner.query, &sources, &observation_plan, context)?.ok_or_else(invalid)?) } else { None };
+         Ok(Some(Self { static_owner: Arc::clone(&self.static_owner), sources, observation_plan,
+             causal_order, revision: target.revision(),
+             transition_epoch: self.transition_epoch.checked_add(1).ok_or_else(invalid)? }))
+@@ -2011,6 +2211,11 @@
+                 // The externally delivered RelationDelta is still occurrence-sized.
+                 // Do not expand the weighted producer effect to maintain order.
+                 (observation_plan.materialize_weighted_output1122(&weighted)?, Some(order))
++            } else if matches!(&self.static_owner.query, RelExpr::Union { .. }) && observation_plan.certifies_lazy_bag1123(&self.static_owner.query, context) {
++                let effect = observation_plan.observe(carrier_effect, context, registry)?;
++                let order = witness.successor_direct_union1123(&sources, &effect, context, registry)?;
++                let delta = effect.into_relation_delta().ok_or(kernel_query::RelQueryError::InconsistentIncrementalDelta)?;
++                (delta, Some(order))
+             } else {
+                 let delta = observation_plan.observe(carrier_effect, context, registry)?
+                     .into_relation_delta().ok_or(kernel_query::RelQueryError::InconsistentIncrementalDelta)?;
+@@ -2691,7 +2896,7 @@
+                 let handles = source.occurrence().occurrence_handles_in_logical_order();
+                 if decoded.events.len() != handles.len()
+                     || decoded.events.iter().zip(handles.iter()).any(|(event, handle)| {
+-                        event.relation != *relation || event.handle != *handle
++                        event.mass != 1 || event.relation != *relation || event.handle != *handle
+                             || event.historical_row.is_some()
+                     })
+                 {
+@@ -3816,7 +4021,7 @@
+         -> CausalCheckpointEvent415
+     {
+         CausalCheckpointEvent415 {
+-            sequence, relation, source_revision: RevisionId::new(873_000),
++            sequence, mass: 1, relation, source_revision: RevisionId::new(873_000),
+             handle: row, historical_row: None,
+         }
+     }
+--- a/crates/kernel-plan/src/test_parts/segment_02.rs
++++ b/crates/kernel-plan/src/test_parts/segment_02.rs
+@@ -13749,7 +13749,7 @@
+     let result_type = query.typecheck(&context, &registry).unwrap();
+     let binding = format!("{:?}", (&query, &result_type));
+     let mut hash = sha2::Sha256::new();
+-    hash.update(b"CFMD/causal-order-checkpoint/415/v1");
++    hash.update(b"CFMD/causal-order-checkpoint/1123/v1");
+     hash.update(kernel_durability::DurableCausalCheckpoint416::domain416(&image));
+     hash.update(id.raw().to_le_bytes());
+     hash.update(image.revision.raw().to_le_bytes());
+@@ -13970,7 +13970,7 @@
+     let physical = final_physical.unwrap();
+     let binding = format!("{:?}", (&query, &query.typecheck(&context, &registry).unwrap()));
+     let len = bytes.len();
+-    hash.update(b"CFMD/causal-order-checkpoint/415/v1");
++    hash.update(b"CFMD/causal-order-checkpoint/1123/v1");
+     hash.update(kernel_durability::DurableCausalCheckpoint416::domain416(&physical));
+     hash.update(id.raw().to_le_bytes());
+     hash.update(physical.revision.raw().to_le_bytes());
+@@ -14055,7 +14055,7 @@
+     let binding = format!("{:?}", (&query, &query.typecheck(&migrated_context, &registry).unwrap()));
+     let len = bytes.len();
+     let mut hash = sha2::Sha256::new();
+-    hash.update(b"CFMD/causal-order-checkpoint/415/v1");
++    hash.update(b"CFMD/causal-order-checkpoint/1123/v1");
+     hash.update(kernel_durability::DurableCausalCheckpoint416::domain416(&physical));
+     hash.update(id.raw().to_le_bytes());
+     hash.update(physical.revision.raw().to_le_bytes());
+@@ -14082,7 +14082,7 @@
+         let end = bytes.len() - 32;
+         let binding = format!("{:?}", (&query, &query.typecheck(&migrated_context, &registry).unwrap()));
+         let mut hash = sha2::Sha256::new();
+-        hash.update(b"CFMD/causal-order-checkpoint/415/v1");
++        hash.update(b"CFMD/causal-order-checkpoint/1123/v1");
+         hash.update(kernel_durability::DurableCausalCheckpoint416::domain416(&physical));
+         hash.update(id.raw().to_le_bytes());
+         hash.update(physical.revision.raw().to_le_bytes());
+@@ -14213,7 +14213,7 @@
+         let result_type = query.typecheck(&context, &registry).unwrap();
+         let query_binding = format!("{:?}", (&query, &result_type));
+         let mut hash = sha2::Sha256::new();
+-        hash.update(b"CFMD/causal-order-checkpoint/415/v1");
++        hash.update(b"CFMD/causal-order-checkpoint/1123/v1");
+         hash.update(kernel_durability::DurableCausalCheckpoint416::domain416(&initial_image));
+         hash.update(id.raw().to_le_bytes());
+         hash.update(initial_image.revision.raw().to_le_bytes());
+@@ -14318,7 +14318,7 @@
+         use sha2::Digest as _;
+         let end = bytes.len() - 32;
+         let mut hash = sha2::Sha256::new();
+-        hash.update(b"CFMD/causal-order-checkpoint/415/v1");
++        hash.update(b"CFMD/causal-order-checkpoint/1123/v1");
+         hash.update(kernel_durability::DurableCausalCheckpoint416::domain416(&physical_image));
+         hash.update(id.raw().to_le_bytes());
+         hash.update(physical_image.revision.raw().to_le_bytes());
+@@ -14690,7 +14690,7 @@
+             let end = migration_bytes.len() - 32;
+             use sha2::Digest as _;
+             let mut hash = sha2::Sha256::new();
+-            hash.update(b"CFMD/causal-order-checkpoint/415/v1");
++            hash.update(b"CFMD/causal-order-checkpoint/1123/v1");
+             hash.update(kernel_durability::DurableCausalCheckpoint416::domain416(&restored_physical));
+             hash.update(id.raw().to_le_bytes());
+             hash.update(migration_epoch.raw().to_le_bytes());
+@@ -14928,7 +14928,7 @@
+     let binding = format!("{:?}", (&query, &result_type));
+ 
+     let mut digest = sha2::Sha256::new();
+-    digest.update(b"CFMD/causal-order-checkpoint/415/v1");
++    digest.update(b"CFMD/causal-order-checkpoint/1123/v1");
+     digest.update(kernel_durability::DurableCausalCheckpoint416::domain416(&head_physical));
+     digest.update(id.raw().to_le_bytes());
+     digest.update(head_physical.revision.raw().to_le_bytes());
+@@ -14964,7 +14964,7 @@
+     bytes.truncate(80);
+     bytes[72..80].copy_from_slice(&0u64.to_le_bytes());
+     let mut digest = sha2::Sha256::new();
+-    digest.update(b"CFMD/causal-order-checkpoint/415/v1");
++    digest.update(b"CFMD/causal-order-checkpoint/1123/v1");
+     digest.update(kernel_durability::DurableCausalCheckpoint416::domain416(&head_physical));
+     digest.update(id.raw().to_le_bytes());
+     digest.update(head_physical.revision.raw().to_le_bytes());
+@@ -15024,7 +15024,7 @@
+     let binding = format!("{:?}", (&query, &result_type));
+     let mut h = sha2::Sha256::new();
+     use sha2::Digest;
+-    h.update(b"CFMD/causal-order-checkpoint/415/v1");
++    h.update(b"CFMD/causal-order-checkpoint/1123/v1");
+     h.update(kernel_durability::DurableCausalCheckpoint416::domain416(&source_physical));
+     h.update(id.raw().to_le_bytes());
+     h.update(source_physical.revision.raw().to_le_bytes());
+@@ -15073,7 +15073,7 @@
+     }
+     assert!(shifted_one);
+     let mut older_digest = sha2::Sha256::new();
+-    older_digest.update(b"CFMD/causal-order-checkpoint/415/v1");
++    older_digest.update(b"CFMD/causal-order-checkpoint/1123/v1");
+     older_digest.update(kernel_durability::DurableCausalCheckpoint416::domain416(&source_physical));
+     older_digest.update(id.raw().to_le_bytes());
+     older_digest.update(source_physical.revision.raw().to_le_bytes());
+@@ -15135,7 +15135,7 @@
+     }
+     assert!(rewritten);
+     let mut h = sha2::Sha256::new();
+-    h.update(b"CFMD/causal-order-checkpoint/415/v1");
++    h.update(b"CFMD/causal-order-checkpoint/1123/v1");
+     h.update(domain);
+     h.update(id.raw().to_le_bytes());
+     h.update(source_physical.revision.raw().to_le_bytes());
+@@ -15291,7 +15291,7 @@
+     let end = second_bytes.len() - 32;
+     let binding = format!("{:?}", (&query, &result_type));
+     let mut hash = sha2::Sha256::new();
+-    hash.update(b"CFMD/causal-order-checkpoint/415/v1");
++    hash.update(b"CFMD/causal-order-checkpoint/1123/v1");
+     hash.update(kernel_durability::DurableCausalCheckpoint416::domain416(&source_physical));
+     hash.update(second_id.raw().to_le_bytes());
+     hash.update(source_physical.revision.raw().to_le_bytes());
+@@ -15340,7 +15340,7 @@
+     let changed_type = reversed_query.typecheck(&context, &registry).unwrap();
+     let changed_binding = format!("{:?}", (&reversed_query, &changed_type));
+     let mut changed_digest = sha2::Sha256::new();
+-    changed_digest.update(b"CFMD/causal-order-checkpoint/415/v1");
++    changed_digest.update(b"CFMD/causal-order-checkpoint/1123/v1");
+     changed_digest.update(kernel_durability::DurableCausalCheckpoint416::domain416(&source_physical));
+     changed_digest.update(id.raw().to_le_bytes());
+     changed_digest.update(source_physical.revision.raw().to_le_bytes());
+--- a/crates/kernel-plan/src/test_parts/segment_07.rs
++++ b/crates/kernel-plan/src/test_parts/segment_07.rs
+@@ -25537,6 +25537,12 @@
+         let snap=cold.snapshot().unwrap();let view=snap.root().materialization(id).unwrap();assert_eq!(view.output_value(&target,&registry).unwrap().rows(),expected,"step {step}");
+         if step==3 {let RuntimeMaterializationState::DeferredPhysicalObservation(v)=view else{panic!()};let (runs,mass,_)=v.test_causal_runs1122().unwrap();assert!(runs<=3,"{runs} runs for {mass} events");assert!(mass>=2*n+1);println!("CONT1122_WEIGHTED_LIVE mode={mode} n={n} runs={runs} mass={mass}");}
+     }
++    {
++        let snap=cold.snapshot().unwrap();let RuntimeMaterializationState::DeferredPhysicalObservation(v)=snap.materialization(id).unwrap() else {panic!()};
++        let (runs,mass,bytes)=v.test_weighted_checkpoint1123(id,&target,&registry).unwrap();
++        assert_eq!(mass,expected.len() as u64);assert!(runs<=5);if n==4096 {assert!(bytes<1024);}
++        println!("CONT1123_RANGE_WIRE mode={mode} n={n} runs={runs} mass={mass} bytes={bytes}");
++    }
+     cold.checkpoint_rowless458().unwrap();cold.compact_obsolete_generations_rowless456().unwrap();drop(cold);let cold=cont1115_bootstrap_open(&file,mode);let snapshot=cold.snapshot().unwrap();let view=snapshot.root().materialization(id).unwrap();assert_eq!(view.output_value(&target,&registry).unwrap().rows(),expected);let RuntimeMaterializationState::DeferredPhysicalObservation(v)=view else{panic!()};let (runs,mass,baseline)=v.test_causal_runs1122().unwrap();assert!(!baseline);assert_eq!(mass,expected.len());assert!(runs<=5,"recovery failed to compress {mass} events into runs: {runs}");println!("CONT1122_WEIGHTED_RECOVERED mode={mode} n={n} runs={runs} mass={mass}");drop(snapshot);drop(cold);
+     if mode==0{std::fs::remove_dir_all(&file).unwrap()}else{std::fs::remove_file(&file).unwrap()};
+     println!("CONT1122_DIRECT_BAG mode={mode} staged={staged} n={n} retries=2 partial_fifo cold PASS");
+@@ -25610,3 +25616,131 @@
+     assert_eq!(old.materialization(id).unwrap().output_value(&context,&registry).unwrap().rows(),initial);drop(old);
+     native.checkpoint_rowless458().unwrap();native.compact_obsolete_generations_rowless456().unwrap();drop(native);let cold=DurableRuntime::open_rowless_authority(&file).unwrap();assert_eq!(cold.snapshot().unwrap().materialization(id).unwrap().output_value(&context,&registry).unwrap().rows(),expected);drop(cold);std::fs::remove_dir_all(file).unwrap();
+ }
++
++fn cont1123_direct_bag_case(mode: u64, staged: bool, n: usize, law: u64, forced: Option<&std::path::Path>) {
++    use crate::SourceIssuedFiniteRelationEdit657;
++    let base = 1_523_000 + mode*1000 + u64::from(staged)*100 + law*10;
++    let (context, registry, left, right, _) = two_relation_context();
++    let row = |key| vec![Value::I64(key)];
++    let query = if law == 0 { RelExpr::Difference { left: Box::new(RelExpr::Scan(left)), right: Box::new(RelExpr::Scan(right)) } } else { RelExpr::Union { left: Box::new(RelExpr::Scan(left)), right: Box::new(RelExpr::Scan(if law == 1 { right } else { left })) } };
++    let id = MaterializationId::new(u128::from(base+1));
++    let mut target = context.clone();
++    target.schema = Schema::new(SchemaRevisionId::new(base+5));
++    for relation in [left,right] { target.schema.define_relation_with_column_ids(context.schema.relation(relation).unwrap().clone(), vec![sid(base+6)]).unwrap(); }
++    let program = kernel_transport::SchemaMigrationProgram::new(target.clone(), vec![], [(left, RelExpr::Union{left:Box::new(RelExpr::Scan(left)),right:Box::new(RelExpr::Scan(left))}), (right, RelExpr::Scan(right))].into_iter().map(|(target_relation,transform)|kernel_transport::MigrationRelationRewrite::Query(kernel_transport::RelationRewrite{target_relation,transform})).collect());
++    let source_left = [vec![row(7);n],vec![row(8),row(7),row(9)]].concat();
++    let mut state = kernel_model::DatabaseState::default();
++    let mut physical = PhysicalStore::default();
++    let mut layouts = BTreeMap::new();
++    for (relation, rows) in [(left,source_left),(right,vec![row(7),row(7),row(10)])] {
++        state.model.relations.insert(relation,rows.clone());
++        physical.install(relation,LayoutBinding::RECOVERY_ROW_STORE,NativeRelation::row_store(rows)).unwrap();
++        layouts.insert(relation,LayoutBinding::RECOVERY_ROW_STORE);
++    }
++    let initial = query.evaluate(&state.model,&context,&registry).unwrap();
++    let revision = kernel_revision::Revision::build(RevisionId::new(base),&context,&registry,state).unwrap();
++    let bundle = RuntimeRevisionBundle::build(revision,physical,layouts,&[RuntimeMaterializationSpec{id,query:query.clone()}],&registry).unwrap();
++    let dir=durable_test_dir(&format!("cont1123-{mode}-{n}-{staged}-{law}"));
++    let file=forced.map(std::path::Path::to_path_buf).unwrap_or_else(||if mode==0{dir}else{dir.with_extension("cfmd")});
++    let storage=RuntimeStorageOptions::new(if mode==0{RuntimeDurabilityBackend::Directory}else{RuntimeDurabilityBackend::SingleFile}).with_encryption(cont1115_bootstrap_encryption(mode));
++    let full=DurableRuntime::create_with_storage_options(bundle,&file,&registry,&storage).unwrap();
++    full.checkpoint().unwrap();
++    let native=full.into_rowless_authority().unwrap();
++    let complement=DurableMigrationComplement::from_capsule(kernel_lens::ComplementCapsule{source_schema:context.schema.revision,target_schema:target.schema.revision,lens_spec:kernel_lens::LensSpecId(sid(base+8)),semantic_pins:kernel_lens::SemanticManifestId(sid(base+9)),encoding_version:1,complement:Value::Unit},kernel_lens::ComplementRetention::Forever);
++    let old=native.snapshot().unwrap();
++    assert_eq!(old.materialization(id).unwrap().output_value(&context,&registry).unwrap(),initial);
++    let get=|bundle:&RuntimeRevisionBundle<kernel_revision::RowlessRevisionCandidate>,relation:SemanticId,key:i64| {let leaf=bundle.physical_direct_root().relation(relation).unwrap();leaf.occurrence().iter_occurrence_handles_in_logical_order().find(|h|leaf.row(*h)==Some(row(key))).unwrap()};
++    let mut owner=None;let mut attempts=0;let mut expected=None;
++    native.test_migrate_schema_progress_mode1115(ClientTransactionId::new(u128::from(base+20)),&context,&program,&complement,4,staged,|attempt,candidate|{
++        attempts+=1;assert!(native.test_nonlinear_lease1107().unwrap().2);
++        let view=candidate.target.materialization(id).unwrap();let RuntimeMaterializationState::DeferredPhysicalObservation(v)=view else{panic!("native deferred producer")};
++        assert_eq!(v.test_causal_runs1122(),Some((0,0,true)));
++        if let Some(prior)=owner.replace(v.test_static_owner_identity1119()){assert_eq!(prior,v.test_static_owner_identity1119());}
++        let source=PinnedDirectRelationRead::bind(candidate.target.physical_direct_root(),candidate.target.revision_id()).unwrap();
++        let oracle=query.evaluate(&source,&target,&registry).unwrap();assert_eq!(view.output_value(&target,&registry).unwrap(),oracle);expected=Some(oracle);
++        if attempt==2{return;}
++        let head=native.snapshot().unwrap();
++        let edit=if attempt==0 { SourceIssuedFiniteRelationEdit657{relation:right,removed:vec![(get(head.root(),right,7),row(7))],updated:vec![],created:vec![]} } else { SourceIssuedFiniteRelationEdit657{relation:left,removed:vec![],updated:vec![],created:vec![row(8)]} };
++        let rev=head.revision_id();let before=native.test_lease_remaining1098().unwrap();let effect=native.issue_source_issued_finite_effect657(rev,RevisionId::new(rev.raw()+1),&[edit]).unwrap();drop(head);
++        native.commit_source_issued_finite655(ClientTransactionId::new(u128::from(base+21+attempt as u64)),&effect).unwrap();assert_eq!(native.test_lease_remaining1098().unwrap().0,before.0-1);
++    }).unwrap();
++    assert_eq!(attempts,3);assert_eq!(old.materialization(id).unwrap().output_value(&context,&registry).unwrap(),initial);drop(old);
++    let mut expected=expected.unwrap().into_rows();
++    assert_eq!(native.snapshot().unwrap().materialization(id).unwrap().output_value(&target,&registry).unwrap().rows(),expected);
++    // Test retirement of the actual lazy baseline, before any checkpoint import.
++    for (step,(relation,key,insert)) in [(right,7,true),(left,7,false),(left,9,true),(right,7,false),(right,10,false),(right,8,true)].into_iter().enumerate() {
++        let snap=native.snapshot().unwrap();let rev=snap.revision_id();
++        let edit=if insert {SourceIssuedFiniteRelationEdit657{relation,removed:vec![],updated:vec![],created:vec![row(key)]}} else {SourceIssuedFiniteRelationEdit657{relation,removed:vec![(get(snap.root(),relation,key),row(key))],updated:vec![],created:vec![]}};
++        let effect=native.issue_source_issued_finite_effect657(rev,RevisionId::new(rev.raw()+1),&[edit]).unwrap();drop(snap);
++        native.commit_source_issued_finite655(ClientTransactionId::new(u128::from(base+30+step as u64)),&effect).unwrap();
++        let snap=native.snapshot().unwrap();let source=PinnedDirectRelationRead::bind(snap.physical_direct_root(),snap.revision_id()).unwrap();let oracle=query.evaluate(&source,&target,&registry).unwrap();
++        let old_mass=expected.iter().filter(|r|**r==row(key)).count();let new_mass=oracle.rows().iter().filter(|r|**r==row(key)).count();
++        if new_mass<old_mass {for _ in new_mass..old_mass {let i=expected.iter().position(|r|*r==row(key)).unwrap();expected.remove(i);}} else {expected.extend(std::iter::repeat_n(row(key),new_mass-old_mass));}
++        let view=snap.materialization(id).unwrap();assert_eq!(view.output_value(&target,&registry).unwrap().rows(),expected,"law={law} step={step}");
++    }
++    {
++        let snap=native.snapshot().unwrap();let RuntimeMaterializationState::DeferredPhysicalObservation(v)=snap.materialization(id).unwrap() else {panic!()};
++        let (runs,mass,bytes)=v.test_weighted_checkpoint1123(id,&target,&registry).unwrap();
++        assert_eq!(mass,expected.len() as u64);
++        println!("CONT1123_DIRECT_WIRE law={law} mode={mode} n={n} runs={runs} mass={mass} bytes={bytes}");
++    }
++    drop(native);
++    let cold=cont1115_bootstrap_open(&file,mode);assert_eq!(cold.snapshot().unwrap().materialization(id).unwrap().output_value(&target,&registry).unwrap().rows(),expected);
++    cold.checkpoint_rowless458().unwrap();cold.compact_obsolete_generations_rowless456().unwrap();drop(cold);
++    let cold=cont1115_bootstrap_open(&file,mode);assert_eq!(cold.snapshot().unwrap().materialization(id).unwrap().output_value(&target,&registry).unwrap().rows(),expected);drop(cold);
++    if mode==0{std::fs::remove_dir_all(&file).unwrap()}else{std::fs::remove_file(&file).unwrap()};
++    println!("CONT1123_DIRECT_BAG law={law} mode={mode} staged={staged} n={n} PASS");
++}
++
++#[test]
++fn cont1123_direct_difference_union_migration(){for law in 0..3 {for mode in 0..3 {for staged in [false,true] {cont1123_direct_bag_case(mode,staged,12,law,None);}}}}
++
++#[test]
++fn cont1123_large_direct_difference_union_migration(){for law in 0..3 {cont1123_direct_bag_case(0,true,4096,law,None);}}
++
++#[test]
++#[cfg(target_os="linux")]
++fn cont1123_direct_bag_crash_worker(){
++    let Some(file)=std::env::var_os("CFMD_BAG_WORKER1123") else{return;};
++    let mode=std::env::var("CFMD_BAG_MODE1123").unwrap().parse().unwrap();
++    let law=std::env::var("CFMD_BAG_LAW1123").unwrap().parse().unwrap();
++    cont1123_direct_bag_case(mode,true,12,law,Some(std::path::Path::new(&file)));
++    panic!("Bag worker missed crash boundary");
++}
++
++#[test]
++#[cfg(target_os="linux")]
++fn cont1123_direct_bag_crash_matrix(){
++    for law in 0..3u64 {for mode in 0..3u64 {for point in ["extent_reserved","extent_staged","before_prepare","after_prepare","after_commit"] {
++        let base=1_523_000+mode*1000+100+law*10;
++        let dir=durable_test_dir(&format!("cont1123-crash-{law}-{mode}-{point}"));
++        let file=if mode==0{dir.clone()}else{dir.with_extension("cfmd")};let marker=dir.with_extension("bag-marker1123");
++        let mut child=std::process::Command::new(std::env::current_exe().unwrap()).arg("--exact").arg("tests::cont1123_direct_bag_crash_worker").arg("--nocapture")
++            .env("CFMD_BAG_WORKER1123",&file).env("CFMD_BAG_MODE1123",mode.to_string()).env("CFMD_BAG_LAW1123",law.to_string())
++            .env("CFMD_NATIVE_MIGRATION_FAULT630",point).env("CFMD_NATIVE_MIGRATION_FAULT_ATTEMPT1107","2").env("CFMD_NATIVE_MIGRATION_MARKER630",&marker).spawn().unwrap();
++        let until=std::time::Instant::now()+std::time::Duration::from_secs(30);
++        while !marker.is_file(){if let Some(status)=child.try_wait().unwrap(){panic!("Bag child exited before {law}/{mode}/{point}: {status}");}if std::time::Instant::now()>=until{child.kill().unwrap();child.wait().unwrap();panic!("Bag killpoint timeout {law}/{mode}/{point}");}std::thread::sleep(std::time::Duration::from_millis(5));}
++        child.kill().unwrap();child.wait().unwrap();std::fs::remove_file(marker).unwrap();
++        let migrated=point=="after_commit";let cold=cont1115_bootstrap_open(&file,mode);let head=cold.snapshot().unwrap();let context=head.source_semantic_context460();
++        assert_eq!(head.revision_id(),RevisionId::new(base+2+u64::from(migrated)));
++        assert_eq!(context.schema.revision,SchemaRevisionId::new(if migrated{base+5}else{200}));
++        let row=|i|vec![Value::I64(i)];let mut source_left=[vec![row(7);12],vec![row(8),row(7),row(9)]].concat();
++        let (source_context,registry,left,right,_)=two_relation_context();
++        let query=if law==0{RelExpr::Difference{left:Box::new(RelExpr::Scan(left)),right:Box::new(RelExpr::Scan(right))}}else{RelExpr::Union{left:Box::new(RelExpr::Scan(left)),right:Box::new(RelExpr::Scan(if law==1{right}else{left}))}};
++        let mut initial=kernel_model::FiniteModel::default();initial.relations.insert(left,source_left.clone());initial.relations.insert(right,vec![row(7),row(7),row(10)]);
++        let mut expected=query.evaluate(&initial,&source_context,&registry).unwrap().into_rows();
++        source_left.push(row(8));let mut final_source=kernel_model::FiniteModel::default();
++        final_source.relations.insert(right,vec![row(7),row(10)]);
++        if migrated {
++            final_source.relations.insert(left,[source_left.clone(),source_left].concat());
++            expected=query.evaluate(&final_source,context,cold.semantic_registry()).unwrap().into_rows();
++        }else{
++            if law==0{expected.push(row(7));}else if law==1{let first=expected.iter().position(|r|*r==row(7)).unwrap();expected.remove(first);}
++            expected.extend(std::iter::repeat_n(row(8),if law==2{2}else{1}));
++        }
++        let id=MaterializationId::new(u128::from(base+1));
++        assert_eq!(head.materialization(id).unwrap().output_value(context,cold.semantic_registry()).unwrap().rows(),expected,"{law}/{mode}/{point}");
++        assert!(head.root().violation_state().is_zero());drop(head);drop(cold);
++        if mode==0{std::fs::remove_dir_all(&file).unwrap()}else{std::fs::remove_file(&file).unwrap()};println!("CONT1123_BAG_CRASH law={law} mode={mode} point={point} PASS");
++    }}}
++}
+--- a/crates/kernel-plan/tests/cont748_selective_publication.rs
++++ b/crates/kernel-plan/tests/cont748_selective_publication.rs
+@@ -207,7 +207,7 @@
+                 let result_type = specs[0].query.typecheck(first_context, &registry).unwrap();
+                 let binding = format!("{:?}", (&specs[0].query, &result_type));
+                 let mut h = sha2::Sha256::new();
+-                h.update(b"CFMD/causal-order-checkpoint/415/v1");
++                h.update(b"CFMD/causal-order-checkpoint/1123/v1");
+                 h.update(kernel_durability::DurableCausalCheckpoint416::domain416(&original_physical));
+                 h.update(specs[0].id.raw().to_le_bytes());
+                 h.update(old.revision.raw().to_le_bytes());
+@@ -237,7 +237,7 @@
+                 let result_type = specs[0].query.typecheck(first_context, &registry).unwrap();
+                 let binding = format!("{:?}", (&specs[0].query, &result_type));
+                 let mut h = sha2::Sha256::new();
+-                h.update(b"CFMD/causal-order-checkpoint/415/v1");
++                h.update(b"CFMD/causal-order-checkpoint/1123/v1");
+                 h.update(kernel_durability::DurableCausalCheckpoint416::domain416(&original_physical));
+                 h.update(specs[0].id.raw().to_le_bytes());
+                 h.update(old.revision.raw().to_le_bytes());
+--- a/crates/kernel-query/src/carrier_observation.rs
++++ b/crates/kernel-query/src/carrier_observation.rs
+@@ -644,16 +644,30 @@
+         }
+     }
+ 
+-    pub fn certifies_lazy_antijoin1122(&self, expression: &RelExpr, context: &kernel_schema::SemanticContext) -> bool {
+-        let WorkloadSelectedObservationProducer::Blocker(blocker) = &self.producer else { return false; };
+-        if blocker.expression.as_ref() != expression { return false; }
+-        let RelExpr::AntiJoin { left, right, left_column, right_column, equivalence } = expression else { return false; };
++    pub fn certifies_lazy_bag1123(&self, expression: &RelExpr, context: &kernel_schema::SemanticContext) -> bool {
++        let selected = match (&self.producer, expression) {
++            (WorkloadSelectedObservationProducer::Blocker(blocker), RelExpr::AntiJoin { .. } | RelExpr::Difference { .. }) => blocker.expression.as_ref() == expression,
++            (WorkloadSelectedObservationProducer::Linear(retained), RelExpr::Union { .. }) => retained == expression,
++            _ => false,
++        };
++        selected && Self::certifies_lazy_bag_shape1123(expression, context)
++    }
++
++    pub fn certifies_lazy_bag_shape1123(expression: &RelExpr, context: &kernel_schema::SemanticContext) -> bool {
++        let (left, right) = match expression {
++            RelExpr::AntiJoin { left, right, .. } | RelExpr::Difference { left, right } | RelExpr::Union { left, right } => (left, right),
++            _ => return false,
++        };
+         let (RelExpr::Scan(left), RelExpr::Scan(right)) = (left.as_ref(), right.as_ref()) else { return false; };
+         let (Some(l), Some(r)) = (context.schema.relation(*left), context.schema.relation(*right)) else { return false; };
+         let (kernel_schema::RelationSemantics::Bag { column_equivalences: le }, kernel_schema::RelationSemantics::Bag { column_equivalences: re }) = (&l.semantics, &r.semantics) else { return false; };
+-        *right_column == 0 && r.columns.len() == 1 && le.get(*left_column) == Some(equivalence) && re.first() == Some(equivalence)
+-            && l.columns.iter().chain(&r.columns).all(|ty| *ty == kernel_schema::TypeExpr::Scalar(kernel_schema::ScalarType::I64))
+-            && le.iter().chain(re).all(|eq| context.environment.module(*eq) == Some(kernel_semantics::EquivalenceModule::I64Exact.digest()))
++        if !l.columns.iter().chain(&r.columns).all(|ty| *ty == kernel_schema::TypeExpr::Scalar(kernel_schema::ScalarType::I64))
++            || !le.iter().chain(re).all(|eq| context.environment.module(*eq) == Some(kernel_semantics::EquivalenceModule::I64Exact.digest())) { return false; }
++        match expression {
++            RelExpr::AntiJoin { left_column, right_column, equivalence, .. } => *right_column == 0 && r.columns.len() == 1 && le.get(*left_column) == Some(equivalence) && re.first() == Some(equivalence),
++            RelExpr::Difference { .. } | RelExpr::Union { .. } => l.columns == r.columns && le == re,
++            _ => false,
++        }
+     }
+ 
+     fn matches_migration_producer1119(&self, expression: &RelExpr) -> bool {
+@@ -680,7 +694,8 @@
+     ) -> Result<bool, RelQueryError> {
+         if !self.matches_migration_producer1119(expression) { return Ok(false); }
+         expression.typecheck(target, registry)?;
+-        if matches!(&self.producer, WorkloadSelectedObservationProducer::Blocker(_)) { return Ok(self.certifies_lazy_antijoin1122(expression, target)); }
++        if self.certifies_lazy_bag1123(expression, target) { return Ok(true); }
++        if matches!(&self.producer, WorkloadSelectedObservationProducer::Blocker(_)) { return Ok(false); }
+         if matches!(&self.producer, WorkloadSelectedObservationProducer::Linear(_))
+             && !linear_expression_supported(expression, target, registry)? { return Ok(false); }
+         if matches!(&self.producer, WorkloadSelectedObservationProducer::Factor(..)) {
+@@ -707,7 +722,7 @@
+     ) -> Result<Option<Self>, RelQueryError> {
+         if self.semantic_revision != context.revision() || self.bound_revision != Some(source_revision)
+             || source_revision >= target_revision || !self.matches_migration_producer1119(expression) { return Ok(None); }
+-        let blocker_eligible = self.certifies_lazy_antijoin1122(expression, context);
++        let blocker_eligible = self.certifies_lazy_bag1123(expression, context);
+         match &mut self.producer {
+             WorkloadSelectedObservationProducer::SharedGamma(gamma) => {
+                 gamma.apply_signed_rows1119(context, registry, visit)?;
+--- a/crates/kernel-query/src/rel_model.rs
++++ b/crates/kernel-query/src/rel_model.rs
+@@ -266,7 +266,7 @@
+     #[must_use]
+     pub fn causal_identity_sources414(&self) -> Option<Vec<kernel_types::SemanticId>> {
+         match self {
+-            Self::AntiJoin { left, right, .. }
++            Self::AntiJoin { left, right, .. } | Self::Difference { left, right }
+                 if matches!(left.as_ref(), Self::Scan(_))
+                     && matches!(right.as_ref(), Self::Scan(_)) => {
+                 let Self::Scan(left) = left.as_ref() else { unreachable!() };

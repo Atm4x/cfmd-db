@@ -1,0 +1,76 @@
+base-hot.report
+total runtime: 16.13s.
+calls to allocation functions: 3171215 (196627/s)
+temporary memory allocations: 219103 (13585/s)
+peak heap memory consumption: 10.27M
+peak RSS (including heaptrack overhead): 105.96M
+total memory leaked: 964B
+
+
+final-hot.report
+total runtime: 47.82s.
+calls to allocation functions: 3171215 (66314/s)
+temporary memory allocations: 219103 (4581/s)
+peak heap memory consumption: 10.27M
+peak RSS (including heaptrack overhead): 108.57M
+total memory leaked: 964B
+
+
+final-obs.report
+total runtime: 49.69s.
+calls to allocation functions: 5052637 (101687/s)
+temporary memory allocations: 320419 (6448/s)
+peak heap memory consumption: 37.55M
+peak RSS (including heaptrack overhead): 133.06M
+total memory leaked: 964B
+
+
+base-hot.strace
+  4.58    0.018961           8      2198           fdatasync
+  0.60    0.002502          21       115           fsync
+
+final-hot.strace
+  4.24    0.018157           8      2198           fdatasync
+  0.23    0.000979           8       115           fsync
+
+final-obs.strace
+  0.48    0.001159          14        80           fsync
+  0.01    0.000026           1        14           fdatasync
+
+Instrumented derivative phases, not global heap; includes four stateless and four retained producer samples from two retries:
+CONT1037_PHASE phase=migration1119_observation_derivative alloc=0 grow=0 shrink=0 free=0 bytes=0 live_before=17100056 live_after=17100056 failures=0 elapsed_ns=2754 peak=19205871
+CONT1037_PHASE phase=migration1119_observation_derivative alloc=0 grow=0 shrink=0 free=0 bytes=0 live_before=17101416 live_after=17101416 failures=0 elapsed_ns=591 peak=19205871
+CONT1037_PHASE phase=migration1119_observation_derivative alloc=29 grow=0 shrink=0 free=22 bytes=1752 live_before=17103440 live_after=17104048 failures=0 elapsed_ns=153951 peak=19205871
+CONT1037_PHASE phase=migration1119_observation_derivative alloc=42 grow=0 shrink=0 free=34 bytes=2096 live_before=17104920 live_after=17105800 failures=0 elapsed_ns=51748 peak=19205871
+CONT1037_PHASE phase=migration1119_observation_derivative alloc=0 grow=0 shrink=0 free=0 bytes=0 live_before=17121958 live_after=17121958 failures=0 elapsed_ns=1923 peak=22834539
+CONT1037_PHASE phase=migration1119_observation_derivative alloc=0 grow=0 shrink=0 free=0 bytes=0 live_before=17123318 live_after=17123318 failures=0 elapsed_ns=371 peak=22834539
+CONT1037_PHASE phase=migration1119_observation_derivative alloc=29 grow=0 shrink=0 free=21 bytes=1752 live_before=17125342 live_after=17125958 failures=0 elapsed_ns=58888 peak=22834539
+CONT1037_PHASE phase=migration1119_observation_derivative alloc=39 grow=0 shrink=0 free=29 bytes=2064 live_before=17126830 live_after=17127726 failures=0 elapsed_ns=24077 peak=22834539
+
+Profiler package SHA256 74ce93964ce3830164f2fad0c3eb8e6d7b0703df753684922361ade209de4e4f
+
+Binary hashes:
+43313a04b4d35d764389c5101d3fee9c60fa6d2d68179d925de87844a64ac693  /tmp/kp1118-h
+b46a6e363407b0822564e38fd5bd5bf3d3e748bef15e80493c9b2ecc32dcb8c1  /tmp/kp1119-b
+f58b81c7070d80168360806af7d98f9735512c2d0079783bcfcc2a8c4cbf2817  /tmp/kp1119-c
+33fa282e20ec8d76e5014d0470de98e870bdb7e85ea86e953adc6169982c8299  /tmp/kp1119-d
+04f9f5023f5f4833e6e7b52dda47c4300d31f1b4a6a9c4f63a793b764f11a3ff  /tmp/kp1119-e
+89bc4c80cb6ca4b937fefd2052b98f8f0aed878b4637cb93fe0552753387cf97  /tmp/kp1119-f
+
+base-hot-print.exit: 0
+
+base-hot-strace.exit: 0
+
+base-hot.exit: 0
+
+final-hot-print.exit: 0
+
+final-hot-strace.exit: 0
+
+final-hot.exit: 0
+
+final-obs-print.exit: 0
+
+final-obs-strace.exit: 0
+
+final-obs.exit: 0

@@ -53,6 +53,29 @@ pub enum RuntimeHistoryEffectKind {
     SchemaMigration,
 }
 
+/// Read-only projection of one committed Γ-REIC event from the canonical ledger.
+/// No inverse, row materialization, or write capability is carried by this receipt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RuntimeSourceCausalReceipt639 {
+    pub effect_id: u128,
+    pub prerequisites: Vec<u128>,
+    pub transaction_id: ClientTransactionId,
+    pub source_revision: RevisionId,
+    pub target_revision: RevisionId,
+    pub kind: RuntimeHistoryEffectKind,
+}
+
+/// Certified read-only requirements for reversing the current relation
+/// Carrier edge. This is not a write token: restoring a previous payload
+/// still requires independent B1 issuance and a fresh Γ publication.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RuntimeSourceHeadInverse640 {
+    pub effect_id: u128,
+    pub source_revision: RevisionId,
+    pub target_revision: RevisionId,
+    pub requirements: Vec<kernel_semantics::CarrierInverseRequirement640>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RuntimeHistoryReversibility {
     ExactPlanInverse,
@@ -78,6 +101,11 @@ pub struct RuntimeHistoryEffect {
     pub target_revision: RevisionId,
     pub kind: RuntimeHistoryEffectKind,
     pub reversibility: RuntimeHistoryReversibility,
+    /// Exact Single-Carrier transition authority when this committed edge was
+    /// produced by a migrated Carrier path in the current runtime lineage.
+    /// Durable recovery fills this only after Carrier framing is integrated;
+    /// until then recovered historical edges keep the legacy row adapter.
+    pub carrier_effect: Option<kernel_semantics::CarrierCommitEffect>,
     pub relation_mutations: Vec<RuntimeHistoryRelationMutation>,
     pub model_delta: Option<DurableModelDelta>,
     pub model_complement: Option<DurableModelDelta>,
@@ -91,6 +119,20 @@ pub struct RuntimeHistoryEffect {
     pub relational_causal_observations: Vec<kernel_durability::DurableRelationalCausalObservation>,
 }
 
+/// Immutable, content-ordered history key. The bytes are charged to history;
+/// the stable Arc control block remains Global. No mutable access is exposed.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct HistoryCanonicalKey1064(Arc<Vec<u8, cfmd_allocator::HistoryAllocation>>);
+
+impl HistoryCanonicalKey1064 {
+    pub fn from_bytes(bytes: &[u8]) -> Self {
+        let mut owned = Vec::with_capacity_in(bytes.len(), cfmd_allocator::HistoryAllocation);
+        owned.extend_from_slice(bytes);
+        Self(Arc::new(owned))
+    }
+    pub fn as_bytes(&self) -> &[u8] { self.0.as_slice() }
+}
+
 /// Exact write coordinate used to prove that a historical inverse can be
 /// transported across later committed effects without changing either
 /// transition's meaning. Relation coordinates are Γ-canonical equivalence
@@ -100,7 +142,7 @@ pub struct RuntimeHistoryEffect {
 pub enum RuntimeHistoryCoordinate {
     RelationClass {
         relation: SemanticId,
-        canonical_key: Box<[u8]>,
+        canonical_key: HistoryCanonicalKey1064,
     },
     CarrierPresence {
         carrier: SemanticId,
@@ -142,7 +184,7 @@ fn durable_causal_observation_coordinate(
             canonical_key,
         } => kernel_durability::DurableCausalObservationCoordinate::RelationClass {
             relation: *relation,
-            canonical_key: canonical_key.clone(),
+            canonical_key: Box::from(canonical_key.as_bytes()),
         },
         RuntimeHistoryCoordinate::CarrierPresence { carrier } => {
             kernel_durability::DurableCausalObservationCoordinate::CarrierPresence {
@@ -337,6 +379,11 @@ fn durable_relational_causal_observation(
         observation_id: observation.observation_id,
         observed_revision: observation.observed_revision,
         intent_prefix: observation.intent_prefix.clone(),
+        source_transition_epoch: Some(observation.capsule.source_transition_epoch692()),
+        plan_factor_count_commitment700: observation.plan_factor_count_proof700.map(|proof| proof.commitment),
+        multi_root_count_receipt703: observation.multi_root_count_proof703.map(|proof| proof.receipt),
+        mixed_count_sum_receipt707: observation.mixed_count_sum_proof707.map(|proof| proof.receipt),
+        forest_cohort_receipt732: observation.forest_cohort_receipt732,
         query: observation.capsule.query().clone(),
     }
 }
@@ -350,7 +397,7 @@ fn runtime_causal_observation_coordinate(
             canonical_key,
         } => RuntimeHistoryCoordinate::RelationClass {
             relation: *relation,
-            canonical_key: canonical_key.clone(),
+            canonical_key: HistoryCanonicalKey1064::from_bytes(canonical_key),
         },
         kernel_durability::DurableCausalObservationCoordinate::CarrierPresence { carrier } => {
             RuntimeHistoryCoordinate::CarrierPresence { carrier: *carrier }
@@ -474,6 +521,71 @@ pub struct RuntimeRelationalCausalObservation {
     pub observed_revision: RevisionId,
     pub intent_prefix: kernel_durability::DurableIntentPrefix,
     pub capsule: RelCausalCapsule,
+    pub plan_factor_count_proof700: Option<SourcePlanFactorCountProof700>,
+    pub multi_root_count_proof703: Option<SourceMultiRootCountProof703>,
+    pub mixed_count_sum_proof707: Option<SourceMixedCountSumProof707>,
+    pub forest_cohort_receipt732: Option<kernel_durability::DurableForestCohortReceipt732>,
+}
+
+impl RuntimeRelationalCausalObservation {
+    /// Canonical client retry receipt. This identifies the observation but
+    /// does not confer source authority without independent native replay.
+    pub fn durable_observation1163(&self) -> kernel_durability::DurableRelationalCausalObservation {
+        durable_relational_causal_observation(self)
+    }
+
+    /// Issuance is authorized by one identical source-built Forest object, not
+    /// by grouping equal query outputs or matching encoded query identities.
+    /// All roots must be present in their original source order.
+    pub fn issue_source_forest_cohort732(
+        observations: &mut [Self],
+        semantic_revision: kernel_types::SemanticRevision,
+    ) -> Result<(), kernel_durability::DurabilityError> {
+        let invalid = || kernel_durability::DurabilityError::Protocol {
+            offset: 0, reason: "Forest cohort requires one complete source-issued root manifest",
+        };
+        let first = observations.first().ok_or_else(invalid)?;
+        let (owner, first_root, count, _, nodes) = first.capsule.forest_source_route732()
+            .ok_or_else(invalid)?;
+        if first_root != 0 || count != observations.len() || count > u32::MAX as usize
+            || nodes > u32::MAX as usize
+        { return Err(invalid()); }
+        let revision = first.observed_revision;
+        let epoch = first.capsule.source_transition_epoch692();
+        let mut roots = Vec::with_capacity(count);
+        for (index, observation) in observations.iter().enumerate() {
+            let (candidate_owner, root, candidate_count, node, candidate_nodes) =
+                observation.capsule.forest_source_route732().ok_or_else(invalid)?;
+            if candidate_owner != owner || root != index || candidate_count != count
+                || candidate_nodes != nodes || observation.observed_revision != revision
+                || observation.capsule.revision() != revision
+                || observation.capsule.source_transition_epoch692() != epoch
+                || !observation.intent_prefix.is_empty()
+                || observation.plan_factor_count_proof700.is_some()
+                || observation.multi_root_count_proof703.is_some()
+                || observation.mixed_count_sum_proof707.is_some()
+                || observation.forest_cohort_receipt732.is_some()
+            { return Err(invalid()); }
+            roots.push((observation.observation_id,
+                u32::try_from(node).map_err(|_| invalid())?, observation.capsule.query().clone()));
+        }
+        let group_commitment = kernel_durability::canonical_forest_cohort_commitment732(
+            revision, semantic_revision, epoch,
+            u32::try_from(nodes).map_err(|_| invalid())?, &roots,
+        ).map_err(|_| invalid())?;
+        for (root, observation) in observations.iter_mut().enumerate() {
+            observation.forest_cohort_receipt732 = Some(kernel_durability::DurableForestCohortReceipt732 {
+                group_commitment,
+                native_source1160: None,
+                semantic_revision,
+                root_index: u32::try_from(root).map_err(|_| invalid())?,
+                root_count: u32::try_from(count).map_err(|_| invalid())?,
+                root_node: roots[root].1,
+                node_count: u32::try_from(nodes).map_err(|_| invalid())?,
+            });
+        }
+        Ok(())
+    }
 }
 
 /// Proof token that one schema-bound transaction has finished all formation-world
@@ -747,6 +859,101 @@ fn durable_model_delta_is_empty(delta: &DurableModelDelta) -> bool {
 }
 
 impl RuntimeHistoryEffect {
+    /// Returns the relation mutations as a transient row view.
+    ///
+    /// Carrier-framed history does not retain a second `Vec<Value>` payload world:
+    /// `relation_mutations` keeps only authorization/object-field metadata and this
+    /// accessor borrows the committed row payload for durable effects. Carrier
+    /// transitions require a transient compatibility view until their consumers
+    /// accept source-native mutation receipts.
+    #[must_use]
+    pub fn relation_mutations_view(
+        &self,
+    ) -> std::borrow::Cow<'_, [RuntimeHistoryRelationMutation]> {
+        let Some(carrier_effect) = self.carrier_effect.as_ref() else {
+            return std::borrow::Cow::Borrowed(&self.relation_mutations);
+        };
+
+        let mut by_relation = self
+            .relation_mutations
+            .iter()
+            .map(|mutation| {
+                (
+                    mutation.relation,
+                    RuntimeHistoryRelationMutation {
+                        relation: mutation.relation,
+                        inserted: Vec::new(),
+                        removed: Vec::new(),
+                        object_field_writes: mutation.object_field_writes.clone(),
+                        authorization: mutation.authorization,
+                    },
+                )
+            })
+            .collect::<BTreeMap<_, _>>();
+
+        for mutation in carrier_effect.mutations() {
+            let (relation, inserted, removed) = match mutation {
+                kernel_semantics::CarrierMutation::Create { new } => {
+                    let kernel_model::CarrierOwner::Relation(relation) = new.owner() else {
+                        continue;
+                    };
+                    (relation, new.relation_row(), None)
+                }
+                kernel_semantics::CarrierMutation::Update { source, old, new } => {
+                    let kernel_model::CarrierOwner::Relation(relation) = source.owner else {
+                        continue;
+                    };
+                    (relation, new.relation_row(), old.relation_row())
+                }
+                kernel_semantics::CarrierMutation::Delete { source, old } => {
+                    let kernel_model::CarrierOwner::Relation(relation) = source.owner else {
+                        continue;
+                    };
+                    (relation, None, old.relation_row())
+                }
+            };
+            let entry =
+                by_relation
+                    .entry(relation)
+                    .or_insert_with(|| RuntimeHistoryRelationMutation {
+                        relation,
+                        inserted: Vec::new(),
+                        removed: Vec::new(),
+                        object_field_writes: Vec::new(),
+                        authorization: kernel_durability::DurableRelationAuthorization::default(),
+                    });
+            if let Some(row) = inserted {
+                entry.inserted.push(row.clone());
+            }
+            if let Some(row) = removed {
+                entry.removed.push(row.clone());
+            }
+        }
+        std::borrow::Cow::Owned(
+            by_relation
+                .into_values()
+                .filter(|mutation| {
+                    !mutation.inserted.is_empty()
+                        || !mutation.removed.is_empty()
+                        || !mutation.object_field_writes.is_empty()
+                })
+                .collect(),
+        )
+    }
+
+    #[must_use]
+    pub fn retains_legacy_relation_rows(&self) -> bool {
+        self.carrier_effect.is_none()
+    }
+
+    pub(crate) fn with_carrier_effect(
+        mut self,
+        carrier_effect: Option<kernel_semantics::CarrierCommitEffect>,
+    ) -> Self {
+        self.carrier_effect = carrier_effect;
+        self
+    }
+
     #[allow(
         clippy::too_many_lines,
         reason = "Keep the complete operator or protocol case analysis together."
@@ -754,9 +961,10 @@ impl RuntimeHistoryEffect {
     fn from_durable(record: &DurableRevisionEffectRecord) -> Self {
         let semantic_change = record.semantic_change_event();
         let schema_migration_program = match &record.change {
-            kernel_durability::DurableRevisionChange::SchemaMigration { program } => {
-                Some(program.clone())
-            }
+            kernel_durability::DurableRevisionChange::SchemaMigration => match &record.intent {
+                DurableTransactionIntent::SchemaMigration { program, .. } => Some(program.clone()),
+                _ => None,
+            },
             _ => None,
         };
         let kind = match &record.intent {
@@ -775,25 +983,54 @@ impl RuntimeHistoryEffect {
                 RuntimeHistoryEffectKind::SchemaMigration
             }
         };
+        let intent_relation_mutations = match &record.intent {
+            DurableTransactionIntent::RelationData {
+                relation_mutations, ..
+            }
+            | DurableTransactionIntent::RelationRewrite {
+                relation_mutations, ..
+            }
+            | DurableTransactionIntent::RelationResolution {
+                relation_mutations, ..
+            }
+            | DurableTransactionIntent::MixedRevision {
+                relation_mutations, ..
+            } => relation_mutations.as_slice(),
+            DurableTransactionIntent::FullRevision { .. }
+            | DurableTransactionIntent::SchemaMigration { .. } => &[],
+        };
         let (relation_mutations, model_delta, model_complement) = match &record.change {
             kernel_durability::DurableRevisionChange::RelationData {
-                relation_mutations, ..
-            } => (relation_mutations.as_slice(), None, None),
+                relation_mutations,
+                carrier_effect,
+                ..
+            } => (
+                if carrier_effect.is_some() && relation_mutations.is_empty() {
+                    intent_relation_mutations
+                } else {
+                    relation_mutations.as_slice()
+                },
+                None,
+                None,
+            ),
             kernel_durability::DurableRevisionChange::MixedRevision {
                 relation_mutations,
                 model_delta,
                 model_complement,
+                carrier_effect,
                 ..
             } => (
-                relation_mutations.as_slice(),
+                if carrier_effect.is_some() && relation_mutations.is_empty() {
+                    intent_relation_mutations
+                } else {
+                    relation_mutations.as_slice()
+                },
                 Some(model_delta.clone()),
                 model_complement.as_deref().cloned(),
             ),
-            kernel_durability::DurableRevisionChange::FullRevision { .. }
-            | kernel_durability::DurableRevisionChange::FullRevisionAndMaterializations {
-                ..
-            }
-            | kernel_durability::DurableRevisionChange::SchemaMigration { .. } => {
+            kernel_durability::DurableRevisionChange::FullRevision
+            | kernel_durability::DurableRevisionChange::FullRevisionAndMaterializations
+            | kernel_durability::DurableRevisionChange::SchemaMigration => {
                 (&[] as &[DurableRelationMutation], None, None)
             }
         };
@@ -829,6 +1066,14 @@ impl RuntimeHistoryEffect {
                 RuntimeHistoryEffectKind::SchemaMigration => DurableEffectKind::SchemaMigration,
             }
         );
+        let carrier_effect = match &record.change {
+            kernel_durability::DurableRevisionChange::RelationData { carrier_effect, .. }
+            | kernel_durability::DurableRevisionChange::MixedRevision { carrier_effect, .. } => {
+                carrier_effect.clone()
+            }
+            _ => None,
+        };
+        let retain_legacy_rows = carrier_effect.is_none();
         Self {
             effect_id: record.id.0,
             prerequisites: record.prerequisites.iter().map(|id| id.0).collect(),
@@ -837,12 +1082,21 @@ impl RuntimeHistoryEffect {
             target_revision: record.target_revision,
             kind,
             reversibility,
+            carrier_effect,
             relation_mutations: relation_mutations
                 .iter()
                 .map(|mutation| RuntimeHistoryRelationMutation {
                     relation: mutation.relation,
-                    inserted: mutation.inserted.clone(),
-                    removed: mutation.removed.clone(),
+                    inserted: if retain_legacy_rows {
+                        mutation.inserted.clone()
+                    } else {
+                        Vec::new()
+                    },
+                    removed: if retain_legacy_rows {
+                        mutation.removed.clone()
+                    } else {
+                        Vec::new()
+                    },
                     object_field_writes: mutation.object_field_writes.clone(),
                     authorization: mutation.authorization,
                 })
@@ -947,6 +1201,27 @@ pub struct RevisionRelationMutation<'a> {
     pub authorization: kernel_durability::DurableRelationAuthorization,
 }
 
+/// Policy for a group which cannot fit the remaining migration lease.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RevisionGroupAdmission1215 {
+    Reject,
+    Park,
+}
+
+/// One source-native atomic revision group member.
+/// The model complement is issued from the preceding private root, not supplied by the caller.
+pub struct RevisionGroupMember1214<'a> {
+    pub transaction_id: ClientTransactionId,
+    pub target_revision: RevisionId,
+    pub mutations: &'a [RevisionRelationMutation<'a>],
+    pub model_delta: Option<&'a DurableModelDelta>,
+    pub cascade: bool,
+    pub historical_inverse1217: Option<(u128, RevisionId)>,
+    pub guard1219: Option<&'a RuntimeGuardObservationFootprint>,
+    pub relational1219: &'a [RuntimeRelationalCausalObservation],
+    pub observation_formation1227: Option<&'a RuntimeRevisionSnapshot<kernel_revision::RowlessRevisionCandidate>>,
+}
+
 impl RevisionRelationMutation<'_> {
     #[must_use]
     pub fn validation_footprint(&self) -> kernel_validation::RelationMutationFootprint {
@@ -1017,8 +1292,20 @@ pub struct RuntimeMaterializationSpec {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RevisionCommitDescriptor {
     source_revision: RevisionId,
-    target: Box<kernel_revision::Revision>,
+    // Independently source-certified schema/semantic identity, never row payload.
+    // The only full target Revision belongs to PreparedRuntimeRevisionTransition.candidate.
+    target: kernel_revision::RevisionSemanticHead,
+    // Explicit legacy full-revision wire source. Until full-revision WAL
+    // stops serializing the original Carrier/row representation, encoding
+    // from the runtime-rebased candidate changes retry/idempotency identity.
+    // Rooted RelationData/MixedRevision must never populate this field.
+    full_revision_wire_source: Option<Box<kernel_revision::Revision>>,
     change: RevisionCommitChange,
+    /// Exact Carrier transition authority for migrated Single-Carrier slices.
+    /// This is process-local publication/history metadata; durability still
+    /// carries the compatibility relation mutation encoding until its own
+    /// Carrier framing cut-over is complete.
+    carrier_effect: Option<kernel_semantics::CarrierCommitEffect>,
     rewrite_intents: BTreeMap<SemanticId, RuntimeRewriteIntent>,
     object_field_writes: BTreeMap<SemanticId, Vec<kernel_durability::DurableObjectFieldWrite>>,
     relation_authorizations: BTreeMap<SemanticId, kernel_durability::DurableRelationAuthorization>,
@@ -1063,8 +1350,8 @@ impl RevisionCommitDescriptor {
     }
 
     #[must_use]
-    pub fn target(&self) -> &kernel_revision::Revision {
-        self.target.as_ref()
+    pub fn target(&self) -> &kernel_revision::RevisionSemanticHead {
+        &self.target
     }
 
     #[must_use]
@@ -1073,8 +1360,18 @@ impl RevisionCommitDescriptor {
     }
 
     #[must_use]
+    pub const fn carrier_effect(&self) -> Option<&kernel_semantics::CarrierCommitEffect> {
+        self.carrier_effect.as_ref()
+    }
+
+    #[must_use]
     pub const fn rewrite_intents(&self) -> &BTreeMap<SemanticId, RuntimeRewriteIntent> {
         &self.rewrite_intents
+    }
+
+    #[must_use]
+    pub fn relation_authorization(&self, relation: SemanticId) -> kernel_durability::DurableRelationAuthorization {
+        self.relation_authorizations.get(&relation).copied().unwrap_or_default()
     }
 
     #[must_use]
@@ -1142,9 +1439,21 @@ impl RevisionCommitDescriptor {
     )]
     pub fn durable_descriptor(
         &self,
+        target: &kernel_revision::Revision,
         transaction_id: ClientTransactionId,
         registry: &kernel_semantics::SemanticRegistry,
     ) -> Result<DurableRevisionDescriptor, DurabilityError> {
+        if target.id() != self.target.id()
+            || !self
+                .target
+                .schema_binding()
+                .same_authority(target.schema_binding())
+        {
+            return Err(DurabilityError::Protocol {
+                offset: 0,
+                reason: "target semantic authority differs from source-issued descriptor head",
+            });
+        }
         match &self.change {
             RevisionCommitChange::RelationData {
                 semantic_revision,
@@ -1169,14 +1478,17 @@ impl RevisionCommitDescriptor {
                     })
                     .collect();
                 if self.rewrite_intents.is_empty() {
-                    Ok(DurableRevisionDescriptor::relation_data(
-                        transaction_id,
-                        self.source_revision,
-                        self.target.as_ref(),
-                        *semantic_revision,
-                        relation_mutations,
-                        registry,
-                    )?)
+                    Ok(
+                        DurableRevisionDescriptor::relation_data_with_carrier_authority(
+                            transaction_id,
+                            self.source_revision,
+                            &self.target,
+                            *semantic_revision,
+                            relation_mutations,
+                            self.carrier_effect.clone(),
+                            registry,
+                        )?,
+                    )
                 } else {
                     let rewrite_intents = self
                         .rewrite_intents
@@ -1190,12 +1502,13 @@ impl RevisionCommitDescriptor {
                     Ok(DurableRevisionDescriptor::relation_rewrites(
                         transaction_id,
                         self.source_revision,
-                        self.target.as_ref(),
+                        &self.target,
                         *semantic_revision,
                         relation_mutations,
                         rewrite_intents,
                         registry,
-                    )?)
+                    )?
+                    .with_carrier_effect(self.carrier_effect.clone()))
                 }
             }
             RevisionCommitChange::MixedRevision {
@@ -1222,14 +1535,15 @@ impl RevisionCommitDescriptor {
                             .unwrap_or_default(),
                     })
                     .collect();
-                DurableRevisionDescriptor::mixed_revision(
+                DurableRevisionDescriptor::mixed_revision_with_carrier_authority(
                     transaction_id,
                     self.source_revision,
-                    self.target.as_ref(),
+                    &self.target,
                     *semantic_revision,
                     relation_mutations,
                     model_delta.clone(),
                     model_complement.as_ref().clone(),
+                    self.carrier_effect.clone(),
                     registry,
                 )
                 .map_err(DurabilityError::Encode)
@@ -1237,7 +1551,10 @@ impl RevisionCommitDescriptor {
             RevisionCommitChange::FullRevision => DurableRevisionDescriptor::full_revision(
                 transaction_id,
                 self.source_revision,
-                self.target.as_ref(),
+                self.full_revision_wire_source.as_deref().ok_or(DurabilityError::Protocol {
+                    offset: 0,
+                    reason: "full revision requires original wire representation",
+                })?,
                 registry,
             )
             .map_err(DurabilityError::Encode),
@@ -1245,7 +1562,10 @@ impl RevisionCommitDescriptor {
                 DurableRevisionDescriptor::full_revision_and_materializations(
                     transaction_id,
                     self.source_revision,
-                    self.target.as_ref(),
+                    self.full_revision_wire_source.as_deref().ok_or(DurabilityError::Protocol {
+                        offset: 0,
+                        reason: "full revision with materializations requires original wire representation",
+                    })?,
                     materializations,
                     registry,
                 )
@@ -1256,10 +1576,22 @@ impl RevisionCommitDescriptor {
 
     pub fn durable_resolution_descriptor(
         &self,
+        target: &kernel_revision::Revision,
         transaction_id: ClientTransactionId,
         causal_parents: Vec<RevisionId>,
         registry: &kernel_semantics::SemanticRegistry,
     ) -> Result<DurableRevisionDescriptor, DurabilityError> {
+        if target.id() != self.target.id()
+            || !self
+                .target
+                .schema_binding()
+                .same_authority(target.schema_binding())
+        {
+            return Err(DurabilityError::Protocol {
+                offset: 0,
+                reason: "resolution target differs from source-issued semantic head",
+            });
+        }
         let RevisionCommitChange::RelationData {
             semantic_revision,
             relation_deltas,
@@ -1302,7 +1634,7 @@ impl RevisionCommitDescriptor {
         DurableRevisionDescriptor::relation_resolution(
             transaction_id,
             self.source_revision,
-            self.target.as_ref(),
+            &self.target,
             *semantic_revision,
             DurableRelationResolution {
                 relation_mutations,
@@ -1311,6 +1643,7 @@ impl RevisionCommitDescriptor {
             },
             registry,
         )
+        .map(|descriptor| descriptor.with_carrier_effect(self.carrier_effect.clone()))
         .map_err(DurabilityError::Encode)
     }
 }
@@ -1380,7 +1713,7 @@ pub struct SchemaAwareFormationContextWitness {
     pub(crate) formation_revision: RevisionId,
     pub(crate) authorized_head_revision: RevisionId,
     pub(crate) semantic_context: kernel_schema::SemanticContext,
-    retained_epochs: Vec<RuntimeRetainedSchemaEpoch>,
+    retained_epochs: Vec<Arc<RuntimeRetainedSchemaEpoch>>,
 }
 
 /// Verified current-world bridge chain from one retained source schema language
@@ -1398,12 +1731,26 @@ impl CurrentSchemaBridge {
         source_context: kernel_schema::SemanticContext,
         target_context: kernel_schema::SemanticContext,
         steps: Vec<kernel_transport::SchemaBridge>,
-    ) -> Self {
-        Self {
+    ) -> Option<Self> {
+        if let Some(first) = steps.first() {
+            if first.source() != &source_context
+                || steps
+                    .last()
+                    .is_none_or(|last| last.target() != &target_context)
+                || steps
+                    .windows(2)
+                    .any(|pair| pair[0].target() != pair[1].source())
+            {
+                return None;
+            }
+        } else if source_context != target_context {
+            return None;
+        }
+        Some(Self {
             source_context,
             target_context,
             steps,
-        }
+        })
     }
 
     #[must_use]
@@ -1419,6 +1766,26 @@ impl CurrentSchemaBridge {
     #[must_use]
     pub fn step_count(&self) -> usize {
         self.steps.len()
+    }
+
+    /// The verified migration chain; consumers may inspect each immutable hop.
+    pub fn steps(&self) -> &[kernel_transport::SchemaBridge] {
+        &self.steps
+    }
+
+    /// Retains the verified transport prefix ending at an immutable historical world.
+    /// No reverse transport, numeric-revision inference, or new authority is created.
+    #[must_use]
+    pub fn prefix_to_context(&self, target: &kernel_schema::SemanticContext) -> Option<Self> {
+        if &self.source_context == target {
+            return Self::new(self.source_context.clone(), target.clone(), Vec::new());
+        }
+        let end = self.steps.iter().position(|step| step.target() == target)?;
+        Self::new(
+            self.source_context.clone(),
+            target.clone(),
+            self.steps[..=end].to_vec(),
+        )
     }
 
     pub fn compile_read_exact(
@@ -1460,7 +1827,10 @@ impl CurrentSchemaBridge {
         &self,
         source_relation: SemanticId,
         source_columns: &BTreeSet<SemanticId>,
-    ) -> Result<Vec<kernel_transport::MigrationRelationWriteFootprint>, kernel_transport::TransportError> {
+    ) -> Result<
+        Vec<kernel_transport::MigrationRelationWriteFootprint>,
+        kernel_transport::TransportError,
+    > {
         let mut footprints = vec![kernel_transport::MigrationRelationWriteFootprint {
             target_relation: source_relation,
             target_columns: source_columns.clone(),
@@ -1489,10 +1859,57 @@ impl CurrentSchemaBridge {
         Ok(relation)
     }
 
+    /// Carries a source permission through every verified migration hop.
+    /// Lifecycle coordinates cannot skip an intermediate object or ownership
+    /// contract, even if the source and final relation IDs happen to match.
+    pub fn transport_access_permission_exact(
+        &self,
+        source: kernel_schema::PermissionCoordinate,
+    ) -> Result<kernel_schema::PermissionCoordinate, kernel_transport::TransportError> {
+        let mut permission = source;
+        for step in &self.steps {
+            permission = step.transport_access_permission_exact(permission)?;
+        }
+        if self.steps.is_empty() {
+            use kernel_schema::PermissionCoordinate as P;
+            match permission {
+                P::CreateObject { relation } | P::DeleteObject { relation } => {
+                    self.transport_object_exact(relation)?;
+                }
+                P::AttachRelationship { relation }
+                | P::DetachRelationship { relation }
+                | P::MoveRelationship { relation } => {
+                    self.transport_owned_relationship_exact(relation)?;
+                }
+                _ => {}
+            }
+        }
+        Ok(permission)
+    }
+
     pub fn transport_owned_relationship_exact(
         &self,
         source_relation: SemanticId,
     ) -> Result<kernel_schema::OwnedRelationshipDef, kernel_transport::TransportError> {
+        if self.steps.is_empty() {
+            if self.source_context != self.target_context {
+                return Err(
+                    kernel_transport::TransportError::UnrepresentableOwnedRelationship(
+                        source_relation,
+                    ),
+                );
+            }
+            return self
+                .target_context
+                .schema
+                .owned_relationship(source_relation)
+                .cloned()
+                .ok_or(
+                    kernel_transport::TransportError::UnrepresentableOwnedRelationship(
+                        source_relation,
+                    ),
+                );
+        }
         let mut relation = source_relation;
         let mut target = None;
         for step in &self.steps {
@@ -1500,7 +1917,38 @@ impl CurrentSchemaBridge {
             relation = definition.relation;
             target = Some(definition);
         }
-        target.ok_or(kernel_transport::TransportError::UnrepresentableOwnedRelationship(
+        target.ok_or(
+            kernel_transport::TransportError::UnrepresentableOwnedRelationship(source_relation),
+        )
+    }
+
+    pub fn transport_object_exact(
+        &self,
+        source_relation: SemanticId,
+    ) -> Result<kernel_schema::ObjectDef, kernel_transport::TransportError> {
+        if self.steps.is_empty() {
+            if self.source_context != self.target_context {
+                return Err(kernel_transport::TransportError::UnrepresentableObject(
+                    source_relation,
+                ));
+            }
+            return self
+                .target_context
+                .schema
+                .object(source_relation)
+                .cloned()
+                .ok_or(kernel_transport::TransportError::UnrepresentableObject(
+                    source_relation,
+                ));
+        }
+        let mut relation = source_relation;
+        let mut result = None;
+        for step in &self.steps {
+            let definition = step.transport_object_exact(relation)?;
+            relation = definition.relation;
+            result = Some(definition);
+        }
+        result.ok_or(kernel_transport::TransportError::UnrepresentableObject(
             source_relation,
         ))
     }
@@ -1591,9 +2039,201 @@ pub struct DurableRuntimeCommitReceipt {
     pub publication: RuntimePublicationEffect,
 }
 
+#[derive(Debug, Clone)]
+enum MaterializationOutputDelta {
+    Rows(cfmd_allocator::PayloadBox<RelationDelta>),
+    Exact {
+        effect: cfmd_allocator::PayloadBox<kernel_query::ExactDelta<kernel_query::Row>>,
+        result_type: kernel_query::RelType,
+    },
+    Product {
+        effect: cfmd_allocator::PayloadBox<ProductPublication1128>,
+        result_type: kernel_query::RelType,
+    },
+    GammaAnti {
+        effect: cfmd_allocator::PayloadBox<kernel_query::gamma_primary_cfmd::GammaPrimaryCarrierEffect>,
+        result_type: kernel_query::RelType,
+    },
+}
+
+impl MaterializationOutputDelta {
+    fn checked_exact(effect: kernel_query::ExactDelta<kernel_query::Row>, result_type: kernel_query::RelType)
+        -> Result<Self, kernel_query::RelQueryError> {
+        use kernel_query::ExactDeltaView;
+        let mut totals = [0usize; 2];
+        let mut valid = true;
+        effect.visit_exact(|weight, _| {
+            let i = usize::from(weight.is_negative());
+            let Some(total) = weight.magnitude().to_u64().and_then(|n| usize::try_from(n).ok())
+                .and_then(|n| totals[i].checked_add(n)) else { valid = false; return; };
+            // Preserve the existing explicit Vec output domain, including its byte limit.
+            if total > (isize::MAX as usize) / std::mem::size_of::<kernel_query::Row>() { valid = false; }
+            totals[i] = total;
+        });
+        if !valid { return Err(kernel_query::RelQueryError::DerivedIdentityExhausted); }
+        Ok(Self::Exact { effect: cfmd_allocator::PayloadBox::new(effect), result_type })
+    }
+    fn result_type(&self) -> &kernel_query::RelType {
+        match self {
+            Self::Rows(delta) => &delta.result_type,
+            Self::Exact { result_type, .. } | Self::GammaAnti { result_type, .. } | Self::Product { result_type, .. } => result_type,
+        }
+    }
+    fn visit_weighted(&self, negative: bool, mut visit: impl FnMut(u64, &kernel_query::Row)) {
+        use kernel_query::ExactDeltaView;
+        match self {
+            Self::Rows(delta) => {
+                let rows = if negative { &delta.removed } else { &delta.inserted };
+                for row in rows { visit(1, row); }
+            }
+            Self::Exact { effect, .. } => effect.visit_exact(|weight, row| {
+                if !weight.is_zero() && weight.is_negative() == negative {
+                    visit(weight.magnitude().to_u64().expect("checked exact output"), row);
+                }
+            }),
+            Self::Product { effect, .. } => effect.visit_weighted(negative, visit),
+            Self::GammaAnti { effect, .. } => {
+                if negative { effect.visit_anti_rows(|_| {}, |row| visit(1, row)); }
+                else { effect.visit_anti_rows(|row| visit(1, row), |_| {}); }
+            }
+        }
+    }
+    fn equal_rows(&self, other: &Self) -> bool {
+        if self.result_type() != other.result_type() { return false; }
+        fn runs(delta: &MaterializationOutputDelta, negative: bool) -> Vec<(u64, kernel_query::Row)> {
+            let mut out: Vec<(u64, kernel_query::Row)> = Vec::new();
+            delta.visit_weighted(negative, |mass, row| {
+                if let Some((count, previous)) = out.last_mut()
+                    && previous == row && let Some(total) = count.checked_add(mass) {
+                    *count = total;
+                } else { out.push((mass, row.clone())); }
+            });
+            out
+        }
+        [true, false].into_iter().all(|negative| runs(self, negative) == runs(other, negative))
+    }
+    fn materialize(&self) -> RelationDelta {
+        match self {
+            Self::Rows(delta) => return delta.as_ref().clone(),
+            Self::GammaAnti { effect, result_type } => return effect.project_anti_delta(result_type.clone()),
+            Self::Exact { .. } | Self::Product { .. } => {}
+        }
+        let mut removed = Vec::new();
+        let mut inserted = Vec::new();
+        self.visit_weighted(true, |mass, row| removed.extend(std::iter::repeat_n(row.clone(), mass as usize)));
+        self.visit_weighted(false, |mass, row| inserted.extend(std::iter::repeat_n(row.clone(), mass as usize)));
+        RelationDelta { removed, inserted, result_type: self.result_type().clone() }
+    }
+}
+
+/// Exact publication output. Native Γ and weighted Blocker effects retain their
+/// certified support transition, not an array of all changed output rows.
+#[derive(Debug, Clone, Default)]
+pub struct MaterializationOutputDeltaMap(PersistentOrdMap<kernel_types::MaterializationId, MaterializationOutputDelta>);
+
+impl MaterializationOutputDeltaMap {
+    fn new() -> Self { Self::default() }
+    fn insert(&mut self, id: kernel_types::MaterializationId, delta: RelationDelta) {
+        self.0.insert(id, MaterializationOutputDelta::Rows(cfmd_allocator::PayloadBox::new(delta)));
+    }
+    #[cfg(test)]
+    pub(crate) fn test_insert_exact1124(&mut self, id: kernel_types::MaterializationId,
+        effect: kernel_query::ExactDelta<kernel_query::Row>, result_type: kernel_query::RelType)
+        -> Result<(), kernel_query::RelQueryError> {
+        self.insert_effect(id, MaterializationOutputDelta::checked_exact(effect, result_type)?);
+        Ok(())
+    }
+    fn insert_effect(&mut self, id: kernel_types::MaterializationId, effect: MaterializationOutputDelta) {
+        self.0.insert(id, effect);
+    }
+    fn insert_gamma_anti(&mut self, id: kernel_types::MaterializationId,
+        effect: kernel_query::gamma_primary_cfmd::GammaPrimaryCarrierEffect,
+        result_type: kernel_query::RelType) {
+        self.0.insert(id, MaterializationOutputDelta::GammaAnti { effect: cfmd_allocator::PayloadBox::new(effect), result_type });
+    }
+    #[must_use]
+    pub fn len(&self) -> usize { self.0.len() }
+    #[must_use]
+    pub fn is_empty(&self) -> bool { self.0.is_empty() }
+    #[must_use]
+    pub fn contains_key(&self, id: &kernel_types::MaterializationId) -> bool { self.0.contains_key(id) }
+    pub(crate) fn result_type(&self, id: kernel_types::MaterializationId) -> Option<&kernel_query::RelType> {
+        self.0.get(&id).map(MaterializationOutputDelta::result_type)
+    }
+    #[must_use]
+    pub fn is_factorized(&self, id: kernel_types::MaterializationId) -> bool {
+        matches!(self.0.get(&id), Some(MaterializationOutputDelta::GammaAnti { .. } | MaterializationOutputDelta::Exact { .. } | MaterializationOutputDelta::Product { .. }))
+    }
+    /// One visit per exact signed support entry (or unit for row/Γ sources).
+    /// Negative and positive sections are separately ordered; removals precede births.
+    pub fn visit_weighted_rows(&self, id: kernel_types::MaterializationId, negative: bool,
+        visit: impl FnMut(u64, &kernel_query::Row)) -> bool {
+        let Some(delta) = self.0.get(&id) else { return false; };
+        delta.visit_weighted(negative, visit);
+        true
+    }
+    /// Visit the compact coordinate ranges for a native product publication.
+    /// Negative ranges are endpoint net-surplus coordinates, not FIFO victims.
+    /// Returns false for non-product receipts without materializing their rows.
+    pub fn visit_product_ranges1128(&self, id: kernel_types::MaterializationId, negative: bool,
+        visit: impl FnMut(ProductOutputRange1128<'_>)) -> bool {
+        let Some(MaterializationOutputDelta::Product { effect, .. }) = self.0.get(&id) else { return false; };
+        effect.visit_ranges(negative, visit); true
+    }
+    pub fn product_mass1128(&self, id: kernel_types::MaterializationId, negative: bool) -> Option<u64> {
+        let MaterializationOutputDelta::Product { effect, .. } = self.0.get(&id)? else { return None; };
+        Some(effect.total(negative))
+    }
+    /// Streams exact output rows against the pinned endpoints, without building an output array.
+    pub fn visit_rows(&self, id: kernel_types::MaterializationId,
+        mut inserted: impl FnMut(&kernel_query::Row), mut removed: impl FnMut(&kernel_query::Row)) -> bool {
+        match self.0.get(&id) {
+            Some(MaterializationOutputDelta::Rows(delta)) => {
+                delta.inserted.iter().for_each(&mut inserted);
+                delta.removed.iter().for_each(&mut removed);
+            }
+            Some(MaterializationOutputDelta::GammaAnti { effect, .. }) => effect.visit_anti_rows(inserted, removed),
+            Some(delta @ (MaterializationOutputDelta::Exact { .. } | MaterializationOutputDelta::Product { .. })) => {
+                // Match the explicit Rows callback contract; ordered consumers
+                // use the separate signed sections, removals before births.
+                delta.visit_weighted(false, |mass, row| { for _ in 0..mass { inserted(row); } });
+                delta.visit_weighted(true, |mass, row| { for _ in 0..mass { removed(row); } });
+            }
+            None => return false,
+        }
+        true
+    }
+    #[must_use]
+    pub fn materialize_one(&self, id: kernel_types::MaterializationId) -> Option<RelationDelta> {
+        self.0.get(&id).map(MaterializationOutputDelta::materialize)
+    }
+    #[must_use]
+    pub fn materialize(&self) -> BTreeMap<kernel_types::MaterializationId, RelationDelta> {
+        self.0.iter().map(|(&id, delta)| (id, delta.materialize())).collect()
+    }
+}
+
+impl PartialEq for MaterializationOutputDeltaMap {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.len() == other.0.len() && self.0.iter().zip(&other.0).all(|((id, a), (other_id, b))| {
+            id == other_id && match (a, b) {
+                (MaterializationOutputDelta::Rows(a), MaterializationOutputDelta::Rows(b)) => a == b,
+                (MaterializationOutputDelta::Exact { effect: a, result_type: at },
+                 MaterializationOutputDelta::Exact { effect: b, result_type: bt }) if a == b => at == bt,
+                (MaterializationOutputDelta::Product { effect: a, result_type: at },
+                 MaterializationOutputDelta::Product { effect: b, result_type: bt }) if a == b => at == bt,
+                (MaterializationOutputDelta::GammaAnti { effect: a, result_type: at },
+                 MaterializationOutputDelta::GammaAnti { effect: b, result_type: bt }) if a.ptr_eq(b) => at == bt,
+                _ => a.equal_rows(b),
+            }
+        })
+    }
+}
+impl Eq for MaterializationOutputDeltaMap {}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RuntimePublicationEffect {
-    Incremental(BTreeMap<kernel_types::MaterializationId, RelationDelta>),
+    Incremental(MaterializationOutputDeltaMap),
     Rebuilt,
 }
 
@@ -1684,6 +2324,15 @@ impl From<DurabilityError> for RuntimeRecoveryError {
     }
 }
 
+impl From<kernel_durability::NativeCheckpointCertificationError1072> for RuntimeRecoveryError {
+    fn from(value: kernel_durability::NativeCheckpointCertificationError1072) -> Self {
+        match value {
+            kernel_durability::NativeCheckpointCertificationError1072::Durability(error) => Self::Durability(error),
+            kernel_durability::NativeCheckpointCertificationError1072::Semantic(error) => Self::Revision(error),
+        }
+    }
+}
+
 impl From<PhysicalExecutionError> for RuntimeRecoveryError {
     fn from(value: PhysicalExecutionError) -> Self {
         Self::Runtime(value)
@@ -1719,8 +2368,56 @@ pub struct MixedRevisionTransitionRequest<'a> {
     pub target_revision: &'a kernel_revision::Revision,
     pub mutations: &'a [RevisionRelationMutation<'a>],
     pub model_delta: &'a DurableModelDelta,
-    pub model_complement: &'a DurableModelDelta,
+    /// Exact plan-time transition proof for a mixed Carrier-derived endpoint.
+    /// Ordinary/public arbitrary-target requests leave this empty and retain
+    /// endpoint replay validation.
+    pub certified_transition: Option<&'a kernel_revision::CertifiedMixedTransitionProof>,
     pub registry: &'a kernel_semantics::SemanticRegistry,
+}
+
+/// Source-issued mixed transition admitted by the existing full-owner kernel.
+/// The caller supplies only exact changes; the kernel derives the transient
+/// semantic endpoint from its own source before entering the WAL protocol.
+/// This is an intermediate cutover of the request boundary, not a rowless owner.
+pub struct DerivedMixedRevisionTransitionRequest537<'a> {
+    pub source_revision: RevisionId,
+    pub source_semantic_revision: kernel_types::SemanticRevision,
+    pub target_revision: RevisionId,
+    pub mutations: &'a [RevisionRelationMutation<'a>],
+    pub model_delta: &'a DurableModelDelta,
+}
+
+/// Pinned formation and exact source occurrences that must survive into the
+/// atomic rowless WAL admission. The complete touched Γ classes are also
+/// certified: independent changes may advance HEAD, but a touched class must
+/// retain its exact FIFO handles and Physical values. A value-equal rebirth
+/// never satisfies this constraint.
+#[derive(Clone, Copy)]
+pub struct SourceHandleTransport508<'a> {
+    pub formation: &'a RuntimeRevisionSnapshot<kernel_revision::RowlessRevisionCandidate>,
+    pub coordinates: &'a [(SemanticId, kernel_types::StableRowHandle)],
+}
+
+/// A source-issued mixed transition for the rowless durable owner. Unlike
+/// `MixedRevisionTransitionRequest`, this request cannot carry or retain an
+/// independently constructed full `Revision` target. The target is uniquely
+/// determined by the pinned Physical/B1 source and the original client deltas.
+/// Source epoch, semantic epoch, Bag/FIFO, permissions, guard observations,
+/// nonrelation inverse, and the WAL client intent are certified by the one
+/// existing rowless commit protocol, not by this transport descriptor.
+pub struct RowlessMixedRevisionTransitionRequest465<'a> {
+    pub source_revision: RevisionId,
+    pub source_semantic_revision: kernel_types::SemanticRevision,
+    pub target_revision: RevisionId,
+    pub mutations: &'a [RevisionRelationMutation<'a>],
+    pub model_delta: &'a DurableModelDelta,
+    pub client_guard_digest: Option<kernel_durability::ClientIntentGuardDigest>,
+    pub guard_observation: Option<&'a RuntimeGuardObservationFootprint>,
+    pub relational_observations: &'a [RuntimeRelationalCausalObservation],
+    /// Pinned source for exact handle and touched-class certification under
+    /// the durable writer lock. A stale source is admissible only for pure
+    /// relation deltas with unchanged nonrelation state and no other guards.
+    pub source_handle_transport: Option<SourceHandleTransport508<'a>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1751,11 +2448,105 @@ pub struct DerivedRelationTransitionRequest<'a> {
 /// state; this wrapper additionally binds the concrete delta payloads that
 /// produced the touched endpoints, so later derived publication cannot
 /// accidentally reuse `ExactDerived` with a different mutation set.
+/// Canonical P08 handle commitment shared by publisher and WAL replay.
+/// The witness references issuer handles only, never a second row payload.
+fn source_p08_handle_digest438(
+    relation: SemanticId,
+    removed: &[kernel_types::StableRowHandle],
+    inserted: &[kernel_types::StableRowHandle],
+) -> Result<[u8; 32], PhysicalExecutionError> {
+    use sha2::{Digest as _, Sha256};
+    let mut hash = Sha256::new();
+    hash.update(b"CFMD/CONT438/P08/STABLE-HANDLES");
+    hash.update(relation.raw().to_le_bytes());
+    for (tag, handles) in [(0u8, removed), (1u8, inserted)] {
+        hash.update([tag]);
+        hash.update(u64::try_from(handles.len())
+            .map_err(|_| PhysicalExecutionError::InvalidRevisionTransition)?.to_le_bytes());
+        for handle in handles {
+            hash.update(u64::try_from(handle.slot)
+                .map_err(|_| PhysicalExecutionError::InvalidRevisionTransition)?.to_le_bytes());
+            hash.update(handle.generation.to_le_bytes());
+        }
+    }
+    Ok(hash.finalize().into())
+}
+
+#[derive(Debug, Clone)]
+struct SourceBoundOccurrenceIntent {
+    advance: kernel_query::RelationBaseDeltaAdvance,
+    removed_physical: Vec<PhysicalRowId>,
+}
+
+/// Internally reconstructed source proof, tied to one recovered PREPARE.
+struct RecoveredNativeCohort1163<'a> {
+    formation: &'a RuntimeRevisionSnapshot<kernel_revision::RowlessRevisionCandidate>,
+    token: kernel_durability::DurablePrepareToken,
+    observations: &'a [kernel_durability::DurableRelationalCausalObservation],
+    capsules: &'a [(u32, RelCausalCapsule)],
+}
+
+/// A single formation-epoch authorization carried into the same rowless WAL
+/// descriptor as the source-issued Physical/B1/Carrier transition.
+#[derive(Clone, Copy)]
+struct SourceIssuedCausalAuthority432<'a> {
+    guard_digest: Option<kernel_durability::ClientIntentGuardDigest>,
+    guard: Option<&'a RuntimeGuardObservationFootprint>,
+    relational: &'a [RuntimeRelationalCausalObservation],
+    formation: Option<&'a RuntimeRevisionSnapshot<kernel_revision::RowlessRevisionCandidate>>,
+    recovered_cohort1163: Option<&'a RecoveredNativeCohort1163<'a>>,
+}
+
+#[derive(Debug)]
+struct SourceIssuedSchemaReceipts410 {
+    source_root: Arc<crate::DirectRelationSetRoot>,
+    source_identity: RuntimeRootIdentity,
+    transitions: BTreeMap<SemanticId, SourceBoundOccurrenceIntent>,
+}
+
+#[derive(Debug)]
+struct SourceCertifiedRelationTransitionBatch {
+    source_root: RuntimeRootIdentity,
+    transitions: BTreeMap<SemanticId, SourceBoundOccurrenceIntent>,
+    carrier_effect: Option<kernel_semantics::CarrierCommitEffect>,
+}
+
+#[derive(Debug)]
+enum DerivedRelationEvidence {
+    SourceCertified(SourceCertifiedRelationTransitionBatch),
+    #[cfg(test)]
+    TestClaimedDeltas(BTreeMap<SemanticId, RelationDelta>),
+}
+
 #[derive(Debug)]
 // HOSTILE[P161][ACTIVE][CLEAN]: exact private source/delta-derived endpoint authority.
-struct DerivedRelationEndpoint {
+pub(crate) struct DerivedRelationEndpoint {
     revision: kernel_revision::Revision,
-    exact_deltas: BTreeMap<SemanticId, RelationDelta>,
+    evidence: DerivedRelationEvidence,
+}
+
+#[derive(Debug)]
+pub(crate) struct RootedRowlessRelationEndpoint {
+    revision: kernel_revision::RowlessRevisionCandidate,
+    evidence: SourceCertifiedRelationTransitionBatch,
+}
+
+impl RootedRowlessRelationEndpoint {
+    pub(crate) fn revision(&self) -> &kernel_revision::RowlessRevisionCandidate {
+        &self.revision
+    }
+
+    pub(crate) fn source_root_matches(&self, source: &RuntimeRevisionBundle) -> bool {
+        self.evidence.source_root == source.root_identity
+    }
+
+    pub(crate) fn source_issued_effect(&self) -> Option<&kernel_semantics::CarrierCommitEffect> {
+        self.evidence.carrier_effect.as_ref()
+    }
+
+    pub(crate) fn source_issued_relation_count(&self) -> usize {
+        self.evidence.transitions.len()
+    }
 }
 
 impl DerivedRelationEndpoint {
@@ -1764,18 +2555,57 @@ impl DerivedRelationEndpoint {
         &self.revision
     }
 
-    fn certifies_mutations(&self, mutations: &[RevisionRelationMutation<'_>]) -> bool {
-        if self.exact_deltas.len() != mutations.len() {
-            return false;
+    fn source_root(&self) -> Option<RuntimeRootIdentity> {
+        match &self.evidence {
+            DerivedRelationEvidence::SourceCertified(batch) => Some(batch.source_root),
+            #[cfg(test)]
+            DerivedRelationEvidence::TestClaimedDeltas(_) => None,
         }
+    }
+
+    fn transitions(&self) -> Option<&BTreeMap<SemanticId, SourceBoundOccurrenceIntent>> {
+        match &self.evidence {
+            DerivedRelationEvidence::SourceCertified(batch) => Some(&batch.transitions),
+            #[cfg(test)]
+            DerivedRelationEvidence::TestClaimedDeltas(_) => None,
+        }
+    }
+
+    fn certifies_mutations(&self, mutations: &[RevisionRelationMutation<'_>]) -> bool {
         let mut seen = BTreeSet::new();
-        mutations.iter().all(|mutation| {
-            seen.insert(mutation.relation)
-                && self
-                    .exact_deltas
-                    .get(&mutation.relation)
-                    .is_some_and(|delta| delta == mutation.delta)
-        })
+        match &self.evidence {
+            DerivedRelationEvidence::SourceCertified(batch) => {
+                batch.transitions.len() == mutations.len()
+                    && mutations.iter().all(|mutation| {
+                        seen.insert(mutation.relation)
+                            && batch
+                                .transitions
+                                .get(&mutation.relation)
+                                .is_some_and(|receipt| {
+                                    receipt.advance.matches_exact_delta(mutation.delta)
+                                })
+                    })
+            }
+            #[cfg(test)]
+            DerivedRelationEvidence::TestClaimedDeltas(deltas) => {
+                deltas.len() == mutations.len()
+                    && mutations.iter().all(|mutation| {
+                        seen.insert(mutation.relation)
+                            && deltas
+                                .get(&mutation.relation)
+                                .is_some_and(|delta| delta == mutation.delta)
+                    })
+            }
+        }
+    }
+
+    #[must_use]
+    pub(crate) fn carrier_effect(&self) -> Option<&kernel_semantics::CarrierCommitEffect> {
+        match &self.evidence {
+            DerivedRelationEvidence::SourceCertified(batch) => batch.carrier_effect.as_ref(),
+            #[cfg(test)]
+            DerivedRelationEvidence::TestClaimedDeltas(_) => None,
+        }
     }
 }
 
@@ -2092,11 +2922,12 @@ impl RuntimeObservationGuard {
         let query = transport
             .transport_query(self.guard.query())
             .map_err(PhysicalExecutionError::RepairTransport)?;
-        let target_guard = RelObservationGuard::observe(
+        let target_guard = RelObservationGuard::observe_bound(
             &query,
             &baseline.state().model,
             baseline.semantic_context(),
             registry,
+            Some(baseline.schema_binding()),
         )?;
         Ok(target_guard.impact_between(
             &baseline.state().model,
@@ -2162,6 +2993,30 @@ impl RuntimeViolationState {
             semantic_revision: revision.semantic_revision(),
             measure,
             model_rule_witnesses,
+        })
+    }
+
+    /// Build the published VMF using the independently issued physical row
+    /// cursor. The issuer, its schema/layout epoch and model-rule witness
+    /// equality must already have been certified by the caller.
+    fn build_from_rooted_source(
+        revision: &kernel_revision::Revision,
+        registry: &kernel_semantics::SemanticRegistry,
+        source: &dyn kernel_validation::RelationRuleSource,
+    ) -> Result<Self, PhysicalExecutionError> {
+        let measure = kernel_validation::dynamic_violation_measure_from_source(
+            revision.semantic_context(),
+            registry,
+            &revision.state().model.fields,
+            revision.dense_type_extents(),
+            source,
+            revision.model_rule_witnesses(),
+        )?;
+        Ok(Self {
+            revision: revision.id(),
+            semantic_revision: revision.semantic_revision(),
+            measure,
+            model_rule_witnesses: revision.model_rule_witnesses().clone(),
         })
     }
 
@@ -2267,5 +3122,86 @@ impl RuntimeViolationState {
         } else {
             Err(PhysicalExecutionError::RevisionBindingMismatch)
         }
+    }
+}
+
+#[cfg(test)]
+mod relation_mutations_view_tests {
+    use super::*;
+    use kernel_model::{Carrier, CarrierSemanticCoordinate};
+    use kernel_semantics::{CarrierCommitEffect, CarrierMutation};
+    use kernel_types::StableRowHandle;
+
+    fn fixture() -> RuntimeHistoryEffect {
+        RuntimeHistoryEffect {
+            effect_id: 7,
+            prerequisites: Vec::new(),
+            transaction_id: ClientTransactionId::new(7),
+            source_revision: RevisionId::new(10),
+            target_revision: RevisionId::new(11),
+            kind: RuntimeHistoryEffectKind::RelationData,
+            reversibility: RuntimeHistoryReversibility::ExactPlanInverse,
+            carrier_effect: None,
+            relation_mutations: vec![RuntimeHistoryRelationMutation {
+                relation: SemanticId::new(90),
+                inserted: vec![vec![Value::I64(42)]],
+                removed: vec![vec![Value::I64(41)]],
+                object_field_writes: Vec::new(),
+                authorization: kernel_durability::DurableRelationAuthorization::default(),
+            }],
+            model_delta: None,
+            model_complement: None,
+            semantic_change: None,
+            schema_migration_program: None,
+            causal_observations: Vec::new(),
+            causal_observation_values: BTreeMap::new(),
+            causal_observation_predicates: BTreeMap::new(),
+            causal_observation_groups: Vec::new(),
+            relational_causal_observations: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn durable_relation_view_borrows_exact_committed_rows() {
+        let effect = fixture();
+        let view = effect.relation_mutations_view();
+        assert!(matches!(view, std::borrow::Cow::Borrowed(_)));
+        assert!(std::ptr::eq(
+            view[0].inserted[0].as_ptr(),
+            effect.relation_mutations[0].inserted[0].as_ptr()
+        ));
+        assert!(std::ptr::eq(
+            view[0].removed[0].as_ptr(),
+            effect.relation_mutations[0].removed[0].as_ptr()
+        ));
+    }
+
+    #[test]
+    fn carrier_view_reconstructs_rows_without_mutating_source() {
+        let mut effect = fixture();
+        let carrier = Arc::new(Carrier::new_relation_occurrence(
+            SemanticId::new(90),
+            Arc::new(vec![Value::I64(99)]),
+            effect.source_revision,
+            StableRowHandle {
+                slot: 1,
+                generation: 0,
+            },
+            Arc::<[CarrierSemanticCoordinate]>::from([]),
+        ));
+        effect.carrier_effect = Some(CarrierCommitEffect::new(
+            effect.source_revision,
+            effect.target_revision,
+            vec![CarrierMutation::Create { new: carrier }],
+        ));
+        let view = effect.relation_mutations_view();
+        assert!(matches!(view, std::borrow::Cow::Owned(_)));
+        assert_eq!(view.len(), 1);
+        assert_eq!(view[0].inserted, vec![vec![Value::I64(99)]]);
+        assert!(view[0].removed.is_empty());
+        assert_eq!(
+            effect.relation_mutations[0].inserted,
+            vec![vec![Value::I64(42)]]
+        );
     }
 }

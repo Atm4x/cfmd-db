@@ -149,7 +149,7 @@ fn text256(distinct: usize) -> Value {
     while text.len() < 256 {
         text.push(char::from(b'a' + u8::try_from(distinct % 26).unwrap()));
     }
-    Value::Text(text)
+    Value::Text(text.into())
 }
 
 fn main() {

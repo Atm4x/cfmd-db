@@ -1,6 +1,10 @@
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::{
+    collections::{BTreeMap, BTreeSet, VecDeque},
+    sync::Arc,
+};
 
 use kernel_identity::{DenseEntityIds, DenseEntitySet, DenseIdentityError, LocalEntityId};
+use kernel_persistent::{PersistentOrdMap, PersistentOrdSet};
 use kernel_types::EntityId;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -52,16 +56,16 @@ pub struct LifecycleConflict {
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct LifecycleGraph {
-    pub entities: BTreeSet<EntityId>,
-    pub roots: BTreeSet<EntityId>,
-    pub keeps_alive: BTreeMap<EntityId, BTreeSet<EntityId>>,
+    pub entities: PersistentOrdSet<EntityId>,
+    pub roots: PersistentOrdSet<EntityId>,
+    pub keeps_alive: PersistentOrdMap<EntityId, PersistentOrdSet<EntityId>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DenseLifecycleProjection {
-    ids: DenseEntityIds,
+    ids: Arc<DenseEntityIds>,
     roots: DenseEntitySet,
-    keeps_alive: Vec<Vec<LocalEntityId>>,
+    keeps_alive: PersistentOrdMap<LocalEntityId, PersistentOrdSet<LocalEntityId>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,13 +90,9 @@ impl MaintainedDenseLifecycle {
 
     fn from_projection(projection: DenseLifecycleProjection) -> Self {
         let mut kept_by = vec![Vec::new(); projection.ids.len()];
-        for (parent_index, children) in projection.keeps_alive.iter().enumerate() {
-            let Some(parent_external) = projection.ids.external_at(parent_index) else {
-                continue;
-            };
-            let Some(parent) = projection.ids.local(parent_external) else {
-                continue;
-            };
+        let mut keeps_alive = vec![Vec::new(); projection.ids.len()];
+        for (&parent, children) in &projection.keeps_alive {
+            keeps_alive[parent.index()].extend(children.iter().copied());
             for &child in children {
                 kept_by[child.index()].push(parent);
             }
@@ -103,9 +103,9 @@ impl MaintainedDenseLifecycle {
         }
         let live = projection.live_set();
         Self {
-            ids: projection.ids,
+            ids: (*projection.ids).clone(),
             roots: projection.roots,
-            keeps_alive: projection.keeps_alive,
+            keeps_alive,
             kept_by,
             live,
         }
@@ -253,7 +253,7 @@ fn remove_sorted(values: &mut Vec<LocalEntityId>, value: LocalEntityId) -> bool 
 
 impl DenseLifecycleProjection {
     pub fn compile(graph: &LifecycleGraph) -> Result<Self, DenseIdentityError> {
-        let ids = DenseEntityIds::compile(&graph.entities)?;
+        let ids = DenseEntityIds::compile_ordered(graph.entities.iter())?;
         Ok(Self::compile_with_ids(graph, &ids))
     }
 
@@ -263,19 +263,131 @@ impl DenseLifecycleProjection {
         for root in graph.roots.iter().filter_map(|entity| ids.local(*entity)) {
             roots.insert(root);
         }
-        let mut keeps_alive = vec![Vec::new(); ids.len()];
+        let mut keeps_alive = PersistentOrdMap::default();
         for (parent, children) in &graph.keeps_alive {
             let Some(parent) = ids.local(*parent) else {
                 continue;
             };
-            keeps_alive[parent.index()]
-                .extend(children.iter().filter_map(|child| ids.local(*child)));
+            let mapped = children
+                .iter()
+                .filter_map(|child| ids.local(*child))
+                .collect::<PersistentOrdSet<_>>();
+            if !mapped.is_empty() {
+                keeps_alive.insert(parent, mapped);
+            }
         }
         Self {
-            ids: ids.clone(),
+            ids: Arc::new(ids.clone()),
             roots,
             keeps_alive,
         }
+    }
+
+    #[must_use]
+    pub fn compile_with_shared_ids(graph: &LifecycleGraph, ids: Arc<DenseEntityIds>) -> Self {
+        let mut projection = Self::compile_with_ids(graph, ids.as_ref());
+        projection.ids = ids;
+        projection
+    }
+
+    /// Advances an immutable dense lifecycle without rebuilding existing roots or edges.
+    /// The source graph is already validated; all existing identities and edges must survive.
+    #[must_use]
+    pub fn extend_monotone(
+        &self,
+        source: &LifecycleGraph,
+        target: &LifecycleGraph,
+        ids: Arc<DenseEntityIds>,
+    ) -> Option<Self> {
+        if !target.keeps_alive.shares_root_with(&source.keeps_alive) {
+            return None;
+        }
+        let mut valid = true;
+        let mut roots = self.roots.clone();
+        target
+            .roots
+            .visit_exact_changes(&source.roots, |entity, present, existed| {
+                if existed && !present {
+                    valid = false;
+                } else if present && !existed {
+                    if let Some(local) = ids.local(*entity) {
+                        roots.insert(local);
+                    } else {
+                        valid = false;
+                    }
+                }
+            });
+        target
+            .entities
+            .visit_exact_changes(&source.entities, |entity, present, existed| {
+                if existed && !present || present && !existed && ids.local(*entity).is_none() {
+                    valid = false;
+                }
+            });
+        valid.then_some(Self {
+            ids,
+            roots,
+            keeps_alive: self.keeps_alive.clone(),
+        })
+    }
+
+    /// Exact flat-root derivative: the caller has certified that the source
+    /// and target have no keeps-alive edges and root changes equal live changes.
+    pub fn with_flat_root_changes1058<A: std::alloc::Allocator>(
+        &self, ids: Arc<DenseEntityIds>, changes: impl IntoIterator<Item = (EntityId, bool)>,
+        allocator: A,
+    ) -> Option<Self> {
+        if !self.keeps_alive.is_empty() { return None; }
+        let mut result = self.clone();
+        result.ids = ids;
+        let mut local_changes = Vec::new_in(allocator);
+        for (entity, present) in changes {
+            let local = result.ids.local(entity)?;
+            if result.roots.contains(local) == present { return None; }
+            local_changes.push((local, present));
+        }
+        result.roots.apply_distinct_changes1058(&mut local_changes)?;
+        Some(result)
+    }
+
+    /// Exact derivative of an already admitted canonical external graph.
+    /// Dense IDs retain their source slots; changed parent sets share untouched
+    /// persistent pages instead of copying all children of a touched parent.
+    pub fn with_admitted_graph_changes1119<A: std::alloc::Allocator>(
+        &self, source: &LifecycleGraph, target: &LifecycleGraph, ids: Arc<DenseEntityIds>, allocator: A,
+    ) -> Option<Self> {
+        let mut result = self.clone();
+        result.ids = ids;
+        let mut valid = true;
+        let mut roots = Vec::new_in(allocator);
+        target.roots.visit_exact_changes(&source.roots, |entity, present, old| {
+            let Some(local) = result.ids.local(*entity) else { valid = false; return; };
+            if result.roots.contains(local) != old || (present && !target.entities.contains(entity)) { valid = false; return; }
+            roots.push((local, present));
+        });
+        result.roots.apply_distinct_changes1058(&mut roots)?;
+        target.keeps_alive.visit_exact_changes(&source.keeps_alive, |parent, after, before| {
+            let Some(local) = result.ids.local(*parent) else { valid = false; return; };
+            if after.is_some() && !target.entities.contains(parent) { valid = false; return; }
+            let empty = PersistentOrdSet::default();
+            let mut children = result.keeps_alive.get(&local).cloned().unwrap_or_default();
+            if children.len() != before.map_or(0, PersistentOrdSet::len) { valid = false; return; }
+            after.unwrap_or(&empty).visit_exact_changes(before.unwrap_or(&empty), |child, present, old| {
+                let Some(child_local) = result.ids.local(*child) else { valid = false; return; };
+                if children.contains(&child_local) != old || (present && !target.entities.contains(child)) { valid = false; return; }
+                if present { children.insert(child_local); } else { children.remove(&child_local); }
+            });
+            if children.len() != after.map_or(0, PersistentOrdSet::len) { valid = false; return; }
+            if children.is_empty() { result.keeps_alive.remove(&local); }
+            else { result.keeps_alive.insert(local, children); }
+        });
+        valid.then_some(result)
+    }
+
+    pub fn remove_root(&mut self, entity: EntityId) -> bool {
+        self.ids
+            .local(entity)
+            .is_some_and(|local| self.roots.remove(local))
     }
 
     fn live_set(&self) -> DenseEntitySet {
@@ -288,7 +400,7 @@ impl DenseLifecycleProjection {
             }
         }
         while let Some(parent) = queue.pop_front() {
-            for &child in &self.keeps_alive[parent.index()] {
+            for &child in self.keeps_alive.get(&parent).into_iter().flatten() {
                 if !live.contains(child) {
                     live.insert(child);
                     queue.push_back(child);
@@ -313,6 +425,29 @@ impl DenseLifecycleProjection {
 }
 
 impl LifecycleGraph {
+    pub fn insert_keeps_alive(&mut self, parent: EntityId, child: EntityId) -> bool {
+        if let Some(children) = self.keeps_alive.get_mut(&parent) {
+            return children.insert(child);
+        }
+        let mut children = PersistentOrdSet::default();
+        children.insert(child);
+        self.keeps_alive.insert(parent, children);
+        true
+    }
+
+    pub fn remove_keeps_alive(&mut self, parent: EntityId, child: EntityId) -> bool {
+        let Some(children) = self.keeps_alive.get_mut(&parent) else {
+            return false;
+        };
+        if !children.remove(&child) {
+            return false;
+        }
+        if children.is_empty() {
+            self.keeps_alive.remove(&parent);
+        }
+        true
+    }
+
     pub fn apply_intent(&mut self, intent: &LifecycleIntent) {
         for (fact, present) in intent.edits() {
             match fact {
@@ -325,12 +460,9 @@ impl LifecycleGraph {
                 }
                 LifecycleFact::KeepsAlive { parent, child } => {
                     if *present {
-                        self.keeps_alive.entry(*parent).or_default().insert(*child);
-                    } else if let Some(children) = self.keeps_alive.get_mut(parent) {
-                        children.remove(child);
-                        if children.is_empty() {
-                            self.keeps_alive.remove(parent);
-                        }
+                        self.insert_keeps_alive(*parent, *child);
+                    } else {
+                        self.remove_keeps_alive(*parent, *child);
                     }
                 }
             }
@@ -364,21 +496,30 @@ impl LifecycleGraph {
     #[must_use]
     pub fn normalize(&self) -> Self {
         let live = self.live_entities();
-        let roots = self.roots.intersection(&live).copied().collect();
-        let mut keeps_alive = BTreeMap::new();
+        let roots = self
+            .roots
+            .iter()
+            .filter(|entity| live.contains(entity))
+            .copied()
+            .collect();
+        let mut keeps_alive = PersistentOrdMap::default();
 
         for (&parent, children) in &self.keeps_alive {
             if !live.contains(&parent) {
                 continue;
             }
-            let live_children: BTreeSet<_> = children.intersection(&live).copied().collect();
+            let live_children: PersistentOrdSet<_> = children
+                .iter()
+                .filter(|child| live.contains(child))
+                .copied()
+                .collect();
             if !live_children.is_empty() {
                 keeps_alive.insert(parent, live_children);
             }
         }
 
         Self {
-            entities: live,
+            entities: live.into_iter().collect(),
             roots,
             keeps_alive,
         }
@@ -443,12 +584,24 @@ mod tests {
         let mut graph = LifecycleGraph::default();
         graph.entities.extend((1..=8).map(id));
         graph.roots.extend([id(1), id(5)]);
-        graph.keeps_alive.insert(id(1), BTreeSet::from([id(2)]));
-        graph.keeps_alive.insert(id(2), BTreeSet::from([id(3)]));
-        graph.keeps_alive.insert(id(3), BTreeSet::from([id(2)]));
-        graph.keeps_alive.insert(id(5), BTreeSet::from([id(6)]));
-        graph.keeps_alive.insert(id(7), BTreeSet::from([id(8)]));
-        graph.keeps_alive.insert(id(8), BTreeSet::from([id(7)]));
+        graph
+            .keeps_alive
+            .insert(id(1), [id(2)].into_iter().collect());
+        graph
+            .keeps_alive
+            .insert(id(2), [id(3)].into_iter().collect());
+        graph
+            .keeps_alive
+            .insert(id(3), [id(2)].into_iter().collect());
+        graph
+            .keeps_alive
+            .insert(id(5), [id(6)].into_iter().collect());
+        graph
+            .keeps_alive
+            .insert(id(7), [id(8)].into_iter().collect());
+        graph
+            .keeps_alive
+            .insert(id(8), [id(7)].into_iter().collect());
 
         let dense = DenseLifecycleProjection::compile(&graph).unwrap();
         assert_eq!(dense.live_entities(), graph.live_entities());
@@ -478,7 +631,7 @@ mod tests {
                 }
                 for (index, (parent, child)) in directed_edges.iter().enumerate() {
                     if edge_mask & (1 << index) != 0 {
-                        graph.keeps_alive.entry(*parent).or_default().insert(*child);
+                        graph.insert_keeps_alive(*parent, *child);
                     }
                 }
 
@@ -517,7 +670,7 @@ mod tests {
                 }
                 for (index, (parent, child)) in directed_edges.iter().enumerate() {
                     if edge_mask & (1 << index) != 0 {
-                        graph.keeps_alive.entry(*parent).or_default().insert(*child);
+                        graph.insert_keeps_alive(*parent, *child);
                     }
                 }
                 assert_eq!(
@@ -534,13 +687,21 @@ mod tests {
         let mut graph = LifecycleGraph::default();
         graph.entities.extend((1..=6).map(id));
         graph.roots.insert(id(1));
-        graph.keeps_alive.insert(id(1), BTreeSet::from([id(2)]));
-        graph.keeps_alive.insert(id(2), BTreeSet::from([id(3)]));
         graph
             .keeps_alive
-            .insert(id(3), BTreeSet::from([id(2), id(4)]));
-        graph.keeps_alive.insert(id(5), BTreeSet::from([id(6)]));
-        graph.keeps_alive.insert(id(6), BTreeSet::from([id(5)]));
+            .insert(id(1), [id(2)].into_iter().collect());
+        graph
+            .keeps_alive
+            .insert(id(2), [id(3)].into_iter().collect());
+        graph
+            .keeps_alive
+            .insert(id(3), [id(2), id(4)].into_iter().collect());
+        graph
+            .keeps_alive
+            .insert(id(5), [id(6)].into_iter().collect());
+        graph
+            .keeps_alive
+            .insert(id(6), [id(5)].into_iter().collect());
 
         let mut maintained = MaintainedDenseLifecycle::compile(&graph).unwrap();
         assert_eq!(maintained.live_entities(), graph.live_entities());
@@ -609,7 +770,7 @@ mod tests {
                 }
                 for (index, (parent, child)) in directed_edges.iter().enumerate() {
                     if edge_mask & (1 << index) != 0 {
-                        base.keeps_alive.entry(*parent).or_default().insert(*child);
+                        base.insert_keeps_alive(*parent, *child);
                     }
                 }
 
@@ -656,11 +817,7 @@ mod tests {
         graph.entities.extend((1..=n).map(id));
         graph.roots.insert(id(1));
         for raw in 1..n {
-            graph
-                .keeps_alive
-                .entry(id(raw))
-                .or_default()
-                .insert(id(raw + 1));
+            graph.insert_keeps_alive(id(raw), id(raw + 1));
         }
         let mut maintained = MaintainedDenseLifecycle::compile(&graph).unwrap();
 
@@ -714,11 +871,7 @@ mod tests {
         graph.entities.extend((1..=n).map(id));
         graph.roots.insert(id(1));
         for raw in 1..n {
-            graph
-                .keeps_alive
-                .entry(id(raw))
-                .or_default()
-                .insert(id(raw + 1));
+            graph.insert_keeps_alive(id(raw), id(raw + 1));
         }
         let dense = DenseLifecycleProjection::compile(&graph).unwrap();
         assert_eq!(dense.live_count(), n as usize);
@@ -742,13 +895,22 @@ mod tests {
         let mut graph = LifecycleGraph::default();
         graph.entities.extend([id(1), id(2), id(3), id(4)]);
         graph.roots.insert(id(1));
-        graph.keeps_alive.insert(id(1), BTreeSet::from([id(2)]));
-        graph.keeps_alive.insert(id(3), BTreeSet::from([id(4)]));
-        graph.keeps_alive.insert(id(4), BTreeSet::from([id(3)]));
+        graph
+            .keeps_alive
+            .insert(id(1), [id(2)].into_iter().collect());
+        graph
+            .keeps_alive
+            .insert(id(3), [id(4)].into_iter().collect());
+        graph
+            .keeps_alive
+            .insert(id(4), [id(3)].into_iter().collect());
 
         let once = graph.normalize();
         assert_eq!(once.normalize(), once);
-        assert_eq!(once.entities, BTreeSet::from([id(1), id(2)]));
+        assert_eq!(
+            once.entities.iter().copied().collect::<BTreeSet<_>>(),
+            BTreeSet::from([id(1), id(2)])
+        );
     }
 
     #[test]
@@ -756,7 +918,7 @@ mod tests {
         let mut lca = LifecycleGraph::default();
         lca.entities.extend([id(1), id(2), id(3)]);
         lca.roots.insert(id(1));
-        lca.keeps_alive.insert(id(1), BTreeSet::from([id(2)]));
+        lca.keeps_alive.insert(id(1), [id(2)].into_iter().collect());
 
         let mut left = LifecycleIntent::default();
         left.set(
@@ -804,7 +966,7 @@ mod tests {
                 }
                 for (index, (parent, child)) in directed_edges.iter().enumerate() {
                     if edge_mask & (1 << index) != 0 {
-                        graph.keeps_alive.entry(*parent).or_default().insert(*child);
+                        graph.insert_keeps_alive(*parent, *child);
                     }
                 }
 
@@ -841,6 +1003,71 @@ mod tests {
         let lr = LifecycleGraph::merge_from_lca(&lca, &left, &right).unwrap();
         let rl = LifecycleGraph::merge_from_lca(&lca, &right, &left).unwrap();
         assert_eq!(lr, rl);
+    }
+
+    #[test]
+    fn source_relative_lifecycle_preserves_sparse_edges_and_ordinal_identity() {
+        let mut source = LifecycleGraph::default();
+        source.entities.extend([id(100), id(200)]);
+        source.roots.insert(id(200));
+        source.insert_keeps_alive(id(200), id(100));
+        let source_ids = DenseEntityIds::compile_ordered(source.entities.iter()).unwrap();
+        let source_dense = DenseLifecycleProjection::compile_with_ids(&source, &source_ids);
+
+        let mut next = source.clone();
+        next.entities.insert(id(50));
+        next.roots.insert(id(50));
+        let ids = Arc::new(
+            source_ids
+                .extend_monotone(&source.entities, &next.entities)
+                .unwrap(),
+        );
+        let incremental = source_dense
+            .extend_monotone(&source, &next, Arc::clone(&ids))
+            .unwrap();
+        let rebuilt = DenseLifecycleProjection::compile_with_ids(&next, &ids);
+        assert_eq!(incremental.live_entities(), rebuilt.live_entities());
+        assert_eq!(incremental.live_count(), rebuilt.live_count());
+        assert_eq!(incremental, rebuilt);
+        assert_eq!(
+            source_dense.live_entities(),
+            BTreeSet::from([id(100), id(200)])
+        );
+
+        let mut deleted = next.clone();
+        deleted.roots.remove(&id(50));
+        assert!(
+            incremental
+                .extend_monotone(&next, &deleted, Arc::clone(&ids))
+                .is_none()
+        );
+        let mut changed_edges = next.clone();
+        changed_edges.insert_keeps_alive(id(50), id(100));
+        assert!(
+            incremental
+                .extend_monotone(&next, &changed_edges, ids)
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn cont1119_admitted_graph_derivative_matches_full_projection_at_high_degree() {
+        let mut source = LifecycleGraph::default();
+        source.entities.extend((1..=4097).map(id));
+        source.roots.insert(id(1));
+        for child in 2..=4097 { assert!(source.insert_keeps_alive(id(1),id(child))); }
+        let ids = Arc::new(DenseEntityIds::compile_ordered(source.entities.iter()).unwrap());
+        let initial = DenseLifecycleProjection::compile_with_shared_ids(&source, Arc::clone(&ids));
+        let mut next = source.clone();
+        assert!(next.remove_keeps_alive(id(1),id(2)));
+        assert!(next.roots.insert(id(2)));
+        assert!(next.insert_keeps_alive(id(2),id(3)));
+        let advanced = initial.with_admitted_graph_changes1119(&source,&next,Arc::clone(&ids),std::alloc::Global).unwrap();
+        assert_eq!(advanced,DenseLifecycleProjection::compile_with_shared_ids(&next,Arc::clone(&ids)));
+        assert_eq!(advanced.live_entities(),next.live_entities());
+        let restored=advanced.with_admitted_graph_changes1119(&next,&source,Arc::clone(&ids),std::alloc::Global).unwrap();
+        assert_eq!(restored,initial);
+        assert_eq!(initial,DenseLifecycleProjection::compile_with_shared_ids(&source,ids));
     }
 
     #[test]

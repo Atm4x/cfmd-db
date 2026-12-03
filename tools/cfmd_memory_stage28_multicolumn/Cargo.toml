@@ -1,0 +1,11 @@
+[package]
+name = "cfmd-memory-stage28-multicolumn"
+version = "0.1.0"
+edition = "2024"
+
+[workspace]
+
+[dependencies]
+cfmd-memory-stage23-admission = { path = "../cfmd_memory_stage23_admission" }
+cfmd-memory-stage25-radix-arena = { path = "../cfmd_memory_stage25_radix_arena" }
+cfmd-memory-stage27-bounded-staging = { path = "../cfmd_memory_stage27_bounded_staging" }

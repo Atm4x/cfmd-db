@@ -463,7 +463,7 @@ mod migration_sum_widening_tests {
         });
         let value = Value::Variant {
             tag: idle,
-            value: Box::new(Value::Unit),
+            value: kernel_model::PayloadBox::new(Value::Unit),
         };
 
         assert_eq!(

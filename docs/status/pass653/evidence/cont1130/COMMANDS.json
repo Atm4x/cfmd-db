@@ -1,0 +1,175 @@
+{
+  "exit_codes": {
+    "nary-profile-record": 0,
+    "visible-profile-print": 0,
+    "reg-cont1112": 0,
+    "reg-cont1116": 0,
+    "reg-cont1126": 0,
+    "check": 0,
+    "reg-cont876": 0,
+    "nary-profile-print": 0,
+    "visible-profile-record": 0,
+    "testbuild": 0,
+    "reg-cont1127": 0,
+    "reg-cont722_query_union_historical": 0,
+    "reg-ordered_view": 0,
+    "reg-cont1117": 0,
+    "reg-cont1124": 0,
+    "reg-cont879": 0,
+    "finalbuild2": 0,
+    "profile-strace": 0,
+    "reg-cont1129": 0,
+    "release": 143,
+    "reg-cont415": 0,
+    "finalbuild": 101,
+    "target-initial": 0,
+    "reg-cont1128": 0,
+    "alltargets": 0,
+    "reg-cont1107": 0,
+    "multikey-rnd": 0,
+    "patch": 0,
+    "reg-cont1125": 0,
+    "reg-cont873": 0,
+    "reg-cont416": 0,
+    "reg-cont1119": 0,
+    "reg-cont1120": 0,
+    "reg-cont875": 0,
+    "final-target": 0,
+    "profile-domains": 0,
+    "reg-cont1098": 0,
+    "reg-cont1118": 0,
+    "reg-cont460": 0,
+    "reg-cont877": 0
+  },
+  "regressions": [
+    {
+      "filter": "cont1098",
+      "exit": 0,
+      "result": "ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1205 filtered out; finished in 1.50s"
+    },
+    {
+      "filter": "cont1107",
+      "exit": 0,
+      "result": "ok. 6 passed; 0 failed; 0 ignored; 0 measured; 1201 filtered out; finished in 40.58s"
+    },
+    {
+      "filter": "cont1112",
+      "exit": 0,
+      "result": "ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1205 filtered out; finished in 27.15s"
+    },
+    {
+      "filter": "cont1116",
+      "exit": 0,
+      "result": "ok. 4 passed; 0 failed; 0 ignored; 0 measured; 1203 filtered out; finished in 9.17s"
+    },
+    {
+      "filter": "cont1117",
+      "exit": 0,
+      "result": "ok. 3 passed; 0 failed; 0 ignored; 0 measured; 1204 filtered out; finished in 19.08s"
+    },
+    {
+      "filter": "cont1118",
+      "exit": 0,
+      "result": "ok. 5 passed; 0 failed; 0 ignored; 0 measured; 1202 filtered out; finished in 56.66s"
+    },
+    {
+      "filter": "cont1119",
+      "exit": 0,
+      "result": "ok. 6 passed; 0 failed; 0 ignored; 0 measured; 1201 filtered out; finished in 85.33s"
+    },
+    {
+      "filter": "cont1120",
+      "exit": 0,
+      "result": "ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1205 filtered out; finished in 27.83s"
+    },
+    {
+      "filter": "cont1121",
+      "exit": null,
+      "result": "INCOMPLETE"
+    },
+    {
+      "filter": "cont1124",
+      "exit": 0,
+      "result": "ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1205 filtered out; finished in 2.75s"
+    },
+    {
+      "filter": "cont1125",
+      "exit": 0,
+      "result": "ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1205 filtered out; finished in 79.73s"
+    },
+    {
+      "filter": "cont1126",
+      "exit": 0,
+      "result": "ok. 7 passed; 0 failed; 0 ignored; 0 measured; 1200 filtered out; finished in 20.43s"
+    },
+    {
+      "filter": "cont1127",
+      "exit": 0,
+      "result": "ok. 7 passed; 0 failed; 0 ignored; 0 measured; 1200 filtered out; finished in 19.74s"
+    },
+    {
+      "filter": "cont1128",
+      "exit": 0,
+      "result": "ok. 16 passed; 0 failed; 0 ignored; 0 measured; 1191 filtered out; finished in 24.93s"
+    },
+    {
+      "filter": "cont1129",
+      "exit": 0,
+      "result": "ok. 9 passed; 0 failed; 0 ignored; 0 measured; 1198 filtered out; finished in 15.28s"
+    },
+    {
+      "filter": "cont415",
+      "exit": 0,
+      "result": "ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1206 filtered out; finished in 0.00s"
+    },
+    {
+      "filter": "cont416",
+      "exit": 0,
+      "result": "ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1206 filtered out; finished in 0.07s"
+    },
+    {
+      "filter": "cont460",
+      "exit": 0,
+      "result": "ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1206 filtered out; finished in 25.14s"
+    },
+    {
+      "filter": "cont722_query_union_historical",
+      "exit": 0,
+      "result": "ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1206 filtered out; finished in 0.46s"
+    },
+    {
+      "filter": "cont873",
+      "exit": 0,
+      "result": "ok. 3 passed; 0 failed; 0 ignored; 0 measured; 1204 filtered out; finished in 0.00s"
+    },
+    {
+      "filter": "cont875",
+      "exit": 0,
+      "result": "ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1205 filtered out; finished in 0.00s"
+    },
+    {
+      "filter": "cont876",
+      "exit": 0,
+      "result": "ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1205 filtered out; finished in 0.00s"
+    },
+    {
+      "filter": "cont877",
+      "exit": 0,
+      "result": "ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1206 filtered out; finished in 0.38s"
+    },
+    {
+      "filter": "cont879",
+      "exit": 0,
+      "result": "ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1206 filtered out; finished in 0.00s"
+    },
+    {
+      "filter": "ordered_view",
+      "exit": 0,
+      "result": "ok. 7 passed; 0 failed; 0 ignored; 0 measured; 1200 filtered out; finished in 0.04s"
+    }
+  ],
+  "rust": "1.100.0",
+  "compile": "offline locked, test allocation-probe, dev/test debug=0, incremental=0",
+  "release": "default release opt3, incomplete unless exit 0",
+  "notes": "Initial finalbuild exit 101 fixture i32/i64 fixed; finalbuild2 tested. Profiles overlap testing/compilation. Missing exits not PASS."
+}

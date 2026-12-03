@@ -1,0 +1,9 @@
+[package]
+name = "cfmd-memory-stage24-arena"
+version = "0.1.0"
+edition = "2024"
+
+[workspace]
+
+[dependencies]
+cfmd-memory-stage23-admission = { path = "../cfmd_memory_stage23_admission" }

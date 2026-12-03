@@ -13,6 +13,11 @@ use crate::descriptor::{
 
 impl DurableRevisionStore {
     #[must_use]
+    pub const fn semantic_compiler_policy(&self) -> crate::DurableSemanticCompilerPolicy {
+        self.semantic_compiler_policy
+    }
+
+    #[must_use]
     pub fn directory(&self) -> Option<&Path> {
         self.backend.path()
     }
@@ -85,6 +90,17 @@ impl DurableRevisionStore {
     }
 
     #[must_use]
+    pub fn exact_physical_checkpoint188(
+        &self,
+    ) -> Option<&crate::descriptor::DurablePhysicalCheckpointImage> {
+        self.physical_checkpoint.as_ref()
+    }
+
+    #[must_use]
+    pub fn causal_output_checkpoint416(&self) -> Option<&crate::DurableCausalCheckpoint416> {
+        self.causal_checkpoint416.as_ref()
+    }
+
     pub fn artifact_cores(&self) -> &[DurableArtifactCore] {
         &self.artifact_cores
     }
@@ -109,14 +125,18 @@ impl DurableRevisionStore {
     }
 
     #[must_use]
-    pub const fn checkpoint_revision(&self) -> &Revision {
-        &self.checkpoint
+    pub fn checkpoint_revision(&self) -> Result<&Revision, crate::runtime::DurabilityError> {
+        self.checkpoint.full()
     }
 
     #[must_use]
     pub const fn durable_head(&self) -> RevisionId {
         self.durable_head
     }
+
+    /// The next authoritative WAL sequence. A same-HEAD intent seal may
+    /// advance it without changing semantic revision or own causal frontier.
+    pub fn historical_proof_next_lsn1443(&self)->u64{self.wal.next_lsn()}
 
     #[must_use]
     pub const fn causal_coverage_root(&self) -> RevisionId {

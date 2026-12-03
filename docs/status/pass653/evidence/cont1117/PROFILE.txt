@@ -1,0 +1,111 @@
+base hot:
+total runtime: 18.39s.
+calls to allocation functions: 3183752 (173124/s)
+temporary memory allocations: 217078 (11804/s)
+peak heap memory consumption: 10.27M
+peak RSS (including heaptrack overhead): 108.44M
+total memory leaked: 964B
+
+
+base pointwise:
+total runtime: 2.98s.
+calls to allocation functions: 125209 (41946/s)
+temporary memory allocations: 18781 (6291/s)
+peak heap memory consumption: 1.62M
+peak RSS (including heaptrack overhead): 98.60M
+total memory leaked: 964B
+
+
+base Strace:
+  3.37    0.014502           6      2198           fdatasync
+  0.55    0.002361          20       115           fsync
+
+final hot:
+total runtime: 17.65s.
+calls to allocation functions: 3171230 (179642/s)
+temporary memory allocations: 219100 (12411/s)
+peak heap memory consumption: 10.27M
+peak RSS (including heaptrack overhead): 108.51M
+total memory leaked: 964B
+
+
+final pointwise:
+total runtime: 2.36s.
+calls to allocation functions: 125167 (53014/s)
+temporary memory allocations: 18814 (7968/s)
+peak heap memory consumption: 1.62M
+peak RSS (including heaptrack overhead): 98.66M
+total memory leaked: 964B
+
+
+final Strace:
+  5.18    0.011794           5      2198           fdatasync
+  0.79    0.001790          15       115           fsync
+
+Global stack counts (overlapping):
+{
+  "file": "/tmp/profiles1117/base-pointwise.zst",
+  "total": 125209,
+  "by_stack": {
+    "PointwiseAdmission11167preview": 87,
+    "bag_occurrence_query1104": 210,
+    "transform_row_local_slice": 45,
+    "checkpoint_value_encoded_len": 0,
+    "RelationBaseWitness": 8937,
+    "catch_up_occurrences1104": 696,
+    "apply_native_delta1117": 0
+  },
+  "within_pointwise_preview": {
+    "PointwiseAdmission11167preview": 87,
+    "bag_occurrence_query1104": 60,
+    "transform_row_local_slice": 9,
+    "checkpoint_value_encoded_len": 0,
+    "RelationBaseWitness": 0,
+    "catch_up_occurrences1104": 0,
+    "apply_native_delta1117": 0
+  }
+}
+{
+  "file": "/tmp/profiles1117/final-pointwise.zst",
+  "total": 125167,
+  "by_stack": {
+    "PointwiseAdmission11167preview": 27,
+    "bag_occurrence_query1104": 150,
+    "transform_row_local_slice": 45,
+    "checkpoint_value_encoded_len": 0,
+    "RelationBaseWitness": 8937,
+    "catch_up_occurrences1104": 696,
+    "apply_native_delta1117": 54
+  },
+  "within_pointwise_preview": {
+    "PointwiseAdmission11167preview": 27,
+    "bag_occurrence_query1104": 0,
+    "transform_row_local_slice": 9,
+    "checkpoint_value_encoded_len": 0,
+    "RelationBaseWitness": 0,
+    "catch_up_occurrences1104": 0,
+    "apply_native_delta1117": 0
+  }
+}
+
+
+Instrumented domain phase samples (not global allocations):
+CONT1037_PHASE phase=refs1117_native_delta alloc=1 grow=0 shrink=0 free=1 bytes=24 live_before=99432 live_after=99432 failures=0 elapsed_ns=24817 peak=1166471
+CONT1037_PHASE phase=refs1117_native_delta alloc=1 grow=0 shrink=0 free=1 bytes=24 live_before=101472 live_after=101472 failures=0 elapsed_ns=10125 peak=1166471
+CONT1037_PHASE phase=migration1116_pointwise_preflight alloc=2 grow=0 shrink=0 free=2 bytes=288 live_before=91648 live_after=91648 failures=0 elapsed_ns=16565 peak=1166471
+CONT1037_PHASE phase=refs1117_native_delta alloc=1 grow=0 shrink=0 free=1 bytes=24 live_before=136469 live_after=136469 failures=0 elapsed_ns=10316 peak=1166471
+CONT1037_PHASE phase=migration1116_pointwise_preflight alloc=3 grow=0 shrink=0 free=3 bytes=912 live_before=137181 live_after=137181 failures=0 elapsed_ns=16655 peak=1166471
+CONT1037_PHASE phase=refs1117_native_delta alloc=4 grow=0 shrink=0 free=4 bytes=200 live_before=177686 live_after=177686 failures=0 elapsed_ns=16926 peak=1166471
+CONT1037_PHASE phase=refs1117_native_delta alloc=4 grow=0 shrink=0 free=4 bytes=200 live_before=180926 live_after=180926 failures=0 elapsed_ns=11748 peak=1166471
+CONT1037_PHASE phase=migration1116_pointwise_preflight alloc=4 grow=0 shrink=0 free=4 bytes=576 live_before=170350 live_after=170350 failures=0 elapsed_ns=16055 peak=1166471
+CONT1037_PHASE phase=refs1117_native_delta alloc=2 grow=0 shrink=0 free=2 bytes=72 live_before=203783 live_after=203783 failures=0 elapsed_ns=11598 peak=1166471
+CONT1037_PHASE phase=refs1117_native_delta alloc=4 grow=0 shrink=0 free=4 bytes=224 live_before=203911 live_after=203911 failures=0 elapsed_ns=3675 peak=1166471
+CONT1037_PHASE phase=refs1117_native_delta alloc=1 grow=0 shrink=0 free=1 bytes=24 live_before=204039 live_after=204039 failures=0 elapsed_ns=1392 peak=1166471
+CONT1037_PHASE phase=refs1117_native_delta alloc=1 grow=0 shrink=0 free=1 bytes=24 live_before=96989 live_after=96989 failures=0 elapsed_ns=16875 peak=1540775
+
+Binary hashes:
+cf2efe9d248a32e83a9a4c31b9223aed6d0c1e944d13f234d823c654da3c499e  /tmp/kp1116-currentenv
+0eb233dad41e777f439eede7e16666b1e0ef9aefa957c1238e989ad97a66adc2  /tmp/kp1117-e
+9163700355551eaaaccfae578ec8c61ad75a144cd53e7c09ccc377c164088f1f  /tmp/kp1117-f
+
+Profiler package: 74ce93964ce3830164f2fad0c3eb8e6d7b0703df753684922361ade209de4e4f; package manifest passed. Runtime/RSS measurements are not a claimed performance improvement.

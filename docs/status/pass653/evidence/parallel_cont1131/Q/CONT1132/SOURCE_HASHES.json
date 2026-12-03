@@ -1,0 +1,55 @@
+{
+  "role": "Q",
+  "baseline_zip_sha256": "097fb132daa98c381683d41ebe575686108fc7cd548b427fc383afb996dc1d3f",
+  "baseline_commit": "f9623b9acd6cbf6f823c0fac0755bc9717f7caa9",
+  "parent_iteration": "CONT1131",
+  "iteration": "CONT1132",
+  "patch_sha256": {
+    "CUTOVER.patch": "1df2e40ce91686a731a37077b1788747bf8ed564337f7f87cf30e1c431fcaeb6",
+    "OWNED.patch": "1df2e40ce91686a731a37077b1788747bf8ed564337f7f87cf30e1c431fcaeb6",
+    "GLUE.patch": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "files": [
+    {
+      "path": "crates/kernel-durability/src/descriptor/causal_checkpoint416.rs",
+      "pre_sha256": "27a16a84171f45fe617439e714ef2fcfe3c80f6879ea25ca991decce3b41c779",
+      "post_sha256": "cfee5ac6c37b3c55d64712342af2d254be10b9e750fa9e470877e9f3acd91e24"
+    },
+    {
+      "path": "crates/kernel-plan/src/runtime_impl/causal_graph_rank1132.rs",
+      "pre_sha256": null,
+      "post_sha256": "bc077f971e3b9808aec227db139674be1a2ed5272b0f977ae3a876dcd6453079"
+    },
+    {
+      "path": "crates/kernel-plan/src/runtime_impl/causal_payload_product1130.rs",
+      "pre_sha256": "96be9d2fa3c27bd23a8207dd88cbb87b57df323f9a6c0aed3d4006fe427e7b5a",
+      "post_sha256": "57ec932dbd9f046bb52afb24af0c43064a336cdfa6be6321c58c19bcde5a63d1"
+    },
+    {
+      "path": "crates/kernel-plan/src/runtime_impl/causal_tree_rank1131.rs",
+      "pre_sha256": "2a0db8e9d9fdd649b8b7287062a55da116ab0286bf8407b8d8991b864ef8f54d",
+      "post_sha256": "c587c6fb371b736b8aff329be1fc84265ce3d8a02d80cad9010c8ffbb98aa4d2"
+    },
+    {
+      "path": "crates/kernel-plan/src/runtime_impl/owner_types.rs",
+      "pre_sha256": "76fdcccf4e66b70e6c66f3f0855b21ee836e2685c8bf41b5302648177b200dc0",
+      "post_sha256": "1202e2a6a60b83603f0565ae9ea3ecd7ca5e564f1a93ca312f96b4ba2cd033bc"
+    },
+    {
+      "path": "crates/kernel-plan/src/test_parts/direct_join1126.rs",
+      "pre_sha256": "7674d7aa52a3fa2c6b7dba2f8505384f894474db35392f33cd9af5e5ee7316ef",
+      "post_sha256": "10e89844b3d8b57cd9df6673d3e8d83b9305a1f309e3e1599958472a569644a7"
+    },
+    {
+      "path": "crates/kernel-plan/src/test_parts/key_product1127.rs",
+      "pre_sha256": "6c215ed54ee1d3c7d8f85e027110471e597232fe8b44888c8d0b332e7e313712",
+      "post_sha256": "27b11f4aca3c6a6d8b16e038895981ade7eb28e75c201a0e61a876dcad62144c"
+    },
+    {
+      "path": "crates/kernel-query/src/carrier_observation.rs",
+      "pre_sha256": "319f5223b2fa5ac21141364eee0a81886e8654cd5dca05bf732666eb980c04e2",
+      "post_sha256": "0431edd43d9435c10d5b58100bbef30930fc736217de265bc5cc37295d3b3722"
+    }
+  ],
+  "forward_reverse_and_cumulative": "PASS"
+}

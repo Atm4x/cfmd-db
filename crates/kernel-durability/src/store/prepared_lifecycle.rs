@@ -1,4 +1,7 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 use kernel_types::RevisionId;
 
@@ -8,9 +11,11 @@ use crate::runtime::{DurablePrepareToken, RecoveryScan};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct PreparedTransactionEntry {
-    descriptor: DurableRevisionDescriptor,
+    descriptor: Arc<DurableRevisionDescriptor>,
     payload_crc32c: u32,
     commit_capable: bool,
+    causal_receipt: Option<Arc<crate::domain::DurableRevisionEffectRecord>>,
+    staged_migration_causal1303:Option<super::transition::MigrationStagedCausal1477>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -47,9 +52,11 @@ impl PreparedTransactionLedger {
         self.by_lsn.insert(
             prepare_lsn,
             PreparedTransactionEntry {
-                descriptor,
+                descriptor: Arc::new(descriptor),
                 payload_crc32c,
                 commit_capable: true,
+                causal_receipt: None,
+                staged_migration_causal1303:None,
             },
         );
     }
@@ -89,22 +96,101 @@ impl PreparedTransactionLedger {
         let previous = self.by_lsn.insert(
             prepare_lsn,
             PreparedTransactionEntry {
-                descriptor,
+                descriptor: Arc::new(descriptor),
                 payload_crc32c,
                 commit_capable: false,
+                causal_receipt: None,
+                staged_migration_causal1303:None,
             },
         );
         debug_assert!(previous.is_none());
     }
 
     fn descriptor_by_lsn(&self, prepare_lsn: u64) -> Option<&DurableRevisionDescriptor> {
-        self.by_lsn.get(&prepare_lsn).map(|entry| &entry.descriptor)
+        self.by_lsn
+            .get(&prepare_lsn)
+            .map(|entry| entry.descriptor.as_ref())
+    }
+
+    pub(super) fn install_staged_migration_causal1303(&mut self,lsn:u64,
+        receipt:Arc<crate::domain::DurableRevisionEffectRecord>,pin:super::transition::MigrationStagedCausal1477,
+    )->Result<(),crate::runtime::DurabilityError>{
+        self.install_causal_receipt(lsn,receipt)?;
+        let entry=self.by_lsn.get_mut(&lsn).expect("exact live prepared receipt installed");
+        debug_assert!(entry.staged_migration_causal1303.is_none());
+        entry.staged_migration_causal1303=Some(pin);Ok(())
+    }
+    pub(super) fn staged_migration_causal1303(&self,lsn:u64)->Option<(
+        &super::transition::MigrationStagedCausal1477,&Arc<crate::domain::DurableRevisionEffectRecord>,
+    )>{
+        let entry=self.by_lsn.get(&lsn)?;
+        Some((entry.staged_migration_causal1303.as_ref()?,entry.causal_receipt.as_ref()?))
+    }
+
+    pub(super) fn take_staged_migration_causal1477(&mut self,lsn:u64)->Option<super::transition::MigrationStagedCausal1477>{
+        self.by_lsn.get_mut(&lsn)?.staged_migration_causal1303.take()
+    }
+
+    pub(super) fn causal_receipt_for_target(
+        &self,
+        target: RevisionId,
+    ) -> Option<Arc<crate::domain::DurableRevisionEffectRecord>> {
+        let key = self.retry_key_by_target_revision.get(&target)?;
+        let lsn = *self.lsns_by_retry_key.get(key)?.first()?;
+        self.causal_receipt_by_lsn(lsn).cloned()
+    }
+
+    pub(super) fn causal_receipt_by_lsn(
+        &self,
+        prepare_lsn: u64,
+    ) -> Option<&Arc<crate::domain::DurableRevisionEffectRecord>> {
+        self.by_lsn.get(&prepare_lsn)?.causal_receipt.as_ref()
+    }
+
+    pub(super) fn install_causal_receipt(
+        &mut self,
+        prepare_lsn: u64,
+        receipt: Arc<crate::domain::DurableRevisionEffectRecord>,
+    ) -> Result<(), crate::runtime::DurabilityError> {
+        let entry =
+            self.by_lsn
+                .get_mut(&prepare_lsn)
+                .ok_or(crate::runtime::DurabilityError::Protocol {
+                    offset: 0,
+                    reason: "causal receipt has no active prepare",
+                })?;
+        if !entry.commit_capable
+            || entry.descriptor.source_revision != receipt.source_revision
+            || entry.descriptor.target_revision != receipt.target_revision
+            || entry.descriptor.revision_effect_id != Some(receipt.id)
+            || entry
+                .causal_receipt
+                .as_ref()
+                .is_some_and(|existing| !Arc::ptr_eq(existing, &receipt))
+        {
+            return Err(crate::runtime::DurabilityError::Protocol {
+                offset: 0,
+                reason: "prepared causal receipt conflicts with exact prepare identity",
+            });
+        }
+        entry.causal_receipt = Some(receipt);
+        Ok(())
+    }
+
+    pub(super) fn matches_commit_token(&self, token: DurablePrepareToken) -> bool {
+        self.by_lsn.get(&token.prepare_lsn()).is_some_and(|entry| {
+            entry.commit_capable
+                && entry.descriptor.transaction_id == token.transaction_id()
+                && entry.descriptor.target_revision == token.target_revision()
+                && entry.descriptor.revision_effect_id == Some(token.revision_effect_id())
+                && entry.payload_crc32c == token.prepare_payload_crc32c()
+        })
     }
 
     pub(super) fn commit_descriptor_by_lsn(
         &self,
         prepare_lsn: u64,
-    ) -> Option<&DurableRevisionDescriptor> {
+    ) -> Option<&Arc<DurableRevisionDescriptor>> {
         self.by_lsn
             .get(&prepare_lsn)
             .filter(|entry| entry.commit_capable)
@@ -130,10 +216,67 @@ impl PreparedTransactionLedger {
             .and_then(|key| self.descriptor_by_retry_key(*key))
     }
 
+    pub(super) fn recovered_abort_token(
+        &self,
+        key: DurableTransactionKey,
+    ) -> Result<DurablePrepareToken, crate::runtime::DurabilityError> {
+        let Some(lsns) = self.lsns_by_retry_key.get(&key) else {
+            return Err(crate::runtime::DurabilityError::Protocol {
+                offset: 0, reason: "no recovered PREPARE for exact ABORT",
+            });
+        };
+        if lsns.len() != 1 {
+            return Err(crate::runtime::DurabilityError::Protocol {
+                offset: 0, reason: "ambiguous recovered PREPARE aliases cannot be aborted",
+            });
+        }
+        let lsn = *lsns.first().expect("single PREPARE alias");
+        let entry = self.by_lsn.get(&lsn).expect("indexed PREPARE must exist");
+        if entry.commit_capable {
+            return Err(crate::runtime::DurabilityError::Protocol {
+                offset: 0, reason: "live PREPARE cannot be retired as recovered",
+            });
+        }
+        let effect = entry.descriptor.revision_effect_id.ok_or(
+            crate::runtime::DurabilityError::Protocol {
+                offset: 0, reason: "recovered PREPARE has no causal effect identity",
+            },
+        )?;
+        Ok(DurablePrepareToken::from_wal(
+            key.transaction_id,
+            entry.descriptor.target_revision,
+            effect,
+            lsn,
+            entry.payload_crc32c,
+        ))
+    }
+
+    pub(super) fn pin_descriptor_by_lsn1356(&self,lsn:u64)->Option<&Arc<DurableRevisionDescriptor>>{
+        self.by_lsn.get(&lsn).map(|entry|&entry.descriptor)
+    }
+
+    pub(super) fn retire_aborted(&mut self, token: DurablePrepareToken) {
+        let entry = self.by_lsn.remove(&token.prepare_lsn())
+            .expect("verified ABORT must reference active PREPARE");
+        let key = DurableTransactionKey::new(
+            entry.descriptor.idempotency_epoch, entry.descriptor.transaction_id,
+        );
+        self.lsns_by_retry_key.remove(&key);
+        if self.retry_key_by_target_revision.get(&entry.descriptor.target_revision) == Some(&key) {
+            self.retry_key_by_target_revision.remove(&entry.descriptor.target_revision);
+        }
+    }
+
     pub(super) fn publish_prepare(
         &mut self,
         token: DurablePrepareToken,
         descriptor: DurableRevisionDescriptor,
+    ) {
+        self.publish_prepare_arc1090(token, Arc::new(descriptor));
+    }
+
+    pub(super) fn publish_prepare_arc1090(
+        &mut self, token: DurablePrepareToken, descriptor: Arc<DurableRevisionDescriptor>,
     ) {
         let prepare_lsn = token.prepare_lsn();
         let key =
@@ -157,6 +300,8 @@ impl PreparedTransactionLedger {
                 descriptor,
                 payload_crc32c: token.prepare_payload_crc32c(),
                 commit_capable: true,
+                causal_receipt: None,
+                staged_migration_causal1303:None,
             },
         );
     }
@@ -190,7 +335,7 @@ impl PreparedTransactionLedger {
         self.by_lsn.iter().filter_map(move |(&prepare_lsn, entry)| {
             (entry.commit_capable && entry.descriptor.source_revision == durable_head).then_some((
                 prepare_lsn,
-                &entry.descriptor,
+                entry.descriptor.as_ref(),
                 entry.payload_crc32c,
             ))
         })

@@ -342,7 +342,7 @@ impl From<LoweringError> for PlanPrepareError {
 pub struct PreparedPlan {
     lowering: kernel_proof::CheckedCertificate<LoweringChecker>,
     result_type: RelType,
-    semantic_context: kernel_schema::SemanticContext,
+    semantic_context: kernel_semantics::SchemaBinding,
     pub(super) anchor_pullback_program: Option<PreparedAnchorPullbackProgram>,
     pub(super) semantic_quotient_program: Option<PreparedSemanticQuotientProgram>,
 }
@@ -358,7 +358,7 @@ pub struct OrderedViewSpec {
 pub struct OrderedViewCursor {
     revision: RevisionId,
     semantic_revision: kernel_types::SemanticRevision,
-    semantic_context: kernel_schema::SemanticContext,
+    semantic_context: kernel_semantics::SchemaBinding,
     logical: RelExpr,
     column: usize,
     ordering: SemanticId,
@@ -377,6 +377,11 @@ impl OrderedViewCursor {
     #[must_use]
     pub const fn semantic_revision(&self) -> kernel_types::SemanticRevision {
         self.semantic_revision
+    }
+
+    #[must_use]
+    pub fn schema_binding(&self) -> &kernel_semantics::SchemaBinding {
+        &self.semantic_context
     }
 }
 
@@ -438,7 +443,7 @@ pub struct PreparedOrderedView<'a> {
 pub struct OrderedViewSnapshot {
     pub(super) revision: RevisionId,
     semantic_revision: kernel_types::SemanticRevision,
-    pub(super) semantic_context: kernel_schema::SemanticContext,
+    pub(super) semantic_context: kernel_semantics::SchemaBinding,
     pub(super) logical: RelExpr,
     result_type: RelType,
     equivalences: Vec<SemanticId>,

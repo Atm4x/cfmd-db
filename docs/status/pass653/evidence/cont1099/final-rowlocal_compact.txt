@@ -1,0 +1,14 @@
+test tests::cont1087_rowlocal_carrier_catchup_two_retries_noninjective_bag ... ok
+test tests::cont1087_rowlocal_multi_record_tail_and_overflow_fail_closed ... ok
+test tests::cont1089_rowlocal_live_reference_semantics_matches_cold_each_prefix ... ok
+test tests::cont1096_rowlocal_32768_delta_cold_oracle ... ok
+test tests::cont1099_gamma_rules_changed_rowlocal_retry ... ok
+test tests::cont602_rowlocal_reissue_bag_aba_directory_singlefile ... ok
+test tests::cont721_rowlocal_seven_sigkill_checkpoint_worker ... ok
+test tests::cont723_joint_query_rowlocal_checkpoint_compaction_cold_provenance ... ok
+test tests::cont724_query_reads_same_source_as_simultaneous_rowlocal_rewrite ... ok
+test tests::cont725_mixed_operator_graph_then_query_then_rowlocal_retains_source_epochs ... ok
+test tests::cont869_original_mixed_wal_derives_rowlocal_physical_inverse_without_publishing ... ok
+test tests::cont877_original_archived_bag_history_uses_canonical_rowlocal_wal ... ok
+test tests::cont881_recursive_unary_bag_operators_cold_open_and_affected_rowlocal ... ok
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 1063 filtered out; finished in 18.47s

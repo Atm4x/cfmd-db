@@ -1,0 +1,1104 @@
+--- a/PASS653_START_HERE.md
++++ b/PASS653_START_HERE.md
+@@ -1,3 +1,7 @@
++# CFMD PASS653 — CONT1104: sparse filtered Bag Query and nonlinear dependency lift
++
++Main 6/7; B0/1; B00–B12 0/13, B07 FAIL B10 OPEN 11 PARTIAL. No gate promotion. Active unary Bag Scan/Project/Filter compiles to a source-occurrence program. Private filtered candidates preserve source handles/frontier, use persistent B1 and locator, and splice existing durable physical FIFO links for middle births. Public birth only at publication; no extra retained row owner, no format version change. Independent cold replay checks evaluated row order and selected source provenance. Positive-credit scope fixed-width scalar without materializations; arbitrary nonlinear Query can optimistically reuse all-unchanged dependency output, rejects touched nonlinear dependencies in public no-lease retry. Join/Union/Difference/Set/Group/TopK changed-input catch-up, mixed admission, full crash recertification and bounded writer pause OPEN. Evidence: docs/status/pass653/evidence/cont1104/. Deferred consuming batch preserved.
++
+ # CFMD PASS653 — CONT1103: persistent ordered occurrence classes and entity postings
+ 
+ Main 6/7; B0/1; B00–B12 0/13, B07 FAIL B10 OPEN 11 PARTIAL. No gate promotion. Native B1 occurrence buckets and entity postings use inline 0/1 and cardinality-augmented ordered set; exact class edits, FIFO, membership and rank/select no longer rebuild hot classes. Bulk input scratch sealed before publication. Existing compiled derived consumers adapted; native source authority and independent cold audit preserved. Remaining Filter/Join/Set provenance, mixed/object/inverse/group lease, final WAL/history/fsync bound and full crash/recovery recertification OPEN. Evidence: docs/status/pass653/evidence/cont1103/. Deferred consuming batch preserved.
+--- a/crates/kernel-plan/src/direct_relation_root.rs
++++ b/crates/kernel-plan/src/direct_relation_root.rs
+@@ -67,6 +67,28 @@
+ 
+ impl CertifiedMigrationReuse1086 {
+     pub(crate) fn source_revision1087(&self) -> RevisionId { self.source.revision() }
++
++    /// Public online retries without a lease may reuse arbitrary Query outputs
++    /// only when every nonlinear Query's complete dependency set is unchanged.
++    /// This is an optimistic certificate, not a bounded-progress class.
++    pub(crate) fn has_nonlinear_query1104(&self) -> bool {
++        self.transport.target().schema.relations().any(|def| {
++            matches!(self.transport.relation_slice(def.id), Some(kernel_transport::MigrationRelationSlice::Query { .. }))
++                && self.transport.bag_occurrence_query1104(def.id).is_none()
++        })
++    }
++
++    pub(crate) fn certifies_unchanged_nonlinear_queries1104(&self, source: &DirectRelationSetRoot) -> bool {
++        if self.source.semantic_context() != source.semantic_context() || !self.has_nonlinear_query1104() { return false; }
++        self.transport.target().schema.relations().all(|def| {
++            let Some(kernel_transport::MigrationRelationSlice::Query { source_relations, .. }) = self.transport.relation_slice(def.id) else { return true; };
++            self.transport.bag_occurrence_query1104(def.id).is_some() || source_relations.iter().all(|&dep| {
++                self.source.relation(dep).zip(source.relation(dep)).is_some_and(|(old,new)| Arc::ptr_eq(old,new)
++                    || new.certifies_unchanged_epoch_lift_from(old,new.revision(),source.semantic_context()))
++            })
++        })
++    }
++
+ 
+     /// Net positional reference-index edit from the same admitted Physical/B1
+     /// prefix. RowLocal and Passthrough preserve numerical handles and append
+@@ -117,12 +139,23 @@
+         let mut changes = Vec::new_in(cfmd_allocator::NativeAllocation);
+         for def in self.transport.target().schema.relations() {
+             let relation = def.id;
++            let partial = self.transport.bag_occurrence_query1104(relation).is_some_and(|plan| !plan.is_total());
+             let original = match self.transport.relation_slice(relation).ok_or_else(invalid)? {
+                 kernel_transport::MigrationRelationSlice::Passthrough { relation } => relation,
+                 kernel_transport::MigrationRelationSlice::RowLocal { source_relation, .. } => source_relation,
+-                kernel_transport::MigrationRelationSlice::Query { .. } => match self.transport.total_bag_query1102(relation) {
++                kernel_transport::MigrationRelationSlice::Query { source_relations, .. } => match self.transport.bag_occurrence_query1104(relation) {
+                     Some(plan) => plan.source_relation(),
+-                    None => return Ok(None),
++                    None => {
++                        // Arbitrary unchanged Query output needs no semantic
++                        // transition. Require both the exact causal footprint
++                        // and the retained target-content certificate.
++                        let before = prior.target.relation(relation).ok_or_else(invalid)?;
++                        let after = self.target.relation(relation).ok_or_else(invalid)?;
++                        if touched.iter().any(|(source,_)| source_relations.contains(source))
++                            || (!Arc::ptr_eq(before,after) && !after.certifies_unchanged_epoch_lift_from(
++                                before, after.revision(), self.transport.target())) { return Ok(None); }
++                        continue;
++                    }
+                 },
+             };
+             let before = prior.target.relation(relation).ok_or_else(invalid)?;
+@@ -156,7 +189,8 @@
+             let survivors = before.occurrence().occurrence_count().checked_sub(removed.len() - replacements.len()).ok_or_else(invalid)?;
+             if survivors.checked_add(appended.len()) != Some(after.occurrence().occurrence_count()) { return Err(invalid()); }
+             for (index, (position, handle)) in appended.into_iter().enumerate() {
+-                if survivors.checked_add(index) != Some(position) { return Err(invalid()); }
++                // Partial scalar Bag projections have no rank-sensitive live reference consumers.
++                if !partial && survivors.checked_add(index) != Some(position) { return Err(invalid()); }
+                 inserted.push(after.row(handle).ok_or_else(invalid)?);
+             }
+             if !removed.is_empty() || !inserted.is_empty() {
+@@ -258,7 +292,7 @@
+ 
+     /// Advance the admitted target Physical/B1 owner using the exact source causal prefix.
+     /// Numeric handles and frontier survive RowLocal; semantic identity is epoch-scoped.
+-    fn catch_up_total_occurrences1102(
++    fn catch_up_occurrences1104(
+         &self, source: &DirectRelationSetRoot, source_relation: SemanticId, relation: SemanticId,
+         transport: &kernel_transport::SchemaMigrationTransport,
+         suffix: &[Arc<kernel_durability::DurableRevisionEffectRecord>], registry: &SemanticRegistry,
+@@ -268,16 +302,18 @@
+         let old = self.source.relation(source_relation).ok_or_else(invalid)?;
+         let mut target = Arc::clone(self.target.relation(relation).ok_or_else(invalid)?);
+         let latest = source.relation(source_relation).ok_or_else(invalid)?;
+-        if old.occurrence.occurrence_count() != target.occurrence.occurrence_count()
++        let query = transport.bag_occurrence_query1104(relation);
++        let partial = query.as_ref().is_some_and(|plan| !plan.is_total());
++        if (!partial && old.occurrence.occurrence_count() != target.occurrence.occurrence_count())
+             || old.occurrence.next_occurrence_slot() != target.occurrence.next_occurrence_slot() { return Err(invalid()); }
++        let mut frontier = old.occurrence.next_occurrence_slot();
+         let mut cursor = self.source.revision();
+-        let query = transport.total_bag_query1102(relation);
+         if query.as_ref().is_some_and(|plan| plan.source_relation() != source_relation) { return Err(invalid()); }
+         let project = |carrier: &kernel_model::Carrier| {
+             let row = carrier.relation_row().ok_or_else(invalid)?;
+             match &query {
+-                Some(plan) => plan.project(row).map_err(PhysicalExecutionError::Query),
+-                None => transport.transform_row_local_slice(relation, row).map_err(PhysicalExecutionError::MigrationTransport),
++                Some(plan) => plan.project(row, transport.source(), registry).map_err(PhysicalExecutionError::Query),
++                None => transport.transform_row_local_slice(relation, row).map(Some).map_err(PhysicalExecutionError::MigrationTransport),
+             }
+         };
+         for record in suffix {
+@@ -301,21 +337,36 @@
+                     if h.revision != cursor || h.occurrence != previous.occurrence() || h.owner != previous.owner() { return Err(invalid()); }
+                 }
+                 match mutation {
+-                    CarrierMutation::Delete { source, old } => removed.push((source.occurrence, project(old)?)),
++                    CarrierMutation::Delete { source, old } => {
++                        if let Some(row) = project(old)? { removed.push((source.occurrence, row)); }
++                        else if target.occurrence.contains_occurrence_handle1056(source.occurrence) { return Err(invalid()); }
++                    }
+                     CarrierMutation::Update { source, old, new } => {
+                         if new.occurrence() != source.occurrence || new.owner() != source.owner
+                             || new.source_revision() != record.target_revision { return Err(invalid()); }
+-                        updated.push((source.occurrence, project(old)?, project(new)?));
++                        let h = source.occurrence;
++                        match (project(old)?, project(new)?) {
++                            (Some(old), Some(new)) => updated.push((h, old, new)),
++                            (Some(old), None) => removed.push((h, old)),
++                            (None, Some(new)) => { births.push(h); created.push(new); }
++                            (None, None) => if target.occurrence.contains_occurrence_handle1056(h) { return Err(invalid()); },
++                        }
+                     }
+                     CarrierMutation::Create { new } => {
+-                        if new.source_revision() != record.target_revision { return Err(invalid()); }
+-                        births.push(new.occurrence());
+-                        created.push(project(new)?);
++                        if new.source_revision() != record.target_revision || new.occurrence().slot != frontier
++                            || new.occurrence().generation != 0 { return Err(invalid()); }
++                        frontier = frontier.checked_add(1).ok_or_else(invalid)?;
++                        if let Some(row) = project(new)? { births.push(new.occurrence()); created.push(row); }
+                     }
+                 }
+             }
+             let next = record.target_revision.raw().checked_add(1).map(RevisionId::new).ok_or_else(invalid)?;
+-            target = if removed.is_empty() && updated.is_empty() && created.is_empty() {
++            target = if partial {
++                let mut pairs = births.into_iter().zip(created).collect::<Vec<_>>();
++                pairs.sort_unstable_by_key(|(h, _)| *h);
++                let (births, created): (Vec<_>, Vec<_>) = pairs.into_iter().unzip();
++                target.prepare_private_query_mixed1104(next, &removed, &updated, &created, &births, frontier)?
++            } else if removed.is_empty() && updated.is_empty() && created.is_empty() {
+                 target.prepare_unchanged_revision(next, transport.target())?.successor
+             } else {
+                 let candidate = target.prepare_exact_mixed652(next, &removed, &updated, &created,
+@@ -325,8 +376,9 @@
+             };
+             cursor = record.target_revision;
+         }
+-        if cursor != source.revision() || target.occurrence.occurrence_count() != latest.occurrence.occurrence_count()
+-            || target.occurrence.next_occurrence_slot() != latest.occurrence.next_occurrence_slot() { return Err(invalid()); }
++        if cursor != source.revision() || (!partial && target.occurrence.occurrence_count() != latest.occurrence.occurrence_count())
++            || frontier != latest.occurrence.next_occurrence_slot()
++            || target.occurrence.next_occurrence_slot() != frontier { return Err(invalid()); }
+         Ok(target)
+     }
+ 
+@@ -1494,6 +1546,59 @@
+         })
+     }
+ 
++    /// No published target identity exists before the migration commits.
++    /// Source provenance can reenter the private result at its original rank;
++    /// physical slot reuse still increments the physical generation.
++    fn prepare_private_query_mixed1104(
++        self: &Arc<Self>, target: RevisionId, removed: &[(StableRowHandle, Row)],
++        updated: &[(StableRowHandle, Row, Row)], created: &[Row],
++        births: &[StableRowHandle], frontier: usize,
++    ) -> Result<Arc<Self>, PhysicalExecutionError> {
++        let invalid = || PhysicalExecutionError::LogicalPhysicalStateMismatch(self.relation);
++        if births.windows(2).any(|h| h[0] >= h[1]) { return Err(invalid()); }
++        for (h, row) in removed.iter().map(|(h,r)| (h,r)).chain(updated.iter().map(|(h,r,_)| (h,r))) {
++            if !self.matches_raw_row1060(*h, row) { return Err(invalid()); }
++        }
++        let occurrence = self.occurrence.advance_private_query_mixed1104(target,
++            removed, updated, created, births, frontier)?;
++        let mut locations = self.locations.clone();
++        let mut physical = self.physical.clone();
++        if !removed.is_empty() || !created.is_empty() {
++            let ids = removed.iter().map(|(h, _)| locations.remove(h).ok_or_else(invalid))
++                .collect::<Result<Vec<_>, _>>()?;
++            let admission = physical.plan(&ids, created)?;
++            if admission.inserted().len() != births.len() { return Err(invalid()); }
++            for (&h, (id,_)) in births.iter().zip(admission.inserted()) {
++                if locations.insert(h,*id).is_some() { return Err(invalid()); }
++            }
++            let predecessors = births.iter().map(|h| {
++                let rank = occurrence.logical_position_of_handle(*h).ok_or_else(invalid)?;
++                rank.checked_sub(1).map(|p| occurrence.occurrence_handle_at_position(p)
++                    .and_then(|h| locations.get(&h).copied()).ok_or_else(invalid)).transpose()
++            }).collect::<Result<Vec<_>,_>>()?;
++            physical = physical.apply_private_query_order1104(admission, &predecessors)?;
++        }
++        if !updated.is_empty() {
++            let replacements = updated.iter().map(|(h,_,row)| Ok((*locations.get(h).ok_or_else(invalid)?, row.clone())))
++                .collect::<Result<Vec<_>,PhysicalExecutionError>>()?;
++            physical = physical.replace_live_rows644(&replacements)?;
++        }
++        let successor = Arc::new(Self { relation: self.relation, layout: self.layout,
++            durable_layout_kind: self.durable_layout_kind, physical, occurrence, locations });
++        let count = self.occurrence.occurrence_count().checked_sub(removed.len())
++            .and_then(|n| n.checked_add(births.len())).ok_or_else(invalid)?;
++        if successor.locations.len() != count || successor.physical.live_count_for_snapshot() != count
++            || successor.occurrence.occurrence_count() != count || successor.occurrence.next_occurrence_slot() != frontier
++            || removed.iter().any(|(h,_)| successor.locations.contains_key(h) || successor.occurrence.contains_occurrence_handle1056(*h)) {
++            return Err(invalid());
++        }
++        for (h, row) in updated.iter().map(|(h,_,r)| (*h,r)).chain(births.iter().copied().zip(created)) {
++            if !successor.occurrence.contains_occurrence_handle1056(h) || !successor.matches_raw_row1060(h,row) { return Err(invalid()); }
++        }
++        if std::env::var_os("CFMD_HISTORY1055_AUDIT").is_some() { successor.audit_source_leaf1056()?; }
++        Ok(successor)
++    }
++
+     /// Exact source-bound proof for an unchanged relation carried to a new
+     /// parent epoch. A semantic-content pointer alone is insufficient: the
+     /// physical placement authority and stable-to-physical locator must agree.
+@@ -3104,17 +3209,15 @@
+                 .ok_or(PhysicalExecutionError::InvalidRevisionTransition)?;
+             let (layout, kind) = layouts.get(&relation).copied().unwrap_or((
+                 LayoutBinding::RECOVERY_ROW_STORE, DurableRelationLayoutKind::RowStore));
+-            let original = match &slice {
+-                MigrationRelationSlice::Passthrough { relation } => Some(*relation),
+-                MigrationRelationSlice::RowLocal { source_relation, .. } => Some(*source_relation),
+-                MigrationRelationSlice::Query { .. } => transport.total_bag_query1102(relation).map(|plan| plan.source_relation()),
+-            };
++            // A dependency certificate applies to every verified relational AST,
++            // not merely the unary subset that has occurrence-local catch-up.
+             let unchanged = previous.and_then(|prior| {
+-                let original = original?;
+-                let old = prior.source.relation(original)?;
+-                let new = source.relation(original)?;
+-                if !Arc::ptr_eq(old, new) && !new.certifies_unchanged_epoch_lift_from(
+-                    old, new.revision(), source.semantic_context()) { return None; }
++                if !slice.source_relations().into_iter().all(|original| {
++                    prior.source.relation(original).zip(source.relation(original)).is_some_and(|(old,new)| {
++                        Arc::ptr_eq(old, new) || new.certifies_unchanged_epoch_lift_from(
++                            old, new.revision(), source.semantic_context())
++                    })
++                }) { return None; }
+                 prior.target.relation(relation)
+             });
+             let leaf = if let Some(leaf) = unchanged {
+@@ -3146,7 +3249,7 @@
+                     MigrationRelationSlice::RowLocal { source_relation, .. } => {
+                         if let Some(prior) = previous {
+                             let records = suffix.ok_or(PhysicalExecutionError::InvalidRevisionTransition)?;
+-                            prior.catch_up_total_occurrences1102(source, source_relation, relation, transport, records, registry)?
++                            prior.catch_up_occurrences1104(source, source_relation, relation, transport, records, registry)?
+                         } else {
+                             let pinned = source.pin_relation_epoch307(source_relation)?;
+                             let old = pinned.source();
+@@ -3164,22 +3267,25 @@
+                         }
+                     }
+                     MigrationRelationSlice::Query { .. } => {
+-                        if let Some(plan) = transport.total_bag_query1102(relation) {
++                        if let Some(plan) = transport.bag_occurrence_query1104(relation) {
+                             let original = plan.source_relation();
+                             if let Some(prior) = previous {
+                                 let records = suffix.ok_or(PhysicalExecutionError::InvalidRevisionTransition)?;
+-                                prior.catch_up_total_occurrences1102(source, original, relation, transport, records, registry)?
++                                prior.catch_up_occurrences1104(source, original, relation, transport, records, registry)?
+                             } else {
+                                 let pinned = source.pin_relation_epoch307(original)?;
+                                 let old = pinned.source();
+                                 let mut rows = Vec::with_capacity(old.occurrence().occurrence_count());
+-                                old.visit_logical_rows(&mut |row| {
+-                                    rows.push(plan.project(row)?);
++                                let mut handles = Vec::new_in(cfmd_allocator::NativeAllocation);
++                                old.visit_historical_occurrences1055::<false>(|handle, row| {
++                                    if let Some(projected) = plan.project(row, transport.source(), registry)? {
++                                        handles.push(handle);
++                                        rows.push(projected);
++                                    }
+                                     Ok(())
+                                 })?;
+-                                let mut handles = old.occurrence().iter_occurrence_handles_in_logical_order();
+                                 let occurrence = RelationBaseWitness::build_from_borrowed_rows_with_schema_binding(
+-                                    target_revision, relation, rows.iter(), |_| handles.next(), rel_type.clone(),
++                                    target_revision, relation, rows.iter(), |rank| handles.get(rank).copied(), rel_type.clone(),
+                                     target, registry, Some(&binding))?
+                                     .restore_checkpoint_frontier1048(old.occurrence().next_occurrence_slot())?;
+                                 Self::install_migration_leaf1097(relation, layout, kind, rel_type.columns.len(), rows, occurrence)?
+@@ -3549,7 +3655,7 @@
+                 | kernel_transport::MigrationRelationSlice::RowLocal { source_relation: original, .. } => source
+                     .relation(*original).ok_or(PhysicalExecutionError::MissingRuntimeRelationBinding(*original))?
+                     .occurrence().next_occurrence_slot(),
+-                kernel_transport::MigrationRelationSlice::Query { .. } => match transport.total_bag_query1102(relation) {
++                kernel_transport::MigrationRelationSlice::Query { .. } => match transport.bag_occurrence_query1104(relation) {
+                     Some(plan) => source.relation(plan.source_relation()).ok_or(
+                         PhysicalExecutionError::MissingRuntimeRelationBinding(plan.source_relation()))?
+                         .occurrence().next_occurrence_slot(),
+@@ -3580,10 +3686,22 @@
+                             relation,
+                         ));
+                     }
+-                    if let Some(plan) = transport.total_bag_query1102(relation) {
+-                        source.relation(plan.source_relation()).ok_or(
+-                            PhysicalExecutionError::MissingRuntimeRelationBinding(plan.source_relation()))?
+-                            .occurrence().occurrence_handles_in_logical_order()
++                    if let Some(plan) = transport.bag_occurrence_query1104(relation) {
++                        let old = source.relation(plan.source_relation()).ok_or(
++                            PhysicalExecutionError::MissingRuntimeRelationBinding(plan.source_relation()))?;
++                        let mut handles = Vec::new();
++                        let mut expected = value.rows().iter();
++                        old.visit_historical_occurrences1055::<true>(|h,row| {
++                            if let Some(projected) = plan.project(row, transport.source(), registry)? {
++                                if expected.next() != Some(&projected) { return Err(kernel_query::RelQueryError::InconsistentIncrementalDelta); }
++                                handles.push(h);
++                            }
++                            Ok(())
++                        })?;
++                        if expected.next().is_some() || handles.len() != ordered.len() {
++                            return Err(PhysicalExecutionError::LogicalPhysicalStateMismatch(relation));
++                        }
++                        handles
+                     } else {
+                         (0..ordered.len()).map(|slot| StableRowHandle { slot, generation: 0 }).collect()
+                     }
+--- a/crates/kernel-plan/src/native_storage/chunk_authority_cont62_rnd.rs
++++ b/crates/kernel-plan/src/native_storage/chunk_authority_cont62_rnd.rs
+@@ -1747,7 +1747,46 @@
+         &self,
+         admission: PhysicalAdmission62,
+     ) -> Result<Self, PhysicalExecutionError> {
+-        self.apply_impl::<true>(admission)
++        self.apply_impl::<true>(admission, None)
++    }
++
++    /// Predecessors are certified by the final private B1 order.
++    pub(crate) fn apply_private_query_order1104(
++        &self, admission: PhysicalAdmission62, predecessors: &[Option<PhysicalRowId>],
++    ) -> Result<Self, PhysicalExecutionError> {
++        if self.external_order || predecessors.len() != admission.inserted.len() {
++            return Err(RelQueryError::InconsistentIncrementalDelta.into());
++        }
++        self.apply_impl::<false>(admission, Some(predecessors))
++    }
++
++    fn place_new_after1104(&mut self, id: PhysicalRowId, previous: Option<PhysicalRowId>)
++        -> Result<(), PhysicalExecutionError> {
++        let invalid = || RelQueryError::InconsistentIncrementalDelta;
++        let slot = self.slot(id).ok_or_else(invalid)?;
++        if self.external_order || self.tail != Some(id) || slot.next.is_some() || previous == Some(id) {
++            return Err(invalid().into());
++        }
++        if slot.previous == previous { return Ok(()); }
++        if let Some(tail) = slot.previous {
++            self.chunk_mut(tail.slot).metadata.set_next(tail.slot % CHUNK_SIZE, None);
++        } else { self.head = None; }
++        self.tail = slot.previous;
++        let next = match previous {
++            Some(p) => self.slot(p).ok_or_else(invalid)?.next,
++            None => self.head,
++        };
++        if let Some(p) = previous {
++            self.chunk_mut(p.slot).metadata.set_next(p.slot % CHUNK_SIZE, Some(id));
++        } else { self.head = Some(id); }
++        if let Some(n) = next {
++            self.chunk_mut(n.slot).metadata.set_previous(n.slot % CHUNK_SIZE, Some(id));
++        } else { self.tail = Some(id); }
++        let chunk = self.chunk_mut(id.slot);
++        chunk.metadata.set_previous(id.slot % CHUNK_SIZE, previous);
++        chunk.metadata.set_next(id.slot % CHUNK_SIZE, next);
++        self.append_order = false;
++        Ok(())
+     }
+ 
+     #[cfg(test)]
+@@ -1755,12 +1794,13 @@
+         &self,
+         admission: PhysicalAdmission62,
+     ) -> Result<Self, PhysicalExecutionError> {
+-        self.apply_impl::<false>(admission)
++        self.apply_impl::<false>(admission, None)
+     }
+ 
+     fn apply_impl<const MATCHED_REPLACE: bool>(
+         &self,
+         admission: PhysicalAdmission62,
++        predecessors: Option<&[Option<PhysicalRowId>]>,
+     ) -> Result<Self, PhysicalExecutionError> {
+         if !Arc::ptr_eq(&self.identity, &admission.source_identity) {
+             return Err(PhysicalExecutionError::StalePreparedTransition);
+@@ -1799,9 +1839,12 @@
+             for id in admission.removed {
+                 successor.remove(id)?;
+             }
+-            for (expected, row) in admission.inserted {
++            for (index, (expected, row)) in admission.inserted.into_iter().enumerate() {
+                 if successor.insert(row)? != expected {
+                     return Err(RelQueryError::InconsistentIncrementalDelta.into());
++                }
++                if let Some(order) = predecessors {
++                    successor.place_new_after1104(expected, order[index])?;
+                 }
+             }
+         }
+--- a/crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs
++++ b/crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs
+@@ -3568,7 +3568,20 @@
+         // An exact rule contains at most two aggregate measure operands.
+         // Both source admission and target catch-up spend a rule-work unit;
+         // this is a logical-work budget, not a wall-clock guarantee.
+-        program.target().schema.relations().count()
++        fn query_work(expr: &RelExpr) -> usize {
++            match expr {
++                RelExpr::Scan(_) => 1,
++                RelExpr::Project { input, columns } => query_work(input).saturating_add(columns.len()),
++                RelExpr::FilterEqConst { input, .. } | RelExpr::FilterEqColumns { input, .. }
++                | RelExpr::FilterOrderConst { input, .. } | RelExpr::PromoteToBag(input) => query_work(input).saturating_add(1),
++                _ => 0, // Nonlinear Query plans cannot enter the positive lease.
++            }
++        }
++        let query_work = program.relation_rewrites().iter().fold(0usize, |sum, rewrite| match rewrite {
++            kernel_transport::MigrationRelationRewrite::Query(q) => sum.saturating_add(query_work(&q.transform).saturating_mul(2)),
++            _ => sum,
++        });
++        program.target().schema.relations().count().saturating_add(query_work)
+             .saturating_add(source.root().materializations().len())
+             .saturating_add(source.source_semantic_context460().schema.model_rules().len().saturating_mul(2))
+             .saturating_add(program.target().schema.model_rules().len().saturating_mul(2))
+@@ -3631,7 +3644,7 @@
+             }
+             Some(kernel_transport::MigrationRelationSlice::RowLocal { .. }) => true,
+             Some(kernel_transport::MigrationRelationSlice::Query { .. }) =>
+-                source.root().materializations().is_empty() && transport.total_bag_query1102(definition.id).is_some(),
++                source.root().materializations().is_empty() && transport.bag_occurrence_query1104(definition.id).is_some(),
+             _ => false,
+         })
+     }
+@@ -3751,6 +3764,15 @@
+             (source, source_births, target_revision, suffix, binding, fenced)
+         };
+         if !fenced { drop(turn.take()); }
++        // Nonlinear Query without a bounded lease has only a certified
++        // dependency-disjoint optimistic retry. Never rebuild a changed
++        // nonlinear result as an implicit public retry.
++        if positive_progress && attempt > 0 && lease.is_none() {
++            if !previous.as_ref().is_some_and(|prior| prior.physical.certifies_unchanged_nonlinear_queries1104(source.root().physical.as_ref())) {
++                return Err(DurableRuntimeCommitError::SchemaAwareTransitionUnavailable { revision: source.source_revision_id460() });
++            }
++        }
++
+         let _reservation_phase = fenced.then(|| cfmd_allocator::AllocationPhase::start("migration1098_residual_fence"));
+         if let Some(records) = &suffix {
+             let _phase = cfmd_allocator::AllocationPhase::start("migration1090_suffix_budget");
+@@ -3909,13 +3931,14 @@
+             || !history.same_authority1086(&issued.source_births1086)
+             || !durable.migration_prepare_matches1090(&binding)
+         {
+-            if !fenced && fixed_target.is_none() && attempt + 1 < max_attempts && (!positive_progress || lease.is_some()) {
++            if !fenced && fixed_target.is_none() && attempt + 1 < max_attempts
++                && (!positive_progress || lease.is_some() || issued.prepared.reuse1086.has_nonlinear_query1104()) {
+                 let advanced = durable.durable_head() > issued.prepared.source.source_revision_id460();
+                 drop(live);
+                 drop(births);
+                 drop(durable);
+                 drop(turn.take());
+-                if !advanced && lease.is_some() {
++                if !advanced && (lease.is_some() || positive_progress) {
+                     return Err(DurableRuntimeCommitError::SchemaAwareTransitionUnavailable { revision: issued.prepared.source.source_revision_id460() });
+                 }
+                 if advanced {
+--- a/crates/kernel-plan/src/test_parts/segment_07.rs
++++ b/crates/kernel-plan/src/test_parts/segment_07.rs
+@@ -22417,7 +22417,7 @@
+         kernel_transport::MigrationRelationRewrite::Query(kernel_transport::RelationRewrite { target_relation, transform: expr.clone() })]);
+     let transport = program.verify(&context, &registry).unwrap();
+     assert!(matches!(transport.relation_slice(target_relation), Some(kernel_transport::MigrationRelationSlice::Query { .. })));
+-    assert_eq!(transport.total_bag_query1102(target_relation).unwrap().source_relation(), source_relation);
++    assert_eq!(transport.bag_occurrence_query1104(target_relation).unwrap().source_relation(), source_relation);
+     let row = |id: i64| vec![Value::I64(id), Value::I64(id.rem_euclid(5))];
+     let rows = (0..n as i64).map(row).collect::<Vec<_>>();
+     let mut model = kernel_model::FiniteModel::default();
+@@ -22513,6 +22513,187 @@
+     drop(cold); let cold = open(); verify(&cold); drop(cold);
+     if mode == 0 { std::fs::remove_dir_all(&file).unwrap(); } else { std::fs::remove_file(&file).unwrap(); }
+     println!("CONT1102_TOTAL_BAG,{n},{mode},{positive},PASS");
++}
++
++#[test]
++fn cont1104_filter_query_two_optimistic_retries() {
++    cont1104_filtered_bag_query(64, 0, false);
++}
++
++#[test]
++fn cont1104_filter_query_positive_credit_all_profiles() {
++    for mode in 0..3 { cont1104_filtered_bag_query(4096, mode, true); }
++}
++
++#[test]
++#[ignore = "scale oracle"]
++fn cont1104_filter_query_positive_credit_scale() {
++    cont1104_filtered_bag_query(32768, 0, true);
++}
++
++fn cont1104_filtered_bag_query(n: usize, mode: u64, positive: bool) {
++    use crate::SourceIssuedFiniteRelationEdit657;
++    let base = 1_104_000 + mode * 100;
++    let dir = durable_test_dir(&format!("cont1104-filtered-bag-{n}-{mode}-{positive}"));
++    let file = if mode == 0 { dir.clone() } else { dir.with_extension("cfmd") };
++    let encryption = if mode == 2 {
++        kernel_durability::StorageEncryption::aes256_gcm_siv(kernel_durability::StorageEncryptionKey::try_new([0x12; 32]).unwrap())
++    } else { kernel_durability::StorageEncryption::None };
++    let (mut context, mut registry, source_relation) = planning_context();
++    let ordering=sid(base+53);
++    context.environment.pin_module(ordering,registry.install_ordering(kernel_semantics::OrderingModule::I64Ascending));
++    let eq = sid(101);
++    let target_relation = sid(base + 50);
++    let mut schema = Schema::new(context.schema.revision);
++    schema.define_relation(RelationDef { id: source_relation, columns: vec![TypeExpr::Scalar(ScalarType::I64); 2],
++        semantics: RelationSemantics::Bag { column_equivalences: vec![eq; 2] } }).unwrap();
++    context.schema = schema;
++    let mut target_context = context.clone();
++    let mut target_schema = Schema::new(SchemaRevisionId::new(base + 50));
++    target_schema.define_relation(RelationDef { id: target_relation, columns: vec![TypeExpr::Scalar(ScalarType::I64)],
++        semantics: RelationSemantics::Bag { column_equivalences: vec![eq] } }).unwrap();
++    target_context.schema = target_schema;
++    let expr = RelExpr::Project { input: Box::new(RelExpr::FilterOrderConst { input: Box::new(RelExpr::FilterEqConst {
++        input: Box::new(RelExpr::FilterEqColumns { input: Box::new(RelExpr::Project { input: Box::new(RelExpr::Scan(source_relation)), columns: vec![1,0,1] }), left_column:0, right_column:2, equivalence:eq }),
++        column: 2, value: Value::I64(1), equivalence: eq,
++    }), column:1, value:Value::I64(-1), ordering, comparison:kernel_query::OrderComparison::Greater }), columns: vec![1] };
++    let program = kernel_transport::SchemaMigrationProgram::new(target_context.clone(), vec![], vec![
++        kernel_transport::MigrationRelationRewrite::Query(kernel_transport::RelationRewrite { target_relation, transform: expr.clone() })]);
++    let transport = program.verify(&context, &registry).unwrap();
++    assert!(matches!(transport.relation_slice(target_relation), Some(kernel_transport::MigrationRelationSlice::Query { .. })));
++    let plan = transport.bag_occurrence_query1104(target_relation).unwrap();
++    assert_eq!(plan.source_relation(), source_relation);
++    assert!(!plan.is_total());
++    let row = |id: i64| vec![Value::I64(id), Value::I64(id.rem_euclid(5))];
++    let rows = (0..n as i64).map(row).collect::<Vec<_>>();
++    let mut model = kernel_model::FiniteModel::default();
++    model.relations.insert(source_relation, rows.clone());
++    let mut physical = PhysicalStore::default();
++    physical.install(source_relation, LayoutBinding::RECOVERY_ROW_STORE, NativeRelation::row_store(rows.clone())).unwrap();
++    let revision = kernel_revision::Revision::build(RevisionId::new(base), &context, &registry,
++        kernel_model::DatabaseState { model, ..Default::default() }).unwrap();
++    let bundle = RuntimeRevisionBundle::build(revision, physical, BTreeMap::from([(source_relation, LayoutBinding::RECOVERY_ROW_STORE)]), &[], &registry).unwrap();
++    let storage = RuntimeStorageOptions::new(if mode == 0 { RuntimeDurabilityBackend::Directory } else { RuntimeDurabilityBackend::SingleFile }).with_encryption(encryption.clone());
++    let full = DurableRuntime::create_with_storage_options(bundle, &file, &registry, &storage).unwrap();
++    full.checkpoint().unwrap();
++    let native = full.into_rowless_authority().unwrap();
++    let pinned = native.snapshot().unwrap();
++    let handles = pinned.physical_direct_root().relation(source_relation).unwrap().occurrence().occurrence_handles_in_logical_order();
++    let commit = |remove, update, create, txid| {
++        let head = native.snapshot().unwrap().revision_id();
++        let effect = native.issue_source_issued_finite_effect657(head, RevisionId::new(head.raw()+1), &[SourceIssuedFiniteRelationEdit657 {
++            relation: source_relation, removed: remove, updated: update, created: create,
++        }]).unwrap();
++        assert!(matches!(native.commit_source_issued_finite655(ClientTransactionId::new(u128::from(txid)), &effect).unwrap(), DurableRuntimeCommitOutcome::Committed(_)));
++    };
++    // A hole exists before initial construction. The deleted value is re-created
++    // after that construction, with a different stable identity but equal projection.
++    commit(vec![(handles[0], row(0))], vec![], vec![], base+1);
++    let complement = DurableMigrationComplement::from_capsule(kernel_lens::ComplementCapsule {
++        source_schema: context.schema.revision, target_schema: target_context.schema.revision,
++        lens_spec: kernel_lens::LensSpecId(sid(base+51)), semantic_pins: kernel_lens::SemanticManifestId(sid(base+52)),
++        encoding_version: 1, complement: Value::Unit,
++    }, kernel_lens::ComplementRetention::Forever);
++    let mut previous_placement = None;
++    let mut first_candidate = None;
++    let mut expected = None;
++    let mut attempts = 0;
++    let mut callback = |attempt: usize, candidate: &crate::runtime_impl::SourceNativeMigrationTarget618| {
++        attempts += 1;
++        let old = candidate.source.physical_root_for_test588();
++        let old_leaf = old.relation(source_relation).unwrap();
++        let new = candidate.target.physical_direct_root().relation(target_relation).unwrap();
++        let old_handles = old_leaf.occurrence().iter_occurrence_handles_in_logical_order()
++            .filter(|h| { let row=old_leaf.row(*h).unwrap(); row[1] == Value::I64(1) && matches!(row[0], Value::I64(v) if v > -1) }).collect::<Vec<_>>();
++        assert_eq!(new.occurrence().occurrence_handles_in_logical_order(), old_handles);
++        assert_eq!(new.occurrence().next_occurrence_slot(), old_leaf.occurrence().next_occurrence_slot());
++        assert!(new.row(handles[0]).is_none());
++        let reader = PinnedDirectRelationRead::bind(&old, old.revision()).unwrap();
++        let rows = expr.evaluate(&reader, &context, &registry).unwrap().into_rows();
++        assert_eq!(new.ordered().unwrap().into_iter().map(|(_,row)| row).collect::<Vec<_>>(), rows);
++        let oracle = crate::DirectRelationSetRoot::recover_source_native_migration393(&old, candidate.target.revision_id(), &target_context, &[], &candidate.images, &registry, &transport).unwrap();
++        assert_eq!(oracle.relation(target_relation).unwrap().occurrence(), new.occurrence());
++        if attempt == 0 {
++            let mut corrupted = candidate.images.clone();
++            corrupted[0].next_occurrence_slot -= 1;
++            assert!(crate::DirectRelationSetRoot::recover_source_native_migration393(&old, candidate.target.revision_id(), &target_context, &[], &corrupted, &registry, &transport).is_err());
++            let mut wrong_order = candidate.images.clone();
++            use crate::rnd_cont62_chunk_authority::{ChunkAuthority62, ChunkCodec, PhysicalShape63};
++            wrong_order[0].bytes = ChunkAuthority62::install_rows(&[PhysicalShape63::Any], rows.iter().rev().cloned(), ChunkCodec::TypedColumnsV3)
++                .unwrap().encode_checkpoint_frames1032().unwrap();
++            assert!(crate::DirectRelationSetRoot::recover_source_native_migration393(&old, candidate.target.revision_id(), &target_context, &[], &wrong_order, &registry, &transport).is_err());
++        }
++        cont1089_verify_semantic_oracle(&candidate.target, &registry);
++        let placement = new.physical_id(handles[16]).unwrap();
++        if let Some(previous) = previous_placement { assert_eq!(placement, previous, "survivor placement changed by dense reinstall"); }
++        previous_placement = Some(placement);
++        expected = Some((old_handles, rows, new.occurrence().next_occurrence_slot()));
++        if attempt == 0 {
++            first_candidate = Some(Arc::clone(new));
++            assert_eq!(new.row(handles[1]), Some(vec![Value::I64(1)]));
++            let budget = native.test_lease_remaining1098();
++            assert_eq!(budget.is_some(), positive);
++            commit(vec![(handles[5], row(5)), (handles[6],row(6))],
++                vec![(handles[1],row(1),row(-1)), (handles[2],row(2),row(101)),
++                     (handles[3],row(3),row(-4)), (handles[11],row(11),row(101))],
++                vec![row(0),row(106)], base+2);
++            if positive {
++                assert_eq!(native.test_lease_remaining1098().unwrap().0, budget.unwrap().0-1);
++                commit(vec![], vec![(handles[1],row(-1),row(201)), (handles[4],row(4),row(201))], vec![row(10)], base+3);
++                assert_eq!(native.test_lease_remaining1098().unwrap().0, budget.unwrap().0-2);
++            }
++        } else if attempt == 1 && !positive {
++            assert!(new.row(handles[1]).is_none());
++            assert_eq!(new.row(handles[2]), Some(vec![Value::I64(101)]));
++            commit(vec![], vec![(handles[1],row(-1),row(201)), (handles[4],row(4),row(201))], vec![row(10)], base+3);
++        }
++        if attempt > 0 {
++            let initial = first_candidate.as_ref().unwrap();
++            assert_eq!(initial.row(handles[1]), Some(vec![Value::I64(1)]));
++            if let Some(reentry) = new.physical_id(handles[1]) {
++                assert_ne!(Some(reentry), initial.physical_id(handles[1]), "private activation must not retain retired physical identity");
++                assert_eq!(new.occurrence().logical_position_of_handle(handles[1]), Some(0));
++            }
++        }
++    };
++    let txid = ClientTransactionId::new(u128::from(base+60));
++    let result = if positive { native.test_migrate_schema_progress1091(txid,&context,&program,&complement,2,&mut callback) }
++        else { native.test_migrate_schema_online1087(txid,&context,&program,&complement,4,&mut callback) }.unwrap();
++    assert!(matches!(result, DurableRuntimeCommitOutcome::Committed(_)));
++    assert_eq!(attempts, if positive {2} else {3});
++    let (expected_handles, expected_rows, expected_frontier) = expected.unwrap();
++    let verify = |runtime: &DurableRuntime<kernel_revision::RowlessRevisionCandidate>| {
++        let snapshot = runtime.snapshot().unwrap();
++        let leaf = snapshot.physical_direct_root().relation(target_relation).unwrap();
++        assert_eq!(leaf.occurrence().occurrence_handles_in_logical_order(), expected_handles);
++        assert_eq!(leaf.occurrence().next_occurrence_slot(), expected_frontier);
++        assert_eq!(leaf.ordered().unwrap().into_iter().map(|(_,r)|r).collect::<Vec<_>>(), expected_rows);
++        assert_eq!(snapshot.revision_id(), RevisionId::new(base+4));
++        for &h in &expected_handles { assert_eq!(runtime.cont408_live_birth_for_test(target_relation,h), Some(RevisionId::new(base+4))); }
++    };
++    verify(&native);
++    assert!(native.test_lease_remaining1098().is_none());
++    assert!(native.cont408_live_birth_for_test(target_relation, handles[3]).is_none());
++    let hidden = kernel_types::StableRowHandle {slot:n, generation:0};
++    assert!(native.cont408_live_birth_for_test(target_relation, hidden).is_none());
++    assert_eq!(pinned.physical_direct_root().relation(source_relation).unwrap().ordered().unwrap().into_iter().map(|(_,r)|r).collect::<Vec<_>>(),rows);
++    drop(pinned); drop(native);
++    let open = || if mode == 0 { DurableRuntime::open_rowless_authority(&file).unwrap() } else { DurableRuntime::open_single_file_rowless_authority558(&file,&encryption).unwrap() };
++    let cold = open(); verify(&cold);
++    cold.checkpoint_rowless458().unwrap(); cold.compact_obsolete_generations_rowless456().unwrap();
++    drop(cold); let cold = open(); verify(&cold);
++    let effect = cold.issue_source_issued_finite_effect657(RevisionId::new(base+4),RevisionId::new(base+5),&[SourceIssuedFiniteRelationEdit657 {
++        relation:target_relation,removed:vec![],updated:vec![],created:vec![vec![Value::I64(999)]],
++    }]).unwrap();
++    cold.commit_source_issued_finite655(ClientTransactionId::new(u128::from(base+61)),&effect).unwrap();
++    let new_handle=kernel_types::StableRowHandle {slot:expected_frontier,generation:0};
++    assert_eq!(cold.cont408_live_birth_for_test(target_relation,new_handle),Some(RevisionId::new(base+5)));
++    assert!(cold.cont408_live_birth_for_test(target_relation,hidden).is_none());
++    drop(cold); let cold=open();
++    assert_eq!(cold.snapshot().unwrap().physical_direct_root().relation(target_relation).unwrap().row(new_handle),Some(vec![Value::I64(999)]));
++    drop(cold);
++    if mode == 0 { std::fs::remove_dir_all(&file).unwrap(); } else { std::fs::remove_file(&file).unwrap(); }
++    println!("CONT1104_FILTERED_BAG,{n},{mode},{positive},PASS");
+ }
+ 
+ #[test]
+@@ -22647,3 +22828,194 @@
+         }
+     }
+ }
++
++
++#[test]
++#[cfg(target_os = "linux")]
++fn cont1104_filter_lease_crash_worker() {
++    if std::env::var_os("CFMD_QUERY_LEASE_WORKER1104").is_none() { return; }
++    let file = std::path::PathBuf::from(std::env::var_os("CFMD_QUERY_LEASE_FILE1104").unwrap());
++    let mode = std::env::var("CFMD_QUERY_LEASE_MODE1104").unwrap().parse::<u64>().unwrap();
++    let base = std::env::var("CFMD_QUERY_LEASE_BASE1104").unwrap().parse::<u64>().unwrap();
++    let encryption = if mode == 2 { kernel_durability::StorageEncryption::aes256_gcm_siv(kernel_durability::StorageEncryptionKey::try_new([0x22;32]).unwrap()) } else { kernel_durability::StorageEncryption::None };
++    let native = if mode == 0 { DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_rowless_authority(&file).unwrap() } else { DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_single_file_rowless_authority558(&file,&encryption).unwrap() };
++    let old = native.snapshot().unwrap();
++    let context = old.source_semantic_context460().clone();
++    let relation = context.schema.relations().next().unwrap().id;
++    let target_relation = sid(base+50);
++    let def = context.schema.relation(relation).unwrap();
++    let mut target = context.clone();
++    let mut schema = Schema::new(SchemaRevisionId::new(base+50));
++    schema.define_relation(RelationDef { id: target_relation, columns: def.columns.clone(), semantics: def.semantics.clone() }).unwrap();
++    target.schema = schema;
++    let program = kernel_transport::SchemaMigrationProgram::new(target,vec![],vec![kernel_transport::MigrationRelationRewrite::Query(kernel_transport::RelationRewrite { target_relation, transform: RelExpr::FilterEqConst { input: Box::new(RelExpr::Scan(relation)), column: 0, value: Value::I64(7), equivalence: sid(101) } })]);
++    let complement = DurableMigrationComplement::from_capsule(kernel_lens::ComplementCapsule {
++        source_schema: context.schema.revision, target_schema: program.target().schema.revision,
++        lens_spec: kernel_lens::LensSpecId(sid(base+20)), semantic_pins: kernel_lens::SemanticManifestId(sid(base+21)), encoding_version: 1, complement: Value::Unit,
++    },kernel_lens::ComplementRetention::Forever);
++    let handle = old.physical_direct_root().relation(relation).unwrap().occurrence().occurrence_handles_in_logical_order()[0];
++    native.test_migrate_schema_progress1091(ClientTransactionId::new(u128::from(base+2)),&context,&program,&complement,2,|attempt,candidate| {
++        if attempt == 0 {
++            let credits = native.test_lease_remaining1098().expect("Query lease");
++            let effect = native.issue_source_issued_finite_effect657(RevisionId::new(base),RevisionId::new(base+1),
++                &[crate::SourceIssuedFiniteRelationEdit657 { relation, removed: vec![], updated: vec![(handle,vec![Value::I64(8)],vec![Value::I64(7)]), (kernel_types::StableRowHandle { slot: 1, generation: 0 },vec![Value::I64(7)],vec![Value::I64(8)])], created: vec![vec![Value::I64(8)]] }]).unwrap();
++            native.commit_source_issued_finite655(ClientTransactionId::new(u128::from(base+1)),&effect).unwrap();
++            assert_eq!(native.test_lease_remaining1098().unwrap().0,credits.0-1);
++        } else {
++            assert_eq!(attempt,1);
++            assert_eq!(candidate.source.revision_id(),RevisionId::new(base+1));
++            let leaf = candidate.target.physical_direct_root().relation(target_relation).unwrap();
++            assert_eq!(leaf.row(handle), Some(vec![Value::I64(7)]));
++            assert_eq!(leaf.occurrence().logical_position_of_handle(handle), Some(0));
++            assert!(leaf.row(kernel_types::StableRowHandle {slot:1,generation:0}).is_none());
++        }
++    }).unwrap();
++    panic!("Query lease worker missed killpoint");
++}
++
++#[test]
++#[cfg(target_os = "linux")]
++fn cont1104_filter_lease_staging_wal_crash_all_profiles() {
++    for mode in 0..3_u64 {
++        for (index,point) in ["extent_reserved","extent_partial","extent_staged","before_prepare","after_prepare","after_commit"].into_iter().enumerate() {
++            let base = 1_105_000+mode*1000+100*index as u64;
++            let dir = durable_test_dir(&format!("cont1104-query-lease-crash-{mode}-{point}"));
++            let file = if mode==0 { dir.clone() } else { dir.with_extension("cfmd") };
++            let encryption = if mode==2 { kernel_durability::StorageEncryption::aes256_gcm_siv(kernel_durability::StorageEncryptionKey::try_new([0x22;32]).unwrap()) } else { kernel_durability::StorageEncryption::None };
++            let (context,registry,relation) = planning_context();
++            let mut rows = vec![vec![Value::I64(7)];4096]; rows[0][0] = Value::I64(8);
++            let mut model = kernel_model::FiniteModel::default(); model.relations.insert(relation,rows.clone());
++            let mut physical = PhysicalStore::default(); physical.install(relation,LayoutBinding::RECOVERY_ROW_STORE,NativeRelation::row_store(rows.clone())).unwrap();
++            let revision = kernel_revision::Revision::build(RevisionId::new(base),&context,&registry,kernel_model::DatabaseState { model,..Default::default() }).unwrap();
++            let bundle=RuntimeRevisionBundle::build(revision,physical,BTreeMap::from([(relation,LayoutBinding::RECOVERY_ROW_STORE)]),&[],&registry).unwrap();
++            let storage=RuntimeStorageOptions::new(if mode==0 { RuntimeDurabilityBackend::Directory } else { RuntimeDurabilityBackend::SingleFile }).with_encryption(encryption.clone());
++            let full=DurableRuntime::create_with_storage_options(bundle,&file,&registry,&storage).unwrap();full.checkpoint().unwrap();
++            let initial=full.snapshot().unwrap().physical_direct_root().relation(relation).unwrap().occurrence().occurrence_handles_in_logical_order();
++            drop(full);
++            let marker=dir.with_extension("marker1104");
++            let mut child=Command::new(std::env::current_exe().unwrap()).arg("--exact").arg("tests::cont1104_filter_lease_crash_worker").arg("--nocapture")
++                .env("CFMD_QUERY_LEASE_WORKER1104","1").env("CFMD_QUERY_LEASE_FILE1104",&file)
++                .env("CFMD_QUERY_LEASE_MODE1104",mode.to_string()).env("CFMD_QUERY_LEASE_BASE1104",base.to_string())
++                .env("CFMD_NATIVE_MIGRATION_FAULT630",point).env("CFMD_NATIVE_MIGRATION_MARKER630",&marker).spawn().unwrap();
++            let deadline=std::time::Instant::now()+std::time::Duration::from_secs(40);
++            while !marker.is_file() {
++                if let Some(status)=child.try_wait().unwrap() { panic!("Query lease worker exited before {mode}/{point}: {status}"); }
++                if std::time::Instant::now()>=deadline { child.kill().unwrap();child.wait().unwrap();panic!("Query lease boundary timeout {mode}/{point}"); }
++                std::thread::sleep(std::time::Duration::from_millis(5));
++            }
++            child.kill().unwrap();child.wait().unwrap();std::fs::remove_file(marker).unwrap();
++            let committed=point=="after_commit";
++            let cold=if mode==0 { DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_rowless_authority(&file).unwrap() }
++                else { DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_single_file_rowless_authority558(&file,&encryption).unwrap() };
++            let head=cold.snapshot().unwrap();
++            assert_eq!(head.revision_id(),RevisionId::new(base+1+u64::from(committed)),"{mode}/{point}");
++            assert_eq!(head.source_semantic_context460().schema.revision,if committed {SchemaRevisionId::new(base+50)} else {context.schema.revision});
++            let leaf=head.physical_direct_root().relation(if committed {sid(base+50)} else {relation}).unwrap();
++            let handles=leaf.occurrence().occurrence_handles_in_logical_order();
++            let mut expected_rows = rows.clone();
++            expected_rows[0][0] = Value::I64(7);
++            expected_rows[1][0] = Value::I64(8);
++            expected_rows.push(vec![Value::I64(8)]);
++            let hidden = kernel_types::StableRowHandle { slot: initial.len(), generation: 0 };
++            let mut expected_handles = initial.clone(); expected_handles.push(hidden);
++            if committed {
++                expected_rows.retain(|r| r[0] == Value::I64(7));
++                expected_handles.retain(|h| *h != initial[1] && *h != hidden);
++                assert!(leaf.row(initial[1]).is_none()); assert!(leaf.row(hidden).is_none());
++            }
++            assert_eq!(handles, expected_handles);
++            assert_eq!(leaf.row(initial[0]), Some(vec![Value::I64(7)]));
++            assert_eq!(leaf.occurrence().next_occurrence_slot(),initial.len()+1);
++            assert_eq!(leaf.ordered().unwrap().into_iter().map(|(_,r)|r).collect::<Vec<_>>(),expected_rows);
++            cont1089_verify_semantic_oracle(head.root(),&registry);
++            assert!(cold.test_lease_remaining1098().is_none());
++            drop(head);drop(cold);
++            if mode==0 {std::fs::remove_dir_all(&file).unwrap();} else {std::fs::remove_file(&file).unwrap();}
++            println!("CONT1104_FILTER_LEASE_CRASH,{mode},{point},PASS");
++        }
++    }
++}
++
++#[test]
++fn cont1104_arbitrary_query_dependency_lift() {
++    let (mut context, registry, left, right, eq) = two_relation_context();
++    let other = sid(1_104_501);
++    let output = sid(1_104_502);
++    context.schema.define_relation(RelationDef { id: other, columns: vec![TypeExpr::Scalar(ScalarType::I64)],
++        semantics: RelationSemantics::Bag { column_equivalences: vec![eq] } }).unwrap();
++    let mut target = context.clone();
++    let mut schema = Schema::new(SchemaRevisionId::new(1_104_501));
++    schema.define_relation(context.schema.relation(other).unwrap().clone()).unwrap();
++    schema.define_relation(RelationDef { id: output, columns: vec![TypeExpr::Scalar(ScalarType::I64);2],
++        semantics: RelationSemantics::Bag { column_equivalences: vec![eq;2] } }).unwrap();
++    target.schema = schema;
++    let query = RelExpr::JoinEq { left: Box::new(RelExpr::Scan(left)), right: Box::new(RelExpr::Scan(right)),
++        left_column: 0, right_column: 0, equivalence: eq };
++    let program = kernel_transport::SchemaMigrationProgram::new(target.clone(), vec![], vec![
++        kernel_transport::MigrationRelationRewrite::Query(kernel_transport::RelationRewrite {target_relation:output,transform:query.clone()})]);
++    let transport = program.verify(&context,&registry).unwrap();
++    assert!(transport.bag_occurrence_query1104(output).is_none());
++    let base = RevisionId::new(1_104_500);
++    let dir = durable_test_dir("cont1104-arbitrary-query-dependency-lift");
++    let row = |v| vec![Value::I64(v)];
++    let mut model = kernel_model::FiniteModel::default();
++    let mut physical = PhysicalStore::default();
++    let mut layouts = BTreeMap::new();
++    for (relation, rows) in [(left,vec![row(1),row(1),row(2)]),(right,vec![row(1),row(1)]),(other,vec![row(0)])] {
++        model.relations.insert(relation,rows.clone());
++        physical.install(relation,LayoutBinding::RECOVERY_ROW_STORE,NativeRelation::row_store(rows)).unwrap();
++        layouts.insert(relation,LayoutBinding::RECOVERY_ROW_STORE);
++    }
++    let revision=kernel_revision::Revision::build(base,&context,&registry,kernel_model::DatabaseState {model,..Default::default()}).unwrap();
++    let bundle=RuntimeRevisionBundle::build(revision,physical,layouts,&[],&registry).unwrap();
++    let full=DurableRuntime::create(bundle,&dir,&registry).unwrap(); full.checkpoint().unwrap();
++    let native=full.into_rowless_authority().unwrap();
++    let complement=DurableMigrationComplement::from_capsule(kernel_lens::ComplementCapsule {
++        source_schema:context.schema.revision,target_schema:target.schema.revision,lens_spec:kernel_lens::LensSpecId(sid(1_104_503)),
++        semantic_pins:kernel_lens::SemanticManifestId(sid(1_104_504)),encoding_version:1,complement:Value::Unit,
++    },kernel_lens::ComplementRetention::Forever);
++    let mut changed_callbacks=0;
++    let rejected=native.test_migrate_schema_progress1091(ClientTransactionId::new(1_104_510),&context,&program,&complement,3,|attempt,_| {
++        assert_eq!(attempt,0); changed_callbacks+=1;
++        assert!(native.test_lease_remaining1098().is_none());
++        let effect=native.issue_source_issued_finite_effect657(base,RevisionId::new(base.raw()+1),&[crate::SourceIssuedFiniteRelationEdit657 {
++            relation:left,removed:vec![],updated:vec![],created:vec![row(1)],
++        }]).unwrap();
++        native.commit_source_issued_finite655(ClientTransactionId::new(1_104_511),&effect).unwrap();
++    });
++    assert!(matches!(rejected,Err(DurableRuntimeCommitError::SchemaAwareTransitionUnavailable{..})),"{rejected:?}");
++    assert_eq!(changed_callbacks,1);
++    assert_eq!(native.snapshot().unwrap().revision_id(),RevisionId::new(base.raw()+1));
++    let base=RevisionId::new(base.raw()+1);
++    let mut previous: Option<Arc<crate::DirectRelationRoot>>=None;
++    let mut attempts=0;
++    native.test_migrate_schema_progress1091(ClientTransactionId::new(1_104_500),&context,&program,&complement,3,|attempt,candidate| {
++        attempts+=1;
++        assert!(native.test_lease_remaining1098().is_none());
++        let leaf=candidate.target.physical_direct_root().relation(output).unwrap();
++        let source=candidate.source.physical_root_for_test588();
++        let reader=PinnedDirectRelationRead::bind(&source,source.revision()).unwrap();
++        assert_eq!(leaf.ordered().unwrap().into_iter().map(|(_,r)|r).collect::<Vec<_>>(),query.evaluate(&reader,&context,&registry).unwrap().into_rows());
++        if let Some(old)=previous.as_ref() {
++            assert!(leaf.certifies_unchanged_epoch_lift_from(old,leaf.revision(),&target),"unchanged nonlinear output owner rebuilt");
++        } else {
++            previous=Some(Arc::clone(leaf));
++            let effect=native.issue_source_issued_finite_effect657(base,RevisionId::new(base.raw()+1),&[crate::SourceIssuedFiniteRelationEdit657 {
++                relation:other,removed:vec![],updated:vec![],created:vec![row(9)],
++            }]).unwrap();
++            native.commit_source_issued_finite655(ClientTransactionId::new(1_104_501),&effect).unwrap();
++        }
++        assert!(attempt<=1);
++        cont1089_verify_semantic_oracle(&candidate.target,&registry);
++    }).unwrap();
++    assert_eq!(attempts,2);
++    drop(native);
++    let cold=DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_rowless_authority(&dir).unwrap();
++    let head=cold.snapshot().unwrap();
++    assert_eq!(head.revision_id(),RevisionId::new(base.raw()+2));
++    assert_eq!(head.physical_direct_root().relation(output).unwrap().occurrence().occurrence_count(),6);
++    assert_eq!(head.physical_direct_root().relation(other).unwrap().occurrence().occurrence_count(),2);
++    cont1089_verify_semantic_oracle(head.root(),&registry);
++    drop(head);drop(cold);std::fs::remove_dir_all(dir).unwrap();
++    println!("CONT1104_ARBITRARY_QUERY,unchanged_dependencies,Join,PASS");
++}
+--- a/crates/kernel-query/src/linear_island.rs
++++ b/crates/kernel-query/src/linear_island.rs
+@@ -36,6 +36,36 @@
+ }
+ 
+ impl LinearIslandNormalForm {
++    /// A verified, single-source Bag occurrence pipeline. All intermediate
++    /// projections preserve multiplicity; predicates preserve source order.
++    pub fn compile_bag_occurrence1104(
++        expr: &RelExpr, context: &kernel_schema::SemanticContext,
++    ) -> Option<(kernel_types::SemanticId, Self)> {
++        let mut cursor = expr;
++        let mut steps = Vec::new();
++        loop {
++            let (input, step) = match cursor {
++                RelExpr::Scan(relation) => {
++                    let def = context.schema.relation(*relation)?;
++                    if !matches!(def.semantics, kernel_schema::RelationSemantics::Bag { .. }) { return None; }
++                    steps.reverse();
++                    return Some((*relation, compile_normal_form(def.columns.len(), &steps).ok()?));
++                }
++                RelExpr::Project { input, columns } => (input, LinearStep::ProjectBag { columns: columns.clone() }),
++                RelExpr::FilterEqConst { input, column, value, equivalence } => (input,
++                    LinearStep::FilterEqConst { column: *column, value: value.clone(), equivalence: *equivalence }),
++                RelExpr::FilterEqColumns { input, left_column, right_column, equivalence } => (input,
++                    LinearStep::FilterEqColumns { left_column: *left_column, right_column: *right_column, equivalence: *equivalence }),
++                RelExpr::FilterOrderConst { input, column, value, ordering, comparison } => (input,
++                    LinearStep::FilterOrderConst { column: *column, value: value.clone(), ordering: *ordering, comparison: *comparison }),
++                RelExpr::PromoteToBag(input) => (input, LinearStep::PromoteToBag),
++                _ => return None,
++            };
++            steps.push(step);
++            cursor = input;
++        }
++    }
++
+     #[must_use]
+     pub const fn input_width(&self) -> usize {
+         self.input_width
+@@ -72,9 +102,9 @@
+         error.map_or(Ok(output), Err)
+     }
+ 
+-    fn project_if_accepted(
++    pub fn project_if_accepted(
+         &self,
+-        row: &Row,
++        row: &[Value],
+         context: &kernel_schema::SemanticContext,
+         registry: &kernel_semantics::SemanticRegistry,
+     ) -> Result<Option<Row>, RelQueryError> {
+--- a/crates/kernel-query/src/relation_state.rs
++++ b/crates/kernel-query/src/relation_state.rs
+@@ -3623,6 +3623,35 @@
+         created: &[Row],
+         _registry: &kernel_semantics::SemanticRegistry,
+     ) -> Result<RelationBaseMixedAdvance652, RelQueryError> {
++        self.advance_mixed_with_births1104(target_revision, removed, updated, created, None)
++    }
++
++    /// Private migration candidates may carry source provenance through a
++    /// predicate transition. This is not an ordinary committed birth issuer:
++    /// the enclosing migration must bind the handles to the exact source
++    /// causal prefix and issue a fresh target epoch only at publication.
++    pub fn advance_private_query_mixed1104(
++        &self, target_revision: kernel_types::RevisionId,
++        removed: &[(OccurrenceHandle, Row)], updated: &[(OccurrenceHandle, Row, Row)],
++        created: &[Row], source_handles: &[OccurrenceHandle], source_frontier: usize,
++    ) -> Result<Self, RelQueryError> {
++        if source_handles.len() != created.len() || source_frontier < self.next_occurrence_slot
++            || source_handles.iter().any(|h| h.generation != 0 || h.slot >= source_frontier) {
++            return Err(RelQueryError::InconsistentIncrementalDelta);
++        }
++        if removed.is_empty() && updated.is_empty() && created.is_empty() {
++            return self.identity_lift_unchanged_revision(target_revision, self.semantic_context())?
++                .restore_checkpoint_frontier1048(source_frontier);
++        }
++        Ok(self.advance_mixed_with_births1104(target_revision, removed, updated, created,
++            Some((source_handles, source_frontier)))?.successor)
++    }
++
++    fn advance_mixed_with_births1104(
++        &self, target_revision: kernel_types::RevisionId,
++        removed: &[(OccurrenceHandle, Row)], updated: &[(OccurrenceHandle, Row, Row)],
++        created: &[Row], private_births: Option<(&[OccurrenceHandle], usize)>,
++    ) -> Result<RelationBaseMixedAdvance652, RelQueryError> {
+         if target_revision <= self.revision
+             || (removed.is_empty() && updated.is_empty() && created.is_empty())
+         {
+@@ -3665,16 +3694,27 @@
+         }
+         let mut next_slot = self.next_occurrence_slot;
+         let mut created_handles = Vec::with_capacity(created.len());
+-        for row in created {
++        for (index, row) in created.iter().enumerate() {
+             let key = self.canonical_key(row)?;
+-            let handle = OccurrenceHandle { slot: next_slot, generation: 0 };
+-            next_slot = next_slot.checked_add(1).ok_or(RelQueryError::DerivedIdentityExhausted)?;
++            let handle = if let Some((handles, frontier)) = private_births {
++                let handle = handles[index];
++                if !seen.insert(handle) || self.ordered_occurrences.contains_key(&handle) {
++                    return Err(RelQueryError::InconsistentIncrementalDelta);
++                }
++                next_slot = frontier;
++                handle
++            } else {
++                let handle = OccurrenceHandle { slot: next_slot, generation: 0 };
++                next_slot = next_slot.checked_add(1).ok_or(RelQueryError::DerivedIdentityExhausted)?;
++                handle
++            };
+             actions.entry(key.clone()).or_default().append.push(handle);
+             ordered_patch.push((handle, (None, Some(key))));
+             created_handles.push(handle);
+             new_rows.push(row.clone());
+             new_handles.push(handle);
+         }
++        if let Some((_, frontier)) = private_births { next_slot = frontier; }
+         let set_semantics = matches!(self.result_type.semantics,
+             kernel_schema::RelationSemantics::Set { .. });
+         let class_phase = cfmd_allocator::AllocationPhase::start("b11103_native_classes");
+--- a/crates/kernel-transport/src/typed.rs
++++ b/crates/kernel-transport/src/typed.rs
+@@ -437,16 +437,19 @@
+     },
+ }
+ 
+-/// Verified total occurrence projection, derived from a typed Query.
++/// Source-ordered, occurrence-preserving partial or total Bag projection.
+ #[derive(Debug, Clone, PartialEq, Eq)]
+-pub struct TotalBagQuery1102 {
++pub struct BagOccurrenceQuery1104 {
+     source_relation: kernel_types::SemanticId,
+-    columns: Vec<usize>,
+-}
+-impl TotalBagQuery1102 {
++    program: kernel_query::LinearIslandNormalForm,
++}
++impl BagOccurrenceQuery1104 {
+     pub fn source_relation(&self) -> kernel_types::SemanticId { self.source_relation }
+-    pub fn project(&self, row: &[Value]) -> Result<kernel_query::Row, RelQueryError> {
+-        self.columns.iter().map(|i| row.get(*i).cloned().ok_or(RelQueryError::ColumnOutOfBounds)).collect()
++    pub fn is_total(&self) -> bool { self.program.predicates().is_empty() }
++    pub fn predicate_count(&self) -> usize { self.program.predicates().len() }
++    pub fn project(&self, row: &[Value], context: &SemanticContext, registry: &SemanticRegistry)
++        -> Result<Option<kernel_query::Row>, RelQueryError> {
++        self.program.project_if_accepted(row, context, registry)
+     }
+ }
+ 
+@@ -2214,28 +2217,24 @@
+         }
+     }
+ 
+-    /// Total Bag Scan/Project preserves one occurrence per source row and source order.
+-    pub fn total_bag_query1102(&self, target_relation: kernel_types::SemanticId) -> Option<TotalBagQuery1102> {
+-        fn compile(expr: &RelExpr, context: &SemanticContext) -> Option<TotalBagQuery1102> {
+-            match expr {
+-                RelExpr::Scan(source) => {
+-                    let def = context.schema.relation(*source)?;
+-                    if !matches!(def.semantics, kernel_schema::RelationSemantics::Bag { .. }) { return None; }
+-                    Some(TotalBagQuery1102 { source_relation: *source, columns: (0..def.columns.len()).collect() })
+-                }
+-                RelExpr::Project { input, columns } => {
+-                    let prior = compile(input, context)?;
+-                    Some(TotalBagQuery1102 { source_relation: prior.source_relation,
+-                        columns: columns.iter().map(|i| prior.columns.get(*i).copied()).collect::<Option<Vec<_>>>()? })
+-                }
+-                _ => None,
+-            }
+-        }
++    /// Source-ordered Scan/Filter/Project over a Bag. Partial pipelines are
++    /// restricted to non-reference scalar rows until rank-based reference
++    /// consumers support middle insertion. A total projection keeps its prior scope.
++    pub fn bag_occurrence_query1104(&self, target_relation: kernel_types::SemanticId) -> Option<BagOccurrenceQuery1104> {
+         self.relation_rewrites.iter().find_map(|item| {
+             let PreparedMigrationRelationRewrite::Query { rewrite, .. } = item else { return None; };
+             if rewrite.target_relation != target_relation || !matches!(rewrite.transform.result_type().semantics,
+                 kernel_schema::RelationSemantics::Bag { .. }) { return None; }
+-            compile(rewrite.transform.expression(), &self.source)
++            let (source_relation, program) = kernel_query::LinearIslandNormalForm::compile_bag_occurrence1104(
++                rewrite.transform.expression(), &self.source)?;
++            if !program.predicates().is_empty() {
++                use kernel_schema::{TypeExpr, ScalarType};
++                let scalar = |ty: &TypeExpr| matches!(ty, TypeExpr::Scalar(ScalarType::Unit | ScalarType::Bool |
++                    ScalarType::I64 | ScalarType::F64 | ScalarType::Text));
++                if !self.source.schema.relation(source_relation)?.columns.iter().all(scalar)
++                    || !self.target.schema.relation(target_relation)?.columns.iter().all(scalar) { return None; }
++            }
++            Some(BagOccurrenceQuery1104 { source_relation, program })
+         })
+     }
+ 
+@@ -2626,23 +2625,35 @@
+         let mut state = self.transport_state(source.state(), registry)?;
+         // Total occurrence rewrites preserve coordinates, not the old epoch birth.
+         for rewrite in &self.relation_rewrites {
+-            let (source_relation, target_relation) = match rewrite {
+-                PreparedMigrationRelationRewrite::Rows { source_relation, target_relation, .. } => (*source_relation, *target_relation),
++            let (source_relation, target_relation, query) = match rewrite {
++                PreparedMigrationRelationRewrite::Rows { source_relation, target_relation, .. } => (*source_relation, *target_relation, None),
+                 PreparedMigrationRelationRewrite::Query { rewrite, .. } => {
+-                    let Some(total) = self.total_bag_query1102(rewrite.target_relation) else { continue; };
+-                    (total.source_relation(), rewrite.target_relation)
++                    let Some(query) = self.bag_occurrence_query1104(rewrite.target_relation) else { continue; };
++                    (query.source_relation(), rewrite.target_relation, Some(query))
+                 }
+             };
+             let Some(rows) = source.state().model.relations.get(&source_relation) else { continue; };
+             if !rows.is_carrier_owned() { continue; }
+             let projected = state.model.relations.materialize_owned(&target_relation).unwrap_or_default();
+-            let carriers = projected.into_iter().enumerate().map(|(rank, row)| {
++            let mut projected = projected.into_iter();
++            let mut carriers = Vec::new();
++            for rank in 0..rows.len() {
+                 let old = rows.carrier_at(rank).ok_or(TransportError::SourceRevisionMismatch)?;
+-                Ok(std::sync::Arc::new(kernel_model::Carrier::new_relation_occurrence(
+-                    target_relation, std::sync::Arc::new(row), target_id, old.occurrence(), std::sync::Arc::from([]),
+-                )))
+-            }).collect::<Result<Vec<_>, TransportError>>()?;
+-            if carriers.len() != rows.len() || !state.model.relations.insert_carriers(target_relation, carriers) {
++                if let Some(plan) = &query {
++                    let row = old.relation_row().ok_or(TransportError::SourceRevisionMismatch)?;
++                    let Some(expected) = plan.project(row, &self.source, registry)
++                        .map_err(TransportError::RelationTransformExecution)? else { continue; };
++                    let row = projected.next().ok_or(TransportError::SourceRevisionMismatch)?;
++                    if expected != row { return Err(TransportError::SourceRevisionMismatch); }
++                    carriers.push(Arc::new(kernel_model::Carrier::new_relation_occurrence(
++                        target_relation, Arc::new(row), target_id, old.occurrence(), Arc::from([]))));
++                } else {
++                    let row = projected.next().ok_or(TransportError::SourceRevisionMismatch)?;
++                    carriers.push(Arc::new(kernel_model::Carrier::new_relation_occurrence(
++                        target_relation, Arc::new(row), target_id, old.occurrence(), Arc::from([]))));
++                }
++            }
++            if projected.next().is_some() || !state.model.relations.insert_carriers(target_relation, carriers) {
+                 return Err(TransportError::SourceRevisionMismatch);
+             }
+         }

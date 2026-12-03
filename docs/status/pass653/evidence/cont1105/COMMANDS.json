@@ -1,0 +1,294 @@
+{
+  "check1105": {
+    "exit": "101",
+    "tests": [],
+    "markers": [],
+    "registered_ok": 0,
+    "errors": [
+      "error[E0658]: use of unstable library feature `allocator_ext`",
+      "error[E0599]: the method `iter` exists for struct `PersistentOrdMap<Arc<OccurrenceOrder1105, PersistentAllocation>, _>`, but its trait bounds were not satisfied",
+      "error[E0658]: use of unstable library feature `allocator_ext`",
+      "error[E0277]: the trait bound `PersistentAllocation: AllocatorClone` is not satisfied",
+      "error[E0277]: the trait bound `PersistentAllocation: AllocatorClone` is not satisfied",
+      "error[E0277]: the trait bound `PersistentAllocation: AllocatorClone` is not satisfied",
+      "error[E0277]: the trait bound `PersistentAllocation: AllocatorClone` is not satisfied",
+      "error[E0277]: the trait bound `PersistentAllocation: AllocatorClone` is not satisfied",
+      "error[E0277]: the trait bound `PersistentAllocation: AllocatorClone` is not satisfied",
+      "error[E0277]: the trait bound `PersistentAllocation: AllocatorClone` is not satisfied",
+      "error[E0277]: the trait bound `PersistentAllocation: AllocatorClone` is not satisfied",
+      "error[E0277]: the trait bound `PersistentAllocation: AllocatorClone` is not satisfied"
+    ]
+  },
+  "check1105b": {
+    "exit": "0",
+    "tests": [],
+    "markers": [],
+    "registered_ok": 0,
+    "errors": []
+  },
+  "check1105c": {
+    "exit": "0",
+    "tests": [],
+    "markers": [],
+    "registered_ok": 0,
+    "errors": []
+  },
+  "check1105workspace": {
+    "exit": "101",
+    "tests": [],
+    "markers": [],
+    "registered_ok": 0,
+    "errors": [
+      "error[E0599]: no method named `source_relations` found for struct `Arc<RelDifferentialProgram>` in the current scope",
+      "error: could not compile `kernel-plan` (lib) due to 1 previous error; 16 warnings emitted"
+    ]
+  },
+  "check1105workspaceb": {
+    "exit": "0",
+    "tests": [],
+    "markers": [],
+    "registered_ok": 0,
+    "errors": []
+  },
+  "test1105a": {
+    "exit": "101",
+    "tests": [],
+    "markers": [],
+    "registered_ok": 0,
+    "errors": [
+      "error[E0425]: cannot find function `setup` in this scope",
+      "error[E0422]: cannot find struct, variant or union type `StableRowHandle` in this scope",
+      "error[E0433]: cannot find type `Arc` in this scope",
+      "error[E0425]: cannot find type `StableRowHandle` in this scope",
+      "error[E0425]: cannot find function `setup` in this scope",
+      "error[E0433]: cannot find type `Arc` in this scope",
+      "error[E0422]: cannot find struct, variant or union type `StableRowHandle` in this scope",
+      "error[E0433]: cannot find type `OrderingModule` in this scope",
+      "error[E0433]: cannot find type `FiniteModel` in this scope",
+      "error: could not compile `kernel-query` (lib test) due to 9 previous errors"
+    ]
+  },
+  "test1105b": {
+    "exit": "0",
+    "tests": [
+      [
+        "2",
+        "0",
+        "0"
+      ]
+    ],
+    "markers": [
+      "test relational_tests::cont1105_join_fanout_budget_and_fixed_suffix ... CONT1105_FANOUT,4096,fixed_work=7,oversized_rejected,PASS",
+      "CONT1105_FANOUT,32768,fixed_work=7,oversized_rejected,PASS",
+      "test relational_tests::cont1105_ordered_graph_all_operator_compositions ... CONT1105_ORDERED_GRAPH,18 expressions,70 two-source transitions,PASS"
+    ],
+    "registered_ok": 0,
+    "errors": []
+  },
+  "build1105plan": {
+    "exit": "0",
+    "tests": [],
+    "markers": [],
+    "registered_ok": 0,
+    "errors": []
+  },
+  "plan1105new": {
+    "exit": "0",
+    "tests": [
+      [
+        "1",
+        "0",
+        "0"
+      ]
+    ],
+    "markers": [
+      "test tests::cont1105_ordered_query_changed_dependencies ... CONT1105_QUERY_RETRY,0,false,two_retries,PASS",
+      "CONT1105_QUERY_RETRY,0,true,two_retries,PASS",
+      "CONT1105_QUERY_RETRY,1,false,two_retries,PASS",
+      "CONT1105_QUERY_RETRY,1,true,two_retries,PASS",
+      "CONT1105_QUERY_RETRY,2,false,two_retries,PASS",
+      "CONT1105_QUERY_RETRY,2,true,two_retries,PASS"
+    ],
+    "registered_ok": 0,
+    "errors": []
+  },
+  "query1105final": {
+    "exit": "0",
+    "tests": [
+      [
+        "371",
+        "0",
+        "21"
+      ]
+    ],
+    "markers": [],
+    "registered_ok": 371,
+    "errors": []
+  },
+  "transport1105": {
+    "exit": "0",
+    "tests": [
+      [
+        "36",
+        "0",
+        "0"
+      ]
+    ],
+    "markers": [],
+    "registered_ok": 36,
+    "errors": []
+  },
+  "alltargets1105": {
+    "exit": "0",
+    "tests": [],
+    "markers": [],
+    "registered_ok": 0,
+    "errors": []
+  },
+  "build1105crash": {
+    "exit": "0",
+    "tests": [],
+    "markers": [],
+    "registered_ok": 0,
+    "errors": []
+  },
+  "crash1105": {
+    "exit": "0",
+    "tests": [
+      [
+        "1",
+        "0",
+        "0"
+      ]
+    ],
+    "markers": [
+      "CONT1105_UNION_CRASH,0,extent_reserved,PASS",
+      "CONT1105_UNION_CRASH,0,extent_partial,PASS",
+      "CONT1105_UNION_CRASH,0,extent_staged,PASS",
+      "CONT1105_UNION_CRASH,0,before_prepare,PASS",
+      "CONT1105_UNION_CRASH,0,after_prepare,PASS",
+      "CONT1105_UNION_CRASH,0,after_commit,PASS",
+      "CONT1105_UNION_CRASH,1,extent_reserved,PASS",
+      "CONT1105_UNION_CRASH,1,extent_partial,PASS",
+      "CONT1105_UNION_CRASH,1,extent_staged,PASS",
+      "CONT1105_UNION_CRASH,1,before_prepare,PASS",
+      "CONT1105_UNION_CRASH,1,after_prepare,PASS",
+      "CONT1105_UNION_CRASH,1,after_commit,PASS",
+      "CONT1105_UNION_CRASH,2,extent_reserved,PASS",
+      "CONT1105_UNION_CRASH,2,extent_partial,PASS",
+      "CONT1105_UNION_CRASH,2,extent_staged,PASS",
+      "CONT1105_UNION_CRASH,2,before_prepare,PASS",
+      "CONT1105_UNION_CRASH,2,after_prepare,PASS",
+      "CONT1105_UNION_CRASH,2,after_commit,PASS"
+    ],
+    "registered_ok": 0,
+    "errors": []
+  },
+  "profile1105": {
+    "exit": "0",
+    "tests": [
+      [
+        "1",
+        "0",
+        "0"
+      ]
+    ],
+    "markers": [
+      "CONT1105_FANOUT,4096,fixed_work=7,oversized_rejected,PASS",
+      "CONT1105_FANOUT,32768,fixed_work=7,oversized_rejected,PASS"
+    ],
+    "registered_ok": 0,
+    "errors": []
+  },
+  "reg1105-cont1104_arbitrary_query_dependency_lift": {
+    "exit": "0",
+    "tests": [
+      [
+        "1",
+        "0",
+        "0"
+      ]
+    ],
+    "markers": [],
+    "registered_ok": 1,
+    "errors": []
+  },
+  "reg1105-migration": {
+    "exit": "0",
+    "tests": [
+      [
+        "25",
+        "0",
+        "0"
+      ]
+    ],
+    "markers": [],
+    "registered_ok": 24,
+    "errors": []
+  },
+  "reg1105-rowlocal": {
+    "exit": "0",
+    "tests": [
+      [
+        "14",
+        "0",
+        "0"
+      ]
+    ],
+    "markers": [],
+    "registered_ok": 13,
+    "errors": []
+  },
+  "reg1105-inverse": {
+    "exit": "0",
+    "tests": [
+      [
+        "36",
+        "0",
+        "0"
+      ]
+    ],
+    "markers": [],
+    "registered_ok": 36,
+    "errors": []
+  },
+  "reg1105-retention": {
+    "exit": "0",
+    "tests": [
+      [
+        "15",
+        "0",
+        "2"
+      ]
+    ],
+    "markers": [],
+    "registered_ok": 15,
+    "errors": []
+  },
+  "reg1105-checkpoint_compaction": {
+    "exit": "0",
+    "tests": [
+      [
+        "7",
+        "0",
+        "0"
+      ]
+    ],
+    "markers": [],
+    "registered_ok": 7,
+    "errors": []
+  },
+  "reg1105-gamma": {
+    "exit": "0",
+    "tests": [
+      [
+        "86",
+        "0",
+        "9"
+      ]
+    ],
+    "markers": [],
+    "registered_ok": 84,
+    "errors": []
+  }
+}

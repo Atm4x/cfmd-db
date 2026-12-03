@@ -1,0 +1,1787 @@
+--- a/PASS653_START_HERE.md
++++ b/PASS653_START_HERE.md
+@@ -1,3 +1,7 @@
++# CFMD PASS653 — CONT1097: native issuer, persistent free pages and live B1 cutover
++
++Main 6/7; B0/1; B00–B12 0/13, B07 FAIL B10 OPEN 11 PARTIAL. No gate promotion. CFNA v8 / CFMDPHYS v4: commitment-bound lazy native frame issuance, persistent free pages, direct live Physical/B1 admission. Rank birth lineage, changed Γ/model rules and positive credits remain OPEN. Evidence: docs/status/pass653/evidence/cont1097/. Deferred consuming batch preserved.
++
+ # CFMD PASS653 — CONT1096: typed migration graph and sparse staging
+ 
+ Main 6/7; B0/1; B00–B12 0/13, B07 FAIL B10 OPEN 11 PARTIAL. No gate promotion. CFNA v7 typed metadata/chunks/stable preimage pages in shared PhysicalPageDirectory121; direct removal of ordinal stream graph. Sparse retry edits use native Merkle and preimage map diff. Full native frame issuance/free-list encoding, live B1 admission, changed Γ/model rule, positive credit and bounded writer pause remain OPEN. Evidence: docs/status/pass653/evidence/cont1096/. Deferred consuming batch preserved.
+--- a/crates/kernel-durability/src/binary_codec.rs
++++ b/crates/kernel-durability/src/binary_codec.rs
+@@ -19,8 +19,8 @@
+     fn immutable_frame1031(&mut self, bytes: &[u8]) { self.extend_from_slice(bytes); }
+     fn historical_frame1034(&mut self, frame: &crate::history_frames1034::HistoryFrame1034) { self.immutable_frame1031(frame.bytes()); }
+     fn physical_frame1031(&mut self, bytes: &[u8]) { self.immutable_frame1031(bytes); }
+-    fn physical_image1032(&mut self, image: &crate::PhysicalImageBytes1032) {
+-        for bytes in image.segments() { self.extend_from_slice(bytes); }
++    fn physical_image1032(&mut self, image: &crate::PhysicalImageBytes1032) -> Result<(), CodecError> {
++        image.visit_segments1097(|bytes| { self.extend_from_slice(bytes); Ok(()) })
+     }
+ }
+ 
+--- a/crates/kernel-durability/src/descriptor.rs
++++ b/crates/kernel-durability/src/descriptor.rs
+@@ -4,7 +4,7 @@
+ mod row_local_preimages1095;
+ pub use row_local_preimages1095::RowLocalPreimages1095;
+ mod physical_image1032;
+-pub use physical_image1032::{PhysicalImageBytes1032, PhysicalChunkFrame1032, PhysicalFrameOwner1095, PhysicalFrameView1095, PhysicalFrames1095};
++pub use physical_image1032::{PhysicalImageBytes1032, PhysicalChunkFrame1032, PhysicalFrameOwner1095, PhysicalFrameView1095, PhysicalFrames1095, PhysicalFreeSlots1097, PhysicalFreePage1097, PhysicalFreeView1097};
+ 
+ pub use causal_checkpoint416::{DurableCausalCheckpoint416, DurableCausalOutputImage416};
+ pub use artifacts::{
+--- a/crates/kernel-durability/src/descriptor/physical_image1032.rs
++++ b/crates/kernel-durability/src/descriptor/physical_image1032.rs
+@@ -6,10 +6,10 @@
+ use crate::{binary_codec::{BinarySource, Cursor}, runtime::CodecError};
+ 
+ use kernel_persistent::physical_page_directory121::PhysicalPageDirectory121;
+-type DirectoryEntry1095 = (u8, u64, [u8; 32]);
+ const ENVELOPE: usize = 52;
+ const MAGIC: &[u8; 8] = b"CFMDPHYS";
+-const VERSION: u32 = 3;
++const VERSION: u32 = 4;
++pub type PhysicalFreeSlots1097 = kernel_persistent::PersistentVecWithPage<usize, 32>;
+ 
+ /// One validated, immutable physical chunk. Its digest and slot counts are
+ /// computed once; COW owners share it across publication epochs.
+@@ -30,6 +30,7 @@
+     pub fn bytes(&self) -> &[u8] { &self.bytes }
+     pub fn len(&self) -> usize { self.bytes.len() }
+     pub(crate) fn digest1033(&self) -> [u8; 32] { self.digest }
++    pub(crate) fn live1097(&self) -> usize { self.live }
+     pub fn is_empty(&self) -> bool { self.bytes.is_empty() }
+ }
+ 
+@@ -44,45 +45,99 @@
+ #[derive(Clone, Debug)]
+ enum ImageStorage1032 {
+     Bytes(Arc<PhysicalBuffer>),
+-    Native { header: Arc<PhysicalBuffer>, owner: Arc<dyn PhysicalFrameOwner1095>, directory: PhysicalPageDirectory121 },
++    Native { header: Arc<PhysicalBuffer>, owner: Arc<dyn PhysicalFrameOwner1095>, directory: PhysicalPageDirectory121, allocated: usize, live: usize },
+ }
+ /// Immutable source of native frames. The runtime implements this on a pin of
+ /// its existing persistent chunk owner; cold admission owns decoded frames in
+ /// the same persistent vector implementation. No full Arc roster is issued
+-/// by a live root. A frame is initialized and immutable before publication.
++/// by a live root. The returned frame is authenticated by its bound view.
++/// The implementation may initialize a frame lazily or report absence.
+ pub trait PhysicalFrameOwner1095: std::fmt::Debug + Send + Sync {
+     fn len(&self) -> usize;
+     fn frame(&self, index: usize) -> Option<&Arc<PhysicalChunkFrame1032>>;
+-}
+-impl PhysicalFrameOwner1095 for PhysicalFrames1095 {
+-    fn len(&self) -> usize { self.len() }
+-    fn frame(&self, index: usize) -> Option<&Arc<PhysicalChunkFrame1032>> { self.get(index) }
++    fn free_len(&self) -> usize;
++    fn free_page(&self, index: usize) -> Option<PhysicalFreePage1097>;
++}
++
++#[derive(Clone, Debug)]
++pub struct PhysicalFreePage1097 { bytes: [u8; 256], len: usize }
++impl PhysicalFreePage1097 {
++    pub fn from_slots(free: &PhysicalFreeSlots1097, index: usize) -> Option<Self> {
++        let start=index.checked_mul(32)?;
++        let count=free.len().checked_sub(start)?.min(32);
++        if count==0 { return None; }
++        let mut page=Self { bytes:[0;256], len:count*8 };
++        for (i,&slot) in free.iter_from(start).take(count).enumerate() {
++            page.bytes[i*8..i*8+8].copy_from_slice(&u64::try_from(slot).ok()?.to_le_bytes());
++        }
++        Some(page)
++    }
++    pub fn bytes(&self) -> &[u8] { &self.bytes[..self.len] }
++    fn digest(&self,index:usize) -> [u8;32] {
++        let mut hash=Sha256::new(); hash.update(b"CFMD/FREE-PAGE/120");
++        hash.update((index as u64).to_le_bytes()); hash.update(((self.len/8) as u64).to_le_bytes()); hash.update(self.bytes()); hash.finalize().into()
++    }
++    pub fn slots(&self) -> impl Iterator<Item=usize> + '_ {
++        // Construction and cold parsing accept only slots representable as usize.
++        self.bytes().chunks_exact(8).map(|bytes|u64::from_le_bytes(bytes.try_into().unwrap()) as usize)
++    }
++}
++#[derive(Debug)]
++struct ColdFrameOwner1097 { frames: PhysicalFrames1095, free: PhysicalFreeSlots1097 }
++impl PhysicalFrameOwner1095 for ColdFrameOwner1097 {
++    fn len(&self) -> usize { self.frames.len() }
++    fn frame(&self, index: usize) -> Option<&Arc<PhysicalChunkFrame1032>> { self.frames.get(index) }
++    fn free_len(&self) -> usize { self.free.len() }
++    fn free_page(&self,index:usize) -> Option<PhysicalFreePage1097> { PhysicalFreePage1097::from_slots(&self.free,index) }
++}
++
++#[derive(Clone, Copy)]
++pub struct PhysicalFreeView1097<'a> {
++    owner:&'a dyn PhysicalFrameOwner1095, directory:&'a PhysicalPageDirectory121, allocated:usize, slots:usize,
++}
++impl PhysicalFreeView1097<'_> {
++    pub fn len(self) -> usize { self.slots.div_ceil(32) }
++    pub fn slot_len(self) -> usize { self.slots }
++    pub fn get(self,index:usize) -> Result<PhysicalFreePage1097,CodecError> {
++        if index>=self.len(){return Err(CodecError::LengthOverflow);}
++        let page=self.owner.free_page(index).ok_or(CodecError::LengthOverflow)?;
++        if page.len!=(self.slots-index*32).min(32)*8 || page.slots().any(|slot|slot>=self.allocated)
++            || self.directory.digest_at(1,index as u64)!=Some(page.digest(index)) {return Err(CodecError::LengthOverflow);}
++        Ok(page)
++    }
++    pub fn iter(self)->impl Iterator<Item=Result<PhysicalFreePage1097,CodecError>> { (0..self.len()).map(move |i|self.get(i)) }
+ }
+ 
+ #[derive(Clone, Copy)]
+ pub struct PhysicalFrameView1095<'a> {
+     owner: &'a dyn PhysicalFrameOwner1095,
++    directory: &'a PhysicalPageDirectory121,
++    allocated: usize,
+     start: usize,
+     end: usize,
+ }
+ impl<'a> PhysicalFrameView1095<'a> {
+     pub fn len(self) -> usize { self.end - self.start }
+     pub fn is_empty(self) -> bool { self.start == self.end }
+-    pub fn iter(self) -> impl ExactSizeIterator<Item = &'a Arc<PhysicalChunkFrame1032>> + DoubleEndedIterator + 'a {
+-        (self.start..self.end).map(move |i| self.owner.frame(i).expect("admitted immutable frame"))
++    pub fn get(self, index: usize) -> Result<&'a Arc<PhysicalChunkFrame1032>, CodecError> {
++        if index >= self.len() { return Err(CodecError::LengthOverflow); }
++        let i = self.start + index;
++        let frame = self.owner.frame(i).ok_or(CodecError::LengthOverflow)?;
++        let slots = self.allocated.checked_sub(i.checked_mul(32).ok_or(CodecError::LengthOverflow)?)
++            .ok_or(CodecError::LengthOverflow)?.min(32);
++        if frame.slots != slots || self.directory.digest_at(2, i as u64) != Some(frame.digest) {
++            return Err(CodecError::LengthOverflow);
++        }
++        Ok(frame)
++    }
++    pub fn iter(self) -> impl ExactSizeIterator<Item = Result<&'a Arc<PhysicalChunkFrame1032>, CodecError>> + DoubleEndedIterator + 'a {
++        (0..self.len()).map(move |i| self.get(i))
+     }
+     pub fn chunks(self, size: usize) -> impl Iterator<Item = Self> + 'a {
+         assert!(size > 0);
+         (self.start..self.end).step_by(size).map(move |start| Self {
+-            owner: self.owner, start, end: start.saturating_add(size).min(self.end),
++            start, end: start.saturating_add(size).min(self.end), ..self
+         })
+-    }
+-}
+-impl std::ops::Index<usize> for PhysicalFrameView1095<'_> {
+-    type Output = Arc<PhysicalChunkFrame1032>;
+-    fn index(&self, index: usize) -> &Self::Output {
+-        assert!(index < self.len());
+-        self.owner.frame(self.start + index).expect("admitted immutable frame")
+     }
+ }
+ 
+@@ -103,13 +158,13 @@
+     fn flag(&mut self) -> Option<()> { (self.byte()? <= 1).then_some(()) }
+     fn codec(&mut self) -> Option<()> { (1..=3).contains(&self.byte()?).then_some(()) }
+ }
+-struct NativeHeader1095<'a> {
+-    allocated: usize, live: usize, count: usize, free_bytes: &'a [u8], metadata_digest: [u8;32],
+-}
+-/// The v3 envelope commits the actual typed physical directory, not SHA of a
++struct NativeHeader1095 {
++    allocated: usize, live: usize, count: usize, free: usize, metadata_digest: [u8;32],
++}
++/// The v4 envelope commits the actual typed physical directory, not SHA of a
+ /// flat descriptor roster. Reconstruct its metadata/free-page commitments
+ /// independently from the canonical envelope fields.
+-fn native_header(header: &[u8]) -> Option<NativeHeader1095<'_>> {
++fn native_header(header: &[u8]) -> Option<NativeHeader1095> {
+     let mut rd = Frame { bytes: header, at: 0 };
+     if rd.take(8)? != MAGIC || rd.take(4)? != VERSION.to_le_bytes() { return None; }
+     rd.take(40)?;
+@@ -126,23 +181,15 @@
+     let ids_end = rd.at;
+     let free = rd.len()?;
+     if live > allocated || free != allocated-live { return None; }
+-    let free_bytes = rd.take(free.checked_mul(8)?)?;
+     let count = rd.len()?;
+     if count != allocated.div_ceil(32) || rd.at != header.len() { return None; }
+     let mut hash = Sha256::new(); hash.update(b"CFMD/ROOT-META/120");
+     for number in [columns,columns,allocated,live,count,free] { hash.update(u64::try_from(number).ok()?.to_le_bytes()); }
+     hash.update(&header[flags..ids]); hash.update(&header[shape_start..shape_end]); hash.update(&header[ids..ids_end]);
+-    Some(NativeHeader1095 { allocated, live, count, free_bytes, metadata_digest: hash.finalize().into() })
+-}
+-impl NativeHeader1095<'_> {
+-    fn pages(&self) -> impl Iterator<Item = DirectoryEntry1095> + '_ {
+-        std::iter::once((0, 0, self.metadata_digest)).chain(self.free_bytes.chunks(32*8).enumerate().map(|(index, bytes)| {
+-            let mut hash = Sha256::new(); hash.update(b"CFMD/FREE-PAGE/120");
+-            hash.update((index as u64).to_le_bytes()); hash.update(((bytes.len()/8) as u64).to_le_bytes()); hash.update(bytes);
+-            (1, index as u64, hash.finalize().into())
+-        }))
+-    }
+-    fn page_count(&self) -> Option<usize> { 1usize.checked_add(self.free_bytes.len().div_ceil(32*8))?.checked_add(self.count) }
++    Some(NativeHeader1095 { allocated, live, count, free, metadata_digest: hash.finalize().into() })
++}
++impl NativeHeader1095 {
++    fn page_count(&self) -> Option<usize> { 1usize.checked_add(self.free.div_ceil(32))?.checked_add(self.count) }
+ }
+ fn native_chunk(frame: &[u8]) -> Option<(usize, usize)> {
+     let mut rd = Frame { bytes: frame, at: 0 };
+@@ -217,43 +264,56 @@
+ }
+ 
+ impl PhysicalImageBytes1032 {
+-    /// The live owner supplies the actual persistent physical directory. A
+-    /// cold/untrusted frame owner has no such authority and must build it.
+-    pub fn from_native_owner1095(mut header: PhysicalBuffer, owner: Arc<dyn PhysicalFrameOwner1095>, source_directory: Option<&PhysicalPageDirectory121>) -> Result<Self, CodecError> {
++    /// Bind the existing immutable native commitment. Access to each frame is
++    /// fallible and authenticated against its directory leaf; cold admission
++    /// independently checks the entire image, including aggregate geometry.
++    pub fn from_native_commitment1097(mut header: PhysicalBuffer, owner: Arc<dyn PhysicalFrameOwner1095>, directory: &PhysicalPageDirectory121, len: usize) -> Result<Self, CodecError> {
++        let invalid = || CodecError::LengthOverflow;
++        let metadata = native_header(&header).ok_or_else(invalid)?;
++        if metadata.count != owner.len() || metadata.free!=owner.free_len() || metadata.page_count() != Some(directory.page_count1095())
++            || len < header.len().checked_add(metadata.free.checked_mul(8).ok_or_else(invalid)?).ok_or_else(invalid)?
++            || directory.digest_at(0,0)!=Some(metadata.metadata_digest) {
++            return Err(invalid());
++        }
++        let allocated = metadata.allocated;
++        let live = metadata.live;
++        header[12..20].copy_from_slice(&u64::try_from(len-ENVELOPE).map_err(|_| invalid())?.to_le_bytes());
++        header[20..ENVELOPE].copy_from_slice(&directory.root_digest());
++        Ok(Self { len, storage: ImageStorage1032::Native { header: Arc::new(header), owner, directory: directory.clone(), allocated, live } })
++    }
++
++    /// Independent full admission of a cold frame owner, without a prior commitment.
++    pub fn admit_native_owner1097(mut header: PhysicalBuffer, free:PhysicalFreeSlots1097, frames:PhysicalFrames1095) -> Result<Self, CodecError> {
+         let invalid = || CodecError::CollectionTooLarge;
+         let metadata = native_header(&header).ok_or_else(invalid)?;
+-        if metadata.count != owner.len() { return Err(invalid()); }
+-        let expected_pages = metadata.page_count().ok_or_else(invalid)?;
++        if metadata.count != frames.len() || metadata.free!=free.len() { return Err(invalid()); }
+         let mut pages = Vec::new_in(PhysicalAllocation);
+-        if source_directory.is_none() { pages.try_reserve_exact(expected_pages).map_err(|_| invalid())?; }
+-        if source_directory.is_some_and(|d| d.page_count1095() != expected_pages) { return Err(invalid()); }
+-        let mut admit = |(kind,index,digest)| {
+-            if let Some(directory) = source_directory {
+-                if directory.digest_at(kind,index) != Some(digest) { return Err(invalid()); }
+-            } else { pages.push((kind,index,digest)); }
+-            Ok(())
+-        };
+-        for page in metadata.pages() { admit(page)?; }
+-        let mut len = header.len();
++        pages.try_reserve_exact(metadata.page_count().ok_or_else(invalid)?).map_err(|_| invalid())?;
++        pages.push((0,0,metadata.metadata_digest));
++        for i in 0..free.len().div_ceil(32) {
++            let page=PhysicalFreePage1097::from_slots(&free,i).ok_or_else(invalid)?;
++            if page.slots().any(|s|s>=metadata.allocated) { return Err(invalid()); }
++            pages.push((1,i as u64,page.digest(i)));
++        }
++        let mut len = header.len().checked_add(free.len().checked_mul(8).ok_or_else(invalid)?).ok_or_else(invalid)?;
+         let mut live = 0usize;
+-        for i in 0..metadata.count {
+-            let chunk = owner.frame(i).ok_or_else(invalid)?;
++        for (i,chunk) in frames.iter().enumerate() {
+             if chunk.slots != (metadata.allocated-i*32).min(32) { return Err(invalid()); }
+             live = live.checked_add(chunk.live).ok_or_else(invalid)?;
+             len = len.checked_add(chunk.len()).ok_or_else(invalid)?;
+-            admit((2, u64::try_from(i).map_err(|_| invalid())?, chunk.digest))?;
++            pages.push((2, i as u64, chunk.digest));
+         }
+         if live != metadata.live { return Err(invalid()); }
+-        let directory = if let Some(directory) = source_directory { directory.clone() }
+-            else { PhysicalPageDirectory121::from_sorted_pages1073(&pages).ok_or_else(invalid)? };
++        let allocated = metadata.allocated;
++        let directory = PhysicalPageDirectory121::from_sorted_pages1073(&pages).ok_or_else(invalid)?;
+         header[12..20].copy_from_slice(&u64::try_from(len-ENVELOPE).map_err(|_| invalid())?.to_le_bytes());
+         header[20..ENVELOPE].copy_from_slice(&directory.root_digest());
+-        Ok(Self { len, storage: ImageStorage1032::Native { header: Arc::new(header), owner, directory } })
+-    }
+-
+-    pub(crate) fn from_typed_frames1096(header: PhysicalBuffer, frames: PhysicalFrames1095, len: usize) -> Result<Self, &'static str> {
++        Ok(Self { len, storage: ImageStorage1032::Native { header: Arc::new(header), owner: Arc::new(ColdFrameOwner1097{frames,free}), directory, allocated, live } })
++    }
++
++    pub(crate) fn from_typed_frames1096(header: PhysicalBuffer, free:PhysicalFreeSlots1097, frames: PhysicalFrames1095, len: usize) -> Result<Self, &'static str> {
+         let envelope: [u8; ENVELOPE] = header.get(..ENVELOPE).ok_or("truncated physical metadata")?.try_into().unwrap();
+-        let image = Self::from_native_owner1095(header, Arc::new(frames), None).map_err(|_| "invalid typed physical root")?;
++        let image = Self::admit_native_owner1097(header,free,frames).map_err(|_| "invalid typed physical root")?;
+         if image.len != len || image.native_metadata().unwrap()[..ENVELOPE] != envelope {
+             return Err("typed physical root commitment or length mismatch");
+         }
+@@ -279,16 +339,26 @@
+         rd.size(&mut header)?; rd.size(&mut header)?;
+         rd.append(&mut header,3)?;
+         rd.id(&mut header)?; rd.id(&mut header)?;
+-        let free = rd.size(&mut header)?;
+-        rd.append(&mut header,free.checked_mul(8).ok_or("native free list length overflow")?)?;
+-        rd.size(&mut header)?;
++        rd.size(&mut header)?; rd.size(&mut header)?;
+         let metadata = native_header(&header).ok_or("invalid native physical root")?;
+-        // Each chunk is self-delimiting: codec/count, bounded slot metadata,
+-        // then the explicitly bounded values frame. There is no chunk roster.
+-        if metadata.count > rd.remaining / 21 { return Err("invalid native chunk count"); }
++        // Ordered free pages precede self-delimiting chunks in the portable image.
++        let free_bytes=metadata.free.checked_mul(8).ok_or("native free length overflow")?;
++        if free_bytes>rd.remaining || metadata.count>(rd.remaining-free_bytes)/21 {return Err("invalid native page count");}
+         let mut pages = Vec::new_in(PhysicalAllocation);
+         pages.try_reserve_exact(metadata.page_count().ok_or("native page count overflow")?).map_err(|_| "native directory allocation failed")?;
+-        pages.extend(metadata.pages());
++        pages.push((0,0,metadata.metadata_digest));
++        let mut free=PhysicalFreeSlots1097::default();
++        for i in 0..metadata.free.div_ceil(32) {
++            let count=(metadata.free-i*32).min(32);
++            let mut page=PhysicalFreePage1097{bytes:[0;256],len:count*8};
++            rd.read(&mut page.bytes[..page.len])?;
++            for bytes in page.bytes().chunks_exact(8) {
++                let slot=usize::try_from(u64::from_le_bytes(bytes.try_into().unwrap())).map_err(|_|"native free slot overflow")?;
++                if slot>=metadata.allocated {return Err("invalid native free slot");}
++                free.push(slot);
++            }
++            pages.push((1,i as u64,page.digest(i)));
++        }
+         let mut chunks=PhysicalFrames1095::default();
+         let mut live=0usize;
+         for i in 0..metadata.count {
+@@ -300,9 +370,10 @@
+             chunks.push(Arc::new(frame));
+         }
+         if live != metadata.live || rd.remaining != 0 { return Err("native physical image count or trailing bytes mismatch"); }
++        let allocated = metadata.allocated;
+         let directory = PhysicalPageDirectory121::from_sorted_pages1073(&pages).ok_or("invalid native directory geometry")?;
+         if header[20..ENVELOPE] != directory.root_digest() { return Err("invalid native physical directory root digest"); }
+-        Ok(Self { len, storage: ImageStorage1032::Native { header: Arc::new(header), owner: Arc::new(chunks), directory } })
++        Ok(Self { len, storage: ImageStorage1032::Native { header: Arc::new(header), owner: Arc::new(ColdFrameOwner1097{frames:chunks,free}), directory, allocated, live } })
+     }
+ 
+     pub fn parse_serialized(bytes: &[u8]) -> Result<Self, &'static str> {
+@@ -312,8 +383,14 @@
+     pub fn is_empty(&self) -> bool { self.len == 0 }
+     pub fn native_frames(&self) -> Option<(&[u8], PhysicalFrameView1095<'_>)> {
+         match &self.storage {
+-            ImageStorage1032::Native { header, owner, .. } => Some((header, PhysicalFrameView1095 { owner: owner.as_ref(), start: 0, end: owner.len() })),
++            ImageStorage1032::Native { header, owner, directory, allocated, .. } => Some((header, PhysicalFrameView1095 { owner: owner.as_ref(), directory, allocated: *allocated, start: 0, end: allocated.div_ceil(32) })),
+             ImageStorage1032::Bytes(_) => None,
++        }
++    }
++    pub fn native_free1097(&self) -> Option<PhysicalFreeView1097<'_>> {
++        match &self.storage {
++            ImageStorage1032::Native {owner,directory,allocated,live,..} => Some(PhysicalFreeView1097{owner:owner.as_ref(),directory,allocated:*allocated,slots:allocated-live}),
++            _=>None,
+         }
+     }
+     pub fn native_metadata(&self) -> Option<&[u8]> {
+@@ -325,58 +402,86 @@
+     pub fn native_directory1095(&self) -> Option<&PhysicalPageDirectory121> {
+         match &self.storage { ImageStorage1032::Native { directory, .. } => Some(directory), _ => None }
+     }
+-    pub fn segments(&self) -> impl Iterator<Item = &[u8]> {
+-        let (first, rest) = match &self.storage {
+-            ImageStorage1032::Native { header, owner, .. } => (header.as_slice(), Some(PhysicalFrameView1095 { owner: owner.as_ref(), start: 0, end: owner.len() })),
+-            ImageStorage1032::Bytes(bytes) => (bytes.as_slice(), None),
+-        };
+-        std::iter::once(first).chain(rest.into_iter().flat_map(|view| view.iter().map(|chunk| chunk.bytes())))
+-    }
+-    /// A verified native root supplies its already-bound digest. A raw input
++    pub(crate) fn native_live1097(&self) -> Option<usize> {
++        match &self.storage { ImageStorage1032::Native { live, .. } => Some(*live), _ => None }
++    }
++
++    /// Full portable emission verifies every frame and aggregate length/mass.
++    /// Migration staging instead verifies the aggregate from authenticated edits.
++    pub fn visit_segments1097(&self, mut visit: impl FnMut(&[u8]) -> Result<(), CodecError>) -> Result<(), CodecError> {
++        match &self.storage {
++            ImageStorage1032::Bytes(bytes) => visit(bytes),
++            ImageStorage1032::Native { header, live, .. } => {
++                let (_, frames)=self.native_frames().ok_or(CodecError::LengthOverflow)?;
++                let mut size=header.len(); let mut mass=0usize;
++                visit(header)?;
++                for page in self.native_free1097().ok_or(CodecError::LengthOverflow)?.iter() {
++                    let page=page?;
++                    size=size.checked_add(page.bytes().len()).ok_or(CodecError::LengthOverflow)?;
++                    if size>self.len {return Err(CodecError::LengthOverflow);}
++                    visit(page.bytes())?;
++                }
++                for frame in frames.iter() {
++                    let frame=frame?;
++                    size=size.checked_add(frame.len()).ok_or(CodecError::LengthOverflow)?;
++                    mass=mass.checked_add(frame.live).ok_or(CodecError::LengthOverflow)?;
++                    if size>self.len || mass>*live { return Err(CodecError::LengthOverflow); }
++                    visit(frame.bytes())?;
++                }
++                if size!=self.len || mass!=*live { return Err(CodecError::LengthOverflow); }
++                Ok(())
++            }
++        }
++    }
++    /// Native identity is the committed header and directory, not the cache
++    /// population or availability of the lazy frame source. A raw input
+     /// is never allowed to claim a native digest merely from its header.
+     pub fn update_hash(&self, hash: &mut Sha256) {
+         if let Some((header,_))=self.native_frames() {
+             hash.update([1]); hash.update(&header[20..ENVELOPE]); return;
+         }
+-        let raw=self.contiguous();
++        let ImageStorage1032::Bytes(raw) = &self.storage else { unreachable!() };
+         if raw.starts_with(MAGIC) {
+-            if let Ok(native)=Self::parse_serialized(&raw) {
++            if let Ok(native)=Self::parse_serialized(raw) {
+                 if native.native_frames().is_some() { native.update_hash(hash); return; }
+             }
+         }
+-        hash.update([0]); hash.update(Sha256::digest(&raw));
++        hash.update([0]); hash.update(Sha256::digest(raw.as_slice()));
+     }
+     pub fn starts_with(&self, prefix: &[u8]) -> bool {
+-        prefix.len() <= self.len && self.segments().flatten().take(prefix.len()).eq(prefix.iter())
+-    }
+-    pub fn contiguous(&self) -> Cow<'_, [u8]> {
+-        match &self.storage {
+-            ImageStorage1032::Bytes(bytes) => Cow::Borrowed(bytes),
+-            ImageStorage1032::Native { .. } => Cow::Owned(self.to_vec()),
+-        }
+-    }
+-    pub fn to_vec(&self) -> Vec<u8> {
+-        let mut bytes = Vec::with_capacity(self.len);
+-        for part in self.segments() { bytes.extend_from_slice(part); }
+-        bytes
++        match &self.storage {
++            ImageStorage1032::Bytes(bytes) => bytes.starts_with(prefix),
++            ImageStorage1032::Native { header, .. } if prefix.len() <= header.len() => header.starts_with(prefix),
++            _ => self.to_vec().is_ok_and(|bytes| bytes.starts_with(prefix)),
++        }
++    }
++    pub fn contiguous(&self) -> Result<Cow<'_, [u8]>, CodecError> {
++        match &self.storage {
++            ImageStorage1032::Bytes(bytes) => Ok(Cow::Borrowed(bytes)),
++            ImageStorage1032::Native { .. } => self.to_vec().map(Cow::Owned),
++        }
++    }
++    pub fn to_vec(&self) -> Result<Vec<u8>, CodecError> {
++        let mut bytes = Vec::new();
++        bytes.try_reserve_exact(self.len).map_err(|_| CodecError::CollectionTooLarge)?;
++        self.visit_segments1097(|part| { bytes.extend_from_slice(part); Ok(()) })?;
++        Ok(bytes)
+     }
+ }
+ impl PartialEq for PhysicalImageBytes1032 {
+     fn eq(&self, other: &Self) -> bool {
+         if self.len != other.len { return false; }
+         match (&self.storage, &other.storage) {
+-            (ImageStorage1032::Native { header: a, owner: ac, .. }, ImageStorage1032::Native { header: b, owner: bc, .. }) => {
+-                a == b && ac.len() == bc.len() && (Arc::ptr_eq(ac,bc) || (0..ac.len()).all(|i| {
+-                    let a = ac.frame(i).expect("admitted frame"); let b = bc.frame(i).expect("admitted frame");
+-                    Arc::ptr_eq(a,b) || a.bytes()==b.bytes()
+-                }))
++            (ImageStorage1032::Native { header: a, directory: ad, .. }, ImageStorage1032::Native { header: b, directory: bd, .. }) => {
++                a == b && ad.root_digest() == bd.root_digest()
+             }
+             (ImageStorage1032::Bytes(a), ImageStorage1032::Bytes(b)) => Arc::ptr_eq(a,b) || a == b,
+             (ImageStorage1032::Bytes(flat), ImageStorage1032::Native { .. }) => {
+-                let mut offset = 0; other.segments().all(|part| { let end = offset+part.len(); let equal = flat[offset..end] == *part; offset = end; equal })
++                Self::parse_serialized(flat).is_ok_and(|parsed| parsed.native_frames().is_some() && parsed == *other)
+             }
+             (ImageStorage1032::Native { .. }, ImageStorage1032::Bytes(_)) => other == self,
+         }
+     }
+ }
++
+ impl Eq for PhysicalImageBytes1032 {}
+--- a/crates/kernel-durability/src/lib.rs
++++ b/crates/kernel-durability/src/lib.rs
+@@ -206,7 +206,7 @@
+ 
+ pub use descriptor::{
+     DurableArtifactCore, DurableMaterializationSpec, DurablePhysicalArtifactSpec,
+-    DurableCausalCheckpoint416, DurableCausalOutputImage416, DurablePhysicalCheckpointImage, PhysicalImageBytes1032, PhysicalChunkFrame1032, PhysicalFrameOwner1095, PhysicalFrameView1095, PhysicalFrames1095, DurablePhysicalRelationImage, DurablePhysicalTransitionImage, DurableRowLocalPreimage718, RowLocalPreimages1095, DurableRelationProof438, DurableTransitionReceipt438, DurableOwnershipProof439, DurableLifecycleProof441,
++    DurableCausalCheckpoint416, DurableCausalOutputImage416, DurablePhysicalCheckpointImage, PhysicalImageBytes1032, PhysicalChunkFrame1032, PhysicalFrameOwner1095, PhysicalFrameView1095, PhysicalFrames1095, PhysicalFreeSlots1097, PhysicalFreePage1097, PhysicalFreeView1097, DurablePhysicalRelationImage, DurablePhysicalTransitionImage, DurableRowLocalPreimage718, RowLocalPreimages1095, DurableRelationProof438, DurableTransitionReceipt438, DurableOwnershipProof439, DurableLifecycleProof441,
+     DurableRemoteAdoption566, DurableRelationLayoutKind, DurableRevisionDescriptor, DurableSemanticKeyPart,
+     PHYSICAL_ARTIFACT_RECIPE_TAG,
+ };
+--- a/crates/kernel-durability/src/metadata/aggregate.rs
++++ b/crates/kernel-durability/src/metadata/aggregate.rs
+@@ -530,7 +530,7 @@
+         push_u64(out, relation.next_occurrence_slot);
+         if relation.bytes.len() > MAX_CANONICAL_PAYLOAD_LEN { return Err(CodecError::CollectionTooLarge); }
+         out.extend_from_slice(&u32::try_from(relation.bytes.len()).map_err(|_| CodecError::LengthOverflow)?.to_le_bytes());
+-        out.physical_image1032(&relation.bytes);
++        out.physical_image1032(&relation.bytes)?;
+     }
+     Ok(())
+ }
+--- a/crates/kernel-durability/src/metadata/tests.rs
++++ b/crates/kernel-durability/src/metadata/tests.rs
+@@ -608,7 +608,7 @@
+     assert_eq!(decode(&encoded).unwrap(), metadata);
+ 
+     let mut substituted_physical = physical.clone();
+-    { let mut bytes = substituted_physical.relations[0].bytes.to_vec(); bytes[0] ^= 1; substituted_physical.relations[0].bytes = bytes.into(); }
++    { let mut bytes = substituted_physical.relations[0].bytes.to_vec().unwrap(); bytes[0] ^= 1; substituted_physical.relations[0].bytes = bytes.into(); }
+     assert!(bundle.validate416(&substituted_physical, &specs).is_err());
+     let mut substituted_frontier = physical.clone();
+     substituted_frontier.relations[0].next_occurrence_slot -= 1;
+@@ -1233,7 +1233,7 @@
+     let mut reader = std::io::Cursor::new(&encoded[..start + 64]);
+     assert_eq!(super::aggregate::decode_from_reader(&mut reader, (start + 64) as u64).unwrap_err(), "byte frame is truncated");
+     let mut invalid = metadata;
+-    { let mut bytes = invalid.physical_checkpoint.as_mut().unwrap().relations[0].bytes.to_vec(); bytes.resize(MAX_CANONICAL_PAYLOAD_LEN + 1, 0); invalid.physical_checkpoint.as_mut().unwrap().relations[0].bytes = bytes.into(); }
++    { let mut bytes = invalid.physical_checkpoint.as_mut().unwrap().relations[0].bytes.to_vec().unwrap(); bytes.resize(MAX_CANONICAL_PAYLOAD_LEN + 1, 0); invalid.physical_checkpoint.as_mut().unwrap().relations[0].bytes = bytes.into(); }
+     assert!(matches!(encode(&invalid), Err(CodecError::CollectionTooLarge)));
+ }
+ 
+--- a/crates/kernel-durability/src/native_causal_journal.rs
++++ b/crates/kernel-durability/src/native_causal_journal.rs
+@@ -27,7 +27,7 @@
+ };
+ 
+ const MAGIC: &[u8; 4] = b"CFNA";
+-const VERSION: u16 = 7;
++const VERSION: u16 = 8;
+ const HEADER_LEN: usize = 64;
+ const MAX_RECORD: usize = 64 * 1024 * 1024;
+ const MAX_RECORDS: usize = 1_000_000;
+@@ -280,7 +280,7 @@
+ }
+ 
+ fn single_file_causal_aad_parts1091(generation: u64, base: RevisionId, lsn: u64, root: &[u8; 32]) -> Vec<u8> {
+-    let mut aad = b"CFMD-single-file-CFNA-v7\0".to_vec();
++    let mut aad = b"CFMD-single-file-CFNA-v8\0".to_vec();
+     aad.extend_from_slice(&generation.to_le_bytes());
+     aad.extend_from_slice(&base.raw().to_le_bytes());
+     aad.extend_from_slice(&lsn.to_le_bytes());
+--- a/crates/kernel-durability/src/native_causal_journal/migration_graph1096.rs
++++ b/crates/kernel-durability/src/native_causal_journal/migration_graph1096.rs
+@@ -11,7 +11,7 @@
+ use sha2::{Digest, Sha256};
+ use std::{collections::BTreeMap, io::{self, Read, Write, Seek, SeekFrom}, sync::{Arc, Weak}};
+ 
+-const MAGIC: &[u8; 8] = b"CFMIGP07";
++const MAGIC: &[u8; 8] = b"CFMIGP08";
+ const HEADER: usize = 80;
+ const OBJECT: usize = 64 * 1024;
+ const MAX_OBJECTS: usize = 1_000_000;
+@@ -151,6 +151,7 @@
+ const PHYSICAL_CHUNK: u8 = 3;
+ const PHYSICAL_OPAQUE: u8 = 4;
+ const ROWLOCAL_PREIMAGE: u8 = 5;
++const PHYSICAL_FREE: u8 = 6;
+ const OWNER_BITS: u32 = 20;
+ const PART_BITS: u32 = 12;
+ const OWNER_SHIFT: u32 = 64 - OWNER_BITS;
+@@ -269,37 +270,68 @@
+         // Raw native input is normalized by independent admission. Live
+         // native owners already carry the exact certified page directory.
+         let old_admitted = old.filter(|i|i.native_frames().is_none() && i.starts_with(b"CFMDPHYS"))
+-            .map(|i|PhysicalImageBytes1032::parse_serialized(&i.contiguous()).map_err(|_|CodecError::LengthOverflow)).transpose()?;
++            .map(|i|PhysicalImageBytes1032::parse_serialized(&i.contiguous()?).map_err(|_|CodecError::LengthOverflow)).transpose()?;
+         let new_admitted = new.filter(|i|i.native_frames().is_none() && i.starts_with(b"CFMDPHYS"))
+-            .map(|i|PhysicalImageBytes1032::parse_serialized(&i.contiguous()).map_err(|_|CodecError::LengthOverflow)).transpose()?;
++            .map(|i|PhysicalImageBytes1032::parse_serialized(&i.contiguous()?).map_err(|_|CodecError::LengthOverflow)).transpose()?;
+         let old=old_admitted.as_ref().or(old); let new=new_admitted.as_ref().or(new);
+         let a=old.and_then(|i|i.native_frames()); let b=new.and_then(|i|i.native_frames());
+         match (a,b) {
+             (Some((old_header,old_frames)),Some((header,frames))) => {
+                 if old_header != header { self.replace_owned(PHYSICAL_HEADER,owner,0,old_header.len(),header)?; }
+                 let old_dir=old.unwrap().native_directory1095().unwrap(); let dir=new.unwrap().native_directory1095().unwrap();
++                let invalid=||CodecError::LengthOverflow;
++                let mut size=old.unwrap().len().checked_sub(old_header.len()).and_then(|n|n.checked_add(header.len())).ok_or_else(invalid)?;
++                let mut live=old.unwrap().native_live1097().ok_or_else(invalid)?;
++                let old_free=old.unwrap().native_free1097().ok_or_else(invalid)?;
++                let free=new.unwrap().native_free1097().ok_or_else(invalid)?;
+                 old_dir.try_visit_changed_leaves1096(dir,|kind,index,before,after| {
+-                    if kind != 2 { return Ok(()); }
+                     let i=usize::try_from(index).map_err(|_|CodecError::LengthOverflow)?;
+-                    let old_frame=(i<old_frames.len()).then(|| &old_frames[i]);
+-                    let frame=(i<frames.len()).then(|| &frames[i]);
+-                    if old_frame.map(|f|f.digest1033())!=before || frame.map(|f|f.digest1033())!=after { return Err(CodecError::LengthOverflow); }
++                    if kind==0 { return if index==0 {Ok(())} else {Err(invalid())}; }
++                    if kind==1 {
++                        let a=(i<old_free.len()).then(||old_free.get(i)).transpose()?;
++                        let b=(i<free.len()).then(||free.get(i)).transpose()?;
++                        if a.is_some()!=before.is_some() || b.is_some()!=after.is_some(){return Err(invalid());}
++                        let a=a.as_ref().map_or(&[][..],|p|p.bytes());let b=b.as_ref().map_or(&[][..],|p|p.bytes());
++                        size=size.checked_sub(a.len()).and_then(|n|n.checked_add(b.len())).ok_or_else(invalid)?;
++                        return self.replace_owned(PHYSICAL_FREE,owner,i,a.len(),b);
++                    }
++                    if kind!=2 {return Err(invalid());}
++                    let old_frame=(i<old_frames.len()).then(|| old_frames.get(i)).transpose()?;
++                    let frame=(i<frames.len()).then(|| frames.get(i)).transpose()?;
++                    if old_frame.map(|f|f.digest1033())!=before || frame.map(|f|f.digest1033())!=after { return Err(invalid()); }
++                    size=size.checked_sub(old_frame.map_or(0,|f|f.len())).and_then(|n|n.checked_add(frame.map_or(0,|f|f.len()))).ok_or_else(invalid)?;
++                    live=live.checked_sub(old_frame.map_or(0,|f|f.live1097())).and_then(|n|n.checked_add(frame.map_or(0,|f|f.live1097()))).ok_or_else(invalid)?;
+                     self.replace_native(owner,i,old_frame.map_or(0,|f|f.len()),frame)
+                 })?;
++                if size!=new.unwrap().len() || Some(live)!=new.unwrap().native_live1097() { return Err(invalid()); }
+             }
+             (Some((header,frames)),None) => {
+                 self.replace_owned(PHYSICAL_HEADER,owner,0,header.len(),&[])?;
+-                for (i,frame) in frames.iter().enumerate() { self.replace_native(owner,i,frame.len(),None)?; }
+-                if let Some(new)=new { self.replace_owned(PHYSICAL_OPAQUE,owner,0,0,&new.contiguous())?; }
++                for (i,page) in old.unwrap().native_free1097().ok_or(CodecError::LengthOverflow)?.iter().enumerate() {
++                    self.replace_owned(PHYSICAL_FREE,owner,i,page?.bytes().len(),&[])?;
++                }
++                for (i,frame) in frames.iter().enumerate() { self.replace_native(owner,i,frame?.len(),None)?; }
++                if let Some(new)=new { self.replace_owned(PHYSICAL_OPAQUE,owner,0,0,&new.contiguous()?)?; }
+             }
+             (None,Some((header,frames))) => {
+                 if let Some(old)=old { self.replace_owned(PHYSICAL_OPAQUE,owner,0,old.len(),&[])?; }
+                 self.replace_owned(PHYSICAL_HEADER,owner,0,0,header)?;
+-                for (i,frame) in frames.iter().enumerate() { self.replace_native(owner,i,0,Some(frame))?; }
++                let mut size=header.len(); let mut live=0usize;
++                for (i,page) in new.unwrap().native_free1097().ok_or(CodecError::LengthOverflow)?.iter().enumerate() {
++                    let page=page?; size=size.checked_add(page.bytes().len()).ok_or(CodecError::LengthOverflow)?;
++                    self.replace_owned(PHYSICAL_FREE,owner,i,0,page.bytes())?;
++                }
++                for (i,frame) in frames.iter().enumerate() {
++                    let frame=frame?;
++                    size=size.checked_add(frame.len()).ok_or(CodecError::LengthOverflow)?;
++                    live=live.checked_add(frame.live1097()).ok_or(CodecError::LengthOverflow)?;
++                    self.replace_native(owner,i,0,Some(frame))?;
++                }
++                if size!=new.unwrap().len() || Some(live)!=new.unwrap().native_live1097() { return Err(CodecError::LengthOverflow); }
+             }
+             (None,None) => {
+                 let len=old.map_or(0,|i|i.len());
+-                if old!=new { self.replace_owned(PHYSICAL_OPAQUE,owner,0,len,new.map(|i|i.contiguous()).as_deref().unwrap_or(&[]))?; }
++                if old!=new { self.replace_owned(PHYSICAL_OPAQUE,owner,0,len,new.map(|i|i.contiguous()).transpose()?.as_deref().unwrap_or(&[]))?; }
+             }
+         }
+         Ok(())
+@@ -433,7 +465,7 @@
+ impl ColdPages1096 {
+     fn new() -> Self { Self { pages: Vec::new_in(JournalAllocation), total: 0 } }
+     fn insert(&mut self, key: PageKey1096, bytes: &[u8]) -> Result<(), &'static str> {
+-        if !matches!(key.0, METADATA|PHYSICAL_HEADER|PHYSICAL_CHUNK|PHYSICAL_OPAQUE|ROWLOCAL_PREIMAGE)
++        if !matches!(key.0, METADATA|PHYSICAL_HEADER|PHYSICAL_CHUNK|PHYSICAL_OPAQUE|ROWLOCAL_PREIMAGE|PHYSICAL_FREE)
+             || bytes.is_empty() || bytes.len() > OBJECT || self.pages.last().is_some_and(|p| p.0 >= key) {
+             return Err("invalid typed migration page kind, order or length");
+         }
+@@ -498,6 +530,7 @@
+         let header = self.pages.take_single(PHYSICAL_HEADER,owner,PhysicalAllocation)?;
+         let opaque = self.pages.take_single(PHYSICAL_OPAQUE,owner,PhysicalAllocation)?;
+         let chunks = self.pages.take_owner(PHYSICAL_CHUNK,owner,PhysicalAllocation)?;
++        let free_pages = self.pages.take_owner(PHYSICAL_FREE,owner,PhysicalAllocation)?;
+         match (header,opaque) {
+             (Some(header),None) => {
+                 let mut frames = crate::PhysicalFrames1095::default();
+@@ -505,9 +538,19 @@
+                     if page != i as u64 { return Err("noncontiguous typed physical chunk index"); }
+                     frames.push(Arc::new(PhysicalChunkFrame1032::new(bytes).map_err(|_| "invalid typed physical chunk")?));
+                 }
+-                PhysicalImageBytes1032::from_typed_frames1096(header,frames,len)
+-            }
+-            (None,Some(bytes)) if chunks.is_empty() && bytes.len()==len && !bytes.starts_with(b"CFMDPHYS") => {
++                let mut free=crate::PhysicalFreeSlots1097::default();
++                let page_count=free_pages.len();
++                for (i,(page,bytes)) in free_pages.into_iter().enumerate() {
++                    if page!=i as u64 || bytes.is_empty() || bytes.len()>256 || bytes.len()%8!=0 || (i+1<page_count&&bytes.len()!=256) {
++                        return Err("invalid typed physical free page");
++                    }
++                    for slot in bytes.chunks_exact(8) {
++                        free.push(usize::try_from(u64::from_le_bytes(slot.try_into().unwrap())).map_err(|_|"typed free slot overflow")?);
++                    }
++                }
++                PhysicalImageBytes1032::from_typed_frames1096(header,free,frames,len)
++            }
++            (None,Some(bytes)) if chunks.is_empty() && free_pages.is_empty() && bytes.len()==len && !bytes.starts_with(b"CFMDPHYS") => {
+                 PhysicalImageBytes1032::parse_serialized(&bytes)
+             }
+             _ => Err("invalid typed physical owner coverage"),
+@@ -763,11 +806,11 @@
+             Arc::new(PhysicalChunkFrame1032::new(bytes).unwrap())
+         }
+         fn image(frames:PhysicalFrames1095)->PhysicalImageBytes1032{
+-            let mut header=Vec::new_in(PhysicalAllocation);header.extend_from_slice(b"CFMDPHYS");header.extend_from_slice(&3u32.to_le_bytes());header.resize(52,0);
++            let mut header=Vec::new_in(PhysicalAllocation);header.extend_from_slice(b"CFMDPHYS");header.extend_from_slice(&4u32.to_le_bytes());header.resize(52,0);
+             header.extend_from_slice(&1u64.to_le_bytes());header.push(0);let slots=(frames.len()*32) as u64;
+             header.extend_from_slice(&slots.to_le_bytes());header.extend_from_slice(&slots.to_le_bytes());header.extend_from_slice(&[0,0,3,0,0]);
+             header.extend_from_slice(&0u64.to_le_bytes());header.extend_from_slice(&(frames.len() as u64).to_le_bytes());
+-            PhysicalImageBytes1032::from_native_owner1095(header,Arc::new(frames),None).unwrap()
++            PhysicalImageBytes1032::admit_native_owner1097(header,Default::default(),frames).unwrap()
+         }
+         for n in [4096usize,32768] {
+         let relation=SemanticId::new(718);let source=RevisionId::new(718);let target=RevisionId::new(719);
+@@ -816,6 +859,65 @@
+         }
+     }
+     #[test]
++    fn cont1097_free_pages_and_lazy_source_authentication() {
++        use crate::{DurableMigrationComplement, DurablePhysicalTransitionImage, DurablePhysicalRelationImage,
++            PhysicalFrames1095, PhysicalFreeSlots1097, PhysicalFreePage1097, PhysicalFrameOwner1095};
++        use kernel_lens::{ComplementCapsule,ComplementRetention,LensSpecId,SemanticManifestId};
++        use kernel_model::Value;
++        use kernel_types::{ClientTransactionId,SemanticId,SchemaRevisionId,SemanticEnvId};
++        use kernel_schema::{Schema,SemanticContext,SemanticEnvironment};
++        use kernel_semantics::SemanticRegistry;
++        #[derive(Debug)]
++        struct TestOwner { frames:PhysicalFrames1095, free:PhysicalFreeSlots1097, wrong_frame:bool, wrong_free:bool }
++        impl PhysicalFrameOwner1095 for TestOwner {
++            fn len(&self)->usize{self.frames.len()}
++            fn frame(&self,i:usize)->Option<&Arc<PhysicalChunkFrame1032>> {self.frames.get(if self.wrong_frame && i==0{1}else{i})}
++            fn free_len(&self)->usize{self.free.len()}
++            fn free_page(&self,i:usize)->Option<PhysicalFreePage1097>{PhysicalFreePage1097::from_slots(&self.free,if self.wrong_free&&i==0{1}else{i})}
++        }
++        for n in [4096usize,32768] {
++            let mut frames=PhysicalFrames1095::default();
++            for i in 0..n/32 {
++                let rows:Vec<_>=(0..16).map(|j|vec![Value::I64((i*32+j*2+1) as i64)]).collect();
++                let values=crate::encode_checkpoint_rows(&rows).unwrap();
++                let mut bytes=Vec::new_in(PhysicalAllocation);bytes.push(3);bytes.extend_from_slice(&32u64.to_le_bytes());
++                for j in 0..32 {bytes.extend_from_slice(&0u64.to_le_bytes());bytes.extend_from_slice(&[0,0,(j%2) as u8]);}
++                bytes.extend_from_slice(&(values.len() as u64).to_le_bytes());bytes.extend_from_slice(&values);
++                frames.push(Arc::new(PhysicalChunkFrame1032::new(bytes).unwrap()));
++            }
++            let mut free:PhysicalFreeSlots1097=(0..n).step_by(2).collect();
++            let mut header=Vec::new_in(PhysicalAllocation);header.extend_from_slice(b"CFMDPHYS");header.extend_from_slice(&4u32.to_le_bytes());header.resize(52,0);
++            header.extend_from_slice(&1u64.to_le_bytes());header.push(0);
++            header.extend_from_slice(&(n as u64).to_le_bytes());header.extend_from_slice(&((n/2) as u64).to_le_bytes());header.extend_from_slice(&[0,0,3,0,0]);
++            header.extend_from_slice(&((n/2) as u64).to_le_bytes());header.extend_from_slice(&((n/32) as u64).to_le_bytes());
++            let first=PhysicalImageBytes1032::admit_native_owner1097(header.clone(),free.clone(),frames.clone()).unwrap();
++            let relation=SemanticId::new(718);let source=RevisionId::new(718);let target=RevisionId::new(719);
++            let program=kernel_transport::SchemaMigrationProgram::new(SemanticContext{schema:Schema::new(SchemaRevisionId::new(719)),environment:SemanticEnvironment::new(SemanticEnvId::new(1))},Vec::new(),Vec::new());
++            let capsule=ComplementCapsule{source_schema:SchemaRevisionId::new(718),target_schema:SchemaRevisionId::new(719),lens_spec:LensSpecId(SemanticId::new(17)),semantic_pins:SemanticManifestId(SemanticId::new(18)),encoding_version:1,complement:Value::Unit};
++            let mut descriptor=DurableRevisionDescriptor::schema_migration_program(ClientTransactionId::new(718),source,target,program,DurableMigrationComplement::from_capsule(capsule,ComplementRetention::Forever),&SemanticRegistry::default()).unwrap();
++            descriptor.physical_transition=Some(DurablePhysicalTransitionImage{incremental:false,source_revision:source,target_revision:target,target_schema_revision:SchemaRevisionId::new(719),relations:vec![DurablePhysicalRelationImage{next_occurrence_slot:n as u64,relation,bytes:first.clone()}],transition_receipt438:None,source_issued_finite656:false,source_issued_query722:false,original_target_physical_digest819:None,row_local_preimages718:Vec::new()});
++            let initial=encode_graph1096(Arc::new(descriptor.clone()),None).unwrap();
++            let prior=EncodedGraph1096::reuse(initial.candidate,1,Weak::new(),1);
++            for (wrong_frame,wrong_free,bad_size) in [(true,false,false),(false,true,false),(false,false,true)] {
++                let fake=PhysicalImageBytes1032::from_native_commitment1097(header.clone(),Arc::new(TestOwner{frames:frames.clone(),free:free.clone(),wrong_frame,wrong_free}),first.native_directory1095().unwrap(),first.len()+usize::from(bad_size)).unwrap();
++                assert!(fake.to_vec().is_err());
++                descriptor.physical_transition.as_mut().unwrap().relations[0].bytes=fake;
++                assert!(encode_graph1096(Arc::new(descriptor.clone()),None).is_err());
++            }
++            // A changed free-stack page leaves the exact native chunks untouched.
++            let a=free[0];let b=free[1];free.set(0,b);free.set(1,a);
++            let next=PhysicalImageBytes1032::admit_native_owner1097(header,free,frames).unwrap();
++            descriptor.physical_transition.as_mut().unwrap().relations[0].bytes=next;
++            let delta=encode_graph1096(Arc::new(descriptor.clone()),Some(&prior)).unwrap();
++            let full=encode_graph1096(Arc::new(descriptor.clone()),None).unwrap();
++            assert_eq!(delta.candidate.directory.root_digest(),full.candidate.directory.root_digest());
++            assert_eq!(delta.candidate.payload_len,full.candidate.payload_len);
++            assert!(delta.new_bytes<1024);
++            assert_eq!(decode_carried_graph1096(&encode_carried_graph1096(&descriptor,delta.candidate.directory.root_digest()).unwrap()).unwrap().0,descriptor);
++            eprintln!("CONT1097_FREE_DELTA n={n} new={} pack={}",delta.new_bytes,delta.bytes.len());
++        }
++    }
++    #[test]
+     fn cont1094_directory_rejects_forged_root_and_forward_predecessor() {
+         assert_eq!(StorageAeadCodec::sealed_len(canonical_limit1093()+9+CARRY_HEADER).unwrap(), MAX_RECORD);
+         let page = b"abcdef";
+--- a/crates/kernel-durability/src/store/metadata_storage.rs
++++ b/crates/kernel-durability/src/store/metadata_storage.rs
+@@ -11,7 +11,7 @@
+ 
+ use crate::binary_codec::{BinarySink, crc32c, read_u16, read_u32, read_u64};
+ use crate::metadata;
+-use crate::runtime::DurabilityError;
++use crate::runtime::{CodecError, DurabilityError};
+ 
+ use super::file_io::{read_exact_or_corruption, require_file_eof};
+ use super::format_registry::{DurableFormatRegistry, METADATA_FILE_TAG};
+@@ -130,18 +130,21 @@
+     }
+ }
+ 
+-fn pack_key1033(pack: crate::PhysicalFrameView1095<'_>) -> (PackKey1033, usize) {
++fn pack_key1033(pack: crate::PhysicalFrameView1095<'_>) -> Result<(PackKey1033, usize, usize), &'static str> {
+     let mut hash = Sha256::new();
+     hash.update(b"CFMD-NATIVE-PACK-v3\0");
+     hash.update((PAGE_BYTES1031 as u64).to_le_bytes());
+     hash.update((pack.len() as u64).to_le_bytes());
+-    let mut total = 0;
++    let mut total = 0usize;
++    let mut live = 0usize;
+     for chunk in pack.iter() {
++        let chunk=chunk.map_err(|_| "invalid native frame commitment")?;
+         hash.update((chunk.len() as u64).to_le_bytes());
+         hash.update(chunk.digest1033());
+-        total += chunk.len();
+-    }
+-    (hash.finalize().into(), total)
++        total=total.checked_add(chunk.len()).ok_or("native pack length overflow")?;
++        live=live.checked_add(chunk.live1097()).ok_or("native pack live count overflow")?;
++    }
++    Ok((hash.finalize().into(), total, live))
+ }
+ 
+ fn observe_image_packs1033(
+@@ -149,9 +152,9 @@
+     expected: &mut impl Iterator<Item = (u64, PackKey1033, usize)>,
+ ) -> Result<(), &'static str> {
+     if let Some((header, chunks)) = image.native_frames() {
+-        let mut at = offset + header.len() as u64;
++        let mut at = offset + header.len() as u64 + (image.native_free1097().ok_or("missing native free owner")?.slot_len() as u64)*8;
+         for pack in chunks.chunks(NATIVE_CHUNKS_PER_PACK1031) {
+-            let (key, len) = pack_key1033(pack);
++            let (key, len, _) = pack_key1033(pack)?;
+             if expected.next() != Some((at, key, len)) {
+                 return Err("published metadata pack recipe differs from native chunks");
+             }
+@@ -506,9 +509,9 @@
+         Ok(())
+     }
+ 
+-    fn native_pack1033(&mut self, pack: crate::PhysicalFrameView1095<'_>) -> Result<(), DurabilityError> {
++    fn native_pack1033(&mut self, pack: crate::PhysicalFrameView1095<'_>) -> Result<(usize, usize), DurabilityError> {
+         self.flush()?;
+-        let (key, len) = pack_key1033(pack);
++        let (key, len, live) = pack_key1033(pack).map_err(corrupt)?;
+         let start = self.pages.len();
+         if let Some(recipe) = self.reusable_packs.get(&key) {
+             // Committed native packs are immutable within the store-owner contract.
+@@ -533,26 +536,36 @@
+             }
+             #[cfg(test)] { self.pack_stats.reused += 1; self.pack_stats.reused_bytes += len; }
+         } else {
+-            for chunk in pack.iter() { self.append(chunk.bytes())?; }
++            for chunk in pack.iter() { self.append(chunk.map_err(|_| corrupt("invalid native frame commitment"))?.bytes())?; }
+             self.flush()?;
+             #[cfg(test)] { self.pack_stats.built += 1; self.pack_stats.built_bytes += len; }
+         }
+         let count = u16::try_from(self.pages.len() - start).map_err(|_| DurabilityError::PayloadTooLarge)?;
+         if count == 0 { return Err(corrupt("empty native pack")); }
+         self.marks[start] = Some(PackMark1033 { count, key });
+-        Ok(())
++        Ok((len, live))
+     }
+ 
+     fn native_image(&mut self, image: &crate::PhysicalImageBytes1032) -> Result<(), DurabilityError> {
+         if let Some((header, chunks)) = image.native_frames() {
+             self.flush()?;
+             for page in header.chunks(PAGE_BYTES1031) { self.write_page(page)?; }
++            let mut size=header.len(); let mut mass=0usize;
++            for page in image.native_free1097().ok_or_else(||corrupt("missing native free owner"))?.iter() {
++                let page=page.map_err(|_|corrupt("invalid native free page"))?;
++                size=size.checked_add(page.bytes().len()).ok_or(DurabilityError::PayloadTooLarge)?;
++                self.append(page.bytes())?;
++            }
++            self.flush()?;
+             for pack in chunks.chunks(NATIVE_CHUNKS_PER_PACK1031) {
+-                self.native_pack1033(pack)?;
+-            }
++                let (len,live)=self.native_pack1033(pack)?;
++                size=size.checked_add(len).ok_or(DurabilityError::PayloadTooLarge)?;
++                mass=mass.checked_add(live).ok_or(DurabilityError::PayloadTooLarge)?;
++            }
++            if size!=image.len() || Some(mass)!=image.native_live1097() { return Err(corrupt("invalid native aggregate commitment")); }
+             return Ok(());
+         }
+-        let raw = image.contiguous();
++        let raw = image.contiguous().map_err(|_| corrupt("invalid native image commitment"))?;
+         if raw.starts_with(b"CFMDPHYS") {
+             let admitted = crate::PhysicalImageBytes1032::parse_serialized(&raw)
+                 .map_err(|_| corrupt("invalid native physical page framing"))?;
+@@ -589,8 +602,9 @@
+     fn physical_frame1031(&mut self, bytes: &[u8]) {
+         if self.failure.is_none() { self.failure = self.frame(bytes).err(); }
+     }
+-    fn physical_image1032(&mut self, image: &crate::PhysicalImageBytes1032) {
++    fn physical_image1032(&mut self, image: &crate::PhysicalImageBytes1032) -> Result<(), CodecError> {
+         if self.failure.is_none() { self.failure = self.native_image(image).err(); }
++        Ok(())
+     }
+ }
+ 
+@@ -683,7 +697,7 @@
+     fn image1033(chunks: Vec<Arc<PhysicalChunkFrame1032>>) -> PhysicalImageBytes1032 {
+         let n = chunks.len() as u64;
+         let mut header = b"CFMDPHYS".to_vec();
+-        header.extend_from_slice(&3u32.to_le_bytes());
++        header.extend_from_slice(&4u32.to_le_bytes());
+         header.extend_from_slice(&[0; 40]);
+         header.extend_from_slice(&0u64.to_le_bytes());
+         header.extend_from_slice(&(32*n).to_le_bytes());
+@@ -691,7 +705,7 @@
+         header.extend_from_slice(&[0, 0, 1, 0, 0]);
+         header.extend_from_slice(&0u64.to_le_bytes());
+         header.extend_from_slice(&n.to_le_bytes());
+-        PhysicalImageBytes1032::from_native_owner1095(cfmd_allocator::PhysicalAllocation::adopt(header), Arc::new(chunks.into_iter().collect::<crate::PhysicalFrames1095>()), None).unwrap()
++        PhysicalImageBytes1032::admit_native_owner1097(cfmd_allocator::PhysicalAllocation::adopt(header),Default::default(),chunks.into_iter().collect::<crate::PhysicalFrames1095>()).unwrap()
+     }
+ 
+     fn manifest1033(generation: u64) -> ManifestRecord {
+--- a/crates/kernel-durability/src/store/retention_cut748.rs
++++ b/crates/kernel-durability/src/store/retention_cut748.rs
+@@ -715,17 +715,17 @@
+         let watched = BTreeSet::from([bag]);
+         assert!(certify_unchanged_b1_physical764(Some(&source), &source, &head, &watched));
+         let mut changed = head.clone();
+-        { let mut bytes = changed.relations[0].bytes.to_vec(); bytes[1] ^= 1; changed.relations[0].bytes = bytes.into(); }
++        { let mut bytes = changed.relations[0].bytes.to_vec().unwrap(); bytes[1] ^= 1; changed.relations[0].bytes = bytes.into(); }
+         assert!(!certify_unchanged_b1_physical764(Some(&source), &source, &changed, &watched));
+         let mut wrong_archive = source.clone();
+-        { let mut bytes = wrong_archive.relations[0].bytes.to_vec(); bytes[0] ^= 1; wrong_archive.relations[0].bytes = bytes.into(); }
++        { let mut bytes = wrong_archive.relations[0].bytes.to_vec().unwrap(); bytes[0] ^= 1; wrong_archive.relations[0].bytes = bytes.into(); }
+         assert!(!certify_unchanged_b1_physical764(Some(&source), &wrong_archive, &head, &watched));
+         let mut missing = head.clone();
+         missing.relations.remove(0);
+         assert!(!certify_unchanged_b1_physical764(Some(&source), &source, &missing, &watched));
+         assert!(!certify_unchanged_b1_physical764(Some(&source), &source, &head, &BTreeSet::new()));
+         let mut unrelated = head.clone();
+-        { let mut bytes = unrelated.relations[1].bytes.to_vec(); bytes[0] ^= 1; unrelated.relations[1].bytes = bytes.into(); }
++        { let mut bytes = unrelated.relations[1].bytes.to_vec().unwrap(); bytes[0] ^= 1; unrelated.relations[1].bytes = bytes.into(); }
+         assert!(certify_unchanged_b1_physical764(Some(&source), &source, &unrelated, &watched));
+     }
+ }
+--- a/crates/kernel-durability/src/store/tests.rs
++++ b/crates/kernel-durability/src/store/tests.rs
+@@ -18783,7 +18783,7 @@
+     wrong_schema.schema_revision = kernel_types::SchemaRevisionId::new(88_431);
+     assert!(image.clone().with_exact_fork_birth_physical843(&wrong_schema).is_err());
+     let mut empty_payload = physical.clone();
+-    { let mut bytes = empty_payload.relations[0].bytes.to_vec(); bytes.clear(); empty_payload.relations[0].bytes = bytes.into(); }
++    { let mut bytes = empty_payload.relations[0].bytes.to_vec().unwrap(); bytes.clear(); empty_payload.relations[0].bytes = bytes.into(); }
+     assert!(image.clone().with_exact_fork_birth_physical843(&empty_payload).is_err());
+     assert!(!path.exists());
+ 
+--- a/crates/kernel-durability/src/wal_payload.rs
++++ b/crates/kernel-durability/src/wal_payload.rs
+@@ -317,12 +317,12 @@
+     encode_prepare_body1093(descriptor, &mut ContiguousPrepareSink1093 { out, payload_start })
+ }
+ 
+-pub(crate) const TYPED_MIGRATION_FORMAT1096: u16 = 0xC696;
++pub(crate) const TYPED_MIGRATION_FORMAT1096: u16 = 0xC697;
+ pub(crate) trait PreparePayloadSink1093: BinarySink + Sized {
+     fn format_tag1096(&self) -> u16 { MUTATION_FORMAT_TAG }
+     fn payload_digest1093(&mut self) -> [u8; 32];
+     fn physical_relation1096(&mut self, _index: usize, image: &crate::PhysicalImageBytes1032) -> Result<(), CodecError> {
+-        self.physical_image1032(image); Ok(())
++        self.physical_image1032(image)
+     }
+     fn preimages1096(&mut self, _index: usize, preimages: &crate::RowLocalPreimages1095) -> Result<(), CodecError> {
+         for (handle, _) in preimages.iter() {
+--- a/crates/kernel-plan/src/direct_relation_root.rs
++++ b/crates/kernel-plan/src/direct_relation_root.rs
+@@ -54,7 +54,6 @@
+ pub(crate) struct CertifiedMigrationReuse1086 {
+     source: Arc<DirectRelationSetRoot>,
+     target: Arc<DirectRelationSetRoot>,
+-    images: Vec<kernel_durability::DurablePhysicalRelationImage>,
+     transport: Arc<kernel_transport::SchemaMigrationTransport>,
+ }
+ 
+@@ -3024,8 +3023,8 @@
+     }
+ 
+     /// Produce a transient source-native schema migration image on one pinned
+-    /// Physical/B1 root, then independently re-admit that image using the same
+-    /// verifier as durable replay. No full Revision or second retained owner.
++    /// Physical/B1 root, then issue the target from the same trusted live owners.
++    /// Durable replay independently re-admits the persisted image. No full Revision or second retained owner.
+     /// This is not a commit capability: the caller must still certify the
+     /// non-relation successor, historical Γ and atomic durability cutover.
+     pub(crate) fn issue_verified_migration_images617(
+@@ -3066,123 +3065,133 @@
+         if source.semantic_context() != transport.source() || target_revision <= source.revision() {
+             return Err(PhysicalExecutionError::InvalidRevisionTransition);
+         }
+-        let mut reused = std::collections::BTreeMap::new();
+-        let mut images = Vec::with_capacity(transport.target().schema.relations().count());
+-        for definition in transport.target().schema.relations() {
++        use kernel_durability::DurableRelationLayoutKind;
++        use kernel_transport::MigrationRelationSlice;
++        let target = transport.target();
++        let ids = target.schema.relations().map(|def| def.id).collect();
++        let layouts = Self::durable_relation_layout_expectations344(&ids, recipes)?;
++        let previous = previous.filter(|prior| prior.transport.as_ref() == transport.as_ref()
++            && prior.source.semantic_context() == source.semantic_context());
++        let prior_binding = previous.and_then(|prior| prior.target.relation_roots().values().next())
++            .map(|leaf| leaf.occurrence().schema_binding());
++        let binding = kernel_semantics::SchemaBinding::certify_source_or_new(prior_binding, target, registry)
++            .map_err(|_| PhysicalExecutionError::InvalidRevisionTransition)?;
++        let mut roots = Vec::with_capacity(ids.len());
++        let mut images = Vec::with_capacity(ids.len());
++        for definition in target.schema.relations() {
+             let relation = definition.id;
+-            let slice = transport
+-                .relation_slice(relation)
++            let slice = transport.relation_slice(relation)
+                 .ok_or(PhysicalExecutionError::InvalidRevisionTransition)?;
++            let (layout, kind) = layouts.get(&relation).copied().unwrap_or((
++                LayoutBinding::RECOVERY_ROW_STORE, DurableRelationLayoutKind::RowStore));
+             let original = match &slice {
+-                kernel_transport::MigrationRelationSlice::Passthrough { relation } => Some(*relation),
+-                kernel_transport::MigrationRelationSlice::RowLocal { source_relation, .. } => Some(*source_relation),
+-                kernel_transport::MigrationRelationSlice::Query { .. } => None,
++                MigrationRelationSlice::Passthrough { relation } => Some(*relation),
++                MigrationRelationSlice::RowLocal { source_relation, .. } => Some(*source_relation),
++                MigrationRelationSlice::Query { .. } => None,
+             };
+-            if let Some((image, leaf)) = previous.and_then(|prior| {
++            let unchanged = previous.and_then(|prior| {
+                 let original = original?;
+-                if prior.transport.as_ref() != transport.as_ref()
+-                    || prior.source.semantic_context() != source.semantic_context() {
+-                    return None;
+-                }
+                 let old = prior.source.relation(original)?;
+                 let new = source.relation(original)?;
+-                if !Arc::ptr_eq(old, new)
+-                    && !new.certifies_unchanged_epoch_lift_from(old, new.revision(), source.semantic_context()) {
+-                    return None;
+-                }
+-                let index = prior.images.binary_search_by_key(&relation, |image| image.relation).ok()?;
+-                Some((prior.images.get(index)?, prior.target.relation(relation)?))
+-            }) {
+-                let target_leaf = if leaf.revision() == target_revision {
+-                    Arc::clone(leaf)
+-                } else {
+-                    leaf.prepare_unchanged_revision(target_revision, transport.target())?.successor
+-                };
+-                images.push(image.clone());
+-                reused.insert(relation, target_leaf);
+-                continue;
+-            }
+-            let (bytes, frontier) = match slice {
+-                kernel_transport::MigrationRelationSlice::Passthrough { relation: original } => {
+-                    let pinned = source.pin_relation_epoch307(original)?;
+-                    (pinned.source().physical.encode_checkpoint_frames1032()?, pinned.source().occurrence().next_occurrence_slot())
+-                }
+-                kernel_transport::MigrationRelationSlice::RowLocal {
+-                    source_relation, ..
+-                } => {
+-                    let pinned = source.pin_relation_epoch307(source_relation)?;
+-                    if let Some(prior) = previous.filter(|prior| prior.transport.as_ref() == transport.as_ref()
+-                        && prior.source.semantic_context() == source.semantic_context()) {
+-                        // A changed RowLocal leaf must consume the actual causal suffix.
+-                        // Missing/unsupported history is not a successful incremental retry.
+-                        let records = suffix.ok_or(PhysicalExecutionError::InvalidRevisionTransition)?;
+-                        let leaf = prior.catch_up_row_local1087(source, source_relation, relation, transport, records, registry)?;
+-                        let frontier = leaf.occurrence().next_occurrence_slot();
+-                        let bytes = leaf.physical.encode_checkpoint_frames1032()?;
+-                        reused.insert(relation, leaf);
+-                        (bytes, frontier)
+-                    } else {
+-                        let old = pinned.source().physical.ordered()?;
+-                        let mut rows = Vec::with_capacity(old.len());
+-                        for (_, row) in old {
+-                            rows.push(
+-                                transport
+-                                    .transform_row_local_slice(relation, &row)
+-                                    .map_err(PhysicalExecutionError::MigrationTransport)?,
+-                            );
++                if !Arc::ptr_eq(old, new) && !new.certifies_unchanged_epoch_lift_from(
++                    old, new.revision(), source.semantic_context()) { return None; }
++                prior.target.relation(relation)
++            });
++            let leaf = if let Some(leaf) = unchanged {
++                if leaf.revision() == target_revision { Arc::clone(leaf) }
++                else { leaf.prepare_unchanged_revision(target_revision, target)?.successor }
++            } else {
++                let rel_type = kernel_query::RelExpr::Scan(relation).typecheck(target, registry)?;
++                match slice {
++                    MigrationRelationSlice::Passthrough { relation: original } => {
++                        let pinned = source.pin_relation_epoch307(original)?;
++                        let old = pinned.source();
++                        let witness = old.occurrence().reissue_passthrough_migration1097(
++                            target_revision, relation, &rel_type, &binding, registry)?;
++                        if let Some(occurrence) = witness {
++                            Arc::new(DirectRelationRoot { relation, layout, durable_layout_kind: kind,
++                                physical: old.physical.clone(), occurrence, locations: old.locations.clone() })
++                        } else {
++                            let mut handles = old.occurrence().iter_occurrence_handles_in_logical_order();
++                            let ordered = old.physical.ordered()?;
++                            let occurrence = RelationBaseWitness::build_from_borrowed_rows_with_schema_binding(
++                                target_revision, relation, ordered.iter().map(|(_,row)| row),
++                                |_| handles.next(), rel_type, target, registry, Some(&binding))?
++                                .restore_checkpoint_frontier1048(old.occurrence().next_occurrence_slot())?;
++                            DirectRelationRoot { relation, layout, durable_layout_kind: kind,
++                                physical: old.physical.clone(), occurrence, locations: old.locations.clone() }
++                                .seal_source_leaf1056()?
+                         }
+-                        let columns = kernel_query::RelExpr::Scan(relation)
+-                            .typecheck(transport.target(), registry)?
+-                            .columns
+-                            .len();
+-                        let frontier = pinned.source().occurrence().next_occurrence_slot();
+-                        (ChunkAuthority62::install_rows(
+-                            &vec![PhysicalShape63::Any; columns],
+-                            rows,
+-                            ChunkCodec::TypedColumnsV3,
+-                        )?.encode_checkpoint_frames1032()?, frontier)
++                    }
++                    MigrationRelationSlice::RowLocal { source_relation, .. } => {
++                        if let Some(prior) = previous {
++                            let records = suffix.ok_or(PhysicalExecutionError::InvalidRevisionTransition)?;
++                            prior.catch_up_row_local1087(source, source_relation, relation, transport, records, registry)?
++                        } else {
++                            let pinned = source.pin_relation_epoch307(source_relation)?;
++                            let old = pinned.source();
++                            let mut rows = Vec::with_capacity(old.occurrence().occurrence_count());
++                            for (_, row) in old.physical.ordered()? {
++                                rows.push(transport.transform_row_local_slice(relation, &row)
++                                    .map_err(PhysicalExecutionError::MigrationTransport)?);
++                            }
++                            let mut handles = old.occurrence().iter_occurrence_handles_in_logical_order();
++                            let occurrence = RelationBaseWitness::build_from_borrowed_rows_with_schema_binding(
++                                target_revision, relation, rows.iter(), |_| handles.next(), rel_type.clone(),
++                                target, registry, Some(&binding))?
++                                .restore_checkpoint_frontier1048(old.occurrence().next_occurrence_slot())?;
++                            Self::install_migration_leaf1097(relation, layout, kind, rel_type.columns.len(), rows, occurrence)?
++                        }
++                    }
++                    MigrationRelationSlice::Query { .. } => {
++                        let reader = crate::runtime_impl::PinnedDirectRelationRead::bind(source.as_ref(), source.revision())
++                            .map_err(|_| PhysicalExecutionError::InvalidRevisionTransition)?;
++                        let rows = transport.evaluate_query_slice_from_source(relation, &reader, registry)
++                            .map_err(PhysicalExecutionError::MigrationTransport)?
++                            .ok_or(PhysicalExecutionError::InvalidRevisionTransition)?.into_rows();
++                        let occurrence = RelationBaseWitness::build_from_borrowed_rows_with_schema_binding(
++                            target_revision, relation, rows.iter(), |slot| Some(StableRowHandle { slot, generation: 0 }),
++                            rel_type.clone(), target, registry, Some(&binding))?;
++                        Self::install_migration_leaf1097(relation, layout, kind, rel_type.columns.len(), rows, occurrence)?
+                     }
+                 }
+-                kernel_transport::MigrationRelationSlice::Query { .. } => {
+-                    let reader = crate::runtime_impl::PinnedDirectRelationRead::bind(
+-                        source.as_ref(),
+-                        source.revision(),
+-                    )
+-                    .map_err(|_| PhysicalExecutionError::InvalidRevisionTransition)?;
+-                    let result = transport
+-                        .evaluate_query_slice_from_source(relation, &reader, registry)
+-                        .map_err(PhysicalExecutionError::MigrationTransport)?
+-                        .ok_or(PhysicalExecutionError::InvalidRevisionTransition)?;
+-                    let columns = kernel_query::RelExpr::Scan(relation)
+-                        .typecheck(transport.target(), registry)?
+-                        .columns
+-                        .len();
+-                    (ChunkAuthority62::install_rows(
+-                        &vec![PhysicalShape63::Any; columns],
+-                        result.rows().to_vec(),
+-                        ChunkCodec::TypedColumnsV3,
+-                    )?.encode_checkpoint_frames1032()?, result.rows().len())
+-                }
+             };
++            if leaf.revision() != target_revision || leaf.occurrence().semantic_context() != target
++                || leaf.layout != layout || leaf.durable_layout_kind != kind {
++                return Err(PhysicalExecutionError::InvalidRevisionTransition);
++            }
+             images.push(kernel_durability::DurablePhysicalRelationImage {
+-                relation, bytes, next_occurrence_slot: u64::try_from(frontier)
++                relation, bytes: leaf.physical.encode_checkpoint_frames1032()?,
++                next_occurrence_slot: u64::try_from(leaf.occurrence().next_occurrence_slot())
+                     .map_err(|_| PhysicalExecutionError::InvalidRevisionTransition)?,
+             });
++            roots.push(leaf);
+         }
+         images.sort_by_key(|image| image.relation);
+-        let checked = Self::recover_source_native_migration_with_reuse1086(
+-            source,
+-            target_revision,
+-            transport.target(),
+-            recipes,
+-            &images,
+-            registry,
+-            transport, &reused, previous.filter(|prior| prior.transport.as_ref() == transport.as_ref())
+-                .map(|prior| prior.target.as_ref()),
+-        )?;
++        let checked = if roots.is_empty() { Self::empty_runtime_catalog182(target_revision, target) }
++            else { Self::assemble(roots)? };
++        checked.certify_durable_layout_recipes344(target, recipes)?;
+         let reuse = CertifiedMigrationReuse1086 { source: Arc::clone(source), target: Arc::clone(&checked),
+-            images: images.clone(), transport: Arc::clone(transport) };
++            transport: Arc::clone(transport) };
+         Ok((images, checked, reuse))
++    }
++
++    fn install_migration_leaf1097(
++        relation: SemanticId, layout: LayoutBinding, kind: kernel_durability::DurableRelationLayoutKind,
++        columns: usize, rows: Vec<Row>, occurrence: RelationBaseWitness,
++    ) -> Result<Arc<DirectRelationRoot>, PhysicalExecutionError> {
++        let count = rows.len();
++        if occurrence.occurrence_count() != count {
++            return Err(PhysicalExecutionError::LogicalPhysicalStateMismatch(relation));
++        }
++        let physical = ChunkAuthority62::install_rows(&vec![PhysicalShape63::Any; columns], rows,
++            ChunkCodec::TypedColumnsV3)?;
++        let locations = PersistentOrdMap::from_sorted_unique_stream1079(
++            occurrence.iter_occurrence_handles_in_logical_order().enumerate()
++                .map(|(slot, handle)| (handle, PhysicalRowId { slot, generation: 0 })), count,
++        ).ok_or(PhysicalExecutionError::LogicalPhysicalStateMismatch(relation))?;
++        DirectRelationRoot { relation, layout, durable_layout_kind: kind, physical, occurrence, locations }
++            .seal_source_leaf1056()
+     }
+ 
+     /// Certify ordinal occurrence correspondence at the actual row-local
+@@ -3452,18 +3461,6 @@
+         registry: &SemanticRegistry,
+         transport: &kernel_transport::SchemaMigrationTransport,
+     ) -> Result<Arc<Self>, PhysicalExecutionError> {
+-        Self::recover_source_native_migration_with_reuse1086(source, target_revision, target,
+-            recipes, images, registry, transport, &std::collections::BTreeMap::new(), None)
+-    }
+-
+-    fn recover_source_native_migration_with_reuse1086(
+-        source: &Arc<Self>, target_revision: RevisionId, target: &SemanticContext,
+-        recipes: &[kernel_durability::DurablePhysicalArtifactSpec],
+-        images: &[kernel_durability::DurablePhysicalRelationImage], registry: &SemanticRegistry,
+-        transport: &kernel_transport::SchemaMigrationTransport,
+-        reused: &std::collections::BTreeMap<SemanticId, Arc<DirectRelationRoot>>,
+-        previous_target: Option<&Self>,
+-    ) -> Result<Arc<Self>, PhysicalExecutionError> {
+         use kernel_durability::DurableRelationLayoutKind;
+         use kernel_query::RelExpr;
+         use std::collections::{BTreeMap, BTreeSet};
+@@ -3488,11 +3485,8 @@
+             }
+         }
+         let layouts = Self::durable_relation_layout_expectations344(&ids, recipes)?;
+-        let prior_binding = previous_target.and_then(|root| root.relation_roots().values().next())
+-            .map(|leaf| leaf.occurrence().schema_binding());
+-        let binding =
+-            kernel_semantics::SchemaBinding::certify_source_or_new(prior_binding, target, registry)
+-                .map_err(|_| PhysicalExecutionError::InvalidRevisionTransition)?;
++        let binding = kernel_semantics::SchemaBinding::certify_source_or_new(None, target, registry)
++            .map_err(|_| PhysicalExecutionError::InvalidRevisionTransition)?;
+         let mut roots = Vec::with_capacity(ids.len());
+         for definition in target.schema.relations() {
+             let relation = definition.id;
+@@ -3506,16 +3500,7 @@
+                 LayoutBinding::RECOVERY_ROW_STORE,
+                 DurableRelationLayoutKind::RowStore,
+             ));
+-            if let Some(leaf) = reused.get(&relation) {
+-                if leaf.revision() == target_revision && leaf.occurrence().semantic_context() == target
+-                    && leaf.layout == layout && leaf.durable_layout_kind == kind
+-                    && u64::try_from(leaf.occurrence().next_occurrence_slot()).ok() == Some(image.next_occurrence_slot) {
+-                    roots.push(Arc::clone(leaf));
+-                    continue;
+-                }
+-            }
+-            let previous_physical = previous_target.and_then(|root| root.relation(relation)).map(|leaf| &leaf.physical);
+-            let physical = ChunkAuthority62::recover_native_image_reusing1087(&image.bytes, previous_physical)?;
++            let physical = ChunkAuthority62::recover_native_image1032(&image.bytes)?;
+             let ordered = physical.ordered()?;
+             let expected_frontier = match &slice {
+                 kernel_transport::MigrationRelationSlice::Passthrough { relation: original }
+--- a/crates/kernel-plan/src/native_storage/chunk_authority_cont62_rnd.rs
++++ b/crates/kernel-plan/src/native_storage/chunk_authority_cont62_rnd.rs
+@@ -4934,7 +4934,7 @@
+         let malicious = invalid_shape.encode_bytes177().unwrap();
+         assert!(DirectPhysicalCheckpoint121::decode_bytes177(&malicious).is_err());
+         let framed = root.encode_checkpoint_frames1032().unwrap();
+-        let mut payload = framed.to_vec();
++        let mut payload = framed.to_vec().unwrap();
+         payload[52] = 255;
+         payload[20..52].copy_from_slice(&source.page_root_digest121());
+         assert!(DirectPhysicalCheckpoint121::decode_bytes177(&payload).is_err());
+--- a/crates/kernel-plan/src/native_storage/direct_physical_checkpoint_codec177.rs
++++ b/crates/kernel-plan/src/native_storage/direct_physical_checkpoint_codec177.rs
+@@ -44,22 +44,18 @@
+         match codec { ChunkCodec::RowMajorV1 => 1, ChunkCodec::ColumnMajorV2 => 2, ChunkCodec::TypedColumnsV3 => 3 }
+     }
+ 
+-    fn new(
+-        h: PhysicalCheckpointHeader1030<'_>,
+-        free: impl IntoIterator<Item = usize>,
+-    ) -> Result<Self, PhysicalExecutionError> {
++    fn new(h: PhysicalCheckpointHeader1030<'_>) -> Result<Self, PhysicalExecutionError> {
+         let shape_bytes = h.shape.iter().try_fold(0usize, |total, shape| {
+             total.checked_add(match shape { PhysicalShape63::LiveEntity(_) | PhysicalShape63::HistoricalEntity(_) => 17, _ => 1 })
+         }).ok_or_else(Self::invalid)?;
+         let metadata_len = PHYSICAL_HEADER_LEN1030.checked_add(8 + 8 + 8 + 3 + 8 + 8 + 2)
+             .and_then(|n| n.checked_add(shape_bytes))
+             .and_then(|n| n.checked_add(16 * (usize::from(h.head.is_some()) + usize::from(h.tail.is_some()))))
+-            .and_then(|n| n.checked_add(h.free_count.checked_mul(8)?))
+             .ok_or_else(Self::invalid)?;
+         let mut bytes = PhysicalBuffer::new_in(PhysicalAllocation);
+         bytes.try_reserve_exact(metadata_len).map_err(|_| Self::invalid())?;
+         bytes.extend_from_slice(b"CFMDPHYS");
+-        bytes.extend_from_slice(&3_u32.to_le_bytes());
++        bytes.extend_from_slice(&4_u32.to_le_bytes());
+         bytes.resize(PHYSICAL_HEADER_LEN1030, 0);
+         Self::len(&mut bytes, h.shape.len())?;
+         for shape in h.shape {
+@@ -88,13 +84,6 @@
+         Self::id(&mut bytes, h.head)?;
+         Self::id(&mut bytes, h.tail)?;
+         Self::len(&mut bytes, h.free_count)?;
+-        let mut seen = 0usize;
+-        for slot in free {
+-            seen = seen.checked_add(1).ok_or_else(Self::invalid)?;
+-            if seen > h.free_count { return Err(Self::invalid()); }
+-            Self::len(&mut bytes, slot)?;
+-        }
+-        if seen != h.free_count { return Err(Self::invalid()); }
+         Self::len(&mut bytes, h.chunk_count)?;
+         debug_assert_eq!(bytes.len(), metadata_len);
+         Ok(Self { bytes })
+@@ -152,11 +141,28 @@
+ }
+ 
+ #[derive(Debug)]
+-struct PinnedNativeFrames1095(PersistentPhysicalVec<Arc<PhysicalChunk62>>);
++struct PinnedNativeFrames1095 {
++    chunks: PersistentPhysicalVec<Arc<PhysicalChunk62>>,
++    columns: usize,
++    free: PersistentPhysicalVec<usize>,
++}
+ impl kernel_durability::PhysicalFrameOwner1095 for PinnedNativeFrames1095 {
+-    fn len(&self) -> usize { self.0.len() }
++    fn len(&self) -> usize { self.chunks.len() }
++    fn free_len(&self) -> usize { self.free.len() }
++    fn free_page(&self,index:usize)->Option<kernel_durability::PhysicalFreePage1097>{kernel_durability::PhysicalFreePage1097::from_slots(&self.free,index)}
+     fn frame(&self, index: usize) -> Option<&Arc<kernel_durability::PhysicalChunkFrame1032>> {
+-        self.0.get(index)?.checkpoint_frame1032.get()
++        let chunk=self.chunks.get(index)?;
++        if let Some(frame)=chunk.checkpoint_frame1032.get() { return Some(frame); }
++        let _phase=cfmd_allocator::AllocationPhase::start("physical1097_lazy_frame");
++        let mut frame=PhysicalBuffer::new_in(PhysicalAllocation);
++        frame.try_reserve_exact(chunk.checkpoint_len177).ok()?;
++        PhysicalCheckpointWriter1030::write_chunk(&mut frame, chunk.codec, chunk.metadata.len(), chunk.metadata.iter(), |bytes, occupied| {
++            chunk.append_borrowed_checkpoint_cells1073(bytes, self.columns, occupied)
++        }).ok()?;
++        if frame.len()!=chunk.checkpoint_len177 { return None; }
++        let frame=Arc::new(kernel_durability::PhysicalChunkFrame1032::new(frame).ok()?);
++        let _=chunk.checkpoint_frame1032.set(frame);
++        chunk.checkpoint_frame1032.get()
+     }
+ }
+ 
+@@ -164,30 +170,20 @@
+     /// Encode directly from the pinned native chunks. No whole-relation
+     /// checkpoint image, cloned Row, or second serialized body is constructed.
+     pub(crate) fn encode_checkpoint1030(&self) -> Result<Vec<u8>, PhysicalExecutionError> {
+-        Ok(self.encode_checkpoint_frames1032()?.to_vec())
++        self.encode_checkpoint_frames1032()?.to_vec().map_err(|_| PhysicalCheckpointWriter1030::invalid())
+     }
+ 
+     pub(crate) fn encode_checkpoint_frames1032(&self) -> Result<kernel_durability::PhysicalImageBytes1032, PhysicalExecutionError> {
++        let _phase=cfmd_allocator::AllocationPhase::start("physical1097_pin_commitment");
+         let header = PhysicalCheckpointWriter1030::new(PhysicalCheckpointHeader1030 {
+             shape: &self.shape, allocated: self.allocated, live: self.live,
+             append_order: self.append_order, external_order: self.external_order,
+             default_codec: self.default_codec, head: self.head, tail: self.tail,
+             free_count: self.free.len(), chunk_count: self.chunks.len(),
+-        }, self.free.iter().copied())?.bytes;
+-        for chunk in self.chunks.iter() {
+-            if chunk.checkpoint_frame1032.get().is_some() { continue; }
+-            let mut frame = PhysicalBuffer::with_capacity_in(chunk.checkpoint_len177, PhysicalAllocation);
+-            PhysicalCheckpointWriter1030::write_chunk(&mut frame, chunk.codec, chunk.metadata.len(), chunk.metadata.iter(), |bytes, occupied| {
+-                chunk.append_borrowed_checkpoint_cells1073(bytes, self.column_count, occupied)
+-            })?;
+-            if frame.len() != chunk.checkpoint_len177 { return Err(PhysicalCheckpointWriter1030::invalid()); }
+-            let frame = Arc::new(kernel_durability::PhysicalChunkFrame1032::new(frame).map_err(|_| PhysicalCheckpointWriter1030::invalid())?);
+-            let _ = chunk.checkpoint_frame1032.set(frame);
+-        }
+-        let image = kernel_durability::PhysicalImageBytes1032::from_native_owner1095(header, Arc::new(PinnedNativeFrames1095(self.chunks.clone())), Some(&self.page_directory121))
+-            .map_err(|_| PhysicalCheckpointWriter1030::invalid())?;
+-        if image.len() != self.checkpoint_len177 { return Err(PhysicalCheckpointWriter1030::invalid()); }
+-        Ok(image)
++        })?.bytes;
++        kernel_durability::PhysicalImageBytes1032::from_native_commitment1097(header,
++            Arc::new(PinnedNativeFrames1095 { chunks: self.chunks.clone(), columns: self.column_count, free:self.free.clone() }),
++            &self.page_directory121, self.checkpoint_len177).map_err(|_| PhysicalCheckpointWriter1030::invalid())
+     }
+ 
+ }
+@@ -200,7 +196,7 @@
+             append_order: self.append_order, external_order: self.external_order,
+             default_codec: self.default_codec, head: self.head, tail: self.tail,
+             free_count: self.free.len(), chunk_count: self.chunks.len(),
+-        }, self.free.iter().copied())?.bytes;
++        })?.bytes;
+         let mut frames = kernel_durability::PhysicalFrames1095::default();
+         for chunk in &self.chunks {
+             let slots = chunk.slots.iter().map(|slot| Slot62 {
+@@ -213,8 +209,8 @@
+             })?;
+             frames.push(Arc::new(kernel_durability::PhysicalChunkFrame1032::new(bytes).map_err(|_| PhysicalCheckpointWriter1030::invalid())?));
+         }
+-        Ok(kernel_durability::PhysicalImageBytes1032::from_native_owner1095(header, Arc::new(frames), None)
+-            .map_err(|_| PhysicalCheckpointWriter1030::invalid())?.to_vec())
++        kernel_durability::PhysicalImageBytes1032::admit_native_owner1097(header, self.free.iter().copied().collect(), frames)
++            .and_then(|image| image.to_vec()).map_err(|_| PhysicalCheckpointWriter1030::invalid())
+     }
+ 
+     pub(crate) fn decode_bytes177(bytes: &[u8]) -> Result<Self, PhysicalExecutionError> {
+@@ -232,6 +228,7 @@
+             let mut chunks = Vec::with_capacity(frames.len());
+             let mut live_slots = 0usize;
+             for (index, frame) in frames.iter().enumerate() {
++            let frame=frame.map_err(|_| PhysicalExecutionError::UnsupportedPhysicalPlan)?;
+                 let parsed = read_physical_frame1073(frame, header.slot_count(index))?;
+                 let values = kernel_durability::decode_checkpoint_rows(parsed.values).map_err(|_| invalid())?;
+                 if values.len() != parsed.occupied { return Err(invalid()); }
+@@ -309,7 +306,7 @@
+     visit: impl FnOnce(&kernel_durability::PhysicalImageBytes1032) -> Result<T, PhysicalExecutionError>,
+ ) -> Result<T, PhysicalExecutionError> {
+     if image.native_frames().is_some() { return visit(image); }
+-    let parsed = kernel_durability::PhysicalImageBytes1032::parse_serialized(&image.contiguous())
++    let parsed = kernel_durability::PhysicalImageBytes1032::parse_serialized(&image.contiguous().map_err(|_| PhysicalExecutionError::UnsupportedPhysicalPlan)?)
+         .map_err(|_| PhysicalExecutionError::UnsupportedPhysicalPlan)?;
+     visit(&parsed)
+ }
+@@ -343,11 +340,12 @@
+     let default_codec = rd.codec().ok_or_else(invalid)?;
+     let head = rd.id().ok_or_else(invalid)?;
+     let tail = rd.id().ok_or_else(invalid)?;
+-    let free_count = rd.count(8).ok_or_else(invalid)?;
+-    let mut free = NativeVec::with_capacity_in(free_count, NativeAllocation);
+-    for _ in 0..free_count {
+-        free.push(usize::try_from(rd.u64().ok_or_else(invalid)?).map_err(|_| invalid())?);
+-    }
++    let free_count=usize::try_from(rd.u64().ok_or_else(invalid)?).map_err(|_|invalid())?;
++    let pages=image.native_free1097().ok_or_else(invalid)?;
++    if pages.slot_len()!=free_count {return Err(invalid());}
++    let mut free=NativeVec::new_in(NativeAllocation);
++    free.try_reserve_exact(free_count).map_err(|_|invalid())?;
++    for page in pages.iter() {free.extend(page.map_err(|_|invalid())?.slots());}
+     let chunk_count = usize::try_from(rd.u64().ok_or_else(invalid)?).map_err(|_| invalid())?;
+     if chunk_count != frames.len() || rd.position != body.len()
+         || live > allocated || free_count != allocated - live
+@@ -424,6 +422,7 @@
+         let mut chunks = NativeVec::with_capacity_in(frames.len(), NativeAllocation);
+         let mut live_slots = 0usize;
+         for (index, frame) in frames.iter().enumerate() {
++            let frame=frame.map_err(|_| PhysicalExecutionError::UnsupportedPhysicalPlan)?;
+             if let Some(chunk) = previous.and_then(|old| old.chunks.get(index)).filter(|chunk|
+                 chunk.metadata.len() == header.slot_count(index)
+                 && chunk.checkpoint_frame1032.get().is_some_and(|old_frame| Arc::ptr_eq(old_frame, frame))) {
+@@ -573,6 +572,7 @@
+     let (_, new_frames) = current.native_frames().unwrap();
+     let mut shared=0; let mut changed_bytes=0;
+     for (i,(old,new)) in old_frames.iter().zip(new_frames.iter()).enumerate() {
++        let (old,new)=(old.unwrap(),new.unwrap());
+         let same=Arc::ptr_eq(old,new);
+         assert_eq!(same, Arc::ptr_eq(&source.chunks[i], &next.chunks[i]));
+         if same { shared+=1; } else { changed_bytes+=new.len(); }
+@@ -580,23 +580,23 @@
+     assert!(shared>=508 && shared<512);
+     assert_eq!(source.encode_checkpoint_frames1032().unwrap(),initial);
+     assert_ne!(initial,current);
+-    assert_eq!(current.to_vec(),next.checkpoint_image121().encode_bytes177().unwrap());
+-    let parsed=PhysicalImageBytes1032::parse_serialized(&current.to_vec()).unwrap();
++    assert_eq!(current.to_vec().unwrap(),next.checkpoint_image121().encode_bytes177().unwrap());
++    let parsed=PhysicalImageBytes1032::parse_serialized(&current.to_vec().unwrap()).unwrap();
+     assert_eq!(parsed,current);
+     let cold=ChunkAuthority62::recover_native_image1032(&parsed).unwrap();
+     assert_eq!(cold.ordered().unwrap(),next.ordered().unwrap());
+     let cold_image=cold.encode_checkpoint_frames1032().unwrap();
+     assert_eq!(cold_image,current);
+-    assert!(cold_image.native_frames().unwrap().1.iter().zip(parsed.native_frames().unwrap().1.iter()).all(|(a,b)|Arc::ptr_eq(a,b)));
++    assert!(cold_image.native_frames().unwrap().1.iter().zip(parsed.native_frames().unwrap().1.iter()).all(|(a,b)|Arc::ptr_eq(a.unwrap(),b.unwrap())));
+     // Reencoding a chunk must invalidate the frame even without row changes.
+     let changed_codec=cold.reencode_chunk(2,ChunkCodec::RowMajorV1).unwrap();
+     let changed_image=changed_codec.encode_checkpoint_frames1032().unwrap();
+-    assert!(!Arc::ptr_eq(&cold_image.native_frames().unwrap().1[2],&changed_image.native_frames().unwrap().1[2]));
+-    assert_eq!(changed_image.to_vec(),changed_codec.checkpoint_image121().encode_bytes177().unwrap());
++    assert!(!Arc::ptr_eq(cold_image.native_frames().unwrap().1.get(2).unwrap(),changed_image.native_frames().unwrap().1.get(2).unwrap()));
++    assert_eq!(changed_image.to_vec().unwrap(),changed_codec.checkpoint_image121().encode_bytes177().unwrap());
+     // Reject root, descriptor, payload, old version, truncation and trailing data.
+     assert_eq!(current.native_directory1095().unwrap().root_digest(), next.page_root_digest121());
+     assert_eq!(parsed.native_directory1095().unwrap().root_digest(), next.page_root_digest121());
+-    let canonical=current.to_vec();
++    let canonical=current.to_vec().unwrap();
+     let header_len=current.native_frames().unwrap().0.len();
+     for offset in [20, current.native_metadata().unwrap().len()+8, header_len+30, canonical.len()-1] {
+         let mut corrupted=canonical.clone(); corrupted[offset]^=1;
+@@ -647,7 +647,7 @@
+                     assert_eq!(new.page_root_digest121(), old.page_root_digest121());
+                     assert_eq!(new.page_root_digest121(), original.page_root_digest121());
+                     let encoded = new.encode_checkpoint_frames1032().unwrap();
+-                    assert!(encoded.native_frames().unwrap().1.iter().zip(frames.native_frames().unwrap().1.iter()).all(|(a,b)| Arc::ptr_eq(a,b)));
++                    assert!(encoded.native_frames().unwrap().1.iter().zip(frames.native_frames().unwrap().1.iter()).all(|(a,b)| Arc::ptr_eq(a.unwrap(),b.unwrap())));
+                     for (index, chunk) in original.chunks.iter().enumerate() {
+                         assert_eq!(new.chunk_page_bytes119(index).unwrap(), old.materialized_chunk_page_oracle1073(index).unwrap());
+                         for (offset, slot) in chunk.metadata.iter().enumerate() {
+@@ -667,7 +667,7 @@
+             let zero = ChunkAuthority62::install_rows_with_order(&[], (0..33).map(|_| Vec::new()), codec, external).unwrap();
+             let image = zero.encode_checkpoint_frames1032().unwrap();
+             let recovered = ChunkAuthority62::recover_native_image1032(&image).unwrap();
+-            assert_eq!(recovered.checkpoint_image121().encode_bytes177().unwrap(), image.to_vec());
++            assert_eq!(recovered.checkpoint_image121().encode_bytes177().unwrap(), image.to_vec().unwrap());
+             cases += 1;
+         }
+     }
+@@ -680,9 +680,12 @@
+     let root = ChunkAuthority62::install_rows(&[PhysicalShape63::I64],
+         (0..35).map(|i| vec![Value::I64(i)]), ChunkCodec::TypedColumnsV3).unwrap();
+     let reject = |image: DirectPhysicalCheckpoint121| {
+-        let bytes = image.encode_bytes177().unwrap();
+-        let frames = kernel_durability::PhysicalImageBytes1032::parse_serialized(&bytes).unwrap();
+-        assert!(ChunkAuthority62::recover_native_image1032(&frames).is_err());
++        match image.encode_bytes177() {
++            Err(_) => {},
++            Ok(bytes) => if let Ok(frames) = kernel_durability::PhysicalImageBytes1032::parse_serialized(&bytes) {
++                assert!(ChunkAuthority62::recover_native_image1032(&frames).is_err());
++            },
++        }
+     };
+     let base = root.checkpoint_image121();
+     let mut wrong = base.clone(); wrong.chunks[0].slots[0].row = Some(vec![Value::Bool(false)]); reject(wrong);
+@@ -699,14 +702,14 @@
+     let mut wrong = reused.checkpoint_image121(); wrong.append_order = true; reject(wrong);
+     let image = root.encode_checkpoint_frames1032().unwrap();
+     let (_, frames) = image.native_frames().unwrap();
+-    let parsed = read_physical_frame1073(&frames[0], CHUNK_SIZE).unwrap();
+-    let payload_at = frames[0].len() - parsed.values.len();
++    let parsed = read_physical_frame1073(frames.get(0).unwrap(), CHUNK_SIZE).unwrap();
++    let payload_at = frames.get(0).unwrap().len() - parsed.values.len();
+     for (relative, value) in [(0, 31), (4, 0), (8, 255)] {
+-        let mut damaged = frames[0].bytes().to_vec(); damaged[payload_at + relative] = value;
+-        let mut new_frames: kernel_durability::PhysicalFrames1095 = frames.iter().cloned().collect();
++        let mut damaged = frames.get(0).unwrap().bytes().to_vec(); damaged[payload_at + relative] = value;
++        let mut new_frames: kernel_durability::PhysicalFrames1095 = frames.iter().map(|f|Arc::clone(f.unwrap())).collect();
+         new_frames.set(0, Arc::new(kernel_durability::PhysicalChunkFrame1032::new(PhysicalAllocation::adopt(damaged)).unwrap()));
+         let header = PhysicalAllocation::adopt(image.native_metadata().unwrap().to_vec());
+-        let rehashed = kernel_durability::PhysicalImageBytes1032::from_native_owner1095(header, Arc::new(new_frames), None).unwrap();
++        let rehashed = kernel_durability::PhysicalImageBytes1032::admit_native_owner1097(header, image.native_free1097().unwrap().iter().flat_map(|p|p.unwrap().slots().collect::<Vec<_>>()).collect(), new_frames).unwrap();
+         assert!(ChunkAuthority62::recover_native_image1032(&rehashed).is_err());
+     }
+ }
+@@ -727,8 +730,44 @@
+     assert!(!Arc::ptr_eq(&prior.chunks[0], &reused.chunks[0]));
+     assert_eq!(reused.ordered().unwrap(), cold.ordered().unwrap());
+     assert_eq!(reused.encode_checkpoint1030().unwrap(), cold.encode_checkpoint1030().unwrap());
+-    let parsed = kernel_durability::PhysicalImageBytes1032::parse_serialized(&frames.to_vec()).unwrap();
++    let parsed = kernel_durability::PhysicalImageBytes1032::parse_serialized(&frames.to_vec().unwrap()).unwrap();
+     let fresh = ChunkAuthority62::recover_native_image_reusing1087(&parsed, Some(&prior)).unwrap();
+     assert!(!Arc::ptr_eq(&prior.chunks[1], &fresh.chunks[1]));
+     assert_eq!(fresh.encode_checkpoint1030().unwrap(), cold.encode_checkpoint1030().unwrap());
+ }
++
++#[cfg(test)]
++#[test]
++fn cont1097_lazy_native_issuer_free_pages_and_aba() {
++    use kernel_durability::PhysicalImageBytes1032;
++    for size in [4096usize,32768] {
++        let root=ChunkAuthority62::install_rows(&[PhysicalShape63::I64],
++            (0..size).map(|i|vec![Value::I64(i as i64)]),ChunkCodec::TypedColumnsV3).unwrap();
++        let removes=(0..size).step_by(2).map(|slot|PhysicalRowId{slot,generation:0}).collect::<Vec<_>>();
++        let sparse=root.apply(root.plan(&removes,&[]).unwrap()).unwrap();
++        assert!(sparse.chunks.iter().all(|c|c.checkpoint_frame1032.get().is_none()));
++        let image=sparse.encode_checkpoint_frames1032().unwrap();
++        assert!(sparse.chunks.iter().all(|c|c.checkpoint_frame1032.get().is_none()));
++        assert_eq!(image.native_free1097().unwrap().slot_len(),size/2);
++        let header=image.native_metadata().unwrap().len();
++        assert!(header<160);
++        let pages=image.native_free1097().unwrap();
++        assert_eq!(pages.get(0).unwrap().bytes().len(),256);
++        assert_eq!(pages.get(pages.len()-1).unwrap().bytes().len(),256);
++        assert!(pages.get(pages.len()).is_err());
++        let (_,frames)=image.native_frames().unwrap();
++        frames.get(0).unwrap();
++        assert!(frames.get(frames.len()).is_err());
++        assert_eq!(sparse.chunks.iter().filter(|c|c.checkpoint_frame1032.get().is_some()).count(),1);
++        let next=sparse.apply(sparse.plan(&[PhysicalRowId{slot:1,generation:0}],&[vec![Value::I64(999_999)]]).unwrap()).unwrap();
++        let changed=next.encode_checkpoint_frames1032().unwrap();
++        let full=changed.to_vec().unwrap();
++        let raw=next.checkpoint_image121().encode_bytes177().unwrap();
++        assert_eq!(full,raw);
++        let parsed=PhysicalImageBytes1032::parse_serialized(&full).unwrap();
++        let cold=ChunkAuthority62::recover_native_image1032(&parsed).unwrap();
++        assert_eq!(cold.ordered().unwrap(),next.ordered().unwrap());
++        assert_eq!(cold.page_root_digest121(),next.page_root_digest121());
++        println!("CONT1097_LAZY size={size} free_pages={} header={header} initial_frames=0 requested_frames=1",pages.len());
++    }
++}
+--- a/crates/kernel-plan/src/recovery.rs
++++ b/crates/kernel-plan/src/recovery.rs
+@@ -1342,7 +1342,7 @@
+     let mut mutation_index = 0;
+     for image in images {
+         let receipt =
+-            crate::runtime_impl::PhysicalTransitionReceipt196::decode(image.relation, &image.bytes.contiguous())
++            crate::runtime_impl::PhysicalTransitionReceipt196::decode(image.relation, &image.bytes.contiguous().map_err(|_| RuntimeRecoveryError::BaseRevisionMismatch)?)
+                 .map_err(|_| RuntimeRecoveryError::BaseRevisionMismatch)?;
+         let pinned = source.pin_relation_epoch307(image.relation)?;
+         let root = pinned.source();
+--- a/crates/kernel-plan/src/test_parts/segment_02.rs
++++ b/crates/kernel-plan/src/test_parts/segment_02.rs
+@@ -12577,7 +12577,7 @@
+                     RevisionId::new(90_407_2), 10,
+                 ).unwrap();
+                 let mut forged_physical = candidate.clone();
+-                { let mut bytes = forged_physical.boundary.physical.relations[0].bytes.to_vec(); bytes[0] ^= 1; forged_physical.boundary.physical.relations[0].bytes = bytes.into(); }
++                { let mut bytes = forged_physical.boundary.physical.relations[0].bytes.to_vec().unwrap(); bytes[0] ^= 1; forged_physical.boundary.physical.relations[0].bytes = bytes.into(); }
+                 forged_physical.cph1 = candidate_store.stage_original_relation_cph1_candidate815(
+                     RevisionId::new(90_407_2), 10,
+                     &forged_physical.boundary.semantic.boundary,
+@@ -13103,15 +13103,15 @@
+         ).is_err(), "SHA-valid foreign Γ counts must not pass cold physical importer");
+         let mut forged_physical800 = image.clone();
+         assert!(!forged_physical800.relations.is_empty());
+-        let original800 = kernel_durability::PhysicalImageBytes1032::parse_serialized(&forged_physical800.relations[0].bytes.contiguous()).unwrap();
++        let original800 = kernel_durability::PhysicalImageBytes1032::parse_serialized(&forged_physical800.relations[0].bytes.contiguous().unwrap()).unwrap();
+         let (_, frames800) = original800.native_frames().unwrap();
+-        let mut frames800 = frames800.iter().cloned().collect::<Vec<_>>();
++        let mut frames800 = frames800.iter().map(|f|std::sync::Arc::clone(f.unwrap())).collect::<Vec<_>>();
+         let mut changed800 = frames800.last().unwrap().bytes().to_vec();
+         let last800 = changed800.len() - 1;
+         changed800[last800] ^= 1;
+         *frames800.last_mut().unwrap() = std::sync::Arc::new(kernel_durability::PhysicalChunkFrame1032::new(cfmd_allocator::PhysicalAllocation::adopt(changed800)).unwrap());
+-        forged_physical800.relations[0].bytes = kernel_durability::PhysicalImageBytes1032::from_native_owner1095(
+-            cfmd_allocator::PhysicalAllocation::adopt(original800.native_metadata().unwrap().to_vec()), std::sync::Arc::new(frames800.into_iter().collect::<kernel_durability::PhysicalFrames1095>()), None).unwrap();
++        forged_physical800.relations[0].bytes = kernel_durability::PhysicalImageBytes1032::admit_native_owner1097(
++            cfmd_allocator::PhysicalAllocation::adopt(original800.native_metadata().unwrap().to_vec()), original800.native_free1097().unwrap().iter().flat_map(|p|p.unwrap().slots().collect::<Vec<_>>()).collect(), frames800.into_iter().collect::<kernel_durability::PhysicalFrames1095>()).unwrap();
+         assert!(forged_physical800.validate().is_ok());
+         let forged_domain800 = kernel_durability::DurableCausalCheckpoint416 {
+             physical_digest: kernel_durability::DurableCausalCheckpoint416::physical_digest416(
+@@ -13898,7 +13898,7 @@
+     corrupted.frames[1].canonical_semantic[0] ^= 0xff;
+     assert!(corrupted.verify_native_frames839().is_err());
+     let mut corrupted = preimages.clone();
+-    { let mut bytes = corrupted.frames[2].physical.relations[0].bytes.to_vec(); bytes[0] ^= 0xff; corrupted.frames[2].physical.relations[0].bytes = bytes.into(); }
++    { let mut bytes = corrupted.frames[2].physical.relations[0].bytes.to_vec().unwrap(); bytes[0] ^= 0xff; corrupted.frames[2].physical.relations[0].bytes = bytes.into(); }
+     assert!(corrupted.verify_native_frames839().is_err());
+     let mut corrupted = preimages.clone();
+     corrupted.transitions[1].0 = RevisionId::new(78_800);
+@@ -14422,7 +14422,7 @@
+         }
+     }
+     let mut wrong_physical = physical_image.clone();
+-    { let mut bytes = wrong_physical.relations[0].bytes.to_vec(); bytes[0] ^= 1; wrong_physical.relations[0].bytes = bytes.into(); }
++    { let mut bytes = wrong_physical.relations[0].bytes.to_vec().unwrap(); bytes[0] ^= 1; wrong_physical.relations[0].bytes = bytes.into(); }
+     if single_file_encrypted.is_none() {
+         let material = store.current_persisted_material1047().unwrap();
+         assert!(verifier.certify_cold_archived_b1_issuer779(
+@@ -15371,7 +15371,7 @@
+         &source_physical, &specs, &context, &registry,
+     ).is_err());
+     let mut changed_physical = head_physical.clone();
+-    { let mut bytes = changed_physical.relations[0].bytes.to_vec(); bytes[0] ^= 1; changed_physical.relations[0].bytes = bytes.into(); }
++    { let mut bytes = changed_physical.relations[0].bytes.to_vec().unwrap(); bytes[0] ^= 1; changed_physical.relations[0].bytes = bytes.into(); }
+     assert!(issued.candidate_rebind_rowbearing_bag_union766(
+         &source_physical, &changed_physical, &specs, &context, &context, &registry,
+     ).is_err());
+--- a/crates/kernel-plan/src/test_parts/segment_06.rs
++++ b/crates/kernel-plan/src/test_parts/segment_06.rs
+@@ -3957,7 +3957,7 @@
+     .unwrap();
+     let mut corrupted = images.clone();
+     assert!(!corrupted[0].bytes.is_empty());
+-    { let mut bytes = corrupted[0].bytes.to_vec(); bytes[0] ^= 0x5a; corrupted[0].bytes = bytes.into(); }
++    { let mut bytes = corrupted[0].bytes.to_vec().unwrap(); bytes[0] ^= 0x5a; corrupted[0].bytes = bytes.into(); }
+     assert!(
+         crate::DirectRelationSetRoot::recover_verified_anchor327(
+             runtime.revision(),
+@@ -4069,7 +4069,7 @@
+     );
+ 
+     let mut corrupted = images;
+-    { let mut bytes = corrupted[0].bytes.to_vec(); bytes[0] ^= 0x5a; corrupted[0].bytes = bytes.into(); }
++    { let mut bytes = corrupted[0].bytes.to_vec().unwrap(); bytes[0] ^= 0x5a; corrupted[0].bytes = bytes.into(); }
+     assert!(
+         crate::DirectRelationSetRoot::recover_verified_anchor327(
+             runtime.revision(),
+@@ -12514,7 +12514,7 @@
+     let successor_frames=snapshot.physical_direct_root().durable_physical_images324().unwrap();
+     let (_,a_frames)=prior_frames[0].bytes.native_frames().unwrap();
+     let (_,b_frames)=successor_frames[0].bytes.native_frames().unwrap();
+-    let shared=a_frames.iter().zip(b_frames.iter()).filter(|(a,b)|std::sync::Arc::ptr_eq(a,b)).count();
++    let shared=a_frames.iter().zip(b_frames.iter()).filter(|(a,b)|std::sync::Arc::ptr_eq(a.as_ref().unwrap(),b.as_ref().unwrap())).count();
+     assert!(shared>=510);
+     println!("CONT1032_PLAN_NATIVE before={} after={} shared={} changed_frames={}",a_frames.len(),b_frames.len(),shared,b_frames.len()-shared);
+     assert_eq!(&after[..n],before.as_slice());
+--- a/crates/kernel-plan/src/test_parts/segment_07.rs
++++ b/crates/kernel-plan/src/test_parts/segment_07.rs
+@@ -11883,7 +11883,7 @@
+             &physical_source, source.id(), &transport, &[], &registry,
+         ).is_err());
+         let mut corrupted = issued.clone();
+-        { let mut bytes = corrupted[0].bytes.to_vec(); bytes.push(0xFF); corrupted[0].bytes = bytes.into(); }
++        { let mut bytes = corrupted[0].bytes.to_vec().unwrap(); bytes.push(0xFF); corrupted[0].bytes = bytes.into(); }
+         assert!(crate::DirectRelationSetRoot::recover_source_native_migration393(
+             &physical_source, RevisionId::new(60_211), &target_context,
+             &[], &corrupted, &registry, &transport,
+@@ -21238,6 +21238,20 @@
+     native.test_migrate_schema_online1087(ClientTransactionId::new(1089000), &context, &program, &complement, 3,
+         |attempt, candidate| {
+             attempts += 1;
++            let live = native.snapshot().unwrap();
++            for relation in [left,right,other] {
++                let old = live.physical_direct_root().relation(relation).unwrap();
++                let next = candidate.target.physical_direct_root().relation(relation).unwrap();
++                assert_eq!(old.physical_page_root_digest121(),next.physical_page_root_digest121());
++                let a=old.checkpoint_physical_image1032().unwrap();
++                let b=next.checkpoint_physical_image1032().unwrap();
++                assert!(a.native_frames().unwrap().1.iter().zip(b.native_frames().unwrap().1.iter())
++                    .all(|(x,y)|Arc::ptr_eq(x.unwrap(),y.unwrap())));
++                for handle in old.occurrence().iter_occurrence_handles_in_logical_order() {
++                    assert_eq!(old.physical_id(handle),next.physical_id(handle));
++                }
++            }
++
+             cont1089_verify_semantic_oracle(&candidate.target, &registry);
+             let Some(RuntimeMaterializationState::GammaPrimary(view)) = candidate.target.materialization(anti_id) else { panic!("compiled Γ missing"); };
+             let Some(RuntimeMaterializationState::GammaPrimary(peer)) = candidate.target.materialization(gamma_id) else { panic!("compiled Γ peer missing"); };
+--- a/crates/kernel-plan/tests/cont737_retained_suffix.rs
++++ b/crates/kernel-plan/tests/cont737_retained_suffix.rs
+@@ -259,7 +259,7 @@
+     for marker in [b"cont738-unique-preimage-0".as_slice(), b"cont738-unique-preimage-1"] {
+         assert!(!candidate.canonical_checkpoint.windows(marker.len()).any(|part| part == marker));
+         assert!(!candidate.physical_checkpoint.relations.iter().any(|image|
+-            image.bytes.contiguous().windows(marker.len()).any(|part| part == marker)));
++            image.bytes.contiguous().unwrap().windows(marker.len()).any(|part| part == marker)));
+     }
+     let normalized = kernel_plan::certify_boundary_normalized_retained_sources746(
+         &mut store, &expected, 10,
+@@ -287,7 +287,7 @@
+     forged.predecessor.first_retained_transaction = ClientTransactionId::new(999_999);
+     assert!(forged.verify_independent_replay740(&expected).is_err());
+     let mut corrupted_physical = candidate.clone();
+-    { let mut bytes = corrupted_physical.physical_checkpoint.relations[0].bytes.to_vec(); bytes[7] ^= 1; corrupted_physical.physical_checkpoint.relations[0].bytes = bytes.into(); }
++    { let mut bytes = corrupted_physical.physical_checkpoint.relations[0].bytes.to_vec().unwrap(); bytes[7] ^= 1; corrupted_physical.physical_checkpoint.relations[0].bytes = bytes.into(); }
+     assert!(corrupted_physical.verify_independent_replay740(&expected).is_err());
+     let mut corrupted_commitment = candidate.clone();
+     corrupted_commitment.head_physical_commitment[0] ^= 1;
+--- a/crates/kernel-plan/tests/cont748_selective_publication.rs
++++ b/crates/kernel-plan/tests/cont748_selective_publication.rs
+@@ -224,7 +224,7 @@
+                 ).is_err());
+             }
+             let mut head_drift = final_physical.clone();
+-            { let mut bytes = head_drift.relations[0].bytes.to_vec(); bytes.push(0x55); head_drift.relations[0].bytes = bytes.into(); }
++            { let mut bytes = head_drift.relations[0].bytes.to_vec().unwrap(); bytes.push(0x55); head_drift.relations[0].bytes = bytes.into(); }
+             assert!(old.candidate_rebind_rowfree_bag_union765(
+                 &original_physical, &head_drift, &specs,
+                 first_context, head.semantic_context(), &registry,
+@@ -1366,7 +1366,7 @@
+             .as_ref().unwrap().relations.clone(),
+     };
+     let mut forged_boundary = candidate.physical_checkpoint.clone();
+-    { let mut bytes = forged_boundary.relations[0].bytes.to_vec(); bytes[0] ^= 1; forged_boundary.relations[0].bytes = bytes.into(); }
++    { let mut bytes = forged_boundary.relations[0].bytes.to_vec().unwrap(); bytes[0] ^= 1; forged_boundary.relations[0].bytes = bytes.into(); }
+     assert!(store.publish_verified_mixed_retention748(
+         &expected, 10, &boundary, &forged_boundary, &head_physical, &correct_capsule,
+     ).is_err());
+--- a/crates/kernel-query/src/relation_state.rs
++++ b/crates/kernel-query/src/relation_state.rs
+@@ -2467,6 +2467,35 @@
+         Ok(rebound)
+     }
+ 
++    /// Reissue an already certified row-identical witness under a new schema epoch.
++    /// The caller owns the physical identity transport; changed canonicalizers
++    /// require a new witness rather than pretending the old B1 is equivalent.
++    pub fn reissue_passthrough_migration1097(
++        &self,
++        target_revision: kernel_types::RevisionId,
++        relation: kernel_types::SemanticId,
++        result_type: &RelType,
++        binding: &kernel_semantics::SchemaBinding,
++        registry: &kernel_semantics::SemanticRegistry,
++    ) -> Result<Option<Self>, RelQueryError> {
++        if target_revision <= self.revision || result_type != &self.result_type {
++            return Err(RelQueryError::InvalidRevisionTransition);
++        }
++        let target = binding.context();
++        let definition = target.schema.relation(relation).ok_or(RelQueryError::UnknownRelation(relation))?;
++        if definition.columns != result_type.columns || definition.semantics != result_type.semantics {
++            return Err(RelQueryError::TypeMismatch);
++        }
++        let canonicalizers = Self::compile_canonicalizers(result_type, target, registry)?;
++        if canonicalizers != self.canonicalizers { return Ok(None); }
++        let mut issued = self.clone();
++        issued.revision = target_revision;
++        issued.relation = relation;
++        issued.semantic_context = binding.clone();
++        issued.authority = Arc::new(());
++        Ok(Some(issued))
++    }
++
+     /// O(1) restricted projection of this persistent Γ occurrence root for
+     /// support-only validation/history transport.
+     #[must_use]
+--- a/docs/status/pass653/GATE_SQLITE_PERFORMANCE.md
++++ b/docs/status/pass653/GATE_SQLITE_PERFORMANCE.md
+@@ -1,3 +1,5 @@
++> **CONT1097: native issuer and B1 cutover; main 6/7 B0/1 B00–B12 0/13.** No gate promotion. B07 FAIL. [Diagnostics](evidence/cont1097/SCENARIO_CHECKLIST.md), [next design](evidence/cont1097/NEXT_DESIGN.md). Lineage and positive credits remain OPEN.
++
+ > **CONT1096: typed migration graph; main 6/7 B0/1 B00–B12 0/13.** No gate promotion. B07 FAIL. [Diagnostics](evidence/cont1096/SCENARIO_CHECKLIST.md), [next design](evidence/cont1096/NEXT_DESIGN.md). Full native issuer work and positive credit remain OPEN.
+ 
+ > **CONT1094: shared persistent page-directory cutover; main 6/7 B0/1 B00–B12 0/13.** No gate promotion. B07 FAIL. [Diagnostics](evidence/cont1094/SCENARIO_CHECKLIST.md), [next design](evidence/cont1094/NEXT_DESIGN.md). Full canonical CPU work and positive credit remain OPEN.

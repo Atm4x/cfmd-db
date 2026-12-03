@@ -169,6 +169,6 @@ mod writable_tests {
             (SemanticId(1), Value::I64(10)),
             (SemanticId(2), Value::I64(20)),
             (SemanticId(3), Value::I64(30)),
-        ]))
+        ]).into())
     }
 }

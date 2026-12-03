@@ -61,6 +61,6 @@ pub(super) fn read_exact_sized_file(
 
 pub(super) fn sync_directory(directory: &Path) -> Result<(), DurabilityError> {
     let directory = File::open(directory)?;
-    directory.sync_all()?;
+    super::publication_io_h0009::sync_all(&directory)?;
     Ok(())
 }

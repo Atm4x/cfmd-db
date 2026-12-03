@@ -112,6 +112,9 @@ impl ReplicationAuthorityJournal {
             ));
         }
         envelope.effect.validate_identity().map_err(protocol)?;
+        if let Some(binding) = envelope.source_binding {
+            binding.validate()?;
+        }
         if let Some(existing) = self.ordered_slots.get(&envelope.ordered_by)
             && *existing != envelope.effect.id
         {
@@ -130,6 +133,27 @@ impl ReplicationAuthorityJournal {
             ));
         }
         if let Some(head) = self.branches.get(&envelope.branch) {
+            let predecessor = self
+                .effects
+                .get(&head.head_effect)
+                .ok_or_else(|| protocol("replication branch head references missing source"))?;
+            if let Some(previous) = predecessor.source_binding {
+                let Some(current) = envelope.source_binding else {
+                    return Err(protocol(
+                        "source-attributed replication branch lost source binding",
+                    ));
+                };
+                if current.material.source_generation < previous.material.source_generation {
+                    return Err(protocol("replicated branch source generation regressed"));
+                }
+                if current.material.source_generation == previous.material.source_generation
+                    && current != previous
+                {
+                    return Err(protocol(
+                        "replicated branch reused generation with different source",
+                    ));
+                }
+            }
             if head.retired {
                 return Err(protocol("retired replication branch cannot be advanced"));
             }
@@ -178,21 +202,30 @@ impl ReplicationAuthorityJournal {
 }
 
 impl ReplicationAuthorityJournal {
+    /// Classify an exact retry against the original durable envelope before
+    /// evaluating admission rules for a new effect against today's local head.
+    pub(crate) fn existing_ingest_outcome(
+        &self,
+        envelope: &ReplicatedEffectEnvelope,
+    ) -> Result<Option<ReplicationIngestOutcome>, DurabilityError> {
+        if self.poisoned {
+            return Err(DurabilityError::Poisoned);
+        }
+        match self.effects.get(&envelope.effect.id) {
+            Some(existing) if existing == envelope => Ok(Some(ReplicationIngestOutcome::AlreadyPresent)),
+            Some(_) => Err(protocol(
+                "replicated effect identity conflicts with durable branch journal",
+            )),
+            None => Ok(None),
+        }
+    }
+
     pub(crate) fn ingest(
         &mut self,
         envelope: ReplicatedEffectEnvelope,
     ) -> Result<ReplicationIngestOutcome, DurabilityError> {
-        if self.poisoned {
-            return Err(DurabilityError::Poisoned);
-        }
-        if let Some(existing) = self.effects.get(&envelope.effect.id) {
-            return if existing == &envelope {
-                Ok(ReplicationIngestOutcome::AlreadyPresent)
-            } else {
-                Err(protocol(
-                    "replicated effect identity conflicts with durable branch journal",
-                ))
-            };
+        if let Some(outcome) = self.existing_ingest_outcome(&envelope)? {
+            return Ok(outcome);
         }
         self.validate_envelope(&envelope)?;
         let payload = encode_ingest(&envelope)?;
@@ -253,7 +286,7 @@ impl ReplicationAuthorityJournal {
             vote.voter,
         );
         if let Some(existing) = self.effect_votes.get(&key) {
-            return if *existing == vote.effect {
+            return if *existing == vote {
                 Ok(())
             } else {
                 Err(protocol(
@@ -263,7 +296,7 @@ impl ReplicationAuthorityJournal {
         }
         let payload = encode_effect_vote(&vote);
         self.append_frame(KIND_EFFECT_VOTE, &payload)?;
-        self.effect_votes.insert(key, vote.effect);
+        self.effect_votes.insert(key, vote);
         Ok(())
     }
 
@@ -338,12 +371,13 @@ impl ReplicationAuthorityJournal {
             .expect("validated certificate references local-durable effect")
             .ordered_by
             .position;
+        let effect_digest = self.effects[&certificate.effect].vote_digest1044()?;
         if self.has_leader_certificate_for_epoch(current.epoch) {
             let lock = self
                 .decision_locks
                 .get(&position)
                 .ok_or_else(|| protocol("replication quorum lacks consensus decision lock"))?;
-            if lock.effect != certificate.effect || lock.membership_epoch != current.epoch {
+            if lock.effect != certificate.effect || lock.effect_digest != effect_digest || lock.membership_epoch != current.epoch {
                 return Err(protocol(
                     "replication quorum does not match consensus decision lock",
                 ));
@@ -356,21 +390,18 @@ impl ReplicationAuthorityJournal {
             .ordered_by
             .position;
         for voter in &certificate.acknowledged_by {
+            let expected = ReplicationEffectVote { voter: *voter, effect: certificate.effect, effect_digest, membership_epoch: certificate.membership_epoch };
             if self
                 .effect_votes
                 .get(&(certificate.membership_epoch, position, *voter))
-                != Some(&certificate.effect)
+                != Some(&expected)
             {
                 return Err(protocol(
                     "replication quorum certificate lacks durable vote evidence",
                 ));
             }
             self.require_authenticated_peer_evidence(&ReplicationPeerEvidence::EffectVote(
-                ReplicationEffectVote {
-                    voter: *voter,
-                    effect: certificate.effect,
-                    membership_epoch: certificate.membership_epoch,
-                },
+                expected,
             ))?;
         }
         Ok(())
@@ -393,6 +424,9 @@ impl ReplicationAuthorityJournal {
             .effects
             .get(&vote.effect)
             .ok_or_else(|| protocol("replication vote references a non-local-durable effect"))?;
+        if envelope.vote_digest1044()? != vote.effect_digest {
+            return Err(protocol("replication vote differs from exact durable effect envelope"));
+        }
         let key = (
             vote.membership_epoch,
             envelope.ordered_by.position,
@@ -401,7 +435,7 @@ impl ReplicationAuthorityJournal {
         if self
             .effect_votes
             .get(&key)
-            .is_some_and(|existing| *existing != vote.effect)
+            .is_some_and(|existing| existing != vote)
         {
             return Err(protocol(
                 "replication voter already voted for another effect in this decision slot",

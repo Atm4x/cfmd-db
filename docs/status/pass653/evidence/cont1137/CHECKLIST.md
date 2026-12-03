@@ -1,0 +1,11 @@
+# Query Rewrite
+- [x] N-ary independent payload, hidden keys, multi-key and cyclic I64Exact Join graphs (scoped).
+- [x] Structural Union of products and local exact filters (scoped).
+- [x] Nested AntiJoin; linear-left/factorized-right Difference.
+- [x] Product-left Difference with single-origin class (CONT1136).
+- [x] Product-left Difference with independent multi-origin classes and right-input-bounded class domain (CONT1137 targeted runtime).
+- [ ] Bilateral independent multi-origin product Difference.
+- [ ] General typed equivalence, compound types, Set and aggregate compositions.
+- [ ] General quotient without output-sized intermediate work.
+- [ ] Historical lineage/retention, mixed ingress and bounded writer pause, final integrated recertification.
+- [ ] End-to-end arbitrary Query Rewrite.

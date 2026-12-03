@@ -1,0 +1,286 @@
+{
+  "cont": "CONT1121",
+  "sizes": {
+    "4096": {
+      "scalar:point": {
+        "name": "Point",
+        "ratio": 6.063233556936076,
+        "lo": 4.906329923273657,
+        "hi": 9.41700688207162,
+        "cfmd_ns": 26736.0,
+        "sqlite_ns": 4441.5,
+        "pairs": 4
+      },
+      "scalar:filter": {
+        "name": "Filter",
+        "ratio": 3.8046047298306247,
+        "lo": 2.901242675287937,
+        "hi": 6.236309104247882,
+        "cfmd_ns": 546372.0,
+        "sqlite_ns": 138764.0,
+        "pairs": 4
+      },
+      "scalar:top": {
+        "name": "Ordered top with ties",
+        "ratio": 1.093029104807194,
+        "lo": 0.9930714574862094,
+        "hi": 1.2418863292128792,
+        "cfmd_ns": 375655.0,
+        "sqlite_ns": 331022.0,
+        "pairs": 4
+      },
+      "scalar:insert": {
+        "name": "Insert",
+        "ratio": 2.3357079121853825,
+        "lo": 1.5514796786756255,
+        "hi": 3.213218066588399,
+        "cfmd_ns": 938559.0,
+        "sqlite_ns": 438676.0,
+        "pairs": 4
+      },
+      "scalar:update": {
+        "name": "Update",
+        "ratio": 2.7260390799553678,
+        "lo": 1.4008878908598918,
+        "hi": 2.9495190035132546,
+        "cfmd_ns": 875789.0,
+        "sqlite_ns": 403051.5,
+        "pairs": 4
+      },
+      "scalar:mixed": {
+        "name": "Scalar mixed transaction",
+        "ratio": 2.630200916162273,
+        "lo": 1.8202580176051295,
+        "hi": 2.8699536226494997,
+        "cfmd_ns": 1032758.5,
+        "sqlite_ns": 438250.0,
+        "pairs": 4
+      },
+      "scalar:delete": {
+        "name": "Delete",
+        "ratio": 2.5323576575408384,
+        "lo": 1.7583697797731934,
+        "hi": 3.1403923007459817,
+        "cfmd_ns": 842593.0,
+        "sqlite_ns": 357061.5,
+        "pairs": 4
+      },
+      "scalar:retry": {
+        "name": "Retry",
+        "ratio": 1.5508594285459214,
+        "lo": 1.2439327940261355,
+        "hi": 1.9257803892765333,
+        "cfmd_ns": 21797.5,
+        "sqlite_ns": 14562.5,
+        "pairs": 4
+      },
+      "scalar:inverse": {
+        "name": "Inverse",
+        "ratio": 2.490102646630708,
+        "lo": 1.6013496752230694,
+        "hi": 2.9557378717189824,
+        "cfmd_ns": 925016.0,
+        "sqlite_ns": 394554.5,
+        "pairs": 4
+      },
+      "scalar:redo": {
+        "name": "Redo",
+        "ratio": 2.2752743930086683,
+        "lo": 2.020174662583645,
+        "hi": 3.285064178695414,
+        "cfmd_ns": 915565.0,
+        "sqlite_ns": 399541.5,
+        "pairs": 4
+      },
+      "scalar:seed": {
+        "name": "Scalar seed",
+        "ratio": 5.580333050829745,
+        "lo": 4.776859601259049,
+        "hi": 13.677884908578731,
+        "cfmd_ns": 185729229.5,
+        "sqlite_ns": 34399733.5,
+        "pairs": 4
+      },
+      "scalar:watch_init": {
+        "name": "Watch init",
+        "ratio": 7.845375863685675,
+        "lo": 6.683613072500675,
+        "hi": 10.196227306019622,
+        "cfmd_ns": 3049309.5,
+        "sqlite_ns": 380743.0,
+        "pairs": 4
+      },
+      "scalar:history_point": {
+        "name": "Historical point",
+        "ratio": 16.129258629191504,
+        "lo": 6.162396797598198,
+        "hi": 20.186424699505068,
+        "cfmd_ns": 227382.5,
+        "sqlite_ns": 12684.0,
+        "pairs": 4
+      },
+      "scalar:reopen": {
+        "name": "Scalar reopen",
+        "ratio": 33.07646256724402,
+        "lo": 29.065840722243276,
+        "hi": 33.68694048594518,
+        "cfmd_ns": 35177802.5,
+        "sqlite_ns": 1057715.0,
+        "pairs": 4
+      },
+      "scalar:history": {
+        "name": "History",
+        "ratio": 1.0390807666759838,
+        "lo": 1.0267536823683827,
+        "hi": 1.209740277403417,
+        "cfmd_ns": 871755.0,
+        "sqlite_ns": 815813.0,
+        "pairs": 4
+      },
+      "scalar:delta": {
+        "name": "Delta",
+        "ratio": 1.2761371234138017,
+        "lo": 1.1245702582108112,
+        "hi": 1.5113221147871045,
+        "cfmd_ns": 25033.0,
+        "sqlite_ns": 20481.0,
+        "pairs": 4
+      },
+      "gamma:seed": {
+        "name": "Γ/Bag seed",
+        "ratio": 0.999295306674838,
+        "lo": 0.900076523958119,
+        "hi": 1.4116793227753845,
+        "cfmd_ns": 70872648.5,
+        "sqlite_ns": 59042524.0,
+        "pairs": 4
+      },
+      "gamma:join": {
+        "name": "Γ/Bag join",
+        "ratio": 1.4378816031874662,
+        "lo": 1.3538162099877205,
+        "hi": 1.4796728068355287,
+        "cfmd_ns": 3054962.5,
+        "sqlite_ns": 2211326.25,
+        "pairs": 4
+      },
+      "gamma:anti": {
+        "name": "Γ/Bag antijoin",
+        "ratio": 1.4051551955237689,
+        "lo": 1.3460690123432657,
+        "hi": 1.4314750556201532,
+        "cfmd_ns": 1704501.75,
+        "sqlite_ns": 1250701.5,
+        "pairs": 4
+      },
+      "gamma:mixed": {
+        "name": "Γ/Bag mixed transaction",
+        "ratio": 1.5074587608636052,
+        "lo": 1.114535199689946,
+        "hi": 2.109090414219399,
+        "cfmd_ns": 1071231.25,
+        "sqlite_ns": 703348.0,
+        "pairs": 4
+      },
+      "gamma:reopen": {
+        "name": "Γ/Bag reopen",
+        "ratio": 19.517960610549455,
+        "lo": 2.0520389224288316,
+        "hi": 21.480306131381383,
+        "cfmd_ns": 23692046.5,
+        "sqlite_ns": 1217146.0,
+        "pairs": 4
+      },
+      "gamma:left": {
+        "name": "Γ/Bag left scan",
+        "ratio": 1.328003096702868,
+        "lo": 1.2451465343744241,
+        "hi": 1.3709779486929854,
+        "cfmd_ns": 682576.0,
+        "sqlite_ns": 505490.5,
+        "pairs": 4
+      },
+      "gamma:right": {
+        "name": "Γ/Bag right scan",
+        "ratio": 1.1289029076480044,
+        "lo": 0.8227922873893284,
+        "hi": 1.6465594416976947,
+        "cfmd_ns": 276851.5,
+        "sqlite_ns": 251999.0,
+        "pairs": 4
+      },
+      "gamma:final_join": {
+        "name": "Γ/Bag final join",
+        "ratio": 1.200623426376682,
+        "lo": 1.180686183231216,
+        "hi": 1.3221487399637302,
+        "cfmd_ns": 2624232.5,
+        "sqlite_ns": 2158446.5,
+        "pairs": 4
+      },
+      "gamma:final_anti": {
+        "name": "Γ/Bag final antijoin",
+        "ratio": 1.119106361489882,
+        "lo": 0.929257518655876,
+        "hi": 1.3037441356033317,
+        "cfmd_ns": 1580262.5,
+        "sqlite_ns": 1423491.5,
+        "pairs": 4
+      },
+      "gamma:history_admit": {
+        "name": "Γ/Bag historical admission",
+        "ratio": 0.027250679344368506,
+        "lo": 0.021975809884157045,
+        "hi": 0.0486450765898045,
+        "cfmd_ns": 107902.5,
+        "sqlite_ns": 3870963.0,
+        "pairs": 4
+      },
+      "gamma:history_left": {
+        "name": "Γ/Bag historical left",
+        "ratio": 0.7179647328839539,
+        "lo": 0.21531966128563418,
+        "hi": 1.0243443859065002,
+        "cfmd_ns": 688967.0,
+        "sqlite_ns": 941591.5,
+        "pairs": 4
+      },
+      "gamma:history_right": {
+        "name": "Γ/Bag historical right",
+        "ratio": 0.9834630354855423,
+        "lo": 0.7315269431145374,
+        "hi": 1.4052133093108976,
+        "cfmd_ns": 302159.5,
+        "sqlite_ns": 309505.5,
+        "pairs": 4
+      },
+      "gamma:history_join": {
+        "name": "Γ/Bag historical join",
+        "ratio": 1.2151919839373857,
+        "lo": 1.0100914281652589,
+        "hi": 1.3523859087194876,
+        "cfmd_ns": 2643822.0,
+        "sqlite_ns": 2153138.5,
+        "pairs": 4
+      },
+      "gamma:history_anti": {
+        "name": "Γ/Bag historical antijoin",
+        "ratio": 1.4208410570870056,
+        "lo": 1.3900892268425895,
+        "hi": 1.548394175736188,
+        "cfmd_ns": 1712511.0,
+        "sqlite_ns": 1165673.0,
+        "pairs": 4
+      },
+      "gamma:receipts": {
+        "name": "Γ/Bag receipts",
+        "ratio": 2.2605481895861512,
+        "lo": 1.8220994100495016,
+        "hi": 3.6344238975817924,
+        "cfmd_ns": 60085.5,
+        "sqlite_ns": 24081.0,
+        "pairs": 4
+      }
+    }
+  }
+}

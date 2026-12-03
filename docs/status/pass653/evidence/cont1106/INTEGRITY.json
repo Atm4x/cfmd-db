@@ -1,0 +1,30 @@
+{
+  "input_sha256": "dea2021bb14b6b1109899344b1ded06b5c66a1282644531ae061051c3f2fb329",
+  "input_manifest_entries": 4673,
+  "input_manifest_all_match": true,
+  "input_crc": "PASS",
+  "modified": [
+    "PASS653_START_HERE.md",
+    "crates/kernel-durability/src/descriptor/physical_image1032.rs",
+    "crates/kernel-durability/src/descriptor/revision.rs",
+    "crates/kernel-durability/src/store/retention_cut748.rs",
+    "crates/kernel-durability/src/store/retention_partition736.rs",
+    "crates/kernel-model/src/storage.rs",
+    "crates/kernel-plan/src/direct_relation_root.rs",
+    "crates/kernel-plan/src/native_storage/chunk_authority_cont62_rnd.rs",
+    "crates/kernel-plan/src/recovery.rs",
+    "crates/kernel-plan/src/runtime_impl/bundle/revision_build.rs",
+    "crates/kernel-plan/src/test_parts/segment_07.rs",
+    "crates/kernel-query/src/differential_program/ordered_occurrence1105.rs",
+    "crates/kernel-query/src/parts/relational_tests.rs",
+    "crates/kernel-query/src/relation_state.rs",
+    "crates/kernel-query/src/relation_state/ordered_pages.rs",
+    "crates/kernel-transport/src/typed.rs"
+  ],
+  "new_source": [],
+  "legacy_obsolete_modified": false,
+  "forward_patch": "PASS",
+  "reverse_patch": "PASS",
+  "normative_gates_and_work_items_unchanged": true,
+  "source_only": true
+}

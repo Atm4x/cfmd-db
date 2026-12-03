@@ -19,7 +19,7 @@ pub enum LensComplement {
     Identity,
     ProductRemainder {
         field: SemanticId,
-        remainder: BTreeMap<SemanticId, Value>,
+        remainder: kernel_model::ValueProduct,
     },
     Compose {
         outer: Box<Self>,
@@ -179,10 +179,10 @@ mod tests {
                 Value::Product(BTreeMap::from([
                     (NAME, Value::Text("name".into())),
                     (FLAG, Value::Bool(true)),
-                ])),
+                ]).into()),
             ),
             (RIGHT, Value::I64(30)),
-        ]))
+        ]).into())
     }
 
     #[test]
@@ -192,7 +192,7 @@ mod tests {
         let new_view = Value::Product(BTreeMap::from([
             (NAME, Value::Text("new".into())),
             (FLAG, Value::Bool(false)),
-        ]));
+        ]).into());
         assert_eq!(lens.check_complement_round_trip(&source), Ok(true));
         assert_eq!(lens.check_get_put(&source), Ok(true));
         assert_eq!(lens.check_put_get(&source, &new_view), Ok(true));
@@ -202,7 +202,7 @@ mod tests {
                 &Value::Product(BTreeMap::from([
                     (NAME, Value::Text("first".into())),
                     (FLAG, Value::Bool(true)),
-                ])),
+                ]).into()),
                 &new_view,
             ),
             Ok(true)

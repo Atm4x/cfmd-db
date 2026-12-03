@@ -1,0 +1,1909 @@
+[
+  {
+    "campaign": "alltargets",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T22:53:46Z",
+    "end": "2026-11-27T22:54:47Z",
+    "tail": [
+      "help: consider removing the dependency on `kernel-semantic-index`",
+      "warning: `kernel-query` (manifest) generated 1 warning",
+      "    Finished `dev` profile [unoptimized] target(s) in 1m 00s"
+    ]
+  },
+  {
+    "campaign": "broad",
+    "stage": "final production, prior test fixture",
+    "exit": "101",
+    "start": "2026-11-27T22:51:59Z",
+    "end": "2026-11-27T22:57:40Z",
+    "last_summary": {
+      "pass": 1006,
+      "fail": 3,
+      "ignored": 80
+    },
+    "errors": [
+      "thread 'tests::cont1042_forgotten_inverse_complement_allows_exact_forward_query_checkpoint' (41353) panicked at crates/kernel-plan/src/test_parts/segment_07.rs:18805:5:",
+      "thread 'tests::cont722_query_expiring_retention_remains_fail_closed_for_checkpoint' (42914) panicked at crates/kernel-plan/src/test_parts/segment_07.rs:18805:5:",
+      "thread 'tests::cont722_query_seven_real_sigkill_checkpoint_and_compaction' (42915) panicked at crates/kernel-plan/src/test_parts/segment_07.rs:18805:5:"
+    ],
+    "tail": [
+      "",
+      "test result: FAILED. 1006 passed; 3 failed; 80 ignored; 0 measured; 0 filtered out; finished in 340.71s",
+      ""
+    ]
+  },
+  {
+    "campaign": "build",
+    "stage": "query-only intermediate",
+    "exit": "101",
+    "start": null,
+    "end": null,
+    "errors": [
+      "error[E0425]: cannot find type `SourceNativeMigrationTarget618` in this scope",
+      "error: could not compile `kernel-plan` (lib test) due to 1 previous error; 38 warnings emitted"
+    ],
+    "tail": [
+      "For more information about this error, try `rustc --explain E0425`.",
+      "warning: `kernel-plan` (lib test) generated 38 warnings",
+      "error: could not compile `kernel-plan` (lib test) due to 1 previous error; 38 warnings emitted"
+    ]
+  },
+  {
+    "campaign": "build2",
+    "stage": "query-only intermediate",
+    "exit": "0",
+    "start": null,
+    "end": null,
+    "tail": [
+      "warning: `kernel-plan` (lib test) generated 83 warnings (run `cargo fix --lib -p kernel-plan --tests` to apply 36 suggestions)",
+      "    Finished `test` profile [unoptimized] target(s) in 55.22s",
+      "  Executable unittests src/lib.rs (/tmp/cf-target1101/debug/build/kernel-plan/6c366342e18caa2e/out/kernel_plan-6c366342e18caa2e)"
+    ]
+  },
+  {
+    "campaign": "check",
+    "stage": "query-only intermediate",
+    "exit": "0",
+    "start": null,
+    "end": null,
+    "tail": [
+      "help: consider removing the dependency on `kernel-semantic-index`",
+      "warning: `kernel-query` (manifest) generated 1 warning",
+      "    Finished `dev` profile [unoptimized] target(s) in 18.01s"
+    ]
+  },
+  {
+    "campaign": "final-cont1102_total_bag_query_positive_credit_all_profiles",
+    "stage": "query-only intermediate",
+    "exit": "0",
+    "start": "2026-11-27T22:49:41Z",
+    "end": "2026-11-27T22:49:57Z",
+    "last_summary": {
+      "pass": 1,
+      "fail": 0,
+      "ignored": 0
+    },
+    "markers": [
+      "CONT1102_TOTAL_BAG,4096,1,true,PASS",
+      "CONT1102_TOTAL_BAG,4096,2,true,PASS"
+    ],
+    "tail": [
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1087 filtered out; finished in 15.53s",
+      ""
+    ]
+  },
+  {
+    "campaign": "final-cont1102_total_bag_query_two_optimistic_retries",
+    "stage": "query-only intermediate",
+    "exit": "0",
+    "start": "2026-11-27T22:49:41Z",
+    "end": "2026-11-27T22:49:41Z",
+    "last_summary": {
+      "pass": 1,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1087 filtered out; finished in 0.57s",
+      ""
+    ]
+  },
+  {
+    "campaign": "final-cont393_query",
+    "stage": "query-only intermediate",
+    "exit": "0",
+    "start": "2026-11-27T22:49:57Z",
+    "end": "2026-11-27T22:49:57Z",
+    "last_summary": {
+      "pass": 1,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1087 filtered out; finished in 0.03s",
+      ""
+    ]
+  },
+  {
+    "campaign": "final-cont619",
+    "stage": "query-only intermediate",
+    "exit": "0",
+    "start": "2026-11-27T22:49:57Z",
+    "end": "2026-11-27T22:49:57Z",
+    "last_summary": {
+      "pass": 1,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1087 filtered out; finished in 0.16s",
+      ""
+    ]
+  },
+  {
+    "campaign": "final-cont621",
+    "stage": "query-only intermediate",
+    "exit": "0",
+    "start": "2026-11-27T22:49:57Z",
+    "end": "2026-11-27T22:49:57Z",
+    "last_summary": {
+      "pass": 1,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1087 filtered out; finished in 0.10s",
+      ""
+    ]
+  },
+  {
+    "campaign": "final-gamma",
+    "stage": "query-only intermediate",
+    "exit": "0",
+    "start": "2026-11-27T22:50:17Z",
+    "end": "2026-11-27T22:51:18Z",
+    "last_summary": {
+      "pass": 86,
+      "fail": 0,
+      "ignored": 9
+    },
+    "markers": [
+      "CONT1100_GAMMA_LEASE_CRASH,0,extent_reserved,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,extent_partial,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,extent_staged,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,before_prepare,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,after_prepare,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,after_commit,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,extent_reserved,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,extent_partial,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,extent_staged,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,before_prepare,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,after_prepare,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,after_commit,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,extent_reserved,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,extent_partial,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,extent_staged,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,before_prepare,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,after_prepare,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,after_commit,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,extent_reserved,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,extent_partial,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,extent_staged,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,before_prepare,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,after_prepare,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,after_commit,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,extent_reserved,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,extent_partial,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,extent_staged,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,before_prepare,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,after_prepare,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,after_commit,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,extent_reserved,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,extent_partial,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,extent_staged,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,before_prepare,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,after_prepare,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,after_commit,parked=true,PASS"
+    ],
+    "tail": [
+      "",
+      "test result: ok. 86 passed; 0 failed; 9 ignored; 0 measured; 993 filtered out; finished in 61.03s",
+      ""
+    ]
+  },
+  {
+    "campaign": "final-inverse",
+    "stage": "query-only intermediate",
+    "exit": "101",
+    "start": "2026-11-27T22:51:18Z",
+    "end": "2026-11-27T22:51:23Z",
+    "last_summary": {
+      "pass": 35,
+      "fail": 1,
+      "ignored": 0
+    },
+    "errors": [
+      "thread 'tests::cont1042_forgotten_inverse_complement_allows_exact_forward_query_checkpoint' (39809) panicked at crates/kernel-plan/src/test_parts/segment_07.rs:18805:5:"
+    ],
+    "tail": [
+      "",
+      "test result: FAILED. 35 passed; 1 failed; 0 ignored; 0 measured; 1052 filtered out; finished in 4.42s",
+      ""
+    ]
+  },
+  {
+    "campaign": "final-migration",
+    "stage": "query-only intermediate",
+    "exit": "0",
+    "start": "2026-11-27T22:49:57Z",
+    "end": "2026-11-27T22:49:59Z",
+    "last_summary": {
+      "pass": 25,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 1063 filtered out; finished in 1.59s",
+      ""
+    ]
+  },
+  {
+    "campaign": "final-retention",
+    "stage": "query-only intermediate",
+    "exit": "101",
+    "start": "2026-11-27T22:51:23Z",
+    "end": "2026-11-27T22:51:23Z",
+    "last_summary": {
+      "pass": 14,
+      "fail": 1,
+      "ignored": 2
+    },
+    "errors": [
+      "thread 'tests::cont722_query_expiring_retention_remains_fail_closed_for_checkpoint' (39878) panicked at crates/kernel-plan/src/test_parts/segment_07.rs:18805:5:"
+    ],
+    "tail": [
+      "",
+      "test result: FAILED. 14 passed; 1 failed; 2 ignored; 0 measured; 1072 filtered out; finished in 0.04s",
+      ""
+    ]
+  },
+  {
+    "campaign": "final-rowlocal",
+    "stage": "query-only intermediate",
+    "exit": "0",
+    "start": "2026-11-27T22:49:59Z",
+    "end": "2026-11-27T22:50:17Z",
+    "last_summary": {
+      "pass": 14,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 1074 filtered out; finished in 18.49s",
+      ""
+    ]
+  },
+  {
+    "campaign": "finite-phases",
+    "stage": "final production, prior test fixture",
+    "exit": "0",
+    "start": "2026-11-27T22:53:03Z",
+    "end": "2026-11-27T22:53:03Z",
+    "last_summary": {
+      "pass": 1,
+      "fail": 0,
+      "ignored": 0
+    },
+    "markers": [
+      "CONT1102_FINITE_PREPARED,stale,duplicate,conflict,cold,PASS"
+    ],
+    "tail": [
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1088 filtered out; finished in 0.04s",
+      ""
+    ]
+  },
+  {
+    "campaign": "first-cont1102_total_bag_query_positive_credit_all_profiles",
+    "stage": "query-only intermediate",
+    "exit": "0",
+    "start": null,
+    "end": null,
+    "last_summary": {
+      "pass": 1,
+      "fail": 0,
+      "ignored": 0
+    },
+    "markers": [
+      "CONT1102_TOTAL_BAG,4096,1,true,PASS",
+      "CONT1102_TOTAL_BAG,4096,2,true,PASS"
+    ],
+    "tail": [
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1087 filtered out; finished in 14.69s",
+      ""
+    ]
+  },
+  {
+    "campaign": "first-cont1102_total_bag_query_two_optimistic_retries",
+    "stage": "query-only intermediate",
+    "exit": "0",
+    "start": null,
+    "end": null,
+    "last_summary": {
+      "pass": 1,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1087 filtered out; finished in 0.24s",
+      ""
+    ]
+  },
+  {
+    "campaign": "first-cont393_query",
+    "stage": "query-only intermediate",
+    "exit": "0",
+    "start": null,
+    "end": null,
+    "last_summary": {
+      "pass": 1,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1087 filtered out; finished in 0.02s",
+      ""
+    ]
+  },
+  {
+    "campaign": "first-cont619",
+    "stage": "query-only intermediate",
+    "exit": "0",
+    "start": null,
+    "end": null,
+    "last_summary": {
+      "pass": 1,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1087 filtered out; finished in 0.06s",
+      ""
+    ]
+  },
+  {
+    "campaign": "first-cont621",
+    "stage": "query-only intermediate",
+    "exit": "0",
+    "start": null,
+    "end": null,
+    "last_summary": {
+      "pass": 1,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1087 filtered out; finished in 0.09s",
+      ""
+    ]
+  },
+  {
+    "campaign": "phases32768",
+    "stage": "final production, prior test fixture",
+    "exit": "0",
+    "start": "2026-11-27T22:52:16Z",
+    "end": "2026-11-27T22:53:03Z",
+    "last_summary": {
+      "pass": 1,
+      "fail": 0,
+      "ignored": 0
+    },
+    "markers": [
+      "CONT1102_TOTAL_BAG,32768,0,true,PASS"
+    ],
+    "tail": [
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1088 filtered out; finished in 46.77s",
+      ""
+    ]
+  },
+  {
+    "campaign": "phases4096",
+    "stage": "final production, prior test fixture",
+    "exit": "0",
+    "start": "2026-11-27T22:51:59Z",
+    "end": "2026-11-27T22:52:16Z",
+    "last_summary": {
+      "pass": 1,
+      "fail": 0,
+      "ignored": 0
+    },
+    "markers": [
+      "CONT1102_TOTAL_BAG,4096,0,true,PASS",
+      "CONT1102_TOTAL_BAG,4096,1,true,PASS",
+      "CONT1102_TOTAL_BAG,4096,2,true,PASS"
+    ],
+    "tail": [
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1088 filtered out; finished in 16.91s",
+      ""
+    ]
+  },
+  {
+    "campaign": "plan-build",
+    "stage": "query-only intermediate",
+    "exit": "0",
+    "start": "2026-11-27T22:48:28Z",
+    "end": "2026-11-27T22:49:41Z",
+    "tail": [
+      "warning: `kernel-plan` (lib test) generated 83 warnings (run `cargo fix --lib -p kernel-plan --tests` to apply 36 suggestions)",
+      "    Finished `test` profile [unoptimized] target(s) in 1m 12s",
+      "  Executable unittests src/lib.rs (/tmp/cf-target1101/debug/build/kernel-plan/6c366342e18caa2e/out/kernel_plan-6c366342e18caa2e)"
+    ]
+  },
+  {
+    "campaign": "public-32768-1",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T22:57:37Z",
+    "end": "2026-11-27T22:57:38Z",
+    "markers": [
+      "ORACLE,PASS,32768,1,32,committed,36419518,35031182,290,1,32,290,32",
+      "ALLOC,heap,16722,606,12182360,45896354,47826745,52085517,0",
+      "ALLOC,persistent,2888,224,671832,10056336,9879984,10214688,0",
+      "ALLOC,native,205,74,145760,2654312,2659208,2667176,0",
+      "ALLOC,physical,1198,32,1904302,8856,1867287,1876366,0",
+      "ALLOC,metadata,128,0,13312,0,0,15360,0",
+      "ALLOC,history,32,0,800,819200,820000,820000,0",
+      "ALLOC,history_scratch,32,0,3072,0,0,12288,0",
+      "ALLOC,journal,85,206,7619066,2048,4096,3737858,0",
+      "ALLOC,codec,32,64,1792,0,0,65536,0",
+      "ALLOC,value,96,0,10752,2686976,2697728,2697728,0"
+    ],
+    "tail": [
+      "ALLOC,journal,85,206,7619066,2048,4096,3737858,0",
+      "ALLOC,codec,32,64,1792,0,0,65536,0",
+      "ALLOC,value,96,0,10752,2686976,2697728,2697728,0"
+    ]
+  },
+  {
+    "campaign": "public-32768-16",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T22:57:39Z",
+    "end": "2026-11-27T22:57:39Z",
+    "markers": [
+      "ORACLE,PASS,32768,16,32,committed,69784874,34089891,298,16,40,314,56",
+      "ALLOC,heap,88571,2998,23596405,45925143,48108131,52469430,0",
+      "ALLOC,persistent,20031,2397,4501144,10056336,9975016,10286384,0",
+      "ALLOC,native,352,120,228256,2654312,2661704,2667328,0",
+      "ALLOC,physical,1296,56,1928523,8856,1867844,1877779,0",
+      "ALLOC,metadata,917,0,45472,0,0,15360,0",
+      "ALLOC,history,56,0,1400,819200,820600,820600,0",
+      "ALLOC,history_scratch,56,0,5376,0,0,12288,0",
+      "ALLOC,journal,133,302,7668266,2048,4096,3736898,0",
+      "ALLOC,codec,56,112,3136,0,0,65536,0",
+      "ALLOC,value,861,0,74256,2686976,2705792,2705792,0"
+    ],
+    "tail": [
+      "ALLOC,journal,133,302,7668266,2048,4096,3736898,0",
+      "ALLOC,codec,56,112,3136,0,0,65536,0",
+      "ALLOC,value,861,0,74256,2686976,2705792,2705792,0"
+    ]
+  },
+  {
+    "campaign": "public-32768-4",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T22:57:38Z",
+    "end": "2026-11-27T22:57:39Z",
+    "markers": [
+      "ORACLE,PASS,32768,4,32,committed,50083397,37865662,273,4,15,277,19",
+      "ALLOC,heap,15959,529,11831570,45900002,47677964,51988044,0",
+      "ALLOC,persistent,2600,266,599816,10056336,9825184,10149192,0",
+      "ALLOC,native,127,44,58752,2654312,2659432,2662608,0",
+      "ALLOC,physical,1159,19,1882445,8856,1866391,1875582,0",
+      "ALLOC,metadata,128,0,9568,0,0,15360,0",
+      "ALLOC,history,19,0,475,819200,819675,819675,0",
+      "ALLOC,history_scratch,19,0,1824,0,0,12288,0",
+      "ALLOC,journal,59,153,7581162,2048,4096,3736898,0",
+      "ALLOC,codec,19,38,1064,0,0,65536,0",
+      "ALLOC,value,109,0,10544,2686976,2693360,2693360,0"
+    ],
+    "tail": [
+      "ALLOC,journal,59,153,7581162,2048,4096,3736898,0",
+      "ALLOC,codec,19,38,1064,0,0,65536,0",
+      "ALLOC,value,109,0,10544,2686976,2693360,2693360,0"
+    ]
+  },
+  {
+    "campaign": "public-4096-1",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T22:57:37Z",
+    "end": "2026-11-27T22:57:37Z",
+    "markers": [
+      "ORACLE,PASS,4096,1,32,committed,10720709,8730424,39,1,5,40,6",
+      "ALLOC,heap,2974,174,1711108,5741381,6015386,6564737,0",
+      "ALLOC,persistent,449,53,107984,1239760,1223624,1276904,0",
+      "ALLOC,native,49,10,13088,331880,333320,337520,0",
+      "ALLOC,physical,163,6,238108,1208,233767,235174,0",
+      "ALLOC,metadata,25,0,2528,0,0,15360,0",
+      "ALLOC,history,6,0,150,102400,102550,102550,0",
+      "ALLOC,history_scratch,6,0,576,0,0,12288,0",
+      "ALLOC,journal,33,89,977898,256,512,469250,0",
+      "ALLOC,codec,6,12,336,0,0,65536,0",
+      "ALLOC,value,19,0,2096,335872,337888,337888,0"
+    ],
+    "tail": [
+      "ALLOC,journal,33,89,977898,256,512,469250,0",
+      "ALLOC,codec,6,12,336,0,0,65536,0",
+      "ALLOC,value,19,0,2096,335872,337888,337888,0"
+    ]
+  },
+  {
+    "campaign": "public-4096-16",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T22:57:37Z",
+    "end": "2026-11-27T22:57:37Z",
+    "markers": [
+      "ORACLE,PASS,4096,16,32,committed,41716243,5310980,52,16,18,68,34",
+      "ALLOC,heap,44537,1845,8667076,5770170,6319723,6897349,0",
+      "ALLOC,persistent,9710,1468,2258704,1239760,1318680,1353256,0",
+      "ALLOC,native,220,64,146848,331880,337520,350040,0",
+      "ALLOC,physical,249,34,275536,1208,234511,236830,0",
+      "ALLOC,metadata,507,0,26016,0,0,15360,0",
+      "ALLOC,history,34,0,850,102400,103250,103250,0",
+      "ALLOC,history_scratch,34,0,3264,0,0,12288,0",
+      "ALLOC,journal,89,202,1036266,256,1024,469250,0",
+      "ALLOC,codec,34,68,1904,0,0,65536,0",
+      "ALLOC,value,473,0,41104,335872,347296,347296,0"
+    ],
+    "tail": [
+      "ALLOC,journal,89,202,1036266,256,1024,469250,0",
+      "ALLOC,codec,34,68,1904,0,0,65536,0",
+      "ALLOC,value,473,0,41104,335872,347296,347296,0"
+    ]
+  },
+  {
+    "campaign": "public-4096-4",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T22:57:37Z",
+    "end": "2026-11-27T22:57:37Z",
+    "markers": [
+      "ORACLE,PASS,4096,4,32,committed,13186363,6262177,41,4,7,45,11",
+      "ALLOC,heap,6854,331,2406810,5748053,6068343,6615035,0",
+      "ALLOC,persistent,1220,163,304016,1239760,1238744,1289728,0",
+      "ALLOC,native,79,20,24960,331880,334440,337520,0",
+      "ALLOC,physical,178,11,241893,1208,233879,235454,0",
+      "ALLOC,metadata,74,0,5536,0,0,15360,0",
+      "ALLOC,history,11,0,275,102400,102675,102675,0",
+      "ALLOC,history_scratch,11,0,1056,0,0,12288,0",
+      "ALLOC,journal,43,109,988138,256,512,468226,0",
+      "ALLOC,codec,11,22,616,0,0,65536,0",
+      "ALLOC,value,63,0,6096,335872,339568,339568,0"
+    ],
+    "tail": [
+      "ALLOC,journal,43,109,988138,256,512,468226,0",
+      "ALLOC,codec,11,22,616,0,0,65536,0",
+      "ALLOC,value,63,0,6096,335872,339568,339568,0"
+    ]
+  },
+  {
+    "campaign": "public-query-32768-1-1",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T23:00:02Z",
+    "end": "2026-11-27T23:00:02Z",
+    "markers": [
+      "CONT1102_PUBLIC_QUERY,1,PASS,32768,1,46284246,1,32",
+      "ORACLE,PASS,32768,1,32,committed,49781055,46284246,290,1,32,290,32",
+      "ALLOC,heap,112530,838,42565783,46159184,58529095,64594136,0",
+      "ALLOC,persistent,14568,338,5541160,10056336,14021248,14882104,0",
+      "ALLOC,native,3465,136,2926040,2654312,5313552,5331368,0",
+      "ALLOC,physical,1363,65,2000651,8856,1876039,1885486,0",
+      "ALLOC,metadata,129,0,17408,0,0,15360,0",
+      "ALLOC,history,32,0,800,819200,820000,820000,0",
+      "ALLOC,history_scratch,32,0,3072,0,0,12288,0",
+      "ALLOC,journal,85,205,7993468,2048,4096,3929346,0",
+      "ALLOC,codec,32,64,1792,0,0,65536,0",
+      "ALLOC,value,32896,0,2634752,2686976,5321728,5321728,0"
+    ],
+    "tail": [
+      "ALLOC,journal,85,205,7993468,2048,4096,3929346,0",
+      "ALLOC,codec,32,64,1792,0,0,65536,0",
+      "ALLOC,value,32896,0,2634752,2686976,5321728,5321728,0"
+    ]
+  },
+  {
+    "campaign": "public-query-32768-1-16",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T23:00:03Z",
+    "end": "2026-11-27T23:00:04Z",
+    "markers": [
+      "CONT1102_PUBLIC_QUERY,1,PASS,32768,16,59651678,16,48",
+      "ORACLE,PASS,32768,16,32,committed,96680349,59651678,306,16,48,322,64",
+      "ALLOC,heap,203492,4304,56868369,46187973,58896321,64917929,0",
+      "ALLOC,persistent,37497,3511,10478944,10056336,14138872,14992928,0",
+      "ALLOC,native,3669,198,3070288,2654312,5318576,5333872,0",
+      "ALLOC,physical,1512,98,2041765,8856,1877044,1887363,0",
+      "ALLOC,metadata,1084,0,57184,0,0,15360,0",
+      "ALLOC,history,64,0,1600,819200,820800,820800,0",
+      "ALLOC,history_scratch,64,0,6144,0,0,12288,0",
+      "ALLOC,journal,149,334,8071084,2048,4096,3929410,0",
+      "ALLOC,codec,64,128,3584,0,0,65536,0",
+      "ALLOC,value,33835,0,2712944,2686976,5333760,5333760,0"
+    ],
+    "tail": [
+      "ALLOC,journal,149,334,8071084,2048,4096,3929410,0",
+      "ALLOC,codec,64,128,3584,0,0,65536,0",
+      "ALLOC,value,33835,0,2712944,2686976,5333760,5333760,0"
+    ]
+  },
+  {
+    "campaign": "public-query-32768-1-4",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T23:00:02Z",
+    "end": "2026-11-27T23:00:03Z",
+    "markers": [
+      "CONT1102_PUBLIC_QUERY,1,PASS,32768,4,125546514,4,128",
+      "ORACLE,PASS,32768,4,32,committed,129964344,125546514,386,4,128,386,128",
+      "ALLOC,heap,180248,3663,54479583,46165856,59655550,65360407,0",
+      "ALLOC,persistent,31222,2016,9150376,10056336,14408968,15281512,0",
+      "ALLOC,native,4617,510,3745456,2654312,5321328,5352160,0",
+      "ALLOC,physical,2126,254,2229499,8856,1881510,1891189,0",
+      "ALLOC,metadata,731,0,64320,0,0,15360,0",
+      "ALLOC,history,128,0,3200,819200,822400,822400,0",
+      "ALLOC,history_scratch,128,0,12288,0,0,12288,0",
+      "ALLOC,journal,277,594,8237580,2048,4096,3930370,0",
+      "ALLOC,codec,128,256,7168,0,0,65536,0",
+      "ALLOC,value,33498,0,2692128,2686976,5361664,5361664,0"
+    ],
+    "tail": [
+      "ALLOC,journal,277,594,8237580,2048,4096,3930370,0",
+      "ALLOC,codec,128,256,7168,0,0,65536,0",
+      "ALLOC,value,33498,0,2692128,2686976,5361664,5361664,0"
+    ]
+  },
+  {
+    "campaign": "public-query-4096-0-1",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T23:00:01Z",
+    "end": "2026-11-27T23:00:01Z",
+    "markers": [
+      "CONT1102_PUBLIC_QUERY,0,PASS,4096,1,8793316,1,11",
+      "ORACLE,PASS,4096,1,32,committed,10473723,8793316,45,1,11,46,12",
+      "ALLOC,heap,17627,354,5995102,5772603,7432542,8146910,0",
+      "ALLOC,persistent,2450,122,847768,1239248,1767856,1889048,0",
+      "ALLOC,native,531,50,379520,331880,667120,676448,0",
+      "ALLOC,physical,223,24,259494,1208,235207,236918,0",
+      "ALLOC,metadata,49,0,9088,0,0,262144,0",
+      "ALLOC,history,12,0,300,102400,102700,102700,0",
+      "ALLOC,history_scratch,12,0,1152,0,0,12288,0",
+      "ALLOC,journal,45,113,1038972,256,512,492354,0",
+      "ALLOC,codec,12,24,672,0,0,65536,0",
+      "ALLOC,value,4143,0,332592,335872,668464,668464,0"
+    ],
+    "tail": [
+      "ALLOC,journal,45,113,1038972,256,512,492354,0",
+      "ALLOC,codec,12,24,672,0,0,65536,0",
+      "ALLOC,value,4143,0,332592,335872,668464,668464,0"
+    ]
+  },
+  {
+    "campaign": "public-query-4096-0-16",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T23:00:01Z",
+    "end": "2026-11-27T23:00:01Z",
+    "markers": [
+      "CONT1102_PUBLIC_QUERY,0,PASS,4096,16,8285488,16,22",
+      "ORACLE,PASS,4096,16,32,committed,39038346,8285488,56,16,22,72,38",
+      "ALLOC,heap,61377,1992,13492142,5799857,7710414,8381748,0",
+      "ALLOC,persistent,11561,1536,3117424,1239248,1851416,1960872,0",
+      "ALLOC,native,666,88,514696,331880,670512,684784,0",
+      "ALLOC,physical,295,46,296420,1208,235839,238462,0",
+      "ALLOC,metadata,589,0,33856,0,0,262144,0",
+      "ALLOC,history,38,0,950,102400,103350,103350,0",
+      "ALLOC,history_scratch,38,0,3648,0,0,12288,0",
+      "ALLOC,journal,97,218,1093244,256,1024,492290,0",
+      "ALLOC,codec,38,76,2128,0,0,65536,0",
+      "ALLOC,value,4668,0,377088,335872,678080,678080,0"
+    ],
+    "tail": [
+      "ALLOC,journal,97,218,1093244,256,1024,492290,0",
+      "ALLOC,codec,38,76,2128,0,0,65536,0",
+      "ALLOC,value,4668,0,377088,335872,678080,678080,0"
+    ]
+  },
+  {
+    "campaign": "public-query-4096-0-4",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T23:00:01Z",
+    "end": "2026-11-27T23:00:01Z",
+    "markers": [
+      "CONT1102_PUBLIC_QUERY,0,PASS,4096,4,7100900,4,10",
+      "ORACLE,PASS,4096,4,32,committed,13291807,7100900,44,4,10,48,14",
+      "ALLOC,heap,20721,462,6534854,5774715,7453896,8188673,0",
+      "ALLOC,persistent,3028,225,987592,1239248,1773120,1891432,0",
+      "ALLOC,native,519,42,380352,331880,667280,673832,0",
+      "ALLOC,physical,217,22,259604,1208,235151,237030,0",
+      "ALLOC,metadata,94,0,11104,0,0,262144,0",
+      "ALLOC,history,14,0,350,102400,102750,102750,0",
+      "ALLOC,history_scratch,14,0,1344,0,0,12288,0",
+      "ALLOC,journal,49,121,1043068,256,512,493314,0",
+      "ALLOC,codec,14,28,784,0,0,65536,0",
+      "ALLOC,value,4185,0,336144,335872,669056,669056,0"
+    ],
+    "tail": [
+      "ALLOC,journal,49,121,1043068,256,512,493314,0",
+      "ALLOC,codec,14,28,784,0,0,65536,0",
+      "ALLOC,value,4185,0,336144,335872,669056,669056,0"
+    ]
+  },
+  {
+    "campaign": "public-query-4096-1-1",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T23:00:01Z",
+    "end": "2026-11-27T23:00:01Z",
+    "markers": [
+      "CONT1102_PUBLIC_QUERY,1,PASS,4096,1,22143500,1,19",
+      "ORACLE,PASS,4096,1,32,committed,23932171,22143500,53,1,19,54,20",
+      "ALLOC,heap,21198,539,6697809,5774835,7527398,8231206,0",
+      "ALLOC,persistent,3251,208,1038576,1239760,1796856,1918656,0",
+      "ALLOC,native,621,84,444392,331880,669680,678216,0",
+      "ALLOC,physical,268,39,277177,1208,235655,237422,0",
+      "ALLOC,metadata,82,0,12448,0,0,15360,0",
+      "ALLOC,history,20,0,500,102400,102900,102900,0",
+      "ALLOC,history_scratch,20,0,1920,0,0,12288,0",
+      "ALLOC,journal,61,145,1055356,256,512,492290,0",
+      "ALLOC,codec,20,40,1120,0,0,65536,0",
+      "ALLOC,value,4176,0,336000,335872,671792,671792,0"
+    ],
+    "tail": [
+      "ALLOC,journal,61,145,1055356,256,512,492290,0",
+      "ALLOC,codec,20,40,1120,0,0,65536,0",
+      "ALLOC,value,4176,0,336000,335872,671792,671792,0"
+    ]
+  },
+  {
+    "campaign": "public-query-4096-1-16",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T23:00:01Z",
+    "end": "2026-11-27T23:00:01Z",
+    "markers": [
+      "CONT1102_PUBLIC_QUERY,1,PASS,4096,16,9286651,16,17",
+      "ORACLE,PASS,4096,16,32,committed,42997099,9286651,51,16,17,67,33",
+      "ALLOC,heap,53932,1802,12128039,5802112,7657136,8311480,0",
+      "ALLOC,persistent,10306,1412,2725984,1239760,1834232,1935000,0",
+      "ALLOC,native,606,64,484400,331880,671472,677624,0",
+      "ALLOC,physical,260,36,287370,1208,235559,238094,0",
+      "ALLOC,metadata,491,0,29280,0,0,15360,0",
+      "ALLOC,history,33,0,825,102400,103225,103225,0",
+      "ALLOC,history_scratch,33,0,3168,0,0,12288,0",
+      "ALLOC,journal,87,198,1083004,256,1024,492290,0",
+      "ALLOC,codec,33,66,1848,0,0,65536,0",
+      "ALLOC,value,4570,0,368768,335872,676000,676000,0"
+    ],
+    "tail": [
+      "ALLOC,journal,87,198,1083004,256,1024,492290,0",
+      "ALLOC,codec,33,66,1848,0,0,65536,0",
+      "ALLOC,value,4570,0,368768,335872,676000,676000,0"
+    ]
+  },
+  {
+    "campaign": "public-query-4096-1-4",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T23:00:01Z",
+    "end": "2026-11-27T23:00:01Z",
+    "markers": [
+      "CONT1102_PUBLIC_QUERY,1,PASS,4096,4,10343626,4,6",
+      "ORACLE,PASS,4096,4,32,committed,16416344,10343626,40,4,6,44,10",
+      "ALLOC,heap,18004,343,6046202,5778483,7411060,8142583,0",
+      "ALLOC,persistent,2484,158,851584,1239760,1758352,1879264,0",
+      "ALLOC,native,471,22,358976,331880,666000,672904,0",
+      "ALLOC,physical,193,14,253100,1208,234927,236894,0",
+      "ALLOC,metadata,65,0,9024,0,0,15360,0",
+      "ALLOC,history,10,0,250,102400,102650,102650,0",
+      "ALLOC,history_scratch,10,0,960,0,0,12288,0",
+      "ALLOC,journal,41,105,1034876,256,512,493314,0",
+      "ALLOC,codec,10,20,560,0,0,65536,0",
+      "ALLOC,value,4156,0,333440,335872,667392,667392,0"
+    ],
+    "tail": [
+      "ALLOC,journal,41,105,1034876,256,512,493314,0",
+      "ALLOC,codec,10,20,560,0,0,65536,0",
+      "ALLOC,value,4156,0,333440,335872,667392,667392,0"
+    ]
+  },
+  {
+    "campaign": "public-query-4096-2-1",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T23:00:01Z",
+    "end": "2026-11-27T23:00:01Z",
+    "markers": [
+      "CONT1102_PUBLIC_QUERY,2,PASS,4096,1,10879200,1,9",
+      "ORACLE,PASS,4096,1,32,committed,12431733,10879200,43,1,9,44,10",
+      "ALLOC,heap,16845,352,6409640,5775027,7414332,8582856,0",
+      "ALLOC,persistent,2255,99,799808,1239760,1760888,1881864,0",
+      "ALLOC,native,507,38,367200,331880,666480,675464,0",
+      "ALLOC,physical,211,20,256130,1208,235095,236806,0",
+      "ALLOC,metadata,41,0,8256,0,0,15360,0",
+      "ALLOC,history,10,0,250,102400,102650,102650,0",
+      "ALLOC,history_scratch,10,0,960,0,0,12288,0",
+      "ALLOC,journal,41,105,1034876,256,512,746808,287218",
+      "ALLOC,codec,10,20,560,0,0,65536,0",
+      "ALLOC,value,4135,0,331760,335872,667632,667632,0"
+    ],
+    "tail": [
+      "ALLOC,journal,41,105,1034876,256,512,746808,287218",
+      "ALLOC,codec,10,20,560,0,0,65536,0",
+      "ALLOC,value,4135,0,331760,335872,667632,667632,0"
+    ]
+  },
+  {
+    "campaign": "public-query-4096-2-16",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T23:00:01Z",
+    "end": "2026-11-27T23:00:02Z",
+    "markers": [
+      "CONT1102_PUBLIC_QUERY,2,PASS,4096,16,10762128,16,22",
+      "ORACLE,PASS,4096,16,32,committed,48816704,10762128,56,16,22,72,38",
+      "ALLOC,heap,60725,2078,14070798,5796208,7715853,8928288,0",
+      "ALLOC,persistent,11090,1462,3086584,1239760,1854376,1962600,0",
+      "ALLOC,native,666,88,514696,331880,670512,684784,0",
+      "ALLOC,physical,295,46,296420,1208,235839,238462,0",
+      "ALLOC,metadata,587,0,33792,0,0,15360,0",
+      "ALLOC,history,38,0,950,102400,103350,103350,0",
+      "ALLOC,history_scratch,38,0,3648,0,0,12288,0",
+      "ALLOC,journal,97,218,1093244,256,1024,747648,309534",
+      "ALLOC,codec,38,76,2128,0,0,65536,0",
+      "ALLOC,value,4666,0,376928,335872,678080,678080,0"
+    ],
+    "tail": [
+      "ALLOC,journal,97,218,1093244,256,1024,747648,309534",
+      "ALLOC,codec,38,76,2128,0,0,65536,0",
+      "ALLOC,value,4666,0,376928,335872,678080,678080,0"
+    ]
+  },
+  {
+    "campaign": "public-query-4096-2-4",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T23:00:01Z",
+    "end": "2026-11-27T23:00:01Z",
+    "markers": [
+      "CONT1102_PUBLIC_QUERY,2,PASS,4096,4,17488423,4,9",
+      "ORACLE,PASS,4096,4,32,committed,37498818,17488423,43,4,9,47,13",
+      "ALLOC,heap,20129,498,6978143,5775651,7445199,8639754,0",
+      "ALLOC,persistent,2919,213,946376,1239760,1768760,1886568,0",
+      "ALLOC,native,507,38,374480,331880,666960,673352,0",
+      "ALLOC,physical,211,20,257810,1208,235095,236974,0",
+      "ALLOC,metadata,84,0,10496,0,0,15360,0",
+      "ALLOC,history,13,0,325,102400,102725,102725,0",
+      "ALLOC,history_scratch,13,0,1248,0,0,12288,0",
+      "ALLOC,journal,47,117,1041020,256,512,746976,289609",
+      "ALLOC,codec,13,26,728,0,0,65536,0",
+      "ALLOC,value,4175,0,335248,335872,668640,668640,0"
+    ],
+    "tail": [
+      "ALLOC,journal,47,117,1041020,256,512,746976,289609",
+      "ALLOC,codec,13,26,728,0,0,65536,0",
+      "ALLOC,value,4175,0,335248,335872,668640,668640,0"
+    ]
+  },
+  {
+    "campaign": "public-query-build",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T22:59:58Z",
+    "end": "2026-11-27T23:00:01Z",
+    "tail": [
+      "warning: `cfmd-runtime` (lib) generated 43 warnings (run `cargo fix --lib -p cfmd-runtime` to apply 6 suggestions)",
+      "   Compiling cfmd v0.1.0 (/tmp/cf1101/crates/cfmd)",
+      "    Finished `release` profile [optimized] target(s) in 2.82s"
+    ]
+  },
+  {
+    "campaign": "public-query-invalid-fixture-32768-1-1",
+    "stage": "invalid public probe fixture (same-schema passthrough)",
+    "exit": "101",
+    "start": "2026-11-27T22:59:33Z",
+    "end": "2026-11-27T22:59:33Z",
+    "errors": [
+      "thread 'main' (44696) panicked at crates/cfmd/../../docs/status/pass653/evidence/cont1102/PUBLIC_QUERY_PROBE.rs:55:49:"
+    ],
+    "tail": [
+      "  17:     0x7fe206072d65 - __libc_start_main",
+      "  18:     0x55f3005afd91 - _start",
+      "  19:                0x0 - <unknown>"
+    ]
+  },
+  {
+    "campaign": "public-query-invalid-fixture-32768-1-16",
+    "stage": "invalid public probe fixture (same-schema passthrough)",
+    "exit": "101",
+    "start": "2026-11-27T22:59:33Z",
+    "end": "2026-11-27T22:59:34Z",
+    "errors": [
+      "thread 'main' (44704) panicked at crates/cfmd/../../docs/status/pass653/evidence/cont1102/PUBLIC_QUERY_PROBE.rs:55:49:"
+    ],
+    "tail": [
+      "  17:     0x7ffbe10d2d65 - __libc_start_main",
+      "  18:     0x55740dd9bd91 - _start",
+      "  19:                0x0 - <unknown>"
+    ]
+  },
+  {
+    "campaign": "public-query-invalid-fixture-32768-1-4",
+    "stage": "invalid public probe fixture (same-schema passthrough)",
+    "exit": "101",
+    "start": "2026-11-27T22:59:33Z",
+    "end": "2026-11-27T22:59:33Z",
+    "errors": [
+      "thread 'main' (44700) panicked at crates/cfmd/../../docs/status/pass653/evidence/cont1102/PUBLIC_QUERY_PROBE.rs:55:49:"
+    ],
+    "tail": [
+      "  17:     0x7f356787ad65 - __libc_start_main",
+      "  18:     0x55b648944d91 - _start",
+      "  19:                0x0 - <unknown>"
+    ]
+  },
+  {
+    "campaign": "public-query-invalid-fixture-4096-0-1",
+    "stage": "invalid public probe fixture (same-schema passthrough)",
+    "exit": "101",
+    "start": "2026-11-27T22:59:32Z",
+    "end": "2026-11-27T22:59:32Z",
+    "errors": [
+      "thread 'main' (44660) panicked at crates/cfmd/../../docs/status/pass653/evidence/cont1102/PUBLIC_QUERY_PROBE.rs:55:49:"
+    ],
+    "tail": [
+      "  17:     0x7fd24bcb9d65 - __libc_start_main",
+      "  18:     0x55d015ab3d91 - _start",
+      "  19:                0x0 - <unknown>"
+    ]
+  },
+  {
+    "campaign": "public-query-invalid-fixture-4096-0-16",
+    "stage": "invalid public probe fixture (same-schema passthrough)",
+    "exit": "101",
+    "start": "2026-11-27T22:59:32Z",
+    "end": "2026-11-27T22:59:32Z",
+    "errors": [
+      "thread 'main' (44668) panicked at crates/cfmd/../../docs/status/pass653/evidence/cont1102/PUBLIC_QUERY_PROBE.rs:55:49:"
+    ],
+    "tail": [
+      "  17:     0x7f02cfaccd65 - __libc_start_main",
+      "  18:     0x561836f09d91 - _start",
+      "  19:                0x0 - <unknown>"
+    ]
+  },
+  {
+    "campaign": "public-query-invalid-fixture-4096-0-4",
+    "stage": "invalid public probe fixture (same-schema passthrough)",
+    "exit": "101",
+    "start": "2026-11-27T22:59:32Z",
+    "end": "2026-11-27T22:59:32Z",
+    "errors": [
+      "thread 'main' (44664) panicked at crates/cfmd/../../docs/status/pass653/evidence/cont1102/PUBLIC_QUERY_PROBE.rs:55:49:"
+    ],
+    "tail": [
+      "  17:     0x7f48b8817d65 - __libc_start_main",
+      "  18:     0x55ee9b2fed91 - _start",
+      "  19:                0x0 - <unknown>"
+    ]
+  },
+  {
+    "campaign": "public-query-invalid-fixture-4096-1-1",
+    "stage": "invalid public probe fixture (same-schema passthrough)",
+    "exit": "101",
+    "start": "2026-11-27T22:59:32Z",
+    "end": "2026-11-27T22:59:32Z",
+    "errors": [
+      "thread 'main' (44672) panicked at crates/cfmd/../../docs/status/pass653/evidence/cont1102/PUBLIC_QUERY_PROBE.rs:55:49:"
+    ],
+    "tail": [
+      "  17:     0x7f291792cd65 - __libc_start_main",
+      "  18:     0x55f72c5fbd91 - _start",
+      "  19:                0x0 - <unknown>"
+    ]
+  },
+  {
+    "campaign": "public-query-invalid-fixture-4096-1-16",
+    "stage": "invalid public probe fixture (same-schema passthrough)",
+    "exit": "101",
+    "start": "2026-11-27T22:59:32Z",
+    "end": "2026-11-27T22:59:32Z",
+    "errors": [
+      "thread 'main' (44680) panicked at crates/cfmd/../../docs/status/pass653/evidence/cont1102/PUBLIC_QUERY_PROBE.rs:55:49:"
+    ],
+    "tail": [
+      "  17:     0x7eff55ebed65 - __libc_start_main",
+      "  18:     0x556255733d91 - _start",
+      "  19:                0x0 - <unknown>"
+    ]
+  },
+  {
+    "campaign": "public-query-invalid-fixture-4096-1-4",
+    "stage": "invalid public probe fixture (same-schema passthrough)",
+    "exit": "101",
+    "start": "2026-11-27T22:59:32Z",
+    "end": "2026-11-27T22:59:32Z",
+    "errors": [
+      "thread 'main' (44676) panicked at crates/cfmd/../../docs/status/pass653/evidence/cont1102/PUBLIC_QUERY_PROBE.rs:55:49:"
+    ],
+    "tail": [
+      "  17:     0x7f795d996d65 - __libc_start_main",
+      "  18:     0x5598723fcd91 - _start",
+      "  19:                0x0 - <unknown>"
+    ]
+  },
+  {
+    "campaign": "public-query-invalid-fixture-4096-2-1",
+    "stage": "invalid public probe fixture (same-schema passthrough)",
+    "exit": "101",
+    "start": "2026-11-27T22:59:32Z",
+    "end": "2026-11-27T22:59:33Z",
+    "errors": [
+      "thread 'main' (44684) panicked at crates/cfmd/../../docs/status/pass653/evidence/cont1102/PUBLIC_QUERY_PROBE.rs:55:49:"
+    ],
+    "tail": [
+      "  17:     0x7f181bdefd65 - __libc_start_main",
+      "  18:     0x561c8bcb0d91 - _start",
+      "  19:                0x0 - <unknown>"
+    ]
+  },
+  {
+    "campaign": "public-query-invalid-fixture-4096-2-16",
+    "stage": "invalid public probe fixture (same-schema passthrough)",
+    "exit": "101",
+    "start": "2026-11-27T22:59:33Z",
+    "end": "2026-11-27T22:59:33Z",
+    "errors": [
+      "thread 'main' (44692) panicked at crates/cfmd/../../docs/status/pass653/evidence/cont1102/PUBLIC_QUERY_PROBE.rs:55:49:"
+    ],
+    "tail": [
+      "  17:     0x7f1e5c71cd65 - __libc_start_main",
+      "  18:     0x556ba2ffed91 - _start",
+      "  19:                0x0 - <unknown>"
+    ]
+  },
+  {
+    "campaign": "public-query-invalid-fixture-4096-2-4",
+    "stage": "invalid public probe fixture (same-schema passthrough)",
+    "exit": "101",
+    "start": "2026-11-27T22:59:33Z",
+    "end": "2026-11-27T22:59:33Z",
+    "errors": [
+      "thread 'main' (44688) panicked at crates/cfmd/../../docs/status/pass653/evidence/cont1102/PUBLIC_QUERY_PROBE.rs:55:49:"
+    ],
+    "tail": [
+      "  17:     0x7f7f1b92dd65 - __libc_start_main",
+      "  18:     0x564feef50d91 - _start",
+      "  19:                0x0 - <unknown>"
+    ]
+  },
+  {
+    "campaign": "public-query-invalid-fixture-build",
+    "stage": "invalid public probe fixture (same-schema passthrough)",
+    "exit": "0",
+    "start": "2026-11-27T22:59:29Z",
+    "end": "2026-11-27T22:59:32Z",
+    "tail": [
+      "warning: `cfmd-runtime` (lib) generated 43 warnings (run `cargo fix --lib -p cfmd-runtime` to apply 6 suggestions)",
+      "   Compiling cfmd v0.1.0 (/tmp/cf1101/crates/cfmd)",
+      "    Finished `release` profile [optimized] target(s) in 3.14s"
+    ]
+  },
+  {
+    "campaign": "public-regression",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T23:00:24Z",
+    "end": "2026-11-27T23:00:39Z",
+    "last_summary": {
+      "pass": 8,
+      "fail": 0,
+      "ignored": 0
+    },
+    "all_binary_summaries": [
+      {
+        "pass": 7,
+        "fail": 0,
+        "ignored": 0
+      },
+      {
+        "pass": 8,
+        "fail": 0,
+        "ignored": 0
+      }
+    ],
+    "tail": [
+      "",
+      "test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.27s",
+      ""
+    ]
+  },
+  {
+    "campaign": "release",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T22:51:23Z",
+    "end": "2026-11-27T22:57:32Z",
+    "tail": [
+      "warning: `cfmd-runtime` (lib) generated 43 warnings (run `cargo fix --lib -p cfmd-runtime` to apply 6 suggestions)",
+      "   Compiling cfmd v0.1.0 (/tmp/cf1101/crates/cfmd)",
+      "    Finished `release` profile [optimized] target(s) in 6m 08s"
+    ]
+  },
+  {
+    "campaign": "repeat-sqlite-gamma",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T22:59:00Z",
+    "end": "2026-11-27T22:59:04Z",
+    "tail": [
+      "4096 history_join 2.65653 2.15557 1.235",
+      "4096 history_anti 1.61457 1.17643 1.34",
+      "4096 receipts 0.02236 0.01881 1.16"
+    ]
+  },
+  {
+    "campaign": "repeat-sqlite-scalar",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T22:58:58Z",
+    "end": "2026-11-27T22:59:00Z",
+    "tail": [
+      "N=4096 reopen   30477.73us /     931.51us = 32.67x (4 pairs)",
+      "N=4096 history     760.38us /     871.01us = 0.88x (4 pairs)",
+      "N=4096 delta       29.64us /      24.31us = 1.26x (4 pairs)"
+    ]
+  },
+  {
+    "campaign": "retest-build",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T22:57:38Z",
+    "end": "2026-11-27T22:58:33Z",
+    "tail": [
+      "warning: `kernel-plan` (lib test) generated 83 warnings (run `cargo fix --lib -p kernel-plan --tests` to apply 36 suggestions)",
+      "    Finished `test` profile [unoptimized] target(s) in 54.13s",
+      "  Executable unittests src/lib.rs (/tmp/cf-target1101/debug/build/kernel-plan/6c366342e18caa2e/out/kernel_plan-6c366342e18caa2e)"
+    ]
+  },
+  {
+    "campaign": "retest-checkpoint_compaction",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T23:01:21Z",
+    "end": "2026-11-27T23:01:26Z",
+    "last_summary": {
+      "pass": 7,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 1084 filtered out; finished in 4.77s",
+      ""
+    ]
+  },
+  {
+    "campaign": "retest-cont1042",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T22:58:33Z",
+    "end": "2026-11-27T22:58:33Z",
+    "last_summary": {
+      "pass": 2,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1089 filtered out; finished in 0.31s",
+      ""
+    ]
+  },
+  {
+    "campaign": "retest-cont1102_finite_candidate_releases_fifo_and_rechecks_txid",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T22:58:56Z",
+    "end": "2026-11-27T22:58:56Z",
+    "last_summary": {
+      "pass": 1,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1090 filtered out; finished in 0.02s",
+      ""
+    ]
+  },
+  {
+    "campaign": "retest-cont1102_total_bag_query_positive_credit_all_profiles",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T22:58:41Z",
+    "end": "2026-11-27T22:58:56Z",
+    "last_summary": {
+      "pass": 1,
+      "fail": 0,
+      "ignored": 0
+    },
+    "markers": [
+      "CONT1102_TOTAL_BAG,4096,1,true,PASS",
+      "CONT1102_TOTAL_BAG,4096,2,true,PASS"
+    ],
+    "tail": [
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1090 filtered out; finished in 15.05s",
+      ""
+    ]
+  },
+  {
+    "campaign": "retest-cont619",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T22:58:56Z",
+    "end": "2026-11-27T22:58:56Z",
+    "last_summary": {
+      "pass": 1,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1090 filtered out; finished in 0.06s",
+      ""
+    ]
+  },
+  {
+    "campaign": "retest-cont621",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T22:58:56Z",
+    "end": "2026-11-27T22:58:56Z",
+    "last_summary": {
+      "pass": 1,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1090 filtered out; finished in 0.08s",
+      ""
+    ]
+  },
+  {
+    "campaign": "retest-cont722",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T22:58:33Z",
+    "end": "2026-11-27T22:58:35Z",
+    "last_summary": {
+      "pass": 4,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 1087 filtered out; finished in 2.31s",
+      ""
+    ]
+  },
+  {
+    "campaign": "retest-gamma",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T23:01:01Z",
+    "end": "2026-11-27T23:02:04Z",
+    "last_summary": {
+      "pass": 86,
+      "fail": 0,
+      "ignored": 9
+    },
+    "markers": [
+      "CONT1100_GAMMA_LEASE_CRASH,0,extent_reserved,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,extent_partial,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,extent_staged,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,before_prepare,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,after_prepare,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,after_commit,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,extent_reserved,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,extent_partial,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,extent_staged,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,before_prepare,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,after_prepare,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,after_commit,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,extent_reserved,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,extent_partial,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,extent_staged,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,before_prepare,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,after_prepare,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,after_commit,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,extent_reserved,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,extent_partial,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,extent_staged,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,before_prepare,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,after_prepare,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,after_commit,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,extent_reserved,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,extent_partial,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,extent_staged,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,before_prepare,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,after_prepare,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,after_commit,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,extent_reserved,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,extent_partial,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,extent_staged,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,before_prepare,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,after_prepare,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,after_commit,parked=true,PASS"
+    ],
+    "tail": [
+      "",
+      "test result: ok. 86 passed; 0 failed; 9 ignored; 0 measured; 996 filtered out; finished in 62.60s",
+      ""
+    ]
+  },
+  {
+    "campaign": "retest-inverse",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T22:58:35Z",
+    "end": "2026-11-27T22:58:41Z",
+    "last_summary": {
+      "pass": 36,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 36 passed; 0 failed; 0 ignored; 0 measured; 1055 filtered out; finished in 5.13s",
+      ""
+    ]
+  },
+  {
+    "campaign": "retest-migration",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T23:01:20Z",
+    "end": "2026-11-27T23:01:21Z",
+    "last_summary": {
+      "pass": 25,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 1066 filtered out; finished in 1.78s",
+      ""
+    ]
+  },
+  {
+    "campaign": "retest-query-crash",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T22:58:33Z",
+    "end": "2026-11-27T22:58:43Z",
+    "last_summary": {
+      "pass": 1,
+      "fail": 0,
+      "ignored": 0
+    },
+    "markers": [
+      "CONT1102_QUERY_LEASE_CRASH,0,extent_reserved,PASS",
+      "CONT1102_QUERY_LEASE_CRASH,0,extent_partial,PASS",
+      "CONT1102_QUERY_LEASE_CRASH,0,extent_staged,PASS",
+      "CONT1102_QUERY_LEASE_CRASH,0,before_prepare,PASS",
+      "CONT1102_QUERY_LEASE_CRASH,0,after_prepare,PASS",
+      "CONT1102_QUERY_LEASE_CRASH,0,after_commit,PASS",
+      "CONT1102_QUERY_LEASE_CRASH,1,extent_reserved,PASS",
+      "CONT1102_QUERY_LEASE_CRASH,1,extent_partial,PASS",
+      "CONT1102_QUERY_LEASE_CRASH,1,extent_staged,PASS",
+      "CONT1102_QUERY_LEASE_CRASH,1,before_prepare,PASS",
+      "CONT1102_QUERY_LEASE_CRASH,1,after_prepare,PASS",
+      "CONT1102_QUERY_LEASE_CRASH,1,after_commit,PASS",
+      "CONT1102_QUERY_LEASE_CRASH,2,extent_reserved,PASS",
+      "CONT1102_QUERY_LEASE_CRASH,2,extent_partial,PASS",
+      "CONT1102_QUERY_LEASE_CRASH,2,extent_staged,PASS",
+      "CONT1102_QUERY_LEASE_CRASH,2,before_prepare,PASS",
+      "CONT1102_QUERY_LEASE_CRASH,2,after_prepare,PASS",
+      "CONT1102_QUERY_LEASE_CRASH,2,after_commit,PASS"
+    ],
+    "tail": [
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1090 filtered out; finished in 10.38s",
+      ""
+    ]
+  },
+  {
+    "campaign": "retest-retention",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T22:58:41Z",
+    "end": "2026-11-27T22:58:41Z",
+    "last_summary": {
+      "pass": 15,
+      "fail": 0,
+      "ignored": 2
+    },
+    "tail": [
+      "",
+      "test result: ok. 15 passed; 0 failed; 2 ignored; 0 measured; 1074 filtered out; finished in 0.17s",
+      ""
+    ]
+  },
+  {
+    "campaign": "retest-rowlocal",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T23:01:01Z",
+    "end": "2026-11-27T23:01:20Z",
+    "last_summary": {
+      "pass": 14,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 1077 filtered out; finished in 18.25s",
+      ""
+    ]
+  },
+  {
+    "campaign": "scale",
+    "stage": "query-only intermediate",
+    "exit": "0",
+    "start": "2026-11-27T22:51:23Z",
+    "end": "2026-11-27T22:52:11Z",
+    "last_summary": {
+      "pass": 1,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1088 filtered out; finished in 47.90s",
+      ""
+    ]
+  },
+  {
+    "campaign": "sealed-build",
+    "stage": "final production, prior test fixture",
+    "exit": "0",
+    "start": "2026-11-27T22:50:30Z",
+    "end": "2026-11-27T22:51:23Z",
+    "tail": [
+      "warning: `kernel-plan` (lib test) generated 83 warnings (run `cargo fix --lib -p kernel-plan --tests` to apply 36 suggestions)",
+      "    Finished `test` profile [unoptimized] target(s) in 53.08s",
+      "  Executable unittests src/lib.rs (/tmp/cf-target1101/debug/build/kernel-plan/6c366342e18caa2e/out/kernel_plan-6c366342e18caa2e)"
+    ]
+  },
+  {
+    "campaign": "sealed-check",
+    "stage": "final production, prior test fixture",
+    "exit": "0",
+    "start": "2026-11-27T22:50:11Z",
+    "end": "2026-11-27T22:50:30Z",
+    "tail": [
+      "help: consider removing the dependency on `kernel-semantic-index`",
+      "warning: `kernel-query` (manifest) generated 1 warning",
+      "    Finished `dev` profile [unoptimized] target(s) in 18.26s"
+    ]
+  },
+  {
+    "campaign": "sealed-checkpoint_compaction",
+    "stage": "final production, prior test fixture",
+    "exit": "0",
+    "start": "2026-11-27T22:53:12Z",
+    "end": "2026-11-27T22:53:17Z",
+    "last_summary": {
+      "pass": 7,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 1082 filtered out; finished in 5.22s",
+      ""
+    ]
+  },
+  {
+    "campaign": "sealed-cont1098",
+    "stage": "final production, prior test fixture",
+    "exit": "0",
+    "start": "2026-11-27T22:53:17Z",
+    "end": "2026-11-27T22:53:18Z",
+    "last_summary": {
+      "pass": 2,
+      "fail": 0,
+      "ignored": 0
+    },
+    "markers": [
+      "CONT1098_OVERSIZE,1,PASS",
+      "CONT1098_OVERSIZE,2,PASS"
+    ],
+    "tail": [
+      "",
+      "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1087 filtered out; finished in 0.37s",
+      ""
+    ]
+  },
+  {
+    "campaign": "sealed-cont1099",
+    "stage": "final production, prior test fixture",
+    "exit": "0",
+    "start": "2026-11-27T22:53:18Z",
+    "end": "2026-11-27T22:53:24Z",
+    "last_summary": {
+      "pass": 6,
+      "fail": 0,
+      "ignored": 1
+    },
+    "markers": [
+      "CONT1099_RULE_LEASE_CRASH,0,before_prepare,parked=false,PASS",
+      "CONT1099_RULE_LEASE_CRASH,0,after_prepare,parked=false,PASS",
+      "CONT1099_RULE_LEASE_CRASH,0,after_commit,parked=false,PASS",
+      "CONT1099_RULE_LEASE_CRASH,1,before_prepare,parked=false,PASS",
+      "CONT1099_RULE_LEASE_CRASH,1,after_prepare,parked=false,PASS",
+      "CONT1099_RULE_LEASE_CRASH,1,after_commit,parked=false,PASS",
+      "CONT1099_RULE_LEASE_CRASH,2,before_prepare,parked=false,PASS",
+      "CONT1099_RULE_LEASE_CRASH,2,after_prepare,parked=false,PASS",
+      "CONT1099_RULE_LEASE_CRASH,2,after_commit,parked=false,PASS",
+      "CONT1099_RULE_LEASE_CRASH,0,before_prepare,parked=true,PASS",
+      "CONT1099_RULE_LEASE_CRASH,0,after_prepare,parked=true,PASS",
+      "CONT1099_RULE_LEASE_CRASH,0,after_commit,parked=true,PASS",
+      "CONT1099_RULE_LEASE_CRASH,1,before_prepare,parked=true,PASS",
+      "CONT1099_RULE_LEASE_CRASH,1,after_prepare,parked=true,PASS",
+      "CONT1099_RULE_LEASE_CRASH,1,after_commit,parked=true,PASS",
+      "CONT1099_RULE_LEASE_CRASH,2,before_prepare,parked=true,PASS",
+      "CONT1099_RULE_LEASE_CRASH,2,after_prepare,parked=true,PASS",
+      "CONT1099_RULE_LEASE_CRASH,2,after_commit,parked=true,PASS"
+    ],
+    "tail": [
+      "",
+      "test result: ok. 6 passed; 0 failed; 1 ignored; 0 measured; 1082 filtered out; finished in 6.59s",
+      ""
+    ]
+  },
+  {
+    "campaign": "sealed-cont1101",
+    "stage": "final production, prior test fixture",
+    "exit": "0",
+    "start": "2026-11-27T22:53:17Z",
+    "end": "2026-11-27T22:53:17Z",
+    "last_summary": {
+      "pass": 1,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1088 filtered out; finished in 0.02s",
+      ""
+    ]
+  },
+  {
+    "campaign": "sealed-cont1102_finite_candidate_releases_fifo_and_rechecks_txid",
+    "stage": "final production, prior test fixture",
+    "exit": "0",
+    "start": "2026-11-27T22:51:23Z",
+    "end": "2026-11-27T22:51:23Z",
+    "last_summary": {
+      "pass": 1,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1088 filtered out; finished in 0.02s",
+      ""
+    ]
+  },
+  {
+    "campaign": "sealed-cont1102_total_bag_query_positive_credit_all_profiles",
+    "stage": "final production, prior test fixture",
+    "exit": "0",
+    "start": "2026-11-27T22:51:23Z",
+    "end": "2026-11-27T22:51:38Z",
+    "last_summary": {
+      "pass": 1,
+      "fail": 0,
+      "ignored": 0
+    },
+    "markers": [
+      "CONT1102_TOTAL_BAG,4096,1,true,PASS",
+      "CONT1102_TOTAL_BAG,4096,2,true,PASS"
+    ],
+    "tail": [
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1088 filtered out; finished in 14.61s",
+      ""
+    ]
+  },
+  {
+    "campaign": "sealed-cont1102_total_bag_query_two_optimistic_retries",
+    "stage": "final production, prior test fixture",
+    "exit": "0",
+    "start": "2026-11-27T22:51:23Z",
+    "end": "2026-11-27T22:51:23Z",
+    "last_summary": {
+      "pass": 1,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1088 filtered out; finished in 0.22s",
+      ""
+    ]
+  },
+  {
+    "campaign": "sealed-cont393_query",
+    "stage": "final production, prior test fixture",
+    "exit": "0",
+    "start": "2026-11-27T22:51:38Z",
+    "end": "2026-11-27T22:51:38Z",
+    "last_summary": {
+      "pass": 1,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1088 filtered out; finished in 0.03s",
+      ""
+    ]
+  },
+  {
+    "campaign": "sealed-cont619",
+    "stage": "final production, prior test fixture",
+    "exit": "0",
+    "start": "2026-11-27T22:51:38Z",
+    "end": "2026-11-27T22:51:38Z",
+    "last_summary": {
+      "pass": 1,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1088 filtered out; finished in 0.06s",
+      ""
+    ]
+  },
+  {
+    "campaign": "sealed-cont621",
+    "stage": "final production, prior test fixture",
+    "exit": "0",
+    "start": "2026-11-27T22:51:38Z",
+    "end": "2026-11-27T22:51:38Z",
+    "last_summary": {
+      "pass": 1,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1088 filtered out; finished in 0.10s",
+      ""
+    ]
+  },
+  {
+    "campaign": "sealed-gamma",
+    "stage": "final production, prior test fixture",
+    "exit": "0",
+    "start": "2026-11-27T22:51:58Z",
+    "end": "2026-11-27T22:53:07Z",
+    "last_summary": {
+      "pass": 86,
+      "fail": 0,
+      "ignored": 9
+    },
+    "markers": [
+      "CONT1100_GAMMA_LEASE_CRASH,0,extent_reserved,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,extent_partial,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,extent_staged,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,before_prepare,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,after_prepare,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,after_commit,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,extent_reserved,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,extent_partial,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,extent_staged,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,before_prepare,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,after_prepare,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,after_commit,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,extent_reserved,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,extent_partial,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,extent_staged,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,before_prepare,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,after_prepare,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,after_commit,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,extent_reserved,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,extent_partial,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,extent_staged,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,before_prepare,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,after_prepare,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,after_commit,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,extent_reserved,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,extent_partial,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,extent_staged,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,before_prepare,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,after_prepare,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,after_commit,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,extent_reserved,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,extent_partial,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,extent_staged,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,before_prepare,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,after_prepare,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,after_commit,parked=true,PASS"
+    ],
+    "tail": [
+      "",
+      "test result: ok. 86 passed; 0 failed; 9 ignored; 0 measured; 994 filtered out; finished in 68.86s",
+      ""
+    ]
+  },
+  {
+    "campaign": "sealed-inverse",
+    "stage": "final production, prior test fixture",
+    "exit": "101",
+    "start": "2026-11-27T22:53:07Z",
+    "end": "2026-11-27T22:53:12Z",
+    "last_summary": {
+      "pass": 35,
+      "fail": 1,
+      "ignored": 0
+    },
+    "errors": [
+      "thread 'tests::cont1042_forgotten_inverse_complement_allows_exact_forward_query_checkpoint' (41059) panicked at crates/kernel-plan/src/test_parts/segment_07.rs:18805:5:"
+    ],
+    "tail": [
+      "",
+      "test result: FAILED. 35 passed; 1 failed; 0 ignored; 0 measured; 1053 filtered out; finished in 5.11s",
+      ""
+    ]
+  },
+  {
+    "campaign": "sealed-migration",
+    "stage": "final production, prior test fixture",
+    "exit": "0",
+    "start": "2026-11-27T22:51:38Z",
+    "end": "2026-11-27T22:51:40Z",
+    "last_summary": {
+      "pass": 25,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 1064 filtered out; finished in 1.90s",
+      ""
+    ]
+  },
+  {
+    "campaign": "sealed-retention",
+    "stage": "final production, prior test fixture",
+    "exit": "101",
+    "start": "2026-11-27T22:53:12Z",
+    "end": "2026-11-27T22:53:12Z",
+    "last_summary": {
+      "pass": 14,
+      "fail": 1,
+      "ignored": 2
+    },
+    "errors": [
+      "thread 'tests::cont722_query_expiring_retention_remains_fail_closed_for_checkpoint' (41131) panicked at crates/kernel-plan/src/test_parts/segment_07.rs:18805:5:"
+    ],
+    "tail": [
+      "",
+      "test result: FAILED. 14 passed; 1 failed; 2 ignored; 0 measured; 1072 filtered out; finished in 0.05s",
+      ""
+    ]
+  },
+  {
+    "campaign": "sealed-rowlocal",
+    "stage": "final production, prior test fixture",
+    "exit": "0",
+    "start": "2026-11-27T22:51:40Z",
+    "end": "2026-11-27T22:51:58Z",
+    "last_summary": {
+      "pass": 14,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 1075 filtered out; finished in 18.20s",
+      ""
+    ]
+  },
+  {
+    "campaign": "sealed-scale",
+    "stage": "final production, prior test fixture",
+    "exit": "0",
+    "start": "2026-11-27T22:53:24Z",
+    "end": "2026-11-27T22:54:09Z",
+    "last_summary": {
+      "pass": 1,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1088 filtered out; finished in 44.64s",
+      ""
+    ]
+  },
+  {
+    "campaign": "sqlite-gamma",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T22:57:34Z",
+    "end": "2026-11-27T22:57:37Z",
+    "tail": [
+      "4096 history_join 2.78544 2.2001 1.236",
+      "4096 history_anti 1.65339 1.32245 1.304",
+      "4096 receipts 0.02498 0.02239 1.253"
+    ]
+  },
+  {
+    "campaign": "sqlite-scalar",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T22:57:32Z",
+    "end": "2026-11-27T22:57:34Z",
+    "tail": [
+      "N=4096 reopen   30856.02us /     816.13us = 38.25x (4 pairs)",
+      "N=4096 history     731.92us /     845.14us = 0.88x (4 pairs)",
+      "N=4096 delta       24.61us /      19.35us = 1.27x (4 pairs)"
+    ]
+  },
+  {
+    "campaign": "transport",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T22:48:15Z",
+    "end": "2026-11-27T22:48:28Z",
+    "last_summary": {
+      "pass": 36,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 36 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+      ""
+    ]
+  }
+]

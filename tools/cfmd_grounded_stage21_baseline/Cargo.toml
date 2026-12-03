@@ -1,0 +1,11 @@
+[package]
+name = "cfmd-grounded-stage21-baseline"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+kernel-persistent = { package = "cfmd-persistent-stage21-baseline", path = "../cfmd_persistent_stage21_baseline" }
+
+[lints]
+workspace = true

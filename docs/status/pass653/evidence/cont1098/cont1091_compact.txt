@@ -1,0 +1,3 @@
+thread 'runtime_impl::cont1091_admission_reservation_cancels_and_bucket_collisions_are_fifo' (6772) panicked at crates/kernel-plan/src/runtime_impl/durable/admission1090.rs:357:9:
+test tests::cont1091_positive_credit_residual_fence_while_snapshot_readers_continue ... CONT1091_PROGRESS,4096,total_ns=77700545,max_queued_ns=6610880
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1070 filtered out; finished in 0.56s

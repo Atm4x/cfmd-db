@@ -1,0 +1,895 @@
+--- a/crates/kernel-durability/src/lib.rs
++++ b/crates/kernel-durability/src/lib.rs
+@@ -35,6 +35,10 @@
+ mod native_causal_codec;
+ mod native_causal_segment;
+ mod native_causal_journal;
++/// Shared ceilings for the native residual encoder and pre-PREPARE placement admission.
++pub const MIGRATION_RESIDUAL_OBJECT_BYTES1114: usize = 64 * 1024;
++pub const MIGRATION_RESIDUAL_FRAGMENT_LIMIT1114: usize = 4096;
++pub const MIGRATION_RESIDUAL_INSPECTED_BYTES1114: usize = 16 * 1024 * 1024;
+ mod platform_assurance;
+ mod realization;
+ mod replication;
+--- a/crates/kernel-durability/src/native_causal_journal/migration_graph1096.rs
++++ b/crates/kernel-durability/src/native_causal_journal/migration_graph1096.rs
+@@ -13,7 +13,7 @@
+ 
+ const MAGIC: &[u8; 8] = b"CFMIGP08";
+ const HEADER: usize = 80;
+-const OBJECT: usize = 64 * 1024;
++const OBJECT: usize = crate::MIGRATION_RESIDUAL_OBJECT_BYTES1114;
+ const MAX_OBJECTS: usize = 1_000_000;
+ 
+ #[derive(Clone, Copy)]
+@@ -27,7 +27,7 @@
+ }
+ impl ResidualNativeLimits1113 {
+     pub(super) const DEFAULT: Self = Self {
+-        fragments: 4096, inspected_bytes: 16 * 1024 * 1024,
++        fragments: crate::MIGRATION_RESIDUAL_FRAGMENT_LIMIT1114, inspected_bytes: crate::MIGRATION_RESIDUAL_INSPECTED_BYTES1114,
+         pack_bytes: 16 * 1024 * 1024, node_records: 65_536,
+         arena_reads: 262_144, predecessors: 256,
+     };
+--- a/crates/kernel-plan/src/direct_relation_root.rs
++++ b/crates/kernel-plan/src/direct_relation_root.rs
+@@ -14,6 +14,9 @@
+     CarrierCommitEffect, CarrierMutation, SemanticRegistry, SourceOccurrenceHandle,
+ };
+ use kernel_types::{RevisionId, SemanticId, StableRowHandle};
++mod physical_debt1114;
++use physical_debt1114::{OrderedPhysicalPlacement1114, PageSpans1114};
++pub(crate) use physical_debt1114::OrderedPhysicalDebt1114;
+ 
+ use crate::SemanticIndexBinding;
+ use crate::rnd_cont62_chunk_authority::{
+@@ -70,6 +73,7 @@
+     graph: Arc<OrderedQueryLeaseGraph1112>,
+     steps: Vec<Arc<OrderedQueryLeaseStep1107>, cfmd_allocator::MetadataAllocation>,
+     work_used: usize,
++    physical_debt1114: OrderedPhysicalDebt1114,
+ }
+ /// Ordinary source preview pins only current immutable graph roots. The
+ /// outstanding record log belongs to the migration replay, not each writer.
+@@ -78,6 +82,7 @@
+     cursor: RevisionId,
+     semantic: kernel_types::SemanticRevision,
+     graphs: BTreeMap<SemanticId, (BTreeSet<SemanticId>, OrderedOccurrenceGraph1105)>,
++    physical1114: BTreeMap<SemanticId, OrderedPhysicalPlacement1114>,
+ }
+ #[derive(Debug)]
+ pub(crate) struct OrderedQueryLeasePreview1107 {
+@@ -86,6 +91,8 @@
+     edits: BTreeMap<SemanticId, (OrderedOccurrenceGraph1105, Vec<kernel_query::OccurrenceChange1105>)>,
+     work: usize,
+     variable_bytes1112: BTreeMap<SemanticId,u64>,
++    physical1114: BTreeMap<SemanticId,OrderedPhysicalPlacement1114>,
++    page_spans1114: PageSpans1114,
+ }
+ #[derive(Debug)]
+ pub(crate) struct OrderedQueryLeaseStep1107 {
+@@ -117,6 +124,8 @@
+         let mut work = OccurrenceWork1105::new(limit);
+         let mut edits = BTreeMap::new();
+         let mut variable_bytes1112=BTreeMap::new();
++        let mut physical1114=BTreeMap::new();
++        let mut page_spans1114=Vec::new_in(cfmd_allocator::MetadataAllocation);
+         for (&relation, (deps, graph)) in &self.graphs {
+             let changes = ordered_query_effect_changes1107(effect, deps)?;
+             if changes.is_empty() { continue; }
+@@ -133,9 +142,13 @@
+                 }
+             }
+             if bytes!=0{variable_bytes1112.insert(relation,bytes);}
++            let (placement,spans)=self.physical1114.get(&relation).ok_or(PhysicalExecutionError::InvalidRevisionTransition)?
++                .preview(relation,graph,&next,&delta)?;
++            physical1114.insert(relation,placement);
++            page_spans1114.extend(spans);
+             edits.insert(relation, (next, delta));
+         }
+-        Ok(Arc::new(OrderedQueryLeasePreview1107 { semantic: self.semantic, effect: effect.clone(), edits, work: work.used(), variable_bytes1112 }))
++        Ok(Arc::new(OrderedQueryLeasePreview1107 { semantic: self.semantic, effect: effect.clone(), edits, work: work.used(), variable_bytes1112, physical1114, page_spans1114 }))
+     }
+ }
+ impl OrderedQueryLeaseReplay1107 {
+@@ -147,10 +160,16 @@
+         if record.validate_identity().is_err() { return Err(PhysicalExecutionError::InvalidRevisionTransition); }
+         self.graph.preview_effect(ordered_query_record_effect1107(record, self.graph.semantic)?, registry, limit)?.bind_record(record)
+     }
+-    pub(crate) fn commit(&mut self, step: Arc<OrderedQueryLeaseStep1107>) {
++    pub(crate) fn reserve_physical1114(&self, step:&OrderedQueryLeaseStep1107)->Option<OrderedPhysicalDebt1114>{
++        self.physical_debt1114.reserve(step.preview.effect.target_revision(),&step.preview.page_spans1114)
++    }
++    pub(crate) fn physical_debt_totals1114(&self)->(usize,usize,usize){self.physical_debt1114.totals()}
++    pub(crate) fn commit(&mut self, step: Arc<OrderedQueryLeaseStep1107>, debt:OrderedPhysicalDebt1114) {
+         let state=Arc::make_mut(&mut self.graph);
+         assert_eq!(step.preview.effect.source_revision(), state.cursor);
+         for (&rel, (graph, _)) in &step.preview.edits { state.graphs.get_mut(&rel).expect("compiled lease graph").1 = graph.clone(); }
++        for (&relation,placement) in &step.preview.physical1114 {state.physical1114.insert(relation,placement.clone());}
++        self.physical_debt1114=debt;
+         state.cursor = step.preview.effect.target_revision();
+         self.work_used = self.work_used.checked_add(step.work()).expect("bounded lease work");
+         self.steps.push(step);
+@@ -163,6 +182,7 @@
+         let mut retired = Vec::with_capacity_in(count, cfmd_allocator::MetadataAllocation);
+         self.steps.rotate_left(count);
+         for _ in 0..count { retired.push(self.steps.pop().expect("certified graph prefix")); }
++        for step in &retired {self.physical_debt1114.retire(step.preview.effect.target_revision(),&step.preview.page_spans1114);}
+         self.work_used -= retired.iter().map(|step| step.work()).sum::<usize>();
+         self.anchor = prefix;
+         Some(retired)
+@@ -331,15 +351,18 @@
+ 
+     pub(crate) fn ordered_query_lease_replay1107(&self) -> Result<OrderedQueryLeaseReplay1107, PhysicalExecutionError> {
+         let mut graphs = BTreeMap::new();
++        let mut physical1114=BTreeMap::new();
+         for def in self.transport.target().schema.relations() {
+             let Some(kernel_transport::MigrationRelationSlice::Query { source_relations, .. }) = self.transport.relation_slice(def.id) else { continue; };
+             if self.transport.bag_occurrence_query1104(def.id).is_some() { continue; }
+             let graph = self.query_graphs1105.get(&def.id).ok_or(PhysicalExecutionError::Query(kernel_query::RelQueryError::UnsupportedOccurrenceOrder1105))?;
++            let leaf=self.target.relation(def.id).ok_or(PhysicalExecutionError::InvalidRevisionTransition)?;
++            physical1114.insert(def.id,OrderedPhysicalPlacement1114::initial(leaf,graph)?);
+             graphs.insert(def.id, (source_relations, graph.clone()));
+         }
+         Ok(OrderedQueryLeaseReplay1107 { anchor: self.source.revision(),
+-            graph: Arc::new(OrderedQueryLeaseGraph1112 { cursor: self.source.revision(), semantic: self.source.semantic_context().revision(), graphs }),
+-            steps: Vec::new_in(cfmd_allocator::MetadataAllocation), work_used: 0 })
++            graph: Arc::new(OrderedQueryLeaseGraph1112 { cursor: self.source.revision(), semantic: self.source.semantic_context().revision(), graphs, physical1114 }),
++            steps: Vec::new_in(cfmd_allocator::MetadataAllocation), work_used: 0, physical_debt1114: OrderedPhysicalDebt1114::default() })
+     }
+ 
+     /// Public online retries without a lease may reuse arbitrary Query outputs
+@@ -8136,7 +8159,7 @@
+         let exprs=[union.clone(),join.clone(),RelExpr::Difference{left:scan(l),right:scan(r)},RelExpr::AntiJoin{left:scan(l),right:scan(r),left_column:0,right_column:0,equivalence:eq},RelExpr::Distinct{input:Box::new(union.clone()),column_equivalences:vec![eq;2]},RelExpr::Group{input:Box::new(join),group_columns:vec![0],group_equivalences:vec![eq],aggregate:AggregateSpec::Count{result_equivalence:eq}},RelExpr::TopKWithTies{input:Box::new(union),column:1,ordering:ord,direction:OrderDirection::Descending,k:3}];
+         let h=|slot|StableRowHandle{slot,generation:0};let row=|k,v|vec![Value::I64(k),Value::I64(v)];
+         let mut moves=0;let mut middle=0;let mut removals=0;let mut transitions=0;
+-        let mut window_publications=0;let mut window_barriers=0;
++        let mut window_publications=0;let mut window_barriers=0;let mut native_pages=0;let mut window_pages=0;
+         for expr in exprs{
+             // Deliberately nonmonotone input handles: raw evaluator order is
+             // the reader's logical order, not a sort by stable identity.
+@@ -8167,8 +8190,10 @@
+                 if handles.len()>1{let mut wrong=handles.clone();wrong.swap(0,1);let wrong=rebuilt.clone().admit_recovered_order1106(&wrong).unwrap();assert!(DirectRelationRoot::recover_checkpoint121(leaf.checkpoint121(),&wrong,&ctx,&registry).is_err());}
+             };
+             oracle(&graph,&leaf,&inputs);
++            let mut placement1114=OrderedPhysicalPlacement1114::initial(&leaf,&graph).unwrap();
+             let mut batched=leaf.clone();
+             let mut window=PrivatePlacementWindow1112::new(&graph);
++            let mut span_window=PageSpans1114::new_in(cfmd_allocator::MetadataAllocation);
+             let mut seed=33u64;let mut frontier=20;
+             for step in 0..30{
+                 let prior=graph.clone();let previous=leaf.clone();let previous_inputs=inputs.clone();let mut changes=BTreeMap::new();
+@@ -8177,14 +8202,20 @@
+                 for edit in &delta{match (&edit.before,&edit.after){(Some(a),Some(b))=>{assert_eq!(graph.placed_handle1106(&a.identity),next.placed_handle1106(&b.identity));if a.order!=b.order{moves+=1;}},(Some(a),None)=>{assert!(next.placed_handle1106(&a.identity).is_none());removals+=1;},(None,Some(b))=>{let id=next.placed_handle1106(&b.identity).unwrap();assert!(id.slot>=graph.placement_frontier1106());if next.rank(&b.identity).unwrap()<graph.len(){middle+=1;}},_=>panic!()}}
+                 if window.needs_barrier(&delta){
+                     let (next_leaf,_,_)=window.finish(&batched,&graph,RevisionId::new(step+1)).unwrap();
++                    window_pages+=physical_debt1114::assert_page_spans1114(out,&batched,&next_leaf,&span_window);span_window.clear();
+                     batched=next_leaf;oracle(&graph,&batched,&previous_inputs);
+                     window_publications+=1;window_barriers+=1;
+                 }
+                 window.push(&graph,&next,delta.clone()).unwrap();
+                 let (successor,_)=leaf.advance_private_graph1106(RevisionId::new(step+2),&graph,&next,&delta).unwrap();
++                let (next_placement,spans)=placement1114.preview(out,&graph,&next,&delta).unwrap();
++                native_pages+=physical_debt1114::assert_page_spans1114(out,&leaf,&successor,&spans);
++                physical_debt1114::merge_page_spans1114(&mut span_window,&spans);
++                next_placement.assert_payloads1114(&successor,&next);placement1114=next_placement;
+                 leaf=successor;graph=next;oracle(&graph,&leaf,&inputs);oracle(&prior,&previous,&previous_inputs);transitions+=1;
+                 if step%7==6||step==29{
+                     let (next_leaf,_,_)=window.finish(&batched,&graph,RevisionId::new(step+2)).unwrap();
++                    window_pages+=physical_debt1114::assert_page_spans1114(out,&batched,&next_leaf,&span_window);span_window.clear();
+                     batched=next_leaf;oracle(&graph,&batched,&inputs);window_publications+=1;
+                     assert_eq!(batched.occurrence(),leaf.occurrence());
+                     assert_eq!(batched.ordered().unwrap(),leaf.ordered().unwrap());
+@@ -8199,6 +8230,7 @@
+             }
+         }
+         assert!(window_barriers>0&&window_publications<transitions);
++        assert!(native_pages>0);println!("CONT1114_PAGE_ORACLE transitions={transitions} native_pages={native_pages} window_pages={window_pages} PASS");
+         println!("CONT1112_PLACEMENT_ORACLE transitions={transitions} windows={window_publications} barriers={window_barriers} PASS");
+         assert!(moves>0&&middle>0&&removals>0);
+         println!("CONT1106_PRIVATE_PLACEMENT,transitions={transitions},middle={middle},moves={moves},removals={removals},PASS");
+--- a/crates/kernel-plan/src/native_storage/chunk_authority_cont62_rnd.rs
++++ b/crates/kernel-plan/src/native_storage/chunk_authority_cont62_rnd.rs
+@@ -1767,6 +1767,38 @@
+     /// A private graph owns monotone births independent of output order. Do not
+     /// reuse retired physical slots until publication; the authenticated native
+     /// FIFO can then certify the private identity placement without an extra row owner.
++    pub(crate) const PRIVATE_GRAPH_CHUNK_SLOTS1114: usize = CHUNK_SIZE;
++    pub(crate) const PRIVATE_GRAPH_CHUNK_HEADER1114: usize = 1 + 8 + 8 + 4;
++    pub(crate) const PRIVATE_GRAPH_SLOT_MAX1114: usize = 8 + 17 + 17 + 1;
++
++    /// Project size metadata from the existing private target, without decoding
++    /// any row or constructing a second physical owner. The payload mass of a
++    /// chunk is the canonical encoded length excluding linked slot metadata.
++    pub(crate) fn private_graph_payloads1114(&self, frontier: usize, live: usize)
++        -> Result<(kernel_persistent::PersistentOrdMap<usize, usize>, usize), PhysicalExecutionError> {
++        let invalid = || PhysicalExecutionError::InvalidRevisionTransition;
++        if self.external_order || self.allocated != frontier || self.live != live
++            || frontier.checked_sub(live) != Some(self.free.len()) {
++            return Err(invalid());
++        }
++        let mut entries = Vec::with_capacity_in(self.chunks.len(), cfmd_allocator::MetadataAllocation);
++        for (index, chunk) in self.chunks.iter().enumerate() {
++            let mut overhead = Self::PRIVATE_GRAPH_CHUNK_HEADER1114;
++            for slot in chunk.metadata.iter() {
++                overhead = overhead.checked_add(8 + 1 + 1 + 1
++                    + 16 * (usize::from(slot.previous.is_some()) + usize::from(slot.next.is_some())))
++                    .ok_or_else(invalid)?;
++            }
++            entries.push((index, chunk.checkpoint_len177.checked_sub(overhead).ok_or_else(invalid)?));
++        }
++        let header = self.checkpoint_header_len177()?.checked_sub(self.free.len().checked_mul(8).ok_or_else(invalid)?)
++            .and_then(|n|n.checked_add(32)).ok_or_else(invalid)?;
++        Ok((kernel_persistent::PersistentOrdMap::from_sorted_unique_in1059(entries).ok_or_else(invalid)?, header))
++    }
++    pub(crate) fn private_graph_row_payload1114(row: &[Value]) -> Result<usize, PhysicalExecutionError> {
++        PhysicalChunk62::checkpoint_added_row_len187(row)
++    }
++
+     pub(crate) fn plan_private_fresh1106(&self, removed:&[PhysicalRowId], inserted:&[kernel_query::Row]) -> Result<PhysicalAdmission62,PhysicalExecutionError> {
+         let mut admission=self.plan(removed,inserted)?;
+         if self.external_order {return Err(RelQueryError::InconsistentIncrementalDelta.into());}
+--- a/crates/kernel-plan/src/runtime_impl/durable/admission1090.rs
++++ b/crates/kernel-plan/src/runtime_impl/durable/admission1090.rs
+@@ -64,6 +64,8 @@
+     source_cell_bytes1112: Option<u64>,
+     registry: kernel_semantics::SemanticRegistry,
+     exact: Option<crate::direct_relation_root::OrderedQueryLeaseReplay1107>,
++    #[cfg(test)]
++    physical_rejected1114: std::cell::Cell<bool>,
+ }
+ /// Immutable source-bound preview pin; neither owns the admission lane nor
+ /// reserves credits. The plan Arc is a unique lease identity, not a digest.
+@@ -90,11 +92,11 @@
+     counts: BTreeMap<SemanticId, usize>,
+     graph_work: usize,
+     source_cell_bytes1112: Option<u64>,
+-    step: Option<Arc<crate::direct_relation_root::OrderedQueryLeaseStep1107>>,
++    step: Option<(Arc<crate::direct_relation_root::OrderedQueryLeaseStep1107>, crate::direct_relation_root::OrderedPhysicalDebt1114)>,
+ }
+ impl NonlinearAdmission1107 {
+     fn preview(&self, record: &DurableRevisionEffectRecord, mut cost: AdmissionCost1098,
+-        prepared: Option<&PreparedFiniteQueryPreview1107>)
++        prepared: Option<&PreparedFiniteQueryPreview1107>, remaining: AdmissionCost1098)
+         -> Option<(AdmissionCost1098, NonlinearCharge1107)> {
+         use kernel_semantics::CarrierMutation;
+         if record.source_revision != self.revision { return None; }
+@@ -152,6 +154,18 @@
+         }
+         if graph_work > self.graph_work_left { return None; }
+         cost.work = cost.work.checked_add(graph_work)?;
++        if !cost.fits(remaining) { return None; }
++        // The sparse physical page certificate was formed against the pinned
++        // occurrence root outside FIFO. Merge just its unique page debt here,
++        // because a synchronized prefix may have retired while forming it.
++        let step=if let Some(step)=step {
++            let Some(debt)=self.exact.as_ref()?.reserve_physical1114(&step) else {
++                #[cfg(test)]
++                self.physical_rejected1114.set(true);
++                return None;
++            };
++            Some((step,debt))
++        }else{None};
+         Some((cost, NonlinearCharge1107 { revision: record.target_revision, counts, graph_work, source_cell_bytes1112, step }))
+     }
+     fn commit(&mut self, charge: NonlinearCharge1107) {
+@@ -159,7 +173,7 @@
+         self.counts = charge.counts;
+         self.graph_work_left -= charge.graph_work;
+         self.source_cell_bytes1112 = charge.source_cell_bytes1112;
+-        if let Some(step) = charge.step { self.exact.as_mut().expect("ready lease graph").commit(step); }
++        if let Some((step,debt)) = charge.step { self.exact.as_mut().expect("ready lease graph").commit(step,debt); }
+     }
+ }
+ 
+@@ -256,6 +270,9 @@
+     owner: &'a DurableAdmission1090<T>,
+     holder: bool,
+     acquired1112: Option<std::time::Instant>,
++    queue_wait1114: Option<u64>,
++    parked_ns1114: u64,
++    writer1114: bool,
+ }
+ impl<T> Drop for DurableAdmissionTurn1090<'_, T> {
+     fn drop(&mut self) {
+@@ -281,6 +298,12 @@
+             }
+         }
+         self.owner.lane_wake.notify_all();
++        drop(lane);
++        if self.writer1114 {
++            if let Some(wait)=self.queue_wait1114 {
++                eprintln!("CONT1114_FIFO_WRITER wait_ns={wait} parked_ns={}",self.parked_ns1114);
++            }
++        }
+     }
+ }
+ impl<T> DurableAdmissionTurn1090<'_, T> {
+@@ -293,11 +316,14 @@
+         let mut lane = self.owner.lane1098();
+         if lane.lease.is_none() { return; }
+         debug_assert!(lane.active && !lane.holder);
++        let parked=self.queue_wait1114.map(|_|std::time::Instant::now());
++        self.writer1114=true;
+         lane.active = false;
+         lane.lease.as_mut().unwrap().close1112();
+         self.owner.lane_wake.notify_all();
+         while lane.active || lane.lease.is_some() { lane = self.owner.wait_lane1098(lane); }
+         lane.active = true;
++        if let Some(start)=parked {self.parked_ns1114=self.parked_ns1114.saturating_add(u64::try_from(start.elapsed().as_nanos()).unwrap_or(u64::MAX));}
+     }
+ }
+ struct MigrationAdmissionLease1098<'a, T> { owner: &'a DurableAdmission1090<T> }
+@@ -343,7 +369,7 @@
+         lane.active = true;
+         lane.holder = true;
+         let acquired1112=lane.lease.as_ref().unwrap().holder_samples1112.as_ref().map(|_|std::time::Instant::now());
+-        DurableAdmissionTurn1090 { owner: self.owner, holder: true, acquired1112 }
++        DurableAdmissionTurn1090 { owner: self.owner, holder: true, acquired1112, queue_wait1114:None, parked_ns1114:0,writer1114:false }
+     }
+     fn covers_suffix1112(&self, source: RevisionId, target: RevisionId, records: &[Arc<DurableRevisionEffectRecord>]) -> bool {
+         self.owner.lane1098().lease.as_ref().is_some_and(|lease| lease.covers_suffix1112(source, target, records))
+@@ -405,6 +431,8 @@
+     fn enter1091(&self) -> DurableAdmissionTurn1090<'_, T> { self.enter_mode1098(false) }
+     fn enter_mode1098(&self, supported: bool) -> DurableAdmissionTurn1090<'_,T> {
+         use std::sync::atomic::Ordering::SeqCst;
++        static MEASURE:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
++        let requested=MEASURE.get_or_init(||std::env::var_os("CFMD_FIFO_WAIT1114").is_some()).then(std::time::Instant::now);
+         let ticket = self.next.fetch_add(1, SeqCst);
+         if self.serving.load(SeqCst) != ticket {
+             let bucket = self.bucket1091(ticket);
+@@ -424,7 +452,7 @@
+             break;
+         }
+         lane.active = true;
+-        DurableAdmissionTurn1090 { owner: self, holder: false, acquired1112: None }
++        DurableAdmissionTurn1090 { owner: self, holder: false, acquired1112: None,queue_wait1114:requested.map(|start|u64::try_from(start.elapsed().as_nanos()).unwrap_or(u64::MAX)),parked_ns1114:0,writer1114:false }
+     }
+     fn begin_lease1098<'a>(&'a self, turn: &DurableAdmissionTurn1090<'_,T>, fanout: usize) -> MigrationAdmissionLease1098<'a,T> {
+         self.begin_lease1107(turn, fanout, None, RevisionId::new(0))
+@@ -460,7 +488,7 @@
+             .map_err(|_| DurableAdmissionError1090)?;
+         lane.active = true;
+         drop(lane);
+-        let turn = DurableAdmissionTurn1090 { owner: self, holder: false, acquired1112: None };
++        let turn = DurableAdmissionTurn1090 { owner: self, holder: false, acquired1112: None,queue_wait1114:None,parked_ns1114:0,writer1114:false };
+         let store = self.store.try_lock().map_err(|_| DurableAdmissionError1090)?;
+         Ok(DurableAdmissionGuard1090 { store, _turn: turn, pending_charge: None, finite_query_preview1107: None })
+     }
+@@ -499,6 +527,7 @@
+     }
+ 
+     fn prepare_with_credit1098(&mut self, descriptor: DurableRevisionDescriptor, durable_prepare: bool) -> Result<kernel_durability::DurablePrepareToken,DurabilityError> {
++        self._turn.writer1114=true;
+         let owner = self._turn.owner;
+         let fanout = owner.lane1098().lease.as_ref().map(|lease| lease.fanout);
+         let Some(fanout) = fanout else { return if durable_prepare { self.store.durably_prepare_owned(descriptor) } else { self.store.prepare_deferred_owned(descriptor) }; };
+@@ -511,7 +540,7 @@
+             let mut lane = owner.lane1098();
+             let lease = lane.lease.as_mut().expect("active ordinary turn protects lease");
+             let cost = cost.filter(|cost| cost.fits(lease.remaining)).and_then(|cost| match &lease.nonlinear {
+-                Some(owner) => owner.preview(record, cost, prepared).map(|(cost, charge)| (cost, Some(charge))),
++                Some(owner) => owner.preview(record, cost, prepared, lease.remaining).map(|(cost, charge)| (cost, Some(charge))),
+                 None => Some((cost, None)),
+             });
+             if let Some((cost, nonlinear)) = cost.filter(|(cost, _)| cost.fits(lease.remaining)) {
+--- a/crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs
++++ b/crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs
+@@ -3698,6 +3698,8 @@
+         Some(if plans.is_empty() { None } else { Some(NonlinearAdmission1107 {
+             revision: source.revision_id(), counts, plans: Arc::new(plans), graph_work_left: 65_536,
+             source_cell_bytes1112, registry: registry.clone(), exact: None,
++            #[cfg(test)]
++            physical_rejected1114: std::cell::Cell::new(false),
+         }) })
+     }
+ 
+@@ -3736,7 +3738,8 @@
+             for record in records {
+                 let limit = spent.checked_sub(replay.work_used()).ok_or_else(invalid)?;
+                 let step = replay.preview(&record, &self.registry, limit)?;
+-                replay.commit(step);
++                let debt=replay.reserve_physical1114(&step).ok_or(PhysicalExecutionError::Query(kernel_query::RelQueryError::OccurrenceWorkBudgetExceeded1105))?;
++                replay.commit(step,debt);
+             }
+         }
+     }
+@@ -3753,6 +3756,14 @@
+         let records=store.watch_forward_page934(source,target,1).unwrap().unwrap();
+         assert_eq!(records.len(),1);assert_eq!(records[0].target_revision,target);
+         records[0].canonical_wire_len1090().unwrap()
++    }
++    #[cfg(test)]
++    pub(crate) fn test_physical_rejected1114(&self)->bool{
++        self.durability.lane1098().lease.as_ref().and_then(|l|l.nonlinear.as_ref()).is_some_and(|o|o.physical_rejected1114.get())
++    }
++    #[cfg(test)]
++    pub(crate) fn test_physical_debt1114(&self)->Option<(usize,usize,usize)>{
++        self.durability.lane1098().lease.as_ref()?.nonlinear.as_ref()?.exact.as_ref().map(|r|r.physical_debt_totals1114())
+     }
+     #[cfg(test)]
+     pub(crate) fn test_nonlinear_lease1107(&self) -> Option<(RevisionId, usize, bool)> {
+@@ -3995,7 +4006,7 @@
+             if attempt == 1 && std::env::var_os("CFMD_QUERY_STAGE_FAILURE1113").is_some() {
+                 return Err(DurableRuntimeCommitError::PrepareDurability(DurabilityError::PayloadTooLarge));
+             }
+-            let encoded = binding.stage_graph1093(descriptor?, stage_reuse1093.as_ref(), fixed_target.is_none(), fenced)
++            let encoded = binding.stage_graph1093(descriptor?, stage_reuse1093.as_ref(), fixed_target.is_none(), fenced || (attempt>0 && lease.is_some()))
+                 .map_err(DurableRuntimeCommitError::PrepareDurability)?;
+             // Strict one-attempt migrations retain one staging/publication turn.
+             // Concurrent identical txids observe the winner's committed outcome,
+--- a/crates/kernel-plan/src/test_parts/segment_07.rs
++++ b/crates/kernel-plan/src/test_parts/segment_07.rs
+@@ -23716,6 +23716,54 @@
+ }
+ 
+ #[test]
++fn cont1114_physical_only_budget_parks(){
++    for mode in 0..3_u64 {
++        let (context,registry,left,right,_)=two_text_relation_context(false);
++        let base=1_134_000+mode*100;let out=sid(base+50);
++        let expr=RelExpr::Union{left:Box::new(RelExpr::Scan(left)),right:Box::new(RelExpr::Scan(right))};
++        let ty=expr.typecheck(&context,&registry).unwrap();let mut target=context.clone();target.schema=Schema::new(SchemaRevisionId::new(base+50));
++        target.schema.define_relation(RelationDef{id:out,columns:ty.columns,semantics:ty.semantics}).unwrap();
++        let program=kernel_transport::SchemaMigrationProgram::new(target.clone(),vec![],vec![kernel_transport::MigrationRelationRewrite::Query(kernel_transport::RelationRewrite{target_relation:out,transform:expr.clone()})]);
++        let dir=durable_test_dir(&format!("cont1114-physical-budget-{mode}"));let file=if mode==0{dir.clone()}else{dir.with_extension("cfmd")};
++        let encryption=if mode==2{kernel_durability::StorageEncryption::aes256_gcm_siv(kernel_durability::StorageEncryptionKey::try_new([0x73;32]).unwrap())}else{kernel_durability::StorageEncryption::None};
++        let storage=RuntimeStorageOptions::new(if mode==0{RuntimeDurabilityBackend::Directory}else{RuntimeDurabilityBackend::SingleFile}).with_encryption(encryption.clone());
++        let row=|text:&str|vec![Value::Text(text.into())];
++        let huge=row(&"x".repeat(300*1024));let mut left_rows=vec![row("small")];left_rows.extend((0..31).map(|_|huge.clone()));
++        let mut model=kernel_model::FiniteModel::default();let mut physical=PhysicalStore::default();let mut layouts=BTreeMap::new();
++        for (relation,rows) in [(left,left_rows.clone()),(right,vec![row("Right")])]{model.relations.insert(relation,rows.clone());physical.install(relation,LayoutBinding::RECOVERY_ROW_STORE,NativeRelation::row_store(rows)).unwrap();layouts.insert(relation,LayoutBinding::RECOVERY_ROW_STORE);}
++        let revision=kernel_revision::Revision::build(RevisionId::new(base),&context,&registry,kernel_model::DatabaseState{model,..Default::default()}).unwrap();let bundle=RuntimeRevisionBundle::build(revision,physical,layouts,&[],&registry).unwrap();
++        let full=DurableRuntime::create_with_storage_options(bundle,&file,&registry,&storage).unwrap();full.checkpoint().unwrap();let native=Arc::new(full.into_rowless_authority().unwrap());let pinned=native.snapshot().unwrap();
++        let complement=DurableMigrationComplement::from_capsule(kernel_lens::ComplementCapsule{source_schema:context.schema.revision,target_schema:target.schema.revision,lens_spec:kernel_lens::LensSpecId(sid(base+51)),semantic_pins:kernel_lens::SemanticManifestId(sid(base+52)),encoding_version:1,complement:Value::Unit},kernel_lens::ComplementRetention::Forever);
++        let mut worker=None;
++        let mut attempts=0;
++        let mut expected=left_rows.clone();expected.push(row("Right"));
++        native.test_migrate_schema_progress1091(ClientTransactionId::new(u128::from(base+60)),&context,&program,&complement,2,|attempt,candidate|{
++            attempts+=1;assert_eq!(attempt,0);assert!(native.test_nonlinear_lease1107().unwrap().2);
++            let physical=candidate.target.physical_direct_root().relation(out).unwrap().checkpoint_physical_image1032().unwrap();
++            let (_,frames)=physical.native_frames().unwrap();let chunk=frames.get(0).unwrap().len();assert!(chunk*2>16*1024*1024);
++            let before=native.test_lease_remaining1098().unwrap();let debt=native.test_physical_debt1114().unwrap();assert_eq!(debt,(0,0,0));assert!(!native.test_physical_rejected1114());
++            let rt=Arc::clone(&native);
++            if mode==1 {
++                let ty=RelExpr::Scan(left).typecheck(&context,&registry).unwrap();let sem=context.revision();
++                worker=Some(std::thread::spawn(move||{
++                    let delta=RelationDelta{inserted:vec![vec![Value::Text("added".into())]],removed:vec![],result_type:ty};
++                    rt.test_commit_exact_prepared1108(ClientTransactionId::new(u128::from(base+61)),RevisionId::new(base),sem,&[RevisionRelationMutation{relation:left,delta:&delta,object_field_writes:&[],authorization:kernel_durability::DurableRelationAuthorization::default()}],&DurableModelDelta::default(),||{})
++                }));
++            }else{
++                let handle=pinned.physical_direct_root().relation(left).unwrap().occurrence().occurrence_handle_at_position(0).unwrap();
++                let effect=native.issue_source_issued_finite_effect657(RevisionId::new(base),RevisionId::new(base+1),&[crate::SourceIssuedFiniteRelationEdit657{relation:left,removed:vec![],updated:vec![(handle,row("small"),row("changed"))],created:vec![]}]).unwrap();
++                worker=Some(std::thread::spawn(move||rt.commit_source_issued_finite655(ClientTransactionId::new(u128::from(base+61)),&effect)));
++            }
++            let until=std::time::Instant::now()+std::time::Duration::from_secs(30);
++            while !native.test_lease_parked1098(){assert!(std::time::Instant::now()<until,"physical-only budget writer did not park");std::thread::yield_now();}
++            assert!(native.test_physical_rejected1114(),"must pass logical admission and fail physical admission");assert_eq!(native.test_lease_remaining1098(),Some(before));assert_eq!(native.test_physical_debt1114(),Some(debt));assert_eq!(native.snapshot().unwrap().revision_id(),RevisionId::new(base));assert_eq!(native.test_durable_queue_depth1091(),1);
++            println!("CONT1114_PHYSICAL_ONLY_PARK mode={mode} chunk_bytes={chunk} exact={} logical_admission_passed physical_rejected PASS",mode==1);
++        }).unwrap();assert_eq!(attempts,1);assert!(worker.unwrap().join().unwrap().is_err());drop(pinned);drop(native);
++        let cold=if mode==0{DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_rowless_authority(&file).unwrap()}else{DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_single_file_rowless_authority558(&file,&encryption).unwrap()};let head=cold.snapshot().unwrap();assert_eq!(head.revision_id(),RevisionId::new(base+1));assert_eq!(head.physical_direct_root().relation(out).unwrap().ordered().unwrap().into_iter().map(|(_,r)|r).collect::<Vec<_>>(),expected);drop(head);drop(cold);if mode==0{std::fs::remove_dir_all(&file).unwrap()}else{std::fs::remove_file(&file).unwrap()};
++    }
++}
++
++#[test]
+ fn cont1109_chained_nonmonotone_unary_and_rowlocal() {
+     for mode in 0..3 { cont1106_durable_case(mode, 0, true, true,false); }
+ }
+--- a/crates/kernel-query/src/differential_program/ordered_occurrence1105.rs
++++ b/crates/kernel-query/src/differential_program/ordered_occurrence1105.rs
+@@ -569,6 +569,18 @@
+     /// Allocation frontier belongs to the private target, independent of rank.
+     pub fn placement_frontier1106(&self)->usize{self.placement_frontier}
+     pub fn placed_handle1106(&self,id:&Derivation1105)->Option<StableRowHandle>{self.placement.get(id).copied()}
++    /// Exact predecessor/successor identities in the graph's logical order.
++    /// These coordinates are used for the private native linked-order budget,
++    /// never for assigning a new stable handle.
++    pub fn placed_neighbors1114(&self,id:&Derivation1105)->Option<[Option<StableRowHandle>;2]> {
++        let rank=self.rank(id)?;
++        let at=|index:usize| {
++            let key=self.root().order.key_at_rank(index)?;
++            let entry=self.root().order.get(key)?;
++            self.placed_handle1106(&entry.identity)
++        };
++        Some([rank.checked_sub(1).and_then(at),rank.checked_add(1).and_then(at)])
++    }
+     pub fn placed_occurrences1106(&self)->impl Iterator<Item=(StableRowHandle,&Entry)> {self.occurrences().map(|entry|(self.placed_handle1106(&entry.identity).expect("admitted placement"),entry))}
+     fn advance_placement1106(&mut self,delta:&Delta,work:&mut OccurrenceWork1105)->Result<(),RelQueryError>{
+         let _phase=cfmd_allocator::AllocationPhase::start("query1106_placement");
+--- a/crates/kernel-query/src/relation_state.rs
++++ b/crates/kernel-query/src/relation_state.rs
+@@ -1440,7 +1440,7 @@
+     }
+ 
+     #[must_use]
+-    pub const fn result_type(&self) -> &RelType {
++    pub fn result_type(&self) -> &RelType {
+         match self {
+             Self::Current(witness) => &witness.result_type,
+             Self::Historical(witness) => witness.result_type(),
+@@ -1529,20 +1529,12 @@
+                 ));
+             }
+         }
+-        let compact = match self {
+-            Self::Current(witness) => {
+-                historical_gamma_support::CompactHistoricalGammaSupport::project(witness)
+-            }
+-            Self::Historical(witness) => witness.clone(),
+-        };
+-        compact
+-            .rewind_exact_rows(
+-                source_revision,
+-                forward_inserted,
+-                forward_removed,
+-                result_type,
+-            )
+-            .map(Self::Historical)
++        match self {
++            Self::Current(witness) => historical_gamma_support::CompactHistoricalGammaSupport::project(witness)
++                .rewind_exact_rows(source_revision, forward_inserted, forward_removed, result_type),
++            Self::Historical(witness) => witness.rewind_exact_rows(
++                source_revision, forward_inserted, forward_removed, result_type),
++        }.map(Self::Historical)
+     }
+ 
+     pub fn validate_exact_delta(
+--- a/crates/kernel-query/src/relation_state/historical_gamma_support.rs
++++ b/crates/kernel-query/src/relation_state/historical_gamma_support.rs
+@@ -5,19 +5,25 @@
+ use crate::RelType;
+ use kernel_persistent::PersistentOrdMap;
+ use kernel_schema::{RelationSemantics, SemanticContext};
+-use kernel_semantics::{CompiledEquivalence, SemanticRegistry};
++use kernel_semantics::{CompiledEquivalence, SchemaBinding, SemanticRegistry};
++use cfmd_allocator::PayloadBox;
+ use kernel_types::{RevisionId, SemanticId};
+ 
+ #[derive(Clone, Debug, PartialEq, Eq)]
+ pub struct CompactHistoricalGammaSupport {
+     revision: RevisionId,
+     relation: SemanticId,
+-    result_type: RelType,
+-    semantic_context: SemanticContext,
+-    canonicalizers: Vec<CompiledEquivalence>,
++    contract: PayloadBox<HistoricalGammaContract1114>,
+     masses: PersistentOrdMap<CanonicalRowKey, usize>,
+ }
+ 
++#[derive(Debug, PartialEq, Eq)]
++struct HistoricalGammaContract1114 {
++    result_type: RelType,
++    semantic_context: SchemaBinding,
++    canonicalizers: Vec<CompiledEquivalence>,
++}
++
+ impl CompactHistoricalGammaSupport {
+     pub(super) const fn source_revision662(&self) -> RevisionId { self.revision }
+ 
+@@ -29,21 +35,27 @@
+         self.relation
+     }
+ 
+-    pub(super) const fn result_type(&self) -> &RelType {
+-        &self.result_type
+-    }
+-
+-    pub(super) const fn semantic_context(&self) -> &SemanticContext {
+-        &self.semantic_context
++    pub(super) fn result_type(&self) -> &RelType {
++        &self.contract.result_type
++    }
++
++    pub(super) fn semantic_context(&self) -> &SemanticContext {
++        self.contract.semantic_context.context()
++    }
++
++    fn source_contract1114(source: &RelationBaseWitness) -> PayloadBox<HistoricalGammaContract1114> {
++        PayloadBox::new(HistoricalGammaContract1114 {
++            result_type: source.result_type.clone(),
++            semantic_context: source.semantic_context.clone(),
++            canonicalizers: source.canonicalizers.clone(),
++        })
+     }
+ 
+     pub(super) fn empty_from(source: &RelationBaseWitness, revision: RevisionId) -> Self {
+         Self {
+             revision,
+             relation: source.relation,
+-            result_type: source.result_type.clone(),
+-            semantic_context: source.semantic_context.as_ref().clone(),
+-            canonicalizers: source.canonicalizers.clone(),
++            contract: Self::source_contract1114(source),
+             masses: PersistentOrdMap::default(),
+         }
+     }
+@@ -59,19 +71,17 @@
+         Self {
+             revision: source.revision,
+             relation: source.relation,
+-            result_type: source.result_type.clone(),
+-            semantic_context: source.semantic_context.as_ref().clone(),
+-            canonicalizers: source.canonicalizers.clone(),
++            contract: Self::source_contract1114(source),
+             masses,
+         }
+     }
+ 
+     fn key(&self, row: &crate::Row) -> Result<CanonicalRowKey, RelQueryError> {
+-        if row.len() != self.canonicalizers.len() {
++        if row.len() != self.contract.canonicalizers.len() {
+             return Err(RelQueryError::EquivalenceArityMismatch);
+         }
+         row.iter()
+-            .zip(&self.canonicalizers)
++            .zip(&self.contract.canonicalizers)
+             .map(|(value, eq)| eq.canonical_key(value).map_err(Into::into))
+             .collect()
+     }
+@@ -95,7 +105,7 @@
+         inserted_rows: &[crate::Row],
+         result_type: &RelType,
+     ) -> Result<Self, RelQueryError> {
+-        if result_type != &self.result_type {
++        if result_type != self.result_type() {
+             return Err(RelQueryError::TypeMismatch);
+         }
+         let mut counts = std::collections::BTreeMap::<CanonicalRowKey, (usize, usize)>::new();
+@@ -128,7 +138,7 @@
+                     let after = after_removal
+                         .checked_add(inserted)
+                         .ok_or(RelQueryError::DerivedIdentityExhausted)?;
+-                    if matches!(self.result_type.semantics, RelationSemantics::Set { .. })
++                    if matches!(self.result_type().semantics, RelationSemantics::Set { .. })
+                         && after > 1
+                     {
+                         return Err(RelQueryError::InconsistentIncrementalDelta);
+@@ -171,9 +181,9 @@
+ 
+     pub(super) fn matches_gamma(&self, witness: &RelationBaseWitness) -> bool {
+         self.relation == witness.relation
+-            && self.result_type == witness.result_type
+-            && self.semantic_context == *witness.semantic_context
+-            && self.masses == Self::project(witness).masses
++            && self.result_type() == &witness.result_type
++            && self.semantic_context() == witness.semantic_context.context()
++            && self.source_masses662().eq(witness.occurrences.iter().map(|(key, bucket)| (key, bucket.len())))
+     }
+ }
+ 
+@@ -230,6 +240,28 @@
+             .unwrap(),
+             registry,
+         )
++    }
++
++    #[test]
++    fn cont1114_historical_contract_shared_across_transitions() {
++        let (base, _) = base(false, 16);
++        let original = CompactHistoricalGammaSupport::project(&base);
++        let mut current = original.clone();
++        for step in 1..=256 {
++            let next = current.transition_rows(RevisionId::new(step),
++                &[vec![Value::I64(0)]], &[vec![Value::I64(1)]], base.result_type()).unwrap();
++            assert!(original.contract.ptr_eq(&next.contract));
++            assert!(next.contract.semantic_context.same_authority(&base.semantic_context));
++            current = next;
++        }
++        assert_eq!(original.total_mass(), current.total_mass());
++        assert!(original.matches_gamma(&base));
++        assert!(!current.matches_gamma(&base));
++        let restored = current.transition_rows(RevisionId::new(257),
++            &vec![vec![Value::I64(1)];256], &vec![vec![Value::I64(0)];256],
++            base.result_type()).unwrap();
++        assert!(restored.matches_gamma(&base));
++        assert!(restored.contract.ptr_eq(&original.contract));
+     }
+ 
+     #[test]
+--- /dev/null
++++ b/crates/kernel-plan/src/direct_relation_root/physical_debt1114.rs
+@@ -0,0 +1,204 @@
++use super::*;
++use cfmd_allocator::MetadataAllocation;
++use kernel_durability::{MIGRATION_RESIDUAL_FRAGMENT_LIMIT1114, MIGRATION_RESIDUAL_INSPECTED_BYTES1114, MIGRATION_RESIDUAL_OBJECT_BYTES1114};
++
++const SLOTS:usize=ChunkAuthority62::PRIVATE_GRAPH_CHUNK_SLOTS1114;
++const CHUNK_HEADER:usize=ChunkAuthority62::PRIVATE_GRAPH_CHUNK_HEADER1114;
++const SLOT_MAX:usize=ChunkAuthority62::PRIVATE_GRAPH_SLOT_MAX1114;
++const HEADER:u8=0;
++const FREE:u8=1;
++const CHUNK:u8=2;
++
++type PageKey1114=(SemanticId,u8,usize);
++#[derive(Clone,Copy,Debug,PartialEq,Eq)]
++pub(super) struct PhysicalPageSpan1114 { key:PageKey1114, before:usize, after:usize }
++impl PhysicalPageSpan1114 { fn upper(self)->usize {self.before.max(self.after)} }
++pub(super) type PageSpans1114=Vec<PhysicalPageSpan1114,MetadataAllocation>;
++
++/// Metadata only; row payload and order still belong to the existing graph
++/// and target Physical/B1. Exact payload mass is maintained by its sparse
++/// before/after deltas. Link overhead is conservatively bounded per slot.
++#[derive(Clone,Debug)]
++pub(super) struct OrderedPhysicalPlacement1114 {
++    payloads:PersistentOrdMap<usize,usize>,
++    header_upper:usize,
++}
++impl OrderedPhysicalPlacement1114 {
++    pub(super) fn initial(leaf:&DirectRelationRoot,graph:&OrderedOccurrenceGraph1105)->Result<Self,PhysicalExecutionError>{
++        let (payloads,header_upper)=leaf.physical.private_graph_payloads1114(graph.placement_frontier1106(),graph.len())?;
++        Ok(Self{payloads,header_upper})
++    }
++    #[cfg(test)]
++    pub(super) fn assert_payloads1114(&self,leaf:&DirectRelationRoot,graph:&OrderedOccurrenceGraph1105){
++        let rebuilt=Self::initial(leaf,graph).unwrap();
++        assert_eq!(self.payloads,rebuilt.payloads);
++    }
++    fn chunk_bound(&self,index:usize,frontier:usize)->Option<usize>{
++        let start=index.checked_mul(SLOTS)?;
++        if start>=frontier{return Some(0);}
++        let slots=(frontier-start).min(SLOTS);
++        CHUNK_HEADER.checked_add(slots.checked_mul(SLOT_MAX)?)?.checked_add(*self.payloads.get(&index)?)
++    }
++    pub(super) fn preview(&self,relation:SemanticId,old:&OrderedOccurrenceGraph1105,new:&OrderedOccurrenceGraph1105,
++        delta:&[kernel_query::OccurrenceChange1105])->Result<(Self,PageSpans1114),PhysicalExecutionError>{
++        let invalid=||PhysicalExecutionError::InvalidRevisionTransition;
++        let mut next=self.clone();
++        let mut dirty=Vec::new_in(MetadataAllocation);
++        let mut structural=false;
++        for edit in delta{
++            let before=edit.before.as_ref();let after=edit.after.as_ref();
++            let old_handle=before.map(|e|old.placed_handle1106(&e.identity).ok_or_else(invalid)).transpose()?;
++            let new_handle=after.map(|e|new.placed_handle1106(&e.identity).ok_or_else(invalid)).transpose()?;
++            if old_handle.is_none()&&new_handle.is_none(){return Err(invalid());}
++            if let (Some(a),Some(b))=(old_handle,new_handle){if a!=b{return Err(invalid());}}
++            let row_changed=before.map(|e|&e.row)!=after.map(|e|&e.row);
++            let order_changed=before.map(|e|&e.order)!=after.map(|e|&e.order);
++            if row_changed{
++                if let (Some(e),Some(h))=(before,old_handle){
++                    let index=h.slot/SLOTS;dirty.push(index);
++                    let bytes=next.payloads.get(&index).copied().ok_or_else(invalid)?;
++                    let removed=ChunkAuthority62::private_graph_row_payload1114(&e.row)?;
++                    next.payloads.insert(index,bytes.checked_sub(removed).ok_or_else(invalid)?);
++                }
++                if let (Some(e),Some(h))=(after,new_handle){
++                    let index=h.slot/SLOTS;dirty.push(index);
++                    let bytes=next.payloads.get(&index).copied().unwrap_or(0);
++                    let inserted=ChunkAuthority62::private_graph_row_payload1114(&e.row)?;
++                    next.payloads.insert(index,bytes.checked_add(inserted).ok_or_else(invalid)?);
++                }
++            }
++            if order_changed{
++                structural=true;
++                for (g,e,h) in [(old,before,old_handle),(new,after,new_handle)]{
++                    if let (Some(e),Some(h))=(e,h){
++                        dirty.push(h.slot/SLOTS);
++                        for neighbor in g.placed_neighbors1114(&e.identity).ok_or_else(invalid)?.into_iter().flatten(){
++                            dirty.push(neighbor.slot/SLOTS);
++                        }
++                    }
++                }
++            }
++        }
++        dirty.sort_unstable();dirty.dedup();
++        let mut spans=Vec::with_capacity_in(dirty.len()+2,MetadataAllocation);
++        for index in dirty{
++            spans.push(PhysicalPageSpan1114{key:(relation,CHUNK,index),
++                before:self.chunk_bound(index,old.placement_frontier1106()).ok_or_else(invalid)?,
++                after:next.chunk_bound(index,new.placement_frontier1106()).ok_or_else(invalid)?});
++        }
++        let old_free=old.placement_frontier1106().checked_sub(old.len()).ok_or_else(invalid)?;
++        let new_free=new.placement_frontier1106().checked_sub(new.len()).ok_or_else(invalid)?;
++        if new_free<old_free{return Err(invalid());}
++        if new_free>old_free{
++            // Fresh private allocation never consumes the retired free stack.
++            for index in old_free/SLOTS..new_free.div_ceil(SLOTS){
++                let start=index.checked_mul(SLOTS).ok_or_else(invalid)?;
++                spans.push(PhysicalPageSpan1114{key:(relation,FREE,index),
++                    before:old_free.saturating_sub(start).min(SLOTS)*8,
++                    after:new_free.saturating_sub(start).min(SLOTS)*8});
++            }
++        }
++        if structural || !spans.is_empty() || new.placement_frontier1106()!=old.placement_frontier1106(){
++            spans.push(PhysicalPageSpan1114{key:(relation,HEADER,0),before:self.header_upper,after:self.header_upper});
++        }
++        Ok((next,spans))
++    }
++}
++
++#[cfg(test)]
++pub(super) fn merge_page_spans1114(acc:&mut PageSpans1114,step:&[PhysicalPageSpan1114]){
++    for span in step{
++        let size=span.upper();
++        if let Some(found)=acc.iter_mut().find(|s|s.key==span.key){
++            found.before=found.before.max(size);found.after=found.after.max(size);
++        }else{acc.push(PhysicalPageSpan1114{key:span.key,before:size,after:size});}
++    }
++}
++
++#[cfg(test)]
++pub(super) fn assert_page_spans1114(relation:SemanticId,old:&DirectRelationRoot,new:&DirectRelationRoot,spans:&[PhysicalPageSpan1114]) -> usize {
++    let a=old.checkpoint_physical_image1032().unwrap();
++    let b=new.checkpoint_physical_image1032().unwrap();
++    let (ah,af)=a.native_frames().unwrap();let (bh,bf)=b.native_frames().unwrap();
++    let av=a.native_free1097().unwrap();let bv=b.native_free1097().unwrap();
++    let check=|kind,index,before,after| {
++        let span=spans.iter().find(|s|s.key==(relation,kind,index)).unwrap_or_else(||panic!("uncovered native page {kind}/{index}"));
++        assert!(span.before>=before&&span.after>=after,"underestimated {kind}/{index}: {span:?} actual {before}/{after}");
++    };
++    if ah!=bh{check(HEADER,0,ah.len(),bh.len());}
++    let mut count=0;
++    a.native_directory1095().unwrap().try_visit_changed_leaves1096(b.native_directory1095().unwrap(),|kind,index,_,_| {
++        let i=index as usize;
++        match kind {
++            0=>{},
++            1=>{check(FREE,i,if i<av.len(){av.get(i).unwrap().bytes().len()}else{0},if i<bv.len(){bv.get(i).unwrap().bytes().len()}else{0});count+=1;},
++            2=>{check(CHUNK,i,if i<af.len(){af.get(i).unwrap().len()}else{0},if i<bf.len(){bf.get(i).unwrap().len()}else{0});count+=1;},
++            _=>panic!("unexpected page kind"),
++        }
++        Ok::<(),()>(())
++    }).unwrap();
++    count
++}
++
++/// Unique native page debt over the outstanding durable suffix. A page is
++/// charged twice its maximum endpoint size among still-unretired steps;
++/// retirement of *any* prefix cannot increase this bound. The per-page
++/// ordered multiset makes each step's insertion/removal sparse, including
++/// hot repeated updates. No logical row image or second publisher is here.
++#[derive(Clone,Debug,Default)]
++pub(crate) struct OrderedPhysicalDebt1114 {
++    pages:PersistentOrdMap<PageKey1114,PersistentOrdSet<(usize,RevisionId)>>,
++    inspected_bytes:usize,
++    fragments:usize,
++}
++impl OrderedPhysicalDebt1114 {
++    fn max_size(history:&PersistentOrdSet<(usize,RevisionId)>)->usize{
++        history.len().checked_sub(1).and_then(|rank|history.value_at_rank(rank)).map_or(0,|&(n,_)|n)
++    }
++    fn replace_cost(&mut self,old:usize,new:usize)->Option<()> {
++        self.inspected_bytes=self.inspected_bytes.checked_sub(old.checked_mul(2)?)?.checked_add(new.checked_mul(2)?)?;
++        self.fragments=self.fragments.checked_sub(old.div_ceil(MIGRATION_RESIDUAL_OBJECT_BYTES1114))?
++            .checked_add(new.div_ceil(MIGRATION_RESIDUAL_OBJECT_BYTES1114))?;
++        Some(())
++    }
++    pub(super) fn reserve(&self,revision:RevisionId,spans:&[PhysicalPageSpan1114])->Option<Self>{
++        let mut next=self.clone();
++        for &span in spans{
++            let mut history=next.pages.get(&span.key).cloned().unwrap_or_default();
++            let old=Self::max_size(&history);
++            if !history.insert((span.upper(),revision)){return None;}
++            next.replace_cost(old,Self::max_size(&history))?;
++            next.pages.insert(span.key,history);
++        }
++        (next.inspected_bytes<=MIGRATION_RESIDUAL_INSPECTED_BYTES1114 && next.fragments<=MIGRATION_RESIDUAL_FRAGMENT_LIMIT1114).then_some(next)
++    }
++    pub(super) fn retire(&mut self,revision:RevisionId,spans:&[PhysicalPageSpan1114]){
++        for &span in spans{
++            let mut history=self.pages.remove(&span.key).expect("admitted native page charge");
++            let old=Self::max_size(&history);
++            assert!(history.remove(&(span.upper(),revision)),"exact native page receipt");
++            self.replace_cost(old,Self::max_size(&history)).expect("native page refund arithmetic");
++            if !history.is_empty(){self.pages.insert(span.key,history);}
++        }
++    }
++    pub(crate) fn totals(&self)->(usize,usize,usize){(self.pages.len(),self.fragments,self.inspected_bytes)}
++}
++
++#[cfg(test)]
++mod tests{
++    use super::*;
++    #[test]
++    fn cont1114_native_page_debt_is_unique_and_refundable(){
++        let rel=SemanticId::new(1);let page=|(index,bytes)|PhysicalPageSpan1114{key:(rel,CHUNK,index),before:bytes,after:bytes};
++        let large=page((0,4*1024*1024));let small=page((0,128));let other=page((1,4*1024*1024));
++        let mut debt=OrderedPhysicalDebt1114::default();
++        for revision in 1..=90{debt=debt.reserve(RevisionId::new(revision),&[large]).unwrap();}
++        assert_eq!(debt.totals(),(1,64,8*1024*1024));
++        debt=debt.reserve(RevisionId::new(91),&[small,other]).unwrap();
++        assert_eq!(debt.totals(),(2,128,16*1024*1024));
++        assert!(debt.reserve(RevisionId::new(92),&[page((2,1))]).is_none());
++        for revision in 1..=90{debt.retire(RevisionId::new(revision),&[large]);}
++        assert_eq!(debt.totals(),(2,65,8*1024*1024+256));
++        debt.retire(RevisionId::new(91),&[small,other]);assert_eq!(debt.totals(),(0,0,0));
++    }
++}

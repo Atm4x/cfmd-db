@@ -1,0 +1,119 @@
+--- /mnt/data/cfmd_stage19/work/crates/kernel-persistent/src/vector.rs	2026-11-13 20:57:21.667220079 +0000
++++ /mnt/data/cfmd_stage20/work/crates/kernel-persistent/src/vector.rs	2026-11-13 22:19:36.944358314 +0000
+@@ -228,16 +228,9 @@
+     }
+ 
+     pub fn set(&mut self, index: usize, value: T) {
+-        self.clear_cache();
+-        assert!(index < self.len, "persistent vector index out of bounds");
+-        let page_index = index / PAGE_SIZE;
+-        let offset = index % PAGE_SIZE;
+-        let mut page = self
+-            .page(page_index)
+-            .expect("existing persistent page")
+-            .clone();
+-        page[offset] = value;
+-        self.root = set_page(&self.root, self.levels, page_index, Some(page));
++        *self
++            .get_mut(index)
++            .expect("persistent vector index out of bounds") = value;
+     }
+ 
+     pub fn pop(&mut self) -> Option<T> {
+@@ -343,7 +336,7 @@
+         let page_index = self.len / PAGE_SIZE;
+         self.ensure_page_capacity(page_index);
+         self.len += page.len();
+-        self.root = set_page(&self.root, self.levels, page_index, Some(page));
++        install_page(&mut self.root, self.levels, page_index, page);
+     }
+ 
+     fn ensure_page_capacity(&mut self, page_index: usize) {
+@@ -892,6 +885,36 @@
+     }
+ }
+ 
++/// Installs an append-only leaf with path COW: private branches are reused,
++/// and shared branches are copied only when a retained snapshot owns them.
++fn install_page<T: Clone>(
++    root: &mut Arc<Node<T>>,
++    levels: usize,
++    page_index: usize,
++    page: Vec<T>,
++) {
++    if Arc::strong_count(root) > 1 {
++        diagnostics::vec_child_cow();
++    }
++    let Node::Branch(children) = Arc::make_mut(root) else {
++        unreachable!("persistent vector root must be a branch")
++    };
++    let divisor = page_capacity(levels.saturating_sub(1));
++    let child_index = (page_index / divisor) % BRANCH;
++    let child = &mut children[child_index];
++    if levels == 1 {
++        debug_assert!(child.is_none(), "append must target a new leaf");
++        diagnostics::vec_leaf_node_allocated();
++        *child = Some(Arc::new(Node::Leaf(page)));
++    } else {
++        let nested = child.get_or_insert_with(|| {
++            diagnostics::vec_branch_node_allocated();
++            Arc::new(Node::Branch(vec![None; BRANCH]))
++        });
++        install_page(nested, levels - 1, page_index % divisor, page);
++    }
++}
++
+ fn set_page<T>(
+     node: &Arc<Node<T>>,
+     levels: usize,
+@@ -978,3 +1001,50 @@
+         assert_eq!(original.len(), 250);
+     }
+ }
++
++#[cfg(test)]
++mod stage20_radix_cow_tests {
++    use super::PersistentVecStorage;
++
++    #[test]
++    fn overwrites_reuse_unique_page_and_keep_snapshots_immutable() {
++        let mut values = PersistentVecStorage::<usize, 16>::from_vec((0..600).collect());
++        let original = values.clone();
++        let untouched = values.clone();
++        assert!(values.shares_page_with(&original, 31));
++        values.set(31, 123_456);
++        assert!(!values.shares_page_with(&original, 31));
++        assert!(values.shares_page_with(&original, 48));
++        for index in 0..128 {
++            values.set(31, index);
++        }
++        assert_eq!(values[31], 127);
++        assert_eq!(original[31], 31);
++        assert_eq!(original, untouched);
++        assert_eq!(values.changed_indices(&original), vec![31]);
++        assert_eq!(values.as_slice()[31], 127);
++        values.set(31, 31);
++        assert_eq!(values, original);
++        assert!(values.changed_indices(&original).is_empty());
++    }
++
++    #[test]
++    fn append_complete_pages_copies_only_shared_path_across_radix_levels() {
++        let mut values = PersistentVecStorage::<usize, 8>::from_vec((0..255).collect());
++        let original = values.clone();
++        values.resize_with(515, || 77);
++        assert_eq!(values.len(), 515);
++        assert_eq!(original.len(), 255);
++        assert_eq!(original[254], 254);
++        assert_eq!(values[254], 254);
++        assert_eq!(values[255], 77);
++        assert_eq!(values[514], 77);
++        assert_eq!(values.changed_indices(&original), (255..515).collect::<Vec<_>>());
++        values.truncate(257);
++        values.resize_with(521, || 19);
++        assert_eq!(values[256], 77);
++        assert_eq!(values[257], 19);
++        assert_eq!(values[520], 19);
++        assert_eq!(original.as_slice().len(), 255);
++    }
++}

@@ -1,0 +1,18 @@
+CONT1092_EXTENT_CRASH,0,reservation-geometry,PASS
+CONT1092_EXTENT_CRASH,0,extent-first-chunk,PASS
+CONT1092_EXTENT_CRASH,0,extent-synced,PASS
+CONT1092_EXTENT_CRASH,0,reference-synced,PASS
+CONT1092_EXTENT_CRASH,0,commit-synced,PASS
+CONT1092_EXTENT_CRASH,1,reservation-metadata,PASS
+CONT1092_EXTENT_CRASH,1,reservation-geometry,PASS
+CONT1092_EXTENT_CRASH,1,extent-first-chunk,PASS
+CONT1092_EXTENT_CRASH,1,extent-synced,PASS
+CONT1092_EXTENT_CRASH,1,reference-synced,PASS
+CONT1092_EXTENT_CRASH,1,commit-synced,PASS
+CONT1092_EXTENT_CRASH,2,reservation-metadata,PASS
+CONT1092_EXTENT_CRASH,2,reservation-geometry,PASS
+CONT1092_EXTENT_CRASH,2,extent-first-chunk,PASS
+CONT1092_EXTENT_CRASH,2,extent-synced,PASS
+CONT1092_EXTENT_CRASH,2,reference-synced,PASS
+CONT1092_EXTENT_CRASH,2,commit-synced,PASS
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 700 filtered out; finished in 2.46s

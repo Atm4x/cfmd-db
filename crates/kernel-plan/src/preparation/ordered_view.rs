@@ -97,6 +97,11 @@ impl PreparedOrderedView<'_> {
 }
 
 impl OrderedViewSnapshot {
+    #[must_use]
+    pub fn schema_binding(&self) -> &kernel_semantics::SchemaBinding {
+        &self.semantic_context
+    }
+
     fn run_key_for_row(
         &self,
         row: &kernel_query::Row,
@@ -122,61 +127,71 @@ impl OrderedViewSnapshot {
         Ok((order_class, row_key))
     }
 
-    pub(super) fn advance_with_delta(
+    pub(super) fn advance_with_publication(
         &self,
         target_revision: RevisionId,
-        delta: Option<&RelationDelta>,
+        delta: &crate::MaterializationOutputDeltaMap,
+        materialization: kernel_types::MaterializationId,
         registry: &kernel_semantics::SemanticRegistry,
     ) -> Result<Self, OrderedViewError> {
-        let Some(delta) = delta else {
+        let Some(result_type) = delta.result_type(materialization) else {
             let mut next = self.clone();
             next.revision = target_revision;
             return Ok(next);
         };
-        if delta.result_type != self.result_type {
+        if result_type != &self.result_type {
             return Err(OrderedViewError::SnapshotDeltaTypeMismatch);
         }
         let mut runs = self.runs.clone();
-        for row in &delta.removed {
-            let (order_class, row_key) = self.run_key_for_row(row, registry)?;
-            let remove_group = {
-                let group = runs
-                    .get_mut(&order_class)
-                    .ok_or(OrderedViewError::SnapshotMultiplicityUnderflow)?;
-                let remove_run = {
-                    let run = group
-                        .get_mut(&row_key)
+        let mut error = None;
+        delta.visit_weighted_rows(materialization, true, |mass, row| {
+            if error.is_some() { return; }
+            error = (|| -> Result<(), OrderedViewError> {
+                let (order_class, row_key) = self.run_key_for_row(row, registry)?;
+                let remove_group = {
+                    let group = runs
+                        .get_mut(&order_class)
                         .ok_or(OrderedViewError::SnapshotMultiplicityUnderflow)?;
-                    if run.count == 0 {
-                        return Err(OrderedViewError::SnapshotMultiplicityUnderflow);
+                    let remove_run = {
+                        let run = group
+                            .get_mut(&row_key)
+                            .ok_or(OrderedViewError::SnapshotMultiplicityUnderflow)?;
+                        run.count = run.count.checked_sub(mass)
+                            .ok_or(OrderedViewError::SnapshotMultiplicityUnderflow)?;
+                        run.count == 0
+                    };
+                    if remove_run {
+                        group.remove(&row_key);
                     }
-                    run.count -= 1;
-                    run.count == 0
+                    group.is_empty()
                 };
-                if remove_run {
-                    group.remove(&row_key);
+                if remove_group {
+                    runs.remove(&order_class);
                 }
-                group.is_empty()
-            };
-            if remove_group {
-                runs.remove(&order_class);
-            }
-        }
-        for row in &delta.inserted {
-            let (order_class, row_key) = self.run_key_for_row(row, registry)?;
-            let run = runs
-                .entry(order_class)
-                .or_default()
-                .entry(row_key)
-                .or_insert_with(|| OrderedViewRun {
-                    row: row.clone(),
-                    count: 0,
-                });
-            run.count = run
-                .count
-                .checked_add(1)
-                .ok_or(RelQueryError::DerivedIdentityExhausted)?;
-        }
+                Ok(())
+            })().err();
+        });
+        if let Some(error) = error { return Err(error); }
+        delta.visit_weighted_rows(materialization, false, |mass, row| {
+            if error.is_some() { return; }
+            error = (|| -> Result<(), OrderedViewError> {
+                let (order_class, row_key) = self.run_key_for_row(row, registry)?;
+                let run = runs
+                    .entry(order_class)
+                    .or_default()
+                    .entry(row_key)
+                    .or_insert_with(|| OrderedViewRun {
+                        row: row.clone(),
+                        count: 0,
+                    });
+                run.count = run
+                    .count
+                    .checked_add(mass)
+                    .ok_or(RelQueryError::DerivedIdentityExhausted)?;
+                Ok(())
+            })().err();
+        });
+        if let Some(error) = error { return Err(error); }
         let mut next = self.clone();
         next.revision = target_revision;
         next.runs = runs;

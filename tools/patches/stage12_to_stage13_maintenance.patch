@@ -1,0 +1,167 @@
+diff --git a/crates/kernel-grounded-closure/src/maintenance.rs b/crates/kernel-grounded-closure/src/maintenance.rs
+--- a/crates/kernel-grounded-closure/src/maintenance.rs
++++ b/crates/kernel-grounded-closure/src/maintenance.rs
+@@ -709,11 +709,73 @@
+     }
+ }
+ 
++#[derive(Debug)]
++struct SortedPageSlots<T> {
++    pages: Vec<(usize, Box<T>)>,
++}
++
++impl<T> Default for SortedPageSlots<T> {
++    fn default() -> Self {
++        Self { pages: Vec::new() }
++    }
++}
++
++impl<T: Default> SortedPageSlots<T> {
++    fn get_or_insert(&mut self, page_id: usize) -> &mut T {
++        let slot = match self.pages.binary_search_by_key(&page_id, |(id, _)| *id) {
++            Ok(slot) => slot,
++            Err(slot) => {
++                self.pages.insert(slot, (page_id, Box::new(T::default())));
++                slot
++            }
++        };
++        &mut self.pages[slot].1
++    }
++}
++
++impl<T> SortedPageSlots<T> {
++    fn get(&self, page_id: usize) -> Option<&T> {
++        self.pages
++            .binary_search_by_key(&page_id, |(id, _)| *id)
++            .ok()
++            .map(|slot| self.pages[slot].1.as_ref())
++    }
++
++    fn get_mut(&mut self, page_id: usize) -> Option<&mut T> {
++        self.pages
++            .binary_search_by_key(&page_id, |(id, _)| *id)
++            .ok()
++            .map(|slot| self.pages[slot].1.as_mut())
++    }
++
++    fn retain(&mut self, mut predicate: impl FnMut(usize, &T) -> bool) {
++        self.pages.retain(|(id, page)| predicate(*id, page));
++    }
++
++    fn clear(&mut self) {
++        self.pages.clear();
++    }
++
++    fn len(&self) -> usize {
++        self.pages.len()
++    }
++
++    #[cfg(test)]
++    fn is_empty(&self) -> bool {
++        self.pages.is_empty()
++    }
++
++    #[cfg(test)]
++    fn contains_key(&self, key: &usize) -> bool {
++        self.pages.binary_search_by_key(key, |(id, _)| *id).is_ok()
++    }
++}
++
+ #[derive(Default, Debug)]
+ struct PagedRecomputeScratch {
+     generation: u32,
+-    rules: BTreeMap<usize, Box<RuleScratchPage>>,
+-    atoms: BTreeMap<usize, Box<AtomScratchPage>>,
++    rules: SortedPageSlots<RuleScratchPage>,
++    atoms: SortedPageSlots<AtomScratchPage>,
+     candidate_rules: Vec<GroundedRuleId>,
+     queue: VecDeque<GroundedAtomId>,
+ }
+@@ -732,14 +794,14 @@
+ 
+     fn rule_mut(&mut self, id: GroundedRuleId) -> &mut RuleScratchCell {
+         let i = id.index();
+-        let page = self.rules.entry(i / SCRATCH_PAGE_SIZE).or_default();
++        let page = self.rules.get_or_insert(i / SCRATCH_PAGE_SIZE);
+         page.last_used_epoch = self.generation;
+         &mut page.cells[i % SCRATCH_PAGE_SIZE]
+     }
+ 
+     fn atom_mut(&mut self, id: GroundedAtomId) -> &mut AtomScratchCell {
+         let i = id.index();
+-        let page = self.atoms.entry(i / SCRATCH_PAGE_SIZE).or_default();
++        let page = self.atoms.get_or_insert(i / SCRATCH_PAGE_SIZE);
+         page.last_used_epoch = self.generation;
+         &mut page.cells[i % SCRATCH_PAGE_SIZE]
+     }
+@@ -969,7 +1031,7 @@
+ 
+     while let Some(atom) = scratch.queue.pop_front() {
+         let id = atom.index();
+-        let Some(page) = scratch.atoms.get(&(id / SCRATCH_PAGE_SIZE)) else {
++        let Some(page) = scratch.atoms.get(id / SCRATCH_PAGE_SIZE) else {
+             continue;
+         };
+         let atom_record = &page.cells[id % SCRATCH_PAGE_SIZE];
+@@ -978,7 +1040,7 @@
+         }
+         for &rule_id in &atom_record.local_dependents {
+             let slot = rule_id.index();
+-            let Some(page) = scratch.rules.get_mut(&(slot / SCRATCH_PAGE_SIZE)) else {
++            let Some(page) = scratch.rules.get_mut(slot / SCRATCH_PAGE_SIZE) else {
+                 unreachable!("dependent rule must have a scratch cell");
+             };
+             let record = &mut page.cells[slot % SCRATCH_PAGE_SIZE];
+@@ -1063,6 +1125,52 @@
+ #[cfg(test)]
+ mod initial_rule_readiness_tests {
+     use super::*;
++
++    #[test]
++    fn sorted_page_slots_preserve_values_when_inserted_out_of_order() {
++        let mut slots = SortedPageSlots::<RuleScratchPage>::default();
++        for id in [99, 0, 65, 1, 2048, 5, 99, 63, 31] {
++            slots.get_or_insert(id).last_used_epoch = id as u32 + 1;
++        }
++        assert_eq!(slots.len(), 8);
++        for id in [0, 1, 5, 31, 63, 65, 99, 2048] {
++            assert_eq!(slots.get(id).unwrap().last_used_epoch, id as u32 + 1);
++        }
++        assert_eq!(slots.pages.iter().map(|(id, _)| *id).collect::<Vec<_>>(), [0, 1, 5, 31, 63, 65, 99, 2048]);
++        let original_ptr = slots.get(99).unwrap() as *const _;
++        slots.get_or_insert(7).last_used_epoch = 8;
++        assert_eq!(original_ptr, slots.get(99).unwrap() as *const _);
++        slots.retain(|id, _| id % 2 == 1);
++        assert!(slots.get(99).is_some());
++        assert!(slots.get(0).is_none());
++        assert!(slots.get(2048).is_none());
++        slots.clear();
++        assert!(slots.is_empty());
++    }
++
++    #[test]
++    fn sorted_page_slots_epoch_pruning_uses_order_independent_membership() {
++        let mut scratch = PagedRecomputeScratch::default();
++        scratch.begin();
++        for page in (0..90).rev() {
++            scratch.rule_mut(GroundedRuleId::new(page * SCRATCH_PAGE_SIZE)).remaining = page;
++            scratch.atom_mut(GroundedAtomId::new(page * SCRATCH_PAGE_SIZE)).dependent_epoch = scratch.generation;
++        }
++        scratch.begin();
++        for page in [1, 22, 56, 89] {
++            assert_eq!(scratch.rule_mut(GroundedRuleId::new(page * SCRATCH_PAGE_SIZE)).remaining, page);
++            scratch.atom_mut(GroundedAtomId::new(page * SCRATCH_PAGE_SIZE));
++        }
++        scratch.prune();
++        assert_eq!(scratch.rules.len(), 4);
++        assert_eq!(scratch.atoms.len(), 4);
++        for page in [1, 22, 56, 89] {
++            assert!(scratch.rules.contains_key(&page));
++            assert!(scratch.atoms.contains_key(&page));
++        }
++        scratch.begin();
++        assert_eq!(scratch.rule_mut(GroundedRuleId::new(0)).remaining, 0);
++    }
+ 
+     #[test]
+     fn scratch_generation_rollover_clears_all_stamps() {

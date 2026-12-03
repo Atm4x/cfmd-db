@@ -1,5 +1,6 @@
 use std::fs::{File, OpenOptions};
-use std::io::Write;
+use super::publication_io_h0009 as io_work;
+use std::io::{Read, Write};
 use std::path::Path;
 
 use kernel_revision::Revision;
@@ -143,9 +144,9 @@ pub(super) fn write_chunked_checkpoint_root(
         .create_new(true)
         .write(true)
         .open(&path)?;
-    file.write_all(&header)?;
-    file.write_all(&descriptors)?;
-    file.sync_all()?;
+    io_work::write_all(&mut file, &header)?;
+    io_work::write_all(&mut file, &descriptors)?;
+    io_work::sync_all(&file)?;
     let crc = crc32c_update(!0_u32, &header);
     Ok(!crc32c_update(crc, &descriptors))
 }
@@ -185,11 +186,83 @@ pub(super) fn validate_checkpoint_chunk_descriptors(
     Ok(())
 }
 
-pub(super) fn read_checkpoint_generation(
+/// Supplies only one verified checkpoint chunk at a time to the canonical
+/// decoder. Chunk hashes and physical file framing are checked before their
+/// bytes become visible to the logical parser.
+struct VerifiedCheckpointChunks<'a> {
+    directory: &'a Path,
+    generation: u64,
+    descriptors: &'a [u8],
+    next_chunk: usize,
+    chunk: Vec<u8>,
+    cursor: usize,
+    failure: Option<DurabilityError>,
+}
+
+impl VerifiedCheckpointChunks<'_> {
+    fn chunk_count(&self) -> usize {
+        self.descriptors.len() / CHECKPOINT_CHUNK_DESCRIPTOR_LEN
+    }
+
+    fn load_next(&mut self) -> std::io::Result<bool> {
+        if self.next_chunk == self.chunk_count() {
+            return Ok(false);
+        }
+        let ordinal = self.next_chunk;
+        let off = ordinal * CHECKPOINT_CHUNK_DESCRIPTOR_LEN;
+        let len = usize::try_from(read_u64(&self.descriptors[off + 4..off + 12]))
+            .map_err(|_| std::io::Error::from(std::io::ErrorKind::InvalidData))?;
+        let expected_crc = read_u32(&self.descriptors[off + 12..off + 16]);
+        let chunk = match read_exact_sized_file(
+            &checkpoint_chunk_path(self.directory, self.generation, ordinal),
+            len,
+            "checkpoint chunk truncated",
+            "checkpoint chunk has trailing bytes",
+        ) {
+            Ok(chunk) => chunk,
+            Err(error) => {
+                self.failure = Some(error);
+                return Err(std::io::ErrorKind::InvalidData.into());
+            }
+        };
+        if crc32c(&chunk) != expected_crc {
+            self.failure = Some(DurabilityError::Corruption {
+                offset: ordinal,
+                reason: "checkpoint chunk integrity mismatch",
+            });
+            return Err(std::io::ErrorKind::InvalidData.into());
+        }
+        self.next_chunk += 1;
+        self.chunk = chunk;
+        self.cursor = 0;
+        Ok(true)
+    }
+}
+
+impl Read for VerifiedCheckpointChunks<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        if buffer.is_empty() {
+            return Ok(0);
+        }
+        while self.cursor == self.chunk.len() {
+            if !self.load_next()? {
+                return Ok(0);
+            }
+        }
+        let count = (self.chunk.len() - self.cursor).min(buffer.len());
+        buffer[..count].copy_from_slice(&self.chunk[self.cursor..self.cursor + count]);
+        self.cursor += count;
+        Ok(count)
+    }
+}
+
+/// One framing, checksum and epoch admission for both full and source-native
+/// checkpoint decoders. It never accumulates all logical checkpoint bytes.
+fn with_verified_checkpoint_stream<T>(
     directory: &Path,
     manifest: ManifestRecord,
-    registry: &SemanticRegistry,
-) -> Result<Revision, DurabilityError> {
+    decode: impl FnOnce(&mut dyn Read, u64) -> Result<(RevisionId, T), DurabilityError>,
+) -> Result<T, DurabilityError> {
     let root = read_checkpoint_root_bounded(&checkpoint_path(directory, manifest.generation))?;
     if crc32c(&root) != manifest.checkpoint_crc32c {
         return Err(DurabilityError::Corruption {
@@ -197,18 +270,13 @@ pub(super) fn read_checkpoint_generation(
             reason: "published checkpoint file checksum mismatch",
         });
     }
-    if root.len() < CHECKPOINT_HEADER_LEN {
-        return Err(DurabilityError::Corruption {
-            offset: 0,
-            reason: "checkpoint header truncated",
-        });
-    }
-    DurableFormatRegistry::require_checkpoint_current(read_u16(&root[4..6]))?;
     let header = &root[..CHECKPOINT_HEADER_LEN];
-    if header[..4] != CHECKPOINT_MAGIC || crc32c(&header[..28]) != read_u32(&header[28..32]) {
+    DurableFormatRegistry::require_checkpoint_current(read_u16(&header[4..6]))?;
+    let descriptors = &root[CHECKPOINT_HEADER_LEN..];
+    if crc32c(descriptors) != read_u32(&header[24..28]) {
         return Err(DurabilityError::Corruption {
             offset: 0,
-            reason: "checkpoint root header mismatch",
+            reason: "checkpoint root descriptor checksum mismatch",
         });
     }
     let chunk_count = usize::from(read_u16(&header[6..8]));
@@ -221,59 +289,155 @@ pub(super) fn read_checkpoint_generation(
             reason: "checkpoint root descriptor length mismatch",
         });
     }
-    let descriptors = &root[CHECKPOINT_HEADER_LEN..];
-    if crc32c(descriptors) != read_u32(&header[24..28]) {
-        return Err(DurabilityError::Corruption {
-            offset: 0,
-            reason: "checkpoint root descriptor checksum mismatch",
-        });
-    }
     let logical_len =
         usize::try_from(read_u64(&header[8..16])).map_err(|_| DurabilityError::PayloadTooLarge)?;
-    if logical_len > MAX_CHECKPOINT_LEN {
-        return Err(DurabilityError::Corruption {
-            offset: 0,
-            reason: "checkpoint logical stream exceeds configured bound",
-        });
-    }
     validate_checkpoint_chunk_descriptors(descriptors, chunk_count, logical_len)?;
-    let mut logical = Vec::new();
-    logical
-        .try_reserve_exact(logical_len)
-        .map_err(|_| DurabilityError::PayloadTooLarge)?;
-    for ordinal in 0..chunk_count {
-        let off = ordinal * CHECKPOINT_CHUNK_DESCRIPTOR_LEN;
-        let len = usize::try_from(read_u64(&descriptors[off + 4..off + 12]))
-            .map_err(|_| DurabilityError::PayloadTooLarge)?;
-        let expected_crc = read_u32(&descriptors[off + 12..off + 16]);
-        let chunk = read_exact_sized_file(
-            &checkpoint_chunk_path(directory, manifest.generation, ordinal),
-            len,
-            "checkpoint chunk truncated",
-            "checkpoint chunk has trailing bytes",
-        )?;
-        if chunk.len() != len || crc32c(&chunk) != expected_crc {
-            return Err(DurabilityError::Corruption {
-                offset: ordinal,
-                reason: "checkpoint chunk integrity mismatch",
-            });
-        }
-        logical.extend_from_slice(&chunk);
+    let mut stream = VerifiedCheckpointChunks {
+        directory,
+        generation: manifest.generation,
+        descriptors,
+        next_chunk: 0,
+        chunk: Vec::new(),
+        cursor: 0,
+        failure: None,
+    };
+    let decoded = decode(&mut stream, logical_len as u64);
+    if let Some(error) = stream.failure.take() {
+        return Err(error);
     }
-    if logical.len() != logical_len {
-        return Err(DurabilityError::Corruption {
-            offset: 0,
-            reason: "checkpoint logical stream length mismatch",
-        });
-    }
-    let revision = checkpoint::decode_revision(&logical, registry)?;
-    if revision.id().raw() != read_u64(&header[16..24]) {
+    let (revision, image) = decoded?;
+    if revision.raw() != read_u64(&header[16..24]) {
         return Err(DurabilityError::Protocol {
             offset: 0,
             reason: "checkpoint root cut revision mismatch",
         });
     }
-    Ok(revision)
+    Ok(image)
+}
+
+/// Returns the byte-original, manifest-admitted logical checkpoint stream.
+/// No semantic re-encoding is permitted: the physical checkpoint and its
+/// stable handles must be checked independently by the native caller.
+pub(super) fn read_original_checkpoint_frame797(
+    directory: &Path,
+    manifest: ManifestRecord,
+    registry: &SemanticRegistry,
+) -> Result<Vec<u8>, DurabilityError> {
+    with_verified_checkpoint_stream(directory, manifest, |reader, len| {
+        let size = usize::try_from(len).map_err(|_| DurabilityError::PayloadTooLarge)?;
+        if size > MAX_CHECKPOINT_LEN {
+            return Err(DurabilityError::PayloadTooLarge);
+        }
+        let mut bytes = vec![0_u8; size];
+        reader.read_exact(&mut bytes).map_err(|_| DurabilityError::Corruption {
+            offset: 0,
+            reason: "original checkpoint stream was truncated",
+        })?;
+        let revision = checkpoint::decode_revision(&bytes, registry)?;
+        Ok((revision.id(), bytes))
+    })
+}
+
+/// Read the exact published frame once and compare it to the already pinned
+/// checkpoint authority. Unlike the public full-frame audit this is the
+/// internal rotation path, under the existing exclusive store lock.
+pub(super) fn read_pinned_checkpoint_frame1028(
+    directory: &Path,
+    manifest: ManifestRecord,
+    authority: &super::CheckpointAuthority,
+) -> Result<Vec<u8>, DurabilityError> {
+    with_verified_checkpoint_stream(directory, manifest, |reader, len| {
+        let size = usize::try_from(len).map_err(|_| DurabilityError::PayloadTooLarge)?;
+        if size > MAX_CHECKPOINT_LEN { return Err(DurabilityError::PayloadTooLarge); }
+        let mut bytes = vec![0_u8; size];
+        reader.read_exact(&mut bytes).map_err(|_| DurabilityError::Corruption {
+            offset: 0, reason: "original checkpoint stream was truncated",
+        })?;
+        match authority {
+            super::CheckpointAuthority::Full(revision) => {
+                let mut remaining = bytes.as_slice();
+                checkpoint::stream_revision(revision, &mut |chunk| {
+                    remaining = remaining.strip_prefix(chunk).ok_or(DurabilityError::Corruption {
+                        offset: 0, reason: "published checkpoint differs from pinned full owner",
+                    })?;
+                    Ok(())
+                })?;
+                if !remaining.is_empty() {
+                    return Err(DurabilityError::Corruption {
+                        offset: 0, reason: "published checkpoint has trailing bytes",
+                    });
+                }
+            }
+            super::CheckpointAuthority::Rowless { semantic, physical } => {
+                checkpoint::verify_pinned_rowless_frame1028(&bytes, semantic, physical.as_ref())?;
+            }
+        }
+        Ok((authority.id(), bytes))
+    })
+}
+
+pub(super) fn read_checkpoint_generation(
+    directory: &Path,
+    manifest: ManifestRecord,
+    registry: &SemanticRegistry,
+) -> Result<Revision, DurabilityError> {
+    with_verified_checkpoint_stream(directory, manifest, |reader, len| {
+        let revision = checkpoint::decode_revision_from_reader(reader, len, registry)?;
+        Ok((revision.id(), revision))
+    })
+}
+
+/// A source-native checkpoint entrypoint over the same checked chunk framing.
+/// The independently issued physical source must be supplied by the caller;
+/// a failure never invokes the full semantic revision decoder.
+/// Parses only the independently framed checkpoint lineage/cardinality
+/// proposal. It must be paired with a second verified physical observation;
+/// this first scan does not itself grant source or durable authority.
+pub(super) fn read_checkpoint_generation_bootstrap378(
+    directory: &Path,
+    manifest: ManifestRecord,
+) -> Result<crate::CheckpointBootstrapProposal, DurabilityError> {
+    with_verified_checkpoint_stream(directory, manifest, |reader, len| {
+        let proposal = crate::parse_unadmitted_checkpoint_bootstrap(reader, len)?;
+        Ok((proposal.revision(), proposal))
+    })
+}
+
+pub(super) fn read_checkpoint_generation_source_native(
+    directory: &Path,
+    manifest: ManifestRecord,
+    source: &dyn super::SourceIssuedCheckpointRows,
+) -> Result<crate::SourceNativeCheckpointImage, DurabilityError> {
+    with_verified_checkpoint_stream(directory, manifest, |reader, len| {
+        let image = crate::decode_source_native_checkpoint(reader, len, source)?;
+        Ok((image.revision, image))
+    })
+}
+
+pub(super) fn read_checkpoint_generation_source_native_births390(
+    directory: &Path,
+    manifest: ManifestRecord,
+    source: &dyn super::SourceIssuedCheckpointRows,
+    proposal: &crate::CheckpointBootstrapProposal,
+) -> Result<crate::SourceNativeBirthImage390, DurabilityError> {
+    with_verified_checkpoint_stream(directory, manifest, |reader, len| {
+        let image =
+            crate::decode_source_native_checkpoint_births390(reader, len, source, proposal)?;
+        Ok((image.revision(), image))
+    })
+}
+
+pub(super) fn read_checkpoint_generation_source_native_admission390(
+    directory: &Path,
+    manifest: ManifestRecord,
+    source: &dyn super::SourceIssuedCheckpointRows,
+    proposal: &crate::CheckpointBootstrapProposal,
+) -> Result<crate::SourceNativeAdmissionImage390, DurabilityError> {
+    with_verified_checkpoint_stream(directory, manifest, |reader, len| {
+        let image =
+            crate::decode_source_native_checkpoint_admission390(reader, len, source, proposal)?;
+        Ok((image.revision(), image))
+    })
 }
 
 pub(super) fn write_checkpoint_generation(
@@ -327,5 +491,48 @@ pub(super) fn write_checkpoint_generation(
         logical_len,
         &chunk_crcs,
         DEFAULT_CHECKPOINT_CHUNK_SIZE,
+    )
+}
+
+/// Same chunked checkpoint root as the full serializer, sourced only from
+/// a pinned Physical/B1 and the immutable non-relation semantic candidate.
+pub(super) fn write_checkpoint_generation_source457(
+    directory: &Path, generation: u64,
+    head: &kernel_revision::RowlessRevisionCandidate,
+    source: &dyn super::SourceIssuedCheckpointLineage457,
+) -> Result<u32, DurabilityError> {
+    let mut logical_len = 0_usize;
+    let mut chunk = Vec::with_capacity(DEFAULT_CHECKPOINT_CHUNK_SIZE);
+    let mut chunk_crcs = Vec::new();
+    let mut flush = |chunk: &mut Vec<u8>| -> Result<(), DurabilityError> {
+        if chunk.is_empty() { return Ok(()); }
+        let ordinal = chunk_crcs.len();
+        let mut file = OpenOptions::new().create_new(true).write(true)
+            .open(checkpoint_chunk_path(directory, generation, ordinal))?;
+        io_work::write_all(&mut file, chunk)?;
+        io_work::sync_all(&file)?;
+        io_work::checkpoint_chunk_written();
+        chunk_crcs.push(crc32c(chunk));
+        chunk.clear();
+        Ok(())
+    };
+    crate::checkpoint::stream_source_native_revision457(
+        head.id(), head.semantic_context(), head.non_relation_view(), source,
+        &mut |mut bytes| {
+            logical_len = logical_len.checked_add(bytes.len())
+                .ok_or(DurabilityError::PayloadTooLarge)?;
+            if logical_len > MAX_CHECKPOINT_LEN { return Err(DurabilityError::PayloadTooLarge); }
+            while !bytes.is_empty() {
+                let count = (DEFAULT_CHECKPOINT_CHUNK_SIZE - chunk.len()).min(bytes.len());
+                chunk.extend_from_slice(&bytes[..count]);
+                bytes = &bytes[count..];
+                if chunk.len() == DEFAULT_CHECKPOINT_CHUNK_SIZE { flush(&mut chunk)?; }
+            }
+            Ok(())
+        },
+    )?;
+    flush(&mut chunk)?;
+    write_chunked_checkpoint_root(
+        directory, generation, head.id(), logical_len, &chunk_crcs, DEFAULT_CHECKPOINT_CHUNK_SIZE,
     )
 }

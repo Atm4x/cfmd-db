@@ -1,0 +1,402 @@
+[
+  {
+    "label": "build1119a",
+    "command": "CARGO_BUILD_JOBS=2 CARGO_PROFILE_TEST_DEBUG=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 CARGO_PROFILE_TEST_CODEGEN_UNITS=256 cargo test --offline --locked -p kernel-plan --lib --features allocation-probe --no-run",
+    "exit": 101,
+    "results": [],
+    "log": "build1119a.log",
+    "ended_utc": "2026-11-28T11:39:42.047954+00:00"
+  },
+  {
+    "label": "build1119b",
+    "command": "CARGO_BUILD_JOBS=2 CARGO_PROFILE_TEST_DEBUG=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 CARGO_PROFILE_TEST_CODEGEN_UNITS=256 cargo test --offline --locked -p kernel-plan --lib --features allocation-probe --no-run",
+    "exit": 0,
+    "results": [],
+    "log": "build1119b.log",
+    "ended_utc": "2026-11-28T11:41:20.519916+00:00"
+  },
+  {
+    "label": "build1119c",
+    "command": "CARGO_BUILD_JOBS=2 CARGO_PROFILE_TEST_DEBUG=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 CARGO_PROFILE_TEST_CODEGEN_UNITS=256 cargo test --offline --locked -p kernel-plan --lib --features allocation-probe --no-run",
+    "exit": 0,
+    "results": [],
+    "log": "build1119c.log",
+    "ended_utc": "2026-11-28T11:42:44.948163+00:00"
+  },
+  {
+    "label": "build1119d",
+    "command": "CARGO_BUILD_JOBS=2 CARGO_PROFILE_TEST_DEBUG=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 CARGO_PROFILE_TEST_CODEGEN_UNITS=256 cargo test --offline --locked -p kernel-plan --lib --features allocation-probe --no-run",
+    "exit": 0,
+    "results": [],
+    "log": "build1119d.log",
+    "ended_utc": "2026-11-28T11:43:44.792421+00:00"
+  },
+  {
+    "label": "build1119e",
+    "command": "CARGO_BUILD_JOBS=2 CARGO_PROFILE_TEST_DEBUG=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 CARGO_PROFILE_TEST_CODEGEN_UNITS=256 cargo test --offline --locked -p kernel-plan --lib --features allocation-probe --no-run",
+    "exit": 0,
+    "results": [],
+    "log": "build1119e.log",
+    "ended_utc": "2026-11-28T11:46:34.501848+00:00"
+  },
+  {
+    "label": "build1119f",
+    "command": "CARGO_BUILD_JOBS=2 CARGO_PROFILE_TEST_DEBUG=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 CARGO_PROFILE_TEST_CODEGEN_UNITS=256 cargo test --offline --locked -p kernel-plan --lib --features allocation-probe --no-run",
+    "exit": 0,
+    "results": [],
+    "log": "build1119f.log",
+    "ended_utc": "2026-11-28T11:49:23.800284+00:00"
+  },
+  {
+    "label": "check1119a",
+    "command": "cargo check --offline --locked -p kernel-plan --lib",
+    "exit": 101,
+    "results": [],
+    "log": "check1119a.log",
+    "ended_utc": "2026-11-28T11:38:21.456632+00:00"
+  },
+  {
+    "label": "check1119final",
+    "command": "cargo check --offline --locked --workspace --all-targets",
+    "exit": 0,
+    "results": [],
+    "log": "check1119final.log",
+    "ended_utc": "2026-11-28T11:50:44.070624+00:00"
+  },
+  {
+    "label": "check1119graph",
+    "command": "cargo check --offline --locked -p kernel-plan --lib",
+    "exit": 0,
+    "results": [],
+    "log": "check1119graph.log",
+    "ended_utc": "2026-11-28T11:45:10.084542+00:00"
+  },
+  {
+    "label": "crates1119final",
+    "command": "cargo test --offline --locked -p kernel-query -p kernel-model -p kernel-revision -p kernel-transport -p kernel-lifecycle --lib",
+    "exit": 0,
+    "results": [
+      {
+        "pass": 11,
+        "fail": 0,
+        "ignored": 2
+      },
+      {
+        "pass": 38,
+        "fail": 0,
+        "ignored": 1
+      },
+      {
+        "pass": 378,
+        "fail": 0,
+        "ignored": 21
+      },
+      {
+        "pass": 39,
+        "fail": 0,
+        "ignored": 3
+      },
+      {
+        "pass": 36,
+        "fail": 0,
+        "ignored": 0
+      }
+    ],
+    "log": "crates1119final.log",
+    "ended_utc": "2026-11-28T11:51:13.936184+00:00"
+  },
+  {
+    "label": "field1119c",
+    "command": "/tmp/kp1119-c cont1119_field_lifecycle_query_lease --nocapture --test-threads=1",
+    "exit": 0,
+    "results": [
+      {
+        "pass": 1,
+        "fail": 0,
+        "ignored": 0
+      }
+    ],
+    "log": "field1119c.log",
+    "ended_utc": "2026-11-28T11:43:05.360453+00:00"
+  },
+  {
+    "label": "final1119-crash",
+    "command": "/tmp/kp1119-f cont1119_graph_mixed_crash_matrix --nocapture --test-threads=1",
+    "exit": 0,
+    "results": [
+      {
+        "pass": 1,
+        "fail": 0,
+        "ignored": 0
+      }
+    ],
+    "log": "final1119-crash.log",
+    "ended_utc": "2026-11-28T11:49:36.498302+00:00"
+  },
+  {
+    "label": "final1119-field",
+    "command": "/tmp/kp1119-f cont1119_field_lifecycle_query_lease --nocapture --test-threads=1",
+    "exit": 0,
+    "results": [
+      {
+        "pass": 1,
+        "fail": 0,
+        "ignored": 0
+      }
+    ],
+    "log": "final1119-field.log",
+    "ended_utc": "2026-11-28T11:49:59.792607+00:00"
+  },
+  {
+    "label": "final1119-gamma",
+    "command": "/tmp/kp1119-f cont1119_transformed_gamma_primary_lease --nocapture --test-threads=1",
+    "exit": 0,
+    "results": [
+      {
+        "pass": 1,
+        "fail": 0,
+        "ignored": 0
+      }
+    ],
+    "log": "final1119-gamma.log",
+    "ended_utc": "2026-11-28T11:49:31.737755+00:00"
+  },
+  {
+    "label": "final1119-graph",
+    "command": "/tmp/kp1119-f cont1119_graph_lifecycle_query_lease --nocapture --test-threads=1",
+    "exit": 0,
+    "results": [
+      {
+        "pass": 1,
+        "fail": 0,
+        "ignored": 0
+      }
+    ],
+    "log": "final1119-graph.log",
+    "ended_utc": "2026-11-28T11:50:02.980559+00:00"
+  },
+  {
+    "label": "final1119-large",
+    "command": "/tmp/kp1119-f cont1119_large_transformed_count_lease --nocapture --test-threads=1",
+    "exit": 0,
+    "results": [
+      {
+        "pass": 1,
+        "fail": 0,
+        "ignored": 0
+      }
+    ],
+    "log": "final1119-large.log",
+    "ended_utc": "2026-11-28T11:50:02.140587+00:00"
+  },
+  {
+    "label": "final1119-obs",
+    "command": "/tmp/kp1119-f cont1119_transformed_observation_lease --nocapture --test-threads=1",
+    "exit": 0,
+    "results": [
+      {
+        "pass": 1,
+        "fail": 0,
+        "ignored": 0
+      }
+    ],
+    "log": "final1119-obs.log",
+    "ended_utc": "2026-11-28T11:49:32.808424+00:00"
+  },
+  {
+    "label": "gamma1119d",
+    "command": "/tmp/kp1119-d cont1119_transformed_gamma_primary_lease --nocapture --test-threads=1",
+    "exit": 0,
+    "results": [
+      {
+        "pass": 1,
+        "fail": 0,
+        "ignored": 0
+      }
+    ],
+    "log": "gamma1119d.log",
+    "ended_utc": "2026-11-28T11:43:57.340794+00:00"
+  },
+  {
+    "label": "graph1119e",
+    "command": "/tmp/kp1119-e cont1119_graph_lifecycle_query_lease --nocapture --test-threads=1",
+    "exit": 0,
+    "results": [
+      {
+        "pass": 1,
+        "fail": 0,
+        "ignored": 0
+      }
+    ],
+    "log": "graph1119e.log",
+    "ended_utc": "2026-11-28T11:47:04.179633+00:00"
+  },
+  {
+    "label": "highdegree1119",
+    "command": "cargo test --offline --locked -p kernel-lifecycle --lib cont1119_admitted_graph_derivative_matches_full_projection_at_high_degree -- --nocapture",
+    "exit": 0,
+    "results": [
+      {
+        "pass": 1,
+        "fail": 0,
+        "ignored": 0
+      }
+    ],
+    "log": "highdegree1119.log",
+    "ended_utc": "2026-11-28T11:51:59.226651+00:00"
+  },
+  {
+    "label": "large1119b",
+    "command": "/tmp/kp1119-b cont1119_large_transformed_count_lease --nocapture --test-threads=1",
+    "exit": 0,
+    "results": [
+      {
+        "pass": 1,
+        "fail": 0,
+        "ignored": 0
+      }
+    ],
+    "log": "large1119b.log",
+    "ended_utc": "2026-11-28T11:41:51.704725+00:00"
+  },
+  {
+    "label": "life1119c",
+    "command": "/tmp/kp1119-c cont1118_live_lifecycle_query_lease --nocapture --test-threads=1",
+    "exit": 0,
+    "results": [
+      {
+        "pass": 1,
+        "fail": 0,
+        "ignored": 0
+      }
+    ],
+    "log": "life1119c.log",
+    "ended_utc": "2026-11-28T11:43:11.420842+00:00"
+  },
+  {
+    "label": "obs1119b",
+    "command": "/tmp/kp1119-b cont1119_transformed_observation_lease --nocapture --test-threads=1",
+    "exit": 0,
+    "results": [
+      {
+        "pass": 1,
+        "fail": 0,
+        "ignored": 0
+      }
+    ],
+    "log": "obs1119b.log",
+    "ended_utc": "2026-11-28T11:41:38.340611+00:00"
+  },
+  {
+    "label": "phase1119-large",
+    "command": "CFMD_ALLOC_PHASES=1 /tmp/kp1119-f --exact tests::cont1119_large_transformed_count_lease --nocapture",
+    "exit": 0,
+    "results": [
+      {
+        "pass": 1,
+        "fail": 0,
+        "ignored": 0
+      }
+    ],
+    "log": "phase1119-large.log",
+    "ended_utc": "2026-11-28T11:50:48.454392+00:00"
+  },
+  {
+    "label": "public1119final",
+    "command": "cargo test --offline --locked -p cfmd --test cont1086_online_migration -- --nocapture --test-threads=1",
+    "exit": 0,
+    "results": [
+      {
+        "pass": 9,
+        "fail": 0,
+        "ignored": 0
+      }
+    ],
+    "log": "public1119final.log",
+    "ended_utc": "2026-11-28T11:53:10.918417+00:00"
+  },
+  {
+    "label": "reg1119-cont1100_gamma_factorized_positive_lease_all_profiles",
+    "command": "/tmp/kp1119-f cont1100_gamma_factorized_positive_lease_all_profiles --nocapture --test-threads=1",
+    "exit": 0,
+    "results": [
+      {
+        "pass": 1,
+        "fail": 0,
+        "ignored": 0
+      }
+    ],
+    "log": "reg1119-cont1100_gamma_factorized_positive_lease_all_profiles.log",
+    "ended_utc": "2026-11-28T11:50:36.715463+00:00"
+  },
+  {
+    "label": "reg1119-cont1107",
+    "command": "/tmp/kp1119-f cont1107 --nocapture --test-threads=1",
+    "exit": 0,
+    "results": [
+      {
+        "pass": 6,
+        "fail": 0,
+        "ignored": 0
+      }
+    ],
+    "log": "reg1119-cont1107.log",
+    "ended_utc": "2026-11-28T11:50:32.931390+00:00"
+  },
+  {
+    "label": "reg1119-cont1112",
+    "command": "/tmp/kp1119-f cont1112 --nocapture --test-threads=1",
+    "exit": 0,
+    "results": [
+      {
+        "pass": 2,
+        "fail": 0,
+        "ignored": 0
+      }
+    ],
+    "log": "reg1119-cont1112.log",
+    "ended_utc": "2026-11-28T11:50:11.758979+00:00"
+  },
+  {
+    "label": "reg1119-cont1116",
+    "command": "/tmp/kp1119-f cont1116 --nocapture --test-threads=1",
+    "exit": 0,
+    "results": [
+      {
+        "pass": 4,
+        "fail": 0,
+        "ignored": 0
+      }
+    ],
+    "log": "reg1119-cont1116.log",
+    "ended_utc": "2026-11-28T11:49:40.583718+00:00"
+  },
+  {
+    "label": "reg1119-cont1117",
+    "command": "/tmp/kp1119-f cont1117 --nocapture --test-threads=1",
+    "exit": 0,
+    "results": [
+      {
+        "pass": 3,
+        "fail": 0,
+        "ignored": 0
+      }
+    ],
+    "log": "reg1119-cont1117.log",
+    "ended_utc": "2026-11-28T11:49:53.076536+00:00"
+  },
+  {
+    "label": "reg1119-cont1118",
+    "command": "/tmp/kp1119-f cont1118 --nocapture --test-threads=1",
+    "exit": 0,
+    "results": [
+      {
+        "pass": 5,
+        "fail": 0,
+        "ignored": 0
+      }
+    ],
+    "log": "reg1119-cont1118.log",
+    "ended_utc": "2026-11-28T11:50:23.219542+00:00"
+  }
+]

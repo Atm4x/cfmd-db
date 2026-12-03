@@ -1,0 +1,3 @@
+test tests::cont379_native_checkpoint_gamma_model_rule_matches_full_semantic_oracle ... ok
+test tests::cont379_native_semantic_checkpoint_preserves_noncanonical_carrier_fifo_and_model_rules ... ok
+test result: ok. 2 passed; 0 failed; 1 ignored; 0 measured; 1074 filtered out; finished in 0.04s

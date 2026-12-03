@@ -1,0 +1,785 @@
+[
+  {
+    "campaign": "all-targets",
+    "exit": "0",
+    "start": "2026-11-27T22:10:06Z",
+    "end": "2026-11-27T22:11:28Z",
+    "stage": "final candidate",
+    "tail": [
+      "help: consider removing the dependency on `kernel-semantic-index`",
+      "warning: `kernel-query` (manifest) generated 1 warning",
+      "    Finished `dev` profile [unoptimized] target(s) in 1m 21s"
+    ]
+  },
+  {
+    "campaign": "baseline-oversize-phase",
+    "exit": "0",
+    "start": null,
+    "end": null,
+    "stage": "baseline",
+    "counts_last_summary": {
+      "pass": 1,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1083 filtered out; finished in 0.77s",
+      ""
+    ]
+  },
+  {
+    "campaign": "baseline",
+    "exit": "0",
+    "start": null,
+    "end": null,
+    "stage": "baseline",
+    "counts_last_summary": {
+      "pass": 1,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 386 filtered out; finished in 0.13s",
+      ""
+    ]
+  },
+  {
+    "campaign": "broad",
+    "exit": "0",
+    "start": "2026-11-27T22:09:34Z",
+    "end": "2026-11-27T22:15:06Z",
+    "stage": "final candidate",
+    "counts_last_summary": {
+      "pass": 1006,
+      "fail": 0,
+      "ignored": 79
+    },
+    "tail": [
+      "",
+      "test result: ok. 1006 passed; 0 failed; 79 ignored; 0 measured; 0 filtered out; finished in 332.72s",
+      ""
+    ]
+  },
+  {
+    "campaign": "check-final-before-preflight",
+    "exit": "0",
+    "start": "2026-11-27T22:04:46Z",
+    "end": "2026-11-27T22:04:57Z",
+    "stage": "intermediate",
+    "tail": [
+      "help: consider removing the dependency on `kernel-semantic-index`",
+      "warning: `kernel-query` (manifest) generated 1 warning",
+      "    Finished `dev` profile [unoptimized] target(s) in 11.25s"
+    ]
+  },
+  {
+    "campaign": "check-final",
+    "exit": "0",
+    "start": "2026-11-27T22:05:18Z",
+    "end": "2026-11-27T22:05:31Z",
+    "stage": "final candidate",
+    "tail": [
+      "help: consider removing the dependency on `kernel-semantic-index`",
+      "warning: `kernel-query` (manifest) generated 1 warning",
+      "    Finished `dev` profile [unoptimized] target(s) in 12.67s"
+    ]
+  },
+  {
+    "campaign": "check",
+    "exit": "0",
+    "start": "2026-11-27T22:01:23Z",
+    "end": "2026-11-27T22:01:48Z",
+    "stage": "intermediate",
+    "tail": [
+      "help: consider removing the dependency on `kernel-semantic-index`",
+      "warning: `kernel-query` (manifest) generated 1 warning",
+      "    Finished `dev` profile [unoptimized] target(s) in 25.39s"
+    ]
+  },
+  {
+    "campaign": "durability-build",
+    "exit": "0",
+    "start": "2026-11-27T22:07:54Z",
+    "end": "2026-11-27T22:08:50Z",
+    "stage": "final candidate",
+    "tail": [
+      "warning: `kernel-durability` (lib test) generated 36 warnings (run `cargo fix --lib -p kernel-durability --tests` to apply 20 suggestions)",
+      "    Finished `test` profile [unoptimized] target(s) in 55.04s",
+      "  Executable unittests src/lib.rs (/tmp/cf-target1101/debug/build/kernel-durability/0307f5dff548cf0a/out/kernel_durability-0307f5dff548cf0a)"
+    ]
+  },
+  {
+    "campaign": "final-checkpoint_compaction",
+    "exit": "0",
+    "start": "2026-11-27T22:08:54Z",
+    "end": "2026-11-27T22:09:00Z",
+    "stage": "final candidate",
+    "counts_last_summary": {
+      "pass": 7,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 1078 filtered out; finished in 5.76s",
+      ""
+    ]
+  },
+  {
+    "campaign": "final-cont1058",
+    "exit": "0",
+    "start": "2026-11-27T22:08:54Z",
+    "end": "2026-11-27T22:08:54Z",
+    "stage": "final candidate",
+    "counts_last_summary": {
+      "pass": 2,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1083 filtered out; finished in 0.01s",
+      ""
+    ]
+  },
+  {
+    "campaign": "final-cont1098",
+    "exit": "0",
+    "start": "2026-11-27T22:08:04Z",
+    "end": "2026-11-27T22:08:05Z",
+    "stage": "final candidate",
+    "counts_last_summary": {
+      "pass": 2,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1083 filtered out; finished in 0.32s",
+      ""
+    ]
+  },
+  {
+    "campaign": "final-cont1099",
+    "exit": "0",
+    "start": "2026-11-27T22:08:05Z",
+    "end": "2026-11-27T22:08:12Z",
+    "stage": "final candidate",
+    "counts_last_summary": {
+      "pass": 6,
+      "fail": 0,
+      "ignored": 1
+    },
+    "tail": [
+      "",
+      "test result: ok. 6 passed; 0 failed; 1 ignored; 0 measured; 1078 filtered out; finished in 7.18s",
+      ""
+    ]
+  },
+  {
+    "campaign": "final-cont1100",
+    "exit": "0",
+    "start": "2026-11-27T22:08:12Z",
+    "end": "2026-11-27T22:08:54Z",
+    "stage": "final candidate",
+    "counts_last_summary": {
+      "pass": 4,
+      "fail": 0,
+      "ignored": 1
+    },
+    "tail": [
+      "",
+      "test result: ok. 4 passed; 0 failed; 1 ignored; 0 measured; 1080 filtered out; finished in 42.01s",
+      ""
+    ]
+  },
+  {
+    "campaign": "final-cont1101",
+    "exit": "0",
+    "start": "2026-11-27T22:06:34Z",
+    "end": "2026-11-27T22:06:34Z",
+    "stage": "final candidate",
+    "counts_last_summary": {
+      "pass": 1,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1084 filtered out; finished in 0.03s",
+      ""
+    ]
+  },
+  {
+    "campaign": "final-durability-extent",
+    "exit": "0",
+    "start": "2026-11-27T22:08:52Z",
+    "end": "2026-11-27T22:08:55Z",
+    "stage": "final candidate",
+    "counts_last_summary": {
+      "pass": 1,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 700 filtered out; finished in 2.72s",
+      ""
+    ]
+  },
+  {
+    "campaign": "final-durability-migration",
+    "exit": "0",
+    "start": "2026-11-27T22:08:50Z",
+    "end": "2026-11-27T22:08:52Z",
+    "stage": "final candidate",
+    "counts_last_summary": {
+      "pass": 22,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 679 filtered out; finished in 2.63s",
+      ""
+    ]
+  },
+  {
+    "campaign": "final-gamma",
+    "exit": "0",
+    "start": "2026-11-27T22:06:56Z",
+    "end": "2026-11-27T22:07:59Z",
+    "stage": "final candidate",
+    "counts_last_summary": {
+      "pass": 86,
+      "fail": 0,
+      "ignored": 9
+    },
+    "tail": [
+      "",
+      "test result: ok. 86 passed; 0 failed; 9 ignored; 0 measured; 990 filtered out; finished in 63.23s",
+      ""
+    ]
+  },
+  {
+    "campaign": "final-inverse",
+    "exit": "0",
+    "start": "2026-11-27T22:07:59Z",
+    "end": "2026-11-27T22:08:04Z",
+    "stage": "final candidate",
+    "counts_last_summary": {
+      "pass": 36,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 36 passed; 0 failed; 0 ignored; 0 measured; 1049 filtered out; finished in 4.78s",
+      ""
+    ]
+  },
+  {
+    "campaign": "final-migration",
+    "exit": "0",
+    "start": "2026-11-27T22:06:34Z",
+    "end": "2026-11-27T22:06:36Z",
+    "stage": "final candidate",
+    "counts_last_summary": {
+      "pass": 25,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 1060 filtered out; finished in 1.85s",
+      ""
+    ]
+  },
+  {
+    "campaign": "final-oversize-phase",
+    "exit": "0",
+    "start": null,
+    "end": null,
+    "stage": "final candidate",
+    "counts_last_summary": {
+      "pass": 1,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1084 filtered out; finished in 0.41s",
+      ""
+    ]
+  },
+  {
+    "campaign": "final-persistent",
+    "exit": "0",
+    "start": "2026-11-27T22:07:29Z",
+    "end": "2026-11-27T22:07:42Z",
+    "stage": "final candidate",
+    "counts_last_summary": {
+      "pass": 72,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 72 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.95s",
+      ""
+    ]
+  },
+  {
+    "campaign": "final-public-scale",
+    "exit": "0",
+    "start": "2026-11-27T22:14:58Z",
+    "end": "2026-11-27T22:15:00Z",
+    "stage": "final candidate",
+    "tail": [
+      "ALLOC,journal,109,253,7632362,2048,4096,3737858,0",
+      "ALLOC,codec,44,88,2464,0,0,65536,0",
+      "ALLOC,value,655,0,56624,2686976,2701760,2701760,0"
+    ]
+  },
+  {
+    "campaign": "final-public",
+    "exit": "0",
+    "start": "2026-11-27T22:14:39Z",
+    "end": "2026-11-27T22:14:39Z",
+    "stage": "final candidate",
+    "tail": [
+      "ALLOC,journal,91,206,1038314,256,1024,469250,0",
+      "ALLOC,codec,35,70,1960,0,0,65536,0",
+      "ALLOC,value,491,0,42640,335872,347632,347632,0"
+    ]
+  },
+  {
+    "campaign": "final-retention",
+    "exit": "0",
+    "start": "2026-11-27T22:08:04Z",
+    "end": "2026-11-27T22:08:04Z",
+    "stage": "final candidate",
+    "counts_last_summary": {
+      "pass": 15,
+      "fail": 0,
+      "ignored": 2
+    },
+    "tail": [
+      "",
+      "test result: ok. 15 passed; 0 failed; 2 ignored; 0 measured; 1068 filtered out; finished in 0.19s",
+      ""
+    ]
+  },
+  {
+    "campaign": "final-rowlocal",
+    "exit": "0",
+    "start": "2026-11-27T22:06:36Z",
+    "end": "2026-11-27T22:06:56Z",
+    "stage": "final candidate",
+    "counts_last_summary": {
+      "pass": 14,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 1071 filtered out; finished in 19.64s",
+      ""
+    ]
+  },
+  {
+    "campaign": "final-scale",
+    "exit": "0",
+    "start": "2026-11-27T22:09:24Z",
+    "end": "2026-11-27T22:09:34Z",
+    "stage": "final candidate",
+    "counts_last_summary": {
+      "pass": 1,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1084 filtered out; finished in 9.86s",
+      ""
+    ]
+  },
+  {
+    "campaign": "final-seven_real_sigkill",
+    "exit": "0",
+    "start": "2026-11-27T22:09:00Z",
+    "end": "2026-11-27T22:09:24Z",
+    "stage": "final candidate",
+    "counts_last_summary": {
+      "pass": 6,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 1079 filtered out; finished in 24.20s",
+      ""
+    ]
+  },
+  {
+    "campaign": "outer",
+    "exit": "INTERRUPTED/INCOMPLETE",
+    "start": null,
+    "end": null,
+    "stage": "final candidate",
+    "tail": []
+  },
+  {
+    "campaign": "plan-build-final-before-preflight",
+    "exit": "INTERRUPTED/INCOMPLETE",
+    "start": "2026-11-27T22:04:57Z",
+    "end": null,
+    "stage": "intermediate",
+    "tail": [
+      "11614 | fn cont599_patch_wal_inverse_bytes(bytes: &mut [u8]) {",
+      "      |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^",
+      ""
+    ]
+  },
+  {
+    "campaign": "plan-build-final",
+    "exit": "0",
+    "start": "2026-11-27T22:05:31Z",
+    "end": "2026-11-27T22:06:34Z",
+    "stage": "final candidate",
+    "tail": [
+      "warning: `kernel-plan` (lib test) generated 83 warnings (run `cargo fix --lib -p kernel-plan --tests` to apply 36 suggestions)",
+      "    Finished `test` profile [unoptimized] target(s) in 1m 03s",
+      "  Executable unittests src/lib.rs (/tmp/cf-target1101/debug/build/kernel-plan/6c366342e18caa2e/out/kernel_plan-6c366342e18caa2e)"
+    ]
+  },
+  {
+    "campaign": "plan-build",
+    "exit": "0",
+    "start": "2026-11-27T22:01:48Z",
+    "end": "2026-11-27T22:03:27Z",
+    "stage": "intermediate",
+    "tail": [
+      "warning: `kernel-plan` (lib test) generated 83 warnings (run `cargo fix --lib -p kernel-plan --tests` to apply 36 suggestions)",
+      "    Finished `test` profile [unoptimized] target(s) in 1m 39s",
+      "  Executable unittests src/lib.rs (/tmp/cf-target1101/debug/build/kernel-plan/6c366342e18caa2e/out/kernel_plan-6c366342e18caa2e)"
+    ]
+  },
+  {
+    "campaign": "query-final",
+    "exit": "0",
+    "start": "2026-11-27T22:00:56Z",
+    "end": "2026-11-27T22:01:23Z",
+    "stage": "final candidate",
+    "counts_last_summary": {
+      "pass": 367,
+      "fail": 0,
+      "ignored": 21
+    },
+    "tail": [
+      "",
+      "test result: ok. 367 passed; 0 failed; 21 ignored; 0 measured; 0 filtered out; finished in 12.39s",
+      ""
+    ]
+  },
+  {
+    "campaign": "query",
+    "exit": "0",
+    "start": null,
+    "end": null,
+    "stage": "intermediate",
+    "counts_last_summary": {
+      "pass": 6,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 380 filtered out; finished in 0.30s",
+      ""
+    ]
+  },
+  {
+    "campaign": "rank-abba",
+    "exit": "0",
+    "start": "2026-11-27T22:10:28Z",
+    "end": "2026-11-27T22:10:28Z",
+    "stage": "final candidate",
+    "counts_last_summary": {
+      "pass": 1,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 386 filtered out; finished in 0.13s",
+      ""
+    ]
+  },
+  {
+    "campaign": "release",
+    "exit": "0",
+    "start": "2026-11-27T22:06:34Z",
+    "end": "2026-11-27T22:14:22Z",
+    "stage": "final candidate",
+    "tail": [
+      "   Compiling cfmd-derive v0.1.0 (/tmp/cf1101/crates/cfmd-derive)",
+      "   Compiling cfmd v0.1.0 (/tmp/cf1101/crates/cfmd)",
+      "    Finished `release` profile [optimized] target(s) in 7m 47s"
+    ]
+  },
+  {
+    "campaign": "sqlite-gamma",
+    "exit": "0",
+    "start": "2026-11-27T22:14:24Z",
+    "end": "2026-11-27T22:14:27Z",
+    "stage": "final candidate",
+    "tail": [
+      "4096 history_join 2.66686 2.10293 1.281",
+      "4096 history_anti 1.62977 1.22137 1.356",
+      "4096 receipts 0.02898 0.01971 1.474"
+    ]
+  },
+  {
+    "campaign": "sqlite-repeat-gamma",
+    "exit": "0",
+    "start": "2026-11-27T22:15:32Z",
+    "end": "2026-11-27T22:15:35Z",
+    "stage": "final candidate",
+    "tail": [
+      "4096 history_join 2.79113 2.14848 1.302",
+      "4096 history_anti 1.66572 1.17257 1.423",
+      "4096 receipts 0.02882 0.01756 1.683"
+    ]
+  },
+  {
+    "campaign": "sqlite-repeat-scalar",
+    "exit": "0",
+    "start": "2026-11-27T22:15:30Z",
+    "end": "2026-11-27T22:15:32Z",
+    "stage": "final candidate",
+    "tail": [
+      "N=4096 reopen   30985.61us /     963.94us = 32.16x (4 pairs)",
+      "N=4096 history     756.33us /     866.97us = 0.87x (4 pairs)",
+      "N=4096 delta       24.20us /      22.17us = 1.11x (4 pairs)"
+    ]
+  },
+  {
+    "campaign": "sqlite-scalar",
+    "exit": "0",
+    "start": "2026-11-27T22:14:22Z",
+    "end": "2026-11-27T22:14:24Z",
+    "stage": "final candidate",
+    "tail": [
+      "N=4096 reopen   30891.69us /    1018.17us = 30.14x (4 pairs)",
+      "N=4096 history     857.83us /     871.46us = 0.99x (4 pairs)",
+      "N=4096 delta       24.67us /      21.88us = 1.10x (4 pairs)"
+    ]
+  },
+  {
+    "campaign": "test-checkpoint_compaction",
+    "exit": "0",
+    "start": "2026-11-27T22:06:05Z",
+    "end": "2026-11-27T22:06:10Z",
+    "stage": "intermediate",
+    "counts_last_summary": {
+      "pass": 7,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 1077 filtered out; finished in 5.20s",
+      ""
+    ]
+  },
+  {
+    "campaign": "test-cont1058",
+    "exit": "0",
+    "start": "2026-11-27T22:06:05Z",
+    "end": "2026-11-27T22:06:05Z",
+    "stage": "intermediate",
+    "counts_last_summary": {
+      "pass": 2,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1082 filtered out; finished in 0.01s",
+      ""
+    ]
+  },
+  {
+    "campaign": "test-cont1098",
+    "exit": "0",
+    "start": "2026-11-27T22:05:05Z",
+    "end": "2026-11-27T22:05:06Z",
+    "stage": "intermediate",
+    "counts_last_summary": {
+      "pass": 2,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1082 filtered out; finished in 0.70s",
+      ""
+    ]
+  },
+  {
+    "campaign": "test-cont1099",
+    "exit": "0",
+    "start": "2026-11-27T22:05:06Z",
+    "end": "2026-11-27T22:05:14Z",
+    "stage": "intermediate",
+    "counts_last_summary": {
+      "pass": 6,
+      "fail": 0,
+      "ignored": 1
+    },
+    "tail": [
+      "",
+      "test result: ok. 6 passed; 0 failed; 1 ignored; 0 measured; 1077 filtered out; finished in 7.65s",
+      ""
+    ]
+  },
+  {
+    "campaign": "test-cont1100",
+    "exit": "0",
+    "start": "2026-11-27T22:05:14Z",
+    "end": "2026-11-27T22:06:05Z",
+    "stage": "intermediate",
+    "counts_last_summary": {
+      "pass": 4,
+      "fail": 0,
+      "ignored": 1
+    },
+    "tail": [
+      "",
+      "test result: ok. 4 passed; 0 failed; 1 ignored; 0 measured; 1079 filtered out; finished in 51.05s",
+      ""
+    ]
+  },
+  {
+    "campaign": "test-gamma",
+    "exit": "0",
+    "start": "2026-11-27T22:03:50Z",
+    "end": "2026-11-27T22:05:00Z",
+    "stage": "intermediate",
+    "counts_last_summary": {
+      "pass": 86,
+      "fail": 0,
+      "ignored": 9
+    },
+    "tail": [
+      "",
+      "test result: ok. 86 passed; 0 failed; 9 ignored; 0 measured; 989 filtered out; finished in 70.01s",
+      ""
+    ]
+  },
+  {
+    "campaign": "test-inverse",
+    "exit": "0",
+    "start": "2026-11-27T22:05:00Z",
+    "end": "2026-11-27T22:05:05Z",
+    "stage": "intermediate",
+    "counts_last_summary": {
+      "pass": 36,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 36 passed; 0 failed; 0 ignored; 0 measured; 1048 filtered out; finished in 5.10s",
+      ""
+    ]
+  },
+  {
+    "campaign": "test-migration",
+    "exit": "0",
+    "start": "2026-11-27T22:03:28Z",
+    "end": "2026-11-27T22:03:30Z",
+    "stage": "intermediate",
+    "counts_last_summary": {
+      "pass": 25,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 1059 filtered out; finished in 2.41s",
+      ""
+    ]
+  },
+  {
+    "campaign": "test-retention",
+    "exit": "0",
+    "start": "2026-11-27T22:05:05Z",
+    "end": "2026-11-27T22:05:05Z",
+    "stage": "intermediate",
+    "counts_last_summary": {
+      "pass": 15,
+      "fail": 0,
+      "ignored": 2
+    },
+    "tail": [
+      "",
+      "test result: ok. 15 passed; 0 failed; 2 ignored; 0 measured; 1067 filtered out; finished in 0.17s",
+      ""
+    ]
+  },
+  {
+    "campaign": "test-rowlocal",
+    "exit": "0",
+    "start": "2026-11-27T22:03:30Z",
+    "end": "2026-11-27T22:03:50Z",
+    "stage": "intermediate",
+    "counts_last_summary": {
+      "pass": 14,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 1070 filtered out; finished in 19.62s",
+      ""
+    ]
+  },
+  {
+    "campaign": "test-scale",
+    "exit": "0",
+    "start": "2026-11-27T22:06:33Z",
+    "end": "2026-11-27T22:06:43Z",
+    "stage": "intermediate",
+    "counts_last_summary": {
+      "pass": 1,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1083 filtered out; finished in 9.86s",
+      ""
+    ]
+  },
+  {
+    "campaign": "test-seven_real_sigkill",
+    "exit": "0",
+    "start": "2026-11-27T22:06:10Z",
+    "end": "2026-11-27T22:06:33Z",
+    "stage": "intermediate",
+    "counts_last_summary": {
+      "pass": 6,
+      "fail": 0,
+      "ignored": 0
+    },
+    "tail": [
+      "",
+      "test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 1078 filtered out; finished in 22.79s",
+      ""
+    ]
+  }
+]

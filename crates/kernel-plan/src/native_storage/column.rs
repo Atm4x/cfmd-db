@@ -4,7 +4,7 @@ pub enum NativeColumn {
     Bool(PersistentPhysicalVec<bool>),
     I64(PersistentPhysicalVec<i64>),
     F64Bits(PersistentPhysicalVec<u64>),
-    Text(PersistentPhysicalVec<String>),
+    Text(PersistentPhysicalVec<kernel_model::PayloadText>),
     Algebraic(Box<algebraic_native::AlgebraicNativeColumn>),
     LiveEntityIds {
         entity_type: SemanticId,
@@ -147,8 +147,8 @@ impl NativeColumn {
             Self::F64Bits(values) => values.capacity().saturating_mul(std::mem::size_of::<u64>()),
             Self::Text(values) => values
                 .capacity()
-                .saturating_mul(std::mem::size_of::<String>())
-                .saturating_add(saturating_usize_sum(values.iter().map(String::capacity))),
+                .saturating_mul(std::mem::size_of::<kernel_model::PayloadText>())
+                .saturating_add(saturating_usize_sum(values.iter().map(kernel_model::PayloadText::heap_capacity))),
             Self::Algebraic(column) => {
                 std::mem::size_of::<algebraic_native::AlgebraicNativeColumn>()
                     .saturating_add(column.estimated_heap_bytes())
@@ -469,10 +469,25 @@ impl NativeColumn {
     }
 }
 
-fn select_persistent_positions<T: Clone>(
-    values: &PersistentPhysicalVec<T>,
+fn select_persistent_positions<T: Clone, const PAGE_SIZE: usize>(
+    values: &kernel_persistent::PersistentVecWithPage<T, PAGE_SIZE>,
     positions: &[usize],
-) -> Result<PersistentPhysicalVec<T>, PhysicalExecutionError> {
+) -> Result<kernel_persistent::PersistentVecWithPage<T, PAGE_SIZE>, PhysicalExecutionError> {
+    if std::mem::size_of::<T>() >= std::mem::size_of::<kernel_model::PayloadText>()
+        && positions.len() <= values.len()
+        && positions.iter().copied().eq(0..positions.len())
+    {
+        let mut selected = values.clone();
+        selected.truncate(positions.len());
+        return Ok(selected);
+    }
+    if std::mem::size_of::<T>() >= std::mem::size_of::<kernel_model::PayloadText>()
+        && positions.len() >= PAGE_SIZE * 8
+    {
+        if let Some(selected) = values.select_positions_reusing_pages(positions, 4) {
+            return Ok(selected);
+        }
+    }
     positions
         .iter()
         .map(|&position| {

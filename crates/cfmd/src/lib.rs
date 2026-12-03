@@ -16,54 +16,65 @@ pub use diagnostic::{Diagnostic, DiagnosticCode, ErrorDiagnosticExt, Severity};
 pub use cfmd_derive::{CfmdEntity, CfmdSchema};
 pub use cfmd_runtime::{cfmd_entity, cfmd_object};
 
+/// Compile-time native owner namespace, including a directly typed builder.
+pub use cfmd_runtime::native;
+
+/// Default application authority: the Physical/B1 Carrier-native runtime.
+pub use cfmd_runtime::native::{Database, DatabaseBuilder};
+/// The root object-query vocabulary is pinned Carrier-native.
+pub use cfmd_runtime::{
+    SourceObjectQuery471 as ObjectQuery,
+    SourceObjectProjectionQuery940 as ObjectProjectionQuery,
+    SourceObjectGroupQuery940 as ObjectGroupQuery,
+    SourceGroupedAggregateQuery940 as GroupedAggregateQuery,
+    SourceObjectSet469 as ObjectSet,
+    SourcePlan479 as Plan,
+};
+
 pub use cfmd_runtime::{
     AccessCapability, AccessCapabilityId, AdminDatabase, AndPredicate, BackupVerification,
-    BetweenPredicate, Candidate, CandidateDerivedEffects, CandidateDiagnostics, CandidateEffects,
-    CandidateGroupedAggregateQuery, CandidateObjectQuery, CandidateObjectSet, CandidatePreview,
-    CandidateProjectionQuery, CandidateReadiness, CfmdSchema, CommitOutcome, Context,
-    ContextAdmission, Database, DatabaseBuilder, DatabaseControlCredential,
+    BetweenPredicate, CfmdSchema, CommitOutcome, Context,
+    ContextAdmission, DetachedReadContext468, HistoricalReadContext1043,
+    SourcePlan479, SourcePlanCandidate479, SourceScopedContext488, SourceScopedRead488, SourceScalarCandidate478, SourceOwnedCandidate478, SourceGraphCandidate478, SourceGraphPatch478, SourceEffectPreview478, SourceScalarPreview478, SourceNativeDatabase466, SourceObject469, SourceObjectSet469, SourceObjectQuery471, SourceObjectProjectionQuery940, SourceObjectGroupQuery940, SourceGroupedAggregateQuery940, SourceObjectPatch472, SourceScalarPatchBuilder473, SourceScalarPatchBatch473, SourceReferencePatch474, SourceReferenceValue474, SourceManyEdgeAction474, SourceManyEdgePatch474, SourceOwnedEdgePatch475, SourceOwnedClosure476, SourceNativeEpoch466,
+    ExactRelationMutation, SourceHeadInverse640, SourceHeadModelInverse671, DatabaseControlCredential,
     DatabaseControlPermission, DatabaseControlPermissionSet, DatabaseControlSession,
     DatabaseControlSnapshot, DatabaseDefinition, Encryption, EncryptionKey,
     EncryptionKeyAcknowledgement, EncryptionKeyDestination, EncryptionKeyId,
     EncryptionKeyOperation, EncryptionKeyProvider, EncryptionProviderKeyMetadata, EntitySet,
     EqOperand, EqPredicate, Error, ErrorKind, ExactAggregateMeasureExpr, ExternalFreshness, Field,
-    FieldRule, FiniteF64, GroupKey, GroupedAggregateQuery, GroupedAggregateWatch,
-    GroupedAggregateWatchEvent, History, HistoryEffectKind, HistoryEntry, HistoryRelationChange,
-    HistoryRetentionPin, HistoryRetentionReason, HistoryReversibility, HistoryUndoReadiness, Id,
-    InProcessPublicationNotifier, Many, ManyCount, ManyCountPredicate, ManyField, ManyPredicate,
-    ManySelection, MigratableQueryWatch, MigratableWatchEvent, MigrationAccessChange,
+    FieldRule, FiniteF64, GroupKey, 
+     HistoryEffectKind, HistoryRelationChange,
+    HistoryRetentionPin, HistoryRetentionReason, HistoryReversibility, Id,
+    InProcessPublicationNotifier, IntentJournal, Many, ManyCount, ManyCountPredicate, ManyField, ManyPredicate,
+       MigrationAccessChange,
     MigrationAccessChangeKind, MigrationAccessSubject, MigrationCoordinate, MigrationCostClass,
-    MigrationCutover, MigrationDataDependency, MigrationDeclassificationEdge, MigrationDiagnostic,
+    MigratableQueryWatch, MigratableWatchEvent, MigrationCutover, MigrationDataDependency, MigrationDeclassificationEdge, MigrationDiagnostic,
     MigrationDiagnosticCode, MigrationDiagnosticDomain, MigrationDiagnosticReason,
     MigrationDiagnosticSeverity, MigrationIntegrityPolicyCoordinate, MigrationObservation,
     MigrationObservationFlow, MigrationObservationState, MigrationPlan, MigrationPreview,
     MigrationSecurityApproval, MigrationSecurityImpact, MigrationSecurityImpactDigest,
     MigrationValidation, MigrationWorkflowStage, ModelEntityId, ModelRuleExpr, ModelSemanticId,
     NotPredicate, Object, ObjectEquivalence, ObjectFieldRole, ObjectFieldSchema,
-    ObjectManyFieldSchema, ObjectPatchField, ObjectPredicate, ObjectProjectionQuery, ObjectProxy,
-    ObjectQuery, ObjectRelationshipCardinality, ObjectRuleField, ObjectSet, ObjectValue,
-    ObjectWatch, ObjectWatchEvent, OptionalRefField, OptionalRefIsSome, OrPredicate,
+    ObjectManyFieldSchema, ObjectPatchField, ObjectPredicate, ObjectProxy,
+    ObjectRelationshipCardinality, ObjectRuleField, ObjectValue,
+    NativeQueryWatch529,   OptionalRefField, OptionalRefIsSome, OrPredicate,
     OrderPredicate, OrderedExtremumKind, OrderedObjectValue, OrderedStatisticBound,
-    OrderedStatisticSelector, OrphanPolicy, OwnedMany, OwnedManySelection, PathField,
+    OrderedStatisticSelector, OrphanPolicy, OwnedMany, PathField,
     PathPredicate, Permission, PermissionCoordinate, PermissionSet, PreparedMigration, PrincipalId,
-    Projection, ProjectionWatch, ProjectionWatchEvent, PublicationNotifier, QueryNodeId,
+    Projection,   PublicationNotifier, QueryNodeId,
     QuerySource, RecoveryAuthority, RecoveryDiagnostic, RecoveryOperation, RecoveryReason, Ref,
-    RefField, RefPath, RefPredicate, RelationChange, Result, RevisionId, Role, RoleId,
-    RuleOrderComparison, RuleValueExpr, Schema, SchemaAccess, ScopedRelationship, SemanticRuleExpr,
-    Session, SessionDatabase, SessionSnapshot, Snapshot, Storage, TextPattern, ValueCodec,
-    WatchCancellation, WatchDrain, WatchNext, WatchReadiness, WatchReadinessSourceId, WatchStatus,
+    RefField, RefPath, RefPredicate, RelationColumnId, Result, RevisionId, Role, RoleId,
+    RuleOrderComparison, RuleValueExpr, Schema, SchemaAccess,  SemanticRuleExpr,
+    Session, SessionDatabase, SessionSnapshot, Storage, TextPattern, TransactionId, ValueCodec,
+    WatchCancellation, WatchDrain,  WatchReadiness, WatchReadinessSourceId, WatchStatus,
     WatchSubscriptionId, WatchWake,
 };
 
 #[doc(hidden)]
 pub mod __private {
     pub use cfmd_runtime::{
-        __append_flat_insert as append_flat_insert, __append_many_edge as append_many_edge,
-        __append_remove_many_edges as append_remove_many_edges,
-        __identity_equivalence_id as identity_equivalence_id,
-        __many_relation_id as many_relation_id, __register_owned_many as register_owned_many,
         __row_shape_error as row_shape_error, AuthoritativeObject, ContextSource, IntentJournal,
-        IntentReadiness, Plan, ReadContext, Relation, Row, RowCodec, SchemaAuthorityEmpty,
+        IntentReadiness, ReadContext, DetachedReadContext468, Relation, Row, RowCodec, SchemaAuthorityEmpty,
         SchemaAuthorityLeaf, SchemaAuthorityPair, TransactionId, Type, ValueCodec,
     };
 }
@@ -74,12 +85,13 @@ pub mod __private {
 /// object-first root surface and symbolic object proxies.
 pub mod dynamic {
     pub use cfmd_runtime::{
-        BetweenPredicate, EntityRef, EqPredicate, EquivalenceId, Field, FieldId, FieldRule,
+        BetweenPredicate, CompiledI64Pair, CompiledI64PairCommit, CompiledI64PairDelta,
+        CompiledI64PairSnapshot, EntityRef, EqPredicate, EquivalenceId, Field, FieldId, FieldRule,
         FiniteF64, MigrationAccessSubject, MigrationColumnRule, MigrationFieldRule,
         MigrationHistoryPolicy, MigrationModel, MigrationRelationRule, MigrationValueExpr,
-        ModelRuleExpr, OrderComparison, OrderDirection, OrderPredicate, OrderingId, Plan,
+        ModelRuleExpr, OrderComparison, OrderDirection, OrderPredicate, OrderingId,
         PreparedQuery, PreparedTypedQuery, PrimitiveEquivalence, PrimitiveOrdering, Query,
-        QueryNode, QueryNodeKind, QueryWatch, Relation, RelationId, RelationQuery, RelationResult,
+        QueryNode, QueryNodeKind,  Relation, RelationId, RelationQuery, RelationResult,
         RelationSchema, RelationSemantics, Row, RowCodec, ScalarType, SchemaBuilder, SchemaView,
         StructuralEquivalence, Type, TypeId, TypedQuery, Value, VariantTagId, WatchEvent,
     };

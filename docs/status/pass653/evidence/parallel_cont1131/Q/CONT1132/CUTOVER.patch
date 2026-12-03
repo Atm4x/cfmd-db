@@ -1,0 +1,910 @@
+diff --git a/crates/kernel-durability/src/descriptor/causal_checkpoint416.rs b/crates/kernel-durability/src/descriptor/causal_checkpoint416.rs
+index d51bb2f497fbbcd307ab01bac5f96f53bda89d43..ddacb74347a51f6714bd66989cc272080a7f2cb4 100644
+--- a/crates/kernel-durability/src/descriptor/causal_checkpoint416.rs
++++ b/crates/kernel-durability/src/descriptor/causal_checkpoint416.rs
+@@ -1276,7 +1276,7 @@ impl DurableCausalCheckpoint416 {
+         fn aliases(query: &RelExpr) -> Option<usize> {
+             match query {
+                 RelExpr::Scan(_) => Some(1),
+-                RelExpr::Project { input, .. } => aliases(input),
++                RelExpr::Project { input, .. } | RelExpr::FilterEqColumns { input, .. } | RelExpr::FilterEqConst { input, .. } | RelExpr::FilterOrderConst { input, .. } => aliases(input),
+                 RelExpr::JoinEq { left, right, .. } => aliases(left)?.checked_add(aliases(right)?),
+                 _ => None,
+             }
+@@ -1286,14 +1286,14 @@ impl DurableCausalCheckpoint416 {
+             return Err("invalid key product Bag payload or query");
+         }
+         let mut bytes = Vec::with_capacity(104 + payload.len());
+-        bytes.extend_from_slice(b"CFJP1131");
++        bytes.extend_from_slice(b"CFJP1132");
+         bytes.extend_from_slice(&materialization.raw().to_le_bytes());
+         bytes.extend_from_slice(&physical.revision.raw().to_le_bytes());
+         bytes.extend_from_slice(&frontier.to_le_bytes());
+         bytes.extend_from_slice(&Self::domain416(physical));
+         bytes.extend_from_slice(payload);
+         let mut hash=Sha256::new();
+-        hash.update(b"CFMD/key-product-bag/1131/v1");
++        hash.update(b"CFMD/key-product-bag/1132/v1");
+         hash.update(&bytes);
+         hash.update(format!("{query:?}").as_bytes());
+         bytes.extend_from_slice(&hash.finalize());
+@@ -1399,7 +1399,7 @@ impl DurableCausalCheckpoint416 {
+                 }
+                 continue;
+             }
+-            if &image.bytes[..8] == b"CFJP1131" {
++            if &image.bytes[..8] == b"CFJP1132" {
+                 let spec=specs.iter().find(|spec| spec.id==image.materialization).ok_or("direct Join Bag has no query")?;
+                 if image.bytes.len()<120 { return Err("direct Join Bag length invalid"); }
+                 let frontier=u64::from_le_bytes(image.bytes[32..40].try_into().map_err(|_| "direct Join Bag frontier truncated")?);
+diff --git a/crates/kernel-plan/src/runtime_impl/causal_graph_rank1132.rs b/crates/kernel-plan/src/runtime_impl/causal_graph_rank1132.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..83b47fd14dcd512fac1861575e38e417b5efcc21
+--- /dev/null
++++ b/crates/kernel-plan/src/runtime_impl/causal_graph_rank1132.rs
+@@ -0,0 +1,267 @@
++// Equality classes of column origins. Tree messaging is a specialization;
++// cyclic constraints use sparse sum-product elimination on local frequencies.
++#[derive(Debug, Clone, PartialEq, Eq)]
++struct EqualityGraph1132 {
++    bindings: Vec<Vec<(usize, usize)>>,
++    scopes: Vec<Vec<usize>>,
++    elimination: Vec<usize>,
++}
++impl EqualityGraph1132 {
++    fn new(projection: &PayloadProductProjection1130) -> Result<Self, kernel_query::RelQueryError> {
++        fn root(parent: &mut [usize], mut i: usize) -> usize {
++            while parent[i] != i {
++                parent[i] = parent[parent[i]];
++                i = parent[i];
++            }
++            i
++        }
++        let mut columns = BTreeMap::new();
++        for &(l, r) in &projection.tree_edges {
++            for (alias, column) in [l, r] {
++                if projection
++                    .columns
++                    .get(alias)
++                    .is_none_or(|c| column >= c.len())
++                {
++                    return Err(invalid_key_product1127());
++                }
++                let n = columns.len();
++                columns.entry((alias, column)).or_insert(n);
++            }
++        }
++        let mut parent = (0..columns.len()).collect::<Vec<_>>();
++        for &(l, r) in &projection.tree_edges {
++            let a = root(&mut parent, columns[&l]);
++            let b = root(&mut parent, columns[&r]);
++            parent[b] = a;
++        }
++        let mut ids = BTreeMap::new();
++        let mut bindings = vec![Vec::new(); projection.columns.len()];
++        for ((alias, column), i) in columns {
++            let r = root(&mut parent, i);
++            let next = ids.len();
++            let v = *ids.entry(r).or_insert(next);
++            bindings[alias].push((v, column));
++        }
++        let scopes = bindings
++            .iter()
++            .map(|b| {
++                let mut v = b.iter().map(|&(v, _)| v).collect::<Vec<_>>();
++                v.sort_unstable();
++                v.dedup();
++                v
++            })
++            .collect::<Vec<_>>();
++        let mut active = scopes.clone();
++        let mut vars = (0..ids.len()).collect::<Vec<_>>();
++        let mut elimination = Vec::with_capacity(vars.len());
++        while !vars.is_empty() {
++            let scope = |v: usize| {
++                let mut union = active
++                    .iter()
++                    .filter(|s| s.contains(&v))
++                    .flat_map(|s| s.iter().copied())
++                    .collect::<Vec<_>>();
++                union.sort_unstable();
++                union.dedup();
++                union
++            };
++            let (position, &v) = vars
++                .iter()
++                .enumerate()
++                .min_by_key(|&(_, v)| scope(*v).len())
++                .expect("nonempty variables");
++            let mut combined = scope(v);
++            combined.retain(|&x| x != v);
++            active.retain(|s| !s.contains(&v));
++            active.push(combined);
++            vars.swap_remove(position);
++            elimination.push(v);
++        }
++        Ok(Self {
++            bindings,
++            scopes,
++            elimination,
++        })
++    }
++    fn count(&self, tables: &[&TreeTable1131]) -> u128 {
++        let mut factors = self
++            .scopes
++            .iter()
++            .zip(&self.bindings)
++            .zip(tables)
++            .map(|((scope, bindings), table)| {
++                let mut factor = SparseFactor1132 {
++                    scope: scope.clone(),
++                    rows: BTreeMap::new(),
++                };
++                let columns = bindings
++                    .iter()
++                    .map(|&(v, c)| (scope.binary_search(&v).expect("compiled variable"), c))
++                    .collect::<Vec<_>>();
++                let mut key =
++                    Vec::with_capacity_in(scope.len(), cfmd_allocator::MetadataAllocation);
++                key.resize(scope.len(), 0);
++                let mut seen = vec![false; scope.len()];
++                for (values, mass) in *table {
++                    seen.fill(false);
++                    let mut valid = true;
++                    for &(i, c) in &columns {
++                        let value = values[c];
++                        if seen[i] && key[i] != value {
++                            valid = false;
++                            break;
++                        }
++                        key[i] = value;
++                        seen[i] = true;
++                    }
++                    if valid {
++                        factor.add(&key, u128::from(*mass));
++                    }
++                }
++                factor
++            })
++            .collect::<Vec<_>>();
++        for &variable in &self.elimination {
++            if factors.iter().any(|f| f.rows.is_empty()) {
++                return 0;
++            }
++            let mut bucket = Vec::new();
++            let mut rest = Vec::new();
++            for factor in factors {
++                if factor.scope.contains(&variable) {
++                    bucket.push(factor);
++                } else {
++                    rest.push(factor);
++                }
++            }
++            if bucket.is_empty() {
++                return 0;
++            }
++            bucket.sort_by_key(|f| f.rows.len());
++            let mut iter = bucket.into_iter().peekable();
++            let mut joined = iter.next().expect("nonempty bucket");
++            if iter.peek().is_none() {
++                joined = joined.sum_out(variable);
++            } else {
++                while let Some(next) = iter.next() {
++                    joined = joined.multiply(
++                        next,
++                        if iter.peek().is_none() {
++                            Some(variable)
++                        } else {
++                            None
++                        },
++                    );
++                    if joined.rows.is_empty() {
++                        return 0;
++                    }
++                }
++            }
++            rest.push(joined);
++            factors = rest;
++        }
++        factors.into_iter().fold(1, |mass, factor| {
++            tree_mul1131(mass, factor.rows.values().copied().fold(0, tree_add1131))
++        })
++    }
++}
++type SparseKey1132 = Vec<i64, cfmd_allocator::MetadataAllocation>;
++struct SparseFactor1132 {
++    scope: Vec<usize>,
++    rows: BTreeMap<SparseKey1132, u128>,
++}
++impl SparseFactor1132 {
++    fn add(&mut self, key: &SparseKey1132, mass: u128) {
++        if mass == 0 {
++            return;
++        }
++        if let Some(value) = self.rows.get_mut(key) {
++            *value = tree_add1131(*value, mass);
++        } else {
++            self.rows.insert(key.clone(), mass);
++        }
++    }
++    fn sum_out(self, variable: usize) -> Self {
++        let column = self
++            .scope
++            .binary_search(&variable)
++            .expect("eliminated variable");
++        let mut scope = self.scope;
++        scope.remove(column);
++        let mut result = Self {
++            scope,
++            rows: BTreeMap::new(),
++        };
++        for (mut key, mass) in self.rows {
++            key.remove(column);
++            result.add(&key, mass);
++        }
++        result
++    }
++    fn multiply(self, right: Self, eliminate: Option<usize>) -> Self {
++        let common = self
++            .scope
++            .iter()
++            .enumerate()
++            .filter_map(|(i, v)| right.scope.binary_search(v).ok().map(|j| (i, j)))
++            .collect::<Vec<_>>();
++        let mut scope = self
++            .scope
++            .iter()
++            .chain(&right.scope)
++            .copied()
++            .collect::<Vec<_>>();
++        scope.sort_unstable();
++        scope.dedup();
++        scope.retain(|v| Some(*v) != eliminate);
++        let selectors = scope
++            .iter()
++            .map(|v| {
++                self.scope
++                    .binary_search(v)
++                    .map(|i| (true, i))
++                    .unwrap_or_else(|_| {
++                        (false, right.scope.binary_search(v).expect("union variable"))
++                    })
++            })
++            .collect::<Vec<_>>();
++        let mut index = BTreeMap::<
++            SparseKey1132,
++            Vec<(&SparseKey1132, u128), cfmd_allocator::MetadataAllocation>,
++        >::new();
++        let mut key = Vec::with_capacity_in(common.len(), cfmd_allocator::MetadataAllocation);
++        for (r, mass) in &right.rows {
++            key.clear();
++            key.extend(common.iter().map(|&(_, j)| r[j]));
++            if let Some(entries) = index.get_mut(&key) {
++                entries.push((r, *mass));
++            } else {
++                let mut entries = Vec::new_in(cfmd_allocator::MetadataAllocation);
++                entries.push((r, *mass));
++                index.insert(key.clone(), entries);
++            }
++        }
++        let mut result = Self {
++            scope,
++            rows: BTreeMap::new(),
++        };
++        let mut output = Vec::with_capacity_in(selectors.len(), cfmd_allocator::MetadataAllocation);
++        for (l, mass) in self.rows {
++            key.clear();
++            key.extend(common.iter().map(|&(i, _)| l[i]));
++            if let Some(entries) = index.get(&key) {
++                for &(r, other) in entries {
++                    output.clear();
++                    output.extend(
++                        selectors
++                            .iter()
++                            .map(|&(left, i)| if left { l[i] } else { r[i] }),
++                    );
++                    result.add(&output, tree_mul1131(mass, other));
++                }
++            }
++        }
++        result
++    }
++}
+diff --git a/crates/kernel-plan/src/runtime_impl/causal_payload_product1130.rs b/crates/kernel-plan/src/runtime_impl/causal_payload_product1130.rs
+index 07ba7a930451fc6d02324ba7002f3a98ecd7e0bc..7f80d53ae18a09fe92c8731e0017cd9d071dea5c 100644
+--- a/crates/kernel-plan/src/runtime_impl/causal_payload_product1130.rs
++++ b/crates/kernel-plan/src/runtime_impl/causal_payload_product1130.rs
+@@ -2,6 +2,10 @@
+ // equivalence classes are retained. A visible or functionally determined join
+ // key permits threshold indexing; hidden keys use a sparse quotient of local classes.
+ use kernel_query::PayloadProductProjection1130;
++fn product_predicate1132(actual:i64,value:i64,comparison:Option<kernel_query::OrderComparison>)->bool{
++    use kernel_query::OrderComparison::*;
++    match comparison{None=>actual==value,Some(Less)=>actual<value,Some(LessOrEqual)=>actual<=value,Some(Greater)=>actual>value,Some(GreaterOrEqual)=>actual>=value}
++}
+ type PayloadHandle1130 = kernel_types::StableRowHandle;
+ type PayloadPositions1130 = Vec<usize, cfmd_allocator::NativeAllocation>;
+ 
+@@ -86,6 +90,10 @@ impl PayloadInput1130 {
+     }
+     fn from_roles_reusing1131(revision:RevisionId,projection:PayloadProductProjection1130,roles:Vec<Arc<PayloadRole1130>>,previous:Option<&Self>)->Result<Self,kernel_query::RelQueryError>{
+         if roles.len()<2 || roles.len()!=projection.columns.len(){return Err(invalid_key_product1127());}
++        for &(alias,column,value,comparison) in &projection.predicates {
++            let role=roles.get(alias).ok_or_else(invalid_key_product1127)?;
++            if role.classes.keys().any(|class|!class.get(column).is_some_and(|v|product_predicate1132(*v,value,comparison))){return Err(invalid_key_product1127());}
++        }
+         if !projection.tree_edges.is_empty(){
+             let tree=Arc::new(TreeEndpoint1131::new(&projection,&roles,previous.filter(|p|p.projection==projection))?);
+             let mass=tree.mass()?;
+@@ -126,7 +134,7 @@ impl PayloadInput1130 {
+                     roles.push(Arc::clone(&old.roles[i]));continue;
+                 }
+             }
+-            if let Some(j)=(0..i).find(|&j|projection.columns[j]==projection.columns[i]&&roots.get(&plan.aliases[j].0).is_some_and(|r|Arc::ptr_eq(r,root))){
++            if let Some(j)=(0..i).find(|&j|projection.columns[j]==projection.columns[i]&&projection.predicates.is_empty()&&roots.get(&plan.aliases[j].0).is_some_and(|r|Arc::ptr_eq(r,root))){
+                 roles.push(Arc::clone(&roles[j]));continue;
+             }
+             let mut role=PayloadRole1130::default();
+@@ -134,6 +142,7 @@ impl PayloadInput1130 {
+             root.visit_certified_logical_occurrences1039(|handle,row|{
+                 class.clear();
+                 for &column in &projection.columns[i]{let Some(Value::I64(value))=row.get(column) else{return Err(invalid_key_product1127());};class.push(*value);}
++                if projection.predicates.iter().any(|&(alias,column,value,comparison)|alias==i&&!product_predicate1132(class[column],value,comparison)){return Ok(());}
+                 let interned=role.classes.get_key_value(&class).map(|(key,_)|Arc::clone(key)).unwrap_or_else(||Arc::new(class.clone()));
+                 role.push_interned(handle,interned);Ok(())
+             })?;
+@@ -774,7 +783,7 @@ mod cont1128_binary_oracle {
+     type Coord=(Vec<PayloadHandle1130>,kernel_query::Row);
+     fn input(left:&[(i64,i64)],right:&[(i64,i64)],revision:u64)->Arc<PayloadInput1130>{input_projected(left,right,revision,false)}
+     fn input_projected(left:&[(i64,i64)],right:&[(i64,i64)],revision:u64,hidden:bool)->Arc<PayloadInput1130>{
+-        let projection=PayloadProductProjection1130{tree_edges:Vec::new(),columns:vec![vec![0,1],vec![0,1]],output:if hidden{vec![(1,1),(0,1),(1,1)]}else{vec![(0,0),(0,1),(1,1)]}};let mut roles:Vec<PayloadRole1130>=(0..projection.columns.len()).map(|_|PayloadRole1130::default()).collect();
++        let projection=PayloadProductProjection1130{predicates:Vec::new(),tree_edges:Vec::new(),columns:vec![vec![0,1],vec![0,1]],output:if hidden{vec![(1,1),(0,1),(1,1)]}else{vec![(0,0),(0,1),(1,1)]}};let mut roles:Vec<PayloadRole1130>=(0..projection.columns.len()).map(|_|PayloadRole1130::default()).collect();
+         for (role,rows) in roles.iter_mut().zip([left,right]){for (i,&(key,payload)) in rows.iter().enumerate(){let mut values=Vec::new_in(cfmd_allocator::NativeAllocation);values.extend([key,payload]);role.push(PayloadHandle1130{slot:rows.len()-i,generation:revision},values);}}
+         Arc::new(PayloadInput1130::new(RevisionId::new(revision),projection,roles).unwrap())
+     }
+@@ -842,7 +851,7 @@ mod cont1128_binary_oracle {
+         println!("CONT1129_COLLIDING_SIGNATURES roles=4096 output={} delta={} runs={} right_signatures={}",new.mass,section.mass,section.runs.len(),index.axis.signatures.len());
+     }
+     fn stable_input(left:&[(i64,i64)],right:&[(i64,i64)],revision:u64)->Arc<PayloadInput1130>{
+-        let projection=PayloadProductProjection1130{tree_edges:Vec::new(),columns:vec![vec![0,1],vec![0,1]],output:vec![(0,1),(1,1)]};
++        let projection=PayloadProductProjection1130{predicates:Vec::new(),tree_edges:Vec::new(),columns:vec![vec![0,1],vec![0,1]],output:vec![(0,1),(1,1)]};
+         let mut roles:Vec<PayloadRole1130>=(0..projection.columns.len()).map(|_|PayloadRole1130::default()).collect();
+         for (role,rows) in roles.iter_mut().zip([left,right]){for (slot,&(key,payload)) in rows.iter().enumerate(){let mut class=Vec::new_in(cfmd_allocator::NativeAllocation);class.extend([key,payload]);role.push(PayloadHandle1130{slot,generation:1},class);}}
+         Arc::new(PayloadInput1130::new(RevisionId::new(revision),projection,roles).unwrap())
+@@ -891,7 +900,7 @@ mod cont1130_nary_oracle {
+         let columns=rows.iter().enumerate().map(|(i,_)|if omit_middle&&i==1{vec![0]}else{vec![0,1]}).collect::<Vec<_>>();
+         let mut output=columns.iter().enumerate().filter_map(|(i,c)|(c.len()>1).then_some((i,1))).collect::<Vec<_>>();if !hidden{output.push((rows.len()-1,0));}output.push((0,1));
+         let mut roles=Vec::new();for (i,axis) in rows.iter().enumerate(){let mut role=PayloadRole1130::default();for (p,&(key,value)) in axis.iter().enumerate(){let mut class=Vec::new_in(cfmd_allocator::NativeAllocation);class.push(key);if columns[i].len()>1{class.push(value);}role.push(PayloadHandle1130{slot:axis.len()-p,generation:revision},class);}roles.push(role);}
+-        Arc::new(PayloadInput1130::new(RevisionId::new(revision),PayloadProductProjection1130{columns,output,tree_edges:Vec::new()},roles).unwrap())
++        Arc::new(PayloadInput1130::new(RevisionId::new(revision),PayloadProductProjection1130{columns,output,tree_edges:Vec::new(),predicates:Vec::new()},roles).unwrap())
+     }
+     fn explicit(input:&PayloadInput1130)->Vec<Coord>{
+         fn walk(input:&PayloadInput1130,key:Option<i64>,prefix:&mut Vec<usize>,out:&mut Vec<Coord>){let i=prefix.len();if i==input.roles.len(){out.push((input.handles_at(prefix),input.row_at_positions(prefix)));return;}for (p,r) in input.roles[i].rows.iter().enumerate(){if key.is_none_or(|k|k==r.class[0]){prefix.push(p);walk(input,Some(r.class[0]),prefix,out);prefix.pop();}}}
+diff --git a/crates/kernel-plan/src/runtime_impl/causal_tree_rank1131.rs b/crates/kernel-plan/src/runtime_impl/causal_tree_rank1131.rs
+index 549254bae501e0bf80ab09b41084aca156ec9c8a..9b8cc89173c0c54808f8b1459bcc2ba357ff2bb0 100644
+--- a/crates/kernel-plan/src/runtime_impl/causal_tree_rank1131.rs
++++ b/crates/kernel-plan/src/runtime_impl/causal_tree_rank1131.rs
+@@ -5,19 +5,23 @@ const TREE_CAP1131: u128 = u64::MAX as u128 + 1;
+ fn tree_add1131(a:u128,b:u128)->u128 { a.saturating_add(b).min(TREE_CAP1131) }
+ fn tree_mul1131(a:u128,b:u128)->u128 { a.saturating_mul(b).min(TREE_CAP1131) }
+ 
++include!("causal_graph_rank1132.rs");
++
+ #[derive(Debug,Clone,PartialEq,Eq)]
+-struct TreeTopology1131 { children:Vec<Vec<(usize,usize,usize)>> }
++struct TreeTopology1131 { children:Vec<Vec<(usize,usize,usize)>>, graph:EqualityGraph1132, tree:bool }
+ impl TreeTopology1131 {
+     fn new(projection:&PayloadProductProjection1130)->Result<Self,kernel_query::RelQueryError>{
+         let n=projection.columns.len();let mut adj=vec![Vec::new();n];
+-        if n<2||projection.tree_edges.len()+1!=n{return Err(invalid_key_product1127());}
++        if n<2||projection.tree_edges.is_empty(){return Err(invalid_key_product1127());}
++        let graph=EqualityGraph1132::new(projection)?;
++        let mut tree=projection.tree_edges.len()+1==n;
+         for &((a,ac),(b,bc)) in &projection.tree_edges {
+-            if a==b||projection.columns.get(a).is_none_or(|x|ac>=x.len())||projection.columns.get(b).is_none_or(|x|bc>=x.len()){return Err(invalid_key_product1127());}
++            if a==b{tree=false;continue;}
+             adj[a].push((b,ac,bc));adj[b].push((a,bc,ac));
+         }
+         let mut children=vec![Vec::new();n];let mut seen=vec![false;n];seen[0]=true;let mut todo=vec![0];
+         while let Some(a)=todo.pop(){for &(b,ac,bc) in &adj[a]{if !seen[b]{seen[b]=true;todo.push(b);children[a].push((b,ac,bc));}}}
+-        if !seen.iter().all(|&v|v){return Err(invalid_key_product1127());}Ok(Self{children})
++        if !seen.iter().all(|&v|v){return Err(invalid_key_product1127());}Ok(Self{children,graph,tree})
+     }
+     fn message(&self,node:usize,parent_column:Option<usize>,tables:&[&TreeTable1131])->BTreeMap<i64,u128>{
+         let children=self.children[node].iter().map(|&(child,col,child_col)|(col,self.message(child,Some(child_col),tables))).collect::<Vec<_>>();
+@@ -31,20 +35,20 @@ impl TreeTopology1131 {
+     }
+     fn count(&self,tables:&[&TreeTable1131])->u128 {
+         if tables.iter().any(|t|t.is_empty()){return 0;}
+-        self.message(0,None,tables).get(&0).copied().unwrap_or(0)
++        if self.tree{self.message(0,None,tables).get(&0).copied().unwrap_or(0)}else{self.graph.count(tables)}
+     }
+ }
+ 
+ #[derive(Debug,Clone,PartialEq,Eq)]
+ struct TreeGroup1131 {
+     positions:BTreeMap<TreeKey1131,PayloadPositions1130>,
+-    full:TreeTable1131,
++    full:Arc<TreeTable1131>,
+ }
+ impl Default for TreeGroup1131 {
+-    fn default()->Self{Self{positions:BTreeMap::new(),full:Vec::new_in(cfmd_allocator::NativeAllocation)}}
++    fn default()->Self{Self{positions:BTreeMap::new(),full:Arc::new(Vec::new_in(cfmd_allocator::NativeAllocation))}}
+ }
+ impl TreeGroup1131 {
+-    fn finish(&mut self){self.full.clear();self.full.extend(self.positions.iter().map(|(k,p)|(Arc::clone(k),p.len() as u64)));}
++    fn finish(&mut self){let full=Arc::get_mut(&mut self.full).expect("unpublished role group");full.clear();full.extend(self.positions.iter().map(|(k,p)|(Arc::clone(k),p.len() as u64)));}
+     fn bounds(&self,bound:usize)->(TreeTable1131,TreeTable1131){
+         let mut prefix=Vec::new_in(cfmd_allocator::NativeAllocation);let mut fixed=Vec::new_in(cfmd_allocator::NativeAllocation);
+         for (key,positions) in &self.positions{
+@@ -102,13 +106,13 @@ impl TreeEndpoint1131 {
+         let tables=self.roles.iter().map(|r|&r.all).collect::<Vec<_>>();u64::try_from(self.topology.count(&tables)).map_err(|_|invalid_key_product1127())
+     }
+     fn class_count(&self,payloads:&[&TreeKey1131])->u64{
+-        let Some(tables)=self.roles.iter().zip(payloads).map(|(r,p)|r.groups.get(*p).map(|g|&g.full)).collect::<Option<Vec<_>>>()else{return 0;};
++        let Some(tables)=self.roles.iter().zip(payloads).map(|(r,p)|r.groups.get(*p).map(|g|g.full.as_ref())).collect::<Option<Vec<_>>>()else{return 0;};
+         self.topology.count(&tables) as u64
+     }
+     fn class_prefix(&self,payloads:&[&TreeKey1131],bound:&[usize])->u64{
+         let Some(groups)=self.roles.iter().zip(payloads).map(|(r,p)|r.groups.get(*p)).collect::<Option<Vec<_>>>()else{return 0;};
+         let limits=groups.iter().zip(bound).map(|(g,&b)|g.bounds(b)).collect::<Vec<_>>();
+-        let mut total=0u128;let mut tables=groups.iter().map(|g|&g.full).collect::<Vec<_>>();
++        let mut total=0u128;let mut tables=groups.iter().map(|g|g.full.as_ref()).collect::<Vec<_>>();
+         for i in 0..groups.len(){tables[i]=&limits[i].0;total=tree_add1131(total,self.topology.count(&tables));tables[i]=&limits[i].1;}
+         total as u64
+     }
+@@ -120,17 +124,17 @@ impl TreeEndpoint1131 {
+     }
+     fn visit_classes<'a>(&'a self,payloads:&mut Vec<&'a TreeKey1131>,tables:&mut [&'a TreeTable1131],visitor:&mut impl FnMut(&[&'a TreeKey1131])->Result<(),kernel_query::RelQueryError>)->Result<(),kernel_query::RelQueryError>{
+         let i=payloads.len();if i==self.roles.len(){return visitor(payloads);}
+-        for (p,g) in &self.roles[i].groups{tables[i]=&g.full;if self.topology.count(tables)==0{continue;}payloads.push(p);self.visit_classes(payloads,tables,visitor)?;payloads.pop();}
++        for (p,g) in &self.roles[i].groups{tables[i]=g.full.as_ref();if self.topology.count(tables)==0{continue;}payloads.push(p);self.visit_classes(payloads,tables,visitor)?;payloads.pop();}
+         tables[i]=&self.roles[i].all;Ok(())
+     }
+ }
+ 
+ #[derive(Debug,Clone,PartialEq,Eq,PartialOrd,Ord)]
+-struct TreeSignature1131 { full:TreeTable1131, old:TreeTable1131, prefix:TreeTable1131, fixed:TreeTable1131 }
++struct TreeSignature1131 { full:Arc<TreeTable1131>, old:Option<Arc<TreeTable1131>>, prefix:TreeTable1131, fixed:TreeTable1131 }
+ impl TreeSignature1131 {
+     fn new(group:&TreeGroup1131,opposite:Option<&TreeGroup1131>,bound:Option<usize>)->Self{
+         let (prefix,fixed)=bound.map_or_else(||(Vec::new_in(cfmd_allocator::NativeAllocation),Vec::new_in(cfmd_allocator::NativeAllocation)),|b|group.bounds(b));
+-        Self{full:group.full.clone(),old:opposite.map_or_else(||Vec::new_in(cfmd_allocator::NativeAllocation),|g|g.full.clone()),prefix,fixed}
++        Self{full:Arc::clone(&group.full),old:opposite.map(|g|Arc::clone(&g.full)),prefix,fixed}
+     }
+ }
+ type TreeSignatureAxis1131=Vec<(TreeSignature1131,u64),cfmd_allocator::NativeAllocation>;
+@@ -153,8 +157,8 @@ impl TreeRank1131 {
+         TreeSignature1131::new(&role.groups[payload],old.groups.get(payload),Some(left))
+     }
+     fn contribution(topology:&TreeTopology1131,sigs:&[&TreeSignature1131],full_run:bool)->u128{
+-        let mut tables=sigs.iter().map(|s|&s.old).collect::<Vec<_>>();let old=topology.count(&tables);
+-        for (slot,sig) in tables.iter_mut().zip(sigs){*slot=&sig.full;}
++        let empty=Vec::new_in(cfmd_allocator::NativeAllocation);let mut tables=sigs.iter().map(|s|s.old.as_deref().unwrap_or(&empty)).collect::<Vec<_>>();let old=topology.count(&tables);
++        for (slot,sig) in tables.iter_mut().zip(sigs){*slot=sig.full.as_ref();}
+         tables[0]=&sigs[0].prefix;let before=topology.count(&tables);
+         tables[0]=&sigs[0].fixed;let within=if full_run{topology.count(&tables)}else{
+             let mut mass=0;for i in 1..sigs.len(){tables[i]=&sigs[i].prefix;mass=tree_add1131(mass,topology.count(&tables));tables[i]=&sigs[i].fixed;}mass
+@@ -186,7 +190,7 @@ impl PayloadSection1130 {
+         let mut runs=Vec::new_in(cfmd_allocator::NativeAllocation);let mut mass=0u64;let mut cache=BTreeMap::new();
+         for left in 0..source.roles[0].rows.len(){let sig=index.left_signature(tree,left);
+             // Bounded-width signatures only; no output-class combinations retained.
+-            let n=if sig.full.len()==1&&sig.old.len()<=1 {if let Some(&n)=cache.get(&sig){n}else{let n=index.mass_for_signature(tree,&sig)?;cache.insert(sig,n);n}}else{index.mass_for_signature(tree,&sig)?};
++            let n=if sig.full.len()==1&&sig.old.as_ref().is_none_or(|table|table.len()<=1) {if let Some(&n)=cache.get(&sig){n}else{let n=index.mass_for_signature(tree,&sig)?;cache.insert(sig,n);n}}else{index.mass_for_signature(tree,&sig)?};
+             if n!=0{mass=mass.checked_add(n).ok_or_else(invalid_key_product1127)?;runs.push(PayloadRun1130{left,old_count:0,rank:0,mass:n});}
+         }
+         if mass>source.mass{return Err(invalid_key_product1127());}
+@@ -221,7 +225,7 @@ mod cont1131_tree_oracle {
+     fn input(rows:&[Vec<[i64;3]>],revision:u64,edges:&[((usize,usize),(usize,usize))],visible:bool,omit:bool)->Result<Arc<PayloadInput1130>,kernel_query::RelQueryError>{
+         let columns=vec![vec![0,1,2];rows.len()];let mut output=(0..rows.len()).filter(|&i|!omit||i!=1).map(|i|(i,2)).collect::<Vec<_>>();if visible{output.push((1,1));output.push((0,0));}output.push((0,2));
+         let mut roles=Vec::new();for axis in rows{let mut role=PayloadRole1130::default();for (p,row) in axis.iter().enumerate(){let mut class=Vec::new_in(cfmd_allocator::NativeAllocation);class.extend(row);role.push(PayloadHandle1130{slot:axis.len()-p,generation:revision},class);}roles.push(role);}
+-        Ok(Arc::new(PayloadInput1130::new(RevisionId::new(revision),PayloadProductProjection1130{columns,output,tree_edges:edges.to_vec()},roles)?))
++        Ok(Arc::new(PayloadInput1130::new(RevisionId::new(revision),PayloadProductProjection1130{columns,output,tree_edges:edges.to_vec(),predicates:Vec::new()},roles)?))
+     }
+     fn explicit(input:&PayloadInput1130)->Vec<(Vec<usize>,Coord)>{
+         fn walk(input:&PayloadInput1130,prefix:&mut Vec<usize>,out:&mut Vec<(Vec<usize>,Coord)>){let i=prefix.len();if i==input.roles.len(){
+@@ -237,10 +241,21 @@ mod cont1131_tree_oracle {
+         for (pos,_) in expected{let count=expected.iter().filter(|(p,_)|p[0]==pos[0]&&p<pos).count() as u64;assert_eq!(index.rank(tree,pos[0],pos),Some(count));}
+     }
+     #[test]
+-    fn cont1131_tree_signed_fifo_oracle(){
+-        let mut seed=1131u64;let mut draw=||{seed=seed.wrapping_mul(6364136223846793005).wrapping_add(1);(seed>>32) as usize};let mut transitions=0;
++    fn cont1131_tree_signed_fifo_oracle(){tree_graph_oracle1132(false);}
++    #[test]
++    fn cont1132_graph_signed_fifo_oracle(){tree_graph_oracle1132(true);}
++    fn tree_graph_oracle1132(cyclic:bool){
++        let mut seed=if cyclic{1132u64}else{1131u64};let mut draw=||{seed=seed.wrapping_mul(6364136223846793005).wrapping_add(1);(seed>>32) as usize};let mut transitions=0;
+         for arity in [3,4,5]{for visible in [false,true]{for omit in [false,true]{for trial in 0..90u64{
+             let mut edges=vec![((0,0),(1,0)),((1,1),(2,0))];for i in 3..arity{edges.push(((draw()%i,draw()%2),(i,draw()%2)));}
++            if cyclic{
++                // A0=B0, B1=C0, C1=A1: genuine triangle of distinct variables.
++                // Additional paths, duplicate edges, and intra-role equality.
++                edges.push(((2,1),(0,1)));
++                if arity>3{edges.push(((arity-1,1),(0,0)));}
++                if trial%3==0{edges.push(((1,0),(1,1)));}
++                if trial%5==0{edges.push(edges[0]);}
++            }
+             let mut make=|rev|{let rows=(0..arity).map(|_|{let n=draw()%5;(0..n).map(|_|[(draw()%2) as i64,(draw()%2) as i64,(draw()%3) as i64]).collect::<Vec<_>>()}).collect::<Vec<_>>();input(&rows,rev,&edges,visible,omit).unwrap()};
+             let mut old=make(trial*4+1);let mut previous=explicit(&old);assert_eq!(old.mass,previous.len() as u64);let mut live=previous.iter().map(|(_,c)|c.clone()).collect::<Vec<_>>();let mut owner=PayloadChronology1130::seed(&old);let mut frontier=old.mass;
+             for step in 2..=4{let new=make(trial*4+step);let next=explicit(&new);assert_eq!(new.mass,next.len() as u64);let plus=surplus(&next,&previous);let minus=surplus(&previous,&next);
+@@ -250,7 +265,14 @@ mod cont1131_tree_oracle {
+                 let encoded=successor.encode().unwrap();let recovered=PayloadChronology1130::decode(&encoded,f,new.revision,&new).unwrap();assert_eq!(recovered,successor);assert_eq!(recovered.live_entries().unwrap().into_iter().map(|(_,h,r)|(h,r)).collect::<Vec<_>>(),live);
+                 owner=successor;frontier=f;old=new;previous=next;transitions+=1;
+             }
+-        }}}}println!("CONT1131_TREE_ORACLE transitions={transitions} signed_sections={} PASS",transitions*2);
++        }}}}println!("TREE_GRAPH_ORACLE cyclic={cyclic} transitions={transitions} signed_sections={} PASS",transitions*2);
++    }
++    #[test]
++    fn cont1132_graph_overflow_and_empty_cycle(){
++        let n=11;let mut edges=(1..n).map(|i|((i-1,1),(i,0))).collect::<Vec<_>>();edges.push(((n-1,1),(0,0)));
++        let mut rows=vec![vec![[0,0,0];64];n];assert!(input(&rows,1,&edges,false,false).is_err());
++        rows[0]=vec![[1,0,0];64];let zero=input(&rows,2,&edges,false,false).unwrap();assert_eq!(zero.mass,0);
++        rows[0]=vec![[0,0,0]];rows[1]=vec![[0,0,0]];let valid=input(&rows,3,&edges,false,false).unwrap();assert_eq!(valid.mass,1u64<<54);
+     }
+     #[test]
+     fn cont1131_tree_overflow_and_zero_message(){
+diff --git a/crates/kernel-plan/src/runtime_impl/owner_types.rs b/crates/kernel-plan/src/runtime_impl/owner_types.rs
+index e7bb30d6164909ba124dc84c915d2cb53f0fe430..bec7b0a18c8b44e1bfa734cde0756d41cf320be2 100644
+--- a/crates/kernel-plan/src/runtime_impl/owner_types.rs
++++ b/crates/kernel-plan/src/runtime_impl/owner_types.rs
+@@ -3161,7 +3161,7 @@ impl<R: kernel_revision::RevisionSemanticAuthority> RuntimeRevisionBundle<R> {
+     ) -> Result<(), PhysicalExecutionError> {
+         bundle.validate416(physical, &self.durable_materialization_specs())
+             .map_err(|_| PhysicalExecutionError::UnsupportedPhysicalPlan)?;
+-        if bundle.images.iter().any(|image| image.bytes.starts_with(b"CFGP7991") || image.bytes.starts_with(b"CFGC1118") || image.bytes.starts_with(b"CFSF1121") || image.bytes.starts_with(b"CFBL1125") || image.bytes.starts_with(b"CFJP1131"))
++        if bundle.images.iter().any(|image| image.bytes.starts_with(b"CFGP7991") || image.bytes.starts_with(b"CFGC1118") || image.bytes.starts_with(b"CFSF1121") || image.bytes.starts_with(b"CFBL1125") || image.bytes.starts_with(b"CFJP1132"))
+             && (self.physical.revision() != physical.revision
+                 || self.revision.semantic_context().schema.revision != physical.schema_revision
+                 || self.physical.durable_physical_images324()? != physical.relations)
+@@ -3206,7 +3206,7 @@ impl<R: kernel_revision::RevisionSemanticAuthority> RuntimeRevisionBundle<R> {
+                 return Err(PhysicalExecutionError::UnsupportedPhysicalPlan);
+             };
+             let query = &root.static_owner.query;
+-            if encoded.bytes.starts_with(b"CFJP1131") {
++            if encoded.bytes.starts_with(b"CFJP1132") {
+                 let _phase=cfmd_allocator::AllocationPhase::start("key_product1127_recovery");
+                 if !root.observation_plan.certifies_key_product1127(query,self.revision.semantic_context()) {
+                     return Err(PhysicalExecutionError::UnsupportedPhysicalPlan);
+diff --git a/crates/kernel-plan/src/test_parts/direct_join1126.rs b/crates/kernel-plan/src/test_parts/direct_join1126.rs
+index 01c88be991c4134f9f252d8c4ebe23ab56ebe455..e0e24fbc6783bddd0564c5bcccc2516bbb4d87e3 100644
+--- a/crates/kernel-plan/src/test_parts/direct_join1126.rs
++++ b/crates/kernel-plan/src/test_parts/direct_join1126.rs
+@@ -32,7 +32,7 @@ fn cont1126_join_case(mode:u64,staged:bool,passthrough:bool,forced:Option<&std::
+     let image=bundle.durable_physical_checkpoint188().unwrap();
+     let issued=bundle.durable_causal_checkpoint416(&image,&registry).unwrap().unwrap();
+     for (&id,query) in ids.iter().zip(&queries) {
+-        let typed=issued.images.iter().find(|i|i.materialization==id).unwrap();assert!(typed.bytes.starts_with(b"CFJP1131"));
++        let typed=issued.images.iter().find(|i|i.materialization==id).unwrap();assert!(typed.bytes.starts_with(b"CFJP1132"));
+         let frontier=u64::from_le_bytes(typed.bytes[32..40].try_into().unwrap());
+         let payload=&typed.bytes[72..typed.bytes.len()-32];
+         let mut invalid_handle=payload.to_vec();invalid_handle[32..40].copy_from_slice(&u64::MAX.to_le_bytes());
+diff --git a/crates/kernel-plan/src/test_parts/key_product1127.rs b/crates/kernel-plan/src/test_parts/key_product1127.rs
+index 3f75c286c17b05fc3ba9d24835d861292f0904ea..172eb9f21f744e483f78229b04019481120cbcff 100644
+--- a/crates/kernel-plan/src/test_parts/key_product1127.rs
++++ b/crates/kernel-plan/src/test_parts/key_product1127.rs
+@@ -13,6 +13,29 @@ fn cont1131_tree_coordinates(root:&crate::DirectRelationSetRoot,left:SemanticId,
+     }
+     let mut out=Vec::new();enumerate(&axes,&mut Vec::new(),hidden,&mut out);out
+ }
++fn cont1132_graph_queries(left:SemanticId,right:SemanticId,eq:SemanticId,order:SemanticId,hidden:bool)->[RelExpr;2]{
++    let mut queries=cont1131_tree_queries(left,right,eq,hidden);
++    for (i,query) in queries.iter_mut().enumerate(){
++        let RelExpr::Project{input,..}=query else{unreachable!()};
++        let filter=RelExpr::FilterEqColumns{input:input.clone(),left_column:if i==0{1}else{1},right_column:if i==0{5}else{2},equivalence:eq};
++        *input=Box::new(if i==0{RelExpr::FilterOrderConst{input:Box::new(filter),column:0,value:Value::I64(1),ordering:order,comparison:kernel_query::OrderComparison::GreaterOrEqual}}
++            else{RelExpr::FilterEqConst{input:Box::new(filter),column:2,value:Value::I64(1),equivalence:eq}});
++    }
++    queries
++}
++fn cont1132_graph_coordinates(root:&crate::DirectRelationSetRoot,left:SemanticId,right:SemanticId,index:usize,hidden:bool)->Vec<ProductCoordinate1127>{
++    let aliases=if index==0{vec![left,right,left]}else{vec![left,right,left,right]};
++    let axes=aliases.iter().map(|&id|{let r=root.relation(id).unwrap();r.occurrence().iter_occurrence_handles_in_logical_order().map(|h|{let row=r.row(h).unwrap();let Value::I64(p)=row[0]else{panic!("payload")};let Value::I64(k)=row[1]else{panic!("key")};(h,p,k)}).collect::<Vec<_>>()}).collect::<Vec<_>>();
++    fn walk(axes:&[Vec<(kernel_types::StableRowHandle,i64,i64)>],prefix:&mut Vec<(kernel_types::StableRowHandle,i64,i64)>,hidden:bool,out:&mut Vec<ProductCoordinate1127>){
++        if prefix.len()==axes.len(){
++            let valid=if prefix.len()==3{prefix[0].2==prefix[1].2&&prefix[1].1==prefix[2].1&&prefix[0].2==prefix[2].2&&prefix[0].1>=1}
++            else{prefix[1].2==prefix[2].2&&prefix[2].1==prefix[3].1&&prefix[0].2==prefix[3].2&&prefix[0].1==prefix[1].1&&prefix[1].1==1};
++            if valid{let mut row=prefix.iter().map(|v|Value::I64(v.1)).collect::<Vec<_>>();if !hidden{row.push(Value::I64(prefix[0].2));}else if prefix.len()==3{row.push(Value::I64(prefix[0].1));}out.push((prefix.iter().map(|v|v.0).collect(),row));}return;
++        }
++        for &v in &axes[prefix.len()]{prefix.push(v);walk(axes,prefix,hidden,out);prefix.pop();}
++    }
++    let mut out=Vec::new();walk(&axes,&mut Vec::new(),hidden,&mut out);out
++}
+ type ProductCoordinate1127 = (Vec<kernel_types::StableRowHandle>, kernel_query::Row);
+ 
+ fn cont1127_product_queries(left: SemanticId, right: SemanticId, eq: SemanticId) -> [RelExpr;2] {
+@@ -77,9 +100,12 @@ fn cont1130_product_case(mode:u64,staged:bool,passthrough:bool,forced:Option<&st
+     cont1131_product_case(mode,staged,passthrough,forced,payload,binary,hidden,nary,false);
+ }
+ fn cont1131_product_case(mode:u64,staged:bool,passthrough:bool,forced:Option<&std::path::Path>,payload:bool,binary:bool,hidden:bool,nary:bool,multi:bool){
++    cont1132_product_case(mode,staged,passthrough,forced,payload,binary,hidden,nary,multi,false);
++}
++fn cont1132_product_case(mode:u64,staged:bool,passthrough:bool,forced:Option<&std::path::Path>,payload:bool,binary:bool,hidden:bool,nary:bool,multi:bool,cyclic:bool){
+     use crate::SourceIssuedFiniteRelationEdit657;
+-    let base=(if multi{if hidden{1_654_000}else{1_650_000}}else if nary{if hidden{1_642_000}else{1_638_000}}else if hidden{1_634_000}else if binary {1_629_000} else if payload {1_628_000} else {1_627_000})+mode*1000+u64::from(staged)*100+u64::from(passthrough)*10;
+-    let (mut context,registry,left,right,eq)=two_relation_context();let other=sid(base+80);let extra=sid(base+81);
++    let base=(if cyclic{if hidden{1_664_000}else{1_660_000}}else if multi{if hidden{1_654_000}else{1_650_000}}else if nary{if hidden{1_642_000}else{1_638_000}}else if hidden{1_634_000}else if binary {1_629_000} else if payload {1_628_000} else {1_627_000})+mode*1000+u64::from(staged)*100+u64::from(passthrough)*10;
++    let (mut context,mut registry,left,right,eq)=two_relation_context();let order=sid(1_669_999);if cyclic{context.environment.pin_module(order,registry.install_ordering(kernel_semantics::OrderingModule::I64Ascending));}let other=sid(base+80);let extra=sid(base+81);
+     let def=|id|RelationDef{id,columns:vec![TypeExpr::Scalar(ScalarType::I64);2],semantics:RelationSemantics::Bag{column_equivalences:vec![eq;2]}};
+     context.schema=Schema::new(context.schema.revision);
+     for relation in [left,right]{context.schema.define_relation(def(relation)).unwrap();}
+@@ -97,11 +123,11 @@ fn cont1131_product_case(mode:u64,staged:bool,passthrough:bool,forced:Option<&st
+         let RelExpr::Project{columns,..}=&mut queries[0] else{unreachable!()};*columns=vec![0,3,0,5];
+         let RelExpr::Project{columns,..}=&mut queries[1] else{unreachable!()};*columns=vec![1,1,1];
+     }
+-    if multi{queries=cont1131_tree_queries(left,right,eq,hidden);}
+-    let coordinate_oracle=|root:&crate::DirectRelationSetRoot,i|if multi{cont1131_tree_coordinates(root,left,right,i,hidden)}else{cont1130_product_coordinates(root,left,right,i,payload,binary,hidden,nary)};
++    if cyclic{queries=cont1132_graph_queries(left,right,eq,order,hidden);}else if multi{queries=cont1131_tree_queries(left,right,eq,hidden);}
++    let coordinate_oracle=|root:&crate::DirectRelationSetRoot,i|if cyclic{cont1132_graph_coordinates(root,left,right,i,hidden)}else if multi{cont1131_tree_coordinates(root,left,right,i,hidden)}else{cont1130_product_coordinates(root,left,right,i,payload,binary,hidden,nary)};
+     for (i,query) in queries.iter().enumerate(){
+         let plan=kernel_query::WorkloadSelectedObservationPlan::key_product_plan1127(query,&context).unwrap();
+-        assert_eq!(plan.aliases,if multi{assert_eq!(plan.payload_projection.as_ref().unwrap().tree_edges.len(),if i==0{2}else{3});if i==0{vec![(left,1),(right,1),(left,0)]}else{vec![(left,1),(right,1),(left,1),(right,0)]}}else if binary{if i==0{vec![(left,1),(right,1)]}else{vec![(left,1),(left,1)]}}else if i==0{vec![(left,1),(right,1),(left,1)]}else{vec![(left,1),(right,1),(left,1),(right,1)]});assert_eq!(plan.payload_projection.is_some(),binary||nary);
++        assert_eq!(plan.aliases,if multi{assert_eq!(plan.payload_projection.as_ref().unwrap().tree_edges.len(),if i==0{2+usize::from(cyclic)}else{3+usize::from(cyclic)});if i==0{vec![(left,1),(right,1),(left,0)]}else{vec![(left,1),(right,1),(left,1),(right,0)]}}else if binary{if i==0{vec![(left,1),(right,1)]}else{vec![(left,1),(left,1)]}}else if i==0{vec![(left,1),(right,1),(left,1)]}else{vec![(left,1),(right,1),(left,1),(right,1)]});assert_eq!(plan.payload_projection.is_some(),binary||nary);
+         assert_eq!(plan.output_width,if i==0{4}else if nary{if hidden{4}else{5}}else{3});
+     }let ids=[MaterializationId::new(u128::from(base+1)),MaterializationId::new(u128::from(base+2))];
+     let specs=ids.iter().zip(&queries).map(|(&id,query)|RuntimeMaterializationSpec{id,query:query.clone()}).collect::<Vec<_>>();
+@@ -124,12 +150,13 @@ fn cont1131_product_case(mode:u64,staged:bool,passthrough:bool,forced:Option<&st
+     let image=bundle.durable_physical_checkpoint188().unwrap();
+     let issued=bundle.durable_causal_checkpoint416(&image,&registry).unwrap().unwrap();
+     for (&id,query) in ids.iter().zip(&queries) {
+-        let typed=issued.images.iter().find(|i|i.materialization==id).unwrap();assert!(typed.bytes.starts_with(b"CFJP1131"));
++        let typed=issued.images.iter().find(|i|i.materialization==id).unwrap();assert!(typed.bytes.starts_with(b"CFJP1132"));
+         let frontier=u64::from_le_bytes(typed.bytes[32..40].try_into().unwrap());
+         let payload=&typed.bytes[72..typed.bytes.len()-32];
+         let mut invalid_handle=payload.to_vec();invalid_handle[32..40].copy_from_slice(&u64::MAX.to_le_bytes());
+         let first_role_len=u64::from_le_bytes(payload[24..32].try_into().unwrap()) as usize;
+-        let second_handle=40+first_role_len*if binary||nary{32}else{16};
++        let width=kernel_query::WorkloadSelectedObservationPlan::key_product_plan1127(query,&context).unwrap().payload_projection.map_or(0,|p|p.columns[0].len());
++        let second_handle=40+first_role_len*(16+8*width);
+         let mut invalid_second=payload.to_vec();invalid_second[second_handle..second_handle+8].copy_from_slice(&u64::MAX.to_le_bytes());
+         for (wrong_frontier,wrong_payload) in [(frontier-1,payload),(frontier+1,payload),(frontier,&payload[..payload.len()-1]),(frontier,invalid_handle.as_slice()),(frontier,invalid_second.as_slice())] {
+             let mut forged=issued.clone();
+@@ -139,7 +166,7 @@ fn cont1131_product_case(mode:u64,staged:bool,passthrough:bool,forced:Option<&st
+         }
+     }
+     bundle.import_causal_checkpoint416(&issued,&image,&registry).unwrap();
+-    let dir=durable_test_dir(&format!("cont1131-product-{mode}-{staged}-{passthrough}-{payload}-{binary}-{hidden}-{nary}-{multi}"));let file=forced.map(std::path::Path::to_path_buf).unwrap_or_else(||if mode==0{dir}else{dir.with_extension("cfmd")});
++    let dir=durable_test_dir(&format!("cont1131-product-{mode}-{staged}-{passthrough}-{payload}-{binary}-{hidden}-{nary}-{multi}-{cyclic}"));let file=forced.map(std::path::Path::to_path_buf).unwrap_or_else(||if mode==0{dir}else{dir.with_extension("cfmd")});
+     let storage=RuntimeStorageOptions::new(if mode==0{RuntimeDurabilityBackend::Directory}else{RuntimeDurabilityBackend::SingleFile}).with_encryption(cont1115_bootstrap_encryption(mode));
+     let full=DurableRuntime::create_with_storage_options(bundle,&file,&registry,&storage).unwrap();full.checkpoint().unwrap();let native=full.into_rowless_authority().unwrap();
+     let get=|head:&RuntimeRevisionBundle<kernel_revision::RowlessRevisionCandidate>,relation:SemanticId,key:i64|{let leaf=head.physical_direct_root().relation(relation).unwrap();leaf.occurrence().iter_occurrence_handles_in_logical_order().find(|h|leaf.row(*h)==Some(row(key))).unwrap()};
+@@ -222,7 +249,7 @@ fn cont1131_product_case(mode:u64,staged:bool,passthrough:bool,forced:Option<&st
+     drop(cold);
+     if binary||nary {let cold=cont1115_bootstrap_open(&file,mode);verify(&cold,&expected,&coordinates);drop(cold);}
+     if mode==0{std::fs::remove_dir_all(&file).unwrap()}else{std::fs::remove_file(&file).unwrap()};
+-    println!("CONT1128_KEY_PRODUCT mode={mode} staged={staged} passthrough={passthrough} payload={payload} binary={binary} nary={nary} hidden={hidden} multi={multi} two_queries retry=2 cold=2 PASS");
++    println!("CONT1128_KEY_PRODUCT mode={mode} staged={staged} passthrough={passthrough} payload={payload} binary={binary} nary={nary} hidden={hidden} multi={multi} cyclic={cyclic} two_queries retry=2 cold=2 PASS");
+ }
+ #[test]
+ fn cont1127_product_transformed_migration(){for mode in 0..3{for staged in [false,true]{cont1127_product_case(mode,staged,false,None,false,false);}}}
+@@ -292,7 +319,8 @@ fn cont1127_product_crash_worker(){
+     let binary=std::env::var_os("CFMD_PRODUCT_BINARY1128").is_some_and(|v|v=="1");
+     let nary=std::env::var_os("CFMD_PRODUCT_NARY1130").is_some_and(|v|v=="1");
+     let multi=std::env::var_os("CFMD_PRODUCT_TREE1131").is_some_and(|v|v=="1");
+-    if multi{cont1131_product_case(mode,true,false,Some(std::path::Path::new(&file)),true,false,true,true,true);}else if nary {cont1130_product_case(mode,true,false,Some(std::path::Path::new(&file)),true,false,true,true);}else{cont1127_product_case(mode,true,false,Some(std::path::Path::new(&file)),binary,binary);}
++    let cyclic=std::env::var_os("CFMD_PRODUCT_GRAPH1132").is_some_and(|v|v=="1");
++    if cyclic{cont1132_product_case(mode,true,false,Some(std::path::Path::new(&file)),true,false,true,true,true,true);}else if multi{cont1131_product_case(mode,true,false,Some(std::path::Path::new(&file)),true,false,true,true,true);}else if nary {cont1130_product_case(mode,true,false,Some(std::path::Path::new(&file)),true,false,true,true);}else{cont1127_product_case(mode,true,false,Some(std::path::Path::new(&file)),binary,binary);}
+     panic!("Join worker missed crash boundary");
+ }
+ #[test]
+@@ -305,27 +333,31 @@ fn cont1128_binary_crash_matrix(){cont1127_product_crash_matrix_case(true,false)
+ fn cont1127_product_crash_matrix_case(binary:bool,nary:bool){cont1131_product_crash_matrix_case(binary,nary,false);}
+ #[cfg(target_os="linux")]
+ fn cont1131_product_crash_matrix_case(binary:bool,nary:bool,multi:bool){
++    cont1132_product_crash_matrix_case(binary,nary,multi,false);
++}
++#[cfg(target_os="linux")]
++fn cont1132_product_crash_matrix_case(binary:bool,nary:bool,multi:bool,cyclic:bool){
+     for mode in 0..3u64 {for point in ["extent_reserved","extent_staged","before_prepare","after_prepare","after_commit"] {
+-        let base=(if multi{1_654_000}else if nary{1_642_000}else if binary{1_629_000}else{1_627_000})+mode*1000+100;
+-        let dir=durable_test_dir(&format!("cont1127-crash-{mode}-{point}-{binary}-{nary}-{multi}"));let file=if mode==0{dir.clone()}else{dir.with_extension("cfmd")};let marker=dir.with_extension("product-marker1127");
++        let base=(if cyclic{1_664_000}else if multi{1_654_000}else if nary{1_642_000}else if binary{1_629_000}else{1_627_000})+mode*1000+100;
++        let dir=durable_test_dir(&format!("cont1127-crash-{mode}-{point}-{binary}-{nary}-{multi}-{cyclic}"));let file=if mode==0{dir.clone()}else{dir.with_extension("cfmd")};let marker=dir.with_extension("product-marker1127");
+         let mut child=std::process::Command::new(std::env::current_exe().unwrap()).arg("--exact").arg("tests::cont1127_product_crash_worker").arg("--nocapture")
+-            .env("CFMD_PRODUCT_WORKER1127",&file).env("CFMD_PRODUCT_MODE1127",mode.to_string()).env("CFMD_PRODUCT_BINARY1128",if binary{"1"}else{"0"}).env("CFMD_PRODUCT_NARY1130",if nary{"1"}else{"0"}).env("CFMD_PRODUCT_TREE1131",if multi{"1"}else{"0"}).env("CFMD_NATIVE_MIGRATION_FAULT630",point).env("CFMD_NATIVE_MIGRATION_FAULT_ATTEMPT1107","2").env("CFMD_NATIVE_MIGRATION_MARKER630",&marker).spawn().unwrap();
++            .env("CFMD_PRODUCT_WORKER1127",&file).env("CFMD_PRODUCT_MODE1127",mode.to_string()).env("CFMD_PRODUCT_BINARY1128",if binary{"1"}else{"0"}).env("CFMD_PRODUCT_NARY1130",if nary{"1"}else{"0"}).env("CFMD_PRODUCT_TREE1131",if multi{"1"}else{"0"}).env("CFMD_PRODUCT_GRAPH1132",if cyclic{"1"}else{"0"}).env("CFMD_NATIVE_MIGRATION_FAULT630",point).env("CFMD_NATIVE_MIGRATION_FAULT_ATTEMPT1107","2").env("CFMD_NATIVE_MIGRATION_MARKER630",&marker).spawn().unwrap();
+         let until=std::time::Instant::now()+std::time::Duration::from_secs(30);
+         while !marker.is_file(){if let Some(status)=child.try_wait().unwrap(){panic!("Join child exited before {mode}/{point}: {status}");}if std::time::Instant::now()>=until{child.kill().unwrap();child.wait().unwrap();panic!("Join killpoint timeout {mode}/{point}");}std::thread::sleep(std::time::Duration::from_millis(5));}
+         child.kill().unwrap();child.wait().unwrap();std::fs::remove_file(marker).unwrap();
+         let migrated=point=="after_commit";let cold=cont1115_bootstrap_open(&file,mode);let head=cold.snapshot().unwrap();let context=head.source_semantic_context460();
+         assert_eq!(head.revision_id(),RevisionId::new(base+3+u64::from(migrated)));assert_eq!(context.schema.revision,SchemaRevisionId::new(if migrated{base+5}else{200}));
+-        let (mut source_context,registry,left,right,eq)=two_relation_context();let row=|n|vec![Value::I64(if binary||nary {n%2}else{n+100}),Value::I64(n)];let variant=|n|vec![Value::I64(if binary||nary{2+n%2}else{n-100}),Value::I64(n)];
++        let (mut source_context,mut registry,left,right,eq)=two_relation_context();let order=sid(1_669_999);if cyclic{source_context.environment.pin_module(order,registry.install_ordering(kernel_semantics::OrderingModule::I64Ascending));}let row=|n|vec![Value::I64(if binary||nary {n%2}else{n+100}),Value::I64(n)];let variant=|n|vec![Value::I64(if binary||nary{2+n%2}else{n-100}),Value::I64(n)];
+         source_context.schema=Schema::new(source_context.schema.revision);
+         for relation in [left,right]{source_context.schema.define_relation(RelationDef{id:relation,columns:vec![TypeExpr::Scalar(ScalarType::I64);2],semantics:RelationSemantics::Bag{column_equivalences:vec![eq;2]}}).unwrap();}
+-        let queries=if multi{cont1131_tree_queries(left,right,eq,true)}else if nary{let mut q=cont1127_product_queries(left,right,eq);if let RelExpr::Project{columns,..}=&mut q[0]{*columns=vec![0,2,4,0];}if let RelExpr::Project{columns,..}=&mut q[1]{*columns=vec![1,2,4,6];}q}else if binary {let join=|r|RelExpr::JoinEq{left:Box::new(RelExpr::Scan(left)),right:Box::new(RelExpr::Scan(r)),left_column:1,right_column:1,equivalence:eq};[join(right),RelExpr::Project{input:Box::new(join(left)),columns:vec![2,1,0]}]}else{cont1127_product_queries(left,right,eq)};
++        let queries=if cyclic{cont1132_graph_queries(left,right,eq,order,true)}else if multi{cont1131_tree_queries(left,right,eq,true)}else if nary{let mut q=cont1127_product_queries(left,right,eq);if let RelExpr::Project{columns,..}=&mut q[0]{*columns=vec![0,2,4,0];}if let RelExpr::Project{columns,..}=&mut q[1]{*columns=vec![1,2,4,6];}q}else if binary {let join=|r|RelExpr::JoinEq{left:Box::new(RelExpr::Scan(left)),right:Box::new(RelExpr::Scan(r)),left_column:1,right_column:1,equivalence:eq};[join(right),RelExpr::Project{input:Box::new(join(left)),columns:vec![2,1,0]}]}else{cont1127_product_queries(left,right,eq)};
+         let mut l=vec![row(7),row(8),variant(7),row(9),row(8)];let mut r=vec![row(8),row(7),variant(8),row(7)];let mut states=vec![(l.clone(),r.clone())];l.remove(1);r.push(row(7));states.push((l.clone(),r.clone()));r.remove(0);l.push(row(8));states.push((l.clone(),r.clone()));l.push(row(9));r.push(row(9));states.push((l.clone(),r.clone()));
+         for (i,q) in queries.iter().enumerate(){let mut expected=Vec::new();let mut old=Vec::new();for (l,r) in &states{let mut model=kernel_model::FiniteModel::default();model.relations.insert(left,l.clone());model.relations.insert(right,r.clone());let new=q.evaluate(&model,&source_context,&registry).unwrap().into_rows();let (removed,inserted)=cont1126_net_join_delta(&old,&new);for value in removed{let pos=expected.iter().position(|v|*v==value).unwrap();expected.remove(pos);}expected.extend(inserted);old=new;}
+             if migrated{let mut model=kernel_model::FiniteModel::default();model.relations.insert(left,l.iter().chain(&l).cloned().collect());model.relations.insert(right,r.clone());expected=q.evaluate(&model,context,cold.semantic_registry()).unwrap().into_rows();}
+             let id=MaterializationId::new(u128::from(base+1+i as u64));assert_eq!(head.materialization(id).unwrap().output_value(context,cold.semantic_registry()).unwrap().rows(),expected,"{mode}/{point}/{i}");
+-            if migrated{cont1127_check_coordinates(head.materialization(id).unwrap(),&if multi{cont1131_tree_coordinates(head.physical_direct_root(),left,right,i,true)}else{cont1130_product_coordinates(head.physical_direct_root(),left,right,i,binary||nary,binary,nary,nary)});}
++            if migrated{cont1127_check_coordinates(head.materialization(id).unwrap(),&if cyclic{cont1132_graph_coordinates(head.physical_direct_root(),left,right,i,true)}else if multi{cont1131_tree_coordinates(head.physical_direct_root(),left,right,i,true)}else{cont1130_product_coordinates(head.physical_direct_root(),left,right,i,binary||nary,binary,nary,nary)});}
+         }
+-        assert!(head.root().violation_state().is_zero());drop(head);drop(cold);if mode==0{std::fs::remove_dir_all(&file).unwrap()}else{std::fs::remove_file(&file).unwrap()};println!("CONT1127_PRODUCT_CRASH mode={mode} point={point} binary={binary} nary={nary} multi={multi} PASS");
++        assert!(head.root().violation_state().is_zero());drop(head);drop(cold);if mode==0{std::fs::remove_dir_all(&file).unwrap()}else{std::fs::remove_file(&file).unwrap()};println!("CONT1127_PRODUCT_CRASH mode={mode} point={point} binary={binary} nary={nary} multi={multi} cyclic={cyclic} PASS");
+     }}
+ }
+ 
+@@ -514,3 +546,68 @@ fn cont1131_tree_large_runtime(){
+     let cold=cont1115_bootstrap_open(&file,0);assert_eq!(stats(&cold),after);cold.checkpoint_rowless458().unwrap();cold.compact_obsolete_generations_rowless456().unwrap();drop(cold);let cold=cont1115_bootstrap_open(&file,0);assert_eq!(stats(&cold),after);drop(cold);std::fs::remove_dir_all(&file).unwrap();
+     println!("CONT1131_TREE_RUNTIME before={before:?} after={after:?} ranges={ranges}");
+ }
++
++#[test]
++fn cont1132_graph_transformed_migration(){for mode in 0..3{for staged in [false,true]{for hidden in [false,true]{cont1132_product_case(mode,staged,false,None,true,false,hidden,true,true,true);}}}}
++#[test]
++fn cont1132_graph_passthrough_migration(){for mode in 0..3{for staged in [false,true]{for hidden in [false,true]{cont1132_product_case(mode,staged,true,None,true,false,hidden,true,true,true);}}}}
++#[test]
++#[cfg(target_os="linux")]
++fn cont1132_graph_crash_matrix(){cont1132_product_crash_matrix_case(false,true,true,true);}
++
++#[test]
++fn cont1132_graph_large_runtime(){
++    use crate::SourceIssuedFiniteRelationEdit657;
++    let base=1_669_100;let (mut context,registry,left,right,eq)=two_relation_context();
++    context.schema=Schema::new(context.schema.revision);for relation in [left,right]{context.schema.define_relation(RelationDef{id:relation,columns:vec![TypeExpr::Scalar(ScalarType::I64);3],semantics:RelationSemantics::Bag{column_equivalences:vec![eq;3]}}).unwrap();}
++    let id=MaterializationId::new(u128::from(base+1));let join=|l,r,lc,rc|RelExpr::JoinEq{left:Box::new(l),right:Box::new(r),left_column:lc,right_column:rc,equivalence:eq};
++    let joined=join(join(RelExpr::Scan(left),RelExpr::Scan(right),0,0),RelExpr::Scan(left),4,0);
++    let cyclic=RelExpr::FilterEqColumns{input:Box::new(joined),left_column:1,right_column:7,equivalence:eq};
++    let query=RelExpr::Project{input:Box::new(cyclic),columns:vec![2,5,8]};
++    let row=|n:i64|vec![Value::I64(0),Value::I64(0),Value::I64(n)];
++    let mut model=kernel_model::FiniteModel::default();let mut physical=PhysicalStore::default();let mut layouts=BTreeMap::new();
++    for (relation,n) in [(left,4096),(right,2048)]{let rows=(0..n).map(row).collect::<Vec<_>>();model.relations.insert(relation,rows.clone());physical.install(relation,LayoutBinding::RECOVERY_ROW_STORE,NativeRelation::row_store(rows)).unwrap();layouts.insert(relation,LayoutBinding::RECOVERY_ROW_STORE);}
++    let revision=kernel_revision::Revision::build(RevisionId::new(base),&context,&registry,kernel_model::DatabaseState{model,..Default::default()}).unwrap();
++    let plan=kernel_query::WorkloadSelectedObservationPlan::key_product_plan1127(&query,&context).unwrap();assert_eq!(plan.payload_projection.as_ref().unwrap().tree_edges.len(),3);
++    let bundle=RuntimeRevisionBundle::build(revision,physical,layouts,&[RuntimeMaterializationSpec{id,query}],&registry).unwrap();
++    let file=durable_test_dir("cont1132-large-graph-payload");let full=DurableRuntime::create_with_storage_options(bundle,&file,&registry,&RuntimeStorageOptions::new(RuntimeDurabilityBackend::Directory)).unwrap();full.checkpoint().unwrap();let native=full.into_rowless_authority().unwrap();
++    let stats=|runtime:&DurableRuntime<kernel_revision::RowlessRevisionCandidate>|{let snap=runtime.snapshot().unwrap();let RuntimeMaterializationState::DeferredPhysicalObservation(v)=snap.materialization(id).unwrap()else{panic!("eager owner")};v.test_join_runs1126().unwrap()};
++    let before=stats(&native);assert_eq!(before.1,1u64<<35);
++    let snap=native.snapshot().unwrap();let rev=snap.revision_id();let effect=native.issue_source_issued_finite_effect657(rev,RevisionId::new(rev.raw()+1),&[SourceIssuedFiniteRelationEdit657{relation:right,removed:vec![],updated:vec![],created:(2048..4096).map(row).collect()}]).unwrap();drop(snap);
++    let DurableRuntimeCommitOutcome::Committed(receipt)=native.commit_source_issued_finite655(ClientTransactionId::new(u128::from(base+10)),&effect).unwrap()else{panic!("commit")};let RuntimePublicationEffect::Incremental(delta)=receipt.publication else{panic!("incremental")};
++    assert_eq!(delta.product_mass1128(id,false),Some(1u64<<35));assert_eq!(delta.product_mass1128(id,true),Some(0));let mut ranges=0i64;
++    assert!(delta.visit_product_ranges1128(id,false,|range|{assert_eq!(range.mass(),1u64<<23);assert_eq!(range.right_arity(),2);assert!(range.uniform_output_class().is_none());assert!(range.join_key().is_none());assert_eq!(range.join_edges().unwrap().len(),3);
++        if [0,2048,4095].contains(&ranges){assert_eq!(range.row_at(0),Some(vec![Value::I64(ranges),Value::I64(2048),Value::I64(0)]));assert_eq!(range.row_at(range.mass()-1),Some(vec![Value::I64(ranges),Value::I64(4095),Value::I64(4095)]));assert_eq!(range.coordinate_at(0).unwrap().len(),3);}
++        assert!(range.row_at(range.mass()).is_none());ranges+=1;}));assert_eq!(ranges,4096);drop(delta);
++    let after=stats(&native);assert_eq!(after.1,1u64<<36);assert_eq!(after.0,22528);assert!(after.2<550_000);drop(native);
++    let cold=cont1115_bootstrap_open(&file,0);assert_eq!(stats(&cold),after);cold.checkpoint_rowless458().unwrap();cold.compact_obsolete_generations_rowless456().unwrap();drop(cold);let cold=cont1115_bootstrap_open(&file,0);assert_eq!(stats(&cold),after);drop(cold);std::fs::remove_dir_all(&file).unwrap();
++    println!("CONT1132_GRAPH_RUNTIME before={before:?} after={after:?} ranges={ranges}");
++}
++
++#[test]
++fn cont1132_graph_local_filters_and_self_roles(){
++    use kernel_query::OrderComparison;
++    let (mut context,mut registry,left,_,eq)=two_relation_context();let ordering=sid(1_669_999);
++    context.environment.pin_module(ordering,registry.install_ordering(kernel_semantics::OrderingModule::I64Ascending));
++    context.schema=Schema::new(context.schema.revision);
++    context.schema.define_relation(RelationDef{id:left,columns:vec![TypeExpr::Scalar(ScalarType::I64);2],semantics:RelationSemantics::Bag{column_equivalences:vec![eq;2]}}).unwrap();
++    let scan=||RelExpr::Scan(left);
++    let order=|input,column,value,comparison|RelExpr::FilterOrderConst{input:Box::new(input),column,value:Value::I64(value),ordering,comparison};
++    let equal=|input,column,value|RelExpr::FilterEqConst{input:Box::new(input),column,value:Value::I64(value),equivalence:eq};
++    let columns=|input|RelExpr::FilterEqColumns{input:Box::new(input),left_column:0,right_column:1,equivalence:eq};
++    let join=|l,r|RelExpr::JoinEq{left:Box::new(l),right:Box::new(r),left_column:1,right_column:1,equivalence:eq};
++    let filtered=join(columns(order(scan(),0,0,OrderComparison::Greater)),equal(scan(),0,1));
++    let contradictory=join(equal(columns(scan()),0,9),scan());
++    let between=join(order(order(scan(),0,2,OrderComparison::LessOrEqual),1,3,OrderComparison::Less),order(scan(),0,1,OrderComparison::GreaterOrEqual));
++    let queries=[filtered,contradictory,between];
++    let rows=[[1,1],[2,1],[2,2],[1,2],[1,1],[0,0],[3,3]].into_iter().map(|r|r.into_iter().map(Value::I64).collect::<Vec<_>>()).collect::<Vec<_>>();
++    let mut model=kernel_model::FiniteModel::default();model.relations.insert(left,rows.clone());let mut physical=PhysicalStore::default();physical.install(left,LayoutBinding::RECOVERY_ROW_STORE,NativeRelation::row_store(rows)).unwrap();
++    let layouts=BTreeMap::from([(left,LayoutBinding::RECOVERY_ROW_STORE)]);let base=1_669_800u64;
++    let expected=queries.each_ref().map(|q|q.evaluate(&model,&context,&registry).unwrap().into_rows());assert_eq!(expected[0].len(),5);assert!(expected[1].is_empty());assert!(!expected[2].is_empty());
++    let ids=[MaterializationId::new(u128::from(base+1)),MaterializationId::new(u128::from(base+2)),MaterializationId::new(u128::from(base+3))];
++    let specs=ids.iter().zip(&queries).map(|(&id,query)|RuntimeMaterializationSpec{id,query:query.clone()}).collect::<Vec<_>>();
++    let revision=kernel_revision::Revision::build(RevisionId::new(base),&context,&registry,kernel_model::DatabaseState{model,..Default::default()}).unwrap();
++    let mut bundle=RuntimeRevisionBundle::build(revision,physical,layouts,&specs,&registry).unwrap();
++    let verify=|bundle:&RuntimeRevisionBundle|{for i in 0..ids.len(){let view=bundle.materialization(ids[i]).unwrap();assert!(matches!(view,RuntimeMaterializationState::DeferredPhysicalObservation(_)));assert_eq!(view.output_value(&context,&registry).unwrap().rows(),expected[i]);}};
++    verify(&bundle);let image=bundle.durable_physical_checkpoint188().unwrap();let causal=bundle.durable_causal_checkpoint416(&image,&registry).unwrap().unwrap();assert_eq!(causal.images.len(),3);bundle.import_causal_checkpoint416(&causal,&image,&registry).unwrap();verify(&bundle);
++}
+diff --git a/crates/kernel-query/src/carrier_observation.rs b/crates/kernel-query/src/carrier_observation.rs
+index 3f8d0665d53796c331baf75deab8f1dfbf2fae82..93dad2bb35cbf1884386e847571cba8e44522702 100644
+--- a/crates/kernel-query/src/carrier_observation.rs
++++ b/crates/kernel-query/src/carrier_observation.rs
+@@ -102,8 +102,12 @@ pub struct KeyProductPlan1127 {
+ pub struct PayloadProductProjection1130 {
+     pub columns: Vec<Vec<usize>>,
+     pub output: Vec<(usize, usize)>,
+-    /// Nonempty for a multi-key alias tree. Coordinates index captured columns.
++    /// Equality constraints, including redundant, intra-role and cyclic edges.
++    /// Coordinates index captured columns; empty means the common-key specialization.
+     pub tree_edges: Vec<((usize, usize), (usize, usize))>,
++    /// Local exact predicates, evaluated before the role enters the ordered product.
++    /// None means equality; Some uses the certified I64Ascending ordering.
++    pub predicates: Vec<(usize, usize, i64, Option<OrderComparison>)>,
+ }
+ 
+ /// Compiled Carrier-native observation program selected for one watch consumer.
+@@ -547,7 +551,7 @@ impl WorkloadSelectedObservationPlan {
+         Self::compile_workload_selected_from_source(expression, gamma_source, context, registry)
+     }
+ 
+-    /// Certifies an exact I64 equality tree with ordered Bag leaf aliases.
++    /// Certifies an exact I64 equality constraint graph with ordered Bag leaf aliases.
+     /// A common-key tree has a specialized coordinate representation.
+     pub fn key_product_plan1127(expression: &RelExpr,
+         context: &kernel_schema::SemanticContext) -> Option<KeyProductPlan1127> {
+@@ -563,7 +567,8 @@ impl WorkloadSelectedObservationPlan {
+                 && exact(context, *column_equivalences.get(column)?)).then_some(())
+         }
+         fn walk(expression: &RelExpr, context: &kernel_schema::SemanticContext,
+-            aliases: &mut Vec<SemanticId>, edges: &mut Vec<Edge>) -> Option<Vec<Origin>> {
++            aliases: &mut Vec<SemanticId>, edges: &mut Vec<Edge>,
++            predicates: &mut Vec<(Origin,i64,Option<OrderComparison>)>) -> Option<Vec<Origin>> {
+             match expression {
+                 RelExpr::Scan(relation) => {
+                     let definition = context.schema.relation(*relation)?;
+@@ -572,29 +577,50 @@ impl WorkloadSelectedObservationPlan {
+                     Some((0..definition.columns.len()).map(|column| (alias, column)).collect())
+                 }
+                 RelExpr::Project { input, columns } => {
+-                    let origins = walk(input, context, aliases, edges)?;
++                    let origins = walk(input, context, aliases, edges, predicates)?;
+                     columns.iter().map(|column| origins.get(*column).copied()).collect()
+                 }
+                 RelExpr::JoinEq { left, right, left_column, right_column, equivalence } => {
+                     if !exact(context, *equivalence) { return None; }
+-                    let mut left = walk(left, context, aliases, edges)?;
+-                    let right = walk(right, context, aliases, edges)?;
++                    let mut left = walk(left, context, aliases, edges, predicates)?;
++                    let right = walk(right, context, aliases, edges, predicates)?;
+                     let l = *left.get(*left_column)?; let r = *right.get(*right_column)?;
+                     check(context, aliases[l.0], l.1)?; check(context, aliases[r.0], r.1)?;
+                     edges.push((l,r)); left.extend(right); Some(left)
+                 }
++                RelExpr::FilterEqColumns { input, left_column, right_column, equivalence } => {
++                    if !exact(context, *equivalence) { return None; }
++                    let origins = walk(input, context, aliases, edges, predicates)?;
++                    let l = *origins.get(*left_column)?; let r = *origins.get(*right_column)?;
++                    check(context, aliases[l.0], l.1)?; check(context, aliases[r.0], r.1)?;
++                    edges.push((l,r)); Some(origins)
++                }
++                RelExpr::FilterEqConst { input, column, value: Value::I64(value), equivalence } => {
++                    if !exact(context, *equivalence) { return None; }
++                    let origins = walk(input, context, aliases, edges, predicates)?;
++                    let origin = *origins.get(*column)?;
++                    check(context, aliases[origin.0], origin.1)?;
++                    predicates.push((origin,*value,None)); Some(origins)
++                }
++                RelExpr::FilterOrderConst { input, column, value: Value::I64(value), ordering, comparison } => {
++                    if context.environment.module(*ordering) != Some(kernel_semantics::OrderingModule::I64Ascending.digest()) { return None; }
++                    let origins = walk(input, context, aliases, edges, predicates)?;
++                    let origin = *origins.get(*column)?;
++                    check(context, aliases[origin.0], origin.1)?;
++                    predicates.push((origin,*value,Some(*comparison))); Some(origins)
++                }
+                 _ => None,
+             }
+         }
+-        let mut aliases = Vec::new(); let mut edges = Vec::new();
+-        let outputs = walk(expression, context, &mut aliases, &mut edges)?;
+-        if aliases.len() < 2 || outputs.is_empty() || edges.len()+1!=aliases.len() { return None; }
++        let mut aliases = Vec::new(); let mut edges = Vec::new(); let mut predicates = Vec::new();
++        let outputs = walk(expression, context, &mut aliases, &mut edges, &mut predicates)?;
++        if aliases.len() < 2 || outputs.is_empty() || edges.len()+1<aliases.len() { return None; }
+         let mut columns = vec![Vec::new(); aliases.len()];
+         for &(l,r) in &edges {
+             for (role,column) in [l,r] { if !columns[role].contains(&column) { columns[role].push(column); } }
+         }
+         let aliases = aliases.into_iter().enumerate().map(|(i,relation)|Some((relation,*columns[i].first()?))).collect::<Option<Vec<_>>>()?;
+-        let multi = columns.iter().any(|c|c.len()>1);
++        let multi = columns.iter().any(|c|c.len()>1) || edges.len()+1!=aliases.len() || !predicates.is_empty();
+         let mut right_payload = false;
+         for &(alias,column) in &outputs {
+             check(context,aliases[alias].0,column)?;
+@@ -605,12 +631,17 @@ impl WorkloadSelectedObservationPlan {
+                 let remap = |(i,c):Origin| (i,columns[i].iter().position(|&x|x==c).expect("certified key column"));
+                 (remap(l),remap(r))
+             }).collect() } else { Vec::new() };
++            let mut local = Vec::with_capacity(predicates.len());
++            for ((alias,column),value,comparison) in predicates {
++                let position=if let Some(p)=columns[alias].iter().position(|&x|x==column){p}else{columns[alias].push(column);columns[alias].len()-1};
++                local.push((alias,position,value,comparison));
++            }
+             let mut output=Vec::with_capacity(outputs.len());
+             for &(alias,column) in &outputs {
+                 let position=if let Some(p)=columns[alias].iter().position(|&c|c==column){p}else{columns[alias].push(column);columns[alias].len()-1};
+                 output.push((alias,position));
+             }
+-            (Vec::new(),Some(PayloadProductProjection1130{columns,output,tree_edges}))
++            (Vec::new(),Some(PayloadProductProjection1130{columns,output,tree_edges,predicates:local}))
+         } else {
+             (outputs.iter().map(|&(alias,column)|if aliases[alias].1==column{aliases[0].1}else{column}).collect(),None)
+         };

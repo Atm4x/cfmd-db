@@ -1,5 +1,5 @@
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use kernel_auth::{
@@ -12,8 +12,6 @@ use sha2::{Digest, Sha256};
 use crate::binary_codec::{crc32c, read_u16, read_u32, read_u64};
 use crate::domain::DurableExternalFreshnessBinding;
 use crate::runtime::DurabilityError;
-use crate::wal::WAL_FRESHNESS_PREFIX_DOMAIN;
-use crate::wal_frame::{HEADER_LEN, MAGIC, MAX_PAYLOAD_LEN, validate_frame_header};
 
 use super::checkpoint_storage::{
     CHECKPOINT_CHUNK_DESCRIPTOR_LEN, CHECKPOINT_HEADER_LEN, CHECKPOINT_MAGIC,
@@ -103,6 +101,7 @@ pub(super) struct PendingExternalFreshnessAdvance {
 
 #[derive(Debug)]
 pub(super) struct ExternalFreshnessState {
+    birth_nonce_h0014: [u8; 32],
     config: ExternalFreshnessConfig,
     current: Option<VerifiedFreshnessAuthority>,
     initial_previous_generation_digest: Option<AuthorityDigest>,
@@ -256,11 +255,21 @@ pub(super) struct FreshnessGenerationMaterial {
 }
 
 #[derive(Debug, Clone)]
+pub(super) struct NativeSingleFileFreshness {
+    pub(super) generation: u64,
+    pub(super) base: kernel_types::RevisionId,
+    pub(super) seeds: Vec<(u64, crate::descriptor::DurableRevisionDescriptor, u32)>,
+    pub(super) crypto: Option<crate::storage_encryption::StorageAeadCodec>,
+}
+
+#[derive(Debug, Clone)]
 pub(super) struct WalFreshnessSource {
     pub(super) path: PathBuf,
     pub(super) start_offset: u64,
     pub(super) end_offset: u64,
     pub(super) first_lsn: u64,
+    pub(super) native_frontier: std::collections::BTreeSet<kernel_change::RevisionEffectId>,
+    pub(super) native_single_file: Option<NativeSingleFileFreshness>,
 }
 
 #[derive(Debug, Clone)]
@@ -270,24 +279,51 @@ pub(super) struct FreshnessRecoveryMaterial {
 }
 
 impl WalFreshnessSource {
+    fn native_state(&self) -> Result<crate::native_causal_journal::NativeCausalJournalState, DurabilityError> {
+        if let Some(single_file) = &self.native_single_file {
+            Ok(crate::native_causal_journal::NativeCausalAppendJournal::open_in_region(
+                &self.path, self.start_offset, self.end_offset,
+                single_file.generation, single_file.base, self.first_lsn,
+                &self.native_frontier, &single_file.seeds, single_file.crypto.clone(),
+            )?.state().clone())
+        } else {
+            crate::native_causal_journal::NativeCausalAppendJournal::read_with_frontier(
+                &self.path, &self.native_frontier,
+            )
+        }
+    }
+
     fn head(&self) -> Result<(u64, AuthorityDigest), DurabilityError> {
-        wal_freshness_prefix(self, None)
+        let state = self.native_state()?;
+        Ok((state.next_lsn - 1, AuthorityDigest(state.root)))
     }
 
     fn digest_at_lsn(&self, target_lsn: u64) -> Result<AuthorityDigest, DurabilityError> {
-        if target_lsn < self.first_lsn {
-            return Ok(wal_prefix_digest(&[]));
-        }
-        wal_freshness_prefix(self, Some(target_lsn)).map(|(_, digest)| digest)
+        self.native_state()?.physical_prefix_roots.get(&target_lsn).copied()
+            .map(AuthorityDigest).ok_or(DurabilityError::Protocol {
+                offset: 0,
+                reason: "external native freshness cut crosses an unissued physical record",
+            })
     }
+}
+
+fn new_freshness_birth_nonce_h0014() -> Result<[u8; 32], DurabilityError> {
+    let mut nonce = [0; 32];
+    getrandom::fill(&mut nonce).map_err(|_| DurabilityError::Protocol { offset: 0,
+        reason: "external freshness birth entropy unavailable" })?;
+    if nonce == [0; 32] { return Err(DurabilityError::Protocol { offset: 0,
+        reason: "external freshness birth nonce is zero" }); }
+    Ok(nonce)
 }
 
 impl ExternalFreshnessState {
     fn unanchored(
         config: ExternalFreshnessConfig,
         authority: Box<dyn ExternalFreshnessAuthority>,
+        birth_nonce_h0014: [u8; 32],
     ) -> Self {
         Self {
+            birth_nonce_h0014,
             config,
             current: None,
             initial_previous_generation_digest: None,
@@ -311,6 +347,7 @@ impl ExternalFreshnessState {
                 inner: authority,
                 armed: true,
             }),
+            new_freshness_birth_nonce_h0014()?,
         ))
     }
 
@@ -318,8 +355,10 @@ impl ExternalFreshnessState {
         config: ExternalFreshnessConfig,
         current: VerifiedFreshnessAuthority,
         authority: Box<dyn ExternalFreshnessAuthority>,
+        birth_nonce_h0014: [u8; 32],
     ) -> Self {
         Self {
+            birth_nonce_h0014,
             config,
             current: Some(current),
             initial_previous_generation_digest: None,
@@ -331,8 +370,10 @@ impl ExternalFreshnessState {
         config: ExternalFreshnessConfig,
         source: ExternalFreshnessHandoff,
         authority: Box<dyn ExternalFreshnessAuthority>,
+        birth_nonce_h0014: [u8; 32],
     ) -> Self {
         Self {
+            birth_nonce_h0014,
             config,
             current: None,
             initial_previous_generation_digest: Some(source.source_generation_digest),
@@ -404,7 +445,7 @@ impl ExternalFreshnessState {
                 reason: "external freshness rebind source trust cut changed",
             });
         }
-        Ok(Self::rebind_target(config, source, authority))
+        Ok(Self::rebind_target(config, source, authority, new_freshness_birth_nonce_h0014()?))
     }
 
     pub(super) fn handoff(&self) -> Result<ExternalFreshnessHandoff, DurabilityError> {
@@ -466,7 +507,7 @@ impl ExternalFreshnessState {
             expected_record: current.record_digest,
             next,
         });
-        Ok((Self::anchored(config, current, authority), pending))
+        Ok((Self::anchored(config, current, authority, local.generation.binding.birth_nonce_h0014), pending))
     }
 
     pub(super) fn complete_recovery_advance(
@@ -582,6 +623,7 @@ impl ExternalFreshnessState {
         });
         DurableExternalFreshnessBinding {
             store_id: self.config.store_id,
+            birth_nonce_h0014: self.birth_nonce_h0014,
             previous_generation_digest: current_generation
                 .or(self.initial_previous_generation_digest),
             trust_root_epoch: self.config.trust_roots.epoch(),
@@ -697,6 +739,13 @@ fn advance_external_freshness_state(
 ) -> Result<(), DurabilityError> {
     let generation = material.generation;
     let binding = material.binding;
+    if binding.store_id != state.config.store_id
+        || binding.birth_nonce_h0014 != state.birth_nonce_h0014
+        || binding.trust_root_epoch != state.config.trust_roots.epoch()
+        || binding.deployment_policy_epoch != state.config.deployment_policy_epoch {
+        return Err(DurabilityError::Protocol { offset: 0,
+            reason: "published generation differs from live freshness birth identity" });
+    }
     let generation_digest =
         state
             .current
@@ -771,6 +820,9 @@ pub(super) fn generation_material_digest(
     ] {
         material.extend_from_slice(&sha256_file(&path)?.0);
     }
+    for path in super::metadata_storage::metadata_page_roster1031(directory, generation)? {
+        material.extend_from_slice(&sha256_file(&path)?.0);
+    }
     let prepared = prepared_capsule_path(directory, generation);
     if prepared.is_file() {
         material.push(1);
@@ -836,117 +888,6 @@ fn checkpoint_chunk_ordinals(root: &[u8]) -> Result<std::ops::Range<usize>, Dura
         usize::try_from(read_u64(&root[8..16])).map_err(|_| DurabilityError::PayloadTooLarge)?;
     validate_checkpoint_chunk_descriptors(descriptors, chunk_count, logical_len)?;
     Ok(0..chunk_count)
-}
-
-fn wal_freshness_prefix(
-    source: &WalFreshnessSource,
-    target_lsn: Option<u64>,
-) -> Result<(u64, AuthorityDigest), DurabilityError> {
-    if source.first_lsn == 0 {
-        return Err(DurabilityError::Protocol {
-            offset: 0,
-            reason: "WAL first LSN must be nonzero",
-        });
-    }
-    if source.end_offset < source.start_offset {
-        return Err(DurabilityError::Corruption {
-            offset: 0,
-            reason: "external freshness WAL region is inverted",
-        });
-    }
-    let mut file = File::open(&source.path)?;
-    let file_len = file.metadata()?.len();
-    if source.end_offset > file_len {
-        return Err(DurabilityError::Corruption {
-            offset: 0,
-            reason: "external freshness WAL region exceeds file length",
-        });
-    }
-    file.seek(SeekFrom::Start(source.start_offset))?;
-    let mut hasher = Sha256::new();
-    hasher.update(WAL_FRESHNESS_PREFIX_DOMAIN);
-    let mut offset = 0_u64;
-    let mut expected_lsn = source.first_lsn;
-    let region_len = source.end_offset - source.start_offset;
-
-    while offset < region_len {
-        let remaining = region_len - offset;
-        if remaining < u64::try_from(HEADER_LEN).expect("WAL header length fits u64") {
-            break;
-        }
-        let offset_usize = usize::try_from(offset).map_err(|_| DurabilityError::PayloadTooLarge)?;
-        let mut header = [0_u8; HEADER_LEN];
-        file.read_exact(&mut header)?;
-        if header[..4] != MAGIC {
-            return Err(DurabilityError::Corruption {
-                offset: offset_usize,
-                reason: "non-frame bytes large enough to hide a complete frame",
-            });
-        }
-        validate_frame_header(&header, offset_usize, expected_lsn)?;
-        let payload_len =
-            usize::try_from(read_u32(&header[8..12])).map_err(|_| DurabilityError::Corruption {
-                offset: offset_usize,
-                reason: "payload length overflow",
-            })?;
-        if payload_len > MAX_PAYLOAD_LEN {
-            return Err(DurabilityError::Corruption {
-                offset: offset_usize,
-                reason: "payload length exceeds hard limit",
-            });
-        }
-        let frame_len = HEADER_LEN
-            .checked_add(payload_len)
-            .ok_or(DurabilityError::Corruption {
-                offset: offset_usize,
-                reason: "frame length overflow",
-            })?;
-        if remaining < u64::try_from(frame_len).map_err(|_| DurabilityError::PayloadTooLarge)? {
-            break;
-        }
-        let mut payload = Vec::new();
-        payload
-            .try_reserve_exact(payload_len)
-            .map_err(|_| DurabilityError::PayloadTooLarge)?;
-        payload.resize(payload_len, 0);
-        file.read_exact(&mut payload)?;
-        if crc32c(&payload) != read_u32(&header[28..32]) {
-            return Err(DurabilityError::Corruption {
-                offset: offset_usize,
-                reason: "payload checksum mismatch",
-            });
-        }
-        hasher.update(header);
-        hasher.update(&payload);
-        offset = offset
-            .checked_add(u64::try_from(frame_len).map_err(|_| DurabilityError::PayloadTooLarge)?)
-            .ok_or(DurabilityError::PayloadTooLarge)?;
-        let lsn = read_u64(&header[12..20]);
-        if target_lsn == Some(lsn) {
-            return Ok((lsn, AuthorityDigest(hasher.finalize().into())));
-        }
-        expected_lsn = expected_lsn
-            .checked_add(1)
-            .ok_or(DurabilityError::LsnExhausted)?;
-    }
-
-    if target_lsn.is_some() {
-        return Err(DurabilityError::Protocol {
-            offset: usize::try_from(offset).unwrap_or(usize::MAX),
-            reason: "external freshness WAL head is beyond valid local WAL prefix",
-        });
-    }
-    Ok((
-        expected_lsn.saturating_sub(1),
-        AuthorityDigest(hasher.finalize().into()),
-    ))
-}
-
-fn wal_prefix_digest(bytes: &[u8]) -> AuthorityDigest {
-    let mut hasher = Sha256::new();
-    hasher.update(WAL_FRESHNESS_PREFIX_DOMAIN);
-    hasher.update(bytes);
-    AuthorityDigest(hasher.finalize().into())
 }
 
 impl DurableRevisionStore {
@@ -1018,7 +959,13 @@ impl DurableRevisionStore {
         }
         let protection_floor = self.backend.protection_profile();
         let next_lsn = self.wal.next_lsn();
-        self.wal = crate::wal::RuntimeRevisionWal::volatile_at_lsn(next_lsn);
+        let established = self.revision_effect_frontiers.get(&self.durable_head)
+            .cloned().ok_or(DurabilityError::Protocol {
+                offset: 0, reason: "demotion has no established causal frontier",
+            })?;
+        self.wal = crate::wal::RuntimeRevisionWal::volatile_from(
+            self.generation, self.durable_head, next_lsn, &established,
+        )?;
         self.backend = super::backend::DurabilityBackend::volatile(protection_floor);
         Ok(())
     }
@@ -1043,7 +990,8 @@ impl DurableRevisionStore {
         self.external_freshness = Some(ExternalFreshnessState::prepare_bootstrap_target(
             config, authority,
         )?);
-        let result = self.rotate_checkpoint(&self.checkpoint.clone());
+        let checkpoint = self.checkpoint.full()?.clone();
+        let result = self.rotate_checkpoint(&checkpoint);
         if result.is_err() {
             self.poisoned = true;
         }
@@ -1071,7 +1019,8 @@ impl DurableRevisionStore {
         self.external_freshness = Some(ExternalFreshnessState::prepare_rebind_target(
             config, source, authority,
         )?);
-        let result = self.rotate_checkpoint(&self.checkpoint.clone());
+        let checkpoint = self.checkpoint.full()?.clone();
+        let result = self.rotate_checkpoint(&checkpoint);
         if result.is_err() {
             self.poisoned = true;
         }

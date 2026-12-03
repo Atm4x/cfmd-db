@@ -1,3 +1,4 @@
+use crate::runtime::ReadContext;
 use std::{
     marker::PhantomData,
     ops::Deref,
@@ -6,9 +7,9 @@ use std::{
 
 use crate::security::RuntimeAuthority;
 use crate::{
-    CandidatePreview, CommitOutcome, Database, GroupKey, History, HistoryEntry, IntentJournal,
-    Object, ObjectGroupQuery, ObjectProjectionQuery, ObjectQuery, ObjectSet, OrderedObjectValue,
-    Projection, ReadContext, Result, RevisionId, Schema, SemanticRuleExpr, TransactionId,
+    CommitOutcome, Database, GroupKey, Object, OrderedObjectValue, Projection, Result, RevisionId, Schema, SemanticRuleExpr, TransactionId,
+    SourceScopedContext488,
+    SourceNativeDatabase466,
 };
 
 /// Static, explicit composition of the entity sets that belong to one database model.
@@ -21,6 +22,10 @@ pub trait CfmdSchema: Sized {
 
     fn definition() -> Result<Schema>;
 
+    /// Only invariant generated declarations may opt in.
+    #[doc(hidden)]
+    fn __static_declared_type1076() -> Option<std::any::TypeId> { None }
+
     /// Schema revision whose typed language this contract was generated for.
     ///
     /// `None` keeps the contract current-schema-only. Generated/remote contracts
@@ -29,6 +34,14 @@ pub trait CfmdSchema: Sized {
     /// names or shape.
     #[must_use]
     fn contract_schema_revision() -> Option<u64> {
+        None
+    }
+
+    /// Optional full immutable source contract for exact cross-epoch admission.
+    /// Partial consumer definitions must not be presented as full source contracts.
+    /// An old numeric-only revision is NOT sufficient for cross-epoch activation;
+    /// callers can also supply the exact source at ContextAdmission.
+    fn contract_source_context() -> Option<kernel_schema::SemanticContext> {
         None
     }
 
@@ -73,202 +86,15 @@ where
 {
 }
 
-struct ScopedContextState {
-    journal: IntentJournal,
-    current: ReadContext,
-    intent_prefix: kernel_durability::DurableIntentPrefix,
-    published: bool,
-}
-
-#[doc(hidden)]
-pub struct ScopedContextCore {
-    database: Arc<Database>,
-    formation: ReadContext,
-    state: Mutex<ScopedContextState>,
-}
-
-impl std::fmt::Debug for ScopedContextCore {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let state = self.state.lock().map_err(|_| std::fmt::Error)?;
-        formatter
-            .debug_struct("ScopedContextCore")
-            .field("formation_revision", &self.formation.revision())
-            .field("current_revision", &state.current.revision())
-            .field("has_staged_effect", &!state.journal.is_empty())
-            .field("published", &state.published)
-            .finish_non_exhaustive()
-    }
-}
-
-impl ScopedContextCore {
-    fn from_formation(database: Arc<Database>, formation: &ReadContext) -> Arc<Self> {
-        let formation = formation.with_fresh_intent_relational_causal_capture();
-        let journal = IntentJournal::from_scoped_formation(formation.clone());
-        Arc::new(Self {
-            database,
-            formation: formation.clone(),
-            state: Mutex::new(ScopedContextState {
-                journal,
-                current: formation,
-                intent_prefix: kernel_durability::DurableIntentPrefix::empty(),
-                published: false,
-            }),
-        })
-    }
-
-    fn from_snapshot(database: Arc<Database>, formation: &ReadContext) -> Arc<Self> {
-        let formation = formation.with_fresh_intent_relational_causal_capture();
-        let journal = IntentJournal::from_scoped_snapshot(formation.clone());
-        Arc::new(Self {
-            database,
-            formation: formation.clone(),
-            state: Mutex::new(ScopedContextState {
-                journal,
-                current: formation,
-                intent_prefix: kernel_durability::DurableIntentPrefix::empty(),
-                published: false,
-            }),
-        })
-    }
-
-    fn lock_state(&self) -> Result<std::sync::MutexGuard<'_, ScopedContextState>> {
-        self.state.lock().map_err(|_| {
-            crate::Error::new(
-                crate::ErrorKind::Internal,
-                "scoped Context state lock poisoned",
-            )
-        })
-    }
-
-    fn current(&self) -> Result<ReadContext> {
-        Ok(self.lock_state()?.current.clone())
-    }
-
-    fn note_candidate_observations(
-        state: &mut ScopedContextState,
-        formation: RevisionId,
-    ) -> Result<()> {
-        if state.current.revision() == formation {
-            return Ok(());
-        }
-        let mut observations = state.current.relational_causal_observations()?;
-        if observations.is_empty() {
-            return Ok(());
-        }
-        for observation in &mut observations {
-            observation.observed_revision = kernel_types::RevisionId::new(formation.raw());
-            observation.intent_prefix = state.intent_prefix.clone();
-        }
-        state
-            .journal
-            .append_scoped_relational_causal_observations(observations);
-        state.current = state.current.with_fresh_intent_relational_causal_capture();
-        Ok(())
-    }
-
-    fn stage(
-        &self,
-        mutation: impl FnOnce(&mut IntentJournal, &ReadContext) -> Result<()>,
-    ) -> Result<()> {
-        let mut state = self.lock_state()?;
-        if state.published {
-            return Err(crate::Error::new(
-                crate::ErrorKind::InvalidPlan,
-                "scoped Context is already committed; open a new Context scope for more work",
-            ));
-        }
-        Self::note_candidate_observations(&mut state, self.formation.revision())?;
-        let proposed = state.current.clone();
-        mutation(&mut state.journal, &proposed)?;
-        if state.journal.is_empty() {
-            state.current = self.formation.clone();
-            state.intent_prefix = kernel_durability::DurableIntentPrefix::empty();
-            return Ok(());
-        }
-        let candidate = state.journal.plan()?.candidate()?;
-        let next = candidate
-            .scoped_read_context(&self.formation)
-            .with_fresh_intent_relational_causal_capture();
-        let segment = crate::runtime::durable_relational_intent_segment(&proposed, &next)?;
-        state.intent_prefix = state.intent_prefix.append(segment);
-        state.current = next;
-        Ok(())
-    }
-
-    fn set_idempotency_key(&self, id: TransactionId) -> Result<()> {
-        let mut state = self.lock_state()?;
-        if state.published {
-            return Err(crate::Error::new(
-                crate::ErrorKind::InvalidPlan,
-                "scoped Context is already committed; open a new Context scope for more work",
-            ));
-        }
-        state.journal.set_idempotency_key(id)
-    }
-
-    fn require<E: Object>(&self, entity: crate::Id<E>, expression: SemanticRuleExpr) -> Result<()> {
-        let relation = self.formation.bridged_relation_identity(E::relation_id())?;
-        let expression = self.formation.bridge_rule_expression_exact(expression)?;
-        let mut state = self.lock_state()?;
-        if state.published {
-            return Err(crate::Error::new(
-                crate::ErrorKind::InvalidPlan,
-                "scoped Context is already committed; open a new Context scope for more work",
-            ));
-        }
-        Self::note_candidate_observations(&mut state, self.formation.revision())?;
-        state
-            .journal
-            .require_on_relation(entity, relation, expression)?;
-        Ok(())
-    }
-
-    fn preview(&self) -> Result<CandidatePreview> {
-        let state = self.lock_state()?;
-        self.database.preview(&state.journal)
-    }
-
-    fn commit(&self) -> Result<CommitOutcome> {
-        let mut state = self.lock_state()?;
-        Self::note_candidate_observations(&mut state, self.formation.revision())?;
-        let outcome = self.database.commit(&state.journal)?;
-        state.published = true;
-        Ok(outcome)
-    }
-
-    fn formation_snapshot(&self) -> ReadContext {
-        self.formation.without_intent_relational_causal_capture()
-    }
-}
-
-/// A live typed collection bound to one concrete database authority.
-///
-/// It deliberately does not retain a read snapshot. Each read/query starts from the database's
-/// current committed world; transaction mutations still bind through the transaction's exact
-/// formation world.
-#[doc(hidden)]
 #[derive(Debug, Clone)]
-#[allow(
-    clippy::large_enum_variant,
-    reason = "Preserve inline exact Snapshot authority without adding an allocation to every historical read."
-)]
 pub enum ContextSource {
-    Scoped(Arc<ScopedContextCore>),
-    Snapshot(ReadContext),
-}
-
-impl ContextSource {
-    fn projected_objects<E: Object>(&self) -> Result<ObjectSet<E>> {
-        match self {
-            Self::Scoped(core) => core.current()?.projected_objects::<E>(),
-            Self::Snapshot(snapshot) => snapshot.projected_objects::<E>(),
-        }
-    }
+    Rowless(Arc<RowlessScopedContextCore529>),
 }
 
 #[derive(Debug, Clone)]
 pub struct EntitySet<E: Object> {
     source: Arc<ContextSource>,
+    read_binding1076: std::sync::OnceLock<crate::runtime::SourceObjectReadBinding1076>,
     _entity: PhantomData<fn() -> E>,
 }
 
@@ -276,115 +102,261 @@ impl<E: Object> EntitySet<E> {
     #[doc(hidden)]
     pub fn __bind(source: Arc<ContextSource>) -> Result<Self> {
         // Bind by durable semantic field identity. Context contracts may omit persisted fields.
-        let _ = source.projected_objects::<E>()?;
+        let ContextSource::Rowless(core) = source.as_ref();
+        core.require_member::<E>()?;
         Ok(Self {
             source,
+            read_binding1076: std::sync::OnceLock::new(),
             _entity: PhantomData,
         })
     }
 
-    fn current(&self) -> Result<ObjectSet<E>> {
-        self.source.projected_objects::<E>()
+    /// Query this typed collection against its exact Carrier-native Context scope.
+    /// The scope may contain uncommitted staged changes; query execution retains
+    /// the source read-footprint and permission checks of SourceScopedRead488.
+    pub fn query(&self) -> Result<crate::SourceObjectQuery471<E>> {
+        let ContextSource::Rowless(core) = self.source.as_ref();
+        core.require_member::<E>()?;
+        let read = core.lock_state()?.scope.read();
+        crate::SourceObjectQuery471::new_scoped942(
+            read,
+            crate::Query::scan(E::relation_id()),
+        )
     }
 
-    pub fn query(&self) -> Result<ObjectQuery<E>> {
-        Ok(self.current()?.query())
-    }
-
-    pub fn where_<F, P>(&self, predicate: F) -> Result<ObjectQuery<E>>
+    pub fn where_<F, P>(&self, predicate: F) -> Result<crate::SourceObjectQuery471<E>>
     where
         F: FnOnce(&E::Proxy) -> P,
         P: crate::ObjectPredicate<E>,
     {
-        Ok(self.current()?.where_(predicate))
+        Ok(self.query()?.where_(predicate))
     }
 
-    pub fn top<F, V>(&self, k: usize, field: F) -> Result<ObjectQuery<E>>
+    pub fn top<F, V>(&self, k: usize, field: F) -> Result<crate::SourceObjectQuery471<E>>
     where
         F: FnOnce(&E::Proxy) -> crate::Field<E, V>,
         V: OrderedObjectValue,
     {
-        Ok(self.current()?.top(k, field))
+        Ok(self.query()?.top(k, field))
     }
 
-    pub fn bottom<F, V>(&self, k: usize, field: F) -> Result<ObjectQuery<E>>
+    pub fn bottom<F, V>(&self, k: usize, field: F) -> Result<crate::SourceObjectQuery471<E>>
     where
         F: FnOnce(&E::Proxy) -> crate::Field<E, V>,
         V: OrderedObjectValue,
     {
-        Ok(self.current()?.bottom(k, field))
+        Ok(self.query()?.bottom(k, field))
     }
 
-    pub fn select<F, P>(&self, projection: F) -> Result<ObjectProjectionQuery<E, P>>
+    pub fn select<F, P>(&self, projection: F) -> Result<crate::SourceObjectProjectionQuery940<E, P>>
     where
         F: FnOnce(&E::Proxy) -> P,
         P: Projection<E>,
     {
-        Ok(self.current()?.select(projection))
+        Ok(self.query()?.select(projection))
     }
 
-    pub fn group_by<F, G>(&self, key: F) -> Result<ObjectGroupQuery<E, G>>
+    pub fn group_by<F, G>(&self, key: F) -> Result<crate::SourceObjectGroupQuery940<E, G>>
     where
         F: FnOnce(&E::Proxy) -> G,
         G: GroupKey<E>,
     {
-        Ok(self.current()?.group_by(key))
+        Ok(self.query()?.group_by(key))
     }
 
     pub fn all(&self) -> Result<Vec<E>> {
-        self.current()?.all()
+        match self.source.as_ref() {
+            ContextSource::Rowless(core) => {
+                core.require_member::<E>()?;
+                core.lock_state()?.scope.read().all_objects530::<E>()
+            }
+        }
     }
 
     pub fn count(&self) -> Result<usize> {
-        self.current()?.count()
+        match self.source.as_ref() {
+            ContextSource::Rowless(core) => {
+                core.require_member::<E>()?;
+                core.lock_state()?.scope.read().count_objects530::<E>()
+            }
+        }
     }
 
     pub fn get(&self, id: crate::Id<E>) -> Result<Option<E>> {
-        self.current()?.get(id)
+        match self.source.as_ref() {
+            ContextSource::Rowless(core) => {
+                core.require_member::<E>()?;
+                core.lock_state()?.scope.get_object_bound1076(id, &self.read_binding1076)
+            }
+        }
     }
 
     pub fn require(&self, id: crate::Id<E>) -> Result<E> {
-        self.current()?.require(id)
+        self.get(id)?.ok_or_else(|| crate::Error::new(crate::ErrorKind::NotFound,
+            "typed collection object is absent from its admitted source"))
     }
 
-    pub fn set<V, F, P>(
-        &self,
-        transaction: &mut IntentJournal,
-        id: crate::Id<E>,
-        field: F,
-        value: V,
-    ) -> Result<()>
+    /// Stage an object birth in this collection's unique native Context transaction.
+    pub fn add(&self, value: E) -> Result<()> {
+        match self.source.as_ref() {
+            ContextSource::Rowless(core) => {
+                core.require_member::<E>()?;
+                core.stage_source_plan943(move |plan| plan.stage_graph942(value))
+            }
+            _ => Err(crate::Error::new(crate::ErrorKind::ContractNotRepresentable,
+                "native EntitySet::add requires Context<Rowless>; use full_add for historical IntentJournal")),
+        }
+    }
+
+    pub fn set<V, F, P>(&self, id: crate::Id<E>, field: F, value: V) -> Result<()>
     where
         V: crate::ObjectValue,
         F: FnOnce(&E::Proxy) -> P,
         P: crate::ObjectPatchField<E, V>,
     {
-        self.current()?.set(transaction, id, field, value)
+        match self.source.as_ref() {
+            ContextSource::Rowless(core) => {
+                core.require_member::<E>()?;
+                core.stage_source_plan943(move |plan| plan.set_scalar(id, field, value).map(|_| ()))
+            }
+            _ => Err(crate::Error::new(crate::ErrorKind::ContractNotRepresentable,
+                "native EntitySet::set requires Context<Rowless>; use full_set for historical IntentJournal")),
+        }
     }
 
-    pub fn add(&self, transaction: &mut IntentJournal, value: E) -> Result<()> {
-        self.current()?.add(transaction, value)
+    pub fn remove_id(&self, id: crate::Id<E>) -> Result<()> {
+        match self.source.as_ref() {
+            ContextSource::Rowless(core) => {
+                core.require_member::<E>()?;
+                core.stage_source_plan943(move |plan| plan.delete_flat481(id).map(|_| ()))
+            }
+            _ => Err(crate::Error::new(crate::ErrorKind::ContractNotRepresentable,
+                "native EntitySet::remove_id requires Context<Rowless>; use full_remove_id for historical IntentJournal")),
+        }
     }
 
-    pub fn remove(&self, transaction: &mut IntentJournal, value: E) -> Result<()> {
-        self.current()?.remove(transaction, value)
+    /// Replace a declared non-owning Many field in this generated collection.
+    /// No full-owner Plan or legacy relationship hooks are consulted.
+    pub fn replace_many<T: Object>(
+        &self, owner: crate::Id<E>, field: &str,
+        targets: impl IntoIterator<Item = crate::Id<T>>,
+    ) -> Result<()> {
+        let targets = targets.into_iter().collect::<Vec<_>>();
+        match self.source.as_ref() {
+            ContextSource::Rowless(core) => {
+                core.require_member::<E>()?;
+                core.require_member::<T>()?;
+                core.stage_source_plan943(move |plan| {
+                    plan.replace_many(owner, field, targets).map(|_| ())
+                })
+            }
+            _ => Err(crate::Error::new(crate::ErrorKind::ContractNotRepresentable,
+                "native EntitySet::replace_many requires Context<Rowless>")),
+        }
     }
 
-    pub fn remove_id(&self, transaction: &mut IntentJournal, id: crate::Id<E>) -> Result<()> {
-        self.current()?.remove_id(transaction, id)
+    /// Attach a pinned unowned target under the source-issued ownership index.
+    pub fn attach_owned<T: Object>(
+        &self, owner: crate::Id<E>, field: &str, target: crate::Id<T>,
+    ) -> Result<()> {
+        match self.source.as_ref() {
+            ContextSource::Rowless(core) => {
+                core.require_member::<E>()?;
+                core.require_member::<T>()?;
+                core.stage_source_plan943(move |plan| {
+                    plan.attach_owned(owner, field, target).map(|_| ())
+                })
+            }
+            _ => Err(crate::Error::new(crate::ErrorKind::ContractNotRepresentable,
+                "native EntitySet::attach_owned requires Context<Rowless>")),
+        }
     }
-}
 
-/// One exact immutable semantic world projected through the same typed consumer surface.
-///
-/// Ordinary reads should use [`Context`] directly. A snapshot is explicit only when the
-/// caller needs several operations to share one committed revision, or selects a historical world
-/// through `Context::at`. Authorization remains owned by the database/session rather than by the
-/// snapshot token.
-pub struct Snapshot<S: CfmdSchema> {
-    database: Arc<Database>,
-    context: ReadContext,
-    surface: S,
+    /// Remove one exclusive edge only when the authoritative policy keeps orphans.
+    pub fn detach_owned_keep<T: Object>(
+        &self, owner: crate::Id<E>, field: &str, target: crate::Id<T>,
+    ) -> Result<()> {
+        match self.source.as_ref() {
+            ContextSource::Rowless(core) => {
+                core.require_member::<E>()?;
+                core.require_member::<T>()?;
+                core.stage_source_plan943(move |plan| {
+                    plan.detach_owned_keep(owner, field, target).map(|_| ())
+                })
+            }
+            _ => Err(crate::Error::new(crate::ErrorKind::ContractNotRepresentable,
+                "native EntitySet::detach_owned_keep requires Context<Rowless>")),
+        }
+    }
+
+    /// Replace the full membership of a Keep-owned field, preserving targets.
+    pub fn replace_owned_keep<T: Object>(
+        &self, owner: crate::Id<E>, field: &str,
+        targets: impl IntoIterator<Item = crate::Id<T>>,
+    ) -> Result<()> {
+        let targets = targets.into_iter().collect::<Vec<_>>();
+        match self.source.as_ref() {
+            ContextSource::Rowless(core) => {
+                core.require_member::<E>()?;
+                core.require_member::<T>()?;
+                core.stage_source_plan943(move |plan| {
+                    plan.replace_owned_keep(owner, field, targets).map(|_| ())
+                })
+            }
+            _ => Err(crate::Error::new(crate::ErrorKind::ContractNotRepresentable,
+                "native EntitySet::replace_owned_keep requires Context<Rowless>")),
+        }
+    }
+
+    /// Delete a DeleteIfUnowned target and all transitive owned descendants.
+    /// A B1-certified fixed point is staged in the sole original source plan.
+    pub fn delete_owned_orphan<T: Object>(
+        &self, owner: crate::Id<E>, field: &str, target: crate::Id<T>,
+    ) -> Result<()> {
+        match self.source.as_ref() {
+            ContextSource::Rowless(core) => {
+                core.require_member::<E>()?;
+                core.require_member::<T>()?;
+                core.stage_source_plan943(move |plan| {
+                    plan.delete_owned_orphan951(owner, field, target).map(|_| ())
+                })
+            }
+            _ => Err(crate::Error::new(crate::ErrorKind::ContractNotRepresentable,
+                "native EntitySet::delete_owned_orphan requires Context<Rowless>")),
+        }
+    }
+
+    /// Delete a source-certified typed graph with its exact incident closure.
+    pub fn delete_graph(&self, id: crate::Id<E>) -> Result<()> {
+        match self.source.as_ref() {
+            ContextSource::Rowless(core) => {
+                core.require_member::<E>()?;
+                core.stage_source_plan943(move |plan| plan.delete_graph951(id).map(|_| ()))
+            }
+            _ => Err(crate::Error::new(crate::ErrorKind::ContractNotRepresentable,
+                "native EntitySet::delete_graph requires Context<Rowless>")),
+        }
+    }
+
+    /// Transfer an exclusive OwnedMany target between existing objects of
+    /// this generated collection under the same source-native Context.
+    pub fn transfer_owned<T: Object>(
+        &self, before: crate::Id<E>, after: crate::Id<E>, field: &str, target: crate::Id<T>,
+    ) -> Result<()> {
+        match self.source.as_ref() {
+            ContextSource::Rowless(core) => {
+                core.require_member::<E>()?;
+                core.require_member::<T>()?;
+                core.stage_source_plan943(move |plan| {
+                    plan.transfer_owned(before, after, field, target).map(|_| ())
+                })
+            }
+            _ => Err(crate::Error::new(crate::ErrorKind::ContractNotRepresentable,
+                "native EntitySet::transfer_owned requires Context<Rowless>")),
+        }
+    }
+
+
 }
 
 fn bind_consumer_surface<S: CfmdSchema>(
@@ -404,48 +376,68 @@ fn bind_consumer_surface<S: CfmdSchema>(
     })
 }
 
-impl<S: CfmdSchema> Snapshot<S> {
-    fn bind(database: Arc<Database>, context: ReadContext) -> Result<Self> {
-        let surface = bind_consumer_surface::<S>(
-            Arc::new(ContextSource::Snapshot(context.clone())),
-            context.schema_revision(),
-        )?;
-        Ok(Self {
-            database,
-            context,
-            surface,
-        })
-    }
-
-    #[must_use]
-    pub fn revision(&self) -> RevisionId {
-        self.context.revision()
-    }
-
-    /// Starts one strict scoped edit whose publication basis is this exact historical world.
-    ///
-    /// Unlike a current Context, this scope is not adaptively transported to a newer HEAD. If the
-    /// database advances before publication, commit reports the snapshot-basis conflict exactly.
-    pub fn edit(self) -> Result<Context<S>> {
-        Context::bind_snapshot(self.database, &self.context)
-    }
+/// Pure compiler output, not a source admission. One most recent exact
+/// declaration is retained per Database; pinned contexts share its lifetime.
+#[derive(Debug)]
+pub(crate) struct CompiledClientContract1066 {
+    declared: Schema,
+    compiled: kernel_schema::SemanticContext,
 }
 
-impl<S: CfmdSchema> std::fmt::Debug for Snapshot<S> {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("Snapshot")
-            .field("revision", &self.revision())
-            .field("schema", &std::any::type_name::<S>())
-            .finish_non_exhaustive()
-    }
+#[derive(Debug, Default)]
+pub(crate) struct ClientContractSlot1076 {
+    entry: Option<Arc<CompiledClientContract1066>>,
+    static_type: Option<std::any::TypeId>,
+    projection: Option<kernel_semantics::SchemaBinding>,
 }
 
-impl<S: CfmdSchema> Deref for Snapshot<S> {
-    type Target = S;
+impl SourceNativeDatabase466 {
+    fn compile_client_contract1066<S: CfmdSchema>(&self) -> Result<Arc<CompiledClientContract1066>> {
+        let poisoned = |_| crate::Error::new(crate::ErrorKind::Internal, "client contract compiler lock poisoned");
+        let static_type = S::__static_declared_type1076();
+        if static_type.is_some() {
+            let slot = self.client_contract1066.lock().map_err(poisoned)?;
+            if slot.static_type == static_type && let Some(entry) = &slot.entry {
+                return Ok(Arc::clone(entry));
+            }
+        }
+        let declared = S::definition()?;
+        {
+            let mut slot = self.client_contract1066.lock().map_err(poisoned)?;
+            if let Some(entry) = slot.entry.as_ref().filter(|entry| entry.declared == declared).cloned() {
+                slot.static_type = static_type;
+                return Ok(entry);
+            }
+        }
+        let _phase = cfmd_allocator::AllocationPhase::start("point1066_contract_miss");
+        let (compiled, _, _) = crate::runtime::compile_schema(declared.clone())?;
+        let entry = Arc::new(CompiledClientContract1066 { declared, compiled });
+        let mut slot = self.client_contract1066.lock().map_err(poisoned)?;
+        if let Some(existing) = slot.entry.as_ref().filter(|existing| existing.declared == entry.declared).cloned() {
+            slot.static_type = static_type;
+            return Ok(existing);
+        }
+        slot.entry = Some(Arc::clone(&entry));
+        slot.static_type = static_type;
+        slot.projection = None;
+        Ok(entry)
+    }
 
-    fn deref(&self) -> &Self::Target {
-        &self.surface
+    fn certify_client_projection1076(&self, contract: &Arc<CompiledClientContract1066>, source: &kernel_semantics::SchemaBinding, actual: &kernel_schema::SemanticContext) -> Result<()> {
+        let poisoned = |_| crate::Error::new(crate::ErrorKind::Internal, "client contract compiler lock poisoned");
+        {
+            let slot = self.client_contract1066.lock().map_err(poisoned)?;
+            if slot.entry.as_ref().is_some_and(|entry| Arc::ptr_eq(entry, contract))
+                && slot.projection.as_ref().is_some_and(|binding| binding.same_authority(source)) {
+                return Ok(());
+            }
+        }
+        validate_typed_projection1050(&contract.compiled, actual)?;
+        let mut slot = self.client_contract1066.lock().map_err(poisoned)?;
+        if slot.entry.as_ref().is_some_and(|entry| Arc::ptr_eq(entry, contract)) {
+            slot.projection = Some(source.clone());
+        }
+        Ok(())
     }
 }
 
@@ -453,855 +445,557 @@ impl<S: CfmdSchema> Deref for Snapshot<S> {
 ///
 /// Unlike database-definition authority, the context surface may describe only the semantic
 /// fields known to this consumer. Binding is by durable field semantics, not by ordinal columns.
-pub struct Context<S: CfmdSchema> {
-    core: Arc<ScopedContextCore>,
-    surface: S,
+#[doc(hidden)]
+pub struct RowlessScopedContextCore529 {
+    database: SourceNativeDatabase466,
+    admitted_contract: Arc<CompiledClientContract1066>,
+    state: Mutex<RowlessScopedState529>,
 }
 
-impl<S: CfmdSchema> std::fmt::Debug for Context<S> {
+impl std::fmt::Debug for RowlessScopedContextCore529 {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("Context")
-            .field("core", &self.core)
-            .field("schema", &std::any::type_name::<S>())
+        formatter.debug_struct("RowlessScopedContextCore529")
+            .field("physical_owner", &"Physical/B1")
             .finish_non_exhaustive()
     }
 }
 
-impl<S: CfmdSchema> Context<S> {
-    fn bind_admission(admission: ContextAdmission) -> Result<Self> {
-        let ContextAdmission {
-            database,
-            formation,
-        } = admission;
-        let schema_revision = formation.schema_revision();
-        let database = Arc::new(database);
-
-        if let Some(source_schema_revision) = S::contract_schema_revision()
-            && source_schema_revision != schema_revision
-        {
-            let bridge = database
-                .current_schema_bridge(source_schema_revision)?
-                .ok_or_else(|| {
-                    crate::Error::new(
-                        crate::ErrorKind::ContractNotRepresentable,
-                        format!(
-                            "typed consumer contract {} has no retained exact bridge from schema revision {source_schema_revision} to current schema revision {schema_revision}",
-                            std::any::type_name::<S>(),
-                        ),
-                    )
-                })?;
-            let bridged_formation = formation.with_current_schema_bridge(bridge)?;
-            let core = ScopedContextCore::from_formation(database, &bridged_formation);
-            let surface = bind_consumer_surface::<S>(
-                Arc::new(ContextSource::Scoped(Arc::clone(&core))),
-                source_schema_revision,
-            )?;
-            return Ok(Self { core, surface });
-        }
-
-        let core = ScopedContextCore::from_formation(Arc::clone(&database), &formation);
-        let surface = bind_consumer_surface::<S>(
-            Arc::new(ContextSource::Scoped(Arc::clone(&core))),
-            schema_revision,
-        )?;
-        Ok(Self { core, surface })
+impl RowlessScopedContextCore529 {
+    fn lock_state(&self) -> Result<std::sync::MutexGuard<'_, RowlessScopedState529>> {
+        self.state.lock().map_err(|_| crate::Error::new(
+            crate::ErrorKind::Internal, "source-native typed context lock poisoned"))
     }
 
-    fn bind_snapshot(database: Arc<Database>, formation: &ReadContext) -> Result<Self> {
-        let core = ScopedContextCore::from_snapshot(database, formation);
-        let surface = bind_consumer_surface::<S>(
-            Arc::new(ContextSource::Scoped(Arc::clone(&core))),
-            formation.schema_revision(),
-        )?;
-        Ok(Self { core, surface })
-    }
-
-    /// Exact committed world at Context admission. This does not silently advance with live HEAD.
-    pub fn snapshot(&self) -> Result<Snapshot<S>> {
-        Snapshot::bind(
-            Arc::clone(&self.core.database),
-            self.core.formation_snapshot(),
-        )
-    }
-
-    pub fn at(&self, revision: RevisionId) -> Result<Snapshot<S>> {
-        Snapshot::bind(
-            Arc::clone(&self.core.database),
-            self.core
-                .database
-                .at_with_authority(revision, self.core.formation.runtime_authority())?,
-        )
-    }
-
-    #[must_use]
-    pub fn formation_revision(&self) -> RevisionId {
-        self.core.formation.revision()
-    }
-
-    /// Semantic schema revision atomically admitted with this Context formation world.
-    #[must_use]
-    pub fn formation_schema_revision(&self) -> u64 {
-        self.core.formation.schema_revision()
-    }
-
-    /// Current speculative world of this scope: formation world plus staged exact intent.
-    pub fn current_revision(&self) -> Result<RevisionId> {
-        self.core.current().map(|context| context.revision())
-    }
-
-    pub fn history(&self) -> Result<History> {
-        self.core.formation.history()
-    }
-
-    /// Selects a caller-stable retry identity for this scope before semantic intent is formed.
-    pub fn with_idempotency_key(self, id: TransactionId) -> Result<Self> {
-        self.core.set_idempotency_key(id)?;
-        Ok(self)
-    }
-
-    /// Adds a deterministic semantic precondition to this Context-owned intent journal.
-    pub fn require<E: Object>(
+    fn stage_source_plan943(
         &self,
-        entity: crate::Id<E>,
-        expression: SemanticRuleExpr,
+        stage: impl FnOnce(&mut crate::SourcePlan479) -> Result<()>,
     ) -> Result<()> {
-        self.core.require(entity, expression)
+        let mut state = self.lock_state()?;
+        if state.published {
+            return Err(crate::Error::new(crate::ErrorKind::InvalidPlan,
+                "typed source scope was already published"));
+        }
+        state.scope.stage(|plan, _read| stage(plan))
     }
 
-    /// Stages an exact undo inside this scoped unit of work.
-    pub fn undo(&self, entry: &HistoryEntry) -> Result<()> {
-        self.core
-            .stage(|journal, _proposed| self.core.database.undo(journal, entry))
-    }
-
-    /// Stages an undo of the latest reversible history entry inside this scope.
-    pub fn undo_latest(&self) -> Result<()> {
-        let history = self.core.formation.history()?;
-        let entry = history.latest().ok_or_else(|| {
-            crate::Error::new(
-                crate::ErrorKind::NotFound,
-                "history has no transition at its head",
-            )
-        })?;
-        self.undo(entry)
-    }
-
-    /// Stages an exact create in this Context-owned intent journal.
-    pub fn add<E, F>(&self, collection: F, value: E) -> Result<()>
-    where
-        E: Object,
-        F: FnOnce(&S) -> &EntitySet<E>,
-    {
-        let _ = collection(&self.surface);
-        self.core
-            .stage(move |journal, proposed| proposed.projected_objects::<E>()?.add(journal, value))
-    }
-
-    /// Stages an exact delete in this Context-owned intent journal.
-    pub fn remove<E, F>(&self, collection: F, value: E) -> Result<()>
-    where
-        E: Object,
-        F: FnOnce(&S) -> &EntitySet<E>,
-    {
-        let _ = collection(&self.surface);
-        self.core.stage(move |journal, proposed| {
-            proposed.projected_objects::<E>()?.remove(journal, value)
-        })
-    }
-
-    /// Stages an identity-owned delete without requiring an exact/full consumer object shape.
-    pub fn remove_id<E, F>(&self, collection: F, id: crate::Id<E>) -> Result<()>
-    where
-        E: Object,
-        F: FnOnce(&S) -> &EntitySet<E>,
-    {
-        let _ = collection(&self.surface);
-        self.core.stage(move |journal, proposed| {
-            proposed.projected_objects::<E>()?.remove_id(journal, id)
-        })
-    }
-
-    /// Stages deletion of every object matching a typed predicate.
-    ///
-    /// Selection is evaluated through the consumer contract, then lowered to stable identities;
-    /// canonical stored rows are resolved only inside the mutation path. Partial Contexts therefore
-    /// never reconstruct hidden fields as truncated Rust objects.
-    pub fn remove_where<E, C, F, P>(&self, collection: C, predicate: F) -> Result<()>
-    where
-        E: Object,
-        C: FnOnce(&S) -> &EntitySet<E>,
-        F: FnOnce(&E::Proxy) -> P,
-        P: crate::ObjectPredicate<E>,
-    {
-        let _ = collection(&self.surface);
-        self.core.stage(move |journal, proposed| {
-            proposed
-                .projected_objects::<E>()?
-                .where_(predicate)
-                .delete(journal)
-        })
-    }
-
-    /// Stages a semantic field patch without exposing the internal IntentJournal/intent journal.
-    pub fn set<E, V, C, F, P>(
-        &self,
-        collection: C,
-        id: crate::Id<E>,
-        field: F,
-        value: V,
-    ) -> Result<()>
-    where
-        E: Object,
-        V: crate::ObjectValue,
-        C: FnOnce(&S) -> &EntitySet<E>,
-        F: FnOnce(&E::Proxy) -> P,
-        P: crate::ObjectPatchField<E, V>,
-    {
-        let _ = collection(&self.surface);
-        self.core.stage(move |journal, proposed| {
-            proposed
-                .projected_objects::<E>()?
-                .set(journal, id, field, value)
-        })
-    }
-
-    /// Stages one relationship attachment against this scope's current Candidate.
-    pub fn attach<T, R>(&self, relationship: &R, target: crate::Id<T>) -> Result<()>
-    where
-        T: Object,
-        R: crate::ScopedRelationship<T>,
-    {
-        self.core.stage(|journal, proposed| {
-            let plan = relationship.__scoped_attach_plan(proposed, target)?;
-            journal.add_plan(proposed.bridge_plan_exact(plan)?)
-        })
-    }
-
-    /// Stages one relationship detachment against this scope's current Candidate.
-    pub fn detach<T, R>(&self, relationship: &R, target: crate::Id<T>) -> Result<()>
-    where
-        T: Object,
-        R: crate::ScopedRelationship<T>,
-    {
-        self.core.stage(|journal, proposed| {
-            let plan = relationship.__scoped_detach_plan(proposed, target)?;
-            journal.add_plan(proposed.bridge_plan_exact(plan)?)
-        })
-    }
-
-    /// Atomically moves one relationship target between owners inside this scoped Candidate.
-    pub fn move_to<T, R>(
-        &self,
-        relationship: &R,
-        target: crate::Id<T>,
-        destination: &R,
-    ) -> Result<()>
-    where
-        T: Object,
-        R: crate::ScopedRelationship<T>,
-    {
-        self.core.stage(|journal, proposed| {
-            let plan = relationship.__scoped_move_to_plan(proposed, target, destination)?;
-            journal.add_plan(proposed.bridge_plan_exact(plan)?)
-        })
-    }
-
-    /// Moves every edge from one owner to another without exposing the internal intent journal.
-    pub fn move_all_to<T, R>(&self, relationship: &R, destination: &R) -> Result<()>
-    where
-        T: Object,
-        R: crate::ScopedRelationship<T>,
-    {
-        self.core.stage(|journal, proposed| {
-            let plan = relationship.__scoped_move_all_to_plan(proposed, destination)?;
-            journal.add_plan(proposed.bridge_plan_exact(plan)?)
-        })
-    }
-
-    /// Detaches every edge currently present in this scope's Candidate.
-    pub fn detach_all<T, R>(&self, relationship: &R) -> Result<()>
-    where
-        T: Object,
-        R: crate::ScopedRelationship<T>,
-    {
-        self.core.stage(|journal, proposed| {
-            let plan = relationship.__scoped_detach_all_plan(proposed)?;
-            journal.add_plan(proposed.bridge_plan_exact(plan)?)
-        })
-    }
-
-    /// Detaches the selected target identities from this relationship.
-    pub fn detach_ids<T, R>(
-        &self,
-        relationship: &R,
-        ids: impl IntoIterator<Item = crate::Id<T>>,
-    ) -> Result<()>
-    where
-        T: Object,
-        R: crate::ScopedRelationship<T>,
-    {
-        let ids = ids.into_iter().collect::<Vec<_>>();
-        self.core.stage(move |journal, proposed| {
-            let plan = relationship.__scoped_detach_ids_plan(proposed, ids)?;
-            journal.add_plan(proposed.bridge_plan_exact(plan)?)
-        })
-    }
-
-    /// Moves selected target identities to another owner inside the same relationship.
-    pub fn move_ids_to<T, R>(
-        &self,
-        relationship: &R,
-        ids: impl IntoIterator<Item = crate::Id<T>>,
-        destination: &R,
-    ) -> Result<()>
-    where
-        T: Object,
-        R: crate::ScopedRelationship<T>,
-    {
-        let ids = ids.into_iter().collect::<Vec<_>>();
-        self.core.stage(move |journal, proposed| {
-            let plan = relationship.__scoped_move_ids_to_plan(proposed, ids, destination)?;
-            journal.add_plan(proposed.bridge_plan_exact(plan)?)
-        })
-    }
-
-    pub fn preview(&self) -> Result<CandidatePreview> {
-        self.core.preview()
-    }
-
-    /// Explicitly publishes the Context-owned exact intent. Drop without this call discards it.
-    pub fn commit(&self) -> Result<CommitOutcome> {
-        self.core.commit()
+    fn require_member<E: Object>(&self) -> Result<()> {
+        let (kind, _) = self.admitted_contract.declared.objects.get(&E::relation_id())
+            .ok_or_else(|| crate::Error::new(crate::ErrorKind::ContractNotRepresentable,
+                "object type is not a member of the admitted typed client schema"))?;
+        if *kind != E::type_id() {
+            return Err(crate::Error::new(crate::ErrorKind::ContractNotRepresentable,
+                "object type differs from admitted typed client schema"));
+        }
+        Ok(())
     }
 }
 
-impl<S: CfmdSchema> Deref for Context<S> {
-    type Target = S;
+#[doc(hidden)]
+pub struct RowlessScopedState529 {
+    scope: SourceScopedContext488,
+    transaction: Option<TransactionId>,
+    published: bool,
+}
 
-    fn deref(&self) -> &Self::Target {
-        &self.surface
+mod context_owner529 {
+    pub trait Sealed {}
+    impl Sealed for kernel_revision::RowlessRevisionCandidate {}
+}
+
+#[doc(hidden)]
+pub trait ContextOwner529<S: CfmdSchema>: context_owner529::Sealed {
+    type Core;
+    type Surface;
+}
+
+impl<S: CfmdSchema> ContextOwner529<S> for kernel_revision::RowlessRevisionCandidate {
+    type Core = RowlessScopedContextCore529;
+    type Surface = S;
+}
+
+/// One statically selected owner. The default typed context is Physical/B1;
+/// historical full-only contracts require explicit `Revision`.
+/// The rowless specialization contains no legacy scoped root or fallback.
+pub struct Context<S: CfmdSchema, R: ContextOwner529<S> = kernel_revision::RowlessRevisionCandidate> {
+    core: Arc<R::Core>,
+    surface: R::Surface,
+}
+
+pub struct ContextAdmission<R = kernel_revision::RowlessRevisionCandidate> {
+    database: Database<R>,
+    formation: ReadContext<R>,
+}
+
+/// A typed projection names immutable semantic coordinates, not just row layouts.
+/// Additional server-owned constraints and access rules remain authoritative.
+fn validate_typed_projection1050(
+    contract: &kernel_schema::SemanticContext,
+    actual: &kernel_schema::SemanticContext,
+) -> Result<()> {
+    let mismatch = |reason| crate::Error::new(crate::ErrorKind::ContractNotRepresentable, reason);
+    for (id, digest) in contract.environment.modules() {
+        if actual.environment.module(id) != Some(digest) {
+            return Err(mismatch("typed contract semantic module digest differs from admitted Gamma"));
+        }
+    }
+    for (id, definition) in contract.schema.structural_equivalences() {
+        if actual.schema.structural_equivalence(id) != Some(definition) {
+            return Err(mismatch("typed contract structural equality differs from admitted schema"));
+        }
+    }
+    for (id, definition) in contract.schema.structural_orderings() {
+        if actual.schema.structural_ordering(id) != Some(definition) {
+            return Err(mismatch("typed contract structural ordering differs from admitted schema"));
+        }
+    }
+    for relation in contract.schema.relations() {
+        if actual.schema.relation(relation.id) != Some(relation)
+            || actual.schema.relation_column_ids(relation.id) != contract.schema.relation_column_ids(relation.id)
+        {
+            return Err(mismatch("typed contract relation or semantic column identity differs from admitted schema"));
+        }
+        if actual.schema.object(relation.id) != contract.schema.object(relation.id)
+            || actual.schema.owned_relationship(relation.id) != contract.schema.owned_relationship(relation.id)
+        {
+            return Err(mismatch("typed contract object or ownership identity differs from admitted schema"));
+        }
+    }
+    for field in contract.schema.fields() {
+        if actual.schema.field(field.id) != Some(field) {
+            return Err(mismatch("typed contract mirrored field differs from admitted schema"));
+        }
+    }
+    Ok(())
+}
+
+/// Bind only an unchanged projection at every verified hop. Arbitrary
+/// retargeting/value conversions require a different generated current type,
+/// not a hidden old-language writer. No permission is transported here.
+fn validate_identity_bridge1050(
+    contract: &kernel_schema::SemanticContext,
+    bridge: &kernel_plan::CurrentSchemaBridge,
+) -> Result<()> {
+    let mismatch = || crate::Error::new(crate::ErrorKind::ContractNotRepresentable,
+        "retained typed contract is not an unchanged semantic projection of every migration hop");
+    validate_typed_projection1050(contract, bridge.source_context())?;
+    for step in bridge.steps() {
+        validate_typed_projection1050(contract, step.target())?;
+        for relation in contract.schema.relations() {
+            if step.transport_relation_identity_exact(relation.id).ok() != Some(relation.id) {
+                return Err(mismatch());
+            }
+            if let Some(object) = contract.schema.object(relation.id)
+                && step.transport_object_exact(relation.id).ok().as_ref() != Some(object)
+            {
+                return Err(mismatch());
+            }
+            if let Some(owned) = contract.schema.owned_relationship(relation.id)
+                && step.transport_owned_relationship_exact(relation.id).ok().as_ref() != Some(owned)
+            {
+                return Err(mismatch());
+            }
+        }
+        for field in contract.schema.fields() {
+            if step.transport_field_identity_exact(field.id).ok() != Some(field.id) {
+                return Err(mismatch());
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Source-native Context<M> admission. It uses the existing Physical/B1 scope;
+/// no full revision, additional publication authority, or alternate WAL exists.
+impl ContextAdmission<kernel_revision::RowlessRevisionCandidate> {
+    #[must_use]
+    pub fn formation_revision(&self) -> RevisionId { self.formation.revision() }
+
+    #[must_use]
+    pub fn schema_revision(&self) -> u64 { self.formation.schema_revision() }
+
+    /// Admit a typed contract whose declared member relations are exactly
+    /// representable in this immutable Physical source epoch.
+    /// Explicit old contracts may bind through a verified unchanged projection;
+    /// transformed coordinates or Gamma require a current typed contract.
+    pub fn context<S: CfmdSchema>(self) -> Result<Context<S, kernel_revision::RowlessRevisionCandidate>> {
+        self.bind_context_with_source529::<S>(None)
+    }
+
+    pub fn context_with_source_context<S: CfmdSchema>(
+        self, source: kernel_schema::SemanticContext,
+    ) -> Result<Context<S, kernel_revision::RowlessRevisionCandidate>> {
+        self.bind_context_with_source529::<S>(Some(source))
+    }
+
+    fn bind_context_with_source529<S: CfmdSchema>(
+        self, explicit_source: Option<kernel_schema::SemanticContext>,
+    ) -> Result<Context<S, kernel_revision::RowlessRevisionCandidate>> {
+        let declared_source = S::contract_source_context();
+        if let (Some(declared), Some(explicit)) = (&declared_source, &explicit_source)
+            && declared != explicit
+        {
+            return Err(crate::Error::new(crate::ErrorKind::ContractNotRepresentable,
+                "source-native client source contradicts compiled semantic contract"));
+        }
+        let pinned_source = explicit_source.or(declared_source);
+        if let Some(revision) = S::contract_schema_revision()
+            && pinned_source.as_ref().is_none_or(|contract| contract.schema.revision.raw() != revision)
+        {
+            return Err(crate::Error::new(crate::ErrorKind::ContractNotRepresentable,
+                "a pinned typed contract requires its exact source semantic context"));
+        }
+        let phase = cfmd_allocator::AllocationPhase::start("point1066_contract_compile");
+        let contract = self.database.compile_client_contract1066::<S>()?;
+        drop(phase);
+        let _phase = cfmd_allocator::AllocationPhase::start("point1066_context_bind");
+        let formation = self.formation.clone().detach_source_native468()?;
+        let source = formation.source.source_semantic_context460();
+        self.database.certify_client_projection1076(&contract, formation.source.source_schema_binding462(), source)?;
+        if let Some(pinned) = pinned_source.as_ref()
+            && pinned != source
+        {
+            let bridge = self.formation.retained_typed_bridge1050(pinned)?;
+            validate_identity_bridge1050(&contract.compiled, &bridge)?;
+        }
+        let revision = source.schema.revision.raw();
+        let scoped = SourceScopedContext488::from_formation(formation);
+        let core = Arc::new(RowlessScopedContextCore529 {
+            database: self.database,
+            admitted_contract: contract,
+            state: Mutex::new(RowlessScopedState529 {
+                scope: scoped, transaction: None, published: false,
+            }),
+        });
+        let surface = bind_consumer_surface::<S>(
+            Arc::new(ContextSource::Rowless(Arc::clone(&core))), revision)?;
+        Ok(Context { core, surface })
+    }
+
+    pub fn context_with_source_schema<S: CfmdSchema>(
+        self, source: Schema,
+    ) -> Result<Context<S, kernel_revision::RowlessRevisionCandidate>> {
+        let (context, _, _) = crate::runtime::compile_schema(source)?;
+        self.context_with_source_context::<S>(context)
     }
 }
 
-/// One linearizably admitted current semantic world awaiting typed consumer binding.
-///
-/// The token owns the exact runtime snapshot from the admission point. Inspecting its schema
-/// revision and subsequently binding a typed Context therefore cannot race a migration cutover:
-/// publication may advance after admission, but this token remains bound to the admitted world.
-pub struct ContextAdmission {
-    database: Database,
-    formation: ReadContext,
-}
-
-impl std::fmt::Debug for ContextAdmission {
+impl std::fmt::Debug for ContextAdmission<kernel_revision::RowlessRevisionCandidate> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("ContextAdmission")
+        formatter.debug_struct("ContextAdmission<Rowless>")
             .field("formation_revision", &self.formation.revision())
             .field("schema_revision", &self.formation.schema_revision())
             .finish_non_exhaustive()
     }
 }
 
-impl ContextAdmission {
-    /// Exact committed revision selected at the admission linearization point.
-    #[must_use]
-    pub fn formation_revision(&self) -> RevisionId {
-        self.formation.revision()
-    }
-
-    /// Exact semantic schema revision selected by this admission.
-    #[must_use]
-    pub fn schema_revision(&self) -> u64 {
-        self.formation.schema_revision()
-    }
-
-    /// Consumes this admission and starts exactly one typed scoped Context on its admitted world.
-    pub fn context<S: CfmdSchema>(self) -> Result<Context<S>> {
-        Context::bind_admission(self)
+impl<S: CfmdSchema> std::fmt::Debug for Context<S, kernel_revision::RowlessRevisionCandidate> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("Context<Rowless>")
+            .field("formation_revision", &self.formation_revision())
+            .field("schema", &std::any::type_name::<S>())
+            .finish_non_exhaustive()
     }
 }
 
-impl Database {
-    pub(crate) fn begin_context_with_authority(
+impl<S: CfmdSchema> Deref for Context<S, kernel_revision::RowlessRevisionCandidate> {
+    type Target = S;
+
+    fn deref(&self) -> &S { &self.surface }
+}
+
+impl<S: CfmdSchema> Context<S, kernel_revision::RowlessRevisionCandidate> {
+    fn lock_state(&self) -> Result<std::sync::MutexGuard<'_, RowlessScopedState529>> {
+        self.core.lock_state()
+    }
+
+    fn require_member<E: Object>(&self) -> Result<()> {
+        self.core.require_member::<E>()
+    }
+
+    fn require_bound_collection<E: Object>(&self, selected: &EntitySet<E>) -> Result<()> {
+        match selected.source.as_ref() {
+            ContextSource::Rowless(core) if Arc::ptr_eq(core, &self.core) =>
+                self.require_member::<E>(),
+            _ => Err(crate::Error::new(crate::ErrorKind::ContractNotRepresentable,
+                "generated EntitySet belongs to another Context authority")),
+        }
+    }
+
+    /// Generated schema-field selection on the same source-native scope.
+    pub fn add_in<E, F>(&self, collection: F, value: E) -> Result<()>
+    where E: Object, F: FnOnce(&S) -> &EntitySet<E> {
+        self.require_bound_collection(collection(&self.surface))?;
+        self.add(value)
+    }
+
+    pub fn remove_id_in<E, F>(&self, collection: F, id: crate::Id<E>) -> Result<()>
+    where E: Object, F: FnOnce(&S) -> &EntitySet<E> {
+        self.require_bound_collection(collection(&self.surface))?;
+        self.remove_id(id)
+    }
+
+    pub fn set_in<E, V, F, P, C>(&self, collection: C, id: crate::Id<E>, field: F, value: V) -> Result<()>
+    where E: Object, V: crate::ObjectValue,
+        C: FnOnce(&S) -> &EntitySet<E>,
+        F: FnOnce(&E::Proxy) -> P, P: crate::ObjectPatchField<E, V> {
+        self.require_bound_collection(collection(&self.surface))?;
+        self.set(id, field, value)
+    }
+
+    /// Generated collection-selected direct Ref mutation, using the same
+    /// source-certified Carrier composer as manually issued source plans.
+    pub fn set_reference_in<E, T, V, F, P, C>(
+        &self, collection: C, id: crate::Id<E>, field: F, value: V,
+    ) -> Result<()>
+    where E: Object, T: Object, V: crate::SourceReferenceValue474<T>,
+        C: FnOnce(&S) -> &EntitySet<E>,
+        F: FnOnce(&E::Proxy) -> P, P: crate::ObjectPatchField<E, V>,
+    {
+        self.require_bound_collection(collection(&self.surface))?;
+        self.set_reference::<E, T, V, F, P>(id, field, value)
+    }
+
+    #[must_use]
+    pub fn formation_revision(&self) -> RevisionId {
+        self.core.state.lock().expect("source-native typed scope lock poisoned")
+            .scope.formation_revision()
+    }
+
+    /// Read-only causal history from this native Context's exact formation source.
+    /// An advanced or foreign head is rejected rather than reinterpreted.
+    pub fn causal_history639(&self) -> Result<crate::SourceCausalHistory639> {
+        let state = self.lock_state()?;
+        self.core.database.causal_history_from_detached639(state.scope.formation_source639())
+    }
+
+    /// Source-issued speculative object read, with explicit lazy Ref/Many binding.
+    pub fn get<E: Object>(&self, id: crate::Id<E>) -> Result<Option<E>> {
+        self.require_member::<E>()?;
+        self.lock_state()?.scope.get_object492(id)
+    }
+
+    pub fn with_idempotency_key(self, id: TransactionId) -> Result<Self> {
+        {
+            let mut state = self.lock_state()?;
+            if state.published || state.transaction.is_some() {
+                return Err(crate::Error::new(crate::ErrorKind::InvalidPlan,
+                    "typed source scope already has an idempotency key or was published"));
+            }
+            state.transaction = Some(id);
+        }
+        Ok(self)
+    }
+
+    fn stage_source_plan533(
         &self,
-        authority: RuntimeAuthority,
-    ) -> Result<ContextAdmission> {
-        Ok(ContextAdmission {
-            database: self.clone(),
-            formation: self.snapshot_with_authority(authority)?,
+        stage: impl FnOnce(&mut crate::SourcePlan479) -> Result<()>,
+    ) -> Result<()> {
+        self.core.stage_source_plan943(stage)
+    }
+
+    /// Stage an exact typed object birth through the existing source scope.
+    pub fn add<E: Object>(&self, value: E) -> Result<()> {
+        self.require_member::<E>()?;
+        self.stage_source_plan533(move |plan| plan.stage_graph942(value))
+    }
+
+    /// Delete one flat object through an exact source-issued death receipt.
+    pub fn remove_id<E: Object>(&self, id: crate::Id<E>) -> Result<()> {
+        self.require_member::<E>()?;
+        self.stage_source_plan533(move |plan| plan.delete_flat481(id).map(|_| ()))
+    }
+
+    /// Durable typed semantic guard over the speculative Physical/B1 row.
+    pub fn require<E: Object>(
+        &self, id: crate::Id<E>, expression: SemanticRuleExpr,
+    ) -> Result<()> {
+        self.require_member::<E>()?;
+        let mut state = self.lock_state()?;
+        if state.published { return Err(crate::Error::new(crate::ErrorKind::InvalidPlan,
+            "typed source scope was already published")); }
+        state.scope.require_rule491(id, expression)
+    }
+
+    pub fn set<E, V, F, P>(&self, id: crate::Id<E>, field: F, value: V) -> Result<()>
+    where E: Object, V: crate::ObjectValue,
+        F: FnOnce(&E::Proxy) -> P, P: crate::ObjectPatchField<E, V>,
+    {
+        self.require_member::<E>()?;
+        self.stage_source_plan533(move |plan| plan.set_scalar(id, field, value).map(|_| ()))
+    }
+
+    /// Atomic typed direct Ref patch against the pinned source or same-plan
+    /// birth. Many/OwnedMany are deliberately not direct-reference fields.
+    pub fn set_reference<E, T, V, F, P>(
+        &self, id: crate::Id<E>, field: F, value: V,
+    ) -> Result<()>
+    where E: Object, T: Object, V: crate::SourceReferenceValue474<T>,
+        F: FnOnce(&E::Proxy) -> P, P: crate::ObjectPatchField<E, V>,
+    {
+        self.require_member::<E>()?;
+        self.stage_source_plan533(move |plan| {
+            plan.set_reference::<E, T, V, F, P>(id, field, value).map(|_| ())
         })
     }
 
-    /// Atomically admits one current Context formation world.
-    ///
-    /// Schema/epoch inspection and typed binding must be performed through the returned token,
-    /// rather than by checking live database state and later calling `context::<S>()`.
-    pub fn begin_context(&self) -> Result<ContextAdmission> {
+    /// Attach an existing target through the declared non-owning Many edge.
+    /// Edge existence and ownership are certified by the source-issued composer.
+    pub fn attach_many<E: Object, T: Object>(
+        &self, owner: crate::Id<E>, field: &str, target: crate::Id<T>,
+    ) -> Result<()> {
+        self.require_member::<E>()?;
+        self.require_member::<T>()?;
+        self.stage_source_plan533(|plan| {
+            plan.change_many(owner, field, target, crate::SourceManyEdgeAction474::Attach).map(|_| ())
+        })
+    }
+
+    /// Detach exactly one source-certified non-owning Many edge.
+    pub fn detach_many<E: Object, T: Object>(
+        &self, owner: crate::Id<E>, field: &str, target: crate::Id<T>,
+    ) -> Result<()> {
+        self.require_member::<E>()?;
+        self.require_member::<T>()?;
+        self.stage_source_plan533(|plan| {
+            plan.change_many(owner, field, target, crate::SourceManyEdgeAction474::Detach).map(|_| ())
+        })
+    }
+
+    /// Attach a source-existing target to an owner born in this source scope.
+    pub fn attach_newborn_many<E: Object, T: Object>(
+        &self, owner: crate::Id<E>, field: &str, target: crate::Id<T>,
+    ) -> Result<()> {
+        self.require_member::<E>()?;
+        self.require_member::<T>()?;
+        self.stage_source_plan533(|plan| {
+            plan.attach_newborn_many483(owner, field, target).map(|_| ())
+        })
+    }
+
+    /// Preserve the exclusive-owner invariant for an owner born in this scope.
+    pub fn attach_newborn_owned<E: Object, T: Object>(
+        &self, owner: crate::Id<E>, field: &str, target: crate::Id<T>,
+    ) -> Result<()> {
+        self.require_member::<E>()?;
+        self.require_member::<T>()?;
+        self.stage_source_plan533(|plan| {
+            plan.attach_newborn_owned483(owner, field, target).map(|_| ())
+        })
+    }
+
+    /// Replace one non-owning Many field with exact, existing target IDs in
+    /// the unique native Context. OwnedMany is intentionally not admitted.
+    pub fn replace_many<E: Object, T: Object>(
+        &self, owner: crate::Id<E>, field: &str,
+        targets: impl IntoIterator<Item = crate::Id<T>>,
+    ) -> Result<()> {
+        self.require_member::<E>()?;
+        self.require_member::<T>()?;
+        let targets = targets.into_iter().collect::<Vec<_>>();
+        self.stage_source_plan533(move |plan| {
+            plan.replace_many(owner, field, targets).map(|_| ())
+        })
+    }
+
+    /// Attach a previously unowned persistent target through the source index.
+    pub fn attach_owned<E: Object, T: Object>(
+        &self, owner: crate::Id<E>, field: &str, target: crate::Id<T>,
+    ) -> Result<()> {
+        self.require_member::<E>()?;
+        self.require_member::<T>()?;
+        self.stage_source_plan533(move |plan| {
+            plan.attach_owned(owner, field, target).map(|_| ())
+        })
+    }
+
+    /// Detach only when the relation's certified policy retains orphans.
+    pub fn detach_owned_keep<E: Object, T: Object>(
+        &self, owner: crate::Id<E>, field: &str, target: crate::Id<T>,
+    ) -> Result<()> {
+        self.require_member::<E>()?;
+        self.require_member::<T>()?;
+        self.stage_source_plan533(move |plan| {
+            plan.detach_owned_keep(owner, field, target).map(|_| ())
+        })
+    }
+
+    /// Replace a complete Keep-owned relation field with exact source supports.
+    pub fn replace_owned_keep<E: Object, T: Object>(
+        &self, owner: crate::Id<E>, field: &str,
+        targets: impl IntoIterator<Item = crate::Id<T>>,
+    ) -> Result<()> {
+        self.require_member::<E>()?;
+        self.require_member::<T>()?;
+        let targets = targets.into_iter().collect::<Vec<_>>();
+        self.stage_source_plan533(move |plan| {
+            plan.replace_owned_keep(owner, field, targets).map(|_| ())
+        })
+    }
+
+    /// Delete a certified DeleteIfUnowned transitive orphan closure.
+    pub fn delete_owned_orphan<E: Object, T: Object>(
+        &self, owner: crate::Id<E>, field: &str, target: crate::Id<T>,
+    ) -> Result<()> {
+        self.require_member::<E>()?;
+        self.require_member::<T>()?;
+        self.stage_source_plan533(move |plan| {
+            plan.delete_owned_orphan951(owner, field, target).map(|_| ())
+        })
+    }
+
+    /// Delete a source graph by a pinned B1-certified fixed-point closure.
+    pub fn delete_graph<E: Object>(&self, id: crate::Id<E>) -> Result<()> {
+        self.require_member::<E>()?;
+        self.stage_source_plan533(move |plan| {
+            plan.delete_graph951(id).map(|_| ())
+        })
+    }
+
+    /// Transfer one exclusive OwnedMany target between existing typed owners.
+    /// The original source issuer validates the complete ownership transition.
+    pub fn transfer_owned<E: Object, T: Object>(
+        &self, before: crate::Id<E>, after: crate::Id<E>, field: &str, target: crate::Id<T>,
+    ) -> Result<()> {
+        self.require_member::<E>()?;
+        self.require_member::<T>()?;
+        self.stage_source_plan533(move |plan| {
+            plan.transfer_owned(before, after, field, target).map(|_| ())
+        })
+    }
+
+    /// Exactly one source-native WAL issuer. Commit retry uses its original txid.
+    pub fn commit(&self) -> Result<CommitOutcome> {
+        let mut state = self.lock_state()?;
+        let id = state.transaction.ok_or_else(|| crate::Error::new(
+            crate::ErrorKind::InvalidPlan, "typed source scope requires an idempotency key"))?;
+        let outcome = state.scope.commit(&self.core.database, id)?;
+        state.published = true;
+        Ok(outcome)
+    }
+}
+
+impl Database<kernel_revision::RowlessRevisionCandidate> {
+    /// Atomic source-native typed admission; schema and Physical snapshot share
+    /// one pinned root. No full Revision is decoded or retained.
+    pub(crate) fn begin_context_with_authority(
+        &self, authority: RuntimeAuthority,
+    ) -> Result<ContextAdmission<kernel_revision::RowlessRevisionCandidate>> {
+        let mut formation = self.snapshot()?;
+        formation.authority = authority;
+        Ok(ContextAdmission { database: self.clone(), formation })
+    }
+
+    pub fn begin_context(&self) -> Result<ContextAdmission<kernel_revision::RowlessRevisionCandidate>> {
         self.begin_context_with_authority(RuntimeAuthority::Unrestricted)
     }
 
-    /// Binds one typed consumer contract directly to an atomically admitted current world.
-    /// For migration-ready A/B branching, call [`Database::begin_context`] first and match the
-    /// returned admission's schema revision before consuming it with `ContextAdmission::context`.
-    pub fn context<S: CfmdSchema>(&self) -> Result<Context<S>> {
+    pub fn context<S: CfmdSchema>(
+        &self,
+    ) -> Result<Context<S, kernel_revision::RowlessRevisionCandidate>> {
         self.begin_context()?.context::<S>()
     }
 }
 
-#[cfg(test)]
-mod admission_tests {
-    use super::*;
-    use crate::{
-        EquivalenceId, MigrationColumnRule, MigrationHistoryPolicy, MigrationModel,
-        MigrationRelationRule, MigrationValueExpr, PrimitiveEquivalence, Query, RelationColumnId,
-        RelationId, RelationSchema, TransactionId, Type, Value,
-    };
-    use std::{
-        fs,
-        sync::atomic::{AtomicU64, Ordering},
-    };
 
-    static NEXT_ADMISSION_TEST: AtomicU64 = AtomicU64::new(1);
 
-    struct EmptyConsumer;
 
-    impl CfmdSchema for EmptyConsumer {
-        type DefinitionAuthority = SchemaAuthorityEmpty;
-
-        fn definition() -> Result<Schema> {
-            Schema::builder().revisions(380, 1).build()
-        }
-
-        fn __bind(_source: Arc<ContextSource>) -> Result<Self> {
-            Ok(Self)
-        }
-    }
-
-    struct VersionedEmptyConsumer;
-
-    impl CfmdSchema for VersionedEmptyConsumer {
-        type DefinitionAuthority = SchemaAuthorityEmpty;
-
-        fn definition() -> Result<Schema> {
-            Schema::builder().revisions(380, 1).build()
-        }
-
-        fn contract_schema_revision() -> Option<u64> {
-            Some(380)
-        }
-
-        fn __bind(_source: Arc<ContextSource>) -> Result<Self> {
-            Ok(Self)
-        }
-    }
-
-    struct BridgedRelationConsumer {
-        source: Arc<ContextSource>,
-    }
-
-    impl BridgedRelationConsumer {
-        fn rows(&self) -> Result<Vec<Vec<Value>>> {
-            let context = match self.source.as_ref() {
-                ContextSource::Scoped(core) => core.current()?,
-                ContextSource::Snapshot(snapshot) => snapshot.clone(),
-            };
-            Ok(context
-                .execute(&Query::scan(RelationId::new(539_100)))?
-                .rows()
-                .to_vec())
-        }
-    }
-
-    impl CfmdSchema for BridgedRelationConsumer {
-        type DefinitionAuthority = SchemaAuthorityEmpty;
-
-        fn definition() -> Result<Schema> {
-            Schema::builder()
-                .revisions(539, 1)
-                .equivalence(EquivalenceId::new(539_104), PrimitiveEquivalence::I64Exact)
-                .relation(RelationSchema::set_with_column_ids(
-                    RelationId::new(539_100),
-                    [(RelationColumnId::new(539_102), Type::i64())],
-                    [EquivalenceId::new(539_104)],
-                ))
-                .build()
-        }
-
-        fn contract_schema_revision() -> Option<u64> {
-            Some(539)
-        }
-
-        fn __bind(source: Arc<ContextSource>) -> Result<Self> {
-            let context = match source.as_ref() {
-                ContextSource::Scoped(core) => core.current()?,
-                ContextSource::Snapshot(snapshot) => snapshot.clone(),
-            };
-            let _ = context.relation::<()>(RelationId::new(539_100))?;
-            Ok(Self { source })
-        }
-    }
-
-    #[test]
-    fn context_admission_keeps_schema_and_formation_root_atomic_across_migration() {
-        let path = std::env::temp_dir().join(format!(
-            "cfmd-context-admission-{}-{}",
-            std::process::id(),
-            NEXT_ADMISSION_TEST.fetch_add(1, Ordering::Relaxed)
-        ));
-        let source = Schema::builder().revisions(380, 1).build().unwrap();
-        let database = Database::create(&path, source).unwrap();
-
-        let admission = database.begin_context().expect("admit A world");
-        let admitted_revision = admission.formation_revision();
-        assert_eq!(admission.schema_revision(), 380);
-
-        let target = Schema::builder().revisions(381, 1).build().unwrap();
-        database
-            .migrate(
-                &MigrationModel::new(500_001, target),
-                TransactionId::new(500_001),
-                MigrationHistoryPolicy::Forget,
-            )
-            .expect("publish A -> B migration after admission");
-        assert_eq!(database.snapshot().unwrap().schema_revision(), 381);
-
-        let old_context = admission
-            .context::<EmptyConsumer>()
-            .expect("typed branch must bind the already-admitted A world");
-        assert_eq!(old_context.formation_revision(), admitted_revision);
-        assert_eq!(old_context.formation_schema_revision(), 380);
-
-        let next = database
-            .begin_context()
-            .expect("admit post-migration B world");
-        assert_eq!(next.schema_revision(), 381);
-        assert_ne!(next.formation_revision(), admitted_revision);
-
-        drop(old_context);
-        drop(database);
-        let _ = fs::remove_file(&path);
-        let _ = fs::remove_dir_all(&path);
-    }
-
-    fn bridged_field_auth_fixture() -> (std::path::PathBuf, Database, RelationId, RelationId) {
-        let path = std::env::temp_dir().join(format!(
-            "cfmd-context-bridged-field-auth-{}-{}",
-            std::process::id(),
-            NEXT_ADMISSION_TEST.fetch_add(1, Ordering::Relaxed)
-        ));
-        let source_relation = RelationId::new(540_100);
-        let target_relation = RelationId::new(540_101);
-        let id_eq = EquivalenceId::new(540_106);
-        let value_eq = EquivalenceId::new(540_107);
-        let source = Schema::builder()
-            .revisions(540, 1)
-            .equivalence(id_eq, PrimitiveEquivalence::I64Exact)
-            .equivalence(value_eq, PrimitiveEquivalence::I64Exact)
-            .relation(RelationSchema::set_with_column_ids(
-                source_relation,
-                [
-                    (RelationColumnId::new(540_102), Type::i64()),
-                    (RelationColumnId::new(540_103), Type::i64()),
-                ],
-                [id_eq, value_eq],
-            ))
-            .__owned_relationship(source_relation, source_relation, crate::OrphanPolicy::Keep)
-            .build()
-            .unwrap();
-        let database = Database::create(&path, source).unwrap();
-        let mut seed = database.plan().unwrap();
-        seed.insert(source_relation, vec![Value::I64(1), Value::I64(10)]);
-        database
-            .commit_plan(&seed, TransactionId::new(540_100))
-            .unwrap();
-        let target = Schema::builder()
-            .revisions(541, 1)
-            .equivalence(id_eq, PrimitiveEquivalence::I64Exact)
-            .equivalence(value_eq, PrimitiveEquivalence::I64Exact)
-            .relation(RelationSchema::set_with_column_ids(
-                target_relation,
-                [
-                    (RelationColumnId::new(540_104), Type::i64()),
-                    (RelationColumnId::new(540_105), Type::i64()),
-                ],
-                [id_eq, value_eq],
-            ))
-            .__owned_relationship(target_relation, target_relation, crate::OrphanPolicy::Keep)
-            .build()
-            .unwrap();
-        let migration =
-            MigrationModel::new(540_541, target).relation(MigrationRelationRule::Rows {
-                source: source_relation,
-                target: target_relation,
-                columns: vec![
-                    MigrationColumnRule {
-                        source_columns: vec![0],
-                        target_column: 0,
-                        value: MigrationValueExpr::Column(0),
-                    },
-                    MigrationColumnRule {
-                        source_columns: vec![1],
-                        target_column: 1,
-                        value: MigrationValueExpr::Column(1),
-                    },
-                ],
-            });
-        database
-            .migrate(
-                &migration,
-                TransactionId::new(540_101),
-                MigrationHistoryPolicy::Forget,
-            )
-            .unwrap();
-        (path, database, source_relation, target_relation)
-    }
-
-    #[test]
-    fn bridged_object_and_owned_relationship_plan_require_exact_lifecycle_contract() {
-        let (path, database, source_relation, target_relation) = bridged_field_auth_fixture();
-        let admission = database.begin_context().unwrap();
-        let bridge = database.current_schema_bridge(540).unwrap().unwrap();
-        let formation = admission
-            .formation
-            .with_current_schema_bridge(bridge)
-            .unwrap();
-
-        let mut plan = formation.plan().unwrap();
-        plan.insert_semantic(
-            source_relation,
-            vec![Value::I64(2), Value::I64(20)],
-            crate::plan::MutationAction::ObjectCreate,
-        );
-        plan.register_object_contract(crate::plan::ObjectContract {
-            relation: source_relation,
-            entity_type: crate::TypeId::new(540_300),
-            identity_column: 0,
-            identity_type: crate::TypeId::new(540_300),
-            references: Vec::new(),
-        });
-        let bridged = formation.bridge_plan_exact(plan).unwrap();
-        assert!(!bridged.mutations.contains_key(&source_relation));
-        assert!(bridged.mutations.contains_key(&target_relation));
-        assert!(bridged.object_contracts.contains_key(&target_relation));
-        assert!(bridged.mutation_actions.contains_key(&(
-            target_relation,
-            crate::plan::MutationDirection::Insert,
-            0,
-        )));
-
-        let mut owned = formation.plan().unwrap();
-        owned.register_owned_relation(crate::plan::OwnedRelationContract {
-            relation: source_relation,
-            target_relation: source_relation,
-            target_identity_column: 0,
-            orphan_policy: crate::plan::OrphanPolicy::Keep,
-        });
-        let bridged_owned = formation.bridge_plan_exact(owned).unwrap();
-        assert!(!bridged_owned.owned_relations.contains_key(&source_relation));
-        let target_owned = bridged_owned.owned_relations.get(&target_relation).unwrap();
-        assert_eq!(target_owned.target_relation, target_relation);
-        assert_eq!(target_owned.orphan_policy, crate::plan::OrphanPolicy::Keep);
-
-        let mut wrong_policy = formation.plan().unwrap();
-        wrong_policy.register_owned_relation(crate::plan::OwnedRelationContract {
-            relation: source_relation,
-            target_relation: source_relation,
-            target_identity_column: 0,
-            orphan_policy: crate::plan::OrphanPolicy::DeleteIfUnowned,
-        });
-        let error = formation
-            .bridge_plan_exact(wrong_policy)
-            .expect_err("typed ownership policy must match source authoritative schema");
-        assert_eq!(error.kind(), crate::ErrorKind::ContractNotRepresentable);
-        let diagnostic = error
-            .migration_diagnostic()
-            .expect("ownership failure must preserve structured migration diagnostic");
-        assert_eq!(
-            diagnostic.domain(),
-            crate::MigrationDiagnosticDomain::Lifecycle
-        );
-        assert_eq!(
-            diagnostic.reason(),
-            crate::MigrationDiagnosticReason::OwnershipContractChanged
-        );
-        assert_eq!(
-            diagnostic.coordinates(),
-            &[crate::MigrationCoordinate::Relation(source_relation)]
-        );
-
-        drop(database);
-        let _ = fs::remove_file(&path);
-        let _ = fs::remove_dir_all(&path);
-    }
-
-    #[test]
-    fn bridged_patch_authorization_uses_current_target_relation_field_coordinate() {
-        let (path, database, source_relation, target_relation) = bridged_field_auth_fixture();
-        let stage = |permission: crate::Permission, tx: u128, value: i64| -> Result<()> {
-            let session_db = database.session(crate::Session::new(
-                crate::PrincipalId::new(tx),
-                crate::PermissionSet::from([permission]),
-            ));
-            let admission = session_db.begin_context()?;
-            let bridge = database.current_schema_bridge(540)?.ok_or_else(|| {
-                crate::Error::new(
-                    crate::ErrorKind::ContractNotRepresentable,
-                    "missing retained bridge",
-                )
-            })?;
-            let formation = admission.formation.with_current_schema_bridge(bridge)?;
-            assert_eq!(
-                formation.bridged_relation_identity(source_relation)?,
-                target_relation
-            );
-            let mut plan = formation.plan()?;
-            plan.patch_object_field(
-                target_relation,
-                1,
-                0,
-                Value::I64(1),
-                1,
-                Value::I64(value),
-                kernel_types::EntityId::new(1),
-                kernel_types::SemanticId::new(540_108),
-            )?;
-            let mut journal = IntentJournal::new();
-            journal.add_plan(plan)?;
-            database.commit(&journal).map(|_| ())
-        };
-
-        let denied = stage(
-            crate::Permission::WriteField {
-                relation: source_relation,
-                field: RelationColumnId::new(540_108),
-            },
-            540_200,
-            20,
-        )
-        .expect_err("source-world field grant must not authorize current B publication");
-        assert_eq!(denied.kind(), crate::ErrorKind::PermissionDenied);
-        stage(
-            crate::Permission::WriteField {
-                relation: target_relation,
-                field: RelationColumnId::new(540_108),
-            },
-            540_201,
-            20,
-        )
-        .expect("target-world field grant must authorize bridged patch");
-        assert_eq!(
-            database
-                .snapshot()
-                .unwrap()
-                .execute(&Query::scan(target_relation))
-                .unwrap()
-                .rows(),
-            &[vec![Value::I64(1), Value::I64(20)]]
-        );
-        drop(database);
-        let _ = fs::remove_file(&path);
-        let _ = fs::remove_dir_all(&path);
-    }
-
-    #[test]
-    fn explicit_old_contract_revision_uses_bridge_even_when_current_shape_still_binds() {
-        let path = std::env::temp_dir().join(format!(
-            "cfmd-context-explicit-contract-{}-{}",
-            std::process::id(),
-            NEXT_ADMISSION_TEST.fetch_add(1, Ordering::Relaxed)
-        ));
-        let source = Schema::builder().revisions(380, 1).build().unwrap();
-        let database = Database::create(&path, source).unwrap();
-        let target = Schema::builder().revisions(381, 1).build().unwrap();
-        database
-            .migrate(
-                &MigrationModel::new(380_381, target),
-                TransactionId::new(380_381),
-                MigrationHistoryPolicy::Forget,
-            )
-            .unwrap();
-
-        let context = database
-            .context::<VersionedEmptyConsumer>()
-            .expect("explicit retained contract must activate through its verified bridge");
-        assert_eq!(context.formation_schema_revision(), 381);
-        assert!(context.core.formation.is_schema_bridged());
-
-        drop(context);
-        drop(database);
-        let _ = fs::remove_file(&path);
-        let _ = fs::remove_dir_all(&path);
-    }
-
-    #[test]
-    fn post_cutover_old_contract_reads_current_world_through_retained_schema_bridge() {
-        let path = std::env::temp_dir().join(format!(
-            "cfmd-context-current-bridge-{}-{}",
-            std::process::id(),
-            NEXT_ADMISSION_TEST.fetch_add(1, Ordering::Relaxed)
-        ));
-        let source_relation = RelationId::new(539_100);
-        let target_relation = RelationId::new(539_101);
-        let source_column = RelationColumnId::new(539_102);
-        let target_column = RelationColumnId::new(539_103);
-        let equivalence = EquivalenceId::new(539_104);
-        let source = Schema::builder()
-            .revisions(539, 1)
-            .equivalence(equivalence, PrimitiveEquivalence::I64Exact)
-            .relation(RelationSchema::set_with_column_ids(
-                source_relation,
-                [(source_column, Type::i64())],
-                [equivalence],
-            ))
-            .build()
-            .unwrap();
-        let database = Database::create(&path, source).unwrap();
-        let mut seed = database.plan().unwrap();
-        seed.insert(source_relation, vec![Value::I64(7)]);
-        database
-            .commit_plan(&seed, TransactionId::new(539_100))
-            .unwrap();
-
-        let target = Schema::builder()
-            .revisions(540, 1)
-            .equivalence(equivalence, PrimitiveEquivalence::I64Exact)
-            .relation(RelationSchema::set_with_column_ids(
-                target_relation,
-                [(target_column, Type::i64())],
-                [equivalence],
-            ))
-            .build()
-            .unwrap();
-        let migration =
-            MigrationModel::new(539_540, target).relation(MigrationRelationRule::Rows {
-                source: source_relation,
-                target: target_relation,
-                columns: vec![MigrationColumnRule {
-                    source_columns: vec![0],
-                    target_column: 0,
-                    value: MigrationValueExpr::Column(0),
-                }],
-            });
-        database
-            .migrate(
-                &migration,
-                TransactionId::new(539_101),
-                MigrationHistoryPolicy::Forget,
-            )
-            .unwrap();
-
-        let context = database
-            .context::<BridgedRelationConsumer>()
-            .expect("old contract must activate against current B through retained bridge");
-        assert_eq!(context.formation_schema_revision(), 540);
-        assert!(context.core.formation.is_schema_bridged());
-        assert_eq!(context.rows().unwrap(), vec![vec![Value::I64(7)]]);
-
-        drop(context);
-        drop(database);
-        let _ = fs::remove_file(&path);
-        let _ = fs::remove_dir_all(&path);
-    }
-}

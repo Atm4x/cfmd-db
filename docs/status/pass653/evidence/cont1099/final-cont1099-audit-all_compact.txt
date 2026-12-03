@@ -1,0 +1,25 @@
+test tests::cont1099_gamma_rules_changed_passthrough_retry ... ok
+test tests::cont1099_gamma_rules_changed_rowlocal_retry ... ok
+CONT1099_RULE_LEASE_CRASH,0,before_prepare,parked=false,PASS
+CONT1099_RULE_LEASE_CRASH,0,after_prepare,parked=false,PASS
+CONT1099_RULE_LEASE_CRASH,0,after_commit,parked=false,PASS
+CONT1099_RULE_LEASE_CRASH,1,before_prepare,parked=false,PASS
+CONT1099_RULE_LEASE_CRASH,1,after_prepare,parked=false,PASS
+CONT1099_RULE_LEASE_CRASH,1,after_commit,parked=false,PASS
+CONT1099_RULE_LEASE_CRASH,2,before_prepare,parked=false,PASS
+CONT1099_RULE_LEASE_CRASH,2,after_prepare,parked=false,PASS
+CONT1099_RULE_LEASE_CRASH,2,after_commit,parked=false,PASS
+CONT1099_RULE_LEASE_CRASH,0,before_prepare,parked=true,PASS
+CONT1099_RULE_LEASE_CRASH,0,after_prepare,parked=true,PASS
+CONT1099_RULE_LEASE_CRASH,0,after_commit,parked=true,PASS
+CONT1099_RULE_LEASE_CRASH,1,before_prepare,parked=true,PASS
+CONT1099_RULE_LEASE_CRASH,1,after_prepare,parked=true,PASS
+CONT1099_RULE_LEASE_CRASH,1,after_commit,parked=true,PASS
+CONT1099_RULE_LEASE_CRASH,2,before_prepare,parked=true,PASS
+CONT1099_RULE_LEASE_CRASH,2,after_prepare,parked=true,PASS
+CONT1099_RULE_LEASE_CRASH,2,after_commit,parked=true,PASS
+test tests::cont1099_rule_lease_crash_worker ... ok
+CONT1099_RULE_LEASE,1,4096,PASS
+CONT1099_RULE_LEASE,2,4096,PASS
+test tests::cont1099_target_rule_rejection_releases_positive_credit_lease ... ok
+test result: ok. 6 passed; 0 failed; 1 ignored; 0 measured; 1072 filtered out; finished in 8.89s

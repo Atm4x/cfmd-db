@@ -1,0 +1,95 @@
+{
+  "exit_codes": {
+    "nary-profile-record": 0,
+    "tree-profile-record": 0,
+    "tree-profile-print": 0,
+    "reg-cont1122": 0,
+    "target": 0,
+    "reg-cont1126": 0,
+    "check": 0,
+    "reg-cont1130": 0,
+    "reg-initial1130": 0,
+    "nary-profile-print": 0,
+    "testbuild": 0,
+    "reg-cont1127": 0,
+    "reg-cont1124": 0,
+    "query-lib": 0,
+    "profile-strace": 0,
+    "reg-cont1129": 0,
+    "finalbuild": 0,
+    "owner-initial": 0,
+    "reg-cont1128": 0,
+    "alltargets": 0,
+    "reg-cont1123": 0,
+    "reg-cont1121": 0,
+    "patch": 0,
+    "reg-cont1125": 0,
+    "reg-cont1120": 0,
+    "profile-domains": 0
+  },
+  "regressions": [
+    [
+      "cont1119",
+      null,
+      "INCOMPLETE"
+    ],
+    [
+      "cont1120",
+      0,
+      "ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1214 filtered out; finished in 27.98s"
+    ],
+    [
+      "cont1121",
+      0,
+      "ok. 4 passed; 0 failed; 0 ignored; 0 measured; 1212 filtered out; finished in 35.67s"
+    ],
+    [
+      "cont1122",
+      0,
+      "ok. 5 passed; 0 failed; 0 ignored; 0 measured; 1211 filtered out; finished in 16.25s"
+    ],
+    [
+      "cont1123",
+      0,
+      "ok. 4 passed; 0 failed; 0 ignored; 0 measured; 1212 filtered out; finished in 62.91s"
+    ],
+    [
+      "cont1124",
+      0,
+      "ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1214 filtered out; finished in 2.02s"
+    ],
+    [
+      "cont1125",
+      0,
+      "ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1214 filtered out; finished in 66.55s"
+    ],
+    [
+      "cont1126",
+      0,
+      "ok. 7 passed; 0 failed; 0 ignored; 0 measured; 1209 filtered out; finished in 12.68s"
+    ],
+    [
+      "cont1127",
+      0,
+      "ok. 7 passed; 0 failed; 0 ignored; 0 measured; 1209 filtered out; finished in 12.20s"
+    ],
+    [
+      "cont1128",
+      0,
+      "ok. 16 passed; 0 failed; 0 ignored; 0 measured; 1200 filtered out; finished in 22.53s"
+    ],
+    [
+      "cont1129",
+      0,
+      "ok. 9 passed; 0 failed; 0 ignored; 0 measured; 1207 filtered out; finished in 13.96s"
+    ],
+    [
+      "cont1130",
+      0,
+      "ok. 7 passed; 0 failed; 0 ignored; 0 measured; 1209 filtered out; finished in 30.27s"
+    ]
+  ],
+  "rust": "1.100.0",
+  "compile": "offline locked; allocation-probe test, sequential release jobs=1; dev/test debug=0 incremental=0",
+  "missing_exits": "incomplete not PASS"
+}

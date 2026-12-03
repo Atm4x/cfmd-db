@@ -1,4 +1,28 @@
 impl AlgebraicNativeColumn {
+    // CONT32 test-only analytical primitive: one packed Seq<I64> scan without
+    // reconstructing per-row Value. The offset vector defines logical rows;
+    // payload is columnar. No physical ID or semantic A is inferred from offsets.
+    // RND-PROFILE 11 release pairs: N=1k/5k/10k: 1.88/11.49/19.77 us
+    // per full packed analytical fold, EXCLUDING projection construction.
+    #[cfg(test)]
+    pub(crate) fn rnd_seq_i64_first_fold32(&self) -> Result<i64, PhysicalExecutionError> {
+        if self.is_empty() { return Ok(0); }
+        match &self.storage {
+            AlgebraicStorage::Seq { offsets, payload } => {
+                let cells = payload.as_i64().ok_or(PhysicalExecutionError::PhysicalTypeMismatch)?;
+                let mut total = 0i64;
+                for pair in offsets.windows(2) {
+                    let (start, end) = (pair[0] as usize, pair[1] as usize);
+                    if start < end {
+                        total = total.wrapping_add(*cells.get(start).ok_or(PhysicalExecutionError::ColumnShapeMismatch)?);
+                    }
+                }
+                Ok(total)
+            }
+            _ => Err(PhysicalExecutionError::PhysicalTypeMismatch),
+        }
+    }
+
     pub fn from_values(values: &[Value], ty: &TypeExpr) -> Result<Self, PhysicalExecutionError> {
         ty.validate()
             .map_err(|_| PhysicalExecutionError::PhysicalTypeMismatch)?;
@@ -231,10 +255,7 @@ impl AlgebraicNativeColumn {
                 if index >= *row_count {
                     return Err(PhysicalExecutionError::ColumnShapeMismatch);
                 }
-                let mut values = BTreeMap::new();
-                for (&field, child) in fields {
-                    values.insert(field, child.value_at(index)?);
-                }
+                let values=fields.iter().map(|(&field,child)|Ok((field,child.value_at(index)?))).collect::<Result<kernel_model::ValueProduct,PhysicalExecutionError>>()?;
                 Ok(Value::Product(values))
             }
             AlgebraicStorage::Sum {
@@ -254,7 +275,7 @@ impl AlgebraicNativeColumn {
                     .value_at(payload_index as usize)?;
                 Ok(Value::Variant {
                     tag,
-                    value: Box::new(payload),
+                    value: kernel_model::PayloadBox::new(payload),
                 })
             }
             AlgebraicStorage::Option {
@@ -268,11 +289,11 @@ impl AlgebraicNativeColumn {
                     payload_index
                         .map(|payload_index| payload.value_at(payload_index as usize))
                         .transpose()?
-                        .map(Box::new),
+                        .map(kernel_model::PayloadBox::new),
                 ))
             }
             AlgebraicStorage::Seq { offsets, payload } => Ok(Value::Seq(
-                values_in_range(offsets, payload, index)?.collect::<Result<Vec<_>, _>>()?,
+                values_in_range(offsets, payload, index)?.collect::<Result<kernel_model::PayloadVec<_>, _>>()?,
             )),
             AlgebraicStorage::Set {
                 equivalence,
@@ -281,7 +302,7 @@ impl AlgebraicNativeColumn {
             } => Ok(Value::Set {
                 equivalence: *equivalence,
                 elements: values_in_range(offsets, payload, index)?
-                    .collect::<Result<Vec<_>, _>>()?,
+                    .collect::<Result<kernel_model::PayloadVec<_>, _>>()?,
             }),
             AlgebraicStorage::Bag {
                 equivalence,
@@ -301,7 +322,7 @@ impl AlgebraicNativeColumn {
                 }
                 Ok(Value::Bag {
                     equivalence: *equivalence,
-                    entries,
+                    entries: entries.into(),
                 })
             }
             AlgebraicStorage::Map {
@@ -317,7 +338,7 @@ impl AlgebraicNativeColumn {
                 }
                 Ok(Value::Map {
                     key_equivalence: *key_equivalence,
-                    entries,
+                    entries: entries.into(),
                 })
             }
             AlgebraicStorage::Recursive(child) => child.value_at(index),
@@ -670,7 +691,7 @@ impl AlgebraicNativeColumn {
         if index >= *row_count || fields.len() != compiled_fields.len() {
             return Err(PhysicalExecutionError::PhysicalTypeMismatch);
         }
-        compiled_fields
+        kernel_model::PayloadVec::try_from_iter(compiled_fields
             .iter()
             .map(|(field, child_node)| {
                 let child = fields
@@ -681,7 +702,7 @@ impl AlgebraicNativeColumn {
                     child.canonical_compiled_node_at(index, compiled, *child_node)?,
                 ))
             })
-            .collect::<Result<Vec<_>, PhysicalExecutionError>>()
+            )
             .map(kernel_semantics::CanonicalEqKey::Product)
     }
 
@@ -706,7 +727,7 @@ impl AlgebraicNativeColumn {
             None => Ok(CanonicalEqKey::OptionNone),
             Some(payload_index) => payload
                 .canonical_compiled_node_at(*payload_index as usize, compiled, inner)
-                .map(Box::new)
+                .map(kernel_model::PayloadBox::new)
                 .map(CanonicalEqKey::OptionSome),
         }
     }
@@ -739,7 +760,7 @@ impl AlgebraicNativeColumn {
             .ok_or(PhysicalExecutionError::PhysicalTypeMismatch)?;
         Ok(kernel_semantics::CanonicalEqKey::Variant {
             tag,
-            value: Box::new(child.canonical_compiled_node_at(
+            value: kernel_model::PayloadBox::new(child.canonical_compiled_node_at(
                 payload_index as usize,
                 compiled,
                 child_node,
@@ -811,7 +832,7 @@ impl AlgebraicNativeColumn {
         index: usize,
         compiled: &kernel_semantics::CompiledEquivalence,
         element: usize,
-    ) -> Result<Vec<kernel_semantics::CanonicalEqKey>, PhysicalExecutionError> {
+    ) -> Result<kernel_model::PayloadVec<kernel_semantics::CanonicalEqKey>, PhysicalExecutionError> {
         let (offsets, payload) = match &self.storage {
             AlgebraicStorage::Seq { offsets, payload }
             | AlgebraicStorage::Set {
@@ -820,10 +841,8 @@ impl AlgebraicNativeColumn {
             _ => return Err(PhysicalExecutionError::PhysicalTypeMismatch),
         };
         let (start, end) = range(offsets, index)?;
-        let keys = (start..end)
-            .map(|position| payload.canonical_compiled_node_at(position, compiled, element))
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(keys)
+        kernel_model::PayloadVec::try_from_iter((start..end)
+            .map(|position| payload.canonical_compiled_node_at(position, compiled, element)))
     }
 }
 

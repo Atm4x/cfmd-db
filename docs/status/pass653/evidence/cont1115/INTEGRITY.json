@@ -1,0 +1,30 @@
+{
+  "input_sha256": "f45ab387b5b80f5487cb39773c46c69f1a6a47edd5fa6c6eac89c758e77aa29e",
+  "input_manifest_count": 4759,
+  "input_crc": "PASS",
+  "input_manifest": "PASS",
+  "modified": [
+    "PASS653_START_HERE.md",
+    "crates/cfmd-runtime/src/runtime.rs",
+    "crates/cfmd/tests/cont1086_online_migration.rs",
+    "crates/kernel-plan/src/direct_relation_root.rs",
+    "crates/kernel-plan/src/runtime_impl/durable/admission1090.rs",
+    "crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs",
+    "crates/kernel-plan/src/test_parts/segment_07.rs"
+  ],
+  "added": [
+    "docs/status/pass653/evidence/cont1115/COMMANDS.json",
+    "docs/status/pass653/evidence/cont1115/CONT1115_REPORT.md",
+    "docs/status/pass653/evidence/cont1115/CUTOVER.patch",
+    "docs/status/pass653/evidence/cont1115/CUTOVER_SOURCE_HASHES.json",
+    "docs/status/pass653/evidence/cont1115/INTEGRITY.json",
+    "docs/status/pass653/evidence/cont1115/NEXT_DESIGN.md",
+    "docs/status/pass653/evidence/cont1115/PROFILE.txt",
+    "docs/status/pass653/evidence/cont1115/REPRO.md"
+  ],
+  "removed": [],
+  "unchanged_original_entries": 4752,
+  "patch_forward": "PASS",
+  "patch_reverse": "PASS",
+  "source_only": true
+}

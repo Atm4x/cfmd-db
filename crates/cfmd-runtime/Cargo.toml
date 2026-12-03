@@ -1,15 +1,20 @@
 [package]
 name = "cfmd-runtime"
+autotests = false
+autoexamples = false
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+cfmd-allocator = { path = "../cfmd-allocator" }
 kernel-model = { path = "../kernel-model" }
+kernel-persistent = { path = "../kernel-persistent" }
 kernel-lens = { path = "../kernel-lens" }
 kernel-durability = { path = "../kernel-durability" }
 kernel-auth = { path = "../kernel-auth" }
+kernel-aggregate = { path = "../kernel-aggregate" }
 kernel-plan = { path = "../kernel-plan" }
 kernel-query = { path = "../kernel-query" }
 kernel-realization = { path = "../kernel-realization" }
@@ -26,3 +31,7 @@ tokio = { version = "=1.53.1", default-features = false, features = ["rt", "sync
 
 [lints]
 workspace = true
+
+[[test]]
+name = "cont955_native_batched_support"
+path = "tests/cont955_native_batched_support.rs"

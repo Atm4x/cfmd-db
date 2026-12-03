@@ -6,7 +6,7 @@ use super::{
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MaterializedJoinGroupTopKState {
     query: RelExpr,
-    semantic_context: kernel_schema::SemanticContext,
+    semantic_context: kernel_semantics::SchemaBinding,
     join: MaterializedJoinDeltaState,
     group: MaterializedGroupDeltaState,
     top_k: MaterializedTopKDeltaState,
@@ -34,26 +34,42 @@ impl MaterializedJoinGroupTopKState {
         if !matches!(join_query.as_ref(), RelExpr::JoinEq { .. }) {
             return Ok(None);
         }
-        let Some(join) = MaterializedJoinDeltaState::build(join_query, old, context, registry)?
+        let semantic_binding =
+            kernel_semantics::SchemaBinding::certify_source_or_new(None, context, registry)?;
+        let RelExpr::JoinEq { left, right, .. } = join_query.as_ref() else {
+            return Ok(None);
+        };
+        let left_value = left.evaluate(old, context, registry)?;
+        let right_value = right.evaluate(old, context, registry)?;
+        let Some(join) = MaterializedJoinDeltaState::build_from_input_values_bound(
+            join_query,
+            &left_value,
+            &right_value,
+            context,
+            registry,
+            Some(&semantic_binding),
+        )?
         else {
             return Ok(None);
         };
         let join_snapshot = join.output_value(context, registry)?;
-        let Some(group) = MaterializedGroupDeltaState::build_from_input_value(
+        let Some(group) = MaterializedGroupDeltaState::build_from_input_value_bound(
             group_query,
             join_snapshot,
             context,
             registry,
+            Some(&semantic_binding),
         )?
         else {
             return Ok(None);
         };
         let group_snapshot = group.output_value()?;
-        let Some(top_k) = MaterializedTopKDeltaState::build_from_input_value(
+        let Some(top_k) = MaterializedTopKDeltaState::build_from_input_value_bound(
             query,
             group_snapshot,
             context,
             registry,
+            Some(&semantic_binding),
         )?
         else {
             return Ok(None);
@@ -63,7 +79,7 @@ impl MaterializedJoinGroupTopKState {
         }
         Ok(Some(Self {
             query: query.clone(),
-            semantic_context: context.clone(),
+            semantic_context: semantic_binding,
             join,
             group,
             top_k,
@@ -93,7 +109,7 @@ impl MaterializedJoinGroupTopKState {
         context: &kernel_schema::SemanticContext,
         registry: &kernel_semantics::SemanticRegistry,
     ) -> Result<RelationDelta, RelQueryError> {
-        if context != &self.semantic_context {
+        if context != self.semantic_context.context() {
             return Err(RelQueryError::SemanticRevisionMismatch);
         }
         // The owned tree is admitted only for the total exact-I64 fast fragment. Leaf deltas

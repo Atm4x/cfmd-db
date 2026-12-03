@@ -1,0 +1,4 @@
+test runtime_impl::cont1090_durable_admission_fifo_poison_and_no_barge ... ok
+test tests::cont1090_migration_wal_boundaries_keep_old_root_readable_and_publish_once ... ok
+test tests::cont1090_single_large_causal_record_rejects_before_migration_prepare ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 1076 filtered out; finished in 0.66s

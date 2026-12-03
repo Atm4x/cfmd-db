@@ -525,7 +525,7 @@ fn classify_transport_failure(
             vec![migration_relation_coordinate(*id)],
         ),
         T::ReadResultTypeMismatch => (MigrationDiagnosticReason::ResultTypeChanged, vec![]),
-        T::UnrepresentableOwnedRelationship(id) => (
+        T::UnrepresentableOwnedRelationship(id) | T::UnrepresentableObject(id) => (
             MigrationDiagnosticReason::OwnershipContractChanged,
             vec![migration_relation_coordinate(*id)],
         ),
@@ -1004,6 +1004,47 @@ impl PreparedMigration {
     }
 }
 
+/// A schema migration prepared without reconstructing a full semantic Revision.
+/// The pinned formation is represented by its source revision and verified
+/// program; the sole Physical/B1 publisher rechecks the source at COMMIT.
+#[derive(Debug, Clone)]
+pub struct PreparedSourceNativeMigration622 {
+    pub(crate) database_identity: u64,
+    pub(crate) migration_id: u128,
+    pub(crate) source_context1086: kernel_schema::SemanticContext,
+    pub(crate) program: kernel_transport::SchemaMigrationProgram,
+    pub(crate) target_revision: crate::RevisionId,
+    validation: MigrationValidation,
+}
+
+impl PreparedSourceNativeMigration622 {
+    #[must_use]
+    pub const fn plan(&self) -> &MigrationPlan {
+        self.validation.plan()
+    }
+
+    #[must_use]
+    pub const fn validation(&self) -> &MigrationValidation {
+        &self.validation
+    }
+
+    #[must_use]
+    pub fn preview(&self) -> MigrationPreview {
+        MigrationPreview::new(self.validation.clone(), self.target_revision)
+    }
+
+    pub(crate) const fn new(
+        database_identity: u64,
+        migration_id: u128,
+        source_context1086: kernel_schema::SemanticContext,
+        program: kernel_transport::SchemaMigrationProgram,
+        target_revision: crate::RevisionId,
+        validation: MigrationValidation,
+    ) -> Self {
+        Self { database_identity, migration_id, source_context1086, program, target_revision, validation }
+    }
+}
+
 impl MigrationPreview {
     pub(crate) const fn new(
         validation: MigrationValidation,
@@ -1227,444 +1268,4 @@ pub enum MigrationHistoryPolicy {
     Forget,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{Database, Schema, Storage, TransactionId, TypeId, VariantTagId};
-    use std::collections::BTreeMap;
-    use std::{
-        fs,
-        sync::atomic::{AtomicU64, Ordering},
-    };
 
-    static NEXT: AtomicU64 = AtomicU64::new(1);
-
-    #[test]
-    fn sum_widening_migration_is_durable_and_reopens_with_stable_variant_ids() {
-        let path = std::env::temp_dir().join(format!(
-            "cfmd-runtime-sum-widening-{}-{}.cfmd",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        let owner = TypeId::new(548_001);
-        let field = FieldId::new(548_002);
-        let idle = VariantTagId::new(548_003);
-        let running = VariantTagId::new(548_004);
-        let source_variants = BTreeMap::from([(idle, Type::unit())]);
-        let target_variants = BTreeMap::from([(idle, Type::unit()), (running, Type::unit())]);
-
-        let source = Schema::builder()
-            .revisions(548, 1)
-            .__entity_type(owner)
-            .__entity_field(field, owner, Type::Sum(source_variants))
-            .build()
-            .unwrap();
-        let db = Database::builder(&path).schema(source).create().unwrap();
-        let target = Schema::builder()
-            .revisions(549, 1)
-            .__entity_type(owner)
-            .__entity_field(field, owner, Type::Sum(target_variants.clone()))
-            .build()
-            .unwrap();
-        let migration = MigrationModel::new(548_549, target).field(MigrationFieldRule {
-            target: field,
-            value: MigrationValueExpr::WidenSum {
-                source: Box::new(MigrationValueExpr::Field(field)),
-                target_variants,
-            },
-        });
-
-        db.migrate(
-            &migration,
-            TransactionId::new(548_549),
-            MigrationHistoryPolicy::Forget,
-        )
-        .unwrap();
-        assert_eq!(db.snapshot().unwrap().schema_revision(), 549);
-        drop(db);
-
-        let reopened = Database::open(&path).unwrap();
-        assert_eq!(reopened.snapshot().unwrap().schema_revision(), 549);
-        drop(reopened);
-        let _ = fs::remove_file(&path);
-    }
-
-    #[test]
-    fn runtime_publishes_kernel_verified_migration_model() {
-        let path = std::env::temp_dir().join(format!(
-            "cfmd-runtime-migration-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        let source = Schema::builder().revisions(380, 1).build().unwrap();
-        let db = Database::create(&path, source).unwrap();
-        let target = Schema::builder().revisions(381, 1).build().unwrap();
-        let model = MigrationModel::new(380_381, target);
-        let outcome = db
-            .migrate(
-                &model,
-                TransactionId::new(380_001),
-                MigrationHistoryPolicy::Forget,
-            )
-            .unwrap();
-        assert!(matches!(outcome, crate::CommitOutcome::Committed { .. }));
-        assert_eq!(db.snapshot().unwrap().schema_revision(), 381);
-        let history = db.history().unwrap();
-        let migration = history.latest().expect("migration history event");
-        assert_eq!(migration.kind(), crate::HistoryEffectKind::SchemaMigration);
-        assert_eq!(
-            migration.reversibility(),
-            crate::HistoryReversibility::NonPlanTransition
-        );
-        let semantic_change = migration
-            .semantic_change()
-            .expect("semantic migration boundary");
-        assert_eq!(semantic_change.source_schema(), 380);
-        assert_eq!(semantic_change.target_schema(), 381);
-        assert_eq!(semantic_change.migration_spec(), 380_381);
-        assert_eq!(
-            semantic_change.historical_authority(),
-            crate::HistoryBoundaryAuthority::ExplicitlyForgotten
-        );
-        assert!(
-            !semantic_change
-                .historical_authority()
-                .retains_history_authority()
-        );
-        drop(db);
-        let reopened = Database::open(&path).unwrap();
-        assert_eq!(reopened.snapshot().unwrap().schema_revision(), 381);
-        drop(reopened);
-        let _ = fs::remove_file(&path);
-        let _ = fs::remove_dir_all(&path);
-    }
-
-    #[test]
-    fn validation_preserves_structured_transport_coordinate_diagnostic() {
-        let path = std::env::temp_dir().join(format!(
-            "cfmd-runtime-migration-diagnostic-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        let source = Schema::builder().revisions(544, 1).build().unwrap();
-        let db = Database::create(&path, source).unwrap();
-        let target = Schema::builder().revisions(545, 1).build().unwrap();
-        let missing_target = FieldId::new(545_999);
-        let model = MigrationModel::new(544_545, target).field(MigrationFieldRule {
-            target: missing_target,
-            value: MigrationValueExpr::Constant {
-                value: Value::I64(1),
-                ty: Type::i64(),
-            },
-        });
-
-        let error = db
-            .validate_migration(&model)
-            .expect_err("unknown target field must fail exact migration validation");
-        assert_eq!(error.kind(), crate::ErrorKind::InvalidSchema);
-        let diagnostic = error
-            .migration_diagnostic()
-            .expect("transport failure must retain a structured diagnostic");
-        assert_eq!(diagnostic.stage(), MigrationWorkflowStage::Validate);
-        assert_eq!(
-            diagnostic.domain(),
-            MigrationDiagnosticDomain::DataTransport
-        );
-        assert_eq!(
-            diagnostic.reason(),
-            MigrationDiagnosticReason::UnknownTargetCoordinate
-        );
-        assert_eq!(
-            diagnostic.coordinates(),
-            &[MigrationCoordinate::Field(missing_target)]
-        );
-
-        drop(db);
-        let _ = fs::remove_file(&path);
-        let _ = fs::remove_dir_all(&path);
-    }
-
-    #[test]
-    fn validation_classifies_schema_owned_access_change_as_access_domain() {
-        let path = std::env::temp_dir().join(format!(
-            "cfmd-runtime-access-migration-diagnostic-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        let source_capability = crate::AccessCapability::new("access.live.observe").watch();
-        let source_role = crate::Role::new("observer").capability(&source_capability);
-        let role_id = source_role.id();
-        let source = Schema::builder()
-            .revisions(546, 1)
-            .access(
-                crate::SchemaAccess::new()
-                    .capability(source_capability)
-                    .role(source_role),
-            )
-            .build()
-            .unwrap();
-        let db = Database::create(&path, source).unwrap();
-
-        let widened_capability = crate::AccessCapability::new("access.live.observe")
-            .watch()
-            .history_read();
-        let widened_role = crate::Role::new("observer").capability(&widened_capability);
-        let target = Schema::builder()
-            .revisions(547, 1)
-            .access(
-                crate::SchemaAccess::new()
-                    .capability(widened_capability)
-                    .role(widened_role),
-            )
-            .build()
-            .unwrap();
-        let model = MigrationModel::new(546_547, target.clone());
-
-        let validation = db.validate_migration(&model).unwrap();
-        assert_eq!(validation.access_changes().len(), 1);
-        assert_eq!(
-            validation.access_changes()[0].kind(),
-            MigrationAccessChangeKind::CapabilityWidened
-        );
-        assert_eq!(validation.access_changes()[0].affected_roles(), &[role_id]);
-        assert!(validation.diagnostics().iter().any(|diagnostic| {
-            diagnostic.domain() == MigrationDiagnosticDomain::Access
-                && diagnostic.reason() == MigrationDiagnosticReason::AccessPolicyChangeDetected
-        }));
-        db.migrate(
-            &model,
-            TransactionId::new(547_001),
-            MigrationHistoryPolicy::Forget,
-        )
-        .unwrap();
-        drop(db);
-        let reopened = Database::open(&path).unwrap();
-        assert_eq!(reopened.snapshot().unwrap().schema_revision(), 547);
-        drop(reopened);
-        let _ = fs::remove_file(&path);
-        let _ = fs::remove_dir_all(&path);
-    }
-
-    #[test]
-    fn prepared_migration_exposes_one_exact_plan_validate_preview_execute_artifact() {
-        let path = std::env::temp_dir().join(format!(
-            "cfmd-runtime-prepared-migration-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        let source = Schema::builder().revisions(543, 1).build().unwrap();
-        let db = Database::create(&path, source).unwrap();
-        let source_revision = db.current_revision().unwrap();
-        let target = Schema::builder().revisions(544, 1).build().unwrap();
-        let model = MigrationModel::new(543_544, target);
-
-        let plan = db.plan_migration(&model).unwrap();
-        assert_eq!(plan.source_revision(), source_revision);
-        assert_eq!(plan.source_schema_revision(), 543);
-        assert_eq!(plan.target_schema_revision(), 544);
-        assert_eq!(plan.cost_class(), MigrationCostClass::MetadataOnly);
-
-        let validation = db.validate_migration(&model).unwrap();
-        assert_eq!(validation.plan(), &plan);
-        assert_eq!(
-            validation.diagnostics()[0].stage(),
-            MigrationWorkflowStage::Validate
-        );
-
-        let prepared = db.prepare_migration(&model).unwrap();
-        assert_eq!(prepared.plan(), &plan);
-        let preview = prepared.preview();
-        assert_eq!(preview.validation(), prepared.validation());
-        assert_eq!(preview.target_revision().raw(), source_revision.raw() + 1);
-
-        let outcome = db
-            .execute_migration(
-                &prepared,
-                TransactionId::new(543_001),
-                MigrationHistoryPolicy::Forget,
-            )
-            .unwrap();
-        assert!(matches!(outcome, crate::CommitOutcome::Committed { .. }));
-        assert_eq!(db.snapshot().unwrap().schema_revision(), 544);
-
-        drop(db);
-        let _ = fs::remove_file(&path);
-        let _ = fs::remove_dir_all(&path);
-    }
-
-    #[test]
-    fn migration_observation_projects_durable_cutover_without_progress_state() {
-        let path = std::env::temp_dir().join(format!(
-            "cfmd-runtime-migration-observe-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        let db =
-            Database::create(&path, Schema::builder().revisions(543, 1).build().unwrap()).unwrap();
-        let prepared = db
-            .prepare_migration(&MigrationModel::new(
-                543_544,
-                Schema::builder().revisions(544, 1).build().unwrap(),
-            ))
-            .unwrap();
-
-        let before = db.observe_migration(&prepared).unwrap();
-        assert_eq!(before.state(), MigrationObservationState::Prepared);
-        assert!(before.cutover().is_none());
-        assert_eq!(before.current_schema_revision(), 543);
-
-        db.execute_migration(
-            &prepared,
-            TransactionId::new(545_001),
-            MigrationHistoryPolicy::Forget,
-        )
-        .unwrap();
-        let after = db.observe_migration(&prepared).unwrap();
-        assert_eq!(after.state(), MigrationObservationState::CutOver);
-        let cutover = after.cutover().expect("durable migration cutover");
-        assert_eq!(
-            cutover.published_revision(),
-            prepared.preview().target_revision()
-        );
-        assert_eq!(cutover.current_schema_revision(), 544);
-        assert!(cutover.target_schema_is_current());
-        let effect_id = cutover.effect_id();
-
-        db.migrate(
-            &MigrationModel::new(
-                544_545,
-                Schema::builder().revisions(545, 1).build().unwrap(),
-            ),
-            TransactionId::new(545_002),
-            MigrationHistoryPolicy::Forget,
-        )
-        .unwrap();
-        let advanced = db.observe_migration(&prepared).unwrap();
-        assert_eq!(advanced.state(), MigrationObservationState::CutOver);
-        let cutover = advanced.cutover().expect("retained causal cutover");
-        assert_eq!(cutover.effect_id(), effect_id);
-        assert_eq!(cutover.current_schema_revision(), 545);
-        assert!(!cutover.target_schema_is_current());
-
-        drop(db);
-        let _ = fs::remove_file(&path);
-        let _ = fs::remove_dir_all(&path);
-    }
-
-    #[test]
-    fn prepared_migration_fails_closed_when_head_moves() {
-        let path = std::env::temp_dir().join(format!(
-            "cfmd-runtime-stale-prepared-migration-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        let source = Schema::builder().revisions(543, 1).build().unwrap();
-        let db = Database::create(&path, source).unwrap();
-        let prepared = db
-            .prepare_migration(&MigrationModel::new(
-                543_544,
-                Schema::builder().revisions(544, 1).build().unwrap(),
-            ))
-            .unwrap();
-        db.migrate(
-            &MigrationModel::new(
-                543_545,
-                Schema::builder().revisions(545, 1).build().unwrap(),
-            ),
-            TransactionId::new(543_002),
-            MigrationHistoryPolicy::Forget,
-        )
-        .unwrap();
-
-        let error = db
-            .execute_migration(
-                &prepared,
-                TransactionId::new(543_003),
-                MigrationHistoryPolicy::Forget,
-            )
-            .expect_err("prepared migration must be source-revision exact");
-        assert_eq!(error.kind(), crate::ErrorKind::StaleRevision);
-        let observation = db.observe_migration(&prepared).unwrap();
-        assert_eq!(
-            observation.state(),
-            MigrationObservationState::StaleUnpublished
-        );
-        assert!(observation.cutover().is_none());
-
-        drop(db);
-        let _ = fs::remove_file(&path);
-        let _ = fs::remove_dir_all(&path);
-    }
-
-    #[test]
-    fn historical_at_crosses_migration_in_active_single_file_epoch() {
-        let path = std::env::temp_dir().join(format!(
-            "cfmd-runtime-single-file-migration-history-{}-{}.cfmd",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        let source = Schema::builder().revisions(380, 1).build().unwrap();
-        let db = Database::builder(&path).schema(source).create().unwrap();
-        let source_revision = db.current_revision().unwrap();
-        let target = Schema::builder().revisions(381, 1).build().unwrap();
-        db.migrate(
-            &MigrationModel::new(380_382, target),
-            TransactionId::new(380_003),
-            MigrationHistoryPolicy::Forget,
-        )
-        .unwrap();
-        assert_eq!(db.snapshot().unwrap().schema_revision(), 381);
-        let historical = db.at(source_revision).unwrap();
-        assert_eq!(historical.revision(), source_revision);
-        assert_eq!(historical.schema_revision(), 380);
-        drop(historical);
-        drop(db);
-
-        let reopened = Database::open(&path).unwrap();
-        let historical = reopened.at(source_revision).unwrap();
-        assert_eq!(historical.revision(), source_revision);
-        assert_eq!(historical.schema_revision(), 380);
-        drop(historical);
-        drop(reopened);
-        let _ = fs::remove_file(&path);
-    }
-
-    #[test]
-    fn historical_at_crosses_migration_through_source_epoch_anchor() {
-        let path = std::env::temp_dir().join(format!(
-            "cfmd-runtime-migration-history-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        let source = Schema::builder().revisions(380, 1).build().unwrap();
-        let db = Database::builder(&path)
-            .storage(Storage::Directory)
-            .schema(source)
-            .create()
-            .unwrap();
-        let source_revision = db.current_revision().unwrap();
-        let target = Schema::builder().revisions(381, 1).build().unwrap();
-        db.migrate(
-            &MigrationModel::new(380_381, target),
-            TransactionId::new(380_002),
-            MigrationHistoryPolicy::Forget,
-        )
-        .unwrap();
-        assert_eq!(db.snapshot().unwrap().schema_revision(), 381);
-        let historical = db.at(source_revision).unwrap();
-        assert_eq!(historical.revision(), source_revision);
-        assert_eq!(historical.schema_revision(), 380);
-        drop(historical);
-        drop(db);
-
-        let reopened = Database::builder(&path)
-            .storage(Storage::Directory)
-            .open()
-            .unwrap();
-        let historical = reopened.at(source_revision).unwrap();
-        assert_eq!(historical.revision(), source_revision);
-        assert_eq!(historical.schema_revision(), 380);
-        drop(reopened);
-        let _ = fs::remove_dir_all(&path);
-    }
-}

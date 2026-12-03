@@ -5,12 +5,14 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+cfmd-allocator = { path = "../cfmd-allocator" }
 kernel-grounded-closure = { path = "../kernel-grounded-closure" }
 kernel-model = { path = "../kernel-model" }
 kernel-persistent = { path = "../kernel-persistent" }
 kernel-proof = { path = "../kernel-proof" }
 kernel-schema = { path = "../kernel-schema" }
 kernel-types = { path = "../kernel-types" }
+sha2 = { version = "=0.11.0", default-features = false }
 
 [lints]
 workspace = true

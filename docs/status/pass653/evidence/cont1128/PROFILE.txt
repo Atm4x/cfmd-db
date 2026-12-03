@@ -1,0 +1,63 @@
+Single new workload profile (no matched A/B; overlapping other-core verification), allocator-aware Vec coordinate, threshold and index arrays, ordinary Arc control blocks and BTreeMap nodes. Sparse checkpoint lineage avoids per-occurrence empty Arc; no unmeasured speed claim.
+binary-profile-print.log
+      in /lib/x86_64-linux-gnu/libc.so.6
+    0x7f8d922427f7
+      in /lib/x86_64-linux-gnu/libc.so.6
+  and 6B from 195 other places
+
+
+total runtime: 3.74s.
+calls to allocation functions: 1025873 (274517/s)
+temporary memory allocations: 31234 (8358/s)
+peak heap memory consumption: 16.01M
+peak RSS (including heaptrack overhead): 93.32M
+total memory leaked: 964B
+binary-profile-strace.txt
+  0.00    0.000000           0         1           arch_prctl
+  0.00    0.000000           0         4           gettid
+  0.00    0.000000           0         2           sched_getaffinity
+  0.00    0.000000           0         1           set_tid_address
+  0.00    0.000000           0         4         3 newfstatat
+  0.00    0.000000           0         2           set_robust_list
+  0.00    0.000000           0         2           prlimit64
+  0.00    0.000000           0         1           getrandom
+  0.00    0.000000           0         2           rseq
+  0.00    0.000000           0         1           clone3
+------ ----------- ----------- --------- --------- ------------------
+100.00    0.046505           9      4862        29 total
+binary-profile-domains.log
+CONT1055_ALLOC_DOMAIN phase=binary_payload1128_threshold domain=native elapsed_ns=24271980 alloc=6 grow=10 shrink=0 free=2 requested=328840 adopted=0 live_before=2773056 live_after=2905416 peak_absolute=2905416 failures=0
+CONT1055_ALLOC_DOMAIN phase=binary_payload1128_threshold domain=native elapsed_ns=5341585 alloc=5 grow=0 shrink=0 free=2 requested=33544 adopted=0 live_before=2905416 live_after=2906192 peak_absolute=2938960 failures=0
+CONT1055_ALLOC_DOMAIN phase=binary_payload1128_threshold domain=native elapsed_ns=7394250 alloc=6 grow=10 shrink=0 free=2 requested=328840 adopted=0 live_before=2773056 live_after=2905416 peak_absolute=2938960 failures=0
+CONT1055_ALLOC_DOMAIN phase=binary_payload1128_threshold domain=native elapsed_ns=4963044 alloc=5 grow=0 shrink=0 free=2 requested=33544 adopted=0 live_before=2905416 live_after=2906192 peak_absolute=2938960 failures=0
+CONT1055_ALLOC_DOMAIN phase=binary_payload1128_threshold domain=native elapsed_ns=7685079 alloc=6 grow=10 shrink=0 free=2 requested=328840 adopted=0 live_before=2773056 live_after=2905416 peak_absolute=2938960 failures=0
+CONT1055_ALLOC_DOMAIN phase=binary_payload1128_threshold domain=native elapsed_ns=4278402 alloc=5 grow=0 shrink=0 free=2 requested=33544 adopted=0 live_before=2905416 live_after=2906192 peak_absolute=2938960 failures=0
+CONT1055_ALLOC_DOMAIN phase=binary_payload1128_threshold domain=native elapsed_ns=7306547 alloc=6 grow=10 shrink=0 free=2 requested=328840 adopted=0 live_before=4345920 live_after=4478280 peak_absolute=4478280 failures=0
+CONT1055_ALLOC_DOMAIN phase=binary_payload1128_threshold domain=native elapsed_ns=7375921 alloc=6 grow=10 shrink=0 free=2 requested=328840 adopted=0 live_before=3751936 live_after=3884296 peak_absolute=4478280 failures=0
+matched-old-print.log
+    _RINvNtCsh0g7Hz38UNf_3std2rt10lang_startNtNtB4_7process8ExitCodeECs32ON5VfZmhr_11kernel_plan
+      in /tmp/cont1126_target/debug/build/kernel-plan/97b73e7eb195c6ae/out/kernel_plan-97b73e7eb195c6ae
+    main
+      in /tmp/cont1126_target/debug/build/kernel-plan/97b73e7eb195c6ae/out/kernel_plan-97b73e7eb195c6ae
+
+
+total runtime: 3.86s.
+calls to allocation functions: 468056 (121383/s)
+temporary memory allocations: 78567 (20375/s)
+peak heap memory consumption: 9.19M
+peak RSS (including heaptrack overhead): 82.92M
+total memory leaked: 964B
+matched-new-print.log
+      in /lib/x86_64-linux-gnu/libc.so.6
+    0x7f60e4bd37f7
+      in /lib/x86_64-linux-gnu/libc.so.6
+  and 11B from 152 other places
+
+
+total runtime: 3.12s.
+calls to allocation functions: 452938 (145312/s)
+temporary memory allocations: 62183 (19949/s)
+peak heap memory consumption: 9.19M
+peak RSS (including heaptrack overhead): 84.40M
+total memory leaked: 964B
+Matched old one-key Join: 468056 -> 452938 all allocations; 78567 -> 62183 temporary allocations; 9.19 MB peak heap both. Not a controlled latency A/B. New binary unique-payload case: 1025873 allocations, 16.01 MB peak heap, 93.32 MB peak RSS with Heaptrack; actual full fixture includes commits, checkpoints, recovery and compaction. BinaryChronology1128::decode allocates 14336 local class vectors in one call stack; persistent sharing/reuse of role roots is the next macro target.

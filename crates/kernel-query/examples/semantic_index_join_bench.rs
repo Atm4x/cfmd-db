@@ -69,7 +69,7 @@ fn fixture(rows: usize) -> Fixture {
             .enumerate()
             .map(|(i, key)| {
                 vec![
-                    Value::Text(key.clone()),
+                    Value::Text(key.clone().into()),
                     Value::I64(i64::try_from(i).expect("benchmark row count fits i64")),
                 ]
             })

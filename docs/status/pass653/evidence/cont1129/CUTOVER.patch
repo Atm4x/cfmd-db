@@ -1,0 +1,832 @@
+--- a/crates/kernel-durability/src/descriptor/causal_checkpoint416.rs
++++ b/crates/kernel-durability/src/descriptor/causal_checkpoint416.rs
+@@ -1286,14 +1286,14 @@
+             return Err("invalid key product Bag payload or query");
+         }
+         let mut bytes = Vec::with_capacity(104 + payload.len());
+-        bytes.extend_from_slice(b"CFJP1128");
++        bytes.extend_from_slice(b"CFJP1129");
+         bytes.extend_from_slice(&materialization.raw().to_le_bytes());
+         bytes.extend_from_slice(&physical.revision.raw().to_le_bytes());
+         bytes.extend_from_slice(&frontier.to_le_bytes());
+         bytes.extend_from_slice(&Self::domain416(physical));
+         bytes.extend_from_slice(payload);
+         let mut hash=Sha256::new();
+-        hash.update(b"CFMD/key-product-bag/1128/v1");
++        hash.update(b"CFMD/key-product-bag/1129/v1");
+         hash.update(&bytes);
+         hash.update(format!("{query:?}").as_bytes());
+         bytes.extend_from_slice(&hash.finalize());
+@@ -1399,7 +1399,7 @@
+                 }
+                 continue;
+             }
+-            if &image.bytes[..8] == b"CFJP1128" {
++            if &image.bytes[..8] == b"CFJP1129" {
+                 let spec=specs.iter().find(|spec| spec.id==image.materialization).ok_or("direct Join Bag has no query")?;
+                 if image.bytes.len()<120 { return Err("direct Join Bag length invalid"); }
+                 let frontier=u64::from_le_bytes(image.bytes[32..40].try_into().map_err(|_| "direct Join Bag frontier truncated")?);
+--- a/crates/kernel-plan/src/runtime_impl/causal_binary_product1128.rs
++++ b/crates/kernel-plan/src/runtime_impl/causal_binary_product1128.rs
+@@ -1,6 +1,6 @@
+ // Exact binary payload products. Only the leaf roles and their ordered local
+-// equivalence classes are retained. A visible join key makes output classes
+-// injective in the pair of local projected classes.
++// equivalence classes are retained. A visible or functionally determined join
++// key permits threshold indexing; hidden keys use a sparse quotient of local classes.
+ use kernel_query::BinaryProductProjection1128;
+ type BinaryHandle1128 = kernel_types::StableRowHandle;
+ type BinaryPositions1128 = Vec<usize, cfmd_allocator::NativeAllocation>;
+@@ -8,24 +8,41 @@
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ struct BinaryOccurrence1128 { handle: BinaryHandle1128, class: ProductClass1128, rank: usize }
+ #[derive(Debug, Clone, PartialEq, Eq)]
++struct KeylessGroup1129 {
++    keys: BTreeMap<i64, ProductClass1128>,
++    positions: BinaryPositions1128,
++}
++impl Default for KeylessGroup1129 {
++    fn default() -> Self { Self { keys:BTreeMap::new(), positions:Vec::new_in(cfmd_allocator::NativeAllocation) } }
++}
++#[derive(Debug, Clone, PartialEq, Eq)]
+ struct BinaryRole1128 {
+     rows: Vec<BinaryOccurrence1128, cfmd_allocator::NativeAllocation>,
+     classes: BTreeMap<ProductClass1128, BinaryPositions1128>,
+     keys: BTreeMap<i64, BinaryPositions1128>,
+     run_end: BinaryPositions1128,
++    quotient: BTreeMap<Vec<i64,cfmd_allocator::NativeAllocation>,KeylessGroup1129>,
++    key_classes: BTreeMap<i64,Vec<ProductClass1128,cfmd_allocator::NativeAllocation>>,
+ }
+ impl Default for BinaryRole1128 {
+-    fn default() -> Self { Self { rows: Vec::new_in(cfmd_allocator::NativeAllocation), classes:BTreeMap::new(), keys:BTreeMap::new(), run_end:Vec::new_in(cfmd_allocator::NativeAllocation) } }
++    fn default() -> Self { Self { rows: Vec::new_in(cfmd_allocator::NativeAllocation), classes:BTreeMap::new(), keys:BTreeMap::new(), run_end:Vec::new_in(cfmd_allocator::NativeAllocation), quotient:BTreeMap::new(), key_classes:BTreeMap::new() } }
+ }
+ impl BinaryRole1128 {
+     fn push(&mut self, handle: BinaryHandle1128, class: Vec<i64,cfmd_allocator::NativeAllocation>) {
+         let class=self.classes.get_key_value(&class).map(|(k,_)|Arc::clone(k)).unwrap_or_else(||Arc::new(class));
++        self.push_interned(handle,class);
++    }
++    fn push_shared(&mut self,handle:BinaryHandle1128,class:ProductClass1128){
++        let class=self.classes.get_key_value(&class).map(|(k,_)|Arc::clone(k)).unwrap_or(class);
++        self.push_interned(handle,class);
++    }
++    fn push_interned(&mut self,handle:BinaryHandle1128,class:ProductClass1128){
+         let positions=self.classes.entry(Arc::clone(&class)).or_insert_with(||Vec::new_in(cfmd_allocator::NativeAllocation));
+         let rank=positions.len();let pos=self.rows.len();positions.push(pos);
+         self.keys.entry(class[0]).or_insert_with(||Vec::new_in(cfmd_allocator::NativeAllocation)).push(pos);
+         self.rows.push(BinaryOccurrence1128{handle,class,rank});
+     }
+-    fn finish(&mut self) {
++    fn finish(&mut self, keyless:bool) {
+         self.run_end.resize(self.rows.len(),0);
+         for positions in self.keys.values() {
+             let mut end=positions.len();
+@@ -35,6 +52,18 @@
+                 self.run_end[pos]=end;
+             }
+         }
++        if keyless {self.build_quotient();}
++    }
++    fn build_quotient(&mut self) {
++        for (class,positions) in &self.classes {
++            let mut payload=Vec::with_capacity_in(class.len()-1,cfmd_allocator::NativeAllocation);
++            payload.extend_from_slice(&class[1..]);
++            let group=self.quotient.entry(payload).or_default();
++            group.keys.insert(class[0],Arc::clone(class));
++            group.positions.extend_from_slice(positions);
++            self.key_classes.entry(class[0]).or_insert_with(||Vec::new_in(cfmd_allocator::NativeAllocation)).push(Arc::clone(class));
++        }
++        for group in self.quotient.values_mut(){group.positions.sort_unstable();}
+     }
+     fn count(&self,class:&ProductClass1128)->u64 { self.classes.get(class).map_or(0,|p|p.len() as u64) }
+ }
+@@ -42,19 +71,26 @@
+ struct BinaryInput1128 {
+     revision:RevisionId,
+     projection:BinaryProductProjection1128,
+-    roles:[BinaryRole1128;2],
++    roles:[Arc<BinaryRole1128>;2],
+     mass:u64,
+ }
+ impl BinaryInput1128 {
+     fn new(revision:RevisionId,projection:BinaryProductProjection1128,mut roles:[BinaryRole1128;2])->Result<Self,kernel_query::RelQueryError>{
++        let keyless=!projection.output.iter().any(|&(_,column)|column==0);
++        for role in &mut roles {role.finish(keyless);}
++        Self::from_roles(revision,projection,roles.map(Arc::new))
++    }
++    fn from_roles(revision:RevisionId,projection:BinaryProductProjection1128,roles:[Arc<BinaryRole1128>;2])->Result<Self,kernel_query::RelQueryError>{
+         let mass=roles[0].keys.iter().try_fold(0u64,|sum,(key,left)|{
+             let right=roles[1].keys.get(key).map_or(0,|p|p.len() as u64);
+             sum.checked_add((left.len() as u64).checked_mul(right)?)
+         }).ok_or_else(invalid_key_product1127)?;
+-        for role in &mut roles {role.finish();}
+         Ok(Self{revision,projection,roles,mass})
+     }
+-    fn empty(revision:RevisionId,projection:BinaryProductProjection1128)->Self { Self{revision,projection,roles:Default::default(),mass:0} }
++    fn share_roles(&self,previous:&Self)->Self {
++        let roles=std::array::from_fn(|i|if self.roles[i]==previous.roles[i]{Arc::clone(&previous.roles[i])}else{Arc::clone(&self.roles[i])});
++        Self{revision:self.revision,projection:self.projection.clone(),roles,mass:self.mass}
++    }
+     fn capture(plan:&kernel_query::KeyProductPlan1127,roots:&BTreeMap<SemanticId,Arc<crate::DirectRelationRoot>>,revision:RevisionId)->Result<Self,kernel_query::RelQueryError>{
+         let projection=plan.binary_projection.clone().ok_or_else(invalid_key_product1127)?;
+         let mut roles:[BinaryRole1128;2]=Default::default();
+@@ -72,6 +108,21 @@
+     fn same_geometry(&self,other:&Self)->bool { self.projection==other.projection && self.roles==other.roles && self.mass==other.mass }
+     fn row(&self,left:&[i64],right:&[i64])->kernel_query::Row {
+         self.projection.output.iter().map(|&(role,column)|Value::I64(if role==0 {left[column]}else{right[column]})).collect()
++    }
++    fn hidden_key(&self)->bool { !self.projection.output.iter().any(|&(_,column)|column==0) }
++    fn quotient_mass(&self,left:&[i64],right:&[i64],left_before:Option<usize>)->u64 {
++        let Some(l)=self.roles[0].quotient.get(left)else{return 0;};
++        let Some(r)=self.roles[1].quotient.get(right)else{return 0;};
++        let mut mass=0u64;
++        let (small,other)=if l.keys.len()<=r.keys.len(){(&l.keys,&r.keys)}else{(&r.keys,&l.keys)};
++        for key in small.keys(){if !other.contains_key(key){continue;}
++            let lp=&self.roles[0].classes[&l.keys[key]];
++            let lc=left_before.map_or(lp.len(),|before|lp.partition_point(|&position|position<before));
++            let rc=self.roles[1].classes[&r.keys[key]].len();
++            // Each term is a disjoint subset of the checked endpoint mass.
++            mass+=(lc as u64)*(rc as u64);
++        }
++        mass
+     }
+     fn class_mass(&self,left:&ProductClass1128,right:&ProductClass1128)->u64 {
+         // Each same-key class product is bounded by the checked total mass.
+@@ -124,18 +175,121 @@
+         Some(lo-1)
+     }
+ }
++// The hidden-key quotient groups right payloads by their exact old/new
++// frequency vectors, not by output class pairs. Every right input occurrence
++// appears in one packed rank index per section. Equal left frequency histories
++// share construction work without caching or enumerating the output support.
++type KeylessCounts1129 = Vec<(i64,u64),cfmd_allocator::NativeAllocation>;
++fn keyless_counts1129(role:&BinaryRole1128,group:Option<&KeylessGroup1129>)->KeylessCounts1129 {
++    let mut counts=Vec::new_in(cfmd_allocator::NativeAllocation);
++    if let Some(group)=group{counts.extend(group.keys.iter().map(|(&key,class)|(key,role.count(class))));}
++    counts
++}
++#[derive(Debug,Clone,PartialEq,Eq,PartialOrd,Ord)]
++struct KeylessRightSignature1129 { source:KeylessCounts1129, opposite:KeylessCounts1129 }
++#[derive(Debug,Clone,PartialEq,Eq)]
++struct KeylessSignatureRank1129 { signature:usize, positions:BinaryPositions1128, ranks:ThresholdIndex1128 }
++#[derive(Debug,Clone,PartialEq,Eq)]
++struct KeylessRank1129 {
++    opposite:Arc<BinaryInput1128>,
++    signatures:Vec<KeylessRightSignature1129,cfmd_allocator::NativeAllocation>,
++    keys:BTreeMap<i64,Vec<KeylessSignatureRank1129,cfmd_allocator::NativeAllocation>>,
++}
++impl KeylessRank1129 {
++    fn new(source:&BinaryInput1128,opposite:Arc<BinaryInput1128>)->Self {
++        let right=&source.roles[1];let old=&opposite.roles[1];
++        let mut intern=BTreeMap::<KeylessRightSignature1129,usize>::new();
++        let mut by_class=BTreeMap::<ProductClass1128,usize>::new();
++        for (payload,group) in &right.quotient {
++            let signature=KeylessRightSignature1129{source:keyless_counts1129(right,Some(group)),opposite:keyless_counts1129(old,old.quotient.get(payload))};
++            let n=intern.len();let id=*intern.entry(signature).or_insert(n);
++            for class in group.keys.values(){by_class.insert(Arc::clone(class),id);}
++        }
++        let mut signatures=Vec::new_in(cfmd_allocator::NativeAllocation);signatures.extend(intern.into_iter().map(|(sig,id)|(id,sig)));signatures.sort_unstable_by_key(|v|v.0);
++        let mut owned=Vec::with_capacity_in(signatures.len(),cfmd_allocator::NativeAllocation);owned.extend(signatures.into_iter().map(|(_,sig)|sig));
++        let mut keys=BTreeMap::new();
++        for (&key,positions) in &right.keys{
++            let mut partitions=BTreeMap::<usize,(BinaryPositions1128,Vec<u64,cfmd_allocator::NativeAllocation>)>::new();
++            for (index,&pos) in positions.iter().enumerate(){
++                let row=&right.rows[pos];let id=by_class[&row.class];
++                let (positions,ranks)=partitions.entry(id).or_insert_with(||(Vec::new_in(cfmd_allocator::NativeAllocation),Vec::new_in(cfmd_allocator::NativeAllocation)));
++                positions.push(index);ranks.push(row.rank as u64);
++            }
++            let mut indexes=Vec::with_capacity_in(partitions.len(),cfmd_allocator::NativeAllocation);
++            indexes.extend(partitions.into_iter().map(|(signature,(positions,ranks))|KeylessSignatureRank1129{signature,positions,ranks:ThresholdIndex1128::new(ranks)}));
++            keys.insert(key,indexes);
++        }
++        Self{opposite,signatures:owned,keys}
++    }
++    fn dot(role:&BinaryRole1128,group:&KeylessGroup1129,counts:&KeylessCounts1129,before:Option<usize>)->u64 {
++        let mut mass=0;
++        let mut add=|class:&ProductClass1128,count:u64|{
++            let positions=&role.classes[class];
++            let n=before.map_or(positions.len(),|limit|positions.partition_point(|&p|p<limit));
++            // Each term is a disjoint subset of the checked endpoint mass.
++            mass+=n as u64*count;
++        };
++        if counts.len()<=group.keys.len(){for &(key,count) in counts{if let Some(class)=group.keys.get(&key){add(class,count);}}}
++        else{for (&key,class) in &group.keys{if let Ok(index)=counts.binary_search_by_key(&key,|&(k,_)|k){add(class,counts[index].1);}}}
++        mass
++    }
++    fn rank(&self,source:&BinaryInput1128,left:usize,end:usize)->usize {
++        if end==0{return 0;}
++        let row=&source.roles[0].rows[left];let payload=&row.class[1..];
++        let Some(old_group)=self.opposite.roles[0].quotient.get(payload)else{return end;};
++        let source_group=&source.roles[0].quotient[payload];
++        self.keys[&row.class[0]].iter().map(|index|{
++            let prefix=index.positions.partition_point(|&p|p<end);if prefix==0{return 0;}
++            let signature=&self.signatures[index.signature];
++            let old=Self::dot(&self.opposite.roles[0],old_group,&signature.opposite,None);
++            if old==0{return prefix;}
++            let preceding=Self::dot(&source.roles[0],source_group,&signature.source,Some(left));
++            let skip=old.saturating_sub(preceding);
++            if skip==0{prefix}else{prefix-index.ranks.rank(prefix,skip-1)}
++        }).sum()
++    }
++    fn select(&self,source:&BinaryInput1128,left:usize,rank:usize)->usize{
++        let key=source.roles[0].rows[left].class[0];
++        let (mut lo,mut hi)=(1,source.roles[1].keys[&key].len());
++        while lo<hi{let mid=lo+(hi-lo)/2;if self.rank(source,left,mid)>rank{hi=mid;}else{lo=mid+1;}}
++        lo-1
++    }
++    fn run_masses(&self,source:&BinaryInput1128)->Vec<u64,cfmd_allocator::NativeAllocation>{
++        let left=&source.roles[0];let old=&self.opposite.roles[0];
++        let mut result=Vec::new_in(cfmd_allocator::NativeAllocation);result.resize(left.rows.len(),0);
++        // A left projected class's sequence of hidden keys and its old
++        // frequency vector determine all cancellation masses in its runs.
++        // Total stored signatures and vectors are bounded by input mass.
++        let mut patterns=BTreeMap::<(KeylessCounts1129,Vec<i64,cfmd_allocator::NativeAllocation>),Vec<u64,cfmd_allocator::NativeAllocation>>::new();
++        for (payload,group) in &left.quotient{
++            let mut sequence=Vec::with_capacity_in(group.positions.len(),cfmd_allocator::NativeAllocation);
++            sequence.extend(group.positions.iter().map(|&pos|left.rows[pos].class[0]));
++            let signature=(keyless_counts1129(old,old.quotient.get(payload)),sequence);
++            let masses=patterns.entry(signature).or_insert_with(||{
++                let mut masses=Vec::with_capacity_in(group.positions.len(),cfmd_allocator::NativeAllocation);
++                masses.extend(group.positions.iter().map(|&pos|source.roles[1].keys.get(&left.rows[pos].class[0]).map_or(0,|right|self.rank(source,pos,right.len()) as u64)));
++                masses
++            });
++            for (&pos,&mass) in group.positions.iter().zip(masses.iter()){result[pos]=mass;}
++        }
++        result
++    }
++}
++#[derive(Debug,Clone,PartialEq,Eq)]
++enum BinarySectionIndex1129 { Visible(BTreeMap<(i64,u64),ThresholdIndex1128>), Hidden(Arc<KeylessRank1129>) }
+ #[derive(Debug,Clone,PartialEq,Eq)]
+ struct BinaryThresholdRun1128 { left:usize, old_count:u64, rank:u64, mass:u64 }
+ #[derive(Debug,Clone,PartialEq,Eq)]
+ struct BinarySection1128 {
+     source:Arc<BinaryInput1128>,
+-    indexes:BTreeMap<(i64,u64),ThresholdIndex1128>,
++    index:BinarySectionIndex1129,
+     runs:Vec<BinaryThresholdRun1128,cfmd_allocator::NativeAllocation>,
+     mass:u64,
+ }
+ impl BinarySection1128 {
+-    fn build(source:Arc<BinaryInput1128>,opposite:&BinaryInput1128)->Result<Self,kernel_query::RelQueryError>{
++    fn build(source:Arc<BinaryInput1128>,opposite:&Arc<BinaryInput1128>)->Result<Self,kernel_query::RelQueryError>{
+         let _phase=cfmd_allocator::AllocationPhase::start("binary_payload1128_threshold");
++        if source.hidden_key(){return Self::build_quotient(source,Arc::clone(opposite));}
+         let mut indexes=BTreeMap::new();let mut runs=Vec::new_in(cfmd_allocator::NativeAllocation);let mut mass=0u64;
+         for (left,occurrence) in source.roles[0].rows.iter().enumerate(){
+             let key=occurrence.class[0];let Some(right)=source.roles[1].keys.get(&key) else{continue;};
+@@ -156,12 +310,25 @@
+             };
+             if n!=0{let n=n as u64;mass=mass.checked_add(n).ok_or_else(invalid_key_product1127)?;runs.push(BinaryThresholdRun1128{left,old_count,rank,mass:n});}
+         }
+-        Ok(Self{source,indexes,runs,mass})
++        Ok(Self{source,index:BinarySectionIndex1129::Visible(indexes),runs,mass})
++    }
++    fn build_quotient(source:Arc<BinaryInput1128>,opposite:Arc<BinaryInput1128>)->Result<Self,kernel_query::RelQueryError>{
++        let _phase=cfmd_allocator::AllocationPhase::start("binary_payload1129_quotient");
++        let quotient=Arc::new(KeylessRank1129::new(&source,opposite));
++        let masses=quotient.run_masses(&source);
++        let mut runs=Vec::new_in(cfmd_allocator::NativeAllocation);let mut mass=0u64;
++        for (left,n) in masses.into_iter().enumerate(){
++            if n!=0{mass=mass.checked_add(n).ok_or_else(invalid_key_product1127)?;runs.push(BinaryThresholdRun1128{left,old_count:0,rank:0,mass:n});}
++        }
++        Ok(Self{source,index:BinarySectionIndex1129::Hidden(quotient),runs,mass})
+     }
+     fn key_position(&self,run:&BinaryThresholdRun1128,rank:u64)->Option<usize>{
+         if rank>=run.mass{return None;}
+         let key=self.source.roles[0].rows[run.left].class[0];let index=usize::try_from(rank).ok()?;
+-        if run.old_count==0{Some(index)}else{self.indexes.get(&(key,run.old_count))?.select(index,run.rank)}
++        match &self.index{
++            BinarySectionIndex1129::Hidden(quotient)=>Some(quotient.select(&self.source,run.left,index)),
++            BinarySectionIndex1129::Visible(indexes)=>if run.old_count==0{Some(index)}else{indexes.get(&(key,run.old_count))?.select(index,run.rank)},
++        }
+     }
+     fn position(&self,run:&BinaryThresholdRun1128,rank:u64)->Option<usize>{
+         let key=self.source.roles[0].rows[run.left].class[0];
+@@ -202,18 +369,20 @@
+     fn successor(&self,frontier:u64,old:&Arc<BinaryInput1128>,new:&Arc<BinaryInput1128>)->Result<(Self,u64,[BinarySection1128;2]),kernel_query::RelQueryError>{
+         let last=self.epochs.iter().next_back().ok_or_else(invalid_key_product1127)?.1;
+         if !last.same_geometry(old)||old.revision>=new.revision||last.revision>old.revision{return Err(invalid_key_product1127());}
+-        let positive=BinarySection1128::build(Arc::clone(new),old)?;let negative=BinarySection1128::build(Arc::clone(old),new)?;
++        let old=Arc::new(old.share_roles(last));let new=Arc::new(new.share_roles(last));
++        let positive=BinarySection1128::build(Arc::clone(&new),&old)?;let negative=BinarySection1128::build(Arc::clone(&old),&new)?;
+         if self.mass.checked_sub(negative.mass).and_then(|m|m.checked_add(positive.mass))!=Some(new.mass){return Err(invalid_key_product1127());}
+         let frontier=frontier.checked_add(positive.mass).ok_or_else(invalid_key_product1127)?;
+         let mut next=self.clone();next.mass=new.mass;
+-        if new.mass==0{next.epochs=PersistentOrdMap::default();next.base_frontier=frontier;next.epochs.insert(new.revision,Arc::clone(new));}
+-        else if !last.same_geometry(new){next.epochs.insert(new.revision,Arc::clone(new));}
++        if new.mass==0{next.epochs=PersistentOrdMap::default();next.base_frontier=frontier;next.epochs.insert(new.revision,Arc::clone(&new));}
++        else if !last.same_geometry(&new){next.epochs.insert(new.revision,Arc::clone(&new));}
+         Ok((next,frontier,[positive,negative]))
+     }
+     // Only the explicit full-output boundary enumerates output classes. For
+     // each *live* pair, take its newest class-local births, never dead tuples.
+     fn live_entries(&self)->Result<Vec<((RevisionId,usize,usize),Vec<BinaryHandle1128>,kernel_query::Row)>,kernel_query::RelQueryError>{
+         let epochs=self.epochs.values().collect::<Vec<_>>();let current=epochs.last().ok_or_else(invalid_key_product1127)?;
++        if current.hidden_key(){return self.live_quotient_entries(&epochs,current);}
+         let len=usize::try_from(self.mass).map_err(|_|invalid_key_product1127())?;let mut out=Vec::new();out.try_reserve_exact(len).map_err(|_|invalid_key_product1127())?;
+         let mut by_key=BTreeMap::<i64,Vec<&ProductClass1128>>::new();for class in current.roles[1].classes.keys(){by_key.entry(class[0]).or_default().push(class);}
+         for left in current.roles[0].classes.keys(){let Some(right_classes)=by_key.get(&left[0])else{continue;};for right in right_classes{
+@@ -232,43 +401,159 @@
+         }}
+         out.sort_unstable_by_key(|v|v.0);if out.len()!=len||out.windows(2).any(|w|w[0].0>=w[1].0){return Err(invalid_key_product1127());}Ok(out)
+     }
++    // Only explicit live-output enumeration allocates a set of live pairs.
++    // Publication, checkpoints and recovery retain only input-sized owners.
++    fn live_quotient_entries(&self,epochs:&[&Arc<BinaryInput1128>],current:&BinaryInput1128)->Result<Vec<((RevisionId,usize,usize),Vec<BinaryHandle1128>,kernel_query::Row)>,kernel_query::RelQueryError>{
++        let len=usize::try_from(self.mass).map_err(|_|invalid_key_product1127())?;
++        let mut out=Vec::new();out.try_reserve_exact(len).map_err(|_|invalid_key_product1127())?;
++        let mut visited=BTreeSet::new();
++        for (left_key,left_classes) in &current.roles[0].key_classes{
++            let Some(right_classes)=current.roles[1].key_classes.get(left_key)else{continue;};
++            for left in left_classes{for right in right_classes{
++                let (l,r)=(&left[1..],&right[1..]);
++                if !visited.insert((l,r)){continue;}
++                let mut remaining=current.quotient_mass(l,r,None);
++                for index in (0..epochs.len()).rev(){if remaining==0{break;}
++                    let epoch=epochs[index];let mass=epoch.quotient_mass(l,r,None);
++                    let old=if index==0{0}else{epochs[index-1].quotient_mass(l,r,None)};
++                    let take=remaining.min(mass.saturating_sub(old));if take==0{continue;}
++                    let lp=epoch.roles[0].quotient.get(l).ok_or_else(invalid_key_product1127)?;
++                    let rp=epoch.roles[1].quotient.get(r).ok_or_else(invalid_key_product1127)?;
++                    let mut needed=take;
++                    for &left_pos in lp.positions.iter().rev(){if needed==0{break;}
++                        let left_row=&epoch.roles[0].rows[left_pos];
++                        let Some(right_class)=rp.keys.get(&left_row.class[0])else{continue;};
++                        let right_positions=&epoch.roles[1].classes[right_class];
++                        let n=needed.min(right_positions.len() as u64) as usize;
++                        for &right_pos in right_positions.iter().rev().take(n){
++                            let right_row=&epoch.roles[1].rows[right_pos];
++                            out.push(((epoch.revision,left_pos,right_pos),vec![left_row.handle,right_row.handle],epoch.row(&left_row.class,&right_row.class)));
++                        }
++                        needed-=n as u64;
++                    }
++                    if needed!=0{return Err(invalid_key_product1127());}
++                    remaining-=take;
++                }
++                if remaining!=0{return Err(invalid_key_product1127());}
++            }}
++        }
++        out.sort_unstable_by_key(|v|v.0);if out.len()!=len||out.windows(2).any(|w|w[0].0>=w[1].0){return Err(invalid_key_product1127());}Ok(out)
++    }
+     fn output(&self)->Result<RelationValue,kernel_query::RelQueryError>{Ok(RelationValue::Bag(self.live_entries()?.into_iter().map(|(_,_,row)|row).collect()))}
+     fn encode(&self)->Result<Vec<u8>,kernel_query::RelQueryError>{
+-        fn word(out:&mut Vec<u8>,v:u64){out.extend_from_slice(&v.to_le_bytes());}
+-        let mut out=Vec::new();word(&mut out,self.base_frontier);word(&mut out,self.epochs.len() as u64);
+-        for epoch in self.epochs.values(){word(&mut out,epoch.revision.raw());for role in &epoch.roles{word(&mut out,role.rows.len() as u64);for occurrence in &role.rows{
+-            word(&mut out,u64::try_from(occurrence.handle.slot).map_err(|_|invalid_key_product1127())?);word(&mut out,occurrence.handle.generation);
+-            for &value in occurrence.class.iter(){out.extend_from_slice(&value.to_le_bytes());}
+-        }}}
++        let _phase=cfmd_allocator::AllocationPhase::start("binary_payload1129_history_encode");
++        let mut out=Vec::new();history_word1129(&mut out,self.base_frontier);history_word1129(&mut out,self.epochs.len() as u64);
++        let mut previous:Option<&BinaryInput1128>=None;
++        for epoch in self.epochs.values(){
++            history_word1129(&mut out,epoch.revision.raw());
++            for (i,role) in epoch.roles.iter().enumerate(){encode_role1129(&mut out,role,previous.map(|p|p.roles[i].as_ref()))?;}
++            previous=Some(epoch);
++        }
+         Ok(out)
+     }
+     fn decode(bytes:&[u8],frontier:u64,checkpoint:RevisionId,current:&BinaryInput1128)->Result<Self,kernel_query::RelQueryError>{
+-        struct Reader<'a>(&'a[u8]);impl Reader<'_>{fn word(&mut self)->Result<u64,kernel_query::RelQueryError>{let (head,tail)=self.0.split_at_checked(8).ok_or_else(invalid_key_product1127)?;self.0=tail;Ok(u64::from_le_bytes(head.try_into().map_err(|_|invalid_key_product1127())?))}fn count(&mut self,min:usize)->Result<usize,kernel_query::RelQueryError>{let n=usize::try_from(self.word()?).map_err(|_|invalid_key_product1127())?;if n>self.0.len()/min{return Err(invalid_key_product1127());}Ok(n)}}
+-        let mut r=Reader(bytes);let base_frontier=r.word()?;let count=r.count(24)?;if count==0{return Err(invalid_key_product1127());}
++        let _phase=cfmd_allocator::AllocationPhase::start("binary_payload1129_history_decode");
++        let mut r=HistoryReader1129(bytes);let base_frontier=r.word()?;let count=r.count(24)?;if count==0{return Err(invalid_key_product1127());}
+         let mut epochs=PersistentOrdMap::default();let mut computed=base_frontier;let mut previous:Option<Arc<BinaryInput1128>>=None;
+         for _ in 0..count{let revision=RevisionId::new(r.word()?);if revision>checkpoint||previous.as_ref().is_some_and(|p|p.revision>=revision){return Err(invalid_key_product1127());}
+-            let mut roles:[BinaryRole1128;2]=Default::default();for (i,role) in roles.iter_mut().enumerate(){
+-                let width=current.projection.columns[i].len();let n=r.count(16usize.checked_add(width.checked_mul(8).ok_or_else(invalid_key_product1127)?).ok_or_else(invalid_key_product1127)?)?;let mut slots=BTreeSet::new();
+-                for _ in 0..n{let slot=usize::try_from(r.word()?).map_err(|_|invalid_key_product1127())?;let generation=r.word()?;if !slots.insert(slot){return Err(invalid_key_product1127());}
+-                    let mut class=Vec::with_capacity_in(width,cfmd_allocator::NativeAllocation);for _ in 0..width{class.push(i64::from_le_bytes(r.word()?.to_le_bytes()));}role.push(BinaryHandle1128{slot,generation},class);
+-                }
+-            }
+-            let next=Arc::new(BinaryInput1128::new(revision,current.projection.clone(),roles)?);
++            let left=decode_role1129(&mut r,current.projection.columns[0].len(),current.hidden_key(),previous.as_ref().map(|p|&p.roles[0]))?;
++            let right=decode_role1129(&mut r,current.projection.columns[1].len(),current.hidden_key(),previous.as_ref().map(|p|&p.roles[1]))?;
++            let next=Arc::new(BinaryInput1128::from_roles(revision,current.projection.clone(),[left,right])?);
+             if let Some(old)=&previous{if next.mass==0||old.same_geometry(&next){return Err(invalid_key_product1127());}let delta=BinarySection1128::build(Arc::clone(&next),old)?;computed=computed.checked_add(delta.mass).ok_or_else(invalid_key_product1127)?;}
+             else{if base_frontier!=0&&next.mass!=0{return Err(invalid_key_product1127());}computed=computed.checked_add(next.mass).ok_or_else(invalid_key_product1127)?;}
+             epochs.insert(revision,Arc::clone(&next));previous=Some(next);
+         }
+         if !r.0.is_empty()||computed!=frontier||!previous.as_ref().is_some_and(|p|p.same_geometry(current)){return Err(invalid_key_product1127());}
+-        Ok(Self{epochs,base_frontier,mass:current.mass})
+-    }
++        let owner=Self{epochs,base_frontier,mass:current.mass};
++        if owner.encode()?.as_slice()!=bytes{return Err(invalid_key_product1127());}
++        Ok(owner)
++    }
++
++}
++
++// An epoch is two immutable alias-role roots. Identical roles are shared;
++// changed roles encode exact contiguous old-coordinate copies and literal
++// runs. A copy never aliases by value or ignores the handle generation.
++const HISTORY_COPY1129:u64=1u64<<63;
++const HISTORY_SAME1129:u64=u64::MAX;
++fn history_word1129(out:&mut Vec<u8>,value:u64){out.extend_from_slice(&value.to_le_bytes());}
++fn encode_occurrence1129(out:&mut Vec<u8>,row:&BinaryOccurrence1128)->Result<(),kernel_query::RelQueryError>{
++    history_word1129(out,u64::try_from(row.handle.slot).map_err(|_|invalid_key_product1127())?);history_word1129(out,row.handle.generation);
++    for &value in row.class.iter(){out.extend_from_slice(&value.to_le_bytes());}
++    Ok(())
++}
++fn encode_role1129(out:&mut Vec<u8>,role:&BinaryRole1128,previous:Option<&BinaryRole1128>)->Result<(),kernel_query::RelQueryError>{
++    if previous.is_some_and(|old|std::ptr::eq(role,old)||role==old){history_word1129(out,HISTORY_SAME1129);return Ok(());}
++    let n=u64::try_from(role.rows.len()).map_err(|_|invalid_key_product1127())?;
++    if n>=HISTORY_COPY1129{return Err(invalid_key_product1127());}history_word1129(out,n);
++    let Some(old)=previous else{for row in &role.rows{encode_occurrence1129(out,row)?;}return Ok(());};
++    let positions=old.rows.iter().enumerate().map(|(i,row)|(row.handle,i)).collect::<BTreeMap<_,_>>();
++    let copy_at=|index:usize|positions.get(&role.rows[index].handle).copied().filter(|&prior|old.rows[prior].class==role.rows[index].class);
++    let mut index=0;
++    while index<role.rows.len(){
++        let first=index;
++        if let Some(prior)=copy_at(index){
++            index+=1;
++            while index<role.rows.len()&&copy_at(index)==prior.checked_add(index-first){index+=1;}
++            let start=u64::try_from(prior).map_err(|_|invalid_key_product1127())?;if start>=HISTORY_COPY1129-1{return Err(invalid_key_product1127());}
++            history_word1129(out,HISTORY_COPY1129|start);history_word1129(out,(index-first) as u64);
++        }else{
++            index+=1;while index<role.rows.len()&&copy_at(index).is_none(){index+=1;}
++            history_word1129(out,(index-first) as u64);
++            for row in &role.rows[first..index]{encode_occurrence1129(out,row)?;}
++        }
++    }
++    Ok(())
++}
++struct HistoryReader1129<'a>(&'a[u8]);
++impl HistoryReader1129<'_>{
++    fn word(&mut self)->Result<u64,kernel_query::RelQueryError>{let (head,tail)=self.0.split_at_checked(8).ok_or_else(invalid_key_product1127)?;self.0=tail;Ok(u64::from_le_bytes(head.try_into().map_err(|_|invalid_key_product1127())?))}
++    fn count(&mut self,min:usize)->Result<usize,kernel_query::RelQueryError>{let n=usize::try_from(self.word()?).map_err(|_|invalid_key_product1127())?;if n>self.0.len()/min{return Err(invalid_key_product1127());}Ok(n)}
++    fn occurrence(&mut self,width:usize)->Result<(BinaryHandle1128,Vec<i64,cfmd_allocator::NativeAllocation>),kernel_query::RelQueryError>{
++        let slot=usize::try_from(self.word()?).map_err(|_|invalid_key_product1127())?;let generation=self.word()?;
++        let mut class=Vec::with_capacity_in(width,cfmd_allocator::NativeAllocation);for _ in 0..width{class.push(i64::from_le_bytes(self.word()?.to_le_bytes()));}
++        Ok((BinaryHandle1128{slot,generation},class))
++    }
++}
++fn decode_role1129(r:&mut HistoryReader1129<'_>,width:usize,hidden:bool,previous:Option<&Arc<BinaryRole1128>>)->Result<Arc<BinaryRole1128>,kernel_query::RelQueryError>{
++    let min=16usize.checked_add(width.checked_mul(8).ok_or_else(invalid_key_product1127)?).ok_or_else(invalid_key_product1127)?;
++    let raw=r.word()?;
++    if raw==HISTORY_SAME1129{return previous.cloned().ok_or_else(invalid_key_product1127);}
++    if raw>=HISTORY_COPY1129{return Err(invalid_key_product1127());}
++    let n=usize::try_from(raw).map_err(|_|invalid_key_product1127())?;
++    let max=previous.map_or(0,|p|p.rows.len()).checked_add(r.0.len()/min).ok_or_else(invalid_key_product1127)?;
++    if n>max{return Err(invalid_key_product1127());}
++    let mut role=BinaryRole1128::default();let mut slots=BTreeSet::new();
++    if let Some(old)=previous{
++        while role.rows.len()<n{
++            let code=r.word()?;
++            if code&HISTORY_COPY1129!=0{
++                let start=usize::try_from(code&!HISTORY_COPY1129).map_err(|_|invalid_key_product1127())?;
++                let count=usize::try_from(r.word()?).map_err(|_|invalid_key_product1127())?;
++                let end=start.checked_add(count).ok_or_else(invalid_key_product1127)?;
++                if count==0||count>n-role.rows.len(){return Err(invalid_key_product1127());}
++                for row in old.rows.get(start..end).ok_or_else(invalid_key_product1127)?{
++                    if !slots.insert(row.handle.slot){return Err(invalid_key_product1127());}role.push_shared(row.handle,Arc::clone(&row.class));
++                }
++            }else{
++                let count=usize::try_from(code).map_err(|_|invalid_key_product1127())?;
++                if count==0||count>n-role.rows.len()||count>r.0.len()/min{return Err(invalid_key_product1127());}
++                for _ in 0..count{let (handle,class)=r.occurrence(width)?;if !slots.insert(handle.slot){return Err(invalid_key_product1127());}role.push(handle,class);}
++            }
++        }
++    }else{
++        for _ in 0..n{let (handle,class)=r.occurrence(width)?;if !slots.insert(handle.slot){return Err(invalid_key_product1127());}role.push(handle,class);}
++    }
++    role.finish(hidden);Ok(Arc::new(role))
+ }
+ 
+ #[cfg(test)]
+ mod cont1128_binary_oracle {
+     use super::*;
+     type Coord=(Vec<BinaryHandle1128>,kernel_query::Row);
+-    fn input(left:&[(i64,i64)],right:&[(i64,i64)],revision:u64)->Arc<BinaryInput1128>{
+-        let projection=BinaryProductProjection1128{columns:[vec![0,1],vec![0,1]],output:vec![(0,0),(0,1),(1,1)]};let mut roles:[BinaryRole1128;2]=Default::default();
++    fn input(left:&[(i64,i64)],right:&[(i64,i64)],revision:u64)->Arc<BinaryInput1128>{input_projected(left,right,revision,false)}
++    fn input_projected(left:&[(i64,i64)],right:&[(i64,i64)],revision:u64,hidden:bool)->Arc<BinaryInput1128>{
++        let projection=BinaryProductProjection1128{columns:[vec![0,1],vec![0,1]],output:if hidden{vec![(1,1),(0,1),(1,1)]}else{vec![(0,0),(0,1),(1,1)]}};let mut roles:[BinaryRole1128;2]=Default::default();
+         for (role,rows) in roles.iter_mut().zip([left,right]){for (i,&(key,payload)) in rows.iter().enumerate(){let mut values=Vec::new_in(cfmd_allocator::NativeAllocation);values.extend([key,payload]);role.push(BinaryHandle1128{slot:rows.len()-i,generation:revision},values);}}
+         Arc::new(BinaryInput1128::new(RevisionId::new(revision),projection,roles).unwrap())
+     }
+@@ -277,11 +562,14 @@
+     fn coordinates(section:&BinarySection1128)->Vec<Coord>{let mut out=Vec::new();for run in &section.runs{for rank in 0..run.mass{out.push((section.coordinate(run,rank).unwrap(),section.row_at(run,rank).unwrap()));}assert!(section.coordinate(run,run.mass).is_none());}out}
+     fn words(mut code:usize)->Vec<(i64,i64)>{let len=code%4;code/=4;(0..len).map(|_|{let v=code%4;code/=4;((v/2) as i64,(v%2) as i64)}).collect()}
+     #[test]
+-    fn cont1128_binary_finite_history(){
++    fn cont1128_binary_finite_history(){finite_history(false);}
++    #[test]
++    fn cont1129_keyless_finite_history(){finite_history(true);}
++    fn finite_history(hidden:bool){
+         let mut rng=1128u64;let mut draw=||{rng=rng.wrapping_mul(6364136223846793005).wrapping_add(1);((rng>>32)%256) as usize};
+         let mut checks=0;for cycle in 0..2000u64{
+-            let mut old=input(&words(draw()),&words(draw()),cycle*8+1);let mut live=explicit(&old);let mut owner=BinaryChronology1128::seed(&old);let mut frontier=old.mass;
+-            for step in 1..7{let new=input(&words(draw()),&words(draw()),cycle*8+1+step);let before=explicit(&old);let after=explicit(&new);let removed=surplus(&before,&after);let inserted=surplus(&after,&before);let (next,f,sections)=owner.successor(frontier,&old,&new).unwrap();
++            let mut old=input_projected(&words(draw()),&words(draw()),cycle*8+1,hidden);let mut live=explicit(&old);let mut owner=BinaryChronology1128::seed(&old);let mut frontier=old.mass;
++            for step in 1..7{let new=input_projected(&words(draw()),&words(draw()),cycle*8+1+step,hidden);let before=explicit(&old);let after=explicit(&new);let removed=surplus(&before,&after);let inserted=surplus(&after,&before);let (next,f,sections)=owner.successor(frontier,&old,&new).unwrap();
+                 assert_eq!(coordinates(&sections[0]),inserted);assert_eq!(coordinates(&sections[1]),removed);
+                 for (section,expected) in sections.iter().zip([&inserted,&removed]) {let mut weighted=Vec::new();section.visit_weighted(|mass,row|weighted.extend(std::iter::repeat_n(row.clone(),mass as usize)));assert_eq!(weighted,expected.iter().map(|(_,row)|row.clone()).collect::<Vec<_>>());}
+                 for (_,row) in removed{let index=live.iter().position(|v|v.1==row).unwrap();live.remove(index);}live.extend(inserted);
+@@ -290,7 +578,83 @@
+                 if new.mass==0{assert_eq!(next.epochs.len(),1);assert_eq!(next.base_frontier,f);}
+                 old=new;owner=next;frontier=f;checks+=1;
+             }
+-        }println!("CONT1128_BINARY_ORACLE transitions={checks}");
++        }println!("CONT1129_BINARY_ORACLE hidden={hidden} transitions={checks}");
++    }
++    #[test]
++    fn cont1129_keyless_cross_key_aba(){
++        let a=input_projected(&[(0,7),(1,7)],&[(0,8),(1,8)],1,true);
++        let b=input_projected(&[(2,7),(3,7)],&[(2,8),(3,8)],2,true);
++        let c=input_projected(&[(3,7),(2,7),(3,7)],&[(2,8),(3,8)],3,true);
++        let d=input_projected(&[(0,7)],&[(0,8)],4,true);
++        let mut owner=BinaryChronology1128::seed(&a);let mut frontier=a.mass;let mut expected=explicit(&a);
++        for (old,new) in [(&a,&b),(&b,&c),(&c,&d)]{
++            let (next,f,sections)=owner.successor(frontier,old,new).unwrap();
++            assert!(matches!(sections[0].index,BinarySectionIndex1129::Hidden(_)));
++            let removed=surplus(&explicit(old),&explicit(new));let inserted=surplus(&explicit(new),&explicit(old));
++            assert_eq!(coordinates(&sections[0]),inserted);assert_eq!(coordinates(&sections[1]),removed);
++            for (_,row) in removed{let pos=expected.iter().position(|v|v.1==row).unwrap();expected.remove(pos);}expected.extend(inserted);
++            assert_eq!(next.live_entries().unwrap().into_iter().map(|(_,h,r)|(h,r)).collect::<Vec<_>>(),expected);
++            let bytes=next.encode().unwrap();assert_eq!(BinaryChronology1128::decode(&bytes,f,new.revision,new).unwrap(),next);
++            owner=next;frontier=f;
++        }
++        assert_eq!(expected.len(),1);assert_eq!(expected[0].0[0].generation,3);
++    }
++    #[test]
++    fn cont1129_keyless_large_separated(){
++        let left=(0..4096).map(|i|(i%2,i)).collect::<Vec<_>>();
++        let right=(0..4096).map(|i|(i%2,i+10000)).collect::<Vec<_>>();
++        let old=input_projected(&left,&right[..2048],1,true);let new=input_projected(&left,&right,2,true);
++        let section=BinarySection1128::build(new,&old).unwrap();
++        let BinarySectionIndex1129::Hidden(index)=&section.index else{panic!("hidden quotient")};assert!(index.signatures.len()<=4);assert_eq!(section.mass,4_194_304);assert_eq!(section.runs.len(),4096);
++        for run in &section.runs{assert_eq!(run.mass,1024);assert!(section.coordinate(run,0).is_some());assert!(section.coordinate(run,1023).is_some());assert!(section.coordinate(run,1024).is_none());}
++    }
++    #[test]
++    fn cont1129_keyless_large_colliding_signatures(){
++        let left=(0..4096).map(|i|(i%2,i/2)).collect::<Vec<_>>();
++        let right=(0..4096).map(|i|(i%2,i/2+10000)).collect::<Vec<_>>();
++        let old=input_projected(&left,&right[..2048],1,true);let new=input_projected(&left,&right,2,true);
++        let section=BinarySection1128::build(Arc::clone(&new),&old).unwrap();
++        let BinarySectionIndex1129::Hidden(index)=&section.index else{panic!("hidden quotient")};
++        assert_eq!(index.signatures.len(),2);assert_eq!(index.keys.values().flatten().map(|i|i.positions.len()).sum::<usize>(),4096);
++        assert_eq!(section.mass,4_194_304);assert_eq!(section.runs.len(),4096);
++        for run in &section.runs{assert_eq!(run.mass,1024);let expected_right=2048+run.left%2;assert_eq!(section.position(run,0),Some(expected_right));assert_eq!(section.position(run,1023),Some(expected_right+2046));}
++        println!("CONT1129_COLLIDING_SIGNATURES roles=4096 output={} delta={} runs={} right_signatures={}",new.mass,section.mass,section.runs.len(),index.signatures.len());
++    }
++    fn stable_input(left:&[(i64,i64)],right:&[(i64,i64)],revision:u64)->Arc<BinaryInput1128>{
++        let projection=BinaryProductProjection1128{columns:[vec![0,1],vec![0,1]],output:vec![(0,1),(1,1)]};
++        let mut roles:[BinaryRole1128;2]=Default::default();
++        for (role,rows) in roles.iter_mut().zip([left,right]){for (slot,&(key,payload)) in rows.iter().enumerate(){let mut class=Vec::new_in(cfmd_allocator::NativeAllocation);class.extend([key,payload]);role.push(BinaryHandle1128{slot,generation:1},class);}}
++        Arc::new(BinaryInput1128::new(RevisionId::new(revision),projection,roles).unwrap())
++    }
++    #[test]
++    fn cont1129_history_copy_checkpoint(){
++        let left=(0..4096).map(|i|(i%2,i/2)).collect::<Vec<_>>();let right=(0..4096).map(|i|(i%2,i/2+10000)).collect::<Vec<_>>();
++        let old=stable_input(&left,&right[..2048],1);let new=stable_input(&left,&right,2);
++        let owner=BinaryChronology1128::seed(&old);let initial=owner.encode().unwrap();
++        let (next,frontier,_)=owner.successor(old.mass,&old,&new).unwrap();
++        let endpoints=next.epochs.values().collect::<Vec<_>>();
++        assert!(Arc::ptr_eq(&endpoints[0].roles[0],&endpoints[1].roles[0]));assert!(!Arc::ptr_eq(&endpoints[0].roles[1],&endpoints[1].roles[1]));
++        let bytes=next.encode().unwrap();assert_eq!(bytes.len()-initial.len(),65584);
++        let cold=BinaryChronology1128::decode(&bytes,frontier,new.revision,&new).unwrap();assert_eq!(cold,next);
++        let endpoints=cold.epochs.values().collect::<Vec<_>>();assert!(Arc::ptr_eq(&endpoints[0].roles[0],&endpoints[1].roles[0]));assert!(Arc::ptr_eq(&endpoints[0].roles[1].rows[0].class,&endpoints[1].roles[1].rows[0].class));
++        let copy=initial.len()+24;
++        assert_eq!(u64::from_le_bytes(bytes[copy..copy+8].try_into().unwrap()),HISTORY_COPY1129);
++        for (offset,value) in [(copy,HISTORY_COPY1129|2048),(copy+8,0),(copy+8,2049),(copy+16,HISTORY_COPY1129)]{
++            let mut forged=bytes.clone();forged[offset..offset+8].copy_from_slice(&value.to_le_bytes());assert!(BinaryChronology1128::decode(&forged,frontier,new.revision,&new).is_err());
++        }
++        let full_snapshot_bytes=16+2*24+(6144+8192)*32;
++        println!("CONT1129_HISTORY_COPY initial={} compressed={} full_snapshots={full_snapshot_bytes}",initial.len(),bytes.len());
++    }
++    #[test]
++    fn cont1129_history_copy_reorder_and_aba(){
++        let mut old=BinaryRole1128::default();let mut new=BinaryRole1128::default();
++        let push=|role:&mut BinaryRole1128,slot,generation,key,payload|{let mut class=Vec::new_in(cfmd_allocator::NativeAllocation);class.extend([key,payload]);role.push(BinaryHandle1128{slot,generation},class);};
++        for slot in 0..5{push(&mut old,slot,1,slot as i64%2,slot as i64);}
++        for (slot,generation,key,payload) in [(3,1,1,3),(4,1,0,4),(0,2,0,0),(1,1,1,1),(2,1,0,9),(5,1,0,5)]{push(&mut new,slot,generation,key,payload);}
++        old.finish(true);new.finish(true);let old=Arc::new(old);
++        let mut bytes=Vec::new();encode_role1129(&mut bytes,&new,Some(&old)).unwrap();let mut reader=HistoryReader1129(&bytes);
++        let decoded=decode_role1129(&mut reader,2,true,Some(&old)).unwrap();assert!(reader.0.is_empty());assert_eq!(*decoded,new);
++        assert!(Arc::ptr_eq(&decoded.rows[0].class,&old.rows[3].class));assert_eq!(decoded.rows[2].handle.generation,2);
+     }
+     #[test]
+     fn cont1128_weighted_duplicate_product(){let old=input(&[(0,1);4096],&[(0,2);2048],1);let new=input(&[(0,1);4096],&[(0,2);4096],2);let section=BinarySection1128::build(new,&old).unwrap();let mut receipts=Vec::new();section.visit_weighted(|mass,row|receipts.push((mass,row.clone())));assert_eq!(receipts,vec![(8_388_608,vec![Value::I64(0),Value::I64(1),Value::I64(2)])]);}
+--- a/crates/kernel-plan/src/runtime_impl/owner_types.rs
++++ b/crates/kernel-plan/src/runtime_impl/owner_types.rs
+@@ -3162,7 +3162,7 @@
+     ) -> Result<(), PhysicalExecutionError> {
+         bundle.validate416(physical, &self.durable_materialization_specs())
+             .map_err(|_| PhysicalExecutionError::UnsupportedPhysicalPlan)?;
+-        if bundle.images.iter().any(|image| image.bytes.starts_with(b"CFGP7991") || image.bytes.starts_with(b"CFGC1118") || image.bytes.starts_with(b"CFSF1121") || image.bytes.starts_with(b"CFBL1125") || image.bytes.starts_with(b"CFJP1128"))
++        if bundle.images.iter().any(|image| image.bytes.starts_with(b"CFGP7991") || image.bytes.starts_with(b"CFGC1118") || image.bytes.starts_with(b"CFSF1121") || image.bytes.starts_with(b"CFBL1125") || image.bytes.starts_with(b"CFJP1129"))
+             && (self.physical.revision() != physical.revision
+                 || self.revision.semantic_context().schema.revision != physical.schema_revision
+                 || self.physical.durable_physical_images324()? != physical.relations)
+@@ -3207,7 +3207,7 @@
+                 return Err(PhysicalExecutionError::UnsupportedPhysicalPlan);
+             };
+             let query = &root.static_owner.query;
+-            if encoded.bytes.starts_with(b"CFJP1128") {
++            if encoded.bytes.starts_with(b"CFJP1129") {
+                 let _phase=cfmd_allocator::AllocationPhase::start("key_product1127_recovery");
+                 if !root.observation_plan.certifies_key_product1127(query,self.revision.semantic_context()) {
+                     return Err(PhysicalExecutionError::UnsupportedPhysicalPlan);
+--- a/crates/kernel-plan/src/test_parts/direct_join1126.rs
++++ b/crates/kernel-plan/src/test_parts/direct_join1126.rs
+@@ -32,7 +32,7 @@
+     let image=bundle.durable_physical_checkpoint188().unwrap();
+     let issued=bundle.durable_causal_checkpoint416(&image,&registry).unwrap().unwrap();
+     for (&id,query) in ids.iter().zip(&queries) {
+-        let typed=issued.images.iter().find(|i|i.materialization==id).unwrap();assert!(typed.bytes.starts_with(b"CFJP1128"));
++        let typed=issued.images.iter().find(|i|i.materialization==id).unwrap();assert!(typed.bytes.starts_with(b"CFJP1129"));
+         let frontier=u64::from_le_bytes(typed.bytes[32..40].try_into().unwrap());
+         let payload=&typed.bytes[72..typed.bytes.len()-32];
+         let mut invalid_handle=payload.to_vec();invalid_handle[32..40].copy_from_slice(&u64::MAX.to_le_bytes());
+--- a/crates/kernel-plan/src/test_parts/key_product1127.rs
++++ b/crates/kernel-plan/src/test_parts/key_product1127.rs
+@@ -9,6 +9,9 @@
+ }
+ 
+ fn cont1127_product_coordinates(root: &crate::DirectRelationSetRoot, left: SemanticId, right: SemanticId, query_index: usize, payload: bool, binary: bool) -> Vec<ProductCoordinate1127> {
++    cont1129_product_coordinates(root,left,right,query_index,payload,binary,false)
++}
++fn cont1129_product_coordinates(root: &crate::DirectRelationSetRoot, left: SemanticId, right: SemanticId, query_index: usize, payload: bool, binary: bool, hidden:bool) -> Vec<ProductCoordinate1127> {
+     type H = kernel_types::StableRowHandle;
+     let roles = if binary {if query_index==0{vec![left,right]}else{vec![left,left]}} else if query_index==0 {vec![left,right,left]} else {vec![left,right,left,right]};
+     let width = if query_index==0 {4} else {3};
+@@ -18,20 +21,20 @@
+             let row=relation.row(h).unwrap();let Value::I64(key)=row[1] else{panic!("key")};let Value::I64(value)=row[0] else{panic!("payload")};(h,key,value)
+         }).collect::<Vec<_>>()
+     }).collect::<Vec<_>>();
+-    fn enumerate(sources: &[Vec<(H,i64,i64)>], prefix: &mut Vec<H>, key: Option<i64>, first: Option<i64>, last: Option<i64>, width: usize, payload: bool, binary: bool, output: &mut Vec<ProductCoordinate1127>) {
++    fn enumerate(sources: &[Vec<(H,i64,i64)>], prefix: &mut Vec<H>, key: Option<i64>, first: Option<i64>, last: Option<i64>, width: usize, payload: bool, binary: bool, hidden:bool, output: &mut Vec<ProductCoordinate1127>) {
+         if let Some((axis, remaining)) = sources.split_first() {
+             for &(handle, value, data) in axis {
+                 if key.is_none_or(|k|k==value) {
+-                    prefix.push(handle);enumerate(remaining,prefix,Some(value),first.or(Some(data)),Some(data),width,payload,binary,output);prefix.pop();
++                    prefix.push(handle);enumerate(remaining,prefix,Some(value),first.or(Some(data)),Some(data),width,payload,binary,hidden,output);prefix.pop();
+                 }
+             }
+         } else {
+             let k=Value::I64(key.unwrap());let v=Value::I64(first.unwrap());
+-            let row=if binary {let r=Value::I64(last.unwrap());if width==4{vec![v,k.clone(),r,k]}else{vec![r,k,v]}} else if !payload {vec![k;width]} else if width==4 {vec![v.clone(),k.clone(),v,k]} else {vec![v.clone(),v.clone(),v]};
++            let row=if hidden{let r=Value::I64(last.unwrap());if width==4{vec![v.clone(),r.clone(),v,r]}else{vec![r.clone(),v,r]}}else if binary {let r=Value::I64(last.unwrap());if width==4{vec![v,k.clone(),r,k]}else{vec![r,k,v]}} else if !payload {vec![k;width]} else if width==4 {vec![v.clone(),k.clone(),v,k]} else {vec![v.clone(),v.clone(),v]};
+             output.push((prefix.clone(),row));
+         }
+     }
+-    let mut output=Vec::new();enumerate(&sources,&mut Vec::new(),None,None,None,width,payload,binary,&mut output);output
++    let mut output=Vec::new();enumerate(&sources,&mut Vec::new(),None,None,None,width,payload,binary,hidden,&mut output);output
+ }
+ 
+ fn cont1127_coordinate_surplus(a: &[ProductCoordinate1127], b: &[ProductCoordinate1127]) -> Vec<ProductCoordinate1127> {
+@@ -47,8 +50,11 @@
+ }
+ 
+ fn cont1127_product_case(mode:u64,staged:bool,passthrough:bool,forced:Option<&std::path::Path>, payload: bool, binary: bool){
++    cont1129_product_case(mode,staged,passthrough,forced,payload,binary,false);
++}
++fn cont1129_product_case(mode:u64,staged:bool,passthrough:bool,forced:Option<&std::path::Path>, payload: bool, binary: bool, hidden:bool){
+     use crate::SourceIssuedFiniteRelationEdit657;
+-    let base=(if binary {1_629_000} else if payload {1_628_000} else {1_627_000})+mode*1000+u64::from(staged)*100+u64::from(passthrough)*10;
++    let base=(if hidden{1_634_000}else if binary {1_629_000} else if payload {1_628_000} else {1_627_000})+mode*1000+u64::from(staged)*100+u64::from(passthrough)*10;
+     let (mut context,registry,left,right,eq)=two_relation_context();let other=sid(base+80);let extra=sid(base+81);
+     let def=|id|RelationDef{id,columns:vec![TypeExpr::Scalar(ScalarType::I64);2],semantics:RelationSemantics::Bag{column_equivalences:vec![eq;2]}};
+     context.schema=Schema::new(context.schema.revision);
+@@ -59,7 +65,7 @@
+     let mut queries=cont1127_product_queries(left,right,eq);
+     if binary {
+         let join=|r|RelExpr::JoinEq{left:Box::new(RelExpr::Scan(left)),right:Box::new(RelExpr::Scan(r)),left_column:1,right_column:1,equivalence:eq};
+-        queries=[join(right),RelExpr::Project{input:Box::new(join(left)),columns:vec![2,1,0]}];
++        queries=if hidden{[RelExpr::Project{input:Box::new(join(right)),columns:vec![0,2,0,2]},RelExpr::Project{input:Box::new(join(left)),columns:vec![2,0,2]}]}else{[join(right),RelExpr::Project{input:Box::new(join(left)),columns:vec![2,1,0]}]};
+     } else if payload {
+         let RelExpr::Project{columns,..}=&mut queries[0] else{unreachable!()};*columns=vec![0,3,0,5];
+         let RelExpr::Project{columns,..}=&mut queries[1] else{unreachable!()};*columns=vec![1,1,1];
+@@ -84,12 +90,12 @@
+     let initial=queries.each_ref().map(|q|q.evaluate(&model,&context,&registry).unwrap().into_rows());
+     let revision=kernel_revision::Revision::build(RevisionId::new(base),&context,&registry,kernel_model::DatabaseState{model,..Default::default()}).unwrap();
+     let mut bundle=RuntimeRevisionBundle::build(revision,physical,layouts,&specs,&registry).unwrap();
+-    let initial_coordinates: [Vec<ProductCoordinate1127>;2]=std::array::from_fn(|i|cont1127_product_coordinates(bundle.physical_direct_root(),left,right,i,payload,binary));
++    let initial_coordinates: [Vec<ProductCoordinate1127>;2]=std::array::from_fn(|i|cont1129_product_coordinates(bundle.physical_direct_root(),left,right,i,payload,binary,hidden));
+     for i in 0..2{cont1127_check_coordinates(bundle.materialization(ids[i]).unwrap(),&initial_coordinates[i]);}
+     let image=bundle.durable_physical_checkpoint188().unwrap();
+     let issued=bundle.durable_causal_checkpoint416(&image,&registry).unwrap().unwrap();
+     for (&id,query) in ids.iter().zip(&queries) {
+-        let typed=issued.images.iter().find(|i|i.materialization==id).unwrap();assert!(typed.bytes.starts_with(b"CFJP1128"));
++        let typed=issued.images.iter().find(|i|i.materialization==id).unwrap();assert!(typed.bytes.starts_with(b"CFJP1129"));
+         let frontier=u64::from_le_bytes(typed.bytes[32..40].try_into().unwrap());
+         let payload=&typed.bytes[72..typed.bytes.len()-32];
+         let mut invalid_handle=payload.to_vec();invalid_handle[32..40].copy_from_slice(&u64::MAX.to_le_bytes());
+@@ -104,14 +110,14 @@
+         }
+     }
+     bundle.import_causal_checkpoint416(&issued,&image,&registry).unwrap();
+-    let dir=durable_test_dir(&format!("cont1128-product-{mode}-{staged}-{passthrough}-{payload}-{binary}"));let file=forced.map(std::path::Path::to_path_buf).unwrap_or_else(||if mode==0{dir}else{dir.with_extension("cfmd")});
++    let dir=durable_test_dir(&format!("cont1129-product-{mode}-{staged}-{passthrough}-{payload}-{binary}-{hidden}"));let file=forced.map(std::path::Path::to_path_buf).unwrap_or_else(||if mode==0{dir}else{dir.with_extension("cfmd")});
+     let storage=RuntimeStorageOptions::new(if mode==0{RuntimeDurabilityBackend::Directory}else{RuntimeDurabilityBackend::SingleFile}).with_encryption(cont1115_bootstrap_encryption(mode));
+     let full=DurableRuntime::create_with_storage_options(bundle,&file,&registry,&storage).unwrap();full.checkpoint().unwrap();let native=full.into_rowless_authority().unwrap();
+     let get=|head:&RuntimeRevisionBundle<kernel_revision::RowlessRevisionCandidate>,relation:SemanticId,key:i64|{let leaf=head.physical_direct_root().relation(relation).unwrap();leaf.occurrence().iter_occurrence_handles_in_logical_order().find(|h|leaf.row(*h)==Some(row(key))).unwrap()};
+     let edit=|head:&RuntimeRevisionBundle<kernel_revision::RowlessRevisionCandidate>,relation,key,change:i64|SourceIssuedFiniteRelationEdit657{relation,removed:if change<0{vec![(get(head,relation,key),row(key))]}else{vec![]},updated:vec![],created:if change>0{vec![row(key)]}else{vec![]}};
+     let commit=|native:&DurableRuntime<kernel_revision::RowlessRevisionCandidate>,edits:&[SourceIssuedFiniteRelationEdit657],tx:u64,ctx:&SemanticContext,expected:&mut [Vec<kernel_query::Row>;2],coordinates:&mut [Vec<ProductCoordinate1127>;2]|{
+         let snap=native.snapshot().unwrap();let rev=snap.revision_id();let source=PinnedDirectRelationRead::bind(snap.physical_direct_root(),rev).unwrap();let old=queries.each_ref().map(|q|q.evaluate(&source,ctx,&registry).unwrap().into_rows());
+-        let old_coordinates:[Vec<ProductCoordinate1127>;2]=std::array::from_fn(|i|cont1127_product_coordinates(snap.physical_direct_root(),left,right,i,payload,binary));
++        let old_coordinates:[Vec<ProductCoordinate1127>;2]=std::array::from_fn(|i|cont1129_product_coordinates(snap.physical_direct_root(),left,right,i,payload,binary,hidden));
+         let effect=native.issue_source_issued_finite_effect657(rev,RevisionId::new(rev.raw()+1),edits).unwrap();drop(snap);
+         let DurableRuntimeCommitOutcome::Committed(receipt)=native.commit_source_issued_finite655(ClientTransactionId::new(u128::from(tx)),&effect).unwrap() else{panic!("expected commit")};
+         let RuntimePublicationEffect::Incremental(deltas)=receipt.publication else{panic!("expected native incremental")};
+@@ -123,7 +129,7 @@
+             assert_eq!(actual[0],inserted);assert_eq!(actual[1],removed);
+             for row in removed{let position=expected[i].iter().position(|r|*r==row).unwrap();expected[i].remove(position);}expected[i].extend(inserted);
+             let view=snap.materialization(ids[i]).unwrap();assert_eq!(view.output_value(ctx,&registry).unwrap().rows(),expected[i]);let RuntimeMaterializationState::DeferredPhysicalObservation(v)=view else{panic!("product producer not selected")};let (runs,mass,_,_)=v.test_join_runs1126().unwrap();assert_eq!(mass,expected[i].len() as u64);if !binary{assert!(runs as u64<=mass);}
+-            let new_coordinates=cont1127_product_coordinates(snap.physical_direct_root(),left,right,i,payload,binary);
++            let new_coordinates=cont1129_product_coordinates(snap.physical_direct_root(),left,right,i,payload,binary,hidden);
+             for (negative, expected_delta) in [(false, cont1127_coordinate_surplus(&new_coordinates,&old_coordinates[i])),(true,cont1127_coordinate_surplus(&old_coordinates[i],&new_coordinates))] {
+                 let mut actual=Vec::new();
+                 let present=deltas.visit_product_ranges1128(ids[i],negative,|range| {
+@@ -154,7 +160,7 @@
+         let source=PinnedDirectRelationRead::bind(candidate.target.physical_direct_root(),candidate.target.revision_id()).unwrap();let mut values=[Vec::new(),Vec::new()];let mut target_coordinates=[Vec::new(),Vec::new()];
+         for i in 0..2{let view=candidate.target.materialization(ids[i]).unwrap();let RuntimeMaterializationState::DeferredPhysicalObservation(v)=view else{panic!("target product producer not selected")};if !passthrough{if let Some(prior)=owners[i].replace(v.test_static_owner_identity1119()){assert_eq!(prior,v.test_static_owner_identity1119());}}
+             let actual=view.output_value(&target,&registry).unwrap().into_rows();let oracle=if passthrough{expected[i].clone()}else{queries[i].evaluate(&source,&target,&registry).unwrap().into_rows()};assert_eq!(actual,oracle);assert_eq!(v.test_join_runs1126().unwrap().1,oracle.len() as u64);values[i]=actual;
+-            target_coordinates[i]=if passthrough{coordinates[i].clone()}else{cont1127_product_coordinates(candidate.target.physical_direct_root(),left,right,i,payload,binary)};
++            target_coordinates[i]=if passthrough{coordinates[i].clone()}else{cont1129_product_coordinates(candidate.target.physical_direct_root(),left,right,i,payload,binary,hidden)};
+             assert_eq!(v.test_key_product_coordinates1127(20_000).unwrap(),target_coordinates[i]);
+         }
+         final_target=Some((values,target_coordinates));
+@@ -237,7 +243,8 @@
+     assert_eq!(plan.aliases,vec![(left,1),(right,1)]);assert_eq!(plan.output_width,3);
+     assert!(kernel_query::WorkloadSelectedObservationPlan::key_product_plan1127(&project(base.clone(),vec![0,3]),&context).is_some());
+     assert!(kernel_query::WorkloadSelectedObservationPlan::key_product_plan1127(&base,&context).unwrap().binary_projection.is_some());
+-    for bad in [project(base.clone(),vec![0,2]),project(base.clone(),vec![]),project(join(base.clone(),scan(left),0,1),vec![1]),project(join(base.clone(),scan(left),1,0),vec![4]),project(base,vec![9])]{
++    assert!(kernel_query::WorkloadSelectedObservationPlan::key_product_plan1127(&project(base.clone(),vec![0,2]),&context).unwrap().binary_projection.is_some());
++    for bad in [project(base.clone(),vec![]),project(join(base.clone(),scan(left),0,1),vec![1]),project(join(base.clone(),scan(left),1,0),vec![4]),project(base,vec![9])]{
+         // The different physical column in a NEW alias is legal if the join
+         // binds it to the same key; the selected output of that alias is valid.
+         if matches!(&bad,RelExpr::Project{columns,..} if columns==&vec![4]) {
+@@ -366,25 +373,36 @@
+ fn cont1128_binary_passthrough_migration(){for mode in 0..3{for staged in [false,true]{cont1127_product_case(mode,staged,true,None,true,true);}}}
+ 
+ #[test]
+-fn cont1128_large_binary_payload_publication(){
++fn cont1128_large_binary_payload_publication(){cont1129_large_payload_publication(false);}
++#[test]
++fn cont1129_large_keyless_payload_publication(){cont1129_large_payload_publication(true);}
++fn cont1129_large_payload_publication(hidden:bool){
+     use crate::SourceIssuedFiniteRelationEdit657;
+-    let base=1_631_900;let (mut context,registry,left,right,eq)=two_relation_context();
++    let base=if hidden{1_635_900}else{1_631_900};let (mut context,registry,left,right,eq)=two_relation_context();
+     context.schema=Schema::new(context.schema.revision);
+     for relation in [left,right]{context.schema.define_relation(RelationDef{id:relation,columns:vec![TypeExpr::Scalar(ScalarType::I64);2],semantics:RelationSemantics::Bag{column_equivalences:vec![eq;2]}}).unwrap();}
+     let id=MaterializationId::new(u128::from(base+1));let query=RelExpr::JoinEq{left:Box::new(RelExpr::Scan(left)),right:Box::new(RelExpr::Scan(right)),left_column:1,right_column:1,equivalence:eq};
+-    let row=|n|vec![Value::I64(n),Value::I64(0)];
++    let query=if hidden{RelExpr::Project{input:Box::new(query),columns:vec![0,2]}}else{query};
++    let row=|n|if hidden{vec![Value::I64(n/2),Value::I64(n%2)]}else{vec![Value::I64(n),Value::I64(0)]};
+     let mut model=kernel_model::FiniteModel::default();let mut physical=PhysicalStore::default();let mut layouts=BTreeMap::new();
+     for (relation,n) in [(left,4096),(right,2048)]{let rows=(0..n).map(row).collect::<Vec<_>>();model.relations.insert(relation,rows.clone());physical.install(relation,LayoutBinding::RECOVERY_ROW_STORE,NativeRelation::row_store(rows)).unwrap();layouts.insert(relation,LayoutBinding::RECOVERY_ROW_STORE);}
+     let revision=kernel_revision::Revision::build(RevisionId::new(base),&context,&registry,kernel_model::DatabaseState{model,..Default::default()}).unwrap();
+     let bundle=RuntimeRevisionBundle::build(revision,physical,layouts,&[RuntimeMaterializationSpec{id,query}],&registry).unwrap();
+-    let file=durable_test_dir("cont1128-large-binary-payload");let full=DurableRuntime::create_with_storage_options(bundle,&file,&registry,&RuntimeStorageOptions::new(RuntimeDurabilityBackend::Directory)).unwrap();full.checkpoint().unwrap();let native=full.into_rowless_authority().unwrap();
++    let file=durable_test_dir(&format!("cont1129-large-binary-payload-{hidden}"));let full=DurableRuntime::create_with_storage_options(bundle,&file,&registry,&RuntimeStorageOptions::new(RuntimeDurabilityBackend::Directory)).unwrap();full.checkpoint().unwrap();let native=full.into_rowless_authority().unwrap();
+     let stats=|runtime:&DurableRuntime<kernel_revision::RowlessRevisionCandidate>|{let snap=runtime.snapshot().unwrap();let RuntimeMaterializationState::DeferredPhysicalObservation(v)=snap.materialization(id).unwrap()else{panic!("eager owner")};v.test_join_runs1126().unwrap()};
+-    let before=stats(&native);assert_eq!(before.1,8_388_608);assert_eq!(before.0,6144);
++    let before=stats(&native);assert_eq!(before.1,if hidden{4_194_304}else{8_388_608});assert_eq!(before.0,6144);
+     let snap=native.snapshot().unwrap();let rev=snap.revision_id();let effect=native.issue_source_issued_finite_effect657(rev,RevisionId::new(rev.raw()+1),&[SourceIssuedFiniteRelationEdit657{relation:right,removed:vec![],updated:vec![],created:(2048..4096).map(row).collect()}]).unwrap();drop(snap);
+     let DurableRuntimeCommitOutcome::Committed(receipt)=native.commit_source_issued_finite655(ClientTransactionId::new(u128::from(base+10)),&effect).unwrap()else{panic!("commit")};let RuntimePublicationEffect::Incremental(delta)=receipt.publication else{panic!("incremental")};
+-    assert_eq!(delta.product_mass1128(id,false),Some(8_388_608));assert_eq!(delta.product_mass1128(id,true),Some(0));let mut ranges=0;
+-    assert!(delta.visit_product_ranges1128(id,false,|range|{assert_eq!(range.mass(),2048);assert!(range.uniform_output_class().is_none());assert_eq!(range.row_at(0),Some(vec![Value::I64(ranges),Value::I64(0),Value::I64(2048),Value::I64(0)]));assert_eq!(range.row_at(2047),Some(vec![Value::I64(ranges),Value::I64(0),Value::I64(4095),Value::I64(0)]));assert!(range.row_at(2048).is_none());ranges+=1;}));assert_eq!(ranges,4096);drop(delta);
+-    let after=stats(&native);assert_eq!(after.1,16_777_216);assert_eq!(after.0,14336);assert!(after.2<500_000);drop(native);
++    assert_eq!(delta.product_mass1128(id,false),Some(if hidden{4_194_304}else{8_388_608}));assert_eq!(delta.product_mass1128(id,true),Some(0));let mut ranges=0;
++    assert!(delta.visit_product_ranges1128(id,false,|range|{let mass=if hidden{1024}else{2048};assert_eq!(range.mass(),mass);assert!(range.uniform_output_class().is_none());
++        if hidden{assert_eq!(range.row_at(0),Some(vec![Value::I64(ranges/2),Value::I64(1024)]));assert_eq!(range.row_at(mass-1),Some(vec![Value::I64(ranges/2),Value::I64(2047)]));}
++        else{assert_eq!(range.row_at(0),Some(vec![Value::I64(ranges),Value::I64(0),Value::I64(2048),Value::I64(0)]));assert_eq!(range.row_at(mass-1),Some(vec![Value::I64(ranges),Value::I64(0),Value::I64(4095),Value::I64(0)]));}assert!(range.row_at(mass).is_none());ranges+=1;}));assert_eq!(ranges,4096);drop(delta);
++    let after=stats(&native);assert_eq!(after.1,if hidden{8_388_608}else{16_777_216});assert_eq!(after.0,14336);assert!(after.2<300_000);drop(native);
+     let cold=cont1115_bootstrap_open(&file,0);assert_eq!(stats(&cold),after);cold.checkpoint_rowless458().unwrap();cold.compact_obsolete_generations_rowless456().unwrap();drop(cold);let cold=cont1115_bootstrap_open(&file,0);assert_eq!(stats(&cold),after);drop(cold);std::fs::remove_dir_all(&file).unwrap();
+-    println!("CONT1128_LARGE_BINARY before={before:?} after={after:?} ranges={ranges}");
+-}
++    println!("CONT1129_LARGE_BINARY hidden={hidden} before={before:?} after={after:?} ranges={ranges}");
++}
++
++#[test]
++fn cont1129_keyless_transformed_migration(){for mode in 0..3{for staged in [false,true]{cont1129_product_case(mode,staged,false,None,true,true,true);}}}
++#[test]
++fn cont1129_keyless_passthrough_migration(){for mode in 0..3{for staged in [false,true]{cont1129_product_case(mode,staged,true,None,true,true,true);}}}
+--- a/crates/kernel-query/src/carrier_observation.rs
++++ b/crates/kernel-query/src/carrier_observation.rs
+@@ -596,10 +596,9 @@
+         let outputs = walk(expression, context, &mut aliases)?;
+         if aliases.len() < 2 || outputs.is_empty() { return None; }
+         let left_key = aliases[0].1?;
+-        let mut visible_key = false;
+         let mut right_payload = false;
+         for &(alias, column) in &outputs {
+-            if aliases[alias].1 == Some(column) { visible_key = true; continue; }
++            if aliases[alias].1 == Some(column) { continue; }
+             let definition = context.schema.relation(aliases[alias].0)?;
+             let kernel_schema::RelationSemantics::Bag { column_equivalences } = &definition.semantics else { return None; };
+             if definition.columns.get(column)? != &kernel_schema::TypeExpr::Scalar(kernel_schema::ScalarType::I64)
+@@ -607,7 +606,7 @@
+             right_payload |= alias != 0;
+         }
+         let (left_output_columns, binary_projection) = if right_payload {
+-            if aliases.len() != 2 || !visible_key { return None; }
++            if aliases.len() != 2 { return None; }
+             let mut columns = [vec![left_key], vec![aliases[1].1?]];
+             let mut output = Vec::with_capacity(outputs.len());
+             for &(alias, column) in &outputs {

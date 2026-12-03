@@ -1,0 +1,458 @@
+[
+  {
+    "label": "baseline build",
+    "command": "CARGO_BUILD_JOBS=2 CARGO_PROFILE_TEST_DEBUG=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 CARGO_PROFILE_TEST_CODEGEN_UNITS=256 cargo test --offline --locked -p kernel-plan --lib --features allocation-probe --no-run",
+    "exit": 0,
+    "results": [],
+    "log": "base1116build.log",
+    "ended_utc": "2026-11-28T10:59:41.802099+00:00",
+    "notes": "CONT1116 separate target dir /tmp/cf-basetarget"
+  },
+  {
+    "label": "build a",
+    "command": "CARGO_BUILD_JOBS=2 CARGO_PROFILE_TEST_DEBUG=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 CARGO_PROFILE_TEST_CODEGEN_UNITS=256 cargo test --offline --locked -p kernel-plan --lib --features allocation-probe --no-run",
+    "exit": 0,
+    "results": [],
+    "log": "buildtest1117.log",
+    "ended_utc": "2026-11-28T10:55:40.302326+00:00",
+    "notes": null
+  },
+  {
+    "label": "build b",
+    "command": "CARGO_BUILD_JOBS=2 CARGO_PROFILE_TEST_DEBUG=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 CARGO_PROFILE_TEST_CODEGEN_UNITS=256 cargo test --offline --locked -p kernel-plan --lib --features allocation-probe --no-run",
+    "exit": 0,
+    "results": [],
+    "log": "buildtest1117b.log",
+    "ended_utc": "2026-11-28T10:56:49.338390+00:00",
+    "notes": null
+  },
+  {
+    "label": "build c",
+    "command": "CARGO_BUILD_JOBS=2 CARGO_PROFILE_TEST_DEBUG=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 CARGO_PROFILE_TEST_CODEGEN_UNITS=256 cargo test --offline --locked -p kernel-plan --lib --features allocation-probe --no-run",
+    "exit": 0,
+    "results": [],
+    "log": "buildtest1117c.log",
+    "ended_utc": "2026-11-28T11:00:19.831563+00:00",
+    "notes": null
+  },
+  {
+    "label": "build d",
+    "command": "CARGO_BUILD_JOBS=2 CARGO_PROFILE_TEST_DEBUG=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 CARGO_PROFILE_TEST_CODEGEN_UNITS=256 cargo test --offline --locked -p kernel-plan --lib --features allocation-probe --no-run",
+    "exit": 0,
+    "results": [],
+    "log": "buildtest1117d.log",
+    "ended_utc": "2026-11-28T11:01:35.325444+00:00",
+    "notes": null
+  },
+  {
+    "label": "build e",
+    "command": "CARGO_BUILD_JOBS=2 CARGO_PROFILE_TEST_DEBUG=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 CARGO_PROFILE_TEST_CODEGEN_UNITS=256 cargo test --offline --locked -p kernel-plan --lib --features allocation-probe --no-run",
+    "exit": 0,
+    "results": [],
+    "log": "buildtest1117e.log",
+    "ended_utc": "2026-11-28T11:03:00.264943+00:00",
+    "notes": null
+  },
+  {
+    "label": "build f",
+    "command": "CARGO_BUILD_JOBS=2 CARGO_PROFILE_TEST_DEBUG=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 CARGO_PROFILE_TEST_CODEGEN_UNITS=256 cargo test --offline --locked -p kernel-plan --lib --features allocation-probe --no-run",
+    "exit": 0,
+    "results": [],
+    "log": "buildtest1117f.log",
+    "ended_utc": "2026-11-28T11:06:08.706518+00:00",
+    "notes": null
+  },
+  {
+    "label": "baseline check",
+    "command": "cargo check --offline --locked -p kernel-plan --lib",
+    "exit": null,
+    "results": [],
+    "log": "check.log",
+    "ended_utc": "2026-11-28T10:51:42.860577+00:00",
+    "notes": "Baseline completed successfully; log may lack separate exit marker"
+  },
+  {
+    "label": "workspace all targets",
+    "command": "cargo check --offline --locked --workspace --all-targets",
+    "exit": 0,
+    "results": [],
+    "log": "alltargets1117.log",
+    "ended_utc": "2026-11-28T11:03:58.904222+00:00",
+    "notes": "Production E, before appended crash test only"
+  },
+  {
+    "label": "live matrix b",
+    "command": "/tmp/kp1117-b --exact tests::cont1117_live_reference_query_order_and_cold_recovery --nocapture",
+    "exit": 0,
+    "results": [
+      {
+        "pass": 1,
+        "fail": 0,
+        "ignored": 0
+      }
+    ],
+    "log": "test1117-b.log",
+    "ended_utc": "2026-11-28T10:57:01.759808+00:00",
+    "notes": "C fails test oracle strict local-ID equality after deletion; D compares external memberships. E expands to 36 cases."
+  },
+  {
+    "label": "live matrix c",
+    "command": "/tmp/kp1117-c --exact tests::cont1117_live_reference_query_order_and_cold_recovery --nocapture",
+    "exit": 101,
+    "results": [
+      {
+        "pass": 0,
+        "fail": 1,
+        "ignored": 0
+      }
+    ],
+    "log": "test1117-c.log",
+    "ended_utc": "2026-11-28T11:00:20.860092+00:00",
+    "notes": "C fails test oracle strict local-ID equality after deletion; D compares external memberships. E expands to 36 cases."
+  },
+  {
+    "label": "live matrix d",
+    "command": "/tmp/kp1117-d --exact tests::cont1117_live_reference_query_order_and_cold_recovery --nocapture",
+    "exit": 0,
+    "results": [
+      {
+        "pass": 1,
+        "fail": 0,
+        "ignored": 0
+      }
+    ],
+    "log": "test1117-d.log",
+    "ended_utc": "2026-11-28T11:01:38.027854+00:00",
+    "notes": "C fails test oracle strict local-ID equality after deletion; D compares external memberships. E expands to 36 cases."
+  },
+  {
+    "label": "live matrix e",
+    "command": "/tmp/kp1117-e --exact tests::cont1117_live_reference_query_order_and_cold_recovery --nocapture",
+    "exit": 0,
+    "results": [
+      {
+        "pass": 1,
+        "fail": 0,
+        "ignored": 0
+      }
+    ],
+    "log": "test1117-e.log",
+    "ended_utc": "2026-11-28T11:03:07.985559+00:00",
+    "notes": "C fails test oracle strict local-ID equality after deletion; D compares external memberships. E expands to 36 cases."
+  },
+  {
+    "label": "live matrix F",
+    "command": "/tmp/kp1117-f --exact tests::cont1117_live_reference_query_order_and_cold_recovery --nocapture",
+    "exit": 0,
+    "results": [
+      {
+        "pass": 1,
+        "fail": 0,
+        "ignored": 0
+      }
+    ],
+    "log": "test1117-f.log",
+    "ended_utc": "2026-11-28T11:07:03.661656+00:00",
+    "notes": null
+  },
+  {
+    "label": "new live crash matrix",
+    "command": "/tmp/kp1117-f --exact tests::cont1117_live_reference_migration_crash --nocapture",
+    "exit": 0,
+    "results": [
+      {
+        "pass": 1,
+        "fail": 0,
+        "ignored": 0
+      }
+    ],
+    "log": "test1117-crash.log",
+    "ended_utc": "2026-11-28T11:06:11.216730+00:00",
+    "notes": null
+  },
+  {
+    "label": "E cont1116",
+    "command": "timeout 120 /tmp/kp1117-e cont1116 --nocapture --test-threads=1",
+    "exit": 0,
+    "results": [
+      {
+        "pass": 4,
+        "fail": 0,
+        "ignored": 0
+      }
+    ],
+    "log": "final1117-cont1116.log",
+    "ended_utc": "2026-11-28T11:03:17.926459+00:00",
+    "notes": null
+  },
+  {
+    "label": "E cont1112",
+    "command": "timeout 120 /tmp/kp1117-e cont1112 --nocapture --test-threads=1",
+    "exit": 0,
+    "results": [
+      {
+        "pass": 2,
+        "fail": 0,
+        "ignored": 0
+      }
+    ],
+    "log": "final1117-cont1112.log",
+    "ended_utc": "2026-11-28T11:03:31.966013+00:00",
+    "notes": null
+  },
+  {
+    "label": "E cont1114",
+    "command": "timeout 120 /tmp/kp1117-e cont1114 --nocapture --test-threads=1",
+    "exit": 0,
+    "results": [
+      {
+        "pass": 2,
+        "fail": 0,
+        "ignored": 0
+      }
+    ],
+    "log": "final1117-cont1114.log",
+    "ended_utc": "2026-11-28T11:04:26.659049+00:00",
+    "notes": null
+  },
+  {
+    "label": "E cont1107",
+    "command": "timeout 120 /tmp/kp1117-e cont1107 --nocapture --test-threads=1",
+    "exit": 0,
+    "results": [
+      {
+        "pass": 6,
+        "fail": 0,
+        "ignored": 0
+      }
+    ],
+    "log": "final1117-cont1107.log",
+    "ended_utc": "2026-11-28T11:04:41.763335+00:00",
+    "notes": null
+  },
+  {
+    "label": "E cont1115_guarded_recursive_query_lease",
+    "command": "timeout 120 /tmp/kp1117-e cont1115_guarded_recursive_query_lease --nocapture --test-threads=1",
+    "exit": 0,
+    "results": [
+      {
+        "pass": 1,
+        "fail": 0,
+        "ignored": 0
+      }
+    ],
+    "log": "final1117-cont1115_guarded_recursive_query_lease.log",
+    "ended_utc": "2026-11-28T11:04:42.371346+00:00",
+    "notes": null
+  },
+  {
+    "label": "E cont105",
+    "command": "timeout 120 /tmp/kp1117-e cont105 --nocapture --test-threads=1",
+    "exit": 0,
+    "results": [
+      {
+        "pass": 4,
+        "fail": 0,
+        "ignored": 0
+      }
+    ],
+    "log": "final1117-cont105.log",
+    "ended_utc": "2026-11-28T11:04:42.387347+00:00",
+    "notes": null
+  },
+  {
+    "label": "E cont106",
+    "command": "timeout 120 /tmp/kp1117-e cont106 --nocapture --test-threads=1",
+    "exit": 0,
+    "results": [
+      {
+        "pass": 6,
+        "fail": 0,
+        "ignored": 0
+      }
+    ],
+    "log": "final1117-cont106.log",
+    "ended_utc": "2026-11-28T11:04:42.515349+00:00",
+    "notes": null
+  },
+  {
+    "label": "E cont108",
+    "command": "timeout 120 /tmp/kp1117-e cont108 --nocapture --test-threads=1",
+    "exit": 0,
+    "results": [
+      {
+        "pass": 8,
+        "fail": 0,
+        "ignored": 0
+      }
+    ],
+    "log": "final1117-cont108.log",
+    "ended_utc": "2026-11-28T11:04:48.195457+00:00",
+    "notes": null
+  },
+  {
+    "label": "E cont109",
+    "command": "timeout 120 /tmp/kp1117-e cont109 --nocapture --test-threads=1",
+    "exit": 0,
+    "results": [
+      {
+        "pass": 15,
+        "fail": 0,
+        "ignored": 1
+      }
+    ],
+    "log": "final1117-cont109.log",
+    "ended_utc": "2026-11-28T11:05:01.155702+00:00",
+    "notes": null
+  },
+  {
+    "label": "crates",
+    "command": "cargo test --offline --locked -p kernel-model -p kernel-revision -p kernel-query -p kernel-transport --lib",
+    "exit": 0,
+    "results": [
+      {
+        "pass": 38,
+        "fail": 0,
+        "ignored": 1
+      },
+      {
+        "pass": 376,
+        "fail": 0,
+        "ignored": 21
+      },
+      {
+        "pass": 39,
+        "fail": 0,
+        "ignored": 3
+      },
+      {
+        "pass": 36,
+        "fail": 0,
+        "ignored": 0
+      }
+    ],
+    "log": "final1117-crates.log",
+    "ended_utc": "2026-11-28T11:04:29.947535+00:00",
+    "notes": null
+  },
+  {
+    "label": "public integration",
+    "command": "cargo test --offline --locked -p cfmd --test cont1086_online_migration -- --nocapture --test-threads=1",
+    "exit": 0,
+    "results": [
+      {
+        "pass": 9,
+        "fail": 0,
+        "ignored": 0
+      }
+    ],
+    "log": "final1117-public.log",
+    "ended_utc": "2026-11-28T11:06:35.105122+00:00",
+    "notes": null
+  },
+  {
+    "label": "base heaptrack hot",
+    "command": "/tmp/proot/usr/bin/heaptrack --record-only -o /tmp/profiles1117/base-hot /tmp/kp1116-currentenv --exact tests::cont1112_rolling_credit_hot_group --nocapture",
+    "exit": 0,
+    "results": [
+      {
+        "pass": 1,
+        "fail": 0,
+        "ignored": 0
+      }
+    ],
+    "log": "base-hot.log",
+    "ended_utc": "2026-11-28T11:00:36.858995+00:00",
+    "notes": null
+  },
+  {
+    "label": "base heaptrack pointwise",
+    "command": "/tmp/proot/usr/bin/heaptrack --record-only -o /tmp/profiles1117/base-pointwise /tmp/kp1116-currentenv --exact tests::cont1116_variable_pointwise_lease --nocapture",
+    "exit": 0,
+    "results": [
+      {
+        "pass": 1,
+        "fail": 0,
+        "ignored": 0
+      }
+    ],
+    "log": "base-pointwise.log",
+    "ended_utc": "2026-11-28T11:00:40.430762+00:00",
+    "notes": null
+  },
+  {
+    "label": "base strace",
+    "command": "/tmp/proot/usr/bin/strace -f -c -o /tmp/profiles1117/base-hot.strace /tmp/kp1116-currentenv --exact tests::cont1112_rolling_credit_hot_group --nocapture",
+    "exit": 0,
+    "results": [
+      {
+        "pass": 1,
+        "fail": 0,
+        "ignored": 0
+      }
+    ],
+    "log": "base-strace.log",
+    "ended_utc": "2026-11-28T11:00:53.123003+00:00",
+    "notes": null
+  },
+  {
+    "label": "final heaptrack hot",
+    "command": "/tmp/proot/usr/bin/heaptrack --record-only -o /tmp/profiles1117/final-hot /tmp/kp1117-e --exact tests::cont1112_rolling_credit_hot_group --nocapture",
+    "exit": 0,
+    "results": [
+      {
+        "pass": 1,
+        "fail": 0,
+        "ignored": 0
+      }
+    ],
+    "log": "final-hot.log",
+    "ended_utc": "2026-11-28T11:03:29.898746+00:00",
+    "notes": null
+  },
+  {
+    "label": "final heaptrack pointwise",
+    "command": "/tmp/proot/usr/bin/heaptrack --record-only -o /tmp/profiles1117/final-pointwise /tmp/kp1117-e --exact tests::cont1116_variable_pointwise_lease --nocapture",
+    "exit": 0,
+    "results": [
+      {
+        "pass": 1,
+        "fail": 0,
+        "ignored": 0
+      }
+    ],
+    "log": "final-pointwise.log",
+    "ended_utc": "2026-11-28T11:03:32.920158+00:00",
+    "notes": null
+  },
+  {
+    "label": "final strace",
+    "command": "/tmp/proot/usr/bin/strace -f -c -o /tmp/profiles1117/final-hot.strace /tmp/kp1117-e --exact tests::cont1112_rolling_credit_hot_group --nocapture",
+    "exit": 0,
+    "results": [
+      {
+        "pass": 1,
+        "fail": 0,
+        "ignored": 0
+      }
+    ],
+    "log": "final-strace.log",
+    "ended_utc": "2026-11-28T11:03:44.518251+00:00",
+    "notes": null
+  },
+  {
+    "label": "instrumented phases",
+    "command": "CFMD_ALLOC_PHASES=1 /tmp/kp1117-e --exact tests::cont1116_variable_pointwise_lease --nocapture",
+    "exit": 0,
+    "results": [
+      {
+        "pass": 1,
+        "fail": 0,
+        "ignored": 0
+      }
+    ],
+    "log": "final-phases.log",
+    "ended_utc": "2026-11-28T11:03:46.326285+00:00",
+    "notes": null
+  }
+]

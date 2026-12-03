@@ -1,0 +1,19 @@
+profile-print
+
+total runtime: 5.08s.
+calls to allocation functions: 1312408 (258297/s)
+temporary memory allocations: 115276 (22687/s)
+peak heap memory consumption: 19.81M
+peak RSS (including heaptrack overhead): 102.21M
+total memory leaked: 964B
+
+visible-profile-print
+
+total runtime: 3.76s.
+calls to allocation functions: 991798 (263565/s)
+temporary memory allocations: 31295 (8316/s)
+peak heap memory consumption: 14.80M
+peak RSS (including heaptrack overhead): 95.63M
+total memory leaked: 964B
+
+Matched historical CONT1128 visible fixture: alloc 1025873; temporary 31234; peak heap 16.01M; peak RSS 93.32M. Different session, no latency claim.

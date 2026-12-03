@@ -1,0 +1,1324 @@
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -384,6 +384,7 @@
+ name = "kernel-aggregate"
+ version = "0.1.0"
+ dependencies = [
++ "cfmd-allocator",
+  "kernel-exact",
+ ]
+ 
+@@ -676,9 +677,11 @@
+ name = "kernel-validation"
+ version = "0.1.0"
+ dependencies = [
++ "cfmd-allocator",
+  "kernel-aggregate",
+  "kernel-identity",
+  "kernel-model",
++ "kernel-persistent",
+  "kernel-query",
+  "kernel-schema",
+  "kernel-semantics",
+--- a/PASS653_START_HERE.md
++++ b/PASS653_START_HERE.md
+@@ -1,3 +1,7 @@
++# CFMD PASS653 — CONT1099: persistent rule witnesses and exact Gamma support transport
++
++Main 6/7; B0/1; B00–B12 0/13, B07 FAIL B10 OPEN 11 PARTIAL. No gate promotion. Relation-only live rule delta from pinned source; allocator-owned persistent group/ordered owners; compiled I64 Gamma optimistic retry exact support/birth transport; narrow scalar positive credit now includes model rules, no materializations. Query/large output/mixed/universal pause/crash recertification OPEN. See docs/status/pass653/evidence/cont1099/. Deferred consuming batch preserved.
++
+ # CFMD PASS653 — CONT1098: stable handle lineage and narrow positive-credit admission cutover
+ 
+ Main 6/7; B0/1; B00–B12 0/13, B07 FAIL B10 OPEN 11 PARTIAL. No gate promotion. Live lineage stable handles + shared persistent birth/coordinate metadata; narrow scalar FIFO positive-credit lease with pre-PREPARE exact causal receipt. Changed Γ/model rules, universal bounded residual work, complete migration/recovery recertification remain OPEN. See docs/status/pass653/evidence/cont1098/. Deferred consuming batch preserved.
+--- a/crates/cfmd-allocator/src/payload.rs
++++ b/crates/cfmd-allocator/src/payload.rs
+@@ -157,6 +157,8 @@
+ }
+ impl<T: Clone> PayloadBox<T> {
+     pub fn into_inner(self) -> T { self.0.into_iter().next().expect("one payload") }
++    /// Copy-on-write access to the single domain-owned value.
++    pub fn make_mut(&mut self) -> &mut T { &mut self.0.make_mut()[0] }
+ }
+ impl<T> Clone for PayloadBox<T> { fn clone(&self) -> Self { Self(self.0.clone()) } }
+ impl<T> From<T> for PayloadBox<T> { fn from(value: T) -> Self { Self::new(value) } }
+--- a/crates/kernel-aggregate/Cargo.toml
++++ b/crates/kernel-aggregate/Cargo.toml
+@@ -5,6 +5,7 @@
+ license.workspace = true
+ 
+ [dependencies]
++cfmd-allocator = { path = "../cfmd-allocator" }
+ kernel-exact = { path = "../kernel-exact" }
+ 
+ [lints]
+--- a/crates/kernel-aggregate/src/lib.rs
++++ b/crates/kernel-aggregate/src/lib.rs
+@@ -1,4 +1,5 @@
+ use std::cmp::Ordering;
++use cfmd_allocator::{PayloadBox, PersistentAllocation};
+ 
+ use kernel_exact::ExactNatural;
+ 
+@@ -90,23 +91,25 @@
+ /// multiplicity authority: each node stores its exact local multiplicity and the exact
+ /// multiplicity of its subtree. Insert/remove/rank/select are O(log D) in the number of
+ /// distinct canonical keys, including deletion of the current extrema.
+-#[derive(Debug, Clone, PartialEq, Eq)]
++#[derive(Debug, Clone)]
+ pub struct ExactOrderedMultiset<K> {
+-    root: Option<Box<ExactOrderNode<K>>>,
++    root: Option<OrderLink<K>>,
+     distinct_len: usize,
+ }
+ 
+-#[derive(Debug, Clone, PartialEq, Eq)]
++type OrderLink<K> = PayloadBox<ExactOrderNode<K>>;
++
++#[derive(Debug, Clone)]
+ struct ExactOrderNode<K> {
+     key: K,
+     multiplicity: ExactCount,
+     subtree_count: ExactCount,
+     height: i16,
+-    left: Option<Box<Self>>,
+-    right: Option<Box<Self>>,
+-}
+-
+-type ExactOrderMutation<K> = Result<(Option<Box<ExactOrderNode<K>>>, bool), AggregateError>;
++    left: Option<PayloadBox<Self>>,
++    right: Option<PayloadBox<Self>>,
++}
++
++type ExactOrderMutation<K> = Result<(Option<OrderLink<K>>, bool), AggregateError>;
+ 
+ impl<K> ExactOrderNode<K> {
+     fn new(key: K) -> Self {
+@@ -154,40 +157,40 @@
+ }
+ 
+ impl<K: Ord + Clone> ExactOrderedMultiset<K> {
+-    fn rotate_left(mut root: Box<ExactOrderNode<K>>) -> Box<ExactOrderNode<K>> {
+-        let mut pivot = root
++    fn rotate_left(mut root: OrderLink<K>) -> OrderLink<K> {
++        let mut pivot = PayloadBox::make_mut(&mut root)
+             .right
+             .take()
+             .expect("AVL left rotation requires right child");
+-        root.right = pivot.left.take();
+-        root.refresh();
+-        pivot.left = Some(root);
+-        pivot.refresh();
++        PayloadBox::make_mut(&mut root).right = PayloadBox::make_mut(&mut pivot).left.take();
++        PayloadBox::make_mut(&mut root).refresh();
++        PayloadBox::make_mut(&mut pivot).left = Some(root);
++        PayloadBox::make_mut(&mut pivot).refresh();
+         pivot
+     }
+ 
+-    fn rotate_right(mut root: Box<ExactOrderNode<K>>) -> Box<ExactOrderNode<K>> {
+-        let mut pivot = root
++    fn rotate_right(mut root: OrderLink<K>) -> OrderLink<K> {
++        let mut pivot = PayloadBox::make_mut(&mut root)
+             .left
+             .take()
+             .expect("AVL right rotation requires left child");
+-        root.left = pivot.right.take();
+-        root.refresh();
+-        pivot.right = Some(root);
+-        pivot.refresh();
++        PayloadBox::make_mut(&mut root).left = PayloadBox::make_mut(&mut pivot).right.take();
++        PayloadBox::make_mut(&mut root).refresh();
++        PayloadBox::make_mut(&mut pivot).right = Some(root);
++        PayloadBox::make_mut(&mut pivot).refresh();
+         pivot
+     }
+ 
+-    fn rebalance(mut node: Box<ExactOrderNode<K>>) -> Box<ExactOrderNode<K>> {
+-        node.refresh();
++    fn rebalance(mut node: OrderLink<K>) -> OrderLink<K> {
++        PayloadBox::make_mut(&mut node).refresh();
+         if node.balance_factor() > 1 {
+             if node
+                 .left
+                 .as_ref()
+                 .is_some_and(|left| left.balance_factor() < 0)
+             {
+-                let left = node.left.take().map(Self::rotate_left);
+-                node.left = left;
++                let left = PayloadBox::make_mut(&mut node).left.take().map(Self::rotate_left);
++                PayloadBox::make_mut(&mut node).left = left;
+             }
+             return Self::rotate_right(node);
+         }
+@@ -197,8 +200,8 @@
+                 .as_ref()
+                 .is_some_and(|right| right.balance_factor() > 0)
+             {
+-                let right = node.right.take().map(Self::rotate_right);
+-                node.right = right;
++                let right = PayloadBox::make_mut(&mut node).right.take().map(Self::rotate_right);
++                PayloadBox::make_mut(&mut node).right = right;
+             }
+             return Self::rotate_left(node);
+         }
+@@ -206,25 +209,25 @@
+     }
+ 
+     fn insert_node(
+-        node: Option<Box<ExactOrderNode<K>>>,
++        node: Option<OrderLink<K>>,
+         key: K,
+-    ) -> (Option<Box<ExactOrderNode<K>>>, bool) {
++    ) -> (Option<OrderLink<K>>, bool) {
+         let Some(mut node) = node else {
+-            return (Some(Box::new(ExactOrderNode::new(key))), true);
++            return (Some(PayloadBox::new(ExactOrderNode::new(key))), true);
+         };
+         let inserted_distinct = match key.cmp(&node.key) {
+             Ordering::Less => {
+-                let (left, inserted) = Self::insert_node(node.left.take(), key);
+-                node.left = left;
++                let (left, inserted) = Self::insert_node(PayloadBox::make_mut(&mut node).left.take(), key);
++                PayloadBox::make_mut(&mut node).left = left;
+                 inserted
+             }
+             Ordering::Greater => {
+-                let (right, inserted) = Self::insert_node(node.right.take(), key);
+-                node.right = right;
++                let (right, inserted) = Self::insert_node(PayloadBox::make_mut(&mut node).right.take(), key);
++                PayloadBox::make_mut(&mut node).right = right;
+                 inserted
+             }
+             Ordering::Equal => {
+-                node.multiplicity.add_one();
++                PayloadBox::make_mut(&mut node).multiplicity.add_one();
+                 false
+             }
+         };
+@@ -232,47 +235,47 @@
+     }
+ 
+     fn take_min(
+-        mut node: Box<ExactOrderNode<K>>,
+-    ) -> (Option<Box<ExactOrderNode<K>>>, K, ExactCount) {
+-        let Some(left) = node.left.take() else {
+-            return (node.right.take(), node.key, node.multiplicity);
++        mut node: OrderLink<K>,
++    ) -> (Option<OrderLink<K>>, K, ExactCount) {
++        let Some(left) = PayloadBox::make_mut(&mut node).left.take() else {
++            return (PayloadBox::make_mut(&mut node).right.take(), node.key.clone(), node.multiplicity.clone());
+         };
+         let (new_left, key, multiplicity) = Self::take_min(left);
+-        node.left = new_left;
++        PayloadBox::make_mut(&mut node).left = new_left;
+         (Some(Self::rebalance(node)), key, multiplicity)
+     }
+ 
+-    fn remove_node(node: Option<Box<ExactOrderNode<K>>>, key: &K) -> ExactOrderMutation<K> {
++    fn remove_node(node: Option<OrderLink<K>>, key: &K) -> ExactOrderMutation<K> {
+         let Some(mut node) = node else {
+             return Err(AggregateError::CountUnderflow);
+         };
+         match key.cmp(&node.key) {
+             Ordering::Less => {
+-                let (left, removed_distinct) = Self::remove_node(node.left.take(), key)?;
+-                node.left = left;
++                let (left, removed_distinct) = Self::remove_node(PayloadBox::make_mut(&mut node).left.take(), key)?;
++                PayloadBox::make_mut(&mut node).left = left;
+                 Ok((Some(Self::rebalance(node)), removed_distinct))
+             }
+             Ordering::Greater => {
+-                let (right, removed_distinct) = Self::remove_node(node.right.take(), key)?;
+-                node.right = right;
++                let (right, removed_distinct) = Self::remove_node(PayloadBox::make_mut(&mut node).right.take(), key)?;
++                PayloadBox::make_mut(&mut node).right = right;
+                 Ok((Some(Self::rebalance(node)), removed_distinct))
+             }
+             Ordering::Equal => {
+                 if !node.multiplicity.is_one() {
+-                    node.multiplicity.remove_one()?;
++                    PayloadBox::make_mut(&mut node).multiplicity.remove_one()?;
+                     return Ok((Some(Self::rebalance(node)), false));
+                 }
+-                match (node.left.take(), node.right.take()) {
++                match (PayloadBox::make_mut(&mut node).left.take(), PayloadBox::make_mut(&mut node).right.take()) {
+                     (None, None) => Ok((None, true)),
+                     (Some(left), None) => Ok((Some(left), true)),
+                     (None, Some(right)) => Ok((Some(right), true)),
+                     (Some(left), Some(right)) => {
+                         let (new_right, successor_key, successor_multiplicity) =
+                             Self::take_min(right);
+-                        node.key = successor_key;
+-                        node.multiplicity = successor_multiplicity;
+-                        node.left = Some(left);
+-                        node.right = new_right;
++                        PayloadBox::make_mut(&mut node).key = successor_key;
++                        PayloadBox::make_mut(&mut node).multiplicity = successor_multiplicity;
++                        PayloadBox::make_mut(&mut node).left = Some(left);
++                        PayloadBox::make_mut(&mut node).right = new_right;
+                         Ok((Some(Self::rebalance(node)), true))
+                     }
+                 }
+@@ -419,6 +422,28 @@
+         self.root.is_none()
+     }
+ }
++
++impl<K: PartialEq> PartialEq for ExactOrderedMultiset<K> {
++    fn eq(&self, other: &Self) -> bool {
++        if self.distinct_len != other.distinct_len { return false; }
++        if let (Some(a), Some(b)) = (&self.root, &other.root) {
++            if a.ptr_eq(b) { return true; }
++            if a.subtree_count != b.subtree_count { return false; }
++        }
++        fn entries<K>(root: Option<&ExactOrderNode<K>>) -> impl Iterator<Item = (&K, &ExactCount)> {
++            let mut stack = Vec::new_in(PersistentAllocation);
++            let mut cursor = root;
++            std::iter::from_fn(move || {
++                while let Some(node) = cursor { stack.push(node); cursor = node.left.as_deref(); }
++                let node = stack.pop()?;
++                cursor = node.right.as_deref();
++                Some((&node.key, &node.multiplicity))
++            })
++        }
++        entries(self.root.as_deref()).eq(entries(other.root.as_deref()))
++    }
++}
++impl<K: Eq> Eq for ExactOrderedMultiset<K> {}
+ 
+ #[derive(Debug, Clone, PartialEq, Eq, Default)]
+ pub struct ExactF64Sum {
+@@ -793,6 +818,31 @@
+     }
+ 
+     #[test]
++    fn cont1099_persistent_ordered_snapshot_and_independent_shape() {
++        let mut before = ExactOrderedMultiset::default();
++        for i in 0..4096 { before.add_one(i); }
++        let frozen = before.clone();
++        let mut oracle = (0..4096).collect::<Vec<i64>>();
++        let mut seed = 7u64;
++        for _ in 0..512 {
++            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
++            let pos = (seed as usize) % oracle.len();
++            let removed = oracle.remove(pos);
++            before.remove_one(&removed).unwrap();
++            let inserted = ((seed >> 32) % 8192) as i64;
++            before.add_one(inserted); oracle.push(inserted);
++        }
++        oracle.sort_unstable();
++        let mut rebuilt = ExactOrderedMultiset::default();
++        for &v in oracle.iter().rev() { rebuilt.add_one(v); }
++        assert_eq!(before, rebuilt);
++        for (rank, value) in oracle.iter().enumerate() { assert_eq!(before.select_from_start(rank as u64), Some(value)); }
++        assert_eq!(frozen.total_count(), ExactCount::from_u128(4096));
++        assert_eq!(frozen.select_from_start(0),Some(&0));
++        assert_eq!(frozen.select_from_end(0),Some(&4095));
++    }
++
++    #[test]
+     #[ignore = "diagnostic release benchmark"]
+     fn benchmark_ordered_multiset_rank_select_against_scan_sort() {
+         use std::hint::black_box;
+--- a/crates/kernel-plan/src/direct_relation_root.rs
++++ b/crates/kernel-plan/src/direct_relation_root.rs
+@@ -62,6 +62,7 @@
+     pub(crate) removed: Vec<usize, cfmd_allocator::NativeAllocation>,
+     pub(crate) inserted: Vec<Row, cfmd_allocator::NativeAllocation>,
+     pub(crate) replacements: Vec<(usize, usize), cfmd_allocator::NativeAllocation>,
++    pub(crate) touched: Vec<StableRowHandle, cfmd_allocator::NativeAllocation>,
+ }
+ 
+ impl CertifiedMigrationReuse1086 {
+@@ -127,12 +128,14 @@
+             let mut inserted = Vec::new_in(cfmd_allocator::NativeAllocation);
+             let mut replacements = Vec::new_in(cfmd_allocator::NativeAllocation);
+             let mut appended = Vec::new_in(cfmd_allocator::NativeAllocation);
++            let mut live_touched = Vec::new_in(cfmd_allocator::NativeAllocation);
+             let start = touched.partition_point(|(relation, _)| *relation < original);
+             let end = touched.partition_point(|(relation, _)| *relation <= original);
+             {
+                 for &(_, handle) in &touched[start..end] {
+                     let old = before.occurrence().logical_position_of_handle(handle);
+                     let new = after.occurrence().logical_position_of_handle(handle);
++                    if old.is_some() || new.is_some() { live_touched.push(handle); }
+                     match (old, new) {
+                         (Some(position), Some(_)) => {
+                             removed.push(position);
+@@ -154,7 +157,7 @@
+                 inserted.push(after.row(handle).ok_or_else(invalid)?);
+             }
+             if !removed.is_empty() || !inserted.is_empty() {
+-                changes.push(MigrationSemanticDelta1089 { relation, removed, inserted, replacements });
++                changes.push(MigrationSemanticDelta1089 { relation, removed, inserted, replacements, touched: live_touched });
+             }
+         }
+         Ok(Some(changes))
+--- a/crates/kernel-plan/src/runtime_impl/bundle/revision_build.rs
++++ b/crates/kernel-plan/src/runtime_impl/bundle/revision_build.rs
+@@ -635,7 +635,7 @@
+         registry: &kernel_semantics::SemanticRegistry,
+         lineage: Option<GammaBirthAdmission407<'_>>,
+         admitted_vmf: Option<RuntimeViolationState>,
+-        migration_prior: Option<(&Self, &kernel_transport::SchemaMigrationTransport)>,
++        migration_prior: Option<(&Self, &kernel_transport::SchemaMigrationTransport, Option<&[crate::direct_relation_root::MigrationSemanticDelta1089]>)>,
+     ) -> Result<Self, PhysicalExecutionError> {
+         if semantic.id() != physical.revision()
+             || semantic.semantic_context() != physical.semantic_context()
+@@ -697,7 +697,7 @@
+         }
+         let mut materializations = PersistentOrdMap::default();
+         if let Some(birth_admission) = lineage {
+-            if let Some((prior, transport)) = migration_prior {
++            if let Some((prior, transport, delta)) = migration_prior {
+                 let _phase = cfmd_allocator::AllocationPhase::start("migration1089_gamma_reuse");
+                 if prior.gamma_build_policy == GammaBuildPolicy::CompiledExactI64
+                     && prior.revision.schema_binding().same_authority(semantic.schema_binding())
+@@ -712,17 +712,42 @@
+                     };
+                     for (&id, state) in &prior.materializations {
+                         let RuntimeMaterializationState::GammaPrimary(view) = state else { continue; };
+-                        if view.kind != GammaPrimaryViewKind::AntiJoin || !view.static_owner.query.scan_relations().into_iter().all(unchanged) { continue; }
++                        if view.kind != GammaPrimaryViewKind::AntiJoin { continue; }
+                         let Some(RuntimeMaterializationState::GammaPrimary(peer)) = prior.materializations.get(&view.peer) else {
+                             return Err(PhysicalExecutionError::MaterializationDependencyIndexMismatch);
+                         };
+                         if peer.kind != GammaPrimaryViewKind::Gamma || peer.peer != id
+-                            || !Arc::ptr_eq(&view.frame, &peer.frame)
+-                            || !peer.static_owner.query.scan_relations().into_iter().all(unchanged) {
++                            || !Arc::ptr_eq(&view.frame, &peer.frame) {
+                             return Err(PhysicalExecutionError::MaterializationDependencyIndexMismatch);
+                         }
+-                        materializations.insert(id, state.clone());
+-                        materializations.insert(view.peer, RuntimeMaterializationState::GammaPrimary(Arc::clone(peer)));
++                        let relations = view.frame.relations();
++                        if relations.into_iter().all(unchanged) {
++                            materializations.insert(id, state.clone());
++                            materializations.insert(view.peer, RuntimeMaterializationState::GammaPrimary(Arc::clone(peer)));
++                        } else if let (Some(delta), GammaBirthAdmission407::CertifiedOrigins(births)) = (delta, birth_admission) {
++                            let invalid = || PhysicalExecutionError::InvalidRevisionTransition;
++                            let mut readers: Vec<Arc<dyn kernel_query::gamma_primary_cfmd::GammaPhysicalCarrierReader404>, _> = Vec::new_in(cfmd_allocator::NativeAllocation);
++                            let mut touched: [&[kernel_types::StableRowHandle]; 2] = [&[], &[]];
++                            let old_views = view.frame.authoritative_views().ok_or_else(invalid)?;
++                            for (side, relation) in relations.into_iter().enumerate() {
++                                let old_reader = old_views[side].physical_reader404().and_then(|r| r.as_any().downcast_ref::<GammaPhysicalCarrierReader404>()).ok_or_else(invalid)?;
++                                let old = prior.physical.relation(relation).ok_or_else(invalid)?;
++                                if !Arc::ptr_eq(&old_reader.physical, old) && !old.certifies_unchanged_epoch_lift_from(&old_reader.physical, prior.revision.id(), prior.revision.semantic_context()) { return Err(invalid()); }
++                                let authority = physical.relation(relation).ok_or_else(invalid)?;
++                                let column = births.certified_birth_column1098(physical.as_ref(), relation)?;
++                                readers.push(Arc::new(GammaPhysicalCarrierReader404 { relation, physical: Arc::clone(authority), births: column }));
++                                if let Some(edit) = delta.iter().find(|e| e.relation == relation) { touched[side] = &edit.touched; }
++                            }
++                            let mut readers = readers.into_iter();
++                            let readers = [readers.next().ok_or_else(invalid)?, readers.next().ok_or_else(invalid)?];
++                            let frame = view.frame.advance_migration_support1099(semantic.id(), readers, touched, semantic.semantic_context())?;
++                            for (key, previous) in [(id, view), (view.peer, peer)] {
++                                let mut successor = (**previous).clone();
++                                successor.frame = Arc::clone(&frame);
++                                successor.transition_epoch = successor.transition_epoch.checked_add(1).ok_or_else(invalid)?;
++                                materializations.insert(key, RuntimeMaterializationState::GammaPrimary(Arc::new(successor)));
++                            }
++                        }
+                     }
+                 }
+             }
+--- a/crates/kernel-plan/src/runtime_impl/bundle/revision_prepare.rs
++++ b/crates/kernel-plan/src/runtime_impl/bundle/revision_prepare.rs
+@@ -2821,7 +2821,7 @@
+             })
+         }).collect::<Result<Vec<_>, PhysicalExecutionError>>()?;
+         let semantic = self.revision.derive_source_issued_relation_successor(
+-            target_revision, registry, &changes, &target_reader,
++            target_revision, registry, &changes, &PinnedDirectRelationRead::bind(self.physical.as_ref(), self.revision.id())?, &target_reader,
+         ).map_err(|_| PhysicalExecutionError::LogicalRevisionMutationMismatch)?;
+         let _admission = edge.p09_admission338.bind_semantic_target345(
+             semantic.schema_binding(),
+@@ -3302,7 +3302,7 @@
+             semantic
+         } else {
+             self.revision.derive_source_issued_relation_successor(
+-                target_revision, registry, &changes, &target_reader,
++                target_revision, registry, &changes, &PinnedDirectRelationRead::bind(self.physical.as_ref(), self.revision.id())?, &target_reader,
+             ).map_err(|_| PhysicalExecutionError::LogicalRevisionMutationMismatch)?
+         };
+         let admission = edge.p09_admission338.bind_semantic_target345(
+@@ -3508,7 +3508,7 @@
+             semantic
+         } else {
+             self.revision.derive_source_issued_relation_successor(
+-                target, registry, &changes, &target_reader,
++                target, registry, &changes, &PinnedDirectRelationRead::bind(self.physical.as_ref(), self.revision.id())?, &target_reader,
+             ).map_err(|_| PhysicalExecutionError::LogicalRevisionMutationMismatch)?
+         };
+         let admission = issued_admission.bind_semantic_target345(
+--- a/crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs
++++ b/crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs
+@@ -3452,6 +3452,19 @@
+         f(&mut store)
+     }
+ 
++    fn migration_work_fanout1099(
++        source: &RuntimeRevisionSnapshot<kernel_revision::RowlessRevisionCandidate>,
++        program: &kernel_transport::SchemaMigrationProgram,
++    ) -> usize {
++        // An exact rule contains at most two aggregate measure operands.
++        // Both source admission and target catch-up spend a rule-work unit;
++        // this is a logical-work budget, not a wall-clock guarantee.
++        program.target().schema.relations().count()
++            .saturating_add(source.root().materializations().len())
++            .saturating_add(source.source_semantic_context460().schema.model_rules().len().saturating_mul(2))
++            .saturating_add(program.target().schema.model_rules().len().saturating_mul(2))
++    }
++
+     fn migration_progress_class1091(
+         source: &RuntimeRevisionSnapshot<kernel_revision::RowlessRevisionCandidate>,
+         program: &kernel_transport::SchemaMigrationProgram,
+@@ -3459,7 +3472,6 @@
+     ) -> bool {
+         let scalar = |schema: &kernel_schema::Schema| {
+             schema.fields().next().is_none() && schema.objects().next().is_none()
+-                && schema.model_rules().is_empty()
+                 && schema.relations().all(|relation| relation.columns.iter()
+                     .all(|column| matches!(column, kernel_schema::TypeExpr::Scalar(
+                         kernel_schema::ScalarType::Unit | kernel_schema::ScalarType::Bool |
+@@ -3597,7 +3609,7 @@
+             let binding = durable.pin_migration_prepare1090().map_err(DurableRuntimeCommitError::PrepareDurability)?;
+             if positive_progress && fixed_target.is_none() && attempt == 0
+                 && Self::migration_progress_class1091(&source, program, &self.registry) {
+-                let fanout = program.target().schema.relations().count().saturating_add(source.root().materializations().len());
++                let fanout = Self::migration_work_fanout1099(&source, program);
+                 lease = Some(self.durability.begin_lease1098(turn.as_ref().unwrap(), fanout));
+             }
+             let fenced = lease.is_some() && attempt > 0;
+@@ -3607,8 +3619,7 @@
+         let _reservation_phase = fenced.then(|| cfmd_allocator::AllocationPhase::start("migration1098_residual_fence"));
+         if let Some(records) = &suffix {
+             let _phase = cfmd_allocator::AllocationPhase::start("migration1090_suffix_budget");
+-            let fanout = program.target().schema.relations().count()
+-                .saturating_add(source.root().materializations().len());
++            let fanout = Self::migration_work_fanout1099(&source, program);
+             if !migration_suffix_budget1090(records, fanout).map_err(DurableRuntimeCommitError::PrepareDurability)? {
+                 return Err(DurableRuntimeCommitError::SchemaAwareTransitionUnavailable { revision: source.source_revision_id460() });
+             }
+@@ -3918,7 +3929,7 @@
+         if sparse_required && delta.is_none() {
+             return Err(DurableRuntimeCommitError::SchemaAwareTransitionUnavailable { revision: source_revision });
+         }
+-        let (semantic, admitted_vmf) = if let Some(delta) = delta {
++        let (semantic, admitted_vmf) = if let Some(ref delta) = delta {
+             let _phase = cfmd_allocator::AllocationPhase::start("migration1089_semantic_sparse");
+             let prior = previous.ok_or(PhysicalExecutionError::InvalidRevisionTransition)?;
+             let mut changes = Vec::new_in(cfmd_allocator::NativeAllocation);
+@@ -3928,7 +3939,9 @@
+                 footprint: kernel_validation::RelationMutationFootprint::full(),
+             }));
+             let semantic = prior.target.revision.derive_source_issued_relation_successor(
+-                target_revision, &self.registry, &changes, &reader,
++                target_revision, &self.registry, &changes,
++                &PinnedDirectRelationRead::bind(prior.target.physical.as_ref(), prior.target.revision.id())
++                    .map_err(PhysicalExecutionError::from)?, &reader,
+             ).map_err(|_| PhysicalExecutionError::InvalidRevisionTransition)?;
+             if semantic.live_ref_sensitivity().has_unresolved_targets() {
+                 return Err(PhysicalExecutionError::InvalidRevisionTransition.into());
+@@ -3970,7 +3983,7 @@
+             .map(GammaBirthAdmission407::CertifiedOrigins);
+         let target = RuntimeRevisionBundle::<kernel_revision::RowlessRevisionCandidate>::build_native_checkpoint_impl407(
+             semantic, physical, &desired, &self.registry, lineage, admitted_vmf,
+-            previous.map(|prior| (&prior.target, transport.as_ref())),
++            previous.map(|prior| (&prior.target, transport.as_ref(), delta.as_deref())),
+         )?;
+         Ok((SourceNativeMigrationTarget618 { source, images, target, transport1086: transport, reuse1086 }, births))
+     }
+--- a/crates/kernel-plan/src/test_parts/segment_07.rs
++++ b/crates/kernel-plan/src/test_parts/segment_07.rs
+@@ -21287,6 +21287,175 @@
+     drop(pinned); drop(cold); std::fs::remove_dir_all(dir).unwrap();
+ }
+ 
++
++#[test]
++fn cont1099_gamma_rules_changed_passthrough_retry() {
++    cont1099_gamma_rules_retry(false);
++}
++
++#[test]
++fn cont1099_gamma_rules_changed_rowlocal_retry() {
++    cont1099_gamma_rules_retry(true);
++}
++
++fn cont1099_gamma_rules_retry(rewrite: bool) {
++    use crate::SourceIssuedFiniteRelationEdit657;
++    let (mut context, mut registry, left, right, equivalence) = two_relation_context();
++    let other = sid(203);
++    context.schema.define_relation(RelationDef {
++        id: other, columns: vec![TypeExpr::Scalar(ScalarType::I64)],
++        semantics: RelationSemantics::Bag { column_equivalences: vec![equivalence] },
++    }).unwrap();
++    use kernel_schema::{ModelRuleExpr, ExactAggregateMeasureExpr, ExactAggregateRange, ExactMeasureConstraint, SemanticRuleExpr, OrderedStatisticSelector, OrderedStatisticBound};
++    let column = context.schema.relation_column_id(left, 0).unwrap();
++    let ordering = sid(1099010);
++    context.environment.pin_module(ordering, registry.install_ordering(kernel_semantics::OrderingModule::I64Ascending));
++    let add_rules = |schema: &mut Schema, column| {
++        schema.add_model_rule(ModelRuleExpr::RelationGroupedExactMeasure {
++            group_columns: vec![column], group_equivalences: vec![equivalence],
++            constraint: ExactMeasureConstraint::Range { measure: ExactAggregateMeasureExpr::Count { relation: left, predicate: SemanticRuleExpr::True },
++                range: ExactAggregateRange::Count { min: 1, max: Some(4) } },
++        }).unwrap();
++        schema.add_model_rule(ModelRuleExpr::RelationExactMeasure {
++            constraint: ExactMeasureConstraint::Range { measure: ExactAggregateMeasureExpr::OrderedStatistic {
++                relation: left, column, predicate: SemanticRuleExpr::True, ordering, selector: OrderedStatisticSelector::FromStart(0) },
++                range: ExactAggregateRange::OrderedStatistic { min: Some(OrderedStatisticBound::I64(-100)), max: Some(OrderedStatisticBound::I64(100)) } },
++        }).unwrap();
++    };
++    add_rules(&mut context.schema, column);
++    let mut target_context = context.clone();
++    target_context.schema.revision = SchemaRevisionId::new(201);
++    target_context.environment.revision = SemanticEnvId::new(201);
++    let target_column = if rewrite { sid(1099011) } else { column };
++    if rewrite {
++        let mut schema = Schema::new(target_context.schema.revision);
++        for relation in context.schema.relations() {
++            let columns = if relation.id == left { vec![target_column] } else { context.schema.relation_column_ids(relation.id).unwrap().to_vec() };
++            schema.define_relation_with_column_ids(relation.clone(), columns).unwrap();
++        }
++        add_rules(&mut schema, target_column);
++        target_context.schema = schema;
++    }
++    let rewrites = if rewrite { vec![kernel_transport::MigrationRelationRewrite::Rows(kernel_transport::MigrationRowRewrite {
++        source_relation: left, target_relation: left, columns: vec![kernel_transport::MigrationColumnRewrite { source_columns: vec![column], target_column,
++            transform: kernel_query::ExactQuery::new(kernel_query::Expr::ProductField { input: Box::new(kernel_query::Expr::Input), field: column }) }],
++    })] } else { vec![] };
++    let program = kernel_transport::SchemaMigrationProgram::new(target_context.clone(), vec![], rewrites);
++    if rewrite { assert!(matches!(program.verify(&context, &registry).unwrap().relation_slice(left), Some(kernel_transport::MigrationRelationSlice::RowLocal { .. }))); }
++    let dir = durable_test_dir(if rewrite { "cont1099-rowlocal-gamma-retry" } else { "cont1099-passthrough-gamma-retry" });
++    let base = RevisionId::new(1_089_000);
++    let row = |value| vec![Value::I64(value)];
++    let anti_id = kernel_types::MaterializationId::new(1089001);
++    let gamma_id = kernel_types::MaterializationId::new(1089002);
++    let anti = RelExpr::AntiJoin {
++        left: Box::new(RelExpr::Scan(left)), right: Box::new(RelExpr::Scan(right)),
++        left_column: 0, right_column: 0, equivalence,
++    };
++    let gamma = RelExpr::Group {
++        input: Box::new(RelExpr::JoinEq {
++            left: Box::new(RelExpr::Scan(left)), right: Box::new(RelExpr::Scan(right)),
++            left_column: 0, right_column: 0, equivalence,
++        }), group_columns: vec![], group_equivalences: vec![],
++        aggregate: AggregateSpec::Count { result_equivalence: equivalence },
++    };
++    let mut model = kernel_model::FiniteModel::default();
++    let mut physical = PhysicalStore::default();
++    let mut layouts = BTreeMap::new();
++    for (relation, rows) in [(left, vec![row(0), row(1), row(1)]), (right, vec![row(1)]), (other, vec![row(9)])] {
++        model.relations.insert(relation, rows.clone());
++        physical.install(relation, LayoutBinding::RECOVERY_ROW_STORE, NativeRelation::row_store(rows)).unwrap();
++        layouts.insert(relation, LayoutBinding::RECOVERY_ROW_STORE);
++    }
++    let revision = kernel_revision::Revision::build(base, &context, &registry,
++        kernel_model::DatabaseState { model, ..Default::default() }).unwrap();
++    let bundle = RuntimeRevisionBundle::build_with_compiled_exact_i64_gamma_pairs(revision, physical, layouts,
++        &[RuntimeMaterializationSpec { id: anti_id, query: anti.clone() }, RuntimeMaterializationSpec { id: gamma_id, query: gamma.clone() }], &registry).unwrap();
++    let full = DurableRuntime::create(bundle, &dir, &registry).unwrap();
++    full.checkpoint().unwrap();
++    let native = full.into_rowless_authority().unwrap();
++    let complement = DurableMigrationComplement::from_capsule(kernel_lens::ComplementCapsule {
++        source_schema: context.schema.revision, target_schema: target_context.schema.revision,
++        lens_spec: kernel_lens::LensSpecId(sid(1089010)), semantic_pins: kernel_lens::SemanticManifestId(sid(1089011)),
++        encoding_version: 1, complement: Value::Unit,
++    }, kernel_lens::ComplementRetention::Forever);
++    let mut retained = None;
++    let mut old_witnesses = None;
++    let mut attempts = 0;
++    native.test_migrate_schema_online1087(ClientTransactionId::new(1089000), &context, &program, &complement, 4,
++        |attempt, candidate| {
++            attempts += 1;
++            let live = native.snapshot().unwrap();
++            for relation in [left,right,other] {
++                if rewrite && relation == left { continue; }
++                let old = live.physical_direct_root().relation(relation).unwrap();
++                let next = candidate.target.physical_direct_root().relation(relation).unwrap();
++                assert_eq!(old.physical_page_root_digest121(),next.physical_page_root_digest121());
++                let a=old.checkpoint_physical_image1032().unwrap();
++                let b=next.checkpoint_physical_image1032().unwrap();
++                assert!(a.native_frames().unwrap().1.iter().zip(b.native_frames().unwrap().1.iter())
++                    .all(|(x,y)|Arc::ptr_eq(x.unwrap(),y.unwrap())));
++                for handle in old.occurrence().iter_occurrence_handles_in_logical_order() {
++                    assert_eq!(old.physical_id(handle),next.physical_id(handle));
++                }
++            }
++
++            cont1089_verify_semantic_oracle(&candidate.target, &registry);
++            let Some(RuntimeMaterializationState::GammaPrimary(view)) = candidate.target.materialization(anti_id) else { panic!("compiled Γ missing"); };
++            let Some(RuntimeMaterializationState::GammaPrimary(peer)) = candidate.target.materialization(gamma_id) else { panic!("compiled Γ peer missing"); };
++            assert!(std::sync::Arc::ptr_eq(&view.frame, &peer.frame));
++            let reader = PinnedDirectRelationRead::bind(candidate.target.physical_direct_root(), candidate.target.revision_id()).unwrap();
++            for (id, query) in [(anti_id, &anti), (gamma_id, &gamma)] {
++                let actual = candidate.target.materialization(id).unwrap().output_value(&target_context, &registry).unwrap();
++                assert_eq!(actual, query.evaluate(&reader, &target_context, &registry).unwrap());
++            }
++            assert_eq!(candidate.target.materialization(anti_id).unwrap().transition_epoch(), if rewrite { (attempt + 1) as u64 } else if attempt == 2 { 2 } else { 1 });
++            if rewrite {
++                let reader = view.frame.authoritative_views().unwrap()[0].physical_reader404().unwrap();
++                for rank in 0..reader.len() { assert_eq!(reader.occurrence_birth_at(rank).unwrap().1, candidate.target.revision_id()); }
++            }
++            if attempt == 0 {
++                retained = Some(std::sync::Arc::clone(&view.frame));
++                old_witnesses = Some(candidate.target.rowless_revision().model_rule_witnesses().clone());
++                let effect = native.issue_source_issued_finite_effect657(base, RevisionId::new(base.raw()+1),
++                    &[SourceIssuedFiniteRelationEdit657 { relation: other, removed: vec![], updated: vec![], created: vec![row(10)] }]).unwrap();
++                native.commit_source_issued_finite655(ClientTransactionId::new(1089001), &effect).unwrap();
++            } else if attempt == 1 {
++                if !rewrite { assert!(std::sync::Arc::ptr_eq(retained.as_ref().unwrap(), &view.frame)); }
++                let head = live.revision_id();
++                let handles = live.physical_direct_root().relation(left).unwrap().occurrence().occurrence_handles_in_logical_order();
++                let right_handle = live.physical_direct_root().relation(right).unwrap().occurrence().occurrence_handles_in_logical_order()[0];
++                let effect = native.issue_source_issued_finite_effect657(head, RevisionId::new(head.raw()+1), &[
++                    SourceIssuedFiniteRelationEdit657 { relation: left, removed: vec![(handles[0], row(0))], updated: vec![(handles[1], row(1), row(3))], created: vec![row(2)] },
++                    SourceIssuedFiniteRelationEdit657 { relation: right, removed: vec![(right_handle, row(1))], updated: vec![], created: vec![row(3),row(3)] },
++                ]).unwrap();
++                native.commit_source_issued_finite655(ClientTransactionId::new(1089002), &effect).unwrap();
++            } else {
++                assert_eq!(attempt, 2);
++                assert_eq!(view.frame.anti_count(), 2);
++                assert_eq!(view.frame.gamma_count(), 2);
++                let old = retained.as_ref().unwrap();
++                assert_eq!((old.anti_count(),old.gamma_count()),(1,2));
++                assert!(!std::sync::Arc::ptr_eq(old,&view.frame));
++                assert_ne!(old_witnesses.as_ref().unwrap(), candidate.target.rowless_revision().model_rule_witnesses());
++            }
++        }).unwrap();
++    assert_eq!(attempts, 3);
++    let head = native.snapshot().unwrap().revision_id();
++    let effect = native.issue_source_issued_finite_effect657(head, RevisionId::new(head.raw()+1),
++        &[SourceIssuedFiniteRelationEdit657 { relation: right, removed: vec![], updated: vec![], created: vec![row(0)] }]).unwrap();
++    native.commit_source_issued_finite655(ClientTransactionId::new(1089003), &effect).unwrap();
++    drop(native);
++    let cold = DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_rowless_authority(&dir).unwrap();
++    let pinned = cold.snapshot().unwrap();
++    for (id, query) in [(anti_id, &anti), (gamma_id, &gamma)] {
++        let actual = pinned.root().materialization(id).unwrap().output_value(&target_context, &registry).unwrap();
++        let reader = pinned.pinned_relation_reader().unwrap();
++        assert_eq!(actual, query.evaluate(&reader, &target_context, &registry).unwrap());
++    }
++    cont1089_verify_semantic_oracle(pinned.root(), &registry);
++    drop(pinned); drop(cold); std::fs::remove_dir_all(dir).unwrap();
++}
++
+ #[test]
+ fn cont1089_rowlocal_live_reference_semantics_matches_cold_each_prefix() {
+     use crate::SourceIssuedFiniteRelationEdit657;
+@@ -21634,3 +21803,273 @@
+         println!("CONT1098_OVERSIZE,{mode},PASS");
+     }
+ }
++
++
++#[test]
++fn cont1099_scalar_rule_positive_credit_all_profiles() {
++    cont1099_scalar_rule_lease_scale(4096, &[0,1,2]);
++}
++
++#[test]
++#[ignore = "fixed-suffix rule owner scale diagnostic"]
++fn cont1099_scalar_rule_positive_credit_scale() {
++    cont1099_scalar_rule_lease_scale(32768, &[0]);
++}
++
++fn cont1099_scalar_rule_lease_scale(n: usize, modes: &[u64]) {
++    use crate::SourceIssuedFiniteRelationEdit657;
++    use kernel_schema::{ModelRuleExpr, ExactAggregateMeasureExpr, ExactAggregateRange, ExactMeasureConstraint, SemanticRuleExpr, OrderedStatisticSelector, OrderedStatisticBound};
++    for &mode in modes {
++        let base = 1_099_000 + mode * 1000;
++        let dir = durable_test_dir(&format!("cont1099-scalar-rule-lease-{mode}-{n}"));
++        let file = if mode == 0 { dir.clone() } else { dir.with_extension("cfmd") };
++        let encryption = if mode == 2 {
++            kernel_durability::StorageEncryption::aes256_gcm_siv(kernel_durability::StorageEncryptionKey::try_new([0x99; 32]).unwrap())
++        } else { kernel_durability::StorageEncryption::None };
++        let (mut context, mut registry, relation) = planning_context();
++        let column = context.schema.relation_column_id(relation, 0).unwrap();
++        let RelationSemantics::Bag { column_equivalences } = &context.schema.relation(relation).unwrap().semantics else { panic!("expected Bag fixture") };
++        let equivalences = column_equivalences.clone();
++        let ordering = sid(base+50);
++        context.environment.pin_module(ordering, registry.install_ordering(kernel_semantics::OrderingModule::I64Ascending));
++        context.schema.add_model_rule(ModelRuleExpr::RelationGroupedExactMeasure {
++            group_columns: vec![column], group_equivalences: equivalences,
++            constraint: ExactMeasureConstraint::Range { measure: ExactAggregateMeasureExpr::Count { relation, predicate: SemanticRuleExpr::True },
++                range: ExactAggregateRange::Count { min: 1, max: Some(1) } },
++        }).unwrap();
++        context.schema.add_model_rule(ModelRuleExpr::RelationExactMeasure {
++            constraint: ExactMeasureConstraint::Range { measure: ExactAggregateMeasureExpr::OrderedStatistic { relation, column, predicate: SemanticRuleExpr::True, ordering, selector: OrderedStatisticSelector::FromStart(0) },
++                range: ExactAggregateRange::OrderedStatistic { min: Some(OrderedStatisticBound::I64(0)), max: Some(OrderedStatisticBound::I64(100)) } },
++        }).unwrap();
++        let row = |x| vec![Value::I64(x)];
++        let rows = (0..n as i64).map(row).collect::<Vec<_>>();
++        let new_key = n as i64 + 1000;
++        let mut state = kernel_model::DatabaseState::default();
++        state.model.relations.insert(relation,rows.clone());
++        let revision = kernel_revision::Revision::build(RevisionId::new(base),&context,&registry,state).unwrap();
++        let mut physical = PhysicalStore::default();
++        physical.install(relation,LayoutBinding::RECOVERY_ROW_STORE,NativeRelation::row_store(rows)).unwrap();
++        let bundle = RuntimeRevisionBundle::build(revision,physical,BTreeMap::from([(relation,LayoutBinding::RECOVERY_ROW_STORE)]),&[],&registry).unwrap();
++        let storage = RuntimeStorageOptions::new(if mode == 0 { RuntimeDurabilityBackend::Directory } else { RuntimeDurabilityBackend::SingleFile }).with_encryption(encryption.clone());
++        let full = DurableRuntime::create_with_storage_options(bundle,&file,&registry,&storage).unwrap();
++        full.checkpoint().unwrap();
++        let native = full.into_rowless_authority().unwrap();
++        let old = native.snapshot().unwrap();
++        let mut target = context.clone(); target.schema.revision = SchemaRevisionId::new(base+2);
++        let program = kernel_transport::SchemaMigrationProgram::new(target, vec![], vec![]);
++        let complement = DurableMigrationComplement::from_capsule(kernel_lens::ComplementCapsule {
++            source_schema: context.schema.revision, target_schema: program.target().schema.revision,
++            lens_spec: kernel_lens::LensSpecId(sid(base+200)), semantic_pins: kernel_lens::SemanticManifestId(sid(base+300)), encoding_version: 1, complement: Value::Unit,
++        },kernel_lens::ComplementRetention::Forever);
++        let mut attempts = 0;
++        native.test_migrate_schema_progress1091(ClientTransactionId::new(u128::from(base+10)),&context,&program,&complement,2,|attempt,candidate| {
++            attempts += 1;
++            cont1089_verify_semantic_oracle(&candidate.target, &registry);
++            if attempt == 0 {
++                let initial = native.test_lease_remaining1098().expect("rule lease");
++                let handle = old.physical_direct_root().relation(relation).unwrap().occurrence().occurrence_handles_in_logical_order()[0];
++                let effect = native.issue_source_issued_finite_effect657(RevisionId::new(base),RevisionId::new(base+1),
++                    &[SourceIssuedFiniteRelationEdit657 { relation, removed: vec![], updated: vec![(handle,row(0),row(new_key))], created: vec![row(new_key+1)] }]).unwrap();
++                let id = ClientTransactionId::new(u128::from(base+11));
++                native.commit_source_issued_finite655(id,&effect).unwrap();
++                let remaining = native.test_lease_remaining1098().unwrap();
++                assert_eq!(remaining.0,initial.0-1);
++                assert_eq!(initial.3-remaining.3,(initial.1-remaining.1)*9);
++                assert!(matches!(native.commit_source_issued_finite655(id,&effect).unwrap(),DurableRuntimeCommitOutcome::AlreadyCommitted{..}));
++                let invalid = native.issue_source_issued_finite_effect657(RevisionId::new(base+1),RevisionId::new(base+2),
++                    &[SourceIssuedFiniteRelationEdit657 { relation, removed: vec![], updated: vec![], created: vec![row(new_key+1)] }]);
++                if let Ok(effect) = invalid { assert!(native.commit_source_issued_finite655(ClientTransactionId::new(u128::from(base+12)),&effect).is_err()); }
++                assert_eq!(native.test_lease_remaining1098(),Some(remaining));
++                assert_eq!(native.snapshot().unwrap().revision_id(),RevisionId::new(base+1));
++            } else { assert_eq!(attempt,1); assert_eq!(candidate.source.revision_id(),RevisionId::new(base+1)); }
++        }).unwrap();
++        assert_eq!(attempts,2);
++        assert_eq!(old.revision_id(),RevisionId::new(base));
++        assert_eq!(old.physical_direct_root().relation(relation).unwrap().occurrence().occurrence_count(),n);
++        let head = native.snapshot().unwrap();
++        assert_eq!(head.revision_id(),RevisionId::new(base+2));
++        assert_eq!(head.physical_direct_root().relation(relation).unwrap().occurrence().occurrence_count(),n+1);
++        assert!(native.test_lease_remaining1098().is_none());
++        drop(head); drop(old); drop(native);
++        let cold = if mode == 0 { DurableRuntime::open_rowless_authority(&file).unwrap() } else { DurableRuntime::open_single_file_rowless_authority558(&file,&encryption).unwrap() };
++        let head = cold.snapshot().unwrap();
++        cont1089_verify_semantic_oracle(head.root(),&registry);
++        assert_eq!(head.revision_id(),RevisionId::new(base+2));
++        assert_eq!(head.physical_direct_root().relation(relation).unwrap().occurrence().occurrence_count(),n+1);
++        assert_eq!(head.source_semantic_context460(),program.target());
++        drop(head); drop(cold);
++        if mode == 0 { std::fs::remove_dir_all(&file).unwrap(); } else { std::fs::remove_file(&file).unwrap(); }
++        println!("CONT1099_RULE_LEASE,{mode},{n},PASS");
++    }
++}
++
++#[test]
++fn cont1099_target_rule_rejection_releases_positive_credit_lease() {
++    use crate::SourceIssuedFiniteRelationEdit657;
++    use kernel_schema::{ModelRuleExpr, ExactAggregateMeasureExpr, ExactAggregateRange, ExactMeasureConstraint, SemanticRuleExpr};
++    let base = RevisionId::new(1_099_901);
++    let (context, registry, relation) = planning_context();
++    let row = |x| vec![Value::I64(x)];
++    let dir = durable_test_dir("cont1099-target-rule-reject");
++    let rows = vec![row(1), row(2)];
++    let mut state = kernel_model::DatabaseState::default();
++    state.model.relations.insert(relation,rows.clone());
++    let revision = kernel_revision::Revision::build(base,&context,&registry,state).unwrap();
++    let mut physical = PhysicalStore::default();
++    physical.install(relation,LayoutBinding::RECOVERY_ROW_STORE,NativeRelation::row_store(rows)).unwrap();
++    let bundle = RuntimeRevisionBundle::build(revision,physical,BTreeMap::from([(relation,LayoutBinding::RECOVERY_ROW_STORE)]),&[],&registry).unwrap();
++    let full = DurableRuntime::create(bundle,&dir,&registry).unwrap();
++    full.checkpoint().unwrap();
++    let native = full.into_rowless_authority().unwrap();
++    let mut target = context.clone(); target.schema.revision = SchemaRevisionId::new(base.raw()+5);
++    target.schema.add_model_rule(ModelRuleExpr::RelationExactMeasure {
++        constraint: ExactMeasureConstraint::Range { measure: ExactAggregateMeasureExpr::Count { relation, predicate: SemanticRuleExpr::True },
++            range: ExactAggregateRange::Count { min: 2, max: Some(2) } },
++    }).unwrap();
++    let program = kernel_transport::SchemaMigrationProgram::new(target,vec![],vec![]);
++    let complement = DurableMigrationComplement::from_capsule(kernel_lens::ComplementCapsule {
++        source_schema: context.schema.revision, target_schema: program.target().schema.revision,
++        lens_spec: kernel_lens::LensSpecId(sid(base.raw()+20)), semantic_pins: kernel_lens::SemanticManifestId(sid(base.raw()+21)),
++        encoding_version: 1, complement: Value::Unit,
++    },kernel_lens::ComplementRetention::Forever);
++    let txid = ClientTransactionId::new(1099901);
++    let result = native.test_migrate_schema_progress1091(txid,&context,&program,&complement,2,|attempt,_| {
++        assert_eq!(attempt,0,"invalid target candidate escaped validation");
++        let before = native.test_lease_remaining1098().unwrap();
++        let effect = native.issue_source_issued_finite_effect657(base,RevisionId::new(base.raw()+1),
++            &[SourceIssuedFiniteRelationEdit657 { relation, removed: vec![], updated: vec![], created: vec![row(3)] }]).unwrap();
++        native.commit_source_issued_finite655(ClientTransactionId::new(1099902),&effect).unwrap();
++        assert_eq!(native.test_lease_remaining1098().unwrap().0,before.0-1);
++    });
++    assert!(result.is_err());
++    assert!(native.test_lease_remaining1098().is_none());
++    let old = native.snapshot().unwrap();
++    assert_eq!(old.source_semantic_context460(),&context);
++    assert_eq!(old.revision_id(),RevisionId::new(base.raw()+1));
++    let effect = native.issue_source_issued_finite_effect657(old.revision_id(),RevisionId::new(base.raw()+2),
++        &[SourceIssuedFiniteRelationEdit657 { relation, removed: vec![], updated: vec![], created: vec![row(4)] }]).unwrap();
++    native.commit_source_issued_finite655(ClientTransactionId::new(1099903),&effect).unwrap();
++    drop(old); drop(native);
++    let (store,_) = DurableRevisionStore::open(&dir).unwrap();
++    assert!(store.transaction_intent(txid).is_none());
++    drop(store);
++    let cold = DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_rowless_authority(&dir).unwrap();
++    let head = cold.snapshot().unwrap();
++    assert_eq!(head.source_semantic_context460(),&context);
++    assert_eq!(head.revision_id(),RevisionId::new(base.raw()+2));
++    assert_eq!(head.physical_direct_root().relation(relation).unwrap().occurrence().occurrence_count(),4);
++    drop(head);drop(cold);std::fs::remove_dir_all(dir).unwrap();
++}
++
++#[test]
++fn cont1099_rule_lease_crash_worker() {
++    if std::env::var_os("CFMD_RULE_LEASE_WORKER1099").is_none() { return; }
++    let file = std::path::PathBuf::from(std::env::var_os("CFMD_RULE_LEASE_FILE1099").unwrap());
++    let mode = std::env::var("CFMD_RULE_LEASE_MODE1099").unwrap().parse::<u64>().unwrap();
++    let base = std::env::var("CFMD_RULE_LEASE_BASE1099").unwrap().parse::<u64>().unwrap();
++    let encryption = if mode == 2 {
++        kernel_durability::StorageEncryption::aes256_gcm_siv(kernel_durability::StorageEncryptionKey::try_new([0x99;32]).unwrap())
++    } else { kernel_durability::StorageEncryption::None };
++    let parked = std::env::var("CFMD_RULE_LEASE_PARK1099").unwrap()=="1";
++    let native = Arc::new(if mode == 0 { DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_rowless_authority(&file).unwrap() }
++        else { DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_single_file_rowless_authority558(&file,&encryption).unwrap() });
++    let old = native.snapshot().unwrap();
++    let context = old.source_semantic_context460().clone();
++    let relation = context.schema.relations().next().unwrap().id;
++    let mut target = context.clone(); target.schema.revision = SchemaRevisionId::new(base+10);
++    let program = kernel_transport::SchemaMigrationProgram::new(target,vec![],vec![]);
++    let complement = DurableMigrationComplement::from_capsule(kernel_lens::ComplementCapsule {
++        source_schema: context.schema.revision, target_schema: program.target().schema.revision,
++        lens_spec: kernel_lens::LensSpecId(sid(base+20)), semantic_pins: kernel_lens::SemanticManifestId(sid(base+21)), encoding_version: 1, complement: Value::Unit,
++    },kernel_lens::ComplementRetention::Forever);
++    let mut attempts = 0;
++    native.test_migrate_schema_progress1091(ClientTransactionId::new(u128::from(base+2)),&context,&program,&complement,2,|attempt,candidate| {
++        attempts += 1;
++        if attempt == 0 {
++            let credits = native.test_lease_remaining1098().expect("model-rule lease");
++            let effect = native.issue_source_issued_finite_effect657(RevisionId::new(base),RevisionId::new(base+1),
++                &[crate::SourceIssuedFiniteRelationEdit657 { relation, removed: vec![], updated: vec![], created: vec![vec![Value::I64(3)]] }]).unwrap();
++            native.commit_source_issued_finite655(ClientTransactionId::new(u128::from(base+1)),&effect).unwrap();
++            assert_eq!(native.test_lease_remaining1098().unwrap().0,credits.0-1);
++            if parked {
++                let remaining = native.test_lease_remaining1098().unwrap();
++                let rt = Arc::clone(&native);
++                let _worker = std::thread::spawn(move || {
++                    let effect = rt.issue_source_issued_finite_effect657(RevisionId::new(base+1),RevisionId::new(base+2),
++                        &[crate::SourceIssuedFiniteRelationEdit657 { relation, removed: vec![], updated: vec![],
++                            created: (100..4197).map(|i| vec![Value::I64(i)]).collect() }]).unwrap();
++                    rt.commit_source_issued_finite655(ClientTransactionId::new(u128::from(base+3)),&effect)
++                });
++                let until = std::time::Instant::now()+std::time::Duration::from_secs(20);
++                while !native.test_lease_parked1098() {
++                    assert!(std::time::Instant::now()<until,"oversized crash writer never parked");
++                    std::thread::yield_now();
++                }
++                assert_eq!(native.test_lease_remaining1098(),Some(remaining));
++                assert_eq!(native.test_durable_queue_depth1091(),1);
++            }
++        } else {
++            assert_eq!(attempt,1);
++            assert_eq!(candidate.source.revision_id(),RevisionId::new(base+1));
++            assert_eq!(old.revision_id(),RevisionId::new(base));
++        }
++    }).unwrap();
++    panic!("rule lease crash worker ran past its requested killpoint, attempts={attempts}");
++}
++
++#[test]
++fn cont1099_rule_lease_crash_all_profiles() {
++    use kernel_schema::{ModelRuleExpr,ExactAggregateMeasureExpr,ExactAggregateRange,ExactMeasureConstraint,SemanticRuleExpr};
++    for parked in [false,true] {
++    for mode in 0..3_u64 {
++        for (index,point) in ["before_prepare","after_prepare","after_commit"].into_iter().enumerate() {
++            let base = 1_099_500 + u64::from(parked)*1000 + mode*100 + 20*index as u64;
++            let dir = durable_test_dir(&format!("cont1099-rule-lease-crash-{mode}-{point}-{parked}"));
++            let file = if mode == 0 { dir.clone() } else { dir.with_extension("cfmd") };
++            let encryption = if mode == 2 {
++                kernel_durability::StorageEncryption::aes256_gcm_siv(kernel_durability::StorageEncryptionKey::try_new([0x99;32]).unwrap())
++            } else { kernel_durability::StorageEncryption::None };
++            let (mut context,registry,relation) = planning_context();
++            context.schema.add_model_rule(ModelRuleExpr::RelationExactMeasure {
++                constraint: ExactMeasureConstraint::Range { measure: ExactAggregateMeasureExpr::Count { relation, predicate: SemanticRuleExpr::True },
++                    range: ExactAggregateRange::Count { min: 1,max: Some(10000) } },
++            }).unwrap();
++            let rows = vec![vec![Value::I64(1)],vec![Value::I64(2)]];
++            let mut state = kernel_model::DatabaseState::default();
++            state.model.relations.insert(relation,rows.clone());
++            let revision = kernel_revision::Revision::build(RevisionId::new(base),&context,&registry,state).unwrap();
++            let mut physical = PhysicalStore::default();
++            physical.install(relation,LayoutBinding::RECOVERY_ROW_STORE,NativeRelation::row_store(rows)).unwrap();
++            let bundle = RuntimeRevisionBundle::build(revision,physical,BTreeMap::from([(relation,LayoutBinding::RECOVERY_ROW_STORE)]),&[],&registry).unwrap();
++            let storage = RuntimeStorageOptions::new(if mode == 0 { RuntimeDurabilityBackend::Directory } else { RuntimeDurabilityBackend::SingleFile }).with_encryption(encryption.clone());
++            let full = DurableRuntime::create_with_storage_options(bundle,&file,&registry,&storage).unwrap();
++            full.checkpoint().unwrap();drop(full);
++            let marker = dir.with_extension("marker1099");
++            let mut child = Command::new(std::env::current_exe().unwrap()).arg("--exact").arg("tests::cont1099_rule_lease_crash_worker").arg("--nocapture")
++                .env("CFMD_RULE_LEASE_WORKER1099","1").env("CFMD_RULE_LEASE_FILE1099",&file)
++                .env("CFMD_RULE_LEASE_MODE1099",mode.to_string()).env("CFMD_RULE_LEASE_BASE1099",base.to_string())
++                .env("CFMD_RULE_LEASE_PARK1099",if parked {"1"} else {"0"})
++                .env("CFMD_NATIVE_MIGRATION_FAULT630",point).env("CFMD_NATIVE_MIGRATION_MARKER630",&marker).spawn().unwrap();
++            let deadline = std::time::Instant::now()+std::time::Duration::from_secs(20);
++            while !marker.is_file() {
++                if let Some(status) = child.try_wait().unwrap() { panic!("lease crash worker exited before {mode}/{point}: {status}"); }
++                if std::time::Instant::now()>=deadline { child.kill().unwrap(); child.wait().unwrap(); panic!("lease crash boundary timeout {mode}/{point}"); }
++                std::thread::sleep(std::time::Duration::from_millis(5));
++            }
++            child.kill().unwrap();child.wait().unwrap();std::fs::remove_file(marker).unwrap();
++            let committed = point=="after_commit";
++            let cold = if mode == 0 { DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_rowless_authority(&file).unwrap() }
++                else { DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_single_file_rowless_authority558(&file,&encryption).unwrap() };
++            let head = cold.snapshot().unwrap();
++            assert_eq!(head.revision_id(),RevisionId::new(base+1+u64::from(committed)),"{mode}/{point}");
++            assert_eq!(head.source_semantic_context460().schema.revision,if committed {SchemaRevisionId::new(base+10)} else {context.schema.revision});
++            assert_eq!(head.physical_direct_root().relation(relation).unwrap().ordered().unwrap().into_iter().map(|(_,r)|r).collect::<Vec<_>>(),vec![vec![Value::I64(1)],vec![Value::I64(2)],vec![Value::I64(3)]]);
++            cont1089_verify_semantic_oracle(head.root(),&registry);
++            assert!(cold.test_lease_remaining1098().is_none());
++            drop(head);drop(cold);
++            if mode==0 {std::fs::remove_dir_all(&file).unwrap();} else {std::fs::remove_file(&file).unwrap();}
++            println!("CONT1099_RULE_LEASE_CRASH,{mode},{point},parked={parked},PASS");
++        }
++    }
++    }
++}
+--- a/crates/kernel-query/src/gamma_primary_cfmd.rs
++++ b/crates/kernel-query/src/gamma_primary_cfmd.rs
+@@ -1632,6 +1632,65 @@
+         };
+         let _certified = effect.certify_cross_relation_counts(self, &next)?;
+         Ok((Arc::new(next), effect))
++    }
++
++    /// Transport the existing support owner over a certified migration retry.
++    /// The caller must have independently admitted the exact old/new B1 roots
++    /// and complete stable-handle suffix. No ordinary Carrier effect is issued:
++    /// RowLocal changes even the birth epoch of surviving, untouched handles.
++    pub fn advance_migration_support1099(
++        self: &Arc<Self>, target_revision: RevisionId,
++        target: [Arc<dyn GammaPhysicalCarrierReader404>; 2],
++        touched: [&[StableRowHandle]; 2], context: &SemanticContext,
++    ) -> Result<Arc<Self>, RelQueryError> {
++        let invalid = || RelQueryError::InconsistentIncrementalDelta;
++        if self.revision >= target_revision || self.semantic_revision != Some(context.revision())
++            || self.handles.is_some() || self.sparse_cells.is_some()
++            || context.environment.module(self.equivalence) != Some(kernel_semantics::EquivalenceModule::I64Exact.digest()) {
++            return Err(invalid());
++        }
++        let source = self.authoritative.as_ref().ok_or_else(invalid)?;
++        let mut next = (**self).clone();
++        next.authoritative = None;
++        for side in 0..2 {
++            let old = source[side].physical_reader404().ok_or_else(invalid)?;
++            let new = &target[side];
++            if touched[side].windows(2).any(|w| w[0] >= w[1]) { return Err(invalid()); }
++            let read = |reader: &dyn GammaPhysicalCarrierReader404, handle, epoch| -> Result<Option<i64>, RelQueryError> {
++                let Some(rank) = reader.carrier_rank(handle) else { return Ok(None); };
++                let (actual, birth) = reader.occurrence_birth_at(rank).ok_or_else(invalid)?;
++                let carrier = reader.carrier_at(rank).ok_or_else(invalid)?;
++                if actual != handle || birth > epoch || carrier.occurrence() != handle
++                    || self.side(carrier.owner()) != Some(side) { return Err(invalid()); }
++                match carrier.relation_row().and_then(|row| row.get(self.columns[side])) {
++                    Some(kernel_model::Value::I64(value)) => Ok(Some(*value)),
++                    _ => Err(invalid()),
++                }
++            };
++            let mut old_count = 0usize;
++            let mut new_count = 0usize;
++            for &handle in touched[side] {
++                let a = read(old.as_ref(), handle, source[side].source_revision)?;
++                let b = read(new.as_ref(), handle, target_revision)?;
++                if a.is_none() && b.is_none() { return Err(invalid()); }
++                old_count += usize::from(a.is_some());
++                new_count += usize::from(b.is_some());
++                if let Some(key) = a {
++                    let cell = self.resolved_cell(&CanonicalEqKey::I64(key)).ok_or_else(invalid)?;
++                    if !(if side == 0 { &cell.left } else { &cell.right }).contains(&handle) { return Err(invalid()); }
++                    if a != b { next.source_native_apply_one(side, handle, key, false, None)?; }
++                }
++                if let Some(key) = b {
++                    if a != b { next.source_native_apply_one(side, handle, key, true, None)?; }
++                }
++            }
++            if old.len().checked_sub(old_count).and_then(|n| n.checked_add(new_count)) != Some(new.len()) { return Err(invalid()); }
++        }
++        next.revision = target_revision;
++        next.authoritative = Some(target.map(|reader| GammaAuthoritativeRowView {
++            rows: GammaRowBacking404::Physical(reader), source_revision: target_revision, certified_transition: None,
++        }));
++        Ok(Arc::new(next))
+     }
+ 
+     /// One certified B1/Physical Carrier edge changes only the touched Γ classes.
+--- a/crates/kernel-revision/src/lib.rs
++++ b/crates/kernel-revision/src/lib.rs
+@@ -729,43 +729,22 @@
+     /// positions and a separately pinned target physical cursor. The result
+     /// still requires the runtime to admit the physical/causal commit root.
+     pub fn derive_source_issued_relation_successor(
+-        &self,
+-        id: RevisionId,
+-        registry: &SemanticRegistry,
+-        changes: &[RowlessRelationChange1052<'_>],
++        &self, id: RevisionId, registry: &SemanticRegistry, changes: &[RowlessRelationChange1052<'_>],
++        source: &(impl RelationRuleSource + RelationMutationSource),
+         target: &(impl RelationRuleSource + RelationMutationSource),
+     ) -> Result<Self, RevisionError> {
+-        // A zero-net transaction changes causal epoch without changing row
+-        // payload. This constructor issues only a *preparatory* head;
+-        // unchanged-root/P16 continuity is separately required by runtime.
+-        if id == self.id || target.source_revision() != id {
+-            return Err(RevisionError::InvalidRelationOnlyTransition);
+-        }
+-        self.derive_source_issued_relation_successor_from_projection463(id, registry, changes, target)
+-    }
+-
+-    /// Same exact rule/lifecycle successor as the Physical target path, for a
+-    /// source-pinned virtual target projection. The caller must certify that
+-    /// each projected source span belongs to its immutable B1/Physical root;
+-    /// this method never authorizes publication or WAL/ACK by itself.
+-    pub fn derive_source_issued_relation_successor_from_projection463(
+-        &self,
+-        id: RevisionId,
+-        registry: &SemanticRegistry,
+-        changes: &[RowlessRelationChange1052<'_>],
+-        target: &impl RelationRuleSource,
+-    ) -> Result<Self, RevisionError> {
+-        if id == self.id {
++        if id == self.id || source.source_revision() != self.id || target.source_revision() != id {
+             return Err(RevisionError::InvalidRelationOnlyTransition);
+         }
+         let (refs, footprints) = self.advance_rowless_relation_refs1052(
+             registry, &self.dense_basis.type_extents, &self.dense_basis.entities, changes,
+         )?;
+-        let witnesses =
+-            ModelRuleWitnessState::build_from_source(self.semantic_context(), registry, target)
+-                .map_err(|_| {
+-                    RevisionError::InvalidTypedModel(ValidationError::ModelRuleEvaluation)
+-                })?;
++        let witnesses = self.advance_rowless_rule_witnesses1099(registry, changes, source)?;
++        if std::env::var_os("CFMD_B1051_AUDIT_VMF").is_some() {
++            let independent = ModelRuleWitnessState::build_from_source(self.semantic_context(), registry, target)
++                .map_err(|_| RevisionError::InvalidTypedModel(ValidationError::ModelRuleEvaluation))?;
++            if independent != witnesses { return Err(RevisionError::InvalidRelationOnlyTransition); }
++        }
+         validate_model_rule_witnesses_for_relation_mutations(
+             self.semantic_context(),
+             &witnesses,
+@@ -790,6 +769,21 @@
+             relation_only_provenance: RelationOnlyProvenance::root(),
+             exact_object_delete_provenance: None,
+         })
++    }
++
++    fn advance_rowless_rule_witnesses1099(
++        &self, registry: &SemanticRegistry, changes: &[RowlessRelationChange1052<'_>],
++        source: &impl RelationRuleSource,
++    ) -> Result<ModelRuleWitnessState, RevisionError> {
++        let mut witnesses = self.model_rule_witnesses.clone();
++        if witnesses.is_empty() || changes.is_empty() { return Ok(witnesses); }
++        let plan = kernel_validation::CompiledRulePlan::compile(self.semantic_context());
++        for change in changes {
++            witnesses = witnesses.apply_source_relation_delta1099(self.semantic_context(), registry, &plan, source,
++                change.relation, &change.footprint, change.removed_positions, change.inserted)
++                .map_err(|_| RevisionError::InvalidTypedModel(ValidationError::ModelRuleEvaluation))?;
++        }
++        Ok(witnesses)
+     }
+ 
+     fn advance_rowless_relation_refs1052(
+--- a/crates/kernel-validation/Cargo.toml
++++ b/crates/kernel-validation/Cargo.toml
+@@ -5,6 +5,8 @@
+ license.workspace = true
+ 
+ [dependencies]
++cfmd-allocator = { path = "../cfmd-allocator" }
++kernel-persistent = { path = "../kernel-persistent" }
+ kernel-aggregate = { path = "../kernel-aggregate" }
+ kernel-identity = { path = "../kernel-identity" }
+ kernel-model = { path = "../kernel-model" }
+--- a/crates/kernel-validation/src/lib.rs
++++ b/crates/kernel-validation/src/lib.rs
+@@ -1907,6 +1907,49 @@
+     }
+ 
+     #[test]
++    fn cont1099_rule_delta_reads_exact_ranks_and_rejects_duplicate_missing() {
++        use std::cell::Cell;
++        struct RankOnly<'a> { rows: &'a [Vec<Value>], reads: Cell<usize> }
++        impl RelationRuleSource for RankOnly<'_> {
++            fn visit_rule_rows(&self, _: SemanticId, _: &mut dyn FnMut(&[Value]) -> Result<(), RuleEvaluationError>) -> Result<(), RuleEvaluationError> {
++                panic!("live delta must not visit complete relation")
++            }
++            fn visit_rule_ranks1058(&self, relation: SemanticId, ranks: &mut dyn Iterator<Item=usize>, visitor: &mut dyn FnMut(usize, &[Value]) -> Result<(), RuleEvaluationError>) -> Result<(), RuleEvaluationError> {
++                if relation != SemanticId::new(3) { return Err(RuleEvaluationError::Semantic); }
++                let mut previous = None;
++                for rank in ranks {
++                    if previous.is_some_and(|p| p >= rank) { return Err(RuleEvaluationError::TypeMismatch); }
++                    let row = self.rows.get(rank).ok_or(RuleEvaluationError::MissingValue)?;
++                    self.reads.set(self.reads.get()+1);
++                    visitor(rank, row)?; previous = Some(rank);
++                }
++                Ok(())
++            }
++        }
++        let (mut context, registry, mut model) = super::tests::fixture();
++        let relation = SemanticId::new(3);
++        context.schema.add_model_rule(ModelRuleExpr::RelationExactMeasure {
++            constraint: ExactMeasureConstraint::Range { measure: ExactAggregateMeasureExpr::Count { relation, predicate: SemanticRuleExpr::True },
++                range: ExactAggregateRange::Count { min: 0, max: None } },
++        }).unwrap();
++        let seed = model.model.relations.get(&relation).unwrap().iter().next().unwrap().clone();
++        let rows = vec![seed.clone(); 4096];
++        model.model.relations.insert(relation, rows.clone());
++        let initial = ModelRuleWitnessState::build(&context, &registry, &model).unwrap();
++        let plan = super::CompiledRulePlan::compile(&context);
++        let footprint = super::RelationMutationFootprint::full();
++        let source = RankOnly { rows: &rows, reads: Cell::new(0) };
++        let apply = |ranks: &[usize]| initial.clone().apply_source_relation_delta1099(&context, &registry, &plan, &source, relation, &footprint, ranks, &[]);
++        let next = apply(&[10, 4000]).unwrap();
++        assert_eq!(source.reads.get(), 2);
++        model.model.relations.insert(relation, vec![seed; 4094]);
++        assert_eq!(next, ModelRuleWitnessState::build(&context, &registry, &model).unwrap());
++        assert!(apply(&[10, 10]).is_err());
++        assert!(apply(&[4096]).is_err());
++        assert_ne!(next, initial);
++    }
++
++    #[test]
+     fn cont355_compiled_rules_use_borrowed_source_not_eager_model() {
+         let (mut context, registry, mut model) = super::tests::fixture();
+         let relation = SemanticId::new(3);
+--- a/crates/kernel-validation/src/rules.rs
++++ b/crates/kernel-validation/src/rules.rs
+@@ -425,7 +425,7 @@
+ 
+ #[derive(Debug, Clone, PartialEq, Eq, Default)]
+ pub struct GroupedExactMeasureWitness {
+-    groups: BTreeMap<CanonicalGroupKey, GroupedExactMeasureBucket>,
++    groups: kernel_persistent::PersistentOrdMap<CanonicalGroupKey, GroupedExactMeasureBucket>,
+     violation_mass: u64,
+ }
+ 
+@@ -438,7 +438,7 @@
+ 
+ #[derive(Debug, Clone, PartialEq, Eq, Default)]
+ pub struct GroupedExactMeasureProductWitness {
+-    groups: BTreeMap<CanonicalGroupKey, GroupedExactMeasureProductBucket>,
++    groups: kernel_persistent::PersistentOrdMap<CanonicalGroupKey, GroupedExactMeasureProductBucket>,
+     violation_mass: u64,
+ }
+ 
+@@ -1105,6 +1105,29 @@
+             )?;
+         }
+         Ok(next)
++    }
++
++    /// Advance from exact source ranks; no target-wide rule scan.
++    pub fn apply_source_relation_delta1099(
++        mut self, context: &SemanticContext, registry: &kernel_semantics::SemanticRegistry,
++        plan: &CompiledRulePlan, source: &dyn RelationRuleSource, relation: SemanticId,
++        footprint: &RelationMutationFootprint, removed_positions: &[usize], inserted: &[Vec<Value>],
++    ) -> Result<Self, RuleEvaluationError> {
++        if plan.model_rules().len() != self.witnesses.len() { return Err(RuleEvaluationError::TypeMismatch); }
++        if plan.model_rules_for_mutation(relation, footprint).next().is_none() { return Ok(self); }
++        let _phase = cfmd_allocator::AllocationPhase::start("rules1099_exact_delta");
++        let mut removed = Vec::with_capacity_in(removed_positions.len(), cfmd_allocator::NativeAllocation);
++        let mut expected = removed_positions.iter().copied();
++        source.visit_rule_ranks1058(relation, &mut removed_positions.iter().copied(), &mut |rank, row| {
++            if expected.next() != Some(rank) { return Err(RuleEvaluationError::TypeMismatch); }
++            removed.push(row.to_vec());
++            Ok(())
++        })?;
++        if expected.next().is_some() { return Err(RuleEvaluationError::MissingValue); }
++        for (index, rule) in plan.model_rules_for_mutation(relation, footprint) {
++            rule.apply_delta_semantic(context, registry, relation, &mut self.witnesses[index], &removed, inserted)?;
++        }
++        Ok(self)
+     }
+ 
+     pub fn violation_mass(
+@@ -2410,14 +2433,14 @@
+             group_equivalences,
+         )?;
+         let selected = Self::aggregate_row_selected_semantic(predicate, row, context, registry)?;
+-        let bucket =
+-            witness
+-                .groups
+-                .entry(key.clone())
+-                .or_insert_with(|| GroupedExactMeasureBucket {
++        if !witness.groups.contains_key(&key) {
++            if !insert { return Err(RuleEvaluationError::MissingValue); }
++            witness.groups.insert(key.clone(), GroupedExactMeasureBucket {
+                     members: kernel_aggregate::ExactCount::default(),
+                     selected: ExactAggregateWitness::Count(kernel_aggregate::ExactCount::default()),
+                 });
++        }
++        let bucket = witness.groups.get_mut(&key).ok_or(RuleEvaluationError::MissingValue)?;
+         let old_violation = Self::grouped_count_bucket_violation_mass(bucket, min, max)?;
+         witness.violation_mass = witness
+             .violation_mass
+@@ -2520,16 +2543,16 @@
+         } else {
+             None
+         };
+-        let bucket =
+-            witness
+-                .groups
+-                .entry(key.clone())
+-                .or_insert_with(|| GroupedExactMeasureBucket {
++        if !witness.groups.contains_key(&key) {
++            if !insert { return Err(RuleEvaluationError::MissingValue); }
++            witness.groups.insert(key.clone(), GroupedExactMeasureBucket {
+                     members: kernel_aggregate::ExactCount::default(),
+                     selected: ExactAggregateWitness::F64Sum(
+                         kernel_aggregate::ExactF64Sum::default(),
+                     ),
+                 });
++        }
++        let bucket = witness.groups.get_mut(&key).ok_or(RuleEvaluationError::MissingValue)?;
+         let old_violation = Self::grouped_f64_sum_bucket_violation_mass(bucket, min, max)?;
+         witness.violation_mass = witness
+             .violation_mass
+@@ -2633,14 +2656,14 @@
+             group_column_ordinals,
+             group_equivalences,
+         )?;
+-        let bucket =
+-            witness
+-                .groups
+-                .entry(key.clone())
+-                .or_insert_with(|| GroupedExactMeasureBucket {
++        if !witness.groups.contains_key(&key) {
++            if !insert { return Err(RuleEvaluationError::MissingValue); }
++            witness.groups.insert(key.clone(), GroupedExactMeasureBucket {
+                     members: kernel_aggregate::ExactCount::default(),
+                     selected: measure.zero_witness(),
+                 });
++        }
++        let bucket = witness.groups.get_mut(&key).ok_or(RuleEvaluationError::MissingValue)?;
+         let old_violation =
+             Self::grouped_ordered_statistic_bucket_violation_mass(bucket, min, max)?;
+         witness.violation_mass = witness
+@@ -2782,15 +2805,15 @@
+             group_column_ordinals,
+             group_equivalences,
+         )?;
+-        let bucket =
+-            witness
+-                .groups
+-                .entry(key.clone())
+-                .or_insert_with(|| GroupedExactMeasureProductBucket {
++        if !witness.groups.contains_key(&key) {
++            if !insert { return Err(RuleEvaluationError::MissingValue); }
++            witness.groups.insert(key.clone(), GroupedExactMeasureProductBucket {
+                     members: kernel_aggregate::ExactCount::default(),
+                     left: left.zero_witness(),
+                     right: right.zero_witness(),
+                 });
++        }
++        let bucket = witness.groups.get_mut(&key).ok_or(RuleEvaluationError::MissingValue)?;
+         let old_violation =
+             Self::grouped_aggregate_compare_bucket_violation_mass(bucket, comparison)?;
+         witness.violation_mass = witness

@@ -1,0 +1,202 @@
+--- stage11/crates/kernel-grounded-closure/src/maintenance.rs
++++ stage12/crates/kernel-grounded-closure/src/maintenance.rs
+@@ -664,7 +664,7 @@
+     paged: PagedRecomputeScratch,
+ }
+ 
+-const SCRATCH_PAGE_SIZE: usize = 128;
++const SCRATCH_PAGE_SIZE: usize = 32;
+ 
+ #[derive(Clone, Copy, Default, Debug)]
+ struct RuleScratchCell {
+@@ -679,11 +679,41 @@
+     local_dependents: Vec<GroundedRuleId>,
+ }
+ 
++#[derive(Debug)]
++struct RuleScratchPage {
++    last_used_epoch: u32,
++    cells: [RuleScratchCell; SCRATCH_PAGE_SIZE],
++}
++
++impl Default for RuleScratchPage {
++    fn default() -> Self {
++        Self {
++            last_used_epoch: 0,
++            cells: [RuleScratchCell::default(); SCRATCH_PAGE_SIZE],
++        }
++    }
++}
++
++#[derive(Debug)]
++struct AtomScratchPage {
++    last_used_epoch: u32,
++    cells: [AtomScratchCell; SCRATCH_PAGE_SIZE],
++}
++
++impl Default for AtomScratchPage {
++    fn default() -> Self {
++        Self {
++            last_used_epoch: 0,
++            cells: std::array::from_fn(|_| AtomScratchCell::default()),
++        }
++    }
++}
++
+ #[derive(Default, Debug)]
+ struct PagedRecomputeScratch {
+     generation: u32,
+-    rules: BTreeMap<usize, Box<[RuleScratchCell; SCRATCH_PAGE_SIZE]>>,
+-    atoms: BTreeMap<usize, Box<[AtomScratchCell; SCRATCH_PAGE_SIZE]>>,
++    rules: BTreeMap<usize, Box<RuleScratchPage>>,
++    atoms: BTreeMap<usize, Box<AtomScratchPage>>,
+     candidate_rules: Vec<GroundedRuleId>,
+     queue: VecDeque<GroundedAtomId>,
+ }
+@@ -702,31 +732,25 @@
+ 
+     fn rule_mut(&mut self, id: GroundedRuleId) -> &mut RuleScratchCell {
+         let i = id.index();
+-        &mut self
+-            .rules
+-            .entry(i / SCRATCH_PAGE_SIZE)
+-            .or_insert_with(|| Box::new([RuleScratchCell::default(); SCRATCH_PAGE_SIZE]))
+-            [i % SCRATCH_PAGE_SIZE]
++        let page = self.rules.entry(i / SCRATCH_PAGE_SIZE).or_default();
++        page.last_used_epoch = self.generation;
++        &mut page.cells[i % SCRATCH_PAGE_SIZE]
+     }
+ 
+     fn atom_mut(&mut self, id: GroundedAtomId) -> &mut AtomScratchCell {
+         let i = id.index();
+-        &mut self
+-            .atoms
+-            .entry(i / SCRATCH_PAGE_SIZE)
+-            .or_insert_with(|| Box::new(std::array::from_fn(|_| AtomScratchCell::default())))
+-            [i % SCRATCH_PAGE_SIZE]
++        let page = self.atoms.entry(i / SCRATCH_PAGE_SIZE).or_default();
++        page.last_used_epoch = self.generation;
++        &mut page.cells[i % SCRATCH_PAGE_SIZE]
+     }
+ 
+     fn prune(&mut self) {
+         let generation = self.generation;
+         if self.rules.len() > 64 {
+-            self.rules
+-                .retain(|_, page| page.iter().any(|cell| cell.seen_epoch == generation));
++            self.rules.retain(|_, page| page.last_used_epoch == generation);
+         }
+         if self.atoms.len() > 64 {
+-            self.atoms
+-                .retain(|_, page| page.iter().any(|cell| cell.dependent_epoch == generation));
++            self.atoms.retain(|_, page| page.last_used_epoch == generation);
+         }
+     }
+ }
+@@ -895,11 +919,11 @@
+     let generation = scratch.generation;
+     for &head in affected {
+         for &rule_id in &index.by_head[head.index()] {
+-            if scratch.rule_mut(rule_id).seen_epoch == generation {
+-                continue;
+-            }
+             let rule = &program.rules[rule_id.index()];
+             if !rule.enabled {
++                continue;
++            }
++            if scratch.rule_mut(rule_id).seen_epoch == generation {
+                 continue;
+             }
+             let remaining = rule
+@@ -948,7 +972,7 @@
+         let Some(page) = scratch.atoms.get(&(id / SCRATCH_PAGE_SIZE)) else {
+             continue;
+         };
+-        let atom_record = &page[id % SCRATCH_PAGE_SIZE];
++        let atom_record = &page.cells[id % SCRATCH_PAGE_SIZE];
+         if atom_record.dependent_epoch != generation {
+             continue;
+         }
+@@ -957,7 +981,7 @@
+             let Some(page) = scratch.rules.get_mut(&(slot / SCRATCH_PAGE_SIZE)) else {
+                 unreachable!("dependent rule must have a scratch cell");
+             };
+-            let record = &mut page[slot % SCRATCH_PAGE_SIZE];
++            let record = &mut page.cells[slot % SCRATCH_PAGE_SIZE];
+             if record.fired_epoch == generation || record.remaining == 0 {
+                 continue;
+             }
+@@ -1130,6 +1154,73 @@
+         scratch.begin();
+         assert_eq!(scratch.generation, 1);
+         assert!(scratch.rules.is_empty());
++    }
++
++    #[test]
++    fn stage12_page_epoch_prunes_stale_pages_and_reuses_live_pages() {
++        let mut scratch = PagedRecomputeScratch::default();
++        scratch.begin();
++        for page in 0..90 {
++            let rule = GroundedRuleId::new(page * SCRATCH_PAGE_SIZE);
++            let atom = GroundedAtomId::new(page * SCRATCH_PAGE_SIZE);
++            scratch.rule_mut(rule).seen_epoch = scratch.generation;
++            scratch.atom_mut(atom).dependent_epoch = scratch.generation;
++        }
++        scratch.prune();
++        assert_eq!(scratch.rules.len(), 90);
++        assert_eq!(scratch.atoms.len(), 90);
++        scratch.begin();
++        let generation = scratch.generation;
++        for page in [3usize, 17, 89] {
++            let rule = GroundedRuleId::new(page * SCRATCH_PAGE_SIZE);
++            let atom = GroundedAtomId::new(page * SCRATCH_PAGE_SIZE);
++            assert_ne!(scratch.rule_mut(rule).seen_epoch, generation);
++            assert_ne!(scratch.atom_mut(atom).dependent_epoch, generation);
++        }
++        scratch.prune();
++        assert_eq!(scratch.rules.len(), 3);
++        assert_eq!(scratch.atoms.len(), 3);
++        for page in [3usize, 17, 89] {
++            assert!(scratch.rules.contains_key(&page));
++            assert!(scratch.atoms.contains_key(&page));
++        }
++    }
++
++    #[test]
++    fn stage12_reclaimed_page_is_zeroed_on_reallocation() {
++        let mut scratch = PagedRecomputeScratch::default();
++        scratch.begin();
++        for page in 0..65 {
++            let rule = GroundedRuleId::new(page * SCRATCH_PAGE_SIZE);
++            scratch.rule_mut(rule).remaining = usize::MAX;
++        }
++        scratch.begin();
++        scratch.rule_mut(GroundedRuleId::new(0)).remaining = 7;
++        scratch.prune();
++        assert_eq!(scratch.rules.len(), 1);
++        let recovered = scratch.rule_mut(GroundedRuleId::new(64 * SCRATCH_PAGE_SIZE));
++        assert_eq!(recovered.remaining, 0);
++        assert_eq!(recovered.seen_epoch, 0);
++    }
++
++    #[test]
++    fn stage12_invalid_update_is_atomic_with_paged_cache() {
++        let atom = GroundedAtomId::new;
++        let n = 16384;
++        let rules = (0..n)
++            .map(|i| GroundedRule::new([atom(i)], atom(i)))
++            .collect();
++        let program = GroundedProgram::new(n, [atom(0)], rules).unwrap();
++        let mut maintenance = GroundedMaintenance::new(program).unwrap();
++        let before = maintenance.clone();
++        let update = GroundedUpdate {
++            add_seeds: vec![atom(n)],
++            ..Default::default()
++        };
++        assert!(maintenance.apply_update(&update).is_err());
++        assert_eq!(maintenance.program(), before.program());
++        assert_eq!(maintenance.certificate(), before.certificate());
++        assert_eq!(check(maintenance.program(), maintenance.certificate()), Ok(()));
+     }
+ 
+     #[test]

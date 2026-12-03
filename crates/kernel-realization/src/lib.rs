@@ -283,7 +283,7 @@ impl ValueRealizationExpr {
             Self::Product(fields) => fields
                 .iter()
                 .map(|(&field, expr)| expr.evaluate(atoms).map(|value| (field, value)))
-                .collect::<Result<BTreeMap<_, _>, _>>()
+                .collect::<Result<kernel_model::ValueProduct, _>>()
                 .map(Value::Product),
             Self::Transform { source, query } => query
                 .evaluate(&source.evaluate(atoms)?)
@@ -352,7 +352,7 @@ impl RelationRealizationExpr {
                         target_row.push(
                             column
                                 .transform
-                                .evaluate(&Value::Product(input))
+                                .evaluate(&Value::Product(input.into()))
                                 .map_err(RealizationError::Query)?,
                         );
                     }
@@ -452,7 +452,10 @@ impl RealizationRoot {
         for (&semantic, &atom) in &self.carriers {
             match atom_payload(atoms, atom)? {
                 PhysicalAtomPayload::EntitySet(entities) => {
-                    state.model.carriers.insert(semantic, entities.clone());
+                    state
+                        .model
+                        .carriers
+                        .insert(semantic, entities.iter().copied().collect());
                 }
                 payload => {
                     return Err(RealizationError::CodecMismatch {
@@ -653,7 +656,9 @@ pub fn realize_database_state(state: &DatabaseState) -> (PhysicalAtomStore, Real
         .carriers
         .iter()
         .map(|(&semantic, entities)| {
-            let atom = atoms.insert(PhysicalAtomPayload::EntitySet(entities.clone()));
+            let atom = atoms.insert(PhysicalAtomPayload::EntitySet(
+                entities.iter().copied().collect(),
+            ));
             (semantic, atom)
         })
         .collect();

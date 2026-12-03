@@ -1,0 +1,9 @@
+## before_bulk
+CONT1055_ALLOC_DOMAIN phase=direct_join_bag1126_seed_runs domain=persistent elapsed_ns=48535010 alloc=47718 grow=1242 shrink=0 free=46350 requested=7187048 adopted=0 live_before=2109952 live_after=2596552 peak_absolute=2597704 failures=0
+total runtime: 4.42s.
+calls to allocation functions: 1094827 (247474/s)
+temporary memory allocations: 45400 (10262/s)
+peak heap memory consumption: 9.19M
+peak RSS (including heaptrack overhead): 83.23M
+total memory leaked: 964B
+Timing under concurrent compile/test load is not an A/B latency measurement.

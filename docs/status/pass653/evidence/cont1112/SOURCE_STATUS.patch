@@ -1,0 +1,1036 @@
+--- a/PASS653_START_HERE.md
++++ b/PASS653_START_HERE.md
+@@ -1,3 +1,7 @@
++# CFMD PASS653 — CONT1112: rolling credit debt and net physical placement
++
++Main 6/7; B0/1; B00–B12 0/13 B07 FAIL B10 OPEN. No gate promotion. Source-bound committed credit ledger retires only synced target prefixes, no reopening closed lease. Immutable graph pin decouples writer preview from record log. Stable-placement windows compose exact edits, preserving ephemeral births/rebirth and free-stack order. Restricted source-derived variable-value extension, see actual typed fixture status. Native pack/causal/lease telemetry is not a universal pause bound. Evidence: docs/status/pass653/evidence/cont1112/. Deferred consuming batch preserved.
++
+ # CFMD PASS653 — CONT1111: factorized Group/Join and restricted Text Query lease
+ 
+ Main 6/7; B0/1; B00–B12 0/13 B07 FAIL B10 OPEN 11 PARTIAL. No gate promotion. Existing ordered graph absorbs grouped Count over JoinEq and safe Bag projections; exact class mass and first-pair witness, no intermediate pair rows. Independent cold evaluator folds the same algebra with separate ephemeral buckets. Restricted Text lease charges canonical encoded output before/after payload, conservatively bounded before bootstrap; not actual dirty-page/latency proof. See actual campaign statuses. General reference/compound types, mixed commit, complete crash and bounded pause OPEN. Evidence: docs/status/pass653/evidence/cont1111/. Deferred consuming batch preserved.
+--- a/crates/kernel-durability/src/native_causal_journal.rs
++++ b/crates/kernel-durability/src/native_causal_journal.rs
+@@ -167,6 +167,9 @@
+                 JournalAllocation::adopt(crypto.seal(StorageEncryptionDomain::ImmutableObject, nonce, &aad, &record)?)
+             } else { record }
+         };
++        if std::env::var_os("CFMD_MIGRATION_TIMING1112").is_some() {
++            eprintln!("CONT1112_SEALED_EXTENT stored_bytes={} dependencies={}",stored.len(),dependencies.len());
++        }
+         if stored.len() > MAX_RECORD { return Err(DurabilityError::PayloadTooLarge); }
+         let digest = {
+             let _phase = cfmd_allocator::AllocationPhase::start("migration1092_hash_extent");
+--- a/crates/kernel-durability/src/native_causal_journal/migration_graph1096.rs
++++ b/crates/kernel-durability/src/native_causal_journal/migration_graph1096.rs
+@@ -672,6 +672,16 @@
+         eprintln!("CONT1096_TYPED_GRAPH pages={} new_bytes={} reused_bytes={} node_bytes={} node_records={} pack_bytes={} dependencies={} owned_bytes={} borrowed_bytes={} metadata_bytes={} changed_pages={} removed_pages={}",
+             count, new_bytes, reused_bytes, candidate.nodes.records.len(), candidate.nodes.offsets.len(), arena.bytes.len(), dependencies.len(), graph.owned.len()+graph.metadata.len(), graph.pages.iter().filter_map(|p|match &p.data{TypedPageData1096::Native{start,end,..}=>Some(end-start),_=>None}).sum::<usize>(),graph.metadata.len(),graph.pages.len(),graph.removed.len());
+     }
++    if std::env::var_os("CFMD_MIGRATION_TIMING1112").is_some() {
++        let mut chunks = std::collections::BTreeSet::new();
++        let mut free = std::collections::BTreeSet::new();
++        for (kind,index) in graph.pages.iter().map(|p| p.key).chain(graph.removed.iter().copied()) {
++            let key = index >> PART_BITS;
++            if kind == PHYSICAL_CHUNK { chunks.insert(key); }
++            if kind == PHYSICAL_FREE { free.insert(key); }
++        }
++        eprintln!("CONT1112_NATIVE_PACK chunks={} free_pages={} changed_fragments={} removed_fragments={} merkle_records={} pack_bytes={} prerequisites={}", chunks.len(), free.len(), graph.pages.len(),graph.removed.len(),candidate.nodes.offsets.len(),arena.bytes.len(),dependencies.len());
++    }
+     Ok(EncodedGraph1096 { bytes: arena.bytes, checksum, dependencies, candidate, new_bytes, reused_bytes })
+ }
+ 
+--- a/crates/kernel-durability/src/store/transition.rs
++++ b/crates/kernel-durability/src/store/transition.rs
+@@ -278,6 +278,9 @@
+         descriptor.idempotency_epoch = self.cut.epoch;
+         descriptor.revision_effect_id = Some(self.cut.effect);
+         validate_revision_advancement(&descriptor)?;
++        if std::env::var_os("CFMD_MIGRATION_TIMING1112").is_some() {
++            eprintln!("CONT1112_CAUSAL_PREPARE prerequisites={}",self.prerequisites.len());
++        }
+         let receipt = {
+             let _phase = cfmd_allocator::AllocationPhase::start("migration1091_stage_causal_receipt");
+             super::causal_ledger::issue_causal_record1091(&descriptor, std::mem::take(&mut self.prerequisites))?
+--- a/crates/kernel-plan/src/direct_relation_root.rs
++++ b/crates/kernel-plan/src/direct_relation_root.rs
+@@ -67,11 +67,17 @@
+ #[derive(Debug, Clone)]
+ pub(crate) struct OrderedQueryLeaseReplay1107 {
+     anchor: RevisionId,
++    graph: Arc<OrderedQueryLeaseGraph1112>,
++    steps: Vec<Arc<OrderedQueryLeaseStep1107>, cfmd_allocator::MetadataAllocation>,
++    work_used: usize,
++}
++/// Ordinary source preview pins only current immutable graph roots. The
++/// outstanding record log belongs to the migration replay, not each writer.
++#[derive(Debug, Clone)]
++pub(crate) struct OrderedQueryLeaseGraph1112 {
+     cursor: RevisionId,
+     semantic: kernel_types::SemanticRevision,
+     graphs: BTreeMap<SemanticId, (BTreeSet<SemanticId>, OrderedOccurrenceGraph1105)>,
+-    steps: Vec<Arc<OrderedQueryLeaseStep1107>, cfmd_allocator::MetadataAllocation>,
+-    work_used: usize,
+ }
+ #[derive(Debug)]
+ pub(crate) struct OrderedQueryLeasePreview1107 {
+@@ -79,7 +85,7 @@
+     effect: kernel_semantics::CarrierCommitEffect,
+     edits: BTreeMap<SemanticId, (OrderedOccurrenceGraph1105, Vec<kernel_query::OccurrenceChange1105>)>,
+     work: usize,
+-    text_bytes1111: BTreeMap<SemanticId,u64>,
++    variable_bytes1112: BTreeMap<SemanticId,u64>,
+ }
+ #[derive(Debug)]
+ pub(crate) struct OrderedQueryLeaseStep1107 {
+@@ -98,11 +104,10 @@
+ impl OrderedQueryLeaseStep1107 {
+     pub(crate) fn work(&self) -> usize { self.preview.work }
+     pub(crate) fn output(&self, relation: SemanticId) -> usize { self.preview.edits.get(&relation).map_or(0, |(_, delta)| delta.len()) }
+-    pub(crate) fn text_bytes1111(&self,relation:SemanticId)->u64{self.preview.text_bytes1111.get(&relation).copied().unwrap_or(0)}
+-}
+-impl OrderedQueryLeaseReplay1107 {
++    pub(crate) fn variable_bytes1112(&self,relation:SemanticId)->u64{self.preview.variable_bytes1112.get(&relation).copied().unwrap_or(0)}
++}
++impl OrderedQueryLeaseGraph1112 {
+     pub(crate) fn cursor(&self) -> RevisionId { self.cursor }
+-    pub(crate) fn work_used(&self) -> usize { self.work_used }
+     pub(crate) fn preview_effect(&self, effect: &kernel_semantics::CarrierCommitEffect,
+         registry: &SemanticRegistry, limit: usize) -> Result<Arc<OrderedQueryLeasePreview1107>, PhysicalExecutionError> {
+         let _phase = cfmd_allocator::AllocationPhase::start("migration1107_graph_preflight");
+@@ -111,7 +116,7 @@
+         }
+         let mut work = OccurrenceWork1105::new(limit);
+         let mut edits = BTreeMap::new();
+-        let mut text_bytes1111=BTreeMap::new();
++        let mut variable_bytes1112=BTreeMap::new();
+         for (&relation, (deps, graph)) in &self.graphs {
+             let changes = ordered_query_effect_changes1107(effect, deps)?;
+             if changes.is_empty() { continue; }
+@@ -119,32 +124,52 @@
+             let mut bytes=0u64;
+             for entry in delta.iter().flat_map(|d|d.before.iter().chain(d.after.iter())){
+                 for value in entry.row.iter(){
+-                    if let kernel_model::Value::Text(text)=value{
+-                        let n=kernel_durability::checkpoint_text_encoded_len(text).map_err(|_|PhysicalExecutionError::InvalidRevisionTransition)?;
+-                        bytes=bytes.checked_add(u64::try_from(n).map_err(|_|PhysicalExecutionError::InvalidRevisionTransition)?).ok_or(PhysicalExecutionError::InvalidRevisionTransition)?;
+-                    }
++                    let n=match value {
++                        kernel_model::Value::Unit|kernel_model::Value::Bool(_)|kernel_model::Value::I64(_)|kernel_model::Value::F64Bits(_)=>continue,
++                        kernel_model::Value::Text(text)=>kernel_durability::checkpoint_text_encoded_len(text),
++                        _=>kernel_durability::checkpoint_value_encoded_len(value),
++                    }.map_err(|_|PhysicalExecutionError::InvalidRevisionTransition)?;
++                    bytes=bytes.checked_add(u64::try_from(n).map_err(|_|PhysicalExecutionError::InvalidRevisionTransition)?).ok_or(PhysicalExecutionError::InvalidRevisionTransition)?;
+                 }
+             }
+-            if bytes!=0{text_bytes1111.insert(relation,bytes);}
++            if bytes!=0{variable_bytes1112.insert(relation,bytes);}
+             edits.insert(relation, (next, delta));
+         }
+-        Ok(Arc::new(OrderedQueryLeasePreview1107 { semantic: self.semantic, effect: effect.clone(), edits, work: work.used(), text_bytes1111 }))
+-    }
++        Ok(Arc::new(OrderedQueryLeasePreview1107 { semantic: self.semantic, effect: effect.clone(), edits, work: work.used(), variable_bytes1112 }))
++    }
++}
++impl OrderedQueryLeaseReplay1107 {
++    pub(crate) fn cursor(&self) -> RevisionId { self.graph.cursor }
++    pub(crate) fn work_used(&self) -> usize { self.work_used }
++    pub(crate) fn graph_pin1112(&self)->Arc<OrderedQueryLeaseGraph1112>{Arc::clone(&self.graph)}
+     pub(crate) fn preview(&self, record: &kernel_durability::DurableRevisionEffectRecord,
+         registry: &SemanticRegistry, limit: usize) -> Result<Arc<OrderedQueryLeaseStep1107>, PhysicalExecutionError> {
+         if record.validate_identity().is_err() { return Err(PhysicalExecutionError::InvalidRevisionTransition); }
+-        self.preview_effect(ordered_query_record_effect1107(record, self.semantic)?, registry, limit)?.bind_record(record)
++        self.graph.preview_effect(ordered_query_record_effect1107(record, self.graph.semantic)?, registry, limit)?.bind_record(record)
+     }
+     pub(crate) fn commit(&mut self, step: Arc<OrderedQueryLeaseStep1107>) {
+-        assert_eq!(step.preview.effect.source_revision(), self.cursor);
+-        for (&rel, (graph, _)) in &step.preview.edits { self.graphs.get_mut(&rel).expect("compiled lease graph").1 = graph.clone(); }
+-        self.cursor = step.preview.effect.target_revision();
++        let state=Arc::make_mut(&mut self.graph);
++        assert_eq!(step.preview.effect.source_revision(), state.cursor);
++        for (&rel, (graph, _)) in &step.preview.edits { state.graphs.get_mut(&rel).expect("compiled lease graph").1 = graph.clone(); }
++        state.cursor = step.preview.effect.target_revision();
+         self.work_used = self.work_used.checked_add(step.work()).expect("bounded lease work");
+         self.steps.push(step);
+     }
++    pub(crate) fn retire_prefix1112(&mut self, prefix: RevisionId)
++        -> Option<Vec<Arc<OrderedQueryLeaseStep1107>, cfmd_allocator::MetadataAllocation>> {
++        if prefix < self.anchor || prefix > self.cursor() { return None; }
++        let count = self.steps.partition_point(|step| step.preview.effect.target_revision() <= prefix);
++        if prefix != self.anchor && (count == 0 || self.steps[count-1].preview.effect.target_revision() != prefix) { return None; }
++        let mut retired = Vec::with_capacity_in(count, cfmd_allocator::MetadataAllocation);
++        self.steps.rotate_left(count);
++        for _ in 0..count { retired.push(self.steps.pop().expect("certified graph prefix")); }
++        self.work_used -= retired.iter().map(|step| step.work()).sum::<usize>();
++        self.anchor = prefix;
++        Some(retired)
++    }
+     fn steps_for_suffix1108(&self, source: RevisionId, target: RevisionId,
+         records: &[Arc<kernel_durability::DurableRevisionEffectRecord>]) -> Option<&[Arc<OrderedQueryLeaseStep1107>]> {
+-        if source < self.anchor || source > target || self.cursor != target { return None; }
++        if source < self.anchor || source > target || self.cursor() != target { return None; }
+         let start = self.steps.partition_point(|step| step.preview.effect.target_revision() <= source);
+         let steps = self.steps.get(start..)?;
+         if steps.len() != records.len() { return None; }
+@@ -159,6 +184,91 @@
+         (cursor == target).then_some(steps)
+     }
+ 
++}
++
++/// Compose the certified occurrence path into the smallest legal placement
++/// windows. A derivation that dies/reappears must cross a window boundary so
++/// its original stable slot remains consumed, even if absent at cutover.
++struct PrivatePlacementWindow1112 {
++    start: OrderedOccurrenceGraph1105,
++    records: usize,
++    pending: BTreeMap<StableRowHandle,kernel_query::OccurrenceChange1105>,
++    removals: Vec<StableRowHandle,cfmd_allocator::MetadataAllocation>,
++}
++impl PrivatePlacementWindow1112 {
++    fn new(start:&OrderedOccurrenceGraph1105)->Self {
++        Self{start:start.clone(),records:0,pending:BTreeMap::new(),removals:Vec::new_in(cfmd_allocator::MetadataAllocation)}
++    }
++    fn needs_barrier(&self,delta:&[kernel_query::OccurrenceChange1105])->bool {
++        delta.iter().any(|edit| match (&edit.before,&edit.after) {
++            (Some(a),None)=>self.start.placed_handle1106(&a.identity).is_none(),
++            (None,Some(b))=>self.start.placed_handle1106(&b.identity).is_some(),
++            _=>false,
++        })
++    }
++    fn push(&mut self,old:&OrderedOccurrenceGraph1105,new:&OrderedOccurrenceGraph1105,
++        delta:Vec<kernel_query::OccurrenceChange1105>)->Result<(),PhysicalExecutionError>{
++        let invalid=||PhysicalExecutionError::InvalidRevisionTransition;
++        if self.needs_barrier(&delta){return Err(invalid());}
++        for edit in delta {
++            let h=match (&edit.before,&edit.after) {
++                (Some(a),Some(b)) if a.identity==b.identity => {
++                    let h=old.placed_handle1106(&a.identity).ok_or_else(invalid)?;
++                    if new.placed_handle1106(&b.identity)!=Some(h){return Err(invalid());} h
++                },
++                (Some(a),None)=>{
++                    if new.placed_handle1106(&a.identity).is_some(){return Err(invalid());}
++                    let h=old.placed_handle1106(&a.identity).ok_or_else(invalid)?;
++                    self.removals.push(h);h
++                },
++                (None,Some(b))=>{
++                    if old.placed_handle1106(&b.identity).is_some(){return Err(invalid());}
++                    new.placed_handle1106(&b.identity).ok_or_else(invalid)?
++                },
++                _=>return Err(invalid()),
++            };
++            match self.pending.entry(h){
++                std::collections::btree_map::Entry::Vacant(e)=>{e.insert(edit);},
++                std::collections::btree_map::Entry::Occupied(mut e)=>{
++                    if e.get().after!=edit.before{return Err(invalid());}
++                    e.get_mut().after=edit.after;
++                }
++            }
++        }
++        self.records+=1;Ok(())
++    }
++    fn finish(&mut self,target:&Arc<DirectRelationRoot>,new:&OrderedOccurrenceGraph1105,revision:RevisionId)
++        ->Result<(Arc<DirectRelationRoot>,Vec<StableRowHandle>,usize),PhysicalExecutionError>{
++        let invalid=||PhysicalExecutionError::InvalidRevisionTransition;
++        if self.records==0{return Err(invalid());}
++        let mut net=Vec::with_capacity_in(self.pending.len(),cfmd_allocator::MetadataAllocation);
++        // Keep physical free-stack order identical to sequential removals.
++        for &h in self.removals.iter(){
++            let edit=self.pending.remove(&h).ok_or_else(invalid)?;
++            if edit.before.is_none()||edit.after.is_some(){return Err(invalid());}
++            net.push(edit);
++        }
++        self.removals.clear();
++        for edit in std::mem::take(&mut self.pending).into_values(){
++            if edit.after.is_none(){return Err(invalid());}
++            if edit.before!=edit.after{net.push(edit);}
++        }
++        let (successor,touched)=target.advance_private_graph1106(revision,&self.start,new,&net)?;
++        self.records=0;self.start=new.clone();
++        Ok((successor,touched,net.len()))
++    }
++}
++
++pub(crate) fn source_derived_type1112(ty:&kernel_schema::TypeExpr)->bool {
++    use kernel_schema::{ScalarType,TypeExpr};
++    match ty {
++        TypeExpr::Scalar(ScalarType::LiveEntityRef(_))=>false,
++        TypeExpr::Scalar(_)=>true,
++        TypeExpr::Product(fields)|TypeExpr::Sum(fields)=>fields.values().all(source_derived_type1112),
++        TypeExpr::Option(inner)|TypeExpr::Seq(inner)|TypeExpr::Set{element:inner,..}|TypeExpr::Bag{element:inner,..}=>source_derived_type1112(inner),
++        TypeExpr::Map{key,value,..}=>source_derived_type1112(key)&&source_derived_type1112(value),
++        TypeExpr::Var(_)|TypeExpr::Mu{..}=>false,
++    }
+ }
+ 
+ fn ordered_query_record_effect1107(record: &kernel_durability::DurableRevisionEffectRecord,
+@@ -227,8 +337,9 @@
+             let graph = self.query_graphs1105.get(&def.id).ok_or(PhysicalExecutionError::Query(kernel_query::RelQueryError::UnsupportedOccurrenceOrder1105))?;
+             graphs.insert(def.id, (source_relations, graph.clone()));
+         }
+-        Ok(OrderedQueryLeaseReplay1107 { anchor: self.source.revision(), cursor: self.source.revision(),
+-            semantic: self.source.semantic_context().revision(), graphs, steps: Vec::new_in(cfmd_allocator::MetadataAllocation), work_used: 0 })
++        Ok(OrderedQueryLeaseReplay1107 { anchor: self.source.revision(),
++            graph: Arc::new(OrderedQueryLeaseGraph1112 { cursor: self.source.revision(), semantic: self.source.semantic_context().revision(), graphs }),
++            steps: Vec::new_in(cfmd_allocator::MetadataAllocation), work_used: 0 })
+     }
+ 
+     /// Public online retries without a lease may reuse arbitrary Query outputs
+@@ -495,6 +606,17 @@
+         let mut work = OccurrenceWork1105::new(65_536);
+         let certified = replay.map(|replay| replay.steps_for_suffix1108(cursor, source.revision(), records)
+             .ok_or_else(invalid)).transpose()?;
++        let mut window=PrivatePlacementWindow1112::new(&graph);
++        let mut placements=0usize;
++        let mut input_edits=0usize;
++        let mut output_edits=0usize;
++        let mut flush=|target:&mut Arc<DirectRelationRoot>,window:&mut PrivatePlacementWindow1112,
++                       graph:&OrderedOccurrenceGraph1105,cursor:RevisionId|->Result<(),PhysicalExecutionError>{
++            let revision=cursor.raw().checked_add(1).map(RevisionId::new).ok_or_else(invalid)?;
++            let (successor,changed,count)=window.finish(target,graph,revision)?;
++            touched.extend(changed);*target=successor;
++            placements+=1;output_edits+=count;Ok(())
++        };
+         for (index, record) in records.iter().enumerate() {
+             if record.source_revision != cursor || record.target_revision <= cursor || record.validate_identity().is_err() { return Err(invalid()); }
+             let (next_graph, delta) = if let Some(steps) = certified {
+@@ -505,12 +627,20 @@
+                 let changes = ordered_query_record_changes1107(record, source.semantic_context().revision(), &dependencies)?;
+                 graph.advance(&changes, registry, &mut work)?
+             };
+-            let revision=record.target_revision.raw().checked_add(1).map(RevisionId::new).ok_or_else(invalid)?;
+-            let (successor, changed)=target.advance_private_graph1106(revision,&graph,&next_graph,&delta)?;
+-            touched.extend(changed); target=successor;
++            input_edits += delta.len();
++            if window.needs_barrier(&delta) {
++                flush(&mut target,&mut window,&graph,cursor)?;
++            }
++            window.push(&graph,&next_graph,delta)?;
+             graph=next_graph;cursor=record.target_revision;
+         }
+         if cursor!=source.revision(){return Err(invalid());}
++        if window.records != 0 {
++            flush(&mut target,&mut window,&graph,cursor)?;
++        }
++        if std::env::var_os("CFMD_MIGRATION_TIMING1112").is_some(){
++            eprintln!("CONT1112_RESIDUAL records={} placements={} input_edits={} output_edits={}",records.len(),placements,input_edits,output_edits);
++        }
+         Ok((target,graph,touched.into_iter().collect()))
+     }
+ 
+@@ -3488,13 +3618,12 @@
+         relation:SemanticId,registry:&SemanticRegistry, required:bool,
+     )->Result<Option<OrderedOccurrenceGraph1105>,PhysicalExecutionError>{
+         let invalid=||PhysicalExecutionError::InvalidRevisionTransition;
+-        let scalar=|ty:&kernel_schema::TypeExpr|matches!(ty,kernel_schema::TypeExpr::Scalar(kernel_schema::ScalarType::Unit|kernel_schema::ScalarType::Bool|kernel_schema::ScalarType::I64|kernel_schema::ScalarType::F64|kernel_schema::ScalarType::Text));
+-        if !transport.target().schema.relation(relation).ok_or_else(invalid)?.columns.iter().all(scalar){return Ok(None);}
++        if !transport.target().schema.relation(relation).ok_or_else(invalid)?.columns.iter().all(source_derived_type1112){return Ok(None);}
+         let expr=transport.query_expression1105(relation).ok_or_else(invalid)?;
+         let program=Arc::new(kernel_query::RelDifferentialProgram::compile(expr,transport.source(),registry)?);
+         let mut counts=BTreeMap::new();
+         for dep in transport.relation_slice(relation).ok_or_else(invalid)?.source_relations(){
+-            if !transport.source().schema.relation(dep).ok_or_else(invalid)?.columns.iter().all(scalar){return Ok(None);}
++            if !transport.source().schema.relation(dep).ok_or_else(invalid)?.columns.iter().all(source_derived_type1112){return Ok(None);}
+             counts.insert(dep,source.relation(dep).ok_or_else(invalid)?.occurrence().occurrence_count());
+         }
+         const INITIAL_LIMIT:usize=1_048_576;
+@@ -8007,6 +8136,7 @@
+         let exprs=[union.clone(),join.clone(),RelExpr::Difference{left:scan(l),right:scan(r)},RelExpr::AntiJoin{left:scan(l),right:scan(r),left_column:0,right_column:0,equivalence:eq},RelExpr::Distinct{input:Box::new(union.clone()),column_equivalences:vec![eq;2]},RelExpr::Group{input:Box::new(join),group_columns:vec![0],group_equivalences:vec![eq],aggregate:AggregateSpec::Count{result_equivalence:eq}},RelExpr::TopKWithTies{input:Box::new(union),column:1,ordering:ord,direction:OrderDirection::Descending,k:3}];
+         let h=|slot|StableRowHandle{slot,generation:0};let row=|k,v|vec![Value::I64(k),Value::I64(v)];
+         let mut moves=0;let mut middle=0;let mut removals=0;let mut transitions=0;
++        let mut window_publications=0;let mut window_barriers=0;
+         for expr in exprs{
+             // Deliberately nonmonotone input handles: raw evaluator order is
+             // the reader's logical order, not a sort by stable identity.
+@@ -8037,16 +8167,39 @@
+                 if handles.len()>1{let mut wrong=handles.clone();wrong.swap(0,1);let wrong=rebuilt.clone().admit_recovered_order1106(&wrong).unwrap();assert!(DirectRelationRoot::recover_checkpoint121(leaf.checkpoint121(),&wrong,&ctx,&registry).is_err());}
+             };
+             oracle(&graph,&leaf,&inputs);
++            let mut batched=leaf.clone();
++            let mut window=PrivatePlacementWindow1112::new(&graph);
+             let mut seed=33u64;let mut frontier=20;
+             for step in 0..30{
+                 let prior=graph.clone();let previous=leaf.clone();let previous_inputs=inputs.clone();let mut changes=BTreeMap::new();
+                 for rel in [l,r]{let entries=inputs.get_mut(&rel).unwrap();seed=seed.wrapping_mul(6364136223846793005).wrapping_add(1);let action=seed%3;let next=row(((seed>>12)%3+1) as i64,((seed>>20)%8) as i64);let edit=if entries.is_empty()||action==0{let id=h(frontier);frontier+=1;entries.push((id,next.clone()));ScanOccurrenceChange1105{handle:id,before:None,after:Some(next)}}else{let rank=(seed>>8)as usize%entries.len();let(id,before)=entries[rank].clone();if action==1{entries.remove(rank);ScanOccurrenceChange1105{handle:id,before:Some(before),after:None}}else{entries[rank].1=next.clone();ScanOccurrenceChange1105{handle:id,before:Some(before),after:Some(next)}}};changes.insert(rel,vec![edit]);}
+                 let (next,delta)=graph.advance(&changes,&registry,&mut OccurrenceWork1105::new(100000)).unwrap();
+                 for edit in &delta{match (&edit.before,&edit.after){(Some(a),Some(b))=>{assert_eq!(graph.placed_handle1106(&a.identity),next.placed_handle1106(&b.identity));if a.order!=b.order{moves+=1;}},(Some(a),None)=>{assert!(next.placed_handle1106(&a.identity).is_none());removals+=1;},(None,Some(b))=>{let id=next.placed_handle1106(&b.identity).unwrap();assert!(id.slot>=graph.placement_frontier1106());if next.rank(&b.identity).unwrap()<graph.len(){middle+=1;}},_=>panic!()}}
++                if window.needs_barrier(&delta){
++                    let (next_leaf,_,_)=window.finish(&batched,&graph,RevisionId::new(step+1)).unwrap();
++                    batched=next_leaf;oracle(&graph,&batched,&previous_inputs);
++                    window_publications+=1;window_barriers+=1;
++                }
++                window.push(&graph,&next,delta.clone()).unwrap();
+                 let (successor,_)=leaf.advance_private_graph1106(RevisionId::new(step+2),&graph,&next,&delta).unwrap();
+                 leaf=successor;graph=next;oracle(&graph,&leaf,&inputs);oracle(&prior,&previous,&previous_inputs);transitions+=1;
+-            }
+-        }
++                if step%7==6||step==29{
++                    let (next_leaf,_,_)=window.finish(&batched,&graph,RevisionId::new(step+2)).unwrap();
++                    batched=next_leaf;oracle(&graph,&batched,&inputs);window_publications+=1;
++                    assert_eq!(batched.occurrence(),leaf.occurrence());
++                    assert_eq!(batched.ordered().unwrap(),leaf.ordered().unwrap());
++                    assert_eq!(batched.physical.free_len120(),leaf.physical.free_len120());
++                    for i in 0..batched.physical.free_len120(){
++                        match (batched.physical.free_page_bytes120(i).unwrap(),leaf.physical.free_page_bytes120(i).unwrap()) {
++                            (None,None)=>break,
++                            (a,b)=>assert_eq!(a,b,"free-stack page {i}"),
++                        }
++                    }
++                }
++            }
++        }
++        assert!(window_barriers>0&&window_publications<transitions);
++        println!("CONT1112_PLACEMENT_ORACLE transitions={transitions} windows={window_publications} barriers={window_barriers} PASS");
+         assert!(moves>0&&middle>0&&removals>0);
+         println!("CONT1106_PRIVATE_PLACEMENT,transitions={transitions},middle={middle},moves={moves},removals={removals},PASS");
+     }
+--- a/crates/kernel-plan/src/runtime_impl/durable/admission1090.rs
++++ b/crates/kernel-plan/src/runtime_impl/durable/admission1090.rs
+@@ -23,6 +23,17 @@
+     work: usize,
+ }
+ impl AdmissionCost1098 {
++    fn capacity1112() -> Self {
++        Self { records: MIGRATION_SUFFIX_RECORDS1090, coordinates: MIGRATION_SUFFIX_MUTATIONS1090,
++            bytes: MIGRATION_SUFFIX_BYTES1090, work: MIGRATION_SUFFIX_FANOUT_UNITS1090 }
++    }
++    fn refund1112(&mut self, cost: Self) {
++        self.records += cost.records;
++        self.coordinates += cost.coordinates;
++        self.bytes += cost.bytes;
++        self.work += cost.work;
++        assert!(self.fits(Self::capacity1112()), "lease refund exceeds issued capacity");
++    }
+     fn fits(self, left: Self) -> bool {
+         self.records <= left.records && self.coordinates <= left.coordinates && self.bytes <= left.bytes && self.work <= left.work
+     }
+@@ -40,7 +51,7 @@
+     relation: SemanticId,
+     plan: kernel_query::OccurrenceAdmissionPlan1107,
+     width: usize,
+-    text_columns: usize,
++    variable_columns: usize,
+ }
+ #[derive(Debug)]
+ struct NonlinearAdmission1107 {
+@@ -48,9 +59,9 @@
+     counts: BTreeMap<SemanticId, usize>,
+     plans: Arc<Vec<NonlinearTargetPlan1111>>,
+     graph_work_left: usize,
+-    // Monotone upper bound on a canonical encoded source Text cell. Initial
++    // Monotone upper bound on a canonical encoded source variable-size cell. Initial
+     // bound uses existing immutable physical checkpoint size, without scans.
+-    source_cell_bytes1111: Option<u64>,
++    source_cell_bytes1112: Option<u64>,
+     registry: kernel_semantics::SemanticRegistry,
+     exact: Option<crate::direct_relation_root::OrderedQueryLeaseReplay1107>,
+ }
+@@ -58,7 +69,7 @@
+ /// reserves credits. The plan Arc is a unique lease identity, not a digest.
+ struct FiniteQueryPreviewPin1107 {
+     plans: Arc<Vec<NonlinearTargetPlan1111>>,
+-    graph: crate::direct_relation_root::OrderedQueryLeaseReplay1107,
++    graph: Arc<crate::direct_relation_root::OrderedQueryLeaseGraph1112>,
+     registry: kernel_semantics::SemanticRegistry,
+     limit: usize,
+ }
+@@ -78,7 +89,7 @@
+     revision: RevisionId,
+     counts: BTreeMap<SemanticId, usize>,
+     graph_work: usize,
+-    source_cell_bytes1111: Option<u64>,
++    source_cell_bytes1112: Option<u64>,
+     step: Option<Arc<crate::direct_relation_root::OrderedQueryLeaseStep1107>>,
+ }
+ impl NonlinearAdmission1107 {
+@@ -114,7 +125,7 @@
+         };
+         // Canonical source record contains both preimage and new Carrier
+         // rows using the same Value codec; no cell can exceed its wire size.
+-        let source_cell_bytes1111=self.source_cell_bytes1111.map(|old|old.max(cost.bytes));
++        let source_cell_bytes1112=self.source_cell_bytes1112.map(|old|old.max(cost.bytes));
+         let mut graph_work = step.as_ref().map_or(0, |step| step.work());
+         for target in self.plans.iter() {
+             let output = if let Some(step) = &step { step.output(target.relation) } else {
+@@ -123,7 +134,7 @@
+                 bound.output
+             };
+             // Reserve separate logical mutation/order/placement coordinates
+-            // and a row payload envelope. For Text, exact preview counts
++            // and a row payload envelope. For non-fixed values, exact preview counts
+             // the encoded before/after cells outside FIFO. Before bootstrap
+             // the physical byte bound covers all source-derived cells,
+             // including projections which duplicate the same input column.
+@@ -131,29 +142,45 @@
+             cost.coordinates = cost.coordinates.checked_add(output.checked_mul(4)?)?;
+             let row_bytes = target.width.checked_mul(32)?.checked_add(128)?;
+             let fixed_bytes = u64::try_from(output.checked_mul(row_bytes)?).ok()?;
+-            let text_bytes=if target.text_columns==0||output==0{0}else if let Some(step)=&step{
+-                step.text_bytes1111(target.relation)
++            let variable_bytes=if target.variable_columns==0||output==0{0}else if let Some(step)=&step{
++                step.variable_bytes1112(target.relation)
+             }else{
+-                source_cell_bytes1111?.checked_mul(u64::try_from(target.text_columns).ok()?)?.checked_mul(2)?.checked_mul(u64::try_from(output).ok()?)?
++                source_cell_bytes1112?.checked_mul(u64::try_from(target.variable_columns).ok()?)?.checked_mul(2)?.checked_mul(u64::try_from(output).ok()?)?
+             };
+-            cost.bytes = cost.bytes.checked_add(fixed_bytes)?.checked_add(text_bytes)?;
++            cost.bytes = cost.bytes.checked_add(fixed_bytes)?.checked_add(variable_bytes)?;
+             cost.work = cost.work.checked_add(output.checked_mul(4)?)?;
+         }
+         if graph_work > self.graph_work_left { return None; }
+         cost.work = cost.work.checked_add(graph_work)?;
+-        Some((cost, NonlinearCharge1107 { revision: record.target_revision, counts, graph_work, source_cell_bytes1111, step }))
++        Some((cost, NonlinearCharge1107 { revision: record.target_revision, counts, graph_work, source_cell_bytes1112, step }))
+     }
+     fn commit(&mut self, charge: NonlinearCharge1107) {
+         self.revision = charge.revision;
+         self.counts = charge.counts;
+         self.graph_work_left -= charge.graph_work;
+-        self.source_cell_bytes1111 = charge.source_cell_bytes1111;
++        self.source_cell_bytes1112 = charge.source_cell_bytes1112;
+         if let Some(step) = charge.step { self.exact.as_mut().expect("ready lease graph").commit(step); }
+     }
+ }
+ 
+ #[derive(Debug)]
++struct LeaseRecordCharge1112 {
++    source: RevisionId,
++    target: RevisionId,
++    id: kernel_change::RevisionEffectId,
++    cost: AdmissionCost1098,
++    graph_work: usize,
++}
++
++#[derive(Debug)]
+ struct AdmissionLeaseState1098 {
++    // Outstanding committed source suffix only. A fully synced private target
++    // prefix retires its debt. The WAL remains the sole durable record owner.
++    anchor1112: RevisionId,
++    charges1112: Vec<LeaseRecordCharge1112, cfmd_allocator::MetadataAllocation>,
++    closed_at1112: Option<std::time::Instant>,
++    holder_samples1112: Option<Vec<u64,cfmd_allocator::MetadataAllocation>>,
++    retired_records1112: usize,
+     remaining: AdmissionCost1098,
+     fanout: usize,
+     nonlinear: Option<NonlinearAdmission1107>,
+@@ -161,6 +188,58 @@
+     waiting: bool,
+     yield_to_writer: bool,
+ }
++impl AdmissionLeaseState1098 {
++    fn close1112(&mut self) {
++        if !self.closed {
++            self.closed_at1112 = self.holder_samples1112.as_ref().map(|_|std::time::Instant::now());
++            self.closed = true;
++        }
++    }
++    fn record_charge1112(&mut self, charge: LeaseRecordCharge1112) {
++        assert_eq!(charge.source, self.charges1112.last().map_or(self.anchor1112, |c| c.target));
++        assert!(charge.target > charge.source);
++        self.remaining.consume(charge.cost);
++        self.charges1112.push(charge);
++    }
++    fn covers_suffix1112(&self, source: RevisionId, target: RevisionId,
++        records: &[Arc<DurableRevisionEffectRecord>]) -> bool {
++        if source < self.anchor1112 || target < source { return false; }
++        let mut cursor = source;
++        let mut charges = self.charges1112.iter().skip_while(|charge| charge.target <= source);
++        for record in records {
++            let Some(charge) = charges.next() else { return false; };
++            if charge.source != cursor || charge.source != record.source_revision
++                || charge.target != record.target_revision || charge.id != record.id
++                || record.validate_identity().is_err() { return false; }
++            cursor = charge.target;
++        }
++        cursor == target && target == self.charges1112.last().map_or(self.anchor1112, |c| c.target)
++            && charges.next().is_none()
++    }
++    // Caller has the active holder turn and a fully synced target image of
++    // `prefix`. Later committed records stay charged. Never reopen a closed
++    // lease: its parked FIFO head must remain blocked until owner retirement.
++    fn retire_staged_prefix1112(&mut self, prefix: RevisionId)
++        -> Option<Vec<Arc<crate::direct_relation_root::OrderedQueryLeaseStep1107>, cfmd_allocator::MetadataAllocation>> {
++        if self.closed || prefix == self.anchor1112 { return None; }
++        let count = self.charges1112.iter().position(|charge| charge.target == prefix)
++            .expect("synced prefix belongs to admitted source lineage") + 1;
++        let graph_refund: usize = self.charges1112.iter().take(count).map(|c| c.graph_work).sum();
++        let retired = if let Some(owner) = self.nonlinear.as_mut() {
++            let retired = owner.exact.as_mut().expect("active graph after bootstrap").retire_prefix1112(prefix)
++                .expect("synced source prefix belongs to exact graph lineage");
++            owner.graph_work_left += graph_refund;
++            assert!(owner.graph_work_left <= 65_536);
++            retired
++        } else { Vec::new_in(cfmd_allocator::MetadataAllocation) };
++        for charge in &self.charges1112[..count] { self.remaining.refund1112(charge.cost); }
++        self.charges1112.rotate_left(count);
++        self.charges1112.truncate(self.charges1112.len() - count);
++        self.anchor1112 = prefix;
++        self.retired_records1112 += count;
++        Some(retired)
++    }
++}
+ #[derive(Debug, Default)]
+ struct AdmissionLane1098 {
+     active: bool,
+@@ -176,6 +255,7 @@
+ struct DurableAdmissionTurn1090<'a, T> {
+     owner: &'a DurableAdmission1090<T>,
+     holder: bool,
++    acquired1112: Option<std::time::Instant>,
+ }
+ impl<T> Drop for DurableAdmissionTurn1090<'_, T> {
+     fn drop(&mut self) {
+@@ -185,7 +265,12 @@
+         lane.active = false;
+         lane.holder = false;
+         if self.holder {
+-            if let Some(lease) = lane.lease.as_mut() { lease.yield_to_writer = true; }
++            if let Some(lease) = lane.lease.as_mut() {
++                lease.yield_to_writer = true;
++                if let (Some(samples),Some(start))=(&mut lease.holder_samples1112,self.acquired1112){
++                    samples.push(u64::try_from(start.elapsed().as_nanos()).unwrap_or(u64::MAX));
++                }
++            }
+         } else {
+             if let Some(lease) = lane.lease.as_mut() { lease.yield_to_writer = false; }
+             let next = self.owner.serving.fetch_add(1, SeqCst).wrapping_add(1);
+@@ -209,7 +294,7 @@
+         if lane.lease.is_none() { return; }
+         debug_assert!(lane.active && !lane.holder);
+         lane.active = false;
+-        lane.lease.as_mut().unwrap().closed = true;
++        lane.lease.as_mut().unwrap().close1112();
+         self.owner.lane_wake.notify_all();
+         while lane.active || lane.lease.is_some() { lane = self.owner.wait_lane1098(lane); }
+         lane.active = true;
+@@ -220,19 +305,28 @@
+     fn drop(&mut self) {
+         let mut lane = self.owner.lane1098();
+         debug_assert!(!lane.holder);
+-        lane.lease.as_mut().unwrap().closed = true;
++        lane.lease.as_mut().unwrap().close1112();
+         self.owner.lane_wake.notify_all();
+         while lane.active { lane = self.owner.wait_lane1098(lane); }
+-        let retired = lane.lease.take();
++        let mut retired = lane.lease.take();
++        let closed_ns = retired.as_ref().and_then(|state|state.closed_at1112).map_or(0,|time|time.elapsed().as_nanos());
+         self.owner.lane_wake.notify_all();
+         drop(lane);
++        if let Some(state)=retired.as_mut(){
++            if let Some(samples)=state.holder_samples1112.as_mut(){
++                samples.sort_unstable();
++                let p99=samples.len().saturating_mul(99).div_ceil(100).saturating_sub(1);
++                eprintln!("CONT1112_LEASE closed_ns={} max_holder_ns={} p99_holder_ns={} holder_turns={} retired_records={} outstanding_records={}",
++                    closed_ns,samples.last().copied().unwrap_or(0),samples.get(p99).copied().unwrap_or(0),samples.len(),state.retired_records1112,state.charges1112.len());
++            }
++        }
+         drop(retired);
+     }
+ }
+ impl<'a,T> MigrationAdmissionLease1098<'a,T> {
+     fn close1098(&self) {
+         let mut lane = self.owner.lane1098();
+-        lane.lease.as_mut().unwrap().closed = true;
++        lane.lease.as_mut().unwrap().close1112();
+         self.owner.lane_wake.notify_all();
+     }
+     fn enter1098(&self) -> DurableAdmissionTurn1090<'a,T> {
+@@ -248,7 +342,17 @@
+         lane.lease.as_mut().unwrap().waiting = false;
+         lane.active = true;
+         lane.holder = true;
+-        DurableAdmissionTurn1090 { owner: self.owner, holder: true }
++        let acquired1112=lane.lease.as_ref().unwrap().holder_samples1112.as_ref().map(|_|std::time::Instant::now());
++        DurableAdmissionTurn1090 { owner: self.owner, holder: true, acquired1112 }
++    }
++    fn covers_suffix1112(&self, source: RevisionId, target: RevisionId, records: &[Arc<DurableRevisionEffectRecord>]) -> bool {
++        self.owner.lane1098().lease.as_ref().is_some_and(|lease| lease.covers_suffix1112(source, target, records))
++    }
++    fn retire_staged_prefix1112(&self, prefix: RevisionId)
++        -> Option<Vec<Arc<crate::direct_relation_root::OrderedQueryLeaseStep1107>, cfmd_allocator::MetadataAllocation>> {
++        let mut lane = self.owner.lane1098();
++        assert!(lane.active && lane.holder);
++        lane.lease.as_mut().expect("live migration lease").retire_staged_prefix1112(prefix)
+     }
+     fn is_closed1108(&self) -> bool { self.owner.lane1098().lease.as_ref().is_some_and(|lease| lease.closed) }
+     fn has_nonlinear1107(&self) -> bool { self.owner.lane1098().lease.as_ref().is_some_and(|l| l.nonlinear.is_some()) }
+@@ -261,7 +365,7 @@
+ struct DurableAdmissionGuard1090<'a, T> {
+     store: MutexGuard<'a, T>,
+     _turn: DurableAdmissionTurn1090<'a, T>,
+-    pending_charge: Option<(AdmissionCost1098, Option<NonlinearCharge1107>)>,
++    pending_charge: Option<(LeaseRecordCharge1112, Option<NonlinearCharge1107>)>,
+     finite_query_preview1107: Option<Arc<PreparedFiniteQueryPreview1107>>,
+ }
+ impl<T> std::ops::Deref for DurableAdmissionGuard1090<'_, T> {
+@@ -312,7 +416,7 @@
+         let mut lane = self.lane1098();
+         loop {
+             if let Some(lease) = lane.lease.as_mut() {
+-                if !supported { lease.closed = true; self.lane_wake.notify_all(); }
++                if !supported { lease.close1112(); self.lane_wake.notify_all(); }
+                 if lease.closed || lease.waiting && !lease.yield_to_writer || lane.active {
+                     lane = self.wait_lane1098(lane); continue;
+                 }
+@@ -320,18 +424,20 @@
+             break;
+         }
+         lane.active = true;
+-        DurableAdmissionTurn1090 { owner: self, holder: false }
++        DurableAdmissionTurn1090 { owner: self, holder: false, acquired1112: None }
+     }
+     fn begin_lease1098<'a>(&'a self, turn: &DurableAdmissionTurn1090<'_,T>, fanout: usize) -> MigrationAdmissionLease1098<'a,T> {
+-        self.begin_lease1107(turn, fanout, None)
+-    }
+-    fn begin_lease1107<'a>(&'a self, turn: &DurableAdmissionTurn1090<'_,T>, fanout: usize, nonlinear: Option<NonlinearAdmission1107>) -> MigrationAdmissionLease1098<'a,T> {
++        self.begin_lease1107(turn, fanout, None, RevisionId::new(0))
++    }
++    fn begin_lease1107<'a>(&'a self, turn: &DurableAdmissionTurn1090<'_,T>, fanout: usize, nonlinear: Option<NonlinearAdmission1107>, source: RevisionId) -> MigrationAdmissionLease1098<'a,T> {
+         debug_assert!(std::ptr::eq(self,turn.owner) && !turn.holder);
+         let mut lane = self.lane1098();
+         assert!(lane.active && lane.lease.is_none());
+         lane.lease = Some(AdmissionLeaseState1098 {
+-            remaining: AdmissionCost1098 { records: MIGRATION_SUFFIX_RECORDS1090, coordinates: MIGRATION_SUFFIX_MUTATIONS1090,
+-                bytes: MIGRATION_SUFFIX_BYTES1090, work: MIGRATION_SUFFIX_FANOUT_UNITS1090 },
++            anchor1112: source,
++            charges1112: Vec::with_capacity_in(MIGRATION_SUFFIX_RECORDS1090, cfmd_allocator::MetadataAllocation),
++            closed_at1112: None, holder_samples1112: std::env::var_os("CFMD_MIGRATION_TIMING1112").map(|_|Vec::new_in(cfmd_allocator::MetadataAllocation)), retired_records1112: 0,
++            remaining: AdmissionCost1098::capacity1112(),
+             fanout, nonlinear, closed: false, waiting: false, yield_to_writer: false,
+         });
+         MigrationAdmissionLease1098 { owner: self }
+@@ -354,7 +460,7 @@
+             .map_err(|_| DurableAdmissionError1090)?;
+         lane.active = true;
+         drop(lane);
+-        let turn = DurableAdmissionTurn1090 { owner: self, holder: false };
++        let turn = DurableAdmissionTurn1090 { owner: self, holder: false, acquired1112: None };
+         let store = self.store.try_lock().map_err(|_| DurableAdmissionError1090)?;
+         Ok(DurableAdmissionGuard1090 { store, _turn: turn, pending_charge: None, finite_query_preview1107: None })
+     }
+@@ -364,7 +470,7 @@
+         let lane = self._turn.owner.lane1098();
+         let lease = lane.lease.as_ref()?;
+         let owner = lease.nonlinear.as_ref()?;
+-        Some(FiniteQueryPreviewPin1107 { plans: Arc::clone(&owner.plans), graph: owner.exact.as_ref()?.clone(),
++        Some(FiniteQueryPreviewPin1107 { plans: Arc::clone(&owner.plans), graph: owner.exact.as_ref()?.graph_pin1112(),
+             registry: owner.registry.clone(), limit: owner.graph_work_left.min(lease.remaining.work) })
+     }
+     /// A lease can activate or retire while the finite candidate is forming.
+@@ -387,7 +493,7 @@
+         let lower = AdmissionCost1098 { records: 1, coordinates, bytes: 0,
+             work: coordinates.saturating_mul(lease.fanout.max(1)) };
+         if lower.fits(lease.remaining) { return true; }
+-        lease.closed = true;
++        lease.close1112();
+         owner.lane_wake.notify_all();
+         false
+     }
+@@ -408,10 +514,11 @@
+                 Some(owner) => owner.preview(record, cost, prepared).map(|(cost, charge)| (cost, Some(charge))),
+                 None => Some((cost, None)),
+             });
+-            if let Some(cost) = cost.filter(|(cost, _)| cost.fits(lease.remaining)) {
+-                charge = Some(cost); Ok(())
++            if let Some((cost, nonlinear)) = cost.filter(|(cost, _)| cost.fits(lease.remaining)) {
++                charge = Some((LeaseRecordCharge1112 { source: record.source_revision, target: record.target_revision,
++                    id: record.id, cost, graph_work: nonlinear.as_ref().map_or(0, |charge| charge.graph_work) }, nonlinear)); Ok(())
+             } else {
+-                lease.closed = true;
++                lease.close1112();
+                 owner.lane_wake.notify_all();
+                 Err(DurabilityError::Protocol { offset: 0, reason: ADMISSION_EXHAUSTED1098 })
+             }
+@@ -438,7 +545,9 @@
+         if let Some((cost, nonlinear)) = self.pending_charge.take() {
+             let mut lane = self._turn.owner.lane1098();
+             let lease = lane.lease.as_mut().expect("active ordinary turn protects charged lease");
+-            lease.remaining.consume(cost);
++            assert_eq!(cost.id, token.revision_effect_id());
++            assert_eq!(cost.target, token.target_revision());
++            lease.record_charge1112(cost);
+             if let Some(charge) = nonlinear { lease.nonlinear.as_mut().expect("charged graph owner").commit(charge); }
+         }
+         Ok(committed)
+--- a/crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs
++++ b/crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs
+@@ -3356,6 +3356,7 @@
+     preimages: Vec<kernel_durability::DurableRowLocalPreimage718>,
+     physical: crate::direct_relation_root::CertifiedMigrationReuse1086,
+     target: RuntimeRevisionBundle<kernel_revision::RowlessRevisionCandidate>,
++    transport1112: Arc<kernel_transport::SchemaMigrationTransport>,
+ }
+ 
+ /// One source-pinned row-local migration candidate and its exact rank bridge.
+@@ -3608,27 +3609,26 @@
+         program: &kernel_transport::SchemaMigrationProgram,
+         registry: &kernel_semantics::SemanticRegistry,
+     ) -> Option<Option<NonlinearAdmission1107>> {
+-        let scalar = |schema: &kernel_schema::Schema| {
++        let relation_only = |schema: &kernel_schema::Schema| {
+             schema.fields().next().is_none() && schema.objects().next().is_none()
+-                && schema.relations().all(|relation| relation.columns.iter()
+-                    .all(|column| matches!(column, kernel_schema::TypeExpr::Scalar(
+-                        kernel_schema::ScalarType::Unit | kernel_schema::ScalarType::Bool |
+-                        kernel_schema::ScalarType::I64 | kernel_schema::ScalarType::F64 | kernel_schema::ScalarType::Text))))
++                && schema.relations().all(|relation|relation.columns.iter().all(crate::direct_relation_root::source_derived_type1112))
+         };
+         if !(source.root().durable_physical_artifact_specs().iter().all(|a| matches!(a, DurablePhysicalArtifactSpec::RelationLayout { .. }))
+-            && scalar(&source.source_semantic_context460().schema)
+-            && scalar(&program.target().schema)
++            && relation_only(&source.source_semantic_context460().schema)
++            && relation_only(&program.target().schema)
+             && program.field_rewrites().is_empty()) { return None; }
+         let Ok(transport) = program.verify(source.source_semantic_context460(), registry) else { return None; };
+-        let text_columns=|relation:&kernel_schema::RelationDef|relation.columns.iter().filter(|ty|matches!(ty,kernel_schema::TypeExpr::Scalar(kernel_schema::ScalarType::Text))).count();
+-        let variable=transport.source().schema.relations().any(|r|text_columns(r)!=0)||transport.target().schema.relations().any(|r|text_columns(r)!=0);
+-        // Restrict this extension to source-derived scalar Text Query and
+-        // unchanged passthrough leaves. Other rewrite classes can synthesize
+-        // variable-size payloads and need their own exact transfer contract.
++        let variable_columns=|relation:&kernel_schema::RelationDef|relation.columns.iter().filter(|ty|!matches!(ty,kernel_schema::TypeExpr::Scalar(
++            kernel_schema::ScalarType::Unit|kernel_schema::ScalarType::Bool|kernel_schema::ScalarType::I64|kernel_schema::ScalarType::F64))).count();
++        let variable=transport.source().schema.relations().any(|r|variable_columns(r)!=0)||transport.target().schema.relations().any(|r|variable_columns(r)!=0);
++        // Graph operators copy source cells or produce fixed-size numeric
++        // aggregates. Historical IDs and nonrecursive compound source values
++        // carry their complete canonical codec length; never admit live refs,
++        // RowLocal synthesis or specialized unary paths under this proof.
+         if variable && !source.root().materializations().is_empty(){return None;}
+-        let mut source_cell_bytes1111=variable.then_some(0u64);
+-        if let Some(bound)=source_cell_bytes1111.as_mut(){
+-            for def in transport.source().schema.relations().filter(|r|text_columns(r)!=0){
++        let mut source_cell_bytes1112=variable.then_some(0u64);
++        if let Some(bound)=source_cell_bytes1112.as_mut(){
++            for def in transport.source().schema.relations().filter(|r|variable_columns(r)!=0){
+                 let bytes=source.root().physical.relation(def.id)?.checkpoint_physical_len177().ok()?;
+                 *bound=(*bound).max(u64::try_from(bytes).ok()?);
+             }
+@@ -3690,14 +3690,14 @@
+                     // of input cardinalities. Bootstrap scans are still capped.
+                     if local.values().fold(0usize, |a,b| a.saturating_add(*b)) > 1_048_576 { return None; }
+                     let bound = kernel_query::OccurrenceAdmissionPlan1107::compile(&compiled).ok()??;
+-                    plans.push(NonlinearTargetPlan1111{relation:definition.id,plan:bound,width:definition.columns.len(),text_columns:text_columns(definition)});
++                    plans.push(NonlinearTargetPlan1111{relation:definition.id,plan:bound,width:definition.columns.len(),variable_columns:variable_columns(definition)});
+                 }
+             }
+         }
+         if variable&&plans.is_empty(){return None;}
+         Some(if plans.is_empty() { None } else { Some(NonlinearAdmission1107 {
+             revision: source.revision_id(), counts, plans: Arc::new(plans), graph_work_left: 65_536,
+-            source_cell_bytes1111, registry: registry.clone(), exact: None,
++            source_cell_bytes1112, registry: registry.clone(), exact: None,
+         }) })
+     }
+ 
+@@ -3871,11 +3871,16 @@
+                     .filter(|records| records.last().map_or(start, |r| r.target_revision) == head)
+                     .ok_or(DurableRuntimeCommitError::SchemaAwareTransitionUnavailable { revision: start })?)
+             } else { None };
++            if let (Some(lease), Some(prior), Some(records)) = (&lease, &previous, &suffix) {
++                if !lease.covers_suffix1112(prior.physical.source_revision1087(), source.source_revision_id460(), records) {
++                    return Err(DurableRuntimeCommitError::SchemaAwareTransitionUnavailable { revision: source.source_revision_id460() });
++                }
++            }
+             let binding = durable.pin_migration_prepare1090().map_err(DurableRuntimeCommitError::PrepareDurability)?;
+             if positive_progress && fixed_target.is_none() && attempt == 0 {
+                 if let Some(nonlinear) = Self::migration_progress_class1091(&source, program, &self.registry) {
+                     let fanout = Self::migration_work_fanout1099(&source, program);
+-                    lease = Some(self.durability.begin_lease1107(turn.as_ref().unwrap(), fanout, nonlinear));
++                    lease = Some(self.durability.begin_lease1107(turn.as_ref().unwrap(), fanout, nonlinear, source.source_revision_id460()));
+                 }
+             }
+             let leased_retry = attempt > 0 && lease.is_some();
+@@ -3897,7 +3902,7 @@
+         }
+ 
+         let _reservation_phase = fenced.then(|| cfmd_allocator::AllocationPhase::start("migration1098_residual_fence"));
+-        if let Some(records) = &suffix {
++        if let Some(records) = suffix.as_ref().filter(|_| lease.is_none()) {
+             let _phase = cfmd_allocator::AllocationPhase::start("migration1090_suffix_budget");
+             let fanout = Self::migration_work_fanout1099(&source, program);
+             if !migration_suffix_budget1090(records, fanout).map_err(DurableRuntimeCommitError::PrepareDurability)? {
+@@ -4068,10 +4073,14 @@
+                 if advanced && max_attempts.saturating_sub(attempt) <= 2 {
+                     if let Some(lease) = &lease { lease.close1098(); }
+                 }
++                let retired_steps1112 = if advanced && staged.is_ok() {
++                    lease.as_ref().and_then(|lease| lease.retire_staged_prefix1112(issued.prepared.source.source_revision_id460()))
++                } else { None };
+                 drop(live);
+                 drop(births);
+                 drop(durable);
+                 drop(turn.take());
++                drop(retired_steps1112);
+                 if !advanced && (lease.is_some() || positive_progress) {
+                     return Err(DurableRuntimeCommitError::SchemaAwareTransitionUnavailable { revision: issued.prepared.source.source_revision_id460() });
+                 }
+@@ -4079,6 +4088,7 @@
+                     previous = Some(CertifiedMigrationRetry1089 {
+                         preimages: row_local_preimages718,
+                         physical: issued.prepared.reuse1086, target: issued.prepared.target,
++                        transport1112: Arc::clone(&issued.prepared.transport1086),
+                     });
+                 }
+                 continue;
+@@ -4220,9 +4230,18 @@
+         {
+             return Err(PhysicalExecutionError::InvalidRevisionTransition.into());
+         }
+-        let transport = Arc::new(program
+-            .verify(source.source_semantic_context460(), &self.registry)
+-            .map_err(DurableRuntimeCommitError::MigrationTransport)?);
++        // `previous` is private to this invocation of the same immutable
++        // program. A changed source semantic context invalidates its proof.
++        let transport = if let Some(prior) = previous {
++            if prior.transport1112.source() != source.source_semantic_context460()
++                || prior.transport1112.target() != program.target() {
++                return Err(PhysicalExecutionError::InvalidRevisionTransition.into());
++            }
++            Arc::clone(&prior.transport1112)
++        } else {
++            Arc::new(program.verify(source.source_semantic_context460(), &self.registry)
++                .map_err(DurableRuntimeCommitError::MigrationTransport)?)
++        };
+         if sparse_required && (previous.is_none() || suffix.is_none_or(|records| records.is_empty())) {
+             return Err(DurableRuntimeCommitError::SchemaAwareTransitionUnavailable { revision: source_revision });
+         }
+--- a/crates/kernel-plan/src/test_parts/segment_07.rs
++++ b/crates/kernel-plan/src/test_parts/segment_07.rs
+@@ -23850,3 +23850,139 @@
+     cont1089_verify_semantic_oracle(final_head.root(),registry);
+     println!("CONT1110_DURABLE_HISTORY,base={base},endpoints={},cold_compacted,PASS",states.len());
+ }
++
++#[test]
++fn cont1112_rolling_credit_hot_group() {
++    let group_columns:&[usize]=&[];
++    const BATCH:usize=90;
++    for mode in 0..3_u64 {
++        let (context, registry, left, right, eq) = two_relation_context();
++        let base = 1_212_000 + mode*1000;
++        let out = sid(base+50);
++        let join = RelExpr::JoinEq { left:Box::new(RelExpr::Scan(left)), right:Box::new(RelExpr::Scan(right)), left_column:0, right_column:0, equivalence:eq };
++        let expr = RelExpr::Group { input:Box::new(join), group_columns:group_columns.to_vec(), group_equivalences:vec![eq;group_columns.len()], aggregate:kernel_query::AggregateSpec::Count { result_equivalence:eq } };
++        let ty=expr.typecheck(&context,&registry).unwrap();
++        let mut target=context.clone();target.schema=Schema::new(SchemaRevisionId::new(base+50));
++        target.schema.define_relation(RelationDef{id:out,columns:ty.columns,semantics:ty.semantics}).unwrap();
++        let program=kernel_transport::SchemaMigrationProgram::new(target.clone(),vec![],vec![kernel_transport::MigrationRelationRewrite::Query(kernel_transport::RelationRewrite{target_relation:out,transform:expr.clone()})]);
++        let dir=durable_test_dir(&format!("cont1112-rolling-group-{mode}-{group_columns:?}"));
++        let file=if mode==0{dir.clone()}else{dir.with_extension("cfmd")};
++        let encryption=if mode==2{kernel_durability::StorageEncryption::aes256_gcm_siv(kernel_durability::StorageEncryptionKey::try_new([0x68;32]).unwrap())}else{kernel_durability::StorageEncryption::None};
++        let storage=RuntimeStorageOptions::new(if mode==0{RuntimeDurabilityBackend::Directory}else{RuntimeDurabilityBackend::SingleFile}).with_encryption(encryption.clone());
++        let n=16usize;let rows=vec![vec![Value::I64(7)];n];
++        let mut model=kernel_model::FiniteModel::default();let mut physical=PhysicalStore::default();let mut layouts=BTreeMap::new();
++        for relation in [left,right]{model.relations.insert(relation,rows.clone());physical.install(relation,LayoutBinding::RECOVERY_ROW_STORE,NativeRelation::row_store(rows.clone())).unwrap();layouts.insert(relation,LayoutBinding::RECOVERY_ROW_STORE);}
++        let revision=kernel_revision::Revision::build(RevisionId::new(base),&context,&registry,kernel_model::DatabaseState{model,..Default::default()}).unwrap();
++        let bundle=RuntimeRevisionBundle::build(revision,physical,layouts,&[],&registry).unwrap();
++        let full=DurableRuntime::create_with_storage_options(bundle,&file,&registry,&storage).unwrap();full.checkpoint().unwrap();let native=full.into_rowless_authority().unwrap();
++        let complement=DurableMigrationComplement::from_capsule(kernel_lens::ComplementCapsule{source_schema:context.schema.revision,target_schema:target.schema.revision,lens_spec:kernel_lens::LensSpecId(sid(base+51)),semantic_pins:kernel_lens::SemanticManifestId(sid(base+52)),encoding_version:1,complement:Value::Unit},kernel_lens::ComplementRetention::Forever);
++        let expected_row=|count:usize|{let mut row=Vec::new();for _ in group_columns{row.push(Value::I64(7));}row.push(Value::I64(count as i64));vec![row]};
++        let mut seen=0;let mut handle=None;let mut graph_after_first=0;let mut writer_ns=Vec::new();
++        native.test_migrate_schema_progress1091(ClientTransactionId::new(u128::from(base+900)),&context,&program,&complement,5,|attempt,candidate|{
++            seen+=1;
++            let leaf=candidate.target.physical_direct_root().relation(out).unwrap();
++            let expected=expected_row(n*(n+BATCH*attempt));
++            assert_eq!(leaf.ordered().unwrap().into_iter().map(|(_,r)|r).collect::<Vec<_>>(),expected);
++            let h=leaf.occurrence().occurrence_handles_in_logical_order()[0];
++            if let Some(old)=handle {assert_eq!(old,h);} else {handle=Some(h);}
++            let credits=native.test_lease_remaining1098().unwrap();
++            let graph=native.test_nonlinear_lease1107().unwrap();assert!(graph.2);
++            println!("CONT1112_CREDIT mode={mode} attempt={attempt} records={} graph={}",credits.0,graph.1);
++            if attempt==4{return;}
++            assert_eq!(credits.0,if attempt==0{256}else{256-BATCH});
++            if attempt==1{graph_after_first=graph.1;}else if attempt>1{assert_eq!(graph.1,graph_after_first);}
++            for j in 0..BATCH{
++                let offset=(attempt*BATCH+j) as u64;
++                let start=std::time::Instant::now();
++                assert!(matches!(cont1108_exact_insert(&native,&context,&registry,left,RevisionId::new(base+offset),u128::from(base+offset+1),7,||{}).unwrap(),DurableRuntimeCommitOutcome::Committed(_)));
++                writer_ns.push(start.elapsed().as_nanos());
++            }
++            assert_eq!(native.test_lease_remaining1098().unwrap().0,credits.0-BATCH);
++        }).unwrap();assert_eq!(seen,5);drop(native);
++        writer_ns.sort_unstable();println!("CONT1112_WRITER mode={mode} samples={} median_ns={} p99_ns={} max_ns={}",writer_ns.len(),writer_ns[writer_ns.len()/2],writer_ns[(writer_ns.len()*99).div_ceil(100)-1],writer_ns.last().unwrap());
++        let open=||if mode==0{DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_rowless_authority(&file).unwrap()}else{DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_single_file_rowless_authority558(&file,&encryption).unwrap()};
++        let verify=|rt:&DurableRuntime<kernel_revision::RowlessRevisionCandidate>|{
++            let head=rt.snapshot().unwrap();assert_eq!(head.revision_id(),RevisionId::new(base+4*BATCH as u64+1));
++            assert_eq!(head.physical_direct_root().relation(out).unwrap().ordered().unwrap().into_iter().map(|(_,r)|r).collect::<Vec<_>>(),expected_row(n*(n+4*BATCH)));
++            cont1089_verify_semantic_oracle(head.root(),&registry);
++        };
++        let cold=open();verify(&cold);cold.checkpoint_rowless458().unwrap();cold.compact_obsolete_generations_rowless456().unwrap();drop(cold);let cold=open();verify(&cold);drop(cold);
++        if mode==0{std::fs::remove_dir_all(&file).unwrap()}else{std::fs::remove_file(&file).unwrap()};
++        println!("CONT1112_ROLLING_GROUP mode={mode} commits={} cold_compact=PASS",4*BATCH);
++    }
++}
++
++
++#[test]
++fn cont1112_typed_compound_query_lease_history() {
++    use kernel_schema::StructuralEquivalenceDef;
++    for mode in 0..3_u64 {
++        let base=1_213_000+mode*100;let left=sid(base+1);let right=sid(base+2);let out=sid(base+3);
++        let kind=sid(base+4);let nested_kind=sid(base+5);let eq=sid(base+6);let nested_eq=sid(base+7);let seq_eq=sid(base+8);
++        let mut registry=SemanticRegistry::default();let mut env=SemanticEnvironment::new(SemanticEnvId::new(base+9));
++        env.pin_module(eq,registry.install_equivalence(EquivalenceModule::HistoricalEntityIdExact(kind)));
++        env.pin_module(nested_eq,registry.install_equivalence(EquivalenceModule::HistoricalEntityIdExact(nested_kind)));
++        let cols=vec![TypeExpr::Scalar(ScalarType::HistoricalEntityId(kind)),TypeExpr::Seq(Box::new(TypeExpr::Scalar(ScalarType::HistoricalEntityId(nested_kind))))];
++        let mut schema=Schema::new(SchemaRevisionId::new(base+10));schema.define_structural_equivalence(seq_eq,StructuralEquivalenceDef::Seq{element:nested_eq}).unwrap();
++        for id in [left,right]{schema.define_relation(RelationDef{id,columns:cols.clone(),semantics:RelationSemantics::Bag{column_equivalences:vec![eq,seq_eq]}}).unwrap();}
++        let context=SemanticContext{schema,environment:env};
++        let expr=RelExpr::Union{left:Box::new(RelExpr::Scan(left)),right:Box::new(RelExpr::Scan(right))};
++        let ty=expr.typecheck(&context,&registry).unwrap();let mut target=context.clone();target.schema=Schema::new(SchemaRevisionId::new(base+11));
++        target.schema.define_structural_equivalence(seq_eq,StructuralEquivalenceDef::Seq{element:nested_eq}).unwrap();
++        target.schema.define_relation(RelationDef{id:out,columns:ty.columns,semantics:ty.semantics}).unwrap();
++        let program=kernel_transport::SchemaMigrationProgram::new(target.clone(),vec![],vec![kernel_transport::MigrationRelationRewrite::Query(kernel_transport::RelationRewrite{target_relation:out,transform:expr.clone()})]);
++        let dir=durable_test_dir(&format!("cont1112-typed-compound-{mode}"));let file=if mode==0{dir.clone()}else{dir.with_extension("cfmd")};
++        let encryption=if mode==2{kernel_durability::StorageEncryption::aes256_gcm_siv(kernel_durability::StorageEncryptionKey::try_new([0x74;32]).unwrap())}else{kernel_durability::StorageEncryption::None};
++        let storage=RuntimeStorageOptions::new(if mode==0{RuntimeDurabilityBackend::Directory}else{RuntimeDurabilityBackend::SingleFile}).with_encryption(encryption.clone());
++        let row=|id:u64,n:usize|vec![Value::HistoricalEntityId{entity_type:kind,id:EntityId::new(u128::from(id))},Value::Seq((0..n).map(|i|Value::HistoricalEntityId{entity_type:nested_kind,id:EntityId::new(u128::from(id)+(i%3)as u128)}).collect::<Vec<_>>().into())];
++        let l=row(1,2);let r=row(3,3);let boot=row(3,4);let exact=row(3,128);let updated=row(5,16);
++        let mut model=kernel_model::FiniteModel::default();let mut physical=PhysicalStore::default();let mut layouts=BTreeMap::new();
++        for (relation,rows) in [(left,vec![l.clone()]),(right,vec![r.clone()])]{model.relations.insert(relation,rows.clone());physical.install(relation,LayoutBinding::RECOVERY_ROW_STORE,NativeRelation::row_store(rows)).unwrap();layouts.insert(relation,LayoutBinding::RECOVERY_ROW_STORE);}
++        let revision=kernel_revision::Revision::build(RevisionId::new(base),&context,&registry,kernel_model::DatabaseState{model,..Default::default()}).unwrap();let bundle=RuntimeRevisionBundle::build(revision,physical,layouts,&[],&registry).unwrap();
++        let full=DurableRuntime::create_with_storage_options(bundle,&file,&registry,&storage).unwrap();full.checkpoint().unwrap();let native=full.into_rowless_authority().unwrap();
++        let complement=DurableMigrationComplement::from_capsule(kernel_lens::ComplementCapsule{source_schema:context.schema.revision,target_schema:target.schema.revision,lens_spec:kernel_lens::LensSpecId(sid(base+12)),semantic_pins:kernel_lens::SemanticManifestId(sid(base+13)),encoding_version:1,complement:Value::Unit},kernel_lens::ComplementRetention::Forever);
++        let expected=vec![updated.clone(),boot.clone(),r.clone(),exact.clone()];let mut exact_spend=0u64;
++        let finite=|source,relation,created:Vec<Vec<Value>>,updated|native.issue_source_issued_finite_effect657(RevisionId::new(source),RevisionId::new(source+1),&[crate::SourceIssuedFiniteRelationEdit657{relation,removed:vec![],updated,created}]).unwrap();
++        let insert_boot=||{let effect=finite(base,left,vec![boot.clone()],vec![]);assert!(!native.test_nonlinear_lease1107().unwrap().2);assert!(matches!(native.commit_source_issued_finite655(ClientTransactionId::new(u128::from(base+20)),&effect).unwrap(),DurableRuntimeCommitOutcome::Committed(_)));};
++        let mut attempts=0;
++        native.test_migrate_schema_progress1107(ClientTransactionId::new(u128::from(base+21)),&context,&program,&complement,insert_boot,|attempt,candidate|{
++            attempts+=1;assert!(native.test_nonlinear_lease1107().unwrap().2);
++            if attempt==0{
++                let before=native.test_lease_remaining1098().unwrap();
++                let delta=RelationDelta{inserted:vec![exact.clone()],removed:vec![],result_type:RelExpr::Scan(right).typecheck(&context,&registry).unwrap()};
++                let tx=ClientTransactionId::new(u128::from(base+22));
++                let commit=||native.test_commit_exact_prepared1108(tx,RevisionId::new(base+1),context.revision(),&[RevisionRelationMutation{relation:right,delta:&delta,object_field_writes:&[],authorization:kernel_durability::DurableRelationAuthorization::default()}],&DurableModelDelta::default(),||{});
++                assert!(matches!(commit().unwrap(),DurableRuntimeCommitOutcome::Committed(_)));
++                let after=native.test_lease_remaining1098().unwrap();let wire=native.test_source_wire1111(RevisionId::new(base+1),RevisionId::new(base+2));
++                exact_spend=before.2-after.2;assert_eq!(exact_spend,wire+192+exact.iter().map(|v|kernel_durability::checkpoint_value_encoded_len(v).unwrap()as u64).sum::<u64>());
++                assert!(matches!(commit().unwrap(),DurableRuntimeCommitOutcome::AlreadyCommitted{..}));assert_eq!(native.test_lease_remaining1098(),Some(after));
++                let latest=native.snapshot().unwrap();let h=latest.physical_direct_root().relation(left).unwrap().occurrence().occurrence_handle_at_position(0).unwrap();
++                let effect=finite(base+2,left,vec![],vec![(h,l.clone(),updated.clone())]);
++                let before=native.test_lease_remaining1098().unwrap();let tx=ClientTransactionId::new(u128::from(base+23));
++                assert!(matches!(native.commit_source_issued_finite655(tx,&effect).unwrap(),DurableRuntimeCommitOutcome::Committed(_)));
++                let after=native.test_lease_remaining1098().unwrap();let wire=native.test_source_wire1111(RevisionId::new(base+2),RevisionId::new(base+3));
++                assert_eq!(before.2-after.2,wire+192+l.iter().chain(updated.iter()).map(|v|kernel_durability::checkpoint_value_encoded_len(v).unwrap()as u64).sum::<u64>());
++                assert!(matches!(native.commit_source_issued_finite655(tx,&effect).unwrap(),DurableRuntimeCommitOutcome::AlreadyCommitted{..}));assert_eq!(native.test_lease_remaining1098(),Some(after));
++            }else{
++                assert_eq!(attempt,1);let leaf=candidate.target.physical_direct_root().relation(out).unwrap();assert_eq!(leaf.ordered().unwrap().into_iter().map(|(_,r)|r).collect::<Vec<_>>(),expected);
++                assert!(leaf.occurrence().occurrence_handles_in_logical_order().windows(2).any(|w|w[0]>w[1]));
++            }
++        }).unwrap();assert_eq!(attempts,2);
++        let migrated=native.snapshot().unwrap();let leaf=migrated.physical_direct_root().relation(out).unwrap();let handles=leaf.occurrence().occurrence_handles_in_logical_order();
++        assert_eq!(leaf.occurrence().typed_entity_positions(0,kind,EntityId::new(3)),vec![1,2,3]);
++        assert!(leaf.occurrence().typed_entity_positions(0,nested_kind,EntityId::new(3)).is_empty());
++        let effect=native.issue_source_issued_finite_effect657(migrated.revision_id(),RevisionId::new(base+5),&[crate::SourceIssuedFiniteRelationEdit657{relation:out,removed:vec![(handles[1],boot.clone()),(handles[2],r.clone())],updated:vec![],created:vec![]}]).unwrap();
++        assert!(matches!(native.commit_source_issued_finite655(ClientTransactionId::new(u128::from(base+24)),&effect).unwrap(),DurableRuntimeCommitOutcome::Committed(_)));
++        let verify=|rt:&DurableRuntime<kernel_revision::RowlessRevisionCandidate>|{
++            let pinned=rt.snapshot().unwrap();assert_eq!(pinned.revision_id(),RevisionId::new(base+5));
++            let (source,reg,_)=rt.historical_read1043(&pinned,RevisionId::new(base+4)).unwrap();
++            let scan=RelExpr::Scan(out).prepare(&target,&reg).unwrap().evaluate(&source,&target,&reg).unwrap();assert_eq!(scan.rows(),&expected);
++            for v in &expected{let filter=RelExpr::FilterEqConst{input:Box::new(RelExpr::Scan(out)),column:0,value:v[0].clone(),equivalence:eq};let result=filter.prepare(&target,&reg).unwrap().evaluate(&source,&target,&reg).unwrap();assert_eq!(result.rows(),&expected.iter().filter(|r|r[0]==v[0]).cloned().collect::<Vec<_>>());}
++            assert_eq!(pinned.physical_direct_root().relation(out).unwrap().ordered().unwrap().into_iter().map(|(_,r)|r).collect::<Vec<_>>(),vec![updated.clone(),exact.clone()]);
++            cont1089_verify_semantic_oracle(pinned.root(),&registry);
++        };
++        verify(&native);drop(migrated);native.checkpoint_rowless458().unwrap();native.compact_obsolete_generations_rowless456().unwrap();drop(native);
++        let cold=if mode==0{DurableRuntime::open_rowless_authority(&file).unwrap()}else{DurableRuntime::open_single_file_rowless_authority558(&file,&encryption).unwrap()};verify(&cold);drop(cold);
++        if mode==0{std::fs::remove_dir_all(&file).unwrap()}else{std::fs::remove_file(&file).unwrap()};println!("CONT1112_TYPED_COMPOUND mode={mode} exact_bytes={exact_spend} cold_historical=PASS");
++    }
++}

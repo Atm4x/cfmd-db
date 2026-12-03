@@ -1,0 +1,134 @@
+factor-set.report
+total runtime: 23.62s.
+calls to allocation functions: 6331321 (268003/s)
+temporary memory allocations: 794817 (33644/s)
+peak heap memory consumption: 37.46M
+peak RSS (including heaptrack overhead): 141.61M
+total memory leaked: 964B
+
+
+final.report
+total runtime: 17.08s.
+calls to allocation functions: 3171215 (185668/s)
+temporary memory allocations: 219103 (12828/s)
+peak heap memory consumption: 10.27M
+peak RSS (including heaptrack overhead): 108.53M
+total memory leaked: 964B
+
+
+scalar-public.report
+total runtime: 1.24s.
+calls to allocation functions: 1987968 (1600618/s)
+temporary memory allocations: 48148 (38766/s)
+peak heap memory consumption: 13.92M
+peak RSS (including heaptrack overhead): 37.75M
+total memory leaked: 548B
+
+
+factor-set.strace
+  0.70    0.002225          23        95           fsync
+  0.04    0.000139           9        14           fdatasync
+
+final.strace
+  3.98    0.013233           6      2198           fdatasync
+  0.36    0.001199          10       115           fsync
+
+factor-set-print.exit: 0
+
+factor-set-strace.exit: 0
+
+factor-set.exit: 0
+
+final-print.exit: 0
+
+final-strace.exit: 0
+
+final.exit: 0
+
+scalar-public-print.exit: 0
+
+scalar-public.exit: 0
+
+Native allocator phase samples (not global heap):
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=1688108 alloc=1 grow=2 shrink=0 free=1 requested=1792 adopted=0 live_before=1672392 live_after=1672392 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=903368 alloc=1 grow=2 shrink=0 free=1 requested=1792 adopted=0 live_before=1672392 live_after=1672392 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=868806 alloc=1 grow=2 shrink=0 free=1 requested=1792 adopted=0 live_before=1672392 live_after=1672392 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=1226524 alloc=1 grow=2 shrink=0 free=1 requested=1792 adopted=0 live_before=1672392 live_after=1672392 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=1220645 alloc=1 grow=2 shrink=0 free=1 requested=1792 adopted=0 live_before=1672392 live_after=1672392 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=860745 alloc=1 grow=2 shrink=0 free=1 requested=1792 adopted=0 live_before=1672392 live_after=1672392 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=856528 alloc=1 grow=2 shrink=0 free=1 requested=1792 adopted=0 live_before=1672392 live_after=1672392 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=962117 alloc=1 grow=2 shrink=0 free=1 requested=1792 adopted=0 live_before=1672392 live_after=1672392 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1119_observation_derivative domain=native elapsed_ns=2083 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=1684408 live_after=1684408 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1119_observation_derivative domain=native elapsed_ns=551 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=1684408 live_after=1684408 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1119_observation_derivative domain=native elapsed_ns=319490 alloc=2 grow=0 shrink=0 free=2 requested=96 adopted=0 live_before=1684408 live_after=1684408 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1119_observation_derivative domain=native elapsed_ns=64146 alloc=1 grow=0 shrink=0 free=1 requested=48 adopted=0 live_before=1684408 live_after=1684408 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=1273325 alloc=3 grow=3 shrink=0 free=3 requested=3936 adopted=0 live_before=1684408 live_after=1684408 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1119_observation_derivative domain=native elapsed_ns=1314096 alloc=3 grow=3 shrink=0 free=3 requested=3936 adopted=0 live_before=1684408 live_after=1684408 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1119_observation_derivative domain=native elapsed_ns=69345 alloc=2 grow=0 shrink=0 free=2 requested=96 adopted=0 live_before=1684408 live_after=1684408 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=984250 alloc=2 grow=3 shrink=0 free=2 requested=3888 adopted=0 live_before=1684408 live_after=1684408 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1119_observation_derivative domain=native elapsed_ns=1024490 alloc=2 grow=3 shrink=0 free=2 requested=3888 adopted=0 live_before=1684408 live_after=1684408 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=976589 alloc=2 grow=3 shrink=0 free=2 requested=3888 adopted=0 live_before=1684408 live_after=1684408 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1119_observation_derivative domain=native elapsed_ns=1004070 alloc=2 grow=3 shrink=0 free=2 requested=3888 adopted=0 live_before=1684408 live_after=1684408 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=1239754 alloc=2 grow=3 shrink=0 free=2 requested=3888 adopted=0 live_before=1684408 live_after=1684408 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1119_observation_derivative domain=native elapsed_ns=1268588 alloc=2 grow=3 shrink=0 free=2 requested=3888 adopted=0 live_before=1684408 live_after=1684408 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=934295 alloc=1 grow=2 shrink=0 free=1 requested=1792 adopted=0 live_before=1688816 live_after=1688816 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=664239 alloc=1 grow=2 shrink=0 free=1 requested=1792 adopted=0 live_before=1688816 live_after=1688816 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=608896 alloc=1 grow=2 shrink=0 free=1 requested=1792 adopted=0 live_before=1688816 live_after=1688816 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=900544 alloc=1 grow=2 shrink=0 free=1 requested=1792 adopted=0 live_before=1688816 live_after=1688816 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=703558 alloc=1 grow=2 shrink=0 free=1 requested=1792 adopted=0 live_before=1688816 live_after=1688816 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=614564 alloc=1 grow=2 shrink=0 free=1 requested=1792 adopted=0 live_before=1688816 live_after=1688816 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=637149 alloc=1 grow=2 shrink=0 free=1 requested=1792 adopted=0 live_before=1688816 live_after=1688816 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=791600 alloc=1 grow=2 shrink=0 free=1 requested=1792 adopted=0 live_before=1688816 live_after=1688816 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1119_observation_derivative domain=native elapsed_ns=2333 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=1685776 live_after=1685776 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1119_observation_derivative domain=native elapsed_ns=511 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=1685776 live_after=1685776 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1119_observation_derivative domain=native elapsed_ns=178559 alloc=2 grow=0 shrink=0 free=2 requested=96 adopted=0 live_before=1685776 live_after=1685776 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1119_observation_derivative domain=native elapsed_ns=78728 alloc=1 grow=0 shrink=0 free=1 requested=48 adopted=0 live_before=1685776 live_after=1685776 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=949518 alloc=3 grow=3 shrink=0 free=3 requested=3936 adopted=0 live_before=1685776 live_after=1685776 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1119_observation_derivative domain=native elapsed_ns=977280 alloc=3 grow=3 shrink=0 free=3 requested=3936 adopted=0 live_before=1685776 live_after=1685776 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1119_observation_derivative domain=native elapsed_ns=63435 alloc=2 grow=0 shrink=0 free=2 requested=96 adopted=0 live_before=1685776 live_after=1685776 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=1210670 alloc=2 grow=3 shrink=0 free=2 requested=3888 adopted=0 live_before=1685776 live_after=1685776 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1119_observation_derivative domain=native elapsed_ns=1255608 alloc=2 grow=3 shrink=0 free=2 requested=3888 adopted=0 live_before=1685776 live_after=1685776 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=1120445 alloc=2 grow=3 shrink=0 free=2 requested=3888 adopted=0 live_before=1685776 live_after=1685776 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1119_observation_derivative domain=native elapsed_ns=1156780 alloc=2 grow=3 shrink=0 free=2 requested=3888 adopted=0 live_before=1685776 live_after=1685776 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=1146113 alloc=2 grow=3 shrink=0 free=2 requested=3888 adopted=0 live_before=1685776 live_after=1685776 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1119_observation_derivative domain=native elapsed_ns=1191852 alloc=2 grow=3 shrink=0 free=2 requested=3888 adopted=0 live_before=1685776 live_after=1685776 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=1180075 alloc=1 grow=2 shrink=0 free=1 requested=1792 adopted=0 live_before=674472 live_after=674472 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=950219 alloc=1 grow=2 shrink=0 free=1 requested=1792 adopted=0 live_before=674472 live_after=674472 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=832521 alloc=1 grow=2 shrink=0 free=1 requested=1792 adopted=0 live_before=674472 live_after=674472 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=971451 alloc=1 grow=2 shrink=0 free=1 requested=1792 adopted=0 live_before=674472 live_after=674472 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=751419 alloc=1 grow=2 shrink=0 free=1 requested=1792 adopted=0 live_before=680096 live_after=680096 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=921586 alloc=1 grow=2 shrink=0 free=1 requested=1792 adopted=0 live_before=680096 live_after=680096 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=787264 alloc=1 grow=2 shrink=0 free=1 requested=1792 adopted=0 live_before=680096 live_after=680096 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=758079 alloc=1 grow=2 shrink=0 free=1 requested=1792 adopted=0 live_before=680096 live_after=680096 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=296937 alloc=1 grow=0 shrink=0 free=1 requested=256 adopted=0 live_before=1669952 live_after=1669952 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=264077 alloc=1 grow=0 shrink=0 free=1 requested=256 adopted=0 live_before=1669952 live_after=1669952 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=212088 alloc=1 grow=0 shrink=0 free=1 requested=256 adopted=0 live_before=1669952 live_after=1669952 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=400322 alloc=1 grow=0 shrink=0 free=1 requested=256 adopted=0 live_before=1669952 live_after=1669952 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=327573 alloc=1 grow=0 shrink=0 free=1 requested=256 adopted=0 live_before=1669952 live_after=1669952 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=227672 alloc=1 grow=0 shrink=0 free=1 requested=256 adopted=0 live_before=1669952 live_after=1669952 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=327272 alloc=1 grow=0 shrink=0 free=1 requested=256 adopted=0 live_before=1669952 live_after=1669952 peak_absolute=1928864 failures=0
+CONT1055_ALLOC_DOMAIN phase=factor1120_signed_ingress domain=native elapsed_ns=383236 alloc=1 grow=0 shrink=0 free=1 requested=256 adopted=0 live_before=1669952 live_after=1669952 peak_absolute=1928864 failures=0
+
+Scalar public inclusive allocation stacks:
+{
+  "total_stack_allocation_weight": 1987968,
+  "inclusive_overlapping_stack_counts": {
+    "stage_source_plan943": 1555136,
+    "SourcePlan4799mutations": 591136,
+    "SourcePlan47916causal_prefix489": 296888,
+    "canonical_source_relation_intent1042": 277000,
+    "ExactChange478": 276856,
+    "open_single_file_rowless_inner1027": 174303,
+    "replay_native_relation_wal_observed794": 153575,
+    "bind_durable_relation_history1085": 128936
+  },
+  "interpretation": "Inclusive allocation stack weights; not exclusive costs or CPU timing."
+}
+
+
+Profiler package SHA256 74ce93964ce3830164f2fad0c3eb8e6d7b0703df753684922361ade209de4e4f
+
+Binary hashes:
+20e16dd0e810ad439ec88636095c2113d3bfb4e13aab6c9437e66be111a2c966  /tmp/kp1120-forged
+8243c9d50a6b089e902e16e4b726c43033e11c6ce8cc8c41c3a4de4251186664  /tmp/kp1121-early
+10f90b8929d386c31428bb8dc1cca36074abe851d95fd61dbb197d8fefbd9526  /tmp/kp1121-final

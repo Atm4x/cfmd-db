@@ -1,0 +1,46 @@
+{
+  "PASS653_START_HERE.md": {
+    "before": "b912c48d8fc0d1b515796332524e31dbb818a90630dd9b93e7986a9dabf23192",
+    "after": "4eb14d7d05ba8ba0c692d7540a4aa9d2ab269fed0c6a871c46c94092f46507d8"
+  },
+  "crates/kernel-lifecycle/src/lib.rs": {
+    "before": "91e3d6344736ce11d8ee1aa8160933665dae7b25d99574814daab2c4cefb2f29",
+    "after": "70edf35fad1ebb36d131a840eec3e0b6fa6cd400c6a077718d731fc59eebe08c"
+  },
+  "crates/kernel-plan/src/direct_relation_root.rs": {
+    "before": "0654a674dbf5eb51d312d72b9ad64c8f7b5361fae5e02d6b00cdbb9aa6e22273",
+    "after": "a51a4e9c5c79ae51b1be315a92e8e16d7de9066525e257236769795e51af2ea4"
+  },
+  "crates/kernel-plan/src/runtime_impl/bundle/revision_build.rs": {
+    "before": "c31f58f99b40673773a2b6fc38f71be4447e20685d09ea4d4bc6bcc2c61dd678",
+    "after": "d958fb9b04d4830262b27fb356f2f8e95cec2365b396d1e6e8278b3e3df333fd"
+  },
+  "crates/kernel-plan/src/runtime_impl/durable/admission1090.rs": {
+    "before": "262ed18466e20909f654c7eefcf1b6bff8fd288a8073328399f8ab4a129ca798",
+    "after": "52f572529f307616fd038ee64aa643620af06c292204eb424f4116b0f173e078"
+  },
+  "crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs": {
+    "before": "c2a2c07fcd40434f4953e22f1389859f591acdf7d76eebbbf5198388a464987a",
+    "after": "cfb5ed9a3476360cc9172abf63a6cc76bd62a2fdf2cbc0ca6c76588f22990a6f"
+  },
+  "crates/kernel-plan/src/runtime_impl/owner_types.rs": {
+    "before": "4f4283dc78befa92fc911386ea8adaea3524f319c50e53c10a8206d13f3d3d80",
+    "after": "c6e6b096b1e40722e9835f5db4b7808e79fc569c8e7aae0e67b6c519d1e0cffe"
+  },
+  "crates/kernel-plan/src/test_parts/segment_07.rs": {
+    "before": "dc1e640600c9dd71eac1f278cfc17e04d5f3ed99fd972f8a6f778f2fe4963cc6",
+    "after": "bd37b6a6539c057531c2971b993d953fb4cf5d6fa178ab6d113a209123b9ffd0"
+  },
+  "crates/kernel-query/src/carrier_observation.rs": {
+    "before": "2dfd82e88a17e990e54ed3fa6e0d1b661699c4b86a95379e09f8b1ac3ab40cdf",
+    "after": "1890ba473ca7e5a80189395c4260827fbeaec0cabeeb9238412f048f5861fa91"
+  },
+  "crates/kernel-revision/src/lib.rs": {
+    "before": "6656327aba657bcc6ac06d3bb4a399b36b9327f0b0b505257e7e1cccab1e6088",
+    "after": "3454977998a7baee1e2af5ed98777640302a5717fe8cc0fc7bc62531451e6a58"
+  },
+  "crates/kernel-transport/src/typed.rs": {
+    "before": "fc6859892f6f32c9fdc0145828ce6ee00d8a28cfdfc6055a601007a752e49bcb",
+    "after": "0a249548fb0705315f2bbcff497e50f497bb96b338bdff39c049bfaeea5b0db0"
+  }
+}

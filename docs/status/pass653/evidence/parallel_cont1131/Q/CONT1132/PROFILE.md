@@ -1,0 +1,2 @@
+# Heaptrack / strace
+Matched CONT1131 tree: alloc 6236696, temporary 646276, peak heap 44.29 MB, RSS 126.22 MB. CONT1132 same fixture: 3136064, 976035, 44.73 MB, 130.30 MB. New graph: 2775145, 935180, 41.57 MB, 126.47 MB. Graph strace 59 fsync, 2 fdatasync. Native phase example alloc4099 grow10 requested524736; metadata48 requested1344. Full old signatures shared, prefix/fixed still allocated. Concurrent tests mean no isolated wall-time comparison. Raw logs separate.

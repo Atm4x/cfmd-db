@@ -35,7 +35,7 @@ impl<E: Object> Id<E> {
     pub const fn reference(self) -> Ref<E> {
         Ref {
             id: self,
-            context: None,
+            source_context470: None, speculative_context492: None,
         }
     }
 }
@@ -48,7 +48,8 @@ impl<E: Object> Id<E> {
 #[derive(Clone)]
 pub struct Ref<E: Object> {
     id: Id<E>,
-    context: Option<crate::ReadContext>,
+    source_context470: Option<crate::DetachedReadContext468>,
+    speculative_context492: Option<crate::SourceScopedRead488>,
 }
 
 impl<E: Object> std::fmt::Debug for Ref<E> {
@@ -56,7 +57,7 @@ impl<E: Object> std::fmt::Debug for Ref<E> {
         formatter
             .debug_struct("Ref")
             .field("id", &self.id.raw())
-            .field("bound", &self.context.is_some())
+            .field("bound", &(self.source_context470.is_some() || self.speculative_context492.is_some()))
             .finish()
     }
 }
@@ -90,7 +91,7 @@ impl<E: Object> Hash for Ref<E> {
 impl<E: Object> Ref<E> {
     #[must_use]
     pub const fn new(id: Id<E>) -> Self {
-        Self { id, context: None }
+        Self { id, source_context470: None, speculative_context492: None }
     }
 
     #[must_use]
@@ -100,43 +101,60 @@ impl<E: Object> Ref<E> {
 
     #[must_use]
     pub const fn is_bound(&self) -> bool {
-        self.context.is_some()
+        self.source_context470.is_some() || self.speculative_context492.is_some()
     }
 
     #[doc(hidden)]
-    pub fn __bind(&mut self, context: crate::ReadContext) {
-        self.context = Some(context);
+    /// Bind a decoded relationship to its immutable source-issued Physical/B1 view.
+    /// This is a *read-only* binding; it never retains a durable writer or full Revision.
+    #[doc(hidden)]
+    pub fn __bind_source_native470(&mut self, reader: crate::DetachedReadContext468) {
+        self.source_context470 = Some(reader);
+        self.speculative_context492 = None;
+    }
+
+    /// Bind this lazy Ref to exactly the accepted speculative Physical view.
+    #[doc(hidden)]
+    pub fn __bind_speculative492(&mut self, reader: crate::SourceScopedRead488) {
+        self.source_context470 = None;
+        self.speculative_context492 = Some(reader);
+    }
+
+    /// Typed read-only selector on the source-issued immutable Physical/B1 snapshot.
+    pub fn source_query471(&self) -> Result<crate::SourceObjectQuery471<E>> {
+        if self.speculative_context492.is_some() {
+            return Err(crate::Error::new(crate::ErrorKind::InvalidPlan,
+                "speculative Ref cannot construct a pinned SourceObjectQuery; use load()"));
+        }
+        let reader = self.source_context470.as_ref().ok_or_else(|| crate::Error::new(
+            crate::ErrorKind::InvalidPlan, "Ref<T> has no source-native read binding"))?;
+        crate::SourceObjectQuery471::exact(reader.clone(), self.id)
     }
 
     /// Builds a query for this exact relationship target without performing I/O yet.
-    pub fn query(&self) -> Result<crate::ObjectQuery<E>> {
-        let context = self.context.as_ref().ok_or_else(|| {
-            crate::Error::new(
-                crate::ErrorKind::InvalidPlan,
-                "Ref<T> is not bound to a database snapshot; materialize its owner through CFMD before traversing the relationship",
-            )
-        })?;
-        let set = context.objects::<E>()?;
-        let column = E::identity_column().ok_or_else(|| {
-            crate::Error::new(
-                crate::ErrorKind::InvalidSchema,
-                format!("relationship target {} has no identity", E::KEY),
-            )
-        })?;
-        let equivalence = set.relation().equivalence_at(column).ok_or_else(|| {
-            crate::Error::new(
-                crate::ErrorKind::InvalidSchema,
-                format!("relationship target {} identity has no equivalence", E::KEY),
-            )
-        })?;
-        let field =
-            crate::Field::<E, Id<E>>::__from_parts(set.relation().id(), column, equivalence);
-        Ok(set.query().where_(|_| field.eq(self.id)))
+    /// Construct a typed query against the same pinned Carrier-native authority as this Ref.
+    pub fn query(&self) -> Result<crate::SourceObjectQuery471<E>> {
+        if let Some(scoped) = &self.speculative_context492 {
+            return crate::SourceObjectQuery471::exact_scoped942(scoped.clone(), self.id);
+        }
+        self.source_query471()
     }
 
-    /// Explicitly materializes this relationship target at the owner's snapshot.
+    /// Materializes this relationship target from its pinned native source.
     pub fn load(&self) -> Result<E> {
-        self.query()?.one()
+        if let Some(reader) = &self.speculative_context492 {
+            return reader.get_object492(self.id)?.ok_or_else(|| crate::Error::new(
+                crate::ErrorKind::Cardinality, "speculative Ref target is absent"));
+        }
+        if let Some(reader) = &self.source_context470 {
+            return reader.source_objects469::<E>()?
+                .get(self.id)?
+                .map(crate::SourceObject469::into_value)
+                .ok_or_else(|| crate::Error::new(crate::ErrorKind::Cardinality,
+                    "source-bound Ref<T> targets an absent object in the pinned Physical root"));
+        }
+        Err(crate::Error::new(crate::ErrorKind::InvalidPlan,
+            "detached Ref<T> has no pinned Carrier Native read authority"))
     }
 }
 
@@ -182,6 +200,7 @@ impl<E: Object> ValueCodec for Ref<E> {
 }
 
 impl<E: Object> crate::ObjectValue for Id<E> {
+    const __STATIC_SCHEMA1076: bool = E::__STATIC_IDENTITY1076;
     fn object_type() -> Type {
         Type::Scalar(ScalarType::HistoricalEntityRef(E::type_id()))
     }
@@ -199,6 +218,7 @@ impl<E: Object> crate::ObjectValue for Id<E> {
 }
 
 impl<E: Object> crate::ObjectValue for Ref<E> {
+    const __STATIC_SCHEMA1076: bool = E::__STATIC_IDENTITY1076;
     fn object_type() -> Type {
         Type::Scalar(ScalarType::HistoricalEntityRef(E::type_id()))
     }
@@ -256,6 +276,7 @@ impl<E: Object> ValueCodec for Option<Ref<E>> {
 }
 
 impl<E: Object> crate::ObjectValue for Option<Ref<E>> {
+    const __STATIC_SCHEMA1076: bool = E::__STATIC_IDENTITY1076;
     fn object_type() -> Type {
         Type::Option(Box::new(Type::Scalar(ScalarType::HistoricalEntityRef(
             E::type_id(),

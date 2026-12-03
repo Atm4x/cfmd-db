@@ -64,6 +64,17 @@ struct GenericJoinMaintenanceSpec<'a> {
 }
 
 impl CountedJoinSide {
+    fn retained_units(&self) -> u64 {
+        self.buckets.values().fold(1_u64, |units, bucket| {
+            units
+                .checked_add(1)
+                .and_then(|units| {
+                    units.checked_add(u64::try_from(bucket.len()).unwrap_or(u64::MAX))
+                })
+                .unwrap_or(u64::MAX)
+        })
+    }
+
     fn build(
         rows: &[Row],
         join_column: usize,
@@ -228,7 +239,7 @@ impl CountedJoinSide {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MaterializedJoinDeltaState {
     query: RelExpr,
-    semantic_context: kernel_schema::SemanticContext,
+    semantic_context: kernel_semantics::SchemaBinding,
     left_type: RelType,
     right_type: RelType,
     result_type: RelType,
@@ -239,6 +250,25 @@ pub struct MaterializedJoinDeltaState {
 }
 
 impl MaterializedJoinDeltaState {
+    #[cfg(test)]
+    pub(crate) fn schema_binding(&self) -> &kernel_semantics::SchemaBinding {
+        &self.semantic_context
+    }
+
+    #[must_use]
+    #[allow(
+        clippy::manual_saturating_arithmetic,
+        reason = "physical resource accounting deliberately fails high on overflow"
+    )]
+    pub(crate) fn retained_units(&self) -> u64 {
+        let MaintainedJoinStorage::Counted(storage) = &self.storage;
+        storage
+            .left
+            .retained_units()
+            .checked_add(storage.right.retained_units())
+            .unwrap_or(u64::MAX)
+    }
+
     pub fn build(
         query: &RelExpr,
         old: &kernel_model::FiniteModel,
@@ -287,6 +317,17 @@ impl MaterializedJoinDeltaState {
         context: &kernel_schema::SemanticContext,
         registry: &kernel_semantics::SemanticRegistry,
     ) -> Result<Option<Self>, RelQueryError> {
+        Self::build_from_input_values_bound(query, left_value, right_value, context, registry, None)
+    }
+
+    pub(super) fn build_from_input_values_bound(
+        query: &RelExpr,
+        left_value: &RelationValue,
+        right_value: &RelationValue,
+        context: &kernel_schema::SemanticContext,
+        registry: &kernel_semantics::SemanticRegistry,
+        source_binding: Option<&kernel_semantics::SchemaBinding>,
+    ) -> Result<Option<Self>, RelQueryError> {
         query.prepare(context, registry)?;
         let RelExpr::JoinEq {
             left,
@@ -329,7 +370,11 @@ impl MaterializedJoinDeltaState {
         )?));
         Ok(Some(Self {
             query: query.clone(),
-            semantic_context: context.clone(),
+            semantic_context: kernel_semantics::SchemaBinding::certify_source_or_new(
+                source_binding,
+                context,
+                registry,
+            )?,
             left_type,
             right_type,
             result_type,
@@ -495,7 +540,7 @@ impl MaterializedJoinDeltaState {
         context: &kernel_schema::SemanticContext,
         registry: &kernel_semantics::SemanticRegistry,
     ) -> Result<PlannedDeltaEffect<JoinDeltaPatch, ExactDelta<Row>>, RelQueryError> {
-        if context != &self.semantic_context {
+        if context != self.semantic_context.context() {
             return Err(RelQueryError::SemanticRevisionMismatch);
         }
         validate_exact_delta_view_rows(left_delta, &self.left_type, context, registry)?;
@@ -531,6 +576,23 @@ impl MaterializedJoinDeltaState {
             },
             effect,
         })
+    }
+
+    #[allow(
+        dead_code,
+        reason = "PASS617 Factor side terminals reuse the authoritative maintained Join kernel"
+    )]
+    pub(crate) fn plan_owned_exact_delta<LD: ExactDeltaView<Row>, RD: ExactDeltaView<Row>>(
+        &self,
+        left_delta: &LD,
+        right_delta: &RD,
+        context: &kernel_schema::SemanticContext,
+        registry: &kernel_semantics::SemanticRegistry,
+    ) -> Result<(Self, ExactDelta<Row>), RelQueryError> {
+        let planned = self.plan_exact_delta_views(left_delta, right_delta, context, registry)?;
+        let mut next = self.clone();
+        next.commit_join_patch(planned.patch);
+        Ok((next, planned.effect))
     }
 
     pub(super) fn commit_join_patch(&mut self, patch: JoinDeltaPatch) {

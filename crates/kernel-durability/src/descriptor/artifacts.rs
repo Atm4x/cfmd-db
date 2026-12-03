@@ -13,7 +13,7 @@ pub struct DurableMaterializationSpec {
 /// Layout-independent recipe for reconstructible physical state retained across
 /// checkpoint/reopen. Payload row handles are intentionally not durable; recovery
 /// rebuilds each artifact against the fresh runtime layout from authoritative data.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DurableSemanticKeyPart {
     pub column: usize,
     pub equivalence: SemanticId,
@@ -24,7 +24,7 @@ pub struct DurableSemanticKeyPart {
 /// This is intentionally a logical lowering recipe, not a serialized physical
 /// payload: row handles, dense local ids and allocator representation are rebuilt
 /// against the recovered authoritative Revision.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum DurableRelationLayoutKind {
     RowStore,
     ValueColumnar,
@@ -32,7 +32,7 @@ pub enum DurableRelationLayoutKind {
     TypedColumnar,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum DurablePhysicalArtifactSpec {
     RelationLayout {
         relation: SemanticId,
@@ -65,10 +65,29 @@ pub enum DurablePhysicalArtifactSpec {
 /// Optional reconstructible semantic payload persisted beside a physical-artifact recipe.
 ///
 /// Cores are never semantic authority. They are generation-local acceleration data and contain
-/// no revision/process-local physical row handles. A stale or incompatible core is discarded and
-/// the recipe falls back to a full exact rebuild.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+/// no revision/process-local physical row handles. Native Physical/B1 recovery strictly rejects
+/// missing or incompatible cores; the historical general recovery may rebuild from recipes.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum DurableArtifactCore {
+    SemanticQuotientFactor {
+        source_revision: RevisionId,
+        relation: SemanticId,
+        key_parts: Vec<DurableSemanticKeyPart>,
+        encoded_keys_by_ordinal: Vec<Vec<u8>>,
+    },
+    SemanticStatistics {
+        source_revision: RevisionId,
+        relation: SemanticId,
+        key_parts: Vec<DurableSemanticKeyPart>,
+        encoded_keys_by_ordinal: Vec<Vec<u8>>,
+    },
+    I64Index {
+        source_revision: RevisionId,
+        relation: SemanticId,
+        key_column: usize,
+        equivalence: SemanticId,
+        keys_by_ordinal: Vec<i64>,
+    },
     ObservableAtom {
         source_revision: RevisionId,
         relation: SemanticId,

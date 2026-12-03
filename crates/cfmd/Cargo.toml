@@ -1,5 +1,7 @@
 [package]
 name = "cfmd"
+autoexamples = false
+autotests = false
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,3 +14,231 @@ cfmd-derive = { path = "../cfmd-derive" }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+cfmd-allocator = { path = "../cfmd-allocator" }
+kernel-revision = { path = "../kernel-revision" }
+
+[[example]]
+name = "todo"
+path = "examples/todo.rs"
+
+[[example]]
+name = "cont954_wal_cutover_probe"
+path = "examples/cont954_wal_cutover_probe.rs"
+
+[[test]]
+name = "compiled_pair_in_memory"
+path = "tests/compiled_pair_in_memory.rs"
+
+[[test]]
+name = "cont506_standard_rowless_commit"
+path = "tests/cont506_standard_rowless_commit.rs"
+
+[[test]]
+name = "cont527_rowless_session_authority"
+path = "tests/cont527_rowless_session_authority.rs"
+
+[[test]]
+name = "cont529_rowless_typed_admission"
+path = "tests/cont529_rowless_typed_admission.rs"
+
+[[test]]
+name = "cont530_generated_rowless_surface"
+path = "tests/cont530_generated_rowless_surface.rs"
+
+[[test]]
+name = "cont531_newborn_scalar"
+path = "tests/cont531_newborn_scalar.rs"
+
+[[test]]
+name = "cont532_reference_composition"
+path = "tests/cont532_reference_composition.rs"
+
+[[test]]
+name = "cont533_typed_many"
+path = "tests/cont533_typed_many.rs"
+
+[[test]]
+name = "cont536_causal_rowless_reissue"
+path = "tests/cont536_causal_rowless_reissue.rs"
+
+[[test]]
+name = "cont548_memory_rowless"
+path = "tests/cont548_memory_rowless.rs"
+
+[[test]]
+name = "cont549_volatile_checkpoint"
+path = "tests/cont549_volatile_checkpoint.rs"
+
+[[test]]
+name = "cont639_source_causal_history"
+path = "tests/cont639_source_causal_history.rs"
+
+[[test]]
+name = "cont640_head_inverse_requirements"
+path = "tests/cont640_head_inverse_requirements.rs"
+
+[[test]]
+name = "cont642_native_head_create_inverse"
+path = "tests/cont642_native_head_create_inverse.rs"
+
+[[test]]
+name = "cont643_native_head_delete_inverse"
+path = "tests/cont643_native_head_delete_inverse.rs"
+
+[[test]]
+name = "cont668_native_finite_inverse"
+path = "tests/cont668_native_finite_inverse.rs"
+
+[[test]]
+name = "cont669_historical_finite_inverse"
+path = "tests/cont669_historical_finite_inverse.rs"
+
+[[test]]
+name = "cont932_atomic_owned_newborn"
+path = "tests/cont932_atomic_owned_newborn.rs"
+
+[[test]]
+name = "cont932_native_watch_delivery"
+path = "tests/cont932_native_watch_delivery.rs"
+
+[[test]]
+name = "cont933_native_watch_cursor"
+path = "tests/cont933_native_watch_cursor.rs"
+
+[[test]]
+name = "cont934_bounded_watch_pages"
+path = "tests/cont934_bounded_watch_pages.rs"
+
+[[test]]
+name = "cont937_native_bag_union_watch"
+path = "tests/cont937_native_bag_union_watch.rs"
+
+[[test]]
+name = "cont937_native_distinct_watch"
+path = "tests/cont937_native_distinct_watch.rs"
+
+[[test]]
+name = "cont939_native_typed_query"
+path = "tests/cont939_native_typed_query.rs"
+
+[[test]]
+name = "cont940_native_object_query"
+path = "tests/cont940_native_object_query.rs"
+
+[[test]]
+name = "cont941_native_derive_graph"
+path = "tests/cont941_native_derive_graph.rs"
+
+[[test]]
+name = "cont942_speculative_query"
+path = "tests/cont942_speculative_query.rs"
+
+[[test]]
+name = "cont943_native_entity_set_query"
+path = "tests/cont943_native_entity_set_query.rs"
+
+[[test]]
+name = "cont944_native_subset_difference_watch"
+path = "tests/cont944_native_subset_difference_watch.rs"
+
+[[test]]
+name = "cont945_native_bag_difference_watch"
+path = "tests/cont945_native_bag_difference_watch.rs"
+
+[[test]]
+name = "cont945_native_exact_sum_watch"
+path = "tests/cont945_native_exact_sum_watch.rs"
+
+[[test]]
+name = "cont945_native_group_count_watch"
+path = "tests/cont945_native_group_count_watch.rs"
+
+[[test]]
+name = "cont946_sparse_materialized_watch"
+path = "tests/cont946_sparse_materialized_watch.rs"
+
+[[test]]
+name = "cont947_native_set_algebra_watch"
+path = "tests/cont947_native_set_algebra_watch.rs"
+
+[[test]]
+name = "cont948_native_join_watch"
+path = "tests/cont948_native_join_watch.rs"
+
+[[test]]
+name = "cont949_native_join_post_transforms"
+path = "tests/cont949_native_join_post_transforms.rs"
+
+[[test]]
+name = "cont949_native_set_side_join"
+path = "tests/cont949_native_set_side_join.rs"
+
+[[test]]
+name = "cont950_native_many_replacement"
+path = "tests/cont950_native_many_replacement.rs"
+
+[[test]]
+name = "cont951_native_cascade_graph"
+path = "tests/cont951_native_cascade_graph.rs"
+
+[[test]]
+name = "cont951_native_owned_keep"
+path = "tests/cont951_native_owned_keep.rs"
+
+[[test]]
+name = "native_default_cutover"
+path = "tests/native_default_cutover.rs"
+
+[[test]]
+name = "public_api_contract"
+path = "tests/public_api_contract.rs"
+
+[[test]]
+name = "cont1041_retained_native_inverse"
+path = "tests/cont1041_retained_native_inverse.rs"
+
+[[test]]
+name = "cont1042_finite_ingress"
+path = "tests/cont1042_finite_ingress.rs"
+
+[[test]]
+name = "cont1050_default_workflow"
+path = "tests/cont1050_default_workflow.rs"
+
+[[example]]
+name = "cont1050_public_sqlite_probe"
+path = "examples/cont1050_public_sqlite_probe.rs"
+
+[[example]]
+name = "cont1051_scalar_effect_probe"
+path = "examples/cont1051_scalar_effect_probe.rs"
+
+[[example]]
+name = "cont1054_history_source_probe"
+path = "examples/cont1054_history_source_probe.rs"
+
+[[example]]
+name = "cont1061_gamma_bag_probe"
+path = "examples/cont1061_gamma_bag_probe.rs"
+
+[[example]]
+name = "cont1062_reference_probe"
+path = "examples/cont1062_reference_probe.rs"
+
+[[example]]
+name = "cont1066_point_probe"
+path = "examples/cont1066_point_probe.rs"
+
+[[example]]
+name = "cont1081_scalar_alloc_probe"
+path = "examples/cont1081_scalar_alloc_probe.rs"
+
+[[test]]
+name = "cont1086_online_migration"
+path = "tests/cont1086_online_migration.rs"
+
+[[example]]
+name = "cont1091_admission_probe"
+path = "examples/cont1091_admission_probe.rs"

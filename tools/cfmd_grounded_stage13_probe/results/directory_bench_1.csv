@@ -1,0 +1,8 @@
+pages,tree_lookup_ns,sorted_lookup_ns,tree_insert_ns,sorted_insert_ns
+1,1,0,33,41
+4,12,2,27,19
+16,24,5,31,26
+32,28,6,34,32
+64,32,8,39,42
+90,34,9,44,41
+256,45,11,47,40

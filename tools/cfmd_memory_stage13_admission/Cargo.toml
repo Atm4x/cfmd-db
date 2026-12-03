@@ -1,0 +1,6 @@
+[package]
+name = "cfmd-memory-stage13-admission"
+version = "0.1.0"
+edition = "2024"
+publish = false
+[workspace]

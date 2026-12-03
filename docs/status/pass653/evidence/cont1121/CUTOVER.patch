@@ -1,0 +1,490 @@
+--- a/crates/kernel-durability/src/descriptor/causal_checkpoint416.rs
++++ b/crates/kernel-durability/src/descriptor/causal_checkpoint416.rs
+@@ -1211,6 +1211,31 @@
+         Ok(DurableCausalOutputImage416 { materialization, bytes })
+     }
+ 
++    /// Recovery independently seeds the selected producer and compares this image.
++    pub fn issue_factor_set_image1121(
++        physical: &DurablePhysicalCheckpointImage, materialization: MaterializationId,
++        query: &kernel_query::RelExpr, digest: [u8; 32],
++    ) -> Result<DurableCausalOutputImage416, &'static str> {
++        use kernel_query::RelExpr;
++        let base = match query { RelExpr::TopKWithTies { input, .. } => input.as_ref(), _ => query };
++        if !matches!(base, RelExpr::Group { .. } | RelExpr::Distinct { .. }) {
++            return Err("typed Factor Set has invalid query");
++        }
++        let mut bytes = Vec::with_capacity(136);
++        bytes.extend_from_slice(b"CFSF1121");
++        bytes.extend_from_slice(&materialization.raw().to_le_bytes());
++        bytes.extend_from_slice(&physical.revision.raw().to_le_bytes());
++        bytes.extend_from_slice(&0_u64.to_le_bytes());
++        bytes.extend_from_slice(&Self::domain416(physical));
++        bytes.extend_from_slice(&digest);
++        let mut hash = Sha256::new();
++        hash.update(b"CFMD/typed-factor-set/1121/v1");
++        hash.update(&bytes);
++        hash.update(format!("{query:?}").as_bytes());
++        bytes.extend_from_slice(&hash.finalize());
++        Ok(DurableCausalOutputImage416 { materialization, bytes })
++    }
++
+     pub fn validate416(
+         &self,
+         physical: &DurablePhysicalCheckpointImage,
+@@ -1288,6 +1313,18 @@
+                 }
+                 continue;
+             }
++            if &image.bytes[..8] == b"CFSF1121" {
++                let spec = specs.iter().find(|spec| spec.id == image.materialization)
++                    .ok_or("typed Factor Set image has no registered query")?;
++                if image.bytes.len() != 136 || image.bytes[32..40] != [0; 8] {
++                    return Err("typed Factor Set image has invalid length or version");
++                }
++                let digest = image.bytes[72..104].try_into().map_err(|_| "typed Factor Set digest truncated")?;
++                if Self::issue_factor_set_image1121(physical, image.materialization, &spec.query, digest)? != *image {
++                    return Err("typed Factor Set checksum or query binding invalid");
++                }
++                continue;
++            }
+             if &image.bytes[..8] != b"CFCO4151" {
+                 return Err("causal checkpoint has an unknown output image kind");
+             }
+--- a/crates/kernel-plan/src/runtime_impl/owner_types.rs
++++ b/crates/kernel-plan/src/runtime_impl/owner_types.rs
+@@ -1773,6 +1773,7 @@
+             return witness.output_value();
+         }
+         if let Some(output) = self.observation_plan.retained_count_output1118(context)? { return Ok(output); }
++        if let Some(output) = self.observation_plan.retained_factor_set_output1121(context)? { return Ok(output); }
+         self.static_owner.query.evaluate(
+             &PhysicalLeavesRead413 { sources: &self.sources },
+             context,
+@@ -2389,6 +2390,15 @@
+                 let [Value::I64(count)] = row.as_slice() else { return Err(PhysicalExecutionError::InvalidRevisionTransition); };
+                 images.push(kernel_durability::DurableCausalCheckpoint416::issue_global_join_count_image1118(
+                     physical, id, &root.static_owner.query, *count,
++                ).map_err(|_| PhysicalExecutionError::UnsupportedPhysicalPlan)?);
++                continue;
++            }
++            if let Some(digest) = root.observation_plan.retained_factor_set_digest1121(self.revision.semantic_context())? {
++                if root.causal_order.is_some() || root.sources.iter().any(|(relation, source)| {
++                    !self.physical.relation(*relation).is_some_and(|current| current.shares_passthrough_content1118(source))
++                }) { return Err(PhysicalExecutionError::InvalidRevisionTransition); }
++                images.push(kernel_durability::DurableCausalCheckpoint416::issue_factor_set_image1121(
++                    physical, id, &root.static_owner.query, digest,
+                 ).map_err(|_| PhysicalExecutionError::UnsupportedPhysicalPlan)?);
+                 continue;
+             }
+@@ -2618,7 +2628,7 @@
+     ) -> Result<(), PhysicalExecutionError> {
+         bundle.validate416(physical, &self.durable_materialization_specs())
+             .map_err(|_| PhysicalExecutionError::UnsupportedPhysicalPlan)?;
+-        if bundle.images.iter().any(|image| image.bytes.starts_with(b"CFGP7991") || image.bytes.starts_with(b"CFGC1118"))
++        if bundle.images.iter().any(|image| image.bytes.starts_with(b"CFGP7991") || image.bytes.starts_with(b"CFGC1118") || image.bytes.starts_with(b"CFSF1121"))
+             && (self.physical.revision() != physical.revision
+                 || self.revision.semantic_context().schema.revision != physical.schema_revision
+                 || self.physical.durable_physical_images324()? != physical.relations)
+@@ -2663,6 +2673,15 @@
+                 return Err(PhysicalExecutionError::UnsupportedPhysicalPlan);
+             };
+             let query = &root.static_owner.query;
++            if encoded.bytes.starts_with(b"CFSF1121") {
++                let digest = root.observation_plan.retained_factor_set_digest1121(self.revision.semantic_context())?
++                    .ok_or(PhysicalExecutionError::UnsupportedPhysicalPlan)?;
++                let expected = kernel_durability::DurableCausalCheckpoint416::issue_factor_set_image1121(
++                    physical, encoded.materialization, query, digest,
++                ).map_err(|_| PhysicalExecutionError::UnsupportedPhysicalPlan)?;
++                if expected != *encoded { return Err(PhysicalExecutionError::InvalidRevisionTransition); }
++                continue;
++            }
+             if encoded.bytes.starts_with(b"CFGC1118") {
+                 let output = root.observation_plan.retained_count_output1118(self.revision.semantic_context())?
+                     .ok_or(PhysicalExecutionError::UnsupportedPhysicalPlan)?;
+--- a/crates/kernel-plan/src/test_parts/segment_07.rs
++++ b/crates/kernel-plan/src/test_parts/segment_07.rs
+@@ -25255,10 +25255,11 @@
+     }}
+ }
+ 
+-fn cont1119_transformed_observation_case(mode:u64,n:usize,staged:bool,paired:bool,factor:bool) {
++fn cont1119_transformed_observation_case(mode:u64,n:usize,staged:bool,paired:bool,factor:bool,canonical:bool,forced:Option<&std::path::Path>) {
+     use crate::SourceIssuedFiniteRelationEdit657;
+     let base=1_519_000+mode*1000+u64::from(staged)*100+u64::from(paired)*200+u64::from(factor)*400;
+-    let (context,registry,left,right,eq)=two_relation_context();
++    let (mut context,mut registry,left,right,eq)=two_relation_context();
++    let ordering=sid(base+31); if canonical {context.environment.pin_module(ordering,registry.install_ordering(kernel_semantics::OrderingModule::I64Ascending));}
+     let row=|key|vec![Value::I64(key)];
+     let filter=|id|RelExpr::FilterEqConst{input:Box::new(RelExpr::Scan(id)),column:0,value:Value::I64(7),equivalence:eq};
+     let left_transform=filter(left);
+@@ -25270,6 +25271,11 @@
+     let triple_count=RelExpr::Group{input:Box::new(RelExpr::JoinEq{
+         left:Box::new(RelExpr::JoinEq{left:Box::new(RelExpr::Scan(left)),right:Box::new(RelExpr::Scan(right)),left_column:0,right_column:0,equivalence:eq}),
+         right:Box::new(RelExpr::Scan(right)),left_column:0,right_column:0,equivalence:eq}),group_columns:vec![],group_equivalences:vec![],aggregate:AggregateSpec::Count{result_equivalence:eq}};
++    let grouped_id=kernel_types::MaterializationId::new(u128::from(base+24));
++    let distinct_id=kernel_types::MaterializationId::new(u128::from(base+25));
++    let top_id=kernel_types::MaterializationId::new(u128::from(base+26));
++    let join=RelExpr::JoinEq{left:Box::new(RelExpr::JoinEq{left:Box::new(RelExpr::Scan(right)),right:Box::new(RelExpr::Scan(right)),left_column:0,right_column:0,equivalence:eq}),right:Box::new(RelExpr::Scan(right)),left_column:0,right_column:0,equivalence:eq};
++    let grouped=RelExpr::Group{input:Box::new(join.clone()),group_columns:vec![0],group_equivalences:vec![eq],aggregate:AggregateSpec::Count{result_equivalence:eq}};
+     let anti_id=kernel_types::MaterializationId::new(u128::from(base+7));
+     let anti=RelExpr::AntiJoin{left:Box::new(RelExpr::Scan(left)),right:Box::new(RelExpr::Scan(right)),left_column:0,right_column:0,equivalence:eq};
+     let mut specs=[(scan_id,RelExpr::Scan(left)),(filter_id,filter(right)),(count_id,count(left,right)),(self_id,count(right,right))].into_iter().map(|(id,query)|RuntimeMaterializationSpec{id,query}).collect::<Vec<_>>();
+@@ -25277,6 +25283,9 @@
+     if factor{
+         specs.push(RuntimeMaterializationSpec{id:factor_id,query:triple_count.clone()});
+         specs.push(RuntimeMaterializationSpec{id:anti_count_id,query:RelExpr::Group{input:Box::new(RelExpr::AntiJoin{left:Box::new(RelExpr::Scan(left)),right:Box::new(RelExpr::Scan(right)),left_column:0,right_column:0,equivalence:eq}),group_columns:vec![],group_equivalences:vec![],aggregate:AggregateSpec::Count{result_equivalence:eq}}});
++    }
++    if canonical {
++        specs.extend([RuntimeMaterializationSpec{id:grouped_id,query:grouped.clone()},RuntimeMaterializationSpec{id:distinct_id,query:RelExpr::Distinct{input:Box::new(RelExpr::Project{input:Box::new(join),columns:vec![0]}),column_equivalences:vec![eq]}},RuntimeMaterializationSpec{id:top_id,query:RelExpr::TopKWithTies{input:Box::new(grouped),column:1,ordering,direction:kernel_query::OrderDirection::Descending,k:1}}]);
+     }
+     let mut target=context.clone();target.schema=Schema::new(SchemaRevisionId::new(base+5));
+     for relation in [left,right] {target.schema.define_relation_with_column_ids(context.schema.relation(relation).unwrap().clone(),vec![sid(base+6)]).unwrap();}
+@@ -25289,6 +25298,20 @@
+     for id in [scan_id,filter_id,count_id,self_id]{assert!(matches!(bundle.materialization(id),Some(RuntimeMaterializationState::DeferredPhysicalObservation(_))) || paired && id==count_id && matches!(bundle.materialization(id),Some(RuntimeMaterializationState::GammaPrimary(_))));}
+     if paired{assert!(matches!(bundle.materialization(anti_id),Some(RuntimeMaterializationState::GammaPrimary(_))));}
+     if factor{for id in [factor_id,anti_count_id]{assert!(matches!(bundle.materialization(id),Some(RuntimeMaterializationState::DeferredPhysicalObservation(_))));}}
++    if canonical {
++        let image=bundle.durable_physical_checkpoint188().unwrap();
++        let actual=bundle.durable_causal_checkpoint416(&image,&registry).unwrap().unwrap();
++        for id in [grouped_id,distinct_id,top_id] {
++            assert!(matches!(bundle.materialization(id),Some(RuntimeMaterializationState::DeferredPhysicalObservation(_))),"not deferred {id:?}");
++            let mut forged=actual.clone();
++            let query=&specs.iter().find(|spec|spec.id==id).unwrap().query;
++            let entry=forged.images.iter_mut().find(|entry|entry.materialization==id).unwrap();
++            assert_eq!(entry.bytes.len(),136);
++            *entry=kernel_durability::DurableCausalCheckpoint416::issue_factor_set_image1121(&image,id,query,[0;32]).unwrap();
++            assert!(forged.validate416(&image,&bundle.durable_materialization_specs()).is_ok());
++            assert!(bundle.import_causal_checkpoint416(&forged,&image,&registry).is_err());
++        }
++    }
+     if factor && n<128 {
+         let image=bundle.durable_physical_checkpoint188().unwrap();
+         let actual=bundle.durable_causal_checkpoint416(&image,&registry).unwrap().unwrap();
+@@ -25303,11 +25326,12 @@
+         }
+         println!("CONT1120_FORGED_COUNT mode={mode} staged={staged} factor_and_anti_rejected PASS");
+     }
+-    let dir=durable_test_dir(&format!("cont1119-transformed-{mode}-{n}-{staged}-{paired}"));let file=if mode==0{dir.clone()}else{dir.with_extension("cfmd")};
++    let file=if let Some(file)=forced{file.to_path_buf()}else{let dir=durable_test_dir(&format!("cont1119-transformed-{mode}-{n}-{staged}-{paired}"));if mode==0{dir}else{dir.with_extension("cfmd")}};
+     let storage=RuntimeStorageOptions::new(if mode==0{RuntimeDurabilityBackend::Directory}else{RuntimeDurabilityBackend::SingleFile}).with_encryption(cont1115_bootstrap_encryption(mode));
+     let full=DurableRuntime::create_with_storage_options(bundle,&file,&registry,&storage).unwrap();full.checkpoint().unwrap();let native=full.into_rowless_authority().unwrap();
+     let complement=DurableMigrationComplement::from_capsule(kernel_lens::ComplementCapsule{source_schema:context.schema.revision,target_schema:target.schema.revision,lens_spec:kernel_lens::LensSpecId(sid(base+8)),semantic_pins:kernel_lens::SemanticManifestId(sid(base+9)),encoding_version:1,complement:Value::Unit},kernel_lens::ComplementRetention::Forever);
+     let old=native.snapshot().unwrap();
++    let initial_group=if canonical {Some(old.root().materialization(grouped_id).unwrap().output_value(&context,&registry).unwrap())}else{None};
+     let verify=|bundle:&RuntimeRevisionBundle<kernel_revision::RowlessRevisionCandidate>,expected:Option<(&[Vec<Value>],&[Vec<Value>])>|{
+         let rows=|id|bundle.physical_direct_root().relation(id).unwrap().ordered().unwrap().into_iter().map(|(_,r)|r).collect::<Vec<_>>();
+         let left_rows=rows(left);let right_rows=rows(right);
+@@ -25319,6 +25343,14 @@
+         assert_eq!(bundle.materialization(scan_id).unwrap().output_value(&target,&registry).unwrap().rows(),left_rows);
+         assert_eq!(bundle.materialization(filter_id).unwrap().output_value(&target,&registry).unwrap().rows(),right_rows.iter().filter(|r|**r==row(7)).cloned().collect::<Vec<_>>());
+         for (id,c) in [(count_id,expected_count),(self_id,expected_self)]{assert_eq!(bundle.materialization(id).unwrap().output_value(&target,&registry).unwrap().rows(),&[row(c)]);}
++        if canonical {
++            let expected=r.iter().map(|(k,n)|vec![Value::I64(*k),Value::I64(n*n*n)]).collect::<Vec<_>>();
++            let count_max=r.values().map(|n|n*n*n).max().unwrap_or(0);
++            let top=expected.iter().filter(|row|row[1]==Value::I64(count_max)).cloned().collect::<Vec<_>>();
++            assert_eq!(bundle.materialization(grouped_id).unwrap().output_value(&target,&registry).unwrap().rows(),expected);
++            assert_eq!(bundle.materialization(distinct_id).unwrap().output_value(&target,&registry).unwrap().rows(),r.keys().map(|k|row(*k)).collect::<Vec<_>>());
++            assert_eq!(bundle.materialization(top_id).unwrap().output_value(&target,&registry).unwrap().rows(),top);
++        }
+         if factor {
+             let expected_factor=l.iter().map(|(key,n)|{let right=r.get(key).copied().unwrap_or(0);n*right*right}).sum::<i64>();
+             assert_eq!(bundle.materialization(factor_id).unwrap().output_value(&target,&registry).unwrap().rows(),&[row(expected_factor)]);
+@@ -25338,8 +25370,12 @@
+         attempts+=1;assert!(native.test_nonlinear_lease1107().unwrap().2);
+         let source_reader=PinnedDirectRelationRead::bind(candidate.source.physical_direct_root(),candidate.source.revision_id()).unwrap();
+         let l=left_transform.evaluate(&source_reader,&context,&registry).unwrap().into_rows();let r=right_transform.evaluate(&source_reader,&context,&registry).unwrap().into_rows();
+-        verify(&candidate.target,Some((&l,&r)));if factor && n<128 {let rows=candidate.target.materialization(anti_count_id).unwrap().output_value(&target,&registry).unwrap();assert_eq!(rows.rows()[0][0]==Value::I64(0),attempt!=1);}if paired{assert_eq!(candidate.target.materialization(anti_id).unwrap().output_value(&target,&registry).unwrap().rows().is_empty(),attempt!=1);}expected=Some((l,r));
+-        for id in [scan_id,filter_id,count_id,self_id].into_iter().chain(factor.then_some(factor_id)).chain(factor.then_some(anti_count_id)) {
++        verify(&candidate.target,Some((&l,&r)));
++        if canonical && n==3 && attempt==1 {
++            assert_eq!(candidate.target.materialization(top_id).unwrap().output_value(&target,&registry).unwrap().rows(),&[vec![Value::I64(8),Value::I64(64)],vec![Value::I64(9),Value::I64(64)]]);
++        }
++        if factor && n<128 {let rows=candidate.target.materialization(anti_count_id).unwrap().output_value(&target,&registry).unwrap();assert_eq!(rows.rows()[0][0]==Value::I64(0),attempt!=1);}if paired{assert_eq!(candidate.target.materialization(anti_id).unwrap().output_value(&target,&registry).unwrap().rows().is_empty(),attempt!=1);}expected=Some((l,r));
++        for id in [scan_id,filter_id,count_id,self_id].into_iter().chain(factor.then_some(factor_id)).chain(factor.then_some(anti_count_id)).chain(canonical.then_some(grouped_id)).chain(canonical.then_some(distinct_id)).chain(canonical.then_some(top_id)) {
+             if paired && id==count_id{continue;}
+             let RuntimeMaterializationState::DeferredPhysicalObservation(view)=candidate.target.materialization(id).unwrap() else{panic!("deferred target producer")};
+             if let Some(prev)=retained.insert(id,view.test_static_owner_identity1119()){assert_eq!(prev,view.test_static_owner_identity1119(),"target producer was rebuilt");}
+@@ -25358,35 +25394,37 @@
+         assert!(matches!(native.commit_source_issued_finite655(ClientTransactionId::new(u128::from(base+11+attempt as u64)),&effect).unwrap(),DurableRuntimeCommitOutcome::Committed(_)));
+         let after=native.test_lease_remaining1098().unwrap();assert_eq!(after.0,before.0-1);assert!(after.3<before.3);
+     }).unwrap();assert_eq!(attempts,3);
+-    let (l,r)=expected.unwrap();verify(native.snapshot().unwrap().root(),Some((&l,&r)));assert_eq!(old.revision_id(),RevisionId::new(base));drop(old);drop(native);
++    let (l,r)=expected.unwrap();verify(native.snapshot().unwrap().root(),Some((&l,&r)));assert_eq!(old.revision_id(),RevisionId::new(base));
++    if let Some(initial)=initial_group {assert_eq!(old.root().materialization(grouped_id).unwrap().output_value(&context,&registry).unwrap(),initial);}
++    drop(old);drop(native);
+     let cold=cont1115_bootstrap_open(&file,mode);verify(cold.snapshot().unwrap().root(),Some((&l,&r)));
+     let revision=cold.snapshot().unwrap().revision_id();let effect=cold.issue_source_issued_finite_effect657(revision,RevisionId::new(revision.raw()+1),&[SourceIssuedFiniteRelationEdit657{relation:right,removed:vec![],updated:vec![],created:vec![row(7)]}]).unwrap();
+     cold.commit_source_issued_finite655(ClientTransactionId::new(u128::from(base+20)),&effect).unwrap();verify(cold.snapshot().unwrap().root(),None);
+     cold.checkpoint_rowless458().unwrap();cold.compact_obsolete_generations_rowless456().unwrap();drop(cold);let cold=cont1115_bootstrap_open(&file,mode);verify(cold.snapshot().unwrap().root(),None);drop(cold);
+     if mode==0{std::fs::remove_dir_all(&file).unwrap()}else{std::fs::remove_file(&file).unwrap()};
+-    println!("CONT1119_TRANSFORMED_OBSERVATIONS mode={mode} n={n} staged={staged} paired={paired} factor={factor} retries=2 cross_self_count cold PASS");
++    println!("CONT1119_TRANSFORMED_OBSERVATIONS mode={mode} n={n} staged={staged} paired={paired} factor={factor} canonical={canonical} retries=2 cross_self_count cold PASS");
+ }
+ 
+ #[test]
+ fn cont1119_transformed_observation_lease(){
+-    for mode in 0..3{for staged in [false,true]{cont1119_transformed_observation_case(mode,32,staged,false,false);}}
+-}
+-
+-#[test]
+-fn cont1119_large_transformed_count_lease(){cont1119_transformed_observation_case(0,4096,true,false,false);}
++    for mode in 0..3{for staged in [false,true]{cont1119_transformed_observation_case(mode,32,staged,false,false,false,None);}}
++}
++
++#[test]
++fn cont1119_large_transformed_count_lease(){cont1119_transformed_observation_case(0,4096,true,false,false,false,None);}
+ 
+ #[test]
+ fn cont1119_transformed_gamma_primary_lease(){
+-    for mode in 0..3{for staged in [false,true]{cont1119_transformed_observation_case(mode,32,staged,true,false);}}
++    for mode in 0..3{for staged in [false,true]{cont1119_transformed_observation_case(mode,32,staged,true,false,false,None);}}
+ }
+ 
+ #[test]
+ fn cont1120_factor_count_migration_lease(){
+-    for mode in 0..3{for staged in [false,true]{cont1119_transformed_observation_case(mode,32,staged,false,true);}}
+-}
+-
+-#[test]
+-fn cont1120_large_factor_count_migration_lease(){cont1119_transformed_observation_case(0,4096,true,false,true);}
++    for mode in 0..3{for staged in [false,true]{cont1119_transformed_observation_case(mode,32,staged,false,true,false,None);}}
++}
++
++#[test]
++fn cont1120_large_factor_count_migration_lease(){cont1119_transformed_observation_case(0,4096,true,false,true,false,None);}
+ 
+ #[test]
+ fn cont1119_field_lifecycle_query_lease(){
+@@ -25401,3 +25439,48 @@
+         cont1118_live_lifecycle_query_case(mode,kind,bootstrap,false,None);
+     }}}
+ }
++
++#[test]
++fn cont1121_factor_set_migration_lease(){for mode in 0..3 {for staged in [false,true] {cont1119_transformed_observation_case(mode,32,staged,false,true,true,None);cont1119_transformed_observation_case(mode,3,staged,false,true,true,None);}}}
++#[test]
++fn cont1121_large_factor_set_migration_lease(){cont1119_transformed_observation_case(0,4096,true,false,true,true,None);}
++
++#[test]
++#[cfg(target_os="linux")]
++fn cont1121_factor_set_crash_worker(){
++    let Some(file)=std::env::var_os("CFMD_FACTOR_WORKER1121") else{return;};
++    let mode=std::env::var("CFMD_FACTOR_MODE1121").unwrap().parse().unwrap();
++    cont1119_transformed_observation_case(mode,3,true,false,true,true,Some(std::path::Path::new(&file)));
++    panic!("Factor Set worker missed crash boundary");
++}
++
++#[test]
++#[cfg(target_os="linux")]
++fn cont1121_factor_set_crash_matrix(){
++    for mode in 0..3_u64 {for point in ["extent_reserved","extent_staged","before_prepare","after_prepare","after_commit"] {
++        let base=1_519_000+mode*1000+100+400;
++        let dir=durable_test_dir(&format!("cont1121-factor-crash-{mode}-{point}"));
++        let file=if mode==0{dir.clone()}else{dir.with_extension("cfmd")};let marker=dir.with_extension("factor-marker1121");
++        let mut child=std::process::Command::new(std::env::current_exe().unwrap()).arg("--exact").arg("tests::cont1121_factor_set_crash_worker").arg("--nocapture")
++            .env("CFMD_FACTOR_WORKER1121",&file).env("CFMD_FACTOR_MODE1121",mode.to_string())
++            .env("CFMD_NATIVE_MIGRATION_FAULT630",point).env("CFMD_NATIVE_MIGRATION_FAULT_ATTEMPT1107","2").env("CFMD_NATIVE_MIGRATION_MARKER630",&marker).spawn().unwrap();
++        let until=std::time::Instant::now()+std::time::Duration::from_secs(30);
++        while !marker.is_file(){if let Some(status)=child.try_wait().unwrap(){panic!("Factor Set child exited before {mode}/{point}: {status}");}if std::time::Instant::now()>=until{child.kill().unwrap();child.wait().unwrap();panic!("Factor Set killpoint timeout {mode}/{point}");}std::thread::sleep(std::time::Duration::from_millis(5));}
++        child.kill().unwrap();child.wait().unwrap();std::fs::remove_file(marker).unwrap();
++        let migrated=point=="after_commit";let cold=cont1115_bootstrap_open(&file,mode);let head=cold.snapshot().unwrap();let context=head.source_semantic_context460();
++        assert_eq!(head.revision_id(),RevisionId::new(base+2+u64::from(migrated)));
++        assert_eq!(context.schema.revision,SchemaRevisionId::new(if migrated{base+5}else{200}));
++        let (_,_,_,right,_)=two_relation_context();let mut counts=BTreeMap::<i64,i64>::new();
++        for (_,row) in head.physical_direct_root().relation(right).unwrap().ordered().unwrap(){let Value::I64(key)=row[0] else{unreachable!()};*counts.entry(key).or_default()+=1;}
++        let scale:i64=if migrated{2}else{1};assert_eq!(counts,[(7,3*scale),(8,scale),(9,2*scale)].into_iter().collect());
++        let grouped=counts.iter().map(|(k,n)|vec![Value::I64(*k),Value::I64(n*n*n)]).collect::<Vec<_>>();
++        let top=vec![vec![Value::I64(7),Value::I64((3*scale).pow(3))]];
++        let distinct=counts.keys().map(|k|vec![Value::I64(*k)]).collect::<Vec<_>>();
++        for (offset,expected) in [(24,grouped),(25,distinct),(26,top)]{
++            let id=kernel_types::MaterializationId::new(u128::from(base+offset));
++            assert_eq!(head.materialization(id).unwrap().output_value(context,cold.semantic_registry()).unwrap().rows(),expected);
++        }
++        assert!(head.root().violation_state().is_zero());drop(head);drop(cold);
++        if mode==0{std::fs::remove_dir_all(&file).unwrap()}else{std::fs::remove_file(&file).unwrap()};println!("CONT1121_FACTOR_SET_CRASH mode={mode} point={point} PASS");
++    }}
++}
+--- a/crates/kernel-query/src/carrier_observation.rs
++++ b/crates/kernel-query/src/carrier_observation.rs
+@@ -545,6 +545,7 @@
+         }
+         let result_type = expression.typecheck(context, registry)?;
+         let bridge = forest.selected_single_factor1120().ok_or(RelQueryError::InconsistentIncrementalDelta)?;
++        if bridge.is_canonical_set1121() { bridge.validate_canonical_root1121()?; }
+         Ok(Some(Self {
+             producer: WorkloadSelectedObservationProducer::Factor(Box::new(bridge), Arc::new(expression.clone())),
+             result_type,
+@@ -627,9 +628,10 @@
+                 }
+                 source_append_law(expression, context, registry)
+             }
++            WorkloadSelectedObservationProducer::Factor(bridge, retained) => Ok(
++                retained.as_ref() == expression && bridge.is_canonical_set1121()),
+             WorkloadSelectedObservationProducer::SharedGamma(_)
+-            | WorkloadSelectedObservationProducer::Blocker(_)
+-            | WorkloadSelectedObservationProducer::Factor(..) => Ok(matches!(
++            | WorkloadSelectedObservationProducer::Blocker(_) => Ok(matches!(
+                 expression,
+                 RelExpr::Group {
+                     group_columns,
+@@ -651,7 +653,7 @@
+                 })
+             }
+             WorkloadSelectedObservationProducer::Factor(bridge, retained) => {
+-                retained.as_ref() == expression && bridge.is_global_count1120()
++                retained.as_ref() == expression && bridge.is_canonical_set1121()
+             }
+             _ => false,
+         }
+@@ -670,6 +672,12 @@
+             let Some(program) = FactorProgram::compile(expression, target, registry) else { return Ok(false); };
+             let Some(witness) = program.plan_decomposition() else { return Ok(false); };
+             if program.check_certificate(expression, &witness, target, registry).is_none() { return Ok(false); }
++            for variable in program.observable.boundary() {
++                let Some(binding) = program.variables.iter().find(|binding| binding.id == *variable) else { return Ok(false); };
++                if !registry.resolve_primitive_equivalence(target, binding.equivalence)?.is_some_and(|section| section.has_canonical_section()) {
++                    return Ok(false);
++                }
++            }
+         }
+         self.certifies_deferred_output_order413(expression, target, registry)
+     }
+@@ -733,6 +741,20 @@
+             kernel_schema::RelationSemantics::Bag { .. } => RelationValue::Bag(rows),
+             kernel_schema::RelationSemantics::Set { column_equivalences } => RelationValue::Set { rows, column_equivalences: column_equivalences.clone() },
+         }))
++    }
++
++    pub fn retained_factor_set_output1121(&self, context: &kernel_schema::SemanticContext) -> Result<Option<RelationValue>, RelQueryError> {
++        if self.semantic_revision != context.revision() { return Err(RelQueryError::SemanticRevisionMismatch); }
++        let WorkloadSelectedObservationProducer::Factor(bridge, _) = &self.producer else { return Ok(None); };
++        if bridge.is_global_count1120() || !bridge.is_canonical_set1121() { return Ok(None); }
++        bridge.output_value().map(Some)
++    }
++
++    pub fn retained_factor_set_digest1121(&self, context: &kernel_schema::SemanticContext) -> Result<Option<[u8; 32]>, RelQueryError> {
++        if self.semantic_revision != context.revision() { return Err(RelQueryError::SemanticRevisionMismatch); }
++        let WorkloadSelectedObservationProducer::Factor(bridge, _) = &self.producer else { return Ok(None); };
++        if bridge.is_global_count1120() || !bridge.is_canonical_set1121() { return Ok(None); }
++        bridge.canonical_set_digest1121().map(Some)
+     }
+ 
+     #[must_use]
+--- a/crates/kernel-query/src/factor_program/persistent_state.rs
++++ b/crates/kernel-query/src/factor_program/persistent_state.rs
+@@ -528,16 +528,14 @@
+         if k == 0 {
+             return Vec::new();
+         }
+-        let mut buckets = self.buckets.iter().collect::<Vec<_>>();
+-        if matches!(direction, OrderDirection::Descending) {
+-            buckets.reverse();
+-        }
+         let mut selected = Vec::new();
+-        for (_, keys) in buckets {
++        let mut buckets = self.buckets.iter();
++        while let Some((_, keys)) = match direction {
++            OrderDirection::Ascending => buckets.next(),
++            OrderDirection::Descending => buckets.next_back(),
++        } {
+             selected.extend(keys.iter().cloned());
+-            if selected.len() >= k {
+-                break;
+-            }
++            if selected.len() >= k { break; }
+         }
+         selected
+     }
+@@ -1367,6 +1365,21 @@
+         let mut projection_scope = program.observable.boundary().to_vec();
+         projection_scope.sort_unstable();
+         projection_scope.dedup();
++        if root.scope.as_ref() == projection_scope.as_slice() {
++            let mut rows = Vec::with_capacity(root.rows.len().max(usize::from(projection_scope.is_empty())));
++            for (key, payload) in &root.rows {
++                if let Some(row) = self.materialize_projected_row(program, &projection_scope, key, payload)? {
++                    rows.push(row);
++                }
++            }
++            if root.rows.is_empty() && projection_scope.is_empty() {
++                if let Some(row) = self.materialize_projected_row(program, &projection_scope,
++                    &FactorTableKey(Box::new([])), &FactorPayloadValue::default())? {
++                    rows.push(row);
++                }
++            }
++            return Ok(crate::rel_model::relation_value_from_rows(rows, result_type));
++        }
+         let mut projected = BTreeMap::<FactorTableKey, FactorPayloadValue>::new();
+         for (key, payload) in &root.rows {
+             let projected_key = projection_scope
+@@ -2286,6 +2299,52 @@
+             && self.state.nodes[self.state.root_node].scope.is_empty()
+     }
+ 
++    /// Set output is extensional; explicit TopK order belongs to its overlay.
++    /// No Bag chronology is inferred from this quotient boundary.
++    pub(crate) fn is_canonical_set1121(&self) -> bool {
++        let program = &self.state.program;
++        let boundary = program.observable.boundary();
++        let scope = &self.state.nodes[self.state.root_node].scope;
++        matches!(self.result_type.semantics, kernel_schema::RelationSemantics::Set { .. })
++            && scope.len() == boundary.len()
++            && scope.iter().all(|variable| boundary.contains(variable) && self.state.sections.contains_key(variable))
++            && (program.ordered_projection.is_none() || !scope.is_empty())
++            && program.ordered_projection.is_some() == self.state.ordered_payload.is_some()
++    }
++
++    pub(crate) fn validate_canonical_root1121(&self) -> Result<(), RelQueryError> {
++        if !self.is_canonical_set1121() { return Err(RelQueryError::InconsistentIncrementalDelta); }
++        if matches!(self.state.program.observable, FactorObservable::Count { .. }) {
++            let root = &self.state.nodes[self.state.root_node];
++            for payload in root.rows.values() { count_i64(&payload.count)?; }
++        }
++        Ok(())
++    }
++
++    /// Stream sufficient-statistic coordinates, including groups outside TopK.
++    pub(crate) fn canonical_set_digest1121(&self) -> Result<[u8; 32], RelQueryError> {
++        use sha2::{Digest, Sha256};
++        if !self.is_canonical_set1121() { return Err(RelQueryError::InconsistentIncrementalDelta); }
++        let root = &self.state.nodes[self.state.root_node];
++        let mut hash = Sha256::new();
++        hash.update(b"CFMD/factor-set-root/1121/v1");
++        hash.update((root.rows.len() as u64).to_le_bytes());
++        let mut bytes = Vec::new_in(cfmd_allocator::NativeAllocation);
++        for (key, payload) in &root.rows {
++            bytes.clear();
++            kernel_semantics::encode_canonical_eq_key_tuple_into1060(&key.0, &mut bytes);
++            hash.update((bytes.len() as u64).to_le_bytes());
++            hash.update(&bytes);
++            match PersistentFactorState::projection_value(&self.state.program, root.scope.is_empty(), payload)? {
++                Some(FactorProjectionValue::Support) => hash.update([1]),
++                Some(FactorProjectionValue::Count(value)) => { hash.update([2]); hash.update(value.to_le_bytes()); }
++                Some(FactorProjectionValue::ExactF64SumBits(value)) => { hash.update([3]); hash.update(value.to_le_bytes()); }
++                None => return Err(RelQueryError::InconsistentIncrementalDelta),
++            }
++        }
++        Ok(hash.finalize().into())
++    }
++
+     pub(crate) fn apply_signed_rows1120(
+         &mut self,
+         context: &SemanticContext,
+@@ -2295,9 +2354,15 @@
+         let Some(planned) = self.plan_signed_rows1120(context, registry, visit)? else {
+             return Ok(FactorRootEffect::empty(self.state.nodes[self.state.root_node].scope.clone()));
+         };
+-        // Validate the externally representable Count before changing the owner.
++        // A keyed Count's total can exceed i64 even when every group is valid.
+         if self.is_global_count1120() {
+             count_i64(&planned.patch.nodes[self.state.root_node].total.count)?;
++        } else if self.is_canonical_set1121() {
++            for row in &planned.root_effect.rows {
++                let after = apply_signed_payload(&row.before, &row.signed)?;
++                PersistentFactorState::projection_value(&self.state.program,
++                    planned.root_effect.scope.is_empty(), &after)?;
++            }
+         }
+         self.state.commit_patch(planned.patch);
+         Ok(planned.root_effect)

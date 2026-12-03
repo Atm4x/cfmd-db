@@ -1,0 +1,2 @@
+# MAIN CONT1142
+Continue directly on canonical source. Finish any incomplete structural Difference migration/crash cases from CONT1141, then prioritize typed equivalence and nested Set/Aggregate. Remove repeated overlap signature graph counting; no fallback or eager product owner. Preserve ordered B1 provenance and exact FIFO. The prepared graph optimization and live left axes are active. No own cumulative MAIN patch; integrate I/H only on delivery. Rust 1.100 allocator-aware; SQLite N4096 only completed measurements.

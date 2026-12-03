@@ -1,0 +1,1377 @@
+--- a/PASS653_START_HERE.md
++++ b/PASS653_START_HERE.md
+@@ -1,3 +1,7 @@
++# CFMD PASS653 — CONT1103: persistent ordered occurrence classes and entity postings
++
++Main 6/7; B0/1; B00–B12 0/13, B07 FAIL B10 OPEN 11 PARTIAL. No gate promotion. Native B1 occurrence buckets and entity postings use inline 0/1 and cardinality-augmented ordered set; exact class edits, FIFO, membership and rank/select no longer rebuild hot classes. Bulk input scratch sealed before publication. Existing compiled derived consumers adapted; native source authority and independent cold audit preserved. Remaining Filter/Join/Set provenance, mixed/object/inverse/group lease, final WAL/history/fsync bound and full crash/recovery recertification OPEN. Evidence: docs/status/pass653/evidence/cont1103/. Deferred consuming batch preserved.
++
+ # CFMD PASS653 — CONT1102: total Bag Query lineage and source-bound durable formation
+ 
+ Main 6/7; B0/1; B00–B12 0/13, B07 FAIL B10 OPEN 11 PARTIAL. No gate promotion. Typed total Bag Scan/Project keeps source occurrence handles/frontier with target birth epoch; live exact causal suffix and independent cold Query admission use the same identity contract. Narrow fixed-width scalar Query positive-credit lease without materializations. Common durable descriptor/lineage formation split from the sole publisher; ordinary finite commit builds against a pinned source outside FIFO and revalidates HEAD, txid, lineage and admission before PREPARE. Other Query classes, general exact/mixed formation, full crash recertification and proven bounded writer pause remain OPEN. Evidence: docs/status/pass653/evidence/cont1102/. Deferred consuming batch preserved.
+--- a/crates/kernel-persistent/src/ordered.rs
++++ b/crates/kernel-persistent/src/ordered.rs
+@@ -1167,6 +1167,13 @@
+     pub fn iter(&self) -> PersistentOrdMapIter<'_, K, V> {
+         PersistentOrdMapIter::new(self.root.as_deref(), self.len)
+     }
++    /// Seek directly to a logical rank using subtree cardinalities.
++    pub fn iter_from_rank1103(&self, rank: usize) -> PersistentOrdMapIter<'_, K, V> {
++        let remaining = self.len.saturating_sub(rank);
++        let mut iter = PersistentOrdMapIter::new(self.root.as_deref(), remaining);
++        if remaining != 0 { iter.front.seek_rank1103(rank); }
++        iter
++    }
+     pub fn keys(&self) -> impl DoubleEndedIterator<Item = &K> {
+         self.iter().map(|(k, _)| k)
+     }
+@@ -1301,6 +1308,27 @@
+     }
+ }
+ impl<'a, K, V> Cursor<'a, K, V, false> {
++    fn seek_rank1103(&mut self, mut rank: usize) {
++        loop {
++            let page = self.page.expect("rank inside tree");
++            match &page.items {
++                PageItems::Leaf(entries) => {
++                    debug_assert!(rank < entries.len());
++                    self.index = rank;
++                    return;
++                }
++                PageItems::Branch { children } => {
++                    let mut index = 0;
++                    while rank >= children[index].len {
++                        rank -= children[index].len;
++                        index += 1;
++                    }
++                    self.index = index;
++                    self.descend();
++                }
++            }
++        }
++    }
+     fn first_key(&self) -> Option<&'a K> {
+         let p = self.page?;
+         Some(match &p.items {
+@@ -1628,6 +1656,11 @@
+         self.entries.estimated_heap_bytes()
+     }
+ 
++    pub fn iter_from_rank1103(&self, rank: usize) -> <&Self as IntoIterator>::IntoIter {
++        fn key_only<'a, T>((key, ()): (&'a T, &'a ())) -> &'a T { key }
++        self.entries.iter_from_rank1103(rank).map(key_only::<T>)
++    }
++
+     #[must_use]
+     pub fn shares_root_with(&self, other: &Self) -> bool {
+         self.entries.shares_root_with(&other.entries)
+@@ -2449,3 +2482,33 @@
+         }
+     }
+ }
++
++#[cfg(test)]
++mod rank_seek1103_tests {
++    use super::*;
++    #[test]
++    fn direct_rank_seek_respects_forward_backward_and_sparse_pages() {
++        for n in [0usize, 1, 31, 32, 513, 4096, 32768] {
++            let data = (0..n).map(|i| (3*i, i)).collect::<Vec<_>>();
++            let source = PersistentOrdMap::from_sorted_unique_owned(data.clone()).unwrap();
++            let mut next = source.clone();
++            for i in (0..n).step_by(13) { next.remove(&(3*i)); }
++            let expected = data.iter().filter(|(_, i)| i%13 != 0).collect::<Vec<_>>();
++            for rank in [0,1,31,32,n/2,n.saturating_sub(1),n,n+1] {
++                let suffix = &expected[rank.min(expected.len())..];
++                let mut iter = next.iter_from_rank1103(rank);
++                assert_eq!(iter.len(), suffix.len());
++                let mut oracle = suffix.iter();
++                let mut forward = true;
++                loop {
++                    let actual = if forward { iter.next() } else { iter.next_back() };
++                    let wanted = if forward { oracle.next() } else { oracle.next_back() };
++                    assert_eq!(actual.map(|(k,v)| (*k,*v)), wanted.map(|&&pair| pair));
++                    if actual.is_none() { break; }
++                    forward = !forward;
++                }
++                assert_eq!(iter.len(), 0);
++            }
++        }
++    }
++}
+--- a/crates/kernel-query/src/relation_state.rs
++++ b/crates/kernel-query/src/relation_state.rs
+@@ -15,8 +15,7 @@
+ use cfmd_allocator::MetadataAllocation;
+ use super::quotient::CanonicalKeyScratch;
+ use kernel_persistent::{
+-    PersistentOrdMap, PersistentOrdMapIter, PersistentVec, PersistentVecStorageProbe,
+-    PersistentVecWithPage,
++    PersistentOrdMap, PersistentOrdMapIter, PersistentOrdMapStorageProbe, PersistentOrdSet, PersistentVec,
+ };
+ use ordered_pages::{
+     OrderedHandleLookupCursor, OrderedOccurrencePages, OrderedOccurrencePagesProbe,
+@@ -61,17 +60,21 @@
+     }
+ }
+ 
+-#[derive(Debug, Clone, PartialEq, Eq)]
++#[derive(Debug, Clone)]
+ enum OccurrenceHandles {
+     Empty,
+     One(OccurrenceHandle),
+-    Paged(PersistentVecWithPage<OccurrenceHandle, 32>),
++    Ordered(PersistentOrdSet<OccurrenceHandle>),
++    // Positional input belongs to the bulk builder (and generic posting
++    // fixtures), never to a published native B1 class or posting.
++    Positional(Arc<Vec<OccurrenceHandle, MetadataAllocation>>),
+ }
+ 
+ enum OccurrenceHandlesIter<'a> {
+     Empty,
+     One(Option<&'a OccurrenceHandle>),
+-    Paged(kernel_persistent::PersistentVecIter<'a, OccurrenceHandle, 32>),
++    Ordered(<&'a PersistentOrdSet<OccurrenceHandle> as IntoIterator>::IntoIter),
++    Positional(std::slice::Iter<'a, OccurrenceHandle>),
+ }
+ 
+ impl<'a> Iterator for OccurrenceHandlesIter<'a> {
+@@ -81,37 +84,28 @@
+         match self {
+             Self::Empty => None,
+             Self::One(value) => value.take(),
+-            Self::Paged(iter) => iter.next(),
++            Self::Ordered(iter) => iter.next(),
++            Self::Positional(iter) => iter.next(),
+         }
+     }
+ }
+ 
+ impl OccurrenceHandles {
+-    fn from_vec(mut handles: Vec<OccurrenceHandle>) -> Self {
+-        match handles.len() {
+-            0 => Self::Empty,
+-            1 => Self::One(handles.pop().expect("one occurrence")),
+-            _ => Self::Paged(PersistentVecWithPage::from_vec(handles)),
+-        }
+-    }
+-
+     fn len(&self) -> usize {
+         match self {
+             Self::Empty => 0,
+             Self::One(_) => 1,
+-            Self::Paged(handles) => handles.len(),
+-        }
+-    }
+-
+-    fn iter(&self) -> OccurrenceHandlesIter<'_> {
+-        self.iter_from(0)
++            Self::Ordered(handles) => handles.len(),
++            Self::Positional(handles) => handles.len(),
++        }
+     }
+ 
+     fn iter_from(&self, start: usize) -> OccurrenceHandlesIter<'_> {
+         match self {
+             Self::Empty => OccurrenceHandlesIter::Empty,
+             Self::One(handle) => OccurrenceHandlesIter::One((start == 0).then_some(handle)),
+-            Self::Paged(handles) => OccurrenceHandlesIter::Paged(handles.iter_from(start)),
++            Self::Ordered(handles) => OccurrenceHandlesIter::Ordered(handles.iter_from_rank1103(start)),
++            Self::Positional(handles) => OccurrenceHandlesIter::Positional(handles[start.min(handles.len())..].iter()),
+         }
+     }
+ 
+@@ -119,198 +113,243 @@
+         match self {
+             Self::Empty => None,
+             Self::One(handle) => (index == 0).then_some(handle),
+-            Self::Paged(handles) => handles.get(index),
+-        }
+-    }
+-
+-    fn push(&mut self, handle: OccurrenceHandle) {
++            Self::Ordered(handles) => handles.value_at_rank(index),
++            Self::Positional(handles) => handles.get(index),
++        }
++    }
++
++    fn structural_node_count(&self) -> usize {
+         match self {
+-            Self::Empty => *self = Self::One(handle),
+-            Self::One(previous) => {
+-                *self = Self::Paged(PersistentVecWithPage::from_vec(vec![*previous, handle]));
+-            }
+-            Self::Paged(handles) => handles.push(handle),
+-        }
+-    }
+-
+-    fn remove(&mut self, index: usize) {
+-        match self {
+-            Self::Empty => panic!("remove from empty occurrence bucket"),
+-            Self::One(_) => {
+-                assert_eq!(index, 0);
+-                *self = Self::Empty;
+-            }
+-            Self::Paged(handles) => {
+-                handles.remove(index);
+-                if handles.len() <= 1 {
+-                    *self = handles.get(0).copied().map_or(Self::Empty, Self::One);
+-                }
+-            }
+-        }
+-    }
+-
++            Self::Ordered(handles) => handles.structural_node_count(),
++            Self::Positional(_) => panic!("unsealed occurrence build owner"),
++            Self::Empty | Self::One(_) => 0,
++        }
++    }
++
++    fn shared_structural_node_count_with(&self, other: &Self) -> usize {
++        match (self, other) {
++            (Self::Ordered(left), Self::Ordered(right)) => left.shared_structural_node_count_with(right),
++            _ => 0,
++        }
++    }
++
++    #[cfg(test)]
+     fn shares_storage_with(&self, other: &Self) -> bool {
+         match (self, other) {
+-            (Self::Paged(left), Self::Paged(right)) => left.shares_storage_with(right),
++            (Self::Ordered(left), Self::Ordered(right)) => left.shares_root_with(right),
+             _ => false,
+         }
+     }
+ 
+-    fn shares_page_with(&self, other: &Self, index: usize) -> bool {
+-        match (self, other) {
+-            (Self::Paged(left), Self::Paged(right)) => left.shares_page_with(right, index),
+-            _ => false,
+-        }
+-    }
+-
+-    fn structural_node_count(&self) -> usize {
+-        match self {
+-            Self::Paged(handles) => handles.structural_node_count(),
+-            Self::Empty | Self::One(_) => 0,
+-        }
+-    }
+-
+-    fn shared_structural_node_count_with(&self, other: &Self) -> usize {
+-        match (self, other) {
+-            (Self::Paged(left), Self::Paged(right)) => {
+-                left.shared_structural_node_count_with(right)
+-            }
+-            _ => 0,
+-        }
+-    }
+-
+     fn unique_storage_probe_against(
+         &self,
+         other: &Self,
+-    ) -> Option<PersistentVecStorageProbe<OccurrenceHandle>> {
+-        match self {
+-            Self::Paged(left) => {
+-                let empty = PersistentVecWithPage::<OccurrenceHandle, 32>::default();
+-                let right = match other {
+-                    Self::Paged(right) => right,
+-                    _ => &empty,
+-                };
+-                Some(left.unique_storage_probe_against(right))
+-            }
+-            Self::Empty | Self::One(_) => None,
+-        }
+-    }
+-}
+-
+-/// Persistent FIFO with inline zero/one occurrence, and paged storage for
+-/// genuine duplicate classes. The head offset preserves Bag FIFO semantics.
++    ) -> Option<PersistentOrdMapStorageProbe<OccurrenceHandle, ()>> {
++        let Self::Ordered(left) = self else { return None; };
++        let empty = PersistentOrdSet::default();
++        let right = match other { Self::Ordered(right) => right, _ => &empty };
++        Some(left.unique_storage_probe_against(right))
++    }
++}
++
++/// Native B1 classes are ordered by stable handle, not by the timing of
++/// individual edits. Cardinality, membership and FIFO all use the same root.
+ #[derive(Debug, Clone)]
+ struct OccurrenceBucket {
+     handles: OccurrenceHandles,
+-    head: usize,
+ }
+ 
+ impl PartialEq for OccurrenceBucket {
+     fn eq(&self, other: &Self) -> bool {
+-        self.len() == other.len() && self.iter().eq(other.iter())
++        match (&self.handles, &other.handles) {
++            (OccurrenceHandles::Ordered(left), OccurrenceHandles::Ordered(right)) => left == right,
++            _ => self.len() == other.len() && self.iter().eq(other.iter()),
++        }
+     }
+ }
+ 
+ impl Eq for OccurrenceBucket {}
+ 
+ impl OccurrenceBucket {
+-    fn empty() -> Self {
+-        Self { handles: OccurrenceHandles::Empty, head: 0 }
+-    }
+-
+-    fn single(handle: OccurrenceHandle) -> Self {
+-        Self { handles: OccurrenceHandles::One(handle), head: 0 }
++    fn empty() -> Self { Self { handles: OccurrenceHandles::Empty } }
++
++    fn single(handle: OccurrenceHandle) -> Self { Self { handles: OccurrenceHandles::One(handle) } }
++
++    fn try_from_sorted1103(mut handles: Vec<OccurrenceHandle>) -> Result<Self, RelQueryError> {
++        Ok(match handles.len() {
++            0 => Self::empty(),
++            1 => Self::single(handles.pop().unwrap()),
++            _ => Self { handles: OccurrenceHandles::Ordered(PersistentOrdSet::from_sorted_unique(handles)
++                .ok_or(RelQueryError::InconsistentIncrementalDelta)?) },
++        })
+     }
+ 
+     fn from_vec(handles: Vec<OccurrenceHandle>) -> Self {
+-        Self {
+-            handles: OccurrenceHandles::from_vec(handles),
+-            head: 0,
+-        }
+-    }
+-
+-    fn from_iter1061(mut handles: impl Iterator<Item = OccurrenceHandle>) -> Self {
+-        let Some(first) = handles.next() else { return Self::empty(); };
+-        let Some(second) = handles.next() else { return Self::single(first); };
+-        Self { handles: OccurrenceHandles::Paged([first, second].into_iter().chain(handles).collect()), head: 0 }
+-    }
+-
+-    fn len(&self) -> usize {
+-        self.handles.len().saturating_sub(self.head)
+-    }
+-
+-    fn is_empty(&self) -> bool {
+-        self.len() == 0
+-    }
+-
+-    fn iter(&self) -> impl Iterator<Item = &OccurrenceHandle> {
+-        self.handles.iter_from(self.head)
+-    }
+-
+-    fn iter_from(&self, start: usize) -> impl Iterator<Item = &OccurrenceHandle> {
+-        self.handles.iter_from(self.head + start)
+-    }
++        Self::try_from_sorted1103(handles).expect("certified sorted occurrence sequence")
++    }
++
++    #[cfg(test)]
++    fn from_positional1103(handles: impl Iterator<Item = OccurrenceHandle>) -> Self {
++        let mut bucket = Self::empty();
++        for handle in handles { bucket.push_positional1103(handle); }
++        bucket
++    }
++
++    fn from_sorted_slice1103(handles: &[OccurrenceHandle]) -> Result<Self, RelQueryError> {
++        Ok(match handles {
++            [] => Self::empty(),
++            [handle] => Self::single(*handle),
++            _ => Self { handles: OccurrenceHandles::Ordered(PersistentOrdSet::from_sorted_unique_by1065(handles, |h| h)
++                .ok_or(RelQueryError::InconsistentIncrementalDelta)?) },
++        })
++    }
++
++    fn seal_ordered1103(&mut self) -> Result<(), RelQueryError> {
++        if self.is_ordered1103() { return Ok(()); }
++        let OccurrenceHandles::Positional(handles) = std::mem::replace(&mut self.handles, OccurrenceHandles::Empty) else { unreachable!() };
++        let mut handles = Arc::unwrap_or_clone(handles);
++        if handles.windows(2).any(|pair| pair[0] >= pair[1]) { handles.sort_unstable(); }
++        *self = Self::from_sorted_slice1103(&handles)?;
++        Ok(())
++    }
++
++    fn is_ordered1103(&self) -> bool { !matches!(self.handles, OccurrenceHandles::Positional(_)) }
++
++    fn positional_slice1103(&self) -> &[OccurrenceHandle] {
++        match &self.handles {
++            OccurrenceHandles::Empty => &[],
++            OccurrenceHandles::One(handle) => std::slice::from_ref(handle),
++            OccurrenceHandles::Positional(handles) => handles,
++            OccurrenceHandles::Ordered(_) => unreachable!("native owner is not a staging sequence"),
++        }
++    }
++
++    fn len(&self) -> usize { self.handles.len() }
++
++    fn is_empty(&self) -> bool { self.len() == 0 }
++
++    fn iter(&self) -> impl Iterator<Item = &OccurrenceHandle> { self.handles.iter_from(0) }
++
++    fn iter_from(&self, start: usize) -> impl Iterator<Item = &OccurrenceHandle> { self.handles.iter_from(start) }
++
++    fn get(&self, index: usize) -> Option<&OccurrenceHandle> { self.handles.get(index) }
+ 
+     fn contains_sorted1056(&self, handle: OccurrenceHandle) -> bool {
+-        let (mut low, mut high) = (0, self.len());
+-        while low < high {
+-            let mid = low + (high - low) / 2;
+-            let Some(candidate) = self.handles.get(self.head + mid) else { return false; };
+-            match candidate.cmp(&handle) {
+-                std::cmp::Ordering::Less => low = mid + 1,
+-                std::cmp::Ordering::Greater => high = mid,
+-                std::cmp::Ordering::Equal => return true,
+-            }
+-        }
+-        false
++        match &self.handles {
++            OccurrenceHandles::Empty => false,
++            OccurrenceHandles::One(h) => *h == handle,
++            OccurrenceHandles::Ordered(handles) => handles.contains(&handle),
++            // Only the independent malformed/positional fixture can enter
++            // this branch; native admission requires a sealed ordered owner.
++            OccurrenceHandles::Positional(handles) => handles.binary_search(&handle).is_ok(),
++        }
++    }
++
++    fn push_positional1103(&mut self, handle: OccurrenceHandle) {
++        match &mut self.handles {
++            OccurrenceHandles::Empty => self.handles = OccurrenceHandles::One(handle),
++            OccurrenceHandles::One(previous) => {
++                let mut handles = Vec::with_capacity_in(2, MetadataAllocation);
++                handles.extend([*previous, handle]);
++                self.handles = OccurrenceHandles::Positional(Arc::new(handles));
++            }
++            OccurrenceHandles::Positional(handles) => Arc::make_mut(handles).push(handle),
++            OccurrenceHandles::Ordered(_) => unreachable!("positional input cannot edit a native owner"),
++        }
++    }
++
++    fn insert_ordered1103(&mut self, handle: OccurrenceHandle) -> bool {
++        match &mut self.handles {
++            OccurrenceHandles::Empty => self.handles = OccurrenceHandles::One(handle),
++            OccurrenceHandles::One(previous) => {
++                if *previous == handle { return false; }
++                let pair = if *previous < handle { [*previous, handle] } else { [handle, *previous] };
++                self.handles = OccurrenceHandles::Ordered(PersistentOrdSet::from_sorted_unique_by1065(&pair, |h| h).unwrap());
++            }
++            OccurrenceHandles::Ordered(handles) => return handles.insert(handle),
++            OccurrenceHandles::Positional(_) => return false,
++        }
++        true
++    }
++
++    fn insert_batch1103(&mut self, handles: &[OccurrenceHandle]) -> Result<(), RelQueryError> {
++        if handles.is_empty() { return Ok(()); }
++        if !self.is_ordered1103() { return Err(RelQueryError::InconsistentIncrementalDelta); }
++        if handles.len() > 1 && handles.windows(2).all(|p| p[0] < p[1])
++            && self.get(self.len().saturating_sub(1)).is_none_or(|last| last < &handles[0]) {
++            match &mut self.handles {
++                OccurrenceHandles::Empty => { *self = Self::from_sorted_slice1103(handles)?; return Ok(()); }
++                OccurrenceHandles::One(previous) => {
++                    let mut suffix = Vec::with_capacity_in(handles.len()+1, MetadataAllocation);
++                    suffix.push(*previous); suffix.extend_from_slice(handles);
++                    *self = Self::from_sorted_slice1103(&suffix)?;
++                    return Ok(());
++                }
++                OccurrenceHandles::Ordered(tree) => {
++                    if !tree.append_disjoint_sorted_by1065(handles, |h| h) { return Err(RelQueryError::InconsistentIncrementalDelta); }
++                    return Ok(());
++                }
++                OccurrenceHandles::Positional(_) => unreachable!(),
++            }
++        }
++        for &handle in handles {
++            if !self.insert_ordered1103(handle) { return Err(RelQueryError::InconsistentIncrementalDelta); }
++        }
++        Ok(())
+     }
+ 
+     fn push(&mut self, handle: OccurrenceHandle) {
+-        if self.is_empty() && self.head != 0 {
+-            self.handles = OccurrenceHandles::Empty;
+-            self.head = 0;
+-        }
+-        self.handles.push(handle);
+-    }
+-
+-    fn compact_small(&mut self) {
+-        if self.len() <= 1 {
+-            self.handles = OccurrenceHandles::from_vec(self.iter().copied().collect());
+-            self.head = 0;
+-        } else if self.head >= 64 && self.head.saturating_mul(2) >= self.handles.len() {
+-            self.handles = OccurrenceHandles::from_vec(self.iter().copied().collect());
+-            self.head = 0;
+-        }
++        assert!(self.insert_ordered1103(handle), "fresh ordered occurrence");
+     }
+ 
+     fn pop_front(&mut self) -> Option<OccurrenceHandle> {
+-        let handle = self.handles.get(self.head).copied()?;
+-        self.drop_prefix(1);
++        let handle = self.get(0).copied()?;
++        assert!(self.remove_handle(handle));
+         Some(handle)
+     }
+ 
+     fn drop_prefix(&mut self, count: usize) {
+-        debug_assert!(count <= self.len());
+-        if count == 0 {
+-            return;
+-        }
+-        if count == self.len() {
+-            self.handles = OccurrenceHandles::Empty;
+-            self.head = 0;
+-        } else {
+-            self.head += count;
+-            self.compact_small();
++        assert!(count <= self.len());
++        if count == 0 { return; }
++        if count == self.len() { self.handles = OccurrenceHandles::Empty; return; }
++        if count == 1 { self.pop_front().expect("valid prefix"); return; }
++        let mut handles = Vec::with_capacity_in(count, MetadataAllocation);
++        handles.extend(self.iter().take(count).copied());
++        assert!(self.remove_sorted1103(&handles));
++    }
++
++    fn remove_sorted1103(&mut self, removed: &[OccurrenceHandle]) -> bool {
++        match removed {
++            [] => true,
++            [handle] => self.remove_handle(*handle),
++            _ => {
++                let OccurrenceHandles::Ordered(tree) = &mut self.handles else { return false; };
++                if !tree.remove_sorted_unique(removed) { return false; }
++                if tree.len() <= 1 {
++                    self.handles = tree.value_at_rank(0).copied().map_or(OccurrenceHandles::Empty, OccurrenceHandles::One);
++                }
++                true
++            }
+         }
+     }
+ 
+     fn remove_handle(&mut self, handle: OccurrenceHandle) -> bool {
+-        let Some(relative) = self.iter().position(|candidate| *candidate == handle) else {
+-            return false;
+-        };
+-        let index = self.head + relative;
+-        self.handles.remove(index);
+-        self.compact_small();
+-        true
++        match &mut self.handles {
++            OccurrenceHandles::Empty => false,
++            OccurrenceHandles::One(previous) => {
++                if *previous != handle { return false; }
++                self.handles = OccurrenceHandles::Empty;
++                true
++            }
++            OccurrenceHandles::Ordered(handles) => {
++                if !handles.remove(&handle) { return false; }
++                if handles.len() <= 1 {
++                    self.handles = handles.value_at_rank(0).copied().map_or(OccurrenceHandles::Empty, OccurrenceHandles::One);
++                }
++                true
++            }
++            OccurrenceHandles::Positional(_) => false,
++        }
+     }
+ }
+ 
+@@ -320,17 +359,17 @@
+ ) -> Result<Vec<(CanonicalRowKey, OccurrenceBucket)>, RelQueryError> {
+     keyed.sort_unstable_by(|left, right| left.0.cmp(&right.0).then_with(|| left.1.cmp(&right.1)));
+     let mut grouped = Vec::<(CanonicalRowKey, OccurrenceBucket)>::new();
+-    for (key, handle) in keyed {
+-        if let Some((last_key, bucket)) = grouped.last_mut()
+-            && *last_key == key
+-        {
+-            if set_semantics {
+-                return Err(RelQueryError::InconsistentIncrementalDelta);
+-            }
+-            bucket.push(handle);
+-        } else {
+-            grouped.push((key, OccurrenceBucket::single(handle)));
+-        }
++    let mut entries = keyed.into_iter().peekable();
++    while let Some((key, handle)) = entries.next() {
++        let bucket = if entries.peek().is_some_and(|(next, _)| *next == key) {
++            if set_semantics { return Err(RelQueryError::InconsistentIncrementalDelta); }
++            let mut handles = vec![handle];
++            while entries.peek().is_some_and(|(next, _)| *next == key) {
++                handles.push(entries.next().unwrap().1);
++            }
++            OccurrenceBucket::try_from_sorted1103(handles)?
++        } else { OccurrenceBucket::single(handle) };
++        grouped.push((key, bucket));
+     }
+     Ok(grouped)
+ }
+@@ -343,8 +382,6 @@
+     classes: Option<CanonicalClassPages>,
+     scratch: CanonicalKeyScratch,
+     set_semantics: bool,
+-    needs_sort: bool,
+-    last_handle: Option<OccurrenceHandle>,
+     count: usize,
+ }
+ 
+@@ -355,8 +392,6 @@
+             classes: None,
+             scratch: CanonicalKeyScratch::new(result_type.columns.len()),
+             set_semantics: matches!(result_type.semantics, kernel_schema::RelationSemantics::Set { .. }),
+-            needs_sort: false,
+-            last_handle: None,
+             count: 0,
+         }
+     }
+@@ -367,7 +402,7 @@
+             match self.sorted.last_mut().map(|(key, bucket)| (key.as_slice().cmp(self.scratch.as_slice()), bucket)) {
+                 Some((std::cmp::Ordering::Equal, bucket)) => {
+                     if self.set_semantics { return Err(RelQueryError::InconsistentIncrementalDelta); }
+-                    bucket.push(handle);
++                    bucket.push_positional1103(handle);
+                 }
+                 Some((std::cmp::Ordering::Greater, _)) => {
+                     self.classes = Some(CanonicalClassPages::from_sorted_unique_owned(std::mem::take(&mut self.sorted))
+@@ -379,13 +414,11 @@
+         if let Some(classes) = self.classes.as_mut() {
+             if let Some(bucket) = classes.get_mut(self.scratch.as_slice()) {
+                 if self.set_semantics { return Err(RelQueryError::InconsistentIncrementalDelta); }
+-                bucket.push(handle);
++                bucket.push_positional1103(handle);
+             } else {
+                 classes.insert(self.scratch.take_key(), OccurrenceBucket::single(handle));
+             }
+         }
+-        self.needs_sort |= self.last_handle.is_some_and(|last| last >= handle);
+-        self.last_handle = Some(handle);
+         self.count += 1;
+         Ok(())
+     }
+@@ -396,16 +429,13 @@
+             None => CanonicalClassPages::from_sorted_unique_owned(self.sorted)
+                 .ok_or(RelQueryError::InconsistentIncrementalDelta)?,
+         };
+-        if self.needs_sort {
+-            let unordered: Vec<_> = classes.iter().filter(|(_, bucket)| {
+-                bucket.iter().zip(bucket.iter().skip(1)).any(|(a, b)| a >= b)
+-            }).map(|(key, _)| key.clone()).collect();
+-            for key in unordered {
+-                let bucket = classes.get_mut(&key).expect("owned class");
+-                let mut handles: Vec<_> = bucket.iter().copied().collect();
+-                handles.sort_unstable();
+-                *bucket = OccurrenceBucket::from_vec(handles);
+-            }
++        // Only genuine duplicate classes have a positional build owner.
++        // Seal each once in bulk, never sort/rebuild on live transitions.
++        let pending = classes.iter().filter(|(_, bucket)| !bucket.is_ordered1103())
++            .map(|(key, _)| key.clone()).collect::<Vec<_>>();
++        for key in pending {
++            let bucket = classes.get_mut(&key).expect("owned class");
++            bucket.seal_ordered1103()?;
+         }
+         Ok((classes, self.count))
+     }
+@@ -416,7 +446,7 @@
+     type IntoIter = OccurrenceHandlesIter<'a>;
+ 
+     fn into_iter(self) -> Self::IntoIter {
+-        self.handles.iter_from(self.head)
++        self.handles.iter_from(0)
+     }
+ }
+ 
+@@ -990,12 +1020,20 @@
+         }
+     }
+ 
+-    fn finish(mut self) -> GroupedEntityPostings {
++    #[cfg(test)]
++    fn finish(self) -> GroupedEntityPostings { self.finish_with_order1103(false).unwrap() }
++
++    fn finish_ordered1103(self) -> Result<GroupedEntityPostings, RelQueryError> { self.finish_with_order1103(true) }
++
++    fn finish_with_order1103(mut self, ordered: bool) -> Result<GroupedEntityPostings, RelQueryError> {
+         let _phase = cfmd_allocator::AllocationPhase::start("cont1079_posting_publish");
+         self.events.sort_unstable_by(|a,b| a.column.cmp(&b.column).then_with(|| a.id.cmp(&b.id))
+-            .then_with(|| a.ty.cmp(&b.ty)).then_with(|| a.ordinal.cmp(&b.ordinal)));
++            .then_with(|| a.ty.cmp(&b.ty)).then_with(|| if ordered { a.handle.cmp(&b.handle) } else { a.ordinal.cmp(&b.ordinal) }));
+         let count = usize::from(!self.events.is_empty()) + self.events.windows(2)
+             .filter(|pair| pair[0].coordinate() != pair[1].coordinate()).count();
++        if ordered && self.events.windows(2).any(|p| p[0].coordinate() == p[1].coordinate() && p[0].ty == p[1].ty && p[0].handle == p[1].handle) {
++            return Err(RelQueryError::InconsistentIncrementalDelta);
++        }
+         let mut begin = 0;
+         let groups = std::iter::from_fn(|| {
+             let coordinate = self.events.get(begin)?.coordinate();
+@@ -1004,13 +1042,24 @@
+                 let ty = self.events[begin].ty;
+                 let mut end = begin + 1;
+                 while self.events.get(end).is_some_and(|e| e.coordinate() == coordinate && e.ty == ty) { end += 1; }
+-                let bucket = OccurrenceBucket::from_iter1061(self.events[begin..end].iter().map(|e| e.handle));
++                let slice = &self.events[begin..end];
++                let bucket = if ordered {
++                    match slice.len() {
++                        1 => OccurrenceBucket::single(slice[0].handle),
++                        _ => OccurrenceBucket { handles: OccurrenceHandles::Ordered(PersistentOrdSet::from_sorted_unique_by1065(slice, |e| &e.handle).expect("certified posting order")) },
++                    }
++                } else {
++                    #[cfg(test)]
++                    { OccurrenceBucket::from_positional1103(slice.iter().map(|e| e.handle)) }
++                    #[cfg(not(test))]
++                    { unreachable!("only native postings are published") }
++                };
+                 types.insert(ty, bucket);
+                 begin = end;
+             }
+             Some((coordinate, TypedPostingGroup { types }))
+         });
+-        GroupedEntityPostings { coordinates: PersistentOrdMap::from_sorted_unique_stream1079(groups, count).expect("grouped coordinates strictly ordered") }
++        Ok(GroupedEntityPostings { coordinates: PersistentOrdMap::from_sorted_unique_stream1079(groups, count).expect("grouped coordinates strictly ordered") })
+     }
+ }
+ 
+@@ -1184,7 +1233,7 @@
+         removed: &[OccurrenceHandle],
+         inserted: &[OccurrenceHandle],
+     ) -> Result<Self, RelQueryError> {
+-        self.advance_impl1065(delta, removed, inserted, true)
++        self.advance_impl1103(delta, removed, inserted)
+     }
+ 
+     fn advance_same_handles644(
+@@ -1201,12 +1250,11 @@
+         removed: &[OccurrenceHandle],
+         inserted: &[OccurrenceHandle],
+     ) -> Result<Self, RelQueryError> {
+-        self.advance_impl1065(delta, removed, inserted, false)
+-    }
+-
+-    fn advance_impl1065(
++        self.advance_impl1103(delta, removed, inserted)
++    }
++
++    fn advance_impl1103(
+         &self, delta: &RelationDelta, removed: &[OccurrenceHandle], inserted: &[OccurrenceHandle],
+-        ordered: bool,
+     ) -> Result<Self, RelQueryError> {
+         if delta.removed.len() != removed.len() || delta.inserted.len() != inserted.len() {
+             return Err(RelQueryError::InconsistentIncrementalDelta);
+@@ -1216,7 +1264,6 @@
+             coordinate: Coordinate,
+             ty: kernel_types::SemanticId,
+             handle: OccurrenceHandle,
+-            ordinal: usize,
+             remove: bool,
+         }
+         let phase = cfmd_allocator::AllocationPhase::start("b11061_posting_events");
+@@ -1225,13 +1272,13 @@
+             for (row, &handle) in rows.iter().zip(handles) {
+                 for (column, value) in row.iter().enumerate() {
+                     for_each_typed_indexed_entity(value, |ty, id| {
+-                        events.push(Event { coordinate: (column, id), ty, handle, ordinal: events.len(), remove });
++                        events.push(Event { coordinate: (column, id), ty, handle, remove });
+                     });
+                 }
+             }
+         }
+         if events.is_empty() { return Ok(self.clone()); }
+-        events.sort_unstable_by_key(|e| (e.coordinate, e.ty, e.ordinal));
++        events.sort_unstable_by_key(|e| (e.coordinate, e.ty, !e.remove, e.handle));
+         drop(phase);
+         let _phase = cfmd_allocator::AllocationPhase::start("b11061_posting_publish");
+         let disjoint = removed.is_empty() && self.coordinates.iter().next_back()
+@@ -1250,79 +1297,39 @@
+                 let type_end = begin + events[begin..end].partition_point(|e| e.ty == ty);
+                 let split = begin + events[begin..type_end].partition_point(|e| e.remove);
+                 let mut bucket = group.types.get(&ty).cloned().unwrap_or_else(OccurrenceBucket::empty);
+-                if ordered && split > begin && split < type_end {
+-                    // Preserve unchanged support only after validating exact
+-                    // removals and uniqueness; this is not just value equality.
+-                    let (deletes, adds) = events[begin..type_end].split_at_mut(split-begin);
+-                    deletes.sort_unstable_by_key(|e| e.handle);
+-                    adds.sort_unstable_by_key(|e| e.handle);
+-                    if deletes.len() == adds.len() && deletes.iter().map(|e| e.handle).eq(adds.iter().map(|e| e.handle)) {
+-                        if deletes.windows(2).any(|w| w[0].handle == w[1].handle) {
+-                            return Err(RelQueryError::InconsistentIncrementalDelta);
+-                        }
+-                        // An ordered source bucket certifies exact membership;
+-                        // the common cancellation path makes no backing copy.
+-                        let mut previous = None;
+-                        let mut sorted_unique = true;
+-                        for h in bucket.iter().copied() {
+-                            if previous.is_some_and(|p| p >= h) { sorted_unique = false; break; }
+-                            previous = Some(h);
+-                        }
+-                        if sorted_unique {
+-                            if !deletes.iter().all(|e| bucket.contains_sorted1056(e.handle)) {
+-                                return Err(RelQueryError::InconsistentIncrementalDelta);
+-                            }
+-                            begin = type_end;
+-                            continue;
+-                        }
+-                    }
+-                    // Preserve original append order for the general fold.
+-                    adds.sort_unstable_by_key(|e| e.ordinal);
++                if !bucket.is_ordered1103() { return Err(RelQueryError::InconsistentIncrementalDelta); }
++                let (deletes, adds) = events[begin..type_end].split_at(split - begin);
++                if deletes.windows(2).any(|w| w[0].handle == w[1].handle)
++                    || adds.windows(2).any(|w| w[0].handle == w[1].handle) {
++                    return Err(RelQueryError::InconsistentIncrementalDelta);
++                }
++                // Exact same-handle changes cancel before any persistent edit.
++                // Verify all deletes against the immutable ordered owner.
++                if !deletes.iter().all(|e| bucket.contains_sorted1056(e.handle)) {
++                    return Err(RelQueryError::InconsistentIncrementalDelta);
++                }
++                if deletes.len() == adds.len() && deletes.iter().map(|e| e.handle).eq(adds.iter().map(|e| e.handle)) {
++                    begin = type_end;
++                    continue;
+                 }
+                 changed = true;
+-                if split != begin {
+-                    let removed = &mut events[begin..split];
+-                    removed.sort_unstable_by_key(|e| e.handle);
+-                    if removed.windows(2).any(|pair| pair[0].handle == pair[1].handle)
+-                        || removed.len() > bucket.len() {
++                for event in deletes.iter() {
++                    if adds.binary_search_by_key(&event.handle, |e| e.handle).is_err() {
++                        if !bucket.remove_handle(event.handle) { return Err(RelQueryError::InconsistentIncrementalDelta); }
++                    }
++                }
++                if adds.len() > 1 {
++                    let mut added = Vec::with_capacity_in(adds.len(), MetadataAllocation);
++                    added.extend(adds.iter().filter(|e| deletes.binary_search_by_key(&e.handle, |d| d.handle).is_err()).map(|e| e.handle));
++                    bucket.insert_batch1103(&added)?;
++                } else if let Some(event) = adds.first() {
++                    if deletes.binary_search_by_key(&event.handle, |e| e.handle).is_err() && !bucket.insert_ordered1103(event.handle) {
+                         return Err(RelQueryError::InconsistentIncrementalDelta);
+                     }
+-                    let mut count = 0;
+-                    let retained = OccurrenceBucket::from_iter1061(bucket.iter().copied().filter(|h| {
+-                        if removed.binary_search_by_key(h, |e| e.handle).is_ok() {
+-                            count += 1;
+-                            false
+-                        } else { true }
+-                    }));
+-                    if count != removed.len() { return Err(RelQueryError::InconsistentIncrementalDelta); }
+-                    bucket = retained;
+                 }
+-                for event in &events[split..type_end] { bucket.push(event.handle); }
+                 if bucket.is_empty() { group.types.remove(&ty); }
+                 else { group.types.insert(ty, bucket); }
+                 begin = type_end;
+-            }
+-            if ordered {
+-                // Check every touched bucket, including types not in the
+-                // edit stream. Already ordered buckets retain their backing.
+-                let mut reorder = Vec::new_in(MetadataAllocation);
+-                for (ty, bucket) in &group.types {
+-                    let mut previous = None;
+-                    let mut inverted = false;
+-                    for h in bucket.iter().copied() {
+-                        if previous == Some(h) { return Err(RelQueryError::InconsistentIncrementalDelta); }
+-                        if previous.is_some_and(|p| p > h) { inverted = true; }
+-                        previous = Some(h);
+-                    }
+-                    if inverted {
+-                        let mut handles = Vec::with_capacity_in(bucket.len(), MetadataAllocation);
+-                        handles.extend(bucket.iter().copied());
+-                        handles.sort_unstable();
+-                        if handles.windows(2).any(|p| p[0] == p[1]) { return Err(RelQueryError::InconsistentIncrementalDelta); }
+-                        reorder.push((*ty, OccurrenceBucket::from_iter1061(handles.into_iter())));
+-                    }
+-                }
+-                for (ty, bucket) in reorder { group.types.insert(ty, bucket); changed = true; }
+             }
+             if !changed { continue; }
+             if disjoint {
+@@ -1732,7 +1739,7 @@
+ pub struct RelationWitnessStorageProbe {
+     occurrence_map: CanonicalClassPagesProbe,
+     ordered_map: OrderedOccurrencePagesProbe,
+-    bucket_vectors: Vec<PersistentVecStorageProbe<kernel_types::StableRowHandle>>,
++    bucket_vectors: Vec<PersistentOrdMapStorageProbe<kernel_types::StableRowHandle, ()>>,
+ }
+ 
+ impl RelationWitnessStorageProbe {
+@@ -1744,7 +1751,7 @@
+             .saturating_add(
+                 self.bucket_vectors
+                     .iter()
+-                    .map(PersistentVecStorageProbe::total_nodes)
++                    .map(PersistentOrdMapStorageProbe::total_nodes)
+                     .sum::<usize>(),
+             )
+     }
+@@ -1757,7 +1764,7 @@
+             .saturating_add(
+                 self.bucket_vectors
+                     .iter()
+-                    .map(PersistentVecStorageProbe::live_nodes)
++                    .map(PersistentOrdMapStorageProbe::live_nodes)
+                     .sum::<usize>(),
+             )
+     }
+@@ -1794,15 +1801,7 @@
+         source: Option<&OccurrenceBucket>,
+         set_semantics: bool,
+     ) -> Result<Option<OccurrenceBucket>, RelQueryError> {
+-        let Some(bucket) = self.apply(source, set_semantics)? else {
+-            return Ok(None);
+-        };
+-        let mut handles = bucket.iter().copied().collect::<Vec<_>>();
+-        handles.sort_unstable();
+-        if handles.windows(2).any(|pair| pair[0] == pair[1]) {
+-            return Err(RelQueryError::InconsistentIncrementalDelta);
+-        }
+-        Ok(Some(OccurrenceBucket::from_vec(handles)))
++        self.apply(source, set_semantics)
+     }
+ }
+ 
+@@ -1840,49 +1839,27 @@
+         source: Option<&OccurrenceBucket>,
+         set_semantics: bool,
+     ) -> Result<Option<OccurrenceBucket>, RelQueryError> {
+-        let empty = OccurrenceBucket::from_vec(Vec::new());
+-        let source = source.unwrap_or(&empty);
+-        let mut bucket = match &self.removal {
++        let mut bucket = source.cloned().unwrap_or_else(OccurrenceBucket::empty);
++        if !bucket.is_ordered1103() { return Err(RelQueryError::InconsistentIncrementalDelta); }
++        match &self.removal {
+             ClassRemoval::FifoPrefix(count) => {
+-                if source.len() < *count {
+-                    return Err(RelQueryError::InconsistentIncrementalDelta);
+-                }
+-                if *count == source.len() {
+-                    OccurrenceBucket::from_vec(Vec::new())
+-                } else {
+-                    let mut bucket = source.clone();
+-                    bucket.drop_prefix(*count);
+-                    bucket
+-                }
++                if *count > bucket.len() { return Err(RelQueryError::InconsistentIncrementalDelta); }
++                bucket.drop_prefix(*count);
+             }
+             ClassRemoval::ExactOne(handle) => {
+-                let mut count = 0;
+-                let retained = OccurrenceBucket::from_iter1061(source.iter().copied().filter(|candidate| {
+-                    if candidate == handle { count += 1; false } else { true }
+-                }));
+-                if count != 1 { return Err(RelQueryError::InconsistentIncrementalDelta); }
+-                retained
++                if !bucket.remove_handle(*handle) { return Err(RelQueryError::InconsistentIncrementalDelta); }
+             }
+             ClassRemoval::Exact(handles) => {
+-                if handles.len() > source.len() {
+-                    return Err(RelQueryError::InconsistentIncrementalDelta);
+-                }
+-                let mut removed = 0;
+-                let remaining = OccurrenceBucket::from_iter1061(source.iter().copied().filter(|handle| {
+-                    if handles.contains(handle) { removed += 1; false } else { true }
+-                }));
+-                if removed != handles.len() {
+-                    return Err(RelQueryError::InconsistentIncrementalDelta);
+-                }
+-                remaining
+-            }
+-        };
++                if handles.len() > bucket.len() { return Err(RelQueryError::InconsistentIncrementalDelta); }
++                let mut removed = Vec::with_capacity_in(handles.len(), MetadataAllocation);
++                removed.extend(handles.iter().copied());
++                if !bucket.remove_sorted1103(&removed) { return Err(RelQueryError::InconsistentIncrementalDelta); }
++            }
++        }
+         if set_semantics && bucket.len() + self.append.len() > 1 {
+             return Err(RelQueryError::InconsistentIncrementalDelta);
+         }
+-        for &handle in &self.append {
+-            bucket.push(handle);
+-        }
++        bucket.insert_batch1103(&self.append)?;
+         Ok((!bucket.is_empty()).then_some(bucket))
+     }
+ }
+@@ -2949,7 +2926,7 @@
+             grouped,
+             next_occurrence_slot,
+         )?;
+-        Arc::make_mut(&mut witness.content).entity_postings = entity_postings.finish();
++        Arc::make_mut(&mut witness.content).entity_postings = entity_postings.finish_ordered1103()?;
+         Ok(witness)
+     }
+ 
+@@ -2993,7 +2970,7 @@
+             grouped,
+             row_count,
+         )?;
+-        Arc::make_mut(&mut witness.content).entity_postings = entity_postings.finish();
++        Arc::make_mut(&mut witness.content).entity_postings = entity_postings.finish_ordered1103()?;
+         Ok(witness)
+     }
+ 
+@@ -3343,7 +3320,7 @@
+             let mut inserted_handles = Vec::with_capacity(inserted_keys.len());
+             let mut owners = Vec::with_capacity(inserted_keys.len());
+             let mut next_occurrence_slot = self.next_occurrence_slot;
+-            let mut grouped = BTreeMap::<CanonicalRowKey, OccurrenceBucket>::new();
++            let mut grouped = BTreeMap::<CanonicalRowKey, (OccurrenceBucket, OccurrenceBucket)>::new();
+             let mut sorted_groups = Vec::<(CanonicalRowKey, OccurrenceBucket), _>::new_in(MetadataAllocation);
+             for key in inserted_keys {
+                 let handle = OccurrenceHandle {
+@@ -3360,7 +3337,7 @@
+                         if set_semantics {
+                             return Err(RelQueryError::InconsistentIncrementalDelta);
+                         }
+-                        handles.push(handle);
++                        handles.push_positional1103(handle);
+                     } else {
+                         sorted_groups.push((key.clone(), OccurrenceBucket::single(handle)));
+                     }
+@@ -3373,15 +3350,19 @@
+                     let owner = existing.map_or(key, |(owner, _)| owner);
+                     let entry = grouped.entry(owner.clone());
+                     owners.push(entry.key().clone());
+-                    entry.or_insert_with(|| existing.map(|(_, bucket)| bucket.clone()).unwrap_or_else(OccurrenceBucket::empty)).push(handle);
++                    entry.or_insert_with(|| (existing.map(|(_, bucket)| bucket.clone()).unwrap_or_else(OccurrenceBucket::empty), OccurrenceBucket::empty())).1.push_positional1103(handle);
+                 }
+                 inserted_handles.push(handle);
+             }
+             let mut occurrences = self.occurrences.clone();
+             let accepted = if sorted_disjoint {
++                for (_, bucket) in &mut sorted_groups { bucket.seal_ordered1103()?; }
+                 occurrences.append_disjoint_sorted_suffix_in1059(sorted_groups)
+             } else {
+-                let changes = grouped.into_iter().map(|(key, bucket)| (key, Some(bucket))).collect::<Vec<_>>();
++                let changes = grouped.into_iter().map(|(key, (mut base, suffix))| {
++                    base.insert_batch1103(suffix.positional_slice1103())?;
++                    Ok((key, Some(base)))
++                }).collect::<Result<Vec<_>, RelQueryError>>()?;
+                 occurrences.patch_sorted_unique_owned(&changes)
+             };
+             if !accepted {
+@@ -3417,7 +3398,7 @@
+                 .ok_or(RelQueryError::InconsistentIncrementalDelta)?;
+             let handle = if let Some(handles) = exact_removed {
+                 let handle = handles[index];
+-                if !source.iter().any(|candidate| *candidate == handle) {
++                if !source.contains_sorted1056(handle) {
+                     return Err(RelQueryError::InconsistentIncrementalDelta);
+                 }
+                 action.delete_exact(handle)?;
+@@ -3696,6 +3677,7 @@
+         }
+         let set_semantics = matches!(self.result_type.semantics,
+             kernel_schema::RelationSemantics::Set { .. });
++        let class_phase = cfmd_allocator::AllocationPhase::start("b11103_native_classes");
+         let class_changes = actions.iter().map(|(key, action)| {
+             action.apply_same_handle644(self.occurrences.get(key), set_semantics)
+                 .map(|bucket| (key.clone(), bucket))
+@@ -3704,6 +3686,7 @@
+         if !occurrences.patch_sorted_unique_owned(&class_changes) {
+             return Err(RelQueryError::InconsistentIncrementalDelta);
+         }
++        drop(class_phase);
+         ordered_patch.sort_unstable_by_key(|(handle, _)| *handle);
+         let mut ordered_occurrences = self.ordered_occurrences.clone();
+         if !ordered_occurrences.try_patch_sorted_by(&ordered_patch, |_, actual, (expected, wanted)| {
+@@ -3784,6 +3767,7 @@
+         let set_semantics = matches!(
+             self.result_type.semantics, kernel_schema::RelationSemantics::Set { .. }
+         );
++        let class_phase = cfmd_allocator::AllocationPhase::start("b11103_native_classes");
+         let class_changes = actions.iter().map(|(key, action)| {
+             action.apply_same_handle644(self.occurrences.get(key), set_semantics)
+                 .map(|bucket| (key.clone(), bucket))
+@@ -3792,6 +3776,7 @@
+         if !occurrences.patch_sorted_unique_owned(&class_changes) {
+             return Err(RelQueryError::InconsistentIncrementalDelta);
+         }
++        drop(class_phase);
+         ordered_patch.sort_unstable_by_key(|(handle, _)| *handle);
+         let mut ordered_occurrences = self.ordered_occurrences.clone();
+         let patched = ordered_occurrences.try_patch_sorted_by(
+@@ -5534,7 +5519,7 @@
+         for slot in 2..300 {
+             bucket.push(handle(slot));
+         }
+-        assert!(matches!(bucket.handles, OccurrenceHandles::Paged(_)));
++        assert!(matches!(bucket.handles, OccurrenceHandles::Ordered(_)));
+         let pinned_large = bucket.clone();
+         for slot in 1..299 {
+             assert_eq!(bucket.pop_front(), Some(handle(slot)));
+@@ -5614,7 +5599,13 @@
+             }
+             let a = std::time::Instant::now();
+             let mut expected = GroupedEntityPostings::default();
+-            for &(c,t,id,h) in &events { expected.insert(c,t,id,h); }
++            for &(c,t,id,h) in &events {
++                let mut group = expected.coordinates.get(&(c,id)).cloned().unwrap_or_default();
++                let mut bucket = group.types.get(&t).cloned().unwrap_or_else(OccurrenceBucket::empty);
++                bucket.push_positional1103(h);
++                group.types.insert(t,bucket);
++                expected.coordinates.insert((c,id),group);
++            }
+             let old = a.elapsed();
+             let a = std::time::Instant::now();
+             let mut bulk = PostingBuild1079::default();
+@@ -5649,7 +5640,7 @@
+         let c = (0,EntityId::new(9)); let ty = SemanticId::new(1);
+         for handles in [vec![h(0),h(1),h(1)],vec![h(0),h(2),h(1)],vec![h(0),h(1)],vec![h(0),h(1),h(2),h(3)]] {
+             let mut bad = correct.clone(); let mut group = bad.coordinates.get(&c).unwrap().clone();
+-            group.types.insert(ty,OccurrenceBucket::from_vec(handles)); bad.coordinates.insert(c,group);
++            group.types.insert(ty,OccurrenceBucket::from_positional1103(handles.into_iter())); bad.coordinates.insert(c,group);
+             assert!(!audit(&bad));
+         }
+         let mut extra = correct.clone(); extra.coordinates.insert((1,EntityId::new(11)),TypedPostingGroup::default()); assert!(!audit(&extra));
+--- a/crates/kernel-query/src/relation_state/borrowed_certification_tests.rs
++++ b/crates/kernel-query/src/relation_state/borrowed_certification_tests.rs
+@@ -1823,7 +1823,7 @@
+     let mut action = ClassOccurrenceAction::default();
+     action.delete_exact(handle(1)).unwrap();
+     assert!(action.delete_exact(handle(1)).is_err());
+-    assert!(action.apply(Some(&OccurrenceBucket::from_vec(vec![handle(1),handle(1)])),false).is_err());
++    assert!(action.apply(Some(&OccurrenceBucket::from_positional1103([handle(1),handle(1)].into_iter())),false).is_err());
+     assert!(action.apply(Some(&OccurrenceBucket::single(handle(2))),false).is_err());
+     assert_eq!(action.apply(Some(&OccurrenceBucket::single(handle(1))),false).unwrap(), None);
+ }
+@@ -1933,3 +1933,66 @@
+     assert!(!source.certify_historical_set_edits1055([(OccurrenceHandle { slot: 0, generation: 1 }, None)].into_iter()).unwrap());
+     assert!(source.certify_historical_set_edits1055([(handles[0], Some(&rows[0][..4]))].into_iter()).is_err());
+ }
++
++#[test]
++fn cont1103_hot_duplicate_class_posting_fixed_suffix() {
++    use cfmd_allocator::{PersistentAllocation, MetadataAllocation, ValueAllocation};
++    let (fixture, _, registry, context) = fixture(true, false);
++    let entity_type = SemanticId::new(910_004);
++    let row = |id| vec![Value::HistoricalEntityId { entity_type, id: EntityId::new(id) }];
++    for n in [4096, 32768] {
++        let handles = (0..n).map(|i| OccurrenceHandle { slot: 3*i+7, generation: (i%7) as u64 + 1 }).collect::<Vec<_>>();
++        let rows = (0..n).map(|i| row((i%2) as u128)).collect::<Vec<_>>();
++        let start = std::time::Instant::now();
++        let before_seed = PersistentAllocation::snapshot();
++        let source = RelationBaseWitness::build_with_occurrence_handles(
++            RevisionId::new(100), fixture.relation(), &rows, &handles, fixture.result_type().clone(), &context, &registry,
++        ).unwrap();
++        let seed_elapsed = start.elapsed().as_nanos();
++        let seed_bytes = PersistentAllocation::snapshot().requested_bytes - before_seed.requested_bytes;
++        let del = [(handles[n/2], rows[n/2].clone())];
++        let upd = [(handles[0], rows[0].clone(), row(1))];
++        let add = [row(1)];
++        let mut expected = handles.iter().copied().zip(rows.iter().cloned()).collect::<BTreeMap<_,_>>();
++        expected.remove(&del[0].0); expected.insert(upd[0].0, upd[0].2.clone());
++        let born = OccurrenceHandle {slot:source.next_occurrence_slot(),generation:0};
++        expected.insert(born,add[0].clone());
++        let expected_rows = expected.values().cloned().collect::<Vec<_>>();
++        let expected_handles = expected.keys().copied().collect::<Vec<_>>();
++        let independent = RelationBaseWitness::build_with_occurrence_handles(
++            RevisionId::new(101), fixture.relation(), &expected_rows, &expected_handles, fixture.result_type().clone(), &context, &registry,
++        ).unwrap();
++        for trial in 0..7 {
++            let before = PersistentAllocation::snapshot();
++            let meta = MetadataAllocation::snapshot();
++            let value = ValueAllocation::snapshot();
++            let start = std::time::Instant::now();
++            let receipt = source.advance_exact_source_mixed652(RevisionId::new(101), &del, &upd, &add, &registry).unwrap();
++            let elapsed = start.elapsed().as_nanos();
++            let after = PersistentAllocation::snapshot();
++            let after_meta = MetadataAllocation::snapshot();
++            let after_value = ValueAllocation::snapshot();
++            let next = receipt.successor();
++            assert!(receipt.certifies_transition(&source, RevisionId::new(101), &del, &upd, &add));
++            assert_eq!(receipt.created_handles(), &[born]);
++            assert_eq!(next.occurrence_handles_in_logical_order(), expected_handles);
++            assert!(next.certifies_live_reconstruction(&independent));
++            assert!(next.certify_borrowed_live_rows(expected_rows.iter(),next.result_type(),&context,&registry).unwrap());
++            assert!(source.certify_borrowed_live_rows(rows.iter(),source.result_type(),&context,&registry).unwrap());
++            assert!(next.logical_position_of_handle(del[0].0).is_none());
++            assert!(next.logical_position_of_handle(OccurrenceHandle {generation:del[0].0.generation+1,..del[0].0}).is_none());
++            assert_eq!(next.live_gamma_class_handles(&row(1)).unwrap().next(),Some(handles[0]));
++            println!("CONT1103_HOT,{n},{trial},{elapsed},{},{},{},{},{seed_elapsed},{seed_bytes},PASS", after.requested_bytes-before.requested_bytes,after.allocations-before.allocations,after_meta.requested_bytes-meta.requested_bytes,after_value.requested_bytes-value.requested_bytes);
++            let before = PersistentAllocation::snapshot();
++            let start = std::time::Instant::now();
++            let noop = source.advance_exact_source_updates644(RevisionId::new(101), &[(handles[n/2],rows[n/2].clone(),rows[n/2].clone())],&registry).unwrap();
++            let elapsed = start.elapsed().as_nanos();
++            assert!(noop.successor().entity_postings.coordinates.shares_root_with(&source.entity_postings.coordinates));
++            println!("CONT1103_CANCEL,{n},{trial},{elapsed},{},PASS",PersistentAllocation::snapshot().requested_bytes-before.requested_bytes);
++        }
++        let stale = [(OccurrenceHandle{generation:del[0].0.generation+1,..del[0].0},del[0].1.clone())];
++        assert!(source.advance_exact_source_mixed652(RevisionId::new(101),&stale,&[],&[],&registry).is_err());
++        let duplicate = [del[0].clone(),del[0].clone()];
++        assert!(source.advance_exact_source_mixed652(RevisionId::new(101),&duplicate,&[],&[],&registry).is_err());
++    }
++}
+--- a/crates/kernel-query/src/relation_state/cont45_first_brick.rs
++++ b/crates/kernel-query/src/relation_state/cont45_first_brick.rs
+@@ -89,14 +89,7 @@
+             .occurrences
+             .get(&key)
+             .ok_or(RelQueryError::InconsistentIncrementalDelta)?;
+-        let absolute_index = bucket
+-            .head
+-            .checked_add(frontier.removed)
+-            .ok_or(RelQueryError::InconsistentIncrementalDelta)?;
+-        let handle = *bucket
+-            .handles
+-            .get(absolute_index)
+-            .ok_or(RelQueryError::InconsistentIncrementalDelta)?;
++        let handle = *bucket.get(frontier.removed).ok_or(RelQueryError::InconsistentIncrementalDelta)?;
+         // Position belongs to the exact source root, never the successor order.
+         let source_position = source
+             .ordered_occurrences
+--- a/crates/kernel-query/src/relation_state/cont45_first_brick/cont46_second_brick.rs
++++ b/crates/kernel-query/src/relation_state/cont45_first_brick/cont46_second_brick.rs
+@@ -56,17 +56,10 @@
+         let mut bucket = source_bucket
+             .cloned()
+             .unwrap_or_else(|| OccurrenceBucket::from_vec(Vec::new()));
+-        let head = bucket
+-            .head
+-            .checked_add(frontier.removed)
+-            .ok_or(RelQueryError::InconsistentIncrementalDelta)?;
+-        if head > bucket.handles.len() {
++        if frontier.removed > bucket.len() {
+             return Err(RelQueryError::InconsistentIncrementalDelta);
+         }
+-        bucket.head = head;
+-        if bucket.head >= 64 && bucket.head >= bucket.handles.len().div_ceil(2) {
+-            bucket = OccurrenceBucket::from_vec(bucket.iter().copied().collect());
+-        }
++        bucket.drop_prefix(frontier.removed);
+         for &handle in &frontier.inserted {
+             bucket.push(handle);
+         }
+--- a/crates/kernel-query/src/relation_state/cont45_first_brick/cont46_second_brick/cont48_delta_normal.rs
++++ b/crates/kernel-query/src/relation_state/cont45_first_brick/cont46_second_brick/cont48_delta_normal.rs
+@@ -196,17 +196,10 @@
+                 .get(key)
+                 .cloned()
+                 .unwrap_or_else(|| OccurrenceBucket::from_vec(Vec::new()));
+-            let head = bucket
+-                .head
+-                .checked_add(change.removed)
+-                .ok_or(RelQueryError::InconsistentIncrementalDelta)?;
+-            if head > bucket.handles.len() {
++            if change.removed > bucket.len() {
+                 return Err(RelQueryError::InconsistentIncrementalDelta);
+             }
+-            bucket.head = head;
+-            if bucket.head >= 64 && bucket.head >= bucket.handles.len().div_ceil(2) {
+-                bucket = OccurrenceBucket::from_vec(bucket.iter().copied().collect());
+-            }
++            bucket.drop_prefix(change.removed);
+             for &h in &change.inserted {
+                 bucket.push(h);
+             }
+--- a/crates/kernel-query/src/relation_state/cont45_first_brick/cont46_second_brick/cont48_delta_normal/cont49_composed.rs
++++ b/crates/kernel-query/src/relation_state/cont45_first_brick/cont46_second_brick/cont48_delta_normal/cont49_composed.rs
+@@ -187,21 +187,9 @@
+             let mut bucket = root_bucket
+                 .cloned()
+                 .unwrap_or_else(|| OccurrenceBucket::from_vec(vec![]));
+-            bucket.head = bucket
+-                .head
+-                .checked_add(removed1 + original_removed2)
+-                .ok_or(RelQueryError::InconsistentIncrementalDelta)?;
+-            if bucket.head > bucket.handles.len() {
+-                return Err(RelQueryError::InconsistentIncrementalDelta);
+-            }
+-            // Eager intermediate removal drops an exhausted class bucket. An
+-            // empty tombstoned bucket must not be carried into later inserts.
+-            if bucket.head == bucket.handles.len() {
+-                bucket = OccurrenceBucket::from_vec(Vec::new());
+-            }
+-            if bucket.head >= 64 && bucket.head >= bucket.handles.len().div_ceil(2) {
+-                bucket = OccurrenceBucket::from_vec(bucket.iter().copied().collect());
+-            }
++            let removed = removed1.checked_add(original_removed2).ok_or(RelQueryError::InconsistentIncrementalDelta)?;
++            if removed > bucket.len() { return Err(RelQueryError::InconsistentIncrementalDelta); }
++            bucket.drop_prefix(removed);
+             if let Some(frontier) = f1 {
+                 if first_insert_removed > frontier.inserted.len() {
+                     return Err(RelQueryError::InconsistentIncrementalDelta);
+--- a/crates/kernel-query/src/relation_state/cont45_first_brick/cont46_second_brick/cont48_delta_normal/cont49_composed/cont51_flat.rs
++++ b/crates/kernel-query/src/relation_state/cont45_first_brick/cont46_second_brick/cont48_delta_normal/cont49_composed/cont51_flat.rs
+@@ -152,11 +152,7 @@
+             .checked_sub(dropped)?;
+         if logical_offset < survivors {
+             let bucket = original?;
+-            let index = bucket
+-                .head
+-                .checked_add(dropped)?
+-                .checked_add(logical_offset)?;
+-            return bucket.handles.get(index).copied();
++            return bucket.get(dropped.checked_add(logical_offset)?).copied();
+         }
+         net?.appended.get(logical_offset - survivors).copied()
+     }
+@@ -384,31 +380,8 @@
+             if survivors == 0 && net.appended.is_empty() {
+                 occurrences.remove(key);
+             } else if segmented {
+-                // Structural source prefix sharing is cheap as long as the
+-                // retained tombstone prefix stays bounded. Beyond half the
+-                // original vector we compact once (the same geometric rule as
+-                // OccurrenceBucket::pop_front) to prevent retaining dead pages
+-                // indefinitely after the source snapshot is released.
+-                let next_head = source.map_or(0, |bucket| bucket.head) + net.drop_original;
+-                let source_storage = source.map_or(0, |bucket| bucket.handles.len());
+-                let requires_compaction =
+-                    next_head >= 64 && next_head.saturating_mul(2) >= source_storage;
+-                let mut next = if requires_compaction {
+-                    OccurrenceBucket::from_vec(
+-                        source
+-                            .into_iter()
+-                            .flat_map(OccurrenceBucket::iter)
+-                            .copied()
+-                            .skip(net.drop_original)
+-                            .collect(),
+-                    )
+-                } else {
+-                    let mut bucket = source
+-                        .cloned()
+-                        .unwrap_or_else(|| OccurrenceBucket::from_vec(vec![]));
+-                    bucket.head = next_head;
+-                    bucket
+-                };
++                let mut next = source.cloned().unwrap_or_else(OccurrenceBucket::empty);
++                next.drop_prefix(net.drop_original);
+                 for &h in &net.appended {
+                     next.push(h);
+                 }
+@@ -978,9 +951,10 @@
+                 let key = s.canonical_key(&delta(&s, 0, 200_001).removed[0]).unwrap();
+                 let old = &s.occurrences[&key];
+                 let new = &next.occurrences[&key];
+-                assert_eq!(new.head, old.head + 1);
+-                assert!(new.handles.shares_page_with(&old.handles, 4096));
+-                assert!(new.handles.shares_page_with(&old.handles, 16384));
++                assert_eq!(new.len() + 1, old.len());
++                assert_eq!(new.iter().next(), old.iter().nth(1));
++                let old_nodes = old.handles.structural_node_count();
++                assert!(new.handles.shared_structural_node_count_with(&old.handles) >= old_nodes.saturating_sub(12));
+                 assert!(
+                     !baseline.occurrences[&key]
+                         .handles
+@@ -1006,8 +980,7 @@
+         extensionally_equal(&next, &eager);
+         let key = s.canonical_key(&first.removed[0]).unwrap();
+         let next_bucket = &next.occurrences[&key];
+-        assert_eq!(next_bucket.head, 0, "retained source prefix should compact");
+-        assert!(next_bucket.handles.len() <= next_bucket.len() + 63);
++        assert_eq!(next_bucket.handles.len(), next_bucket.len(), "no retained tombstones");
+         assert_eq!(
+             s.occurrences[&key].len(),
+             512,
+--- a/crates/kernel-query/src/relation_state/cont45_first_brick/cont46_second_brick/cont48_delta_normal/cont49_composed/cont51_flat/cont54_unified_view.rs
++++ b/crates/kernel-query/src/relation_state/cont45_first_brick/cont46_second_brick/cont48_delta_normal/cont49_composed/cont51_flat/cont54_unified_view.rs
+@@ -29,9 +29,7 @@
+     }
+     fn fifo(&self, key: &CanonicalRowKey, offset: usize) -> Option<StableRowHandle> {
+         let bucket = self.occurrences.get(key)?;
+-        bucket
+-            .handles
+-            .get(bucket.head.checked_add(offset)?)
++        bucket.get(offset)
+             .copied()
+     }
+     fn logical_rank(&self, handle: StableRowHandle) -> Option<usize> {

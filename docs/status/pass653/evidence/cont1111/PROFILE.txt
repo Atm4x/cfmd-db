@@ -1,0 +1,23 @@
+CFMD_ALLOC_PHASES=1; debug phases and process RSS. First nonzero sample per phase/domain. Not a global allocation census, release latency or p99.
+Campaign profilequery1111
+CONT1055_ALLOC_DOMAIN phase=query1111_group_join_fibers domain=persistent elapsed_ns=98210455 alloc=42768 grow=1221 shrink=0 free=41466 requested=7443304 adopted=0 live_before=1101344 live_after=1643624 peak_absolute=1644120 failures=0
+CONT1055_ALLOC_DOMAIN phase=query1111_group_join_fibers domain=metadata elapsed_ns=98210455 alloc=4 grow=25 shrink=0 free=4 requested=263680 adopted=0 live_before=0 live_after=0 peak_absolute=131456 failures=0
+CONT1055_ALLOC_DOMAIN phase=query1111_group_join_fibers domain=value elapsed_ns=98210455 alloc=12304 grow=0 shrink=0 free=12270 requested=984320 adopted=0 live_before=0 live_after=2720 peak_absolute=655360 failures=0
+CONT1055_ALLOC_DOMAIN phase=query1111_cold_group_join domain=value elapsed_ns=19171327 alloc=8448 grow=0 shrink=0 free=8448 requested=688128 adopted=0 live_before=35488 live_after=35488 peak_absolute=659200 failures=0
+Two-sided 256-group phase samples (bootstrap, cold, one edit)
+CONT1055_ALLOC_DOMAIN phase=query1111_group_join_fibers domain=persistent elapsed_ns=85093819 alloc=32361 grow=1301 shrink=0 free=30802 requested=6240824 adopted=0 live_before=1101344 live_after=1656184 peak_absolute=1656920 failures=0
+CONT1055_ALLOC_DOMAIN phase=query1111_group_join_fibers domain=metadata elapsed_ns=85093819 alloc=4 grow=33 shrink=0 free=4 requested=290560 adopted=0 live_before=0 live_after=0 peak_absolute=137216 failures=0
+CONT1055_ALLOC_DOMAIN phase=query1111_group_join_fibers domain=value elapsed_ns=85093819 alloc=16640 grow=0 shrink=0 free=16350 requested=1343488 adopted=0 live_before=0 live_after=35488 peak_absolute=659200 failures=0
+CONT1055_ALLOC_DOMAIN phase=query1111_cold_group_join domain=value elapsed_ns=19171327 alloc=8448 grow=0 shrink=0 free=8448 requested=688128 adopted=0 live_before=35488 live_after=35488 peak_absolute=659200 failures=0
+CONT1055_ALLOC_DOMAIN phase=query1111_group_join_fibers domain=persistent elapsed_ns=578003 alloc=103 grow=0 shrink=0 free=46 requested=18760 adopted=0 live_before=1693560 live_after=1706696 peak_absolute=1706696 failures=0
+CONT1055_ALLOC_DOMAIN phase=query1111_group_join_fibers domain=metadata elapsed_ns=578003 alloc=3 grow=6 shrink=0 free=3 requested=1984 adopted=0 live_before=0 live_after=0 peak_absolute=137216 failures=0
+CONT1055_ALLOC_DOMAIN phase=query1111_group_join_fibers domain=value elapsed_ns=578003 alloc=34 grow=0 shrink=0 free=2 requested=4256 adopted=0 live_before=35488 live_after=39584 peak_absolute=659200 failures=0
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:00.75
+	Maximum resident set size (kbytes): 24160
+	Exit status: 0
+Campaign profileplan1111
+CONT1055_ALLOC_DOMAIN phase=migration1107_graph_preflight domain=persistent elapsed_ns=149031 alloc=6 grow=2 shrink=0 free=0 requested=736 adopted=0 live_before=9128 live_after=9800 peak_absolute=13520 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1107_graph_preflight domain=metadata elapsed_ns=149031 alloc=1 grow=0 shrink=0 free=1 requested=32 adopted=0 live_before=0 live_after=0 peak_absolute=262144 failures=0
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:02.83
+	Maximum resident set size (kbytes): 59704
+	Exit status: 0

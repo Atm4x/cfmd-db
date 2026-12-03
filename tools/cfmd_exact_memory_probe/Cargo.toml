@@ -1,0 +1,11 @@
+[package]
+name = "cfmd-exact-memory-probe"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+kernel-exact = { path = "../../crates/kernel-exact" }
+cfmd-exact-baseline-stage5 = { path = "../cfmd_exact_baseline" }

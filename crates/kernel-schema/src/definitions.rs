@@ -129,7 +129,15 @@ pub enum OrphanPolicyDef {
 pub struct OwnedRelationshipDef {
     pub relation: SemanticId,
     pub target_relation: SemanticId,
+    pub target_column: SemanticId,
     pub orphan_policy: OrphanPolicyDef,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ObjectDef {
+    pub relation: SemanticId,
+    pub entity_type: SemanticId,
+    pub identity_column: SemanticId,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

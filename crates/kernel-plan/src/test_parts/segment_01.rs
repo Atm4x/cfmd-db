@@ -628,7 +628,7 @@ fn columnar_relation_snapshot_mutation_path_copies_row_pages() {
     let row_count = 4096_usize;
     let value_column = PersistentPhysicalVec::from_vec(
         (0..row_count)
-            .map(|index| Value::Text(format!("value-{index}")))
+            .map(|index| Value::Text(format!("value-{index}").into()))
             .collect(),
     );
     let i64_column = PersistentPhysicalVec::from_vec(
@@ -733,7 +733,7 @@ fn columnar_relation_snapshot_mutation_path_copies_row_pages() {
 #[test]
 fn batched_nested_algebraic_removal_rebuilds_once_and_preserves_logical_handles() {
     let ty = TypeExpr::Option(Box::new(TypeExpr::Scalar(ScalarType::I64)));
-    let option_i64 = |value| Value::Option(Some(Box::new(Value::I64(value))));
+    let option_i64 = |value| Value::Option(Some(kernel_model::PayloadBox::new(Value::I64(value))));
     let values = (0_i64..6).map(option_i64).collect::<Vec<_>>();
     let column = NativeColumn::algebraic(&values, &ty).unwrap();
     let relation = NativeRelation::typed_columnar(vec![column]).unwrap();
@@ -1152,7 +1152,7 @@ fn mixed_typed_columnar_covers_all_scalar_carriers_and_matches_logical_reference
         input: Box::new(RelExpr::FilterEqConst {
             input: Box::new(RelExpr::Scan(relation)),
             column: 4,
-            value: Value::Text("a".to_owned()),
+            value: Value::Text("a".to_owned().into()),
             equivalence: equivalences[4],
         }),
         columns: vec![0, 1, 2, 3, 4, 5, 6],
@@ -1169,7 +1169,7 @@ fn mixed_typed_columnar_covers_all_scalar_carriers_and_matches_logical_reference
         NativeColumn::Bool(vec![true, false, true].into()),
         NativeColumn::I64(vec![10, 20, 30].into()),
         NativeColumn::F64Bits(vec![1.0_f64.to_bits(), 2.0_f64.to_bits(), 3.0_f64.to_bits()].into()),
-        NativeColumn::Text(text.clone().into()),
+        NativeColumn::Text(text.clone().into_iter().map(kernel_model::PayloadText::from).collect::<Vec<_>>().into()),
         NativeColumn::LiveEntityIds {
             entity_type,
             values: ids.to_vec().into(),
@@ -1191,7 +1191,7 @@ fn mixed_typed_columnar_covers_all_scalar_carriers_and_matches_logical_reference
                 Value::Bool([true, false, true][index]),
                 Value::I64([10, 20, 30][index]),
                 Value::F64Bits([1.0_f64, 2.0_f64, 3.0_f64][index].to_bits()),
-                Value::Text(text[index].clone()),
+                Value::Text(text[index].clone().into()),
                 Value::LiveEntityRef {
                     entity_type,
                     id: ids[index],
@@ -1331,7 +1331,7 @@ fn artifact_memory_report_deduplicates_shared_dense_identity_backing() {
 }
 
 fn named_product(field: SemanticId, name: &str) -> Value {
-    Value::Product(BTreeMap::from([(field, Value::Text(name.to_owned()))]))
+    Value::Product(BTreeMap::from([(field, Value::Text(name.to_owned().into()))]).into())
 }
 
 fn algebraic_dense_fixture() -> (

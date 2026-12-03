@@ -1,0 +1,3 @@
+test cont1092_streaming_checkpoint_retires_live_extent_and_carries_reference ... ok
+test staged_migration_binds_store_epoch_and_exact_canonical_prepare ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s

@@ -1,4 +1,143 @@
 #[test]
+fn joint_mass_capability_bridge_is_physical_engine_neutral() {
+    let (context, registry, relation) = planning_context();
+    let layout = LayoutBinding {
+        id: LayoutId(10_541),
+        family: LayoutFamily::Columnar,
+    };
+    let equivalence = sid(101);
+    let binding = SemanticIndexBinding::single(relation, layout, 0, equivalence);
+    let mut base = PhysicalStore::default();
+    base.install(
+        relation,
+        layout,
+        NativeRelation::typed_columnar(vec![NativeColumn::I64(vec![0, 0, 1, 2, 2, 2].into())])
+            .unwrap(),
+    )
+    .unwrap();
+
+    let collect = |store: &PhysicalStore| {
+        let mut masses = BTreeMap::new();
+        assert!(
+            store
+                .visit_semantic_joint_masses(
+                    &binding,
+                    &context,
+                    &registry,
+                    |key, mass| {
+                        masses.insert(key.to_vec(), mass);
+                    },
+                )
+                .unwrap()
+        );
+        masses
+    };
+
+    let mut quotient = base.clone();
+    quotient
+        .materialize_semantic_quotient_factors(
+            &BTreeSet::from([binding.clone()]),
+            &context,
+            &registry,
+        )
+        .unwrap();
+    let quotient_masses = collect(&quotient);
+
+    let mut samf = base;
+    samf.install_observable_atom_state(binding.clone(), &context, &registry)
+        .unwrap();
+    let samf_masses = collect(&samf);
+
+    assert_eq!(quotient_masses, samf_masses);
+    assert_eq!(
+        quotient_masses,
+        BTreeMap::from([
+            (vec![kernel_semantics::CanonicalEqKey::I64(0)], 2),
+            (vec![kernel_semantics::CanonicalEqKey::I64(1)], 1),
+            (vec![kernel_semantics::CanonicalEqKey::I64(2)], 3),
+        ])
+    );
+}
+
+#[test]
+fn retained_joint_mass_bootstraps_factor_program_without_row_seed() {
+    let (context, registry, relation) = planning_context();
+    let layout = LayoutBinding {
+        id: LayoutId(10_542),
+        family: LayoutFamily::Columnar,
+    };
+    let equivalence = sid(101);
+    let binding = SemanticIndexBinding::single(relation, layout, 0, equivalence);
+    let values = vec![0_i64, 0, 1, 2, 2, 2];
+    let mut physical = PhysicalStore::default();
+    physical
+        .install(
+            relation,
+            layout,
+            NativeRelation::typed_columnar(vec![NativeColumn::I64(values.clone().into())]).unwrap(),
+        )
+        .unwrap();
+    physical
+        .install_observable_atom_state(binding, &context, &registry)
+        .unwrap();
+
+    let joined = RelExpr::JoinEq {
+        left: Box::new(RelExpr::JoinEq {
+            left: Box::new(RelExpr::Scan(relation)),
+            right: Box::new(RelExpr::Scan(relation)),
+            left_column: 0,
+            right_column: 0,
+            equivalence,
+        }),
+        right: Box::new(RelExpr::Scan(relation)),
+        left_column: 0,
+        right_column: 0,
+        equivalence,
+    };
+    let query = RelExpr::Group {
+        input: Box::new(joined),
+        group_columns: vec![],
+        group_equivalences: vec![],
+        aggregate: AggregateSpec::Count {
+            result_equivalence: equivalence,
+        },
+    };
+    let mut model = kernel_model::FiniteModel::default();
+    model.relations.insert(
+        relation,
+        values.into_iter().map(|value| vec![Value::I64(value)]).collect(),
+    );
+    let mut layouts = PersistentOrdMap::default();
+    layouts.insert(relation, layout);
+    let seeds = RuntimeRevisionBundle::factor_mass_seed_catalog(
+        std::slice::from_ref(&query),
+        &physical,
+        &layouts,
+        &context,
+        &registry,
+    )
+    .unwrap();
+    assert_eq!(seeds.len(), 1);
+
+    let (forest, stats) = kernel_query::RelObservationForest::build_with_stats_and_factor_mass_seeds(
+        std::slice::from_ref(&query),
+        &model,
+        &context,
+        &registry,
+        &seeds,
+    )
+    .unwrap();
+    assert_eq!(stats.factor_program_roots, 1);
+    assert_eq!(stats.factor_mass_seed_hits, 3);
+    assert_eq!(stats.factor_row_seed_factors, 0);
+    assert_eq!(forest.unique_node_count(), 2);
+    assert_eq!(
+        forest.root_output_value(0, &context, &registry).unwrap(),
+        query.evaluate(&model, &context, &registry).unwrap()
+    );
+}
+
+#[test]
 fn observable_cardinality_enables_safe_multiway_transient_costing() {
     let (context, registry, relation) = planning_context();
     let layout = LayoutBinding {
@@ -927,7 +1066,7 @@ fn cost_model_uses_selective_persisted_text_observable_atom() {
         .install(
             relation,
             binding,
-            NativeRelation::typed_columnar(vec![NativeColumn::Text(values.into())]).unwrap(),
+            NativeRelation::typed_columnar(vec![NativeColumn::Text(values.into_iter().map(kernel_model::PayloadText::from).collect::<Vec<_>>().into())]).unwrap(),
         )
         .unwrap();
     store
@@ -993,7 +1132,7 @@ fn advisor_text_fixture(
         .install(
             relation,
             layout,
-            NativeRelation::typed_columnar(vec![NativeColumn::Text(values.into())]).unwrap(),
+            NativeRelation::typed_columnar(vec![NativeColumn::Text(values.into_iter().map(kernel_model::PayloadText::from).collect::<Vec<_>>().into())]).unwrap(),
         )
         .unwrap();
     let mut catalog = PhysicalCatalog::default();
@@ -1898,7 +2037,7 @@ fn typed_stateful_distinct_and_group_preserve_text_ci_semantics() {
         .install(
             relation,
             binding,
-            NativeRelation::typed_columnar(vec![NativeColumn::Text(source.to_vec().into())])
+            NativeRelation::typed_columnar(vec![NativeColumn::Text(source.to_vec().into_iter().map(kernel_model::PayloadText::from).collect::<Vec<_>>().into())])
                 .unwrap(),
         )
         .unwrap();
@@ -1908,7 +2047,7 @@ fn typed_stateful_distinct_and_group_preserve_text_ci_semantics() {
         source
             .iter()
             .cloned()
-            .map(|value| vec![Value::Text(value)])
+            .map(|value| vec![Value::Text(value.into())])
             .collect(),
     );
 
@@ -1931,8 +2070,8 @@ fn typed_stateful_distinct_and_group_preserve_text_ci_semantics() {
     assert_eq!(
         native_group.rows(),
         &[
-            vec![Value::Text("A".to_owned()), Value::I64(2)],
-            vec![Value::Text("B".to_owned()), Value::I64(1)],
+            vec![Value::Text("A".to_owned().into()), Value::I64(2)],
+            vec![Value::Text("B".to_owned().into()), Value::I64(1)],
         ]
     );
     assert_eq!(group_stats.typed_stateful_batch_hits, 1);
@@ -1963,7 +2102,7 @@ fn semantic_fiber_carrier_build_and_delta_frontier_probe() {
         let mut carrier = FiniteFiberCarrier::new(profile, 1);
         for (row, value) in values.iter().copied().enumerate() {
             carrier
-                .insert(u32::try_from(row).unwrap(), &[CanonicalEqKey::I64(value)])
+                .insert(u32::try_from(row).unwrap(), &[kernel_semantics::CanonicalEqKey::I64(value)])
                 .unwrap();
         }
         carrier
@@ -2080,9 +2219,9 @@ fn semantic_fiber_carrier_build_and_delta_frontier_probe() {
         elapsed_ns(|| {
             for _ in 0..REPEATS {
                 let mut carrier = template.clone();
-                carrier.remove(&0, &[CanonicalEqKey::I64(0)]).unwrap();
+                carrier.remove(&0, &[kernel_semantics::CanonicalEqKey::I64(0)]).unwrap();
                 carrier
-                    .insert(u32::try_from(ROWS).unwrap(), &[CanonicalEqKey::I64(10_000)])
+                    .insert(u32::try_from(ROWS).unwrap(), &[kernel_semantics::CanonicalEqKey::I64(10_000)])
                     .unwrap();
                 std::hint::black_box(carrier);
             }
@@ -2159,7 +2298,7 @@ fn semantic_fiber_hostile_distribution_frontier_pass572() {
         let mut projected = FiniteFiberCarrier::new(FiniteFiberProfile::ProjectedFibers, 1);
         for (row, value) in values.into_iter().enumerate() {
             projected
-                .insert(u32::try_from(row).unwrap(), &[CanonicalEqKey::I64(value)])
+                .insert(u32::try_from(row).unwrap(), &[kernel_semantics::CanonicalEqKey::I64(value)])
                 .unwrap();
         }
         eprintln!(
@@ -2205,7 +2344,7 @@ fn semantic_fiber_hostile_distribution_frontier_pass572() {
         relation,
         layout,
         NativeRelation::typed_columnar(vec![
-            NativeColumn::Text(texts.clone().into()),
+            NativeColumn::Text(texts.clone().into_iter().map(kernel_model::PayloadText::from).collect::<Vec<_>>().into()),
             NativeColumn::I64(numbers.clone().into()),
         ])
         .unwrap(),
@@ -2233,8 +2372,8 @@ fn semantic_fiber_hostile_distribution_frontier_pass572() {
             .insert(
                 u32::try_from(row).unwrap(),
                 &[
-                    CanonicalEqKey::TextAsciiCaseInsensitive(texts[row].to_ascii_lowercase()),
-                    CanonicalEqKey::I64(numbers[row]),
+                    CanonicalEqKey::TextAsciiCaseInsensitive(texts[row].to_ascii_lowercase().into()),
+                    kernel_semantics::CanonicalEqKey::I64(numbers[row]),
                 ],
             )
             .unwrap();
@@ -2244,7 +2383,7 @@ fn semantic_fiber_hostile_distribution_frontier_pass572() {
         family_bytes(&quotient, SemanticFiberProfile::Quotient),
         family_bytes(&observable, SemanticFiberProfile::Observable),
         projected.estimated_retained_bytes_with(|key| match key {
-            CanonicalEqKey::TextExact(value) | CanonicalEqKey::TextAsciiCaseInsensitive(value) => value.capacity(),
+            CanonicalEqKey::TextExact(value) | CanonicalEqKey::TextAsciiCaseInsensitive(value) => value.heap_capacity(),
             _ => 0,
         }),
     );

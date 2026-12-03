@@ -1,0 +1,3 @@
+test tests::cont1089_passthrough_gamma_pair_retained_across_unrelated_retry ... ok
+test tests::cont1089_rowlocal_live_reference_semantics_matches_cold_each_prefix ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1075 filtered out; finished in 0.11s

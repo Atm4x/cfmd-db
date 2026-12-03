@@ -47,7 +47,7 @@ pub(super) fn install_intent_semantic_modules(
     registry: &mut SemanticRegistry,
     intent: &DurableTransactionIntent,
 ) -> Result<(), DurabilityError> {
-    let semantic_modules = match intent {
+    let semantic_modules:&[kernel_semantics::BuiltinSemanticModuleSpec] = match intent {
         DurableTransactionIntent::RelationData {
             semantic_modules, ..
         }
@@ -63,9 +63,8 @@ pub(super) fn install_intent_semantic_modules(
         | DurableTransactionIntent::FullRevision {
             semantic_modules, ..
         }
-        | DurableTransactionIntent::SchemaMigration {
-            semantic_modules, ..
-        } => semantic_modules,
+        => semantic_modules,
+        DurableTransactionIntent::SchemaMigration {semantic_modules,..}=>semantic_modules.as_slice(),
     };
     install_semantic_module_packages(registry, semantic_modules)
 }

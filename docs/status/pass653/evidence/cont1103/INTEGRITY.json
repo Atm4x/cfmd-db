@@ -1,0 +1,24 @@
+{
+  "input_sha256": "541015220c723d1df6cd379850f2d2a9f357886f1a13c0f1ae9e3da48947d1d7",
+  "input_manifest_entries": 4642,
+  "input_manifest_all_match": true,
+  "input_crc": "PASS (independently verified)",
+  "modified": [
+    "PASS653_START_HERE.md",
+    "crates/kernel-persistent/src/ordered.rs",
+    "crates/kernel-query/src/relation_state.rs",
+    "crates/kernel-query/src/relation_state/borrowed_certification_tests.rs",
+    "crates/kernel-query/src/relation_state/cont45_first_brick.rs",
+    "crates/kernel-query/src/relation_state/cont45_first_brick/cont46_second_brick.rs",
+    "crates/kernel-query/src/relation_state/cont45_first_brick/cont46_second_brick/cont48_delta_normal.rs",
+    "crates/kernel-query/src/relation_state/cont45_first_brick/cont46_second_brick/cont48_delta_normal/cont49_composed.rs",
+    "crates/kernel-query/src/relation_state/cont45_first_brick/cont46_second_brick/cont48_delta_normal/cont49_composed/cont51_flat.rs",
+    "crates/kernel-query/src/relation_state/cont45_first_brick/cont46_second_brick/cont48_delta_normal/cont49_composed/cont51_flat/cont54_unified_view.rs"
+  ],
+  "deleted": [],
+  "legacy_obsolete_modified": false,
+  "forward_patch": "PASS",
+  "reverse_patch": "PASS",
+  "normative_gates_and_work_items_unchanged": true,
+  "source_only": true
+}

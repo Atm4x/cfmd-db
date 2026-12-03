@@ -446,8 +446,8 @@ fn install_cyclic_text_rows(
                 relation,
                 binding,
                 NativeRelation::typed_columnar(vec![
-                    NativeColumn::Text(first.clone().into()),
-                    NativeColumn::Text(second.clone().into()),
+                    NativeColumn::Text(first.clone().into_iter().map(kernel_model::PayloadText::from).collect::<Vec<_>>().into()),
+                    NativeColumn::Text(second.clone().into_iter().map(kernel_model::PayloadText::from).collect::<Vec<_>>().into()),
                 ])
                 .unwrap(),
             )
@@ -457,7 +457,7 @@ fn install_cyclic_text_rows(
             first
                 .into_iter()
                 .zip(second)
-                .map(|(first, second)| vec![Value::Text(first), Value::Text(second)])
+                .map(|(first, second)| vec![Value::Text(first.into()), Value::Text(second.into())])
                 .collect(),
         );
     }
@@ -491,8 +491,8 @@ fn install_sparse_cyclic_text_rows(
                 relation,
                 binding,
                 NativeRelation::typed_columnar(vec![
-                    NativeColumn::Text(first.clone().into()),
-                    NativeColumn::Text(second.clone().into()),
+                    NativeColumn::Text(first.clone().into_iter().map(kernel_model::PayloadText::from).collect::<Vec<_>>().into()),
+                    NativeColumn::Text(second.clone().into_iter().map(kernel_model::PayloadText::from).collect::<Vec<_>>().into()),
                 ])
                 .unwrap(),
             )
@@ -502,7 +502,7 @@ fn install_sparse_cyclic_text_rows(
             first
                 .into_iter()
                 .zip(second)
-                .map(|(first, second)| vec![Value::Text(first), Value::Text(second)])
+                .map(|(first, second)| vec![Value::Text(first.into()), Value::Text(second.into())])
                 .collect(),
         );
     }

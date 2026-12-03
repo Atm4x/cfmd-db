@@ -1,0 +1,9 @@
+{
+  "public": [],
+  "binaries": {
+    "target/debug/build/kernel-plan/6c366342e18caa2e/out/kernel_plan-6c366342e18caa2e": {
+      "sha256": "192bddeededfe4c800398d979b16e106a31e614289b64d5798add88f55c66328",
+      "bytes": 154973696
+    }
+  }
+}

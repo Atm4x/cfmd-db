@@ -1,10 +1,18 @@
 [package]
+autoexamples = false
 name = "kernel-durability"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+legacy-testkit = []
+test-crash697 = []
+crash-injection-test = ["cfmd-atomic-publish/crash-injection-test"]
+
 [dependencies]
+cfmd-allocator = { path = "../cfmd-allocator" }
+cfmd-atomic-publish = { path = "../cfmd-atomic-publish" }
 cfmd-secure-memory = { path = "../cfmd-secure-memory" }
 aes = { version = "=0.9.3", default-features = false, features = ["zeroize"] }
 aes-gcm-siv = { version = "=0.12.1", default-features = false, features = ["aes", "zeroize"] }
@@ -13,6 +21,7 @@ ed25519-dalek = { version = "=3.0.0", default-features = false, features = ["zer
 kernel-auth = { path = "../kernel-auth" }
 kernel-change = { path = "../kernel-change" }
 kernel-model = { path = "../kernel-model" }
+kernel-persistent = { path = "../kernel-persistent" }
 kernel-lens = { path = "../kernel-lens" }
 kernel-query = { path = "../kernel-query" }
 kernel-realization = { path = "../kernel-realization" }
@@ -21,6 +30,7 @@ kernel-schema = { path = "../kernel-schema" }
 kernel-semantics = { path = "../kernel-semantics" }
 kernel-types = { path = "../kernel-types" }
 kernel-transport = { path = "../kernel-transport" }
+kernel-validation = { path = "../kernel-validation" }
 sha2 = { version = "=0.11.0", default-features = false, features = ["zeroize"] }
 zeroize = { version = "=1.9.0", default-features = false }
 
@@ -30,3 +40,51 @@ hkdf = { version = "=0.13.0", default-features = false }
 [lints]
 workspace = true
 
+
+[[example]]
+name = "pass630_forward_delta"
+path = "examples/pass630_forward_delta.rs"
+
+[[example]]
+name = "pass631_compare_components"
+path = "examples/pass631_compare_components.rs"
+
+[[example]]
+name = "pass631_model_matrix"
+path = "examples/pass631_model_matrix.rs"
+
+[[example]]
+name = "rnd101_bucket_root"
+path = "examples/rnd101_bucket_root.rs"
+
+[[example]]
+name = "rnd102_ordered_root"
+path = "examples/rnd102_ordered_root.rs"
+
+[[example]]
+name = "rnd103_buffered_ordered_root"
+path = "examples/rnd103_buffered_ordered_root.rs"
+
+[[example]]
+name = "rnd104_hierarchical_ordered_root"
+path = "examples/rnd104_hierarchical_ordered_root.rs"
+
+[[example]]
+name = "rnd105_segmented_hierarchical_root"
+path = "examples/rnd105_segmented_hierarchical_root.rs"
+
+[[example]]
+name = "rnd95_cow_page_root"
+path = "examples/rnd95_cow_page_root.rs"
+
+[[example]]
+name = "rnd96_single_file_head"
+path = "examples/rnd96_single_file_head.rs"
+
+[[example]]
+name = "rnd99_onebarrier_page_root"
+path = "examples/rnd99_onebarrier_page_root.rs"
+
+[[example]]
+name = "secure_cipher_microbench"
+path = "examples/secure_cipher_microbench.rs"

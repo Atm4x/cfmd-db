@@ -23,8 +23,8 @@ use cfmd_protocol::{
     },
 };
 use cfmd_runtime::{
-    Database, EquivalenceId, Permission, PermissionSet, PrimitiveEquivalence, PrincipalId,
-    RelationId, RelationSchema, Schema, Type,
+    EquivalenceId, Permission, PermissionSet, PrimitiveEquivalence, PrincipalId, RelationId,
+    RelationSchema, Schema, Type, native::Database,
 };
 use cfmd_transport_local::{
     LOCAL_AUTH_HEADER_LEN, LOCAL_AUTH_MAGIC, LOCAL_AUTH_VERSION, LocalIpcErrorCode, LocalIpcLimits,

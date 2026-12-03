@@ -596,7 +596,7 @@ impl CountedOrderedRows {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MaterializedTopKDeltaState {
     query: RelExpr,
-    semantic_context: kernel_schema::SemanticContext,
+    semantic_context: kernel_semantics::SchemaBinding,
     input: RelExpr,
     input_type: RelType,
     result_type: RelType,
@@ -609,6 +609,11 @@ pub struct MaterializedTopKDeltaState {
 }
 
 impl MaterializedTopKDeltaState {
+    #[cfg(test)]
+    pub(crate) fn schema_binding(&self) -> &kernel_semantics::SchemaBinding {
+        &self.semantic_context
+    }
+
     pub fn build(
         query: &RelExpr,
         old: &kernel_model::FiniteModel,
@@ -628,6 +633,16 @@ impl MaterializedTopKDeltaState {
         input_value: RelationValue,
         context: &kernel_schema::SemanticContext,
         registry: &kernel_semantics::SemanticRegistry,
+    ) -> Result<Option<Self>, RelQueryError> {
+        Self::build_from_input_value_bound(query, input_value, context, registry, None)
+    }
+
+    pub(super) fn build_from_input_value_bound(
+        query: &RelExpr,
+        input_value: RelationValue,
+        context: &kernel_schema::SemanticContext,
+        registry: &kernel_semantics::SemanticRegistry,
+        source_binding: Option<&kernel_semantics::SchemaBinding>,
     ) -> Result<Option<Self>, RelQueryError> {
         query.prepare(context, registry)?;
         let RelExpr::TopKWithTies {
@@ -660,7 +675,11 @@ impl MaterializedTopKDeltaState {
         let boundary = rows.boundary(*direction, *k);
         Ok(Some(Self {
             query: query.clone(),
-            semantic_context: context.clone(),
+            semantic_context: kernel_semantics::SchemaBinding::certify_source_or_new(
+                source_binding,
+                context,
+                registry,
+            )?,
             input: input.as_ref().clone(),
             input_type,
             result_type,
@@ -732,7 +751,7 @@ impl MaterializedTopKDeltaState {
         context: &kernel_schema::SemanticContext,
         registry: &kernel_semantics::SemanticRegistry,
     ) -> Result<RelationDelta, RelQueryError> {
-        if context != &self.semantic_context {
+        if context != self.semantic_context.context() {
             return Err(RelQueryError::SemanticRevisionMismatch);
         }
         let input_delta = rel_delta_optimized(&self.input, old, change, context, registry)?
@@ -746,7 +765,7 @@ impl MaterializedTopKDeltaState {
         context: &kernel_schema::SemanticContext,
         registry: &kernel_semantics::SemanticRegistry,
     ) -> Result<RelationDelta, RelQueryError> {
-        if context != &self.semantic_context {
+        if context != self.semantic_context.context() {
             return Err(RelQueryError::SemanticRevisionMismatch);
         }
         if input_delta.result_type != self.input_type {
@@ -765,7 +784,7 @@ impl MaterializedTopKDeltaState {
         context: &kernel_schema::SemanticContext,
         registry: &kernel_semantics::SemanticRegistry,
     ) -> Result<PlannedDeltaEffect<TopKDeltaPatch, ExactDelta<Row>>, RelQueryError> {
-        if context != &self.semantic_context {
+        if context != self.semantic_context.context() {
             return Err(RelQueryError::SemanticRevisionMismatch);
         }
         let mut validation_error = None;

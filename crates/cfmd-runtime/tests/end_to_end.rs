@@ -4,7 +4,7 @@ use std::{
 };
 
 use cfmd_runtime::{
-    CommitOutcome, Database, EquivalenceId, IntentJournal, PrimitiveEquivalence, Query, RelationId,
+    CommitOutcome, FullRevisionDatabase as Database, EquivalenceId, IntentJournal, PrimitiveEquivalence, Query, RelationId,
     RelationResult, RelationSchema, Schema, TransactionId, Type, Value,
 };
 
@@ -1016,6 +1016,70 @@ fn relation_only_plan_candidate_uses_the_same_derived_endpoint_as_commit() {
     drop(snapshot);
     drop(database);
     fs::remove_dir_all(directory).expect("remove fixture directory");
+}
+
+#[test]
+fn cont422_candidate_uses_source_physical_fifo_for_duplicate_bag() {
+    let directory = temp_directory();
+    fs::create_dir_all(&directory).expect("fixture directory");
+    let relation = RelationId::new(42_201);
+    let equivalence = EquivalenceId::new(42_202);
+    let schema = Schema::builder()
+        .equivalence(equivalence, PrimitiveEquivalence::I64Exact)
+        .relation(RelationSchema::bag(relation, [Type::i64()], [equivalence]))
+        .build()
+        .expect("schema");
+    let database = Database::create(&directory, schema).expect("database");
+    let mut seed = database.plan().expect("seed plan");
+    for value in [5, 5, 7] {
+        seed.insert(relation, vec![Value::I64(value)]);
+    }
+    database.commit_plan(&seed, TransactionId::new(42_201)).expect("seed");
+
+    let mut plan = database.plan().expect("plan");
+    plan.remove(relation, vec![Value::I64(5)]);
+    plan.insert(relation, vec![Value::I64(9)]);
+    let candidate = plan.candidate().expect("candidate");
+    let expected = RelationResult::Bag(vec![
+        vec![Value::I64(5)], vec![Value::I64(7)], vec![Value::I64(9)],
+    ]);
+    assert_eq!(candidate.execute(&Query::scan(relation)).expect("preview"), expected);
+    database.commit_plan(&plan, TransactionId::new(42_202)).expect("commit");
+    assert_eq!(database.snapshot().expect("snapshot").execute(&Query::scan(relation)).expect("committed"), expected);
+    drop(plan);
+    drop(database);
+    assert_eq!(candidate.execute(&Query::scan(relation)).expect("pinned source"), expected);
+    fs::remove_dir_all(directory).expect("remove fixture");
+}
+
+#[test]
+fn cont422_candidate_set_casefold_uses_exact_target_representative() {
+    let directory = temp_directory();
+    fs::create_dir_all(&directory).expect("fixture directory");
+    let relation = RelationId::new(42_203);
+    let equivalence = EquivalenceId::new(42_204);
+    let schema = Schema::builder()
+        .equivalence(equivalence, PrimitiveEquivalence::TextAsciiCaseInsensitive)
+        .relation(RelationSchema::set(relation, [Type::text()], [equivalence]))
+        .build()
+        .expect("schema");
+    let database = Database::create(&directory, schema).expect("database");
+    let mut seed = database.plan().expect("seed plan");
+    seed.insert(relation, vec![Value::Text("Model".into())]);
+    database.commit_plan(&seed, TransactionId::new(42_203)).expect("seed");
+
+    let mut plan = database.plan().expect("plan");
+    plan.remove(relation, vec![Value::Text("model".into())]);
+    plan.insert(relation, vec![Value::Text("Other".into())]);
+    let candidate = plan.candidate().expect("candidate");
+    let expected = RelationResult::Set { rows: vec![vec![Value::Text("Other".into())]], column_equivalences: vec![equivalence] };
+    assert_eq!(candidate.execute(&Query::scan(relation)).expect("preview"), expected);
+    database.commit_plan(&plan, TransactionId::new(42_204)).expect("commit");
+    assert_eq!(database.snapshot().expect("snapshot").execute(&Query::scan(relation)).expect("committed"), expected);
+    drop(plan);
+    drop(database);
+    assert_eq!(candidate.execute(&Query::scan(relation)).expect("pinned source"), expected);
+    fs::remove_dir_all(directory).expect("remove fixture");
 }
 
 #[test]
@@ -2248,14 +2312,15 @@ fn hosted_session_permissions_follow_product_values_and_fail_closed() {
         PermissionSet::from([Permission::Write]),
     ));
     let mut plan = writer.plan().expect("authorized writer plan");
-    plan.insert(
+    plan.create_object(
         Country::relation_id(),
         Country {
             id: Id::new(2),
             code: "DE".to_owned(),
         }
         .into_row(),
-    );
+    )
+    .expect("certified object create");
     let candidate = plan.candidate().expect("candidate");
     assert_eq!(
         candidate
@@ -2292,14 +2357,15 @@ fn session_authority_refresh_and_revoke_reach_existing_product_values() {
     let writer = database.session(session.clone());
 
     let mut plan = writer.plan().expect("initial write plan");
-    plan.insert(
+    plan.create_object(
         Country::relation_id(),
         Country {
             id: Id::new(1),
             code: "NL".to_owned(),
         }
         .into_row(),
-    );
+    )
+    .expect("certified object create");
     let _candidate = plan.candidate().expect("candidate before grant refresh");
 
     session
@@ -2321,7 +2387,7 @@ fn session_authority_refresh_and_revoke_reach_existing_product_values() {
         .expect("existing plan observes refreshed write authority");
 
     let mut second = writer.plan().expect("second write plan");
-    second.insert(
+    second.create_object(
         Country::relation_id(),
         Country {
             id: Id::new(2),
@@ -3043,7 +3109,7 @@ fn granular_authorization_uses_semantic_query_and_field_coordinates() {
     let mut raw_plan = field_writer
         .plan()
         .expect("granular writer can form a plan");
-    raw_plan.insert(
+    raw_plan.create_object(
         Country::relation_id(),
         Country {
             id: Id::new(2),
@@ -4286,4 +4352,250 @@ fn scoped_context_survives_schema_cutover_without_switching_formation_world() {
     drop(context);
     drop(database);
     fs::remove_dir_all(directory).expect("remove fixture directory");
+}
+
+#[test]
+#[ignore = "matched-process mixed DELETE WAL, latency, and RSS measurement"]
+fn cont197_measure_mixed_delete_wal_and_public_reopen() {
+    use cfmd_runtime::Id;
+    use std::time::Instant;
+
+    let n = std::env::var("CFMD_CONT197_ROWS")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok())
+        .unwrap_or(64);
+    assert!(n >= 1);
+    let directory = temp_directory();
+    fs::create_dir_all(&directory).expect("create fixture directory");
+    let relation = RelationId::new(97_100);
+    let equivalence = EquivalenceId::new(97_101);
+    let schema = Schema::builder()
+        .equivalence(equivalence, PrimitiveEquivalence::I64Exact)
+        .relation(RelationSchema::bag(relation, [Type::i64()], [equivalence]))
+        .object::<Country>()
+        .build()
+        .expect("build mixed schema");
+    let database = Database::create(&directory, schema).expect("create database");
+    let mut seed = database.plan().expect("seed relation");
+    for value in 0..n {
+        seed.insert(relation, vec![Value::I64(value as i64)]);
+    }
+    database
+        .commit_plan(&seed, TransactionId::new(97_102))
+        .expect("commit relation seed");
+    let snapshot = database.snapshot().expect("object snapshot");
+    let countries = snapshot.objects::<Country>().expect("countries");
+    let id = Id::<Country>::new(197);
+    let insertion = countries
+        .insert(Country {
+            id,
+            code: "NL".into(),
+        })
+        .expect("insert object");
+    database
+        .commit_plan(&insertion, TransactionId::new(97_103))
+        .expect("commit object");
+    drop(countries);
+    drop(snapshot);
+
+    let wal_bytes = || -> u64 {
+        fs::read_dir(&directory)
+            .expect("list WAL files")
+            .map(|entry| entry.expect("WAL entry").path())
+            .filter(|path| {
+                path.file_name().is_some_and(|name| {
+                    let name = name.to_string_lossy();
+                    name.starts_with("wal-") && name.ends_with(".cfmw")
+                })
+            })
+            .map(|path| fs::metadata(path).expect("WAL metadata").len())
+            .sum()
+    };
+    let before = wal_bytes();
+    let undo = database
+        .history()
+        .expect("history")
+        .undo_latest()
+        .expect("prepare mixed removal");
+    let started = Instant::now();
+    database
+        .commit_plan(&undo, TransactionId::new(97_104))
+        .expect("commit mixed delete");
+    let commit_us = started.elapsed().as_micros();
+    let delta_bytes = wal_bytes().checked_sub(before).expect("monotone WAL");
+    drop(database);
+
+    let reopen_start = Instant::now();
+    let reopened = Database::open(&directory).expect("mixed delete cold reopen");
+    let reopen_us = reopen_start.elapsed().as_micros();
+    let snapshot = reopened.snapshot().expect("snapshot");
+    assert!(
+        snapshot
+            .objects::<Country>()
+            .expect("countries")
+            .get(id)
+            .expect("country lookup")
+            .is_none()
+    );
+    let result = snapshot
+        .execute(&Query::scan(relation))
+        .expect("relation rows");
+    assert!(matches!(result, RelationResult::Bag(ref rows) if rows.len() == n));
+    let rss_kib = fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|status| {
+            status
+                .lines()
+                .find(|line| line.starts_with("VmRSS:"))
+                .and_then(|line| line.split_whitespace().nth(1))
+                .and_then(|number| number.parse::<u64>().ok())
+        });
+    println!(
+        "CONT197_MIXED_DELETE N={n} WAL_BYTES={delta_bytes} COMMIT_US={commit_us} REOPEN_US={reopen_us} RSS_KIB={rss_kib:?}"
+    );
+    drop(snapshot);
+    drop(reopened);
+    fs::remove_dir_all(directory).expect("remove fixture");
+}
+
+#[test]
+fn cont197_mixed_delete_high_watermark_survives_cold_reopen() {
+    cont197_measure_mixed_delete_wal_and_public_reopen();
+}
+
+#[test]
+fn cont218_atomic_mixed_object_replacement_deletion_and_creation_preserves_identity() {
+    let directory = temp_directory();
+    fs::create_dir_all(&directory).expect("create fixture directory");
+    let schema = Schema::builder()
+        .object::<User>()
+        .build()
+        .expect("object schema");
+    let database = Database::create(&directory, schema).expect("create database");
+    let seed_view = database.snapshot().expect("initial snapshot");
+    let users = seed_view.objects::<User>().expect("users");
+    let seed = users
+        .insert(User {
+            id: 1,
+            name: "one".to_owned(),
+            active: true,
+        })
+        .expect("first object")
+        .and(
+            users
+                .insert(User {
+                    id: 2,
+                    name: "two".to_owned(),
+                    active: false,
+                })
+                .expect("second object"),
+        )
+        .expect("compose initial objects");
+    database
+        .commit_plan(&seed, TransactionId::new(218_001))
+        .expect("seed");
+    drop(users);
+    drop(seed_view);
+
+    let source = database.snapshot().expect("source snapshot");
+    let users = source.objects::<User>().expect("source object view");
+    let update = users
+        .where_(|u| u.id().eq(1))
+        .update_plan(|mut user| {
+            user.name = "updated".to_owned();
+            user.active = false;
+            user
+        })
+        .expect("update existing object");
+    let delete = users
+        .where_(|u| u.id().eq(2))
+        .delete_plan()
+        .expect("delete another object");
+    let create = users
+        .insert(User {
+            id: 3,
+            name: "three".to_owned(),
+            active: true,
+        })
+        .expect("create third object");
+    let combined = update
+        .and(delete)
+        .expect("combine update and delete")
+        .and(create)
+        .expect("combine all changes");
+    database
+        .commit_plan(&combined, TransactionId::new(218_002))
+        .expect("mixed commit");
+    drop(users);
+    drop(source);
+
+    let verify = |db: &Database| {
+        let snapshot = db.snapshot().expect("snapshot");
+        let all = snapshot
+            .objects::<User>()
+            .expect("users")
+            .all()
+            .expect("all");
+        assert_eq!(all.len(), 2);
+        assert!(all.contains(&User {
+            id: 1,
+            name: "updated".to_owned(),
+            active: false
+        }));
+        assert!(all.contains(&User {
+            id: 3,
+            name: "three".to_owned(),
+            active: true
+        }));
+    };
+    verify(&database);
+    drop(database);
+    let reopened = Database::open(&directory).expect("cold reopen");
+    verify(&reopened);
+    drop(reopened);
+    fs::remove_dir_all(directory).expect("cleanup");
+}
+
+#[test]
+fn cont424_field_patch_candidate_uses_source_issued_physical_projection() {
+    use cfmd_runtime::{Id, IntentJournal, TransactionId};
+
+    let directory = temp_directory();
+    fs::create_dir_all(&directory).expect("create fixture");
+    let schema = Schema::builder().object::<Country>().build().expect("schema");
+    let database = Database::create(&directory, schema).expect("database");
+    let countries = database.objects::<Country>().expect("countries");
+    let mut seed = IntentJournal::new();
+    countries.add(&mut seed, Country {
+        id: Id::new(424), code: "NL".into(),
+    }).expect("seed");
+    countries.add(&mut seed, Country {
+        id: Id::new(425), code: "ES".into(),
+    }).expect("seed second");
+    database.commit(&seed).expect("commit seed");
+    let source = database.snapshot().expect("source snapshot");
+    let countries = database.objects::<Country>().expect("refreshed countries");
+    let mut journal = IntentJournal::new();
+    countries.set(&mut journal, Id::new(424), CountryFields::code, "DE".to_owned())
+        .expect("stage field patch");
+    countries.set(&mut journal, Id::new(425), CountryFields::code, "FR".to_owned())
+        .expect("stage second field patch");
+    let plan = journal.into_plan().expect("candidate plan");
+    let candidate = plan.candidate().expect("source-issued candidate");
+    assert_eq!(candidate.objects::<Country>().expect("objects")
+        .require(Id::new(424)).expect("future").code, "DE");
+    assert_eq!(candidate.objects::<Country>().expect("objects")
+        .require(Id::new(425)).expect("second future").code, "FR");
+    assert_eq!(source.objects::<Country>().expect("source objects")
+        .require(Id::new(424)).expect("source").code, "NL");
+    assert_eq!(source.objects::<Country>().expect("source objects")
+        .require(Id::new(425)).expect("second source").code, "ES");
+    database.commit_plan(&plan, TransactionId::new(424_001)).expect("commit");
+    assert_eq!(candidate.objects::<Country>().expect("snapshot retained")
+        .require(Id::new(424)).expect("old candidate").code, "DE");
+    drop(candidate);
+    drop(source);
+    drop(countries);
+    drop(database);
+    fs::remove_dir_all(directory).expect("cleanup");
 }

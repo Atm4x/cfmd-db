@@ -1,4 +1,5 @@
 use std::cmp::Ordering;
+use cfmd_allocator::{PayloadBox, PersistentAllocation};
 
 use kernel_exact::ExactNatural;
 
@@ -14,6 +15,9 @@ pub enum AggregateError {
 pub struct ExactCount(ExactNatural);
 
 impl ExactCount {
+    pub fn magnitude_bits1248(&self)->usize{self.0.bit_len()}
+    pub fn limb_capacity1248(&self)->usize{self.0.limb_capacity()}
+    pub fn try_reserve_limbs1248(&mut self,capacity:usize)->Result<(),std::collections::TryReserveError>{self.0.try_reserve_limbs1244(capacity)}
     pub fn add_one(&mut self) {
         self.0.add_u128(1);
     }
@@ -90,23 +94,25 @@ impl ExactCount {
 /// multiplicity authority: each node stores its exact local multiplicity and the exact
 /// multiplicity of its subtree. Insert/remove/rank/select are O(log D) in the number of
 /// distinct canonical keys, including deletion of the current extrema.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct ExactOrderedMultiset<K> {
-    root: Option<Box<ExactOrderNode<K>>>,
+    root: Option<OrderLink<K>>,
     distinct_len: usize,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+type OrderLink<K> = PayloadBox<ExactOrderNode<K>>;
+
+#[derive(Debug, Clone)]
 struct ExactOrderNode<K> {
     key: K,
     multiplicity: ExactCount,
     subtree_count: ExactCount,
     height: i16,
-    left: Option<Box<Self>>,
-    right: Option<Box<Self>>,
+    left: Option<PayloadBox<Self>>,
+    right: Option<PayloadBox<Self>>,
 }
 
-type ExactOrderMutation<K> = Result<(Option<Box<ExactOrderNode<K>>>, bool), AggregateError>;
+type ExactOrderMutation<K> = Result<(Option<OrderLink<K>>, bool), AggregateError>;
 
 impl<K> ExactOrderNode<K> {
     fn new(key: K) -> Self {
@@ -154,40 +160,40 @@ impl<K> Default for ExactOrderedMultiset<K> {
 }
 
 impl<K: Ord + Clone> ExactOrderedMultiset<K> {
-    fn rotate_left(mut root: Box<ExactOrderNode<K>>) -> Box<ExactOrderNode<K>> {
-        let mut pivot = root
+    fn rotate_left(mut root: OrderLink<K>) -> OrderLink<K> {
+        let mut pivot = PayloadBox::make_mut(&mut root)
             .right
             .take()
             .expect("AVL left rotation requires right child");
-        root.right = pivot.left.take();
-        root.refresh();
-        pivot.left = Some(root);
-        pivot.refresh();
+        PayloadBox::make_mut(&mut root).right = PayloadBox::make_mut(&mut pivot).left.take();
+        PayloadBox::make_mut(&mut root).refresh();
+        PayloadBox::make_mut(&mut pivot).left = Some(root);
+        PayloadBox::make_mut(&mut pivot).refresh();
         pivot
     }
 
-    fn rotate_right(mut root: Box<ExactOrderNode<K>>) -> Box<ExactOrderNode<K>> {
-        let mut pivot = root
+    fn rotate_right(mut root: OrderLink<K>) -> OrderLink<K> {
+        let mut pivot = PayloadBox::make_mut(&mut root)
             .left
             .take()
             .expect("AVL right rotation requires left child");
-        root.left = pivot.right.take();
-        root.refresh();
-        pivot.right = Some(root);
-        pivot.refresh();
+        PayloadBox::make_mut(&mut root).left = PayloadBox::make_mut(&mut pivot).right.take();
+        PayloadBox::make_mut(&mut root).refresh();
+        PayloadBox::make_mut(&mut pivot).right = Some(root);
+        PayloadBox::make_mut(&mut pivot).refresh();
         pivot
     }
 
-    fn rebalance(mut node: Box<ExactOrderNode<K>>) -> Box<ExactOrderNode<K>> {
-        node.refresh();
+    fn rebalance(mut node: OrderLink<K>) -> OrderLink<K> {
+        PayloadBox::make_mut(&mut node).refresh();
         if node.balance_factor() > 1 {
             if node
                 .left
                 .as_ref()
                 .is_some_and(|left| left.balance_factor() < 0)
             {
-                let left = node.left.take().map(Self::rotate_left);
-                node.left = left;
+                let left = PayloadBox::make_mut(&mut node).left.take().map(Self::rotate_left);
+                PayloadBox::make_mut(&mut node).left = left;
             }
             return Self::rotate_right(node);
         }
@@ -197,8 +203,8 @@ impl<K: Ord + Clone> ExactOrderedMultiset<K> {
                 .as_ref()
                 .is_some_and(|right| right.balance_factor() > 0)
             {
-                let right = node.right.take().map(Self::rotate_right);
-                node.right = right;
+                let right = PayloadBox::make_mut(&mut node).right.take().map(Self::rotate_right);
+                PayloadBox::make_mut(&mut node).right = right;
             }
             return Self::rotate_left(node);
         }
@@ -206,25 +212,25 @@ impl<K: Ord + Clone> ExactOrderedMultiset<K> {
     }
 
     fn insert_node(
-        node: Option<Box<ExactOrderNode<K>>>,
+        node: Option<OrderLink<K>>,
         key: K,
-    ) -> (Option<Box<ExactOrderNode<K>>>, bool) {
+    ) -> (Option<OrderLink<K>>, bool) {
         let Some(mut node) = node else {
-            return (Some(Box::new(ExactOrderNode::new(key))), true);
+            return (Some(PayloadBox::new(ExactOrderNode::new(key))), true);
         };
         let inserted_distinct = match key.cmp(&node.key) {
             Ordering::Less => {
-                let (left, inserted) = Self::insert_node(node.left.take(), key);
-                node.left = left;
+                let (left, inserted) = Self::insert_node(PayloadBox::make_mut(&mut node).left.take(), key);
+                PayloadBox::make_mut(&mut node).left = left;
                 inserted
             }
             Ordering::Greater => {
-                let (right, inserted) = Self::insert_node(node.right.take(), key);
-                node.right = right;
+                let (right, inserted) = Self::insert_node(PayloadBox::make_mut(&mut node).right.take(), key);
+                PayloadBox::make_mut(&mut node).right = right;
                 inserted
             }
             Ordering::Equal => {
-                node.multiplicity.add_one();
+                PayloadBox::make_mut(&mut node).multiplicity.add_one();
                 false
             }
         };
@@ -232,47 +238,47 @@ impl<K: Ord + Clone> ExactOrderedMultiset<K> {
     }
 
     fn take_min(
-        mut node: Box<ExactOrderNode<K>>,
-    ) -> (Option<Box<ExactOrderNode<K>>>, K, ExactCount) {
-        let Some(left) = node.left.take() else {
-            return (node.right.take(), node.key, node.multiplicity);
+        mut node: OrderLink<K>,
+    ) -> (Option<OrderLink<K>>, K, ExactCount) {
+        let Some(left) = PayloadBox::make_mut(&mut node).left.take() else {
+            return (PayloadBox::make_mut(&mut node).right.take(), node.key.clone(), node.multiplicity.clone());
         };
         let (new_left, key, multiplicity) = Self::take_min(left);
-        node.left = new_left;
+        PayloadBox::make_mut(&mut node).left = new_left;
         (Some(Self::rebalance(node)), key, multiplicity)
     }
 
-    fn remove_node(node: Option<Box<ExactOrderNode<K>>>, key: &K) -> ExactOrderMutation<K> {
+    fn remove_node(node: Option<OrderLink<K>>, key: &K) -> ExactOrderMutation<K> {
         let Some(mut node) = node else {
             return Err(AggregateError::CountUnderflow);
         };
         match key.cmp(&node.key) {
             Ordering::Less => {
-                let (left, removed_distinct) = Self::remove_node(node.left.take(), key)?;
-                node.left = left;
+                let (left, removed_distinct) = Self::remove_node(PayloadBox::make_mut(&mut node).left.take(), key)?;
+                PayloadBox::make_mut(&mut node).left = left;
                 Ok((Some(Self::rebalance(node)), removed_distinct))
             }
             Ordering::Greater => {
-                let (right, removed_distinct) = Self::remove_node(node.right.take(), key)?;
-                node.right = right;
+                let (right, removed_distinct) = Self::remove_node(PayloadBox::make_mut(&mut node).right.take(), key)?;
+                PayloadBox::make_mut(&mut node).right = right;
                 Ok((Some(Self::rebalance(node)), removed_distinct))
             }
             Ordering::Equal => {
                 if !node.multiplicity.is_one() {
-                    node.multiplicity.remove_one()?;
+                    PayloadBox::make_mut(&mut node).multiplicity.remove_one()?;
                     return Ok((Some(Self::rebalance(node)), false));
                 }
-                match (node.left.take(), node.right.take()) {
+                match (PayloadBox::make_mut(&mut node).left.take(), PayloadBox::make_mut(&mut node).right.take()) {
                     (None, None) => Ok((None, true)),
                     (Some(left), None) => Ok((Some(left), true)),
                     (None, Some(right)) => Ok((Some(right), true)),
                     (Some(left), Some(right)) => {
                         let (new_right, successor_key, successor_multiplicity) =
                             Self::take_min(right);
-                        node.key = successor_key;
-                        node.multiplicity = successor_multiplicity;
-                        node.left = Some(left);
-                        node.right = new_right;
+                        PayloadBox::make_mut(&mut node).key = successor_key;
+                        PayloadBox::make_mut(&mut node).multiplicity = successor_multiplicity;
+                        PayloadBox::make_mut(&mut node).left = Some(left);
+                        PayloadBox::make_mut(&mut node).right = new_right;
                         Ok((Some(Self::rebalance(node)), true))
                     }
                 }
@@ -420,6 +426,28 @@ impl<K: Ord + Clone> ExactOrderedMultiset<K> {
     }
 }
 
+impl<K: PartialEq> PartialEq for ExactOrderedMultiset<K> {
+    fn eq(&self, other: &Self) -> bool {
+        if self.distinct_len != other.distinct_len { return false; }
+        if let (Some(a), Some(b)) = (&self.root, &other.root) {
+            if a.ptr_eq(b) { return true; }
+            if a.subtree_count != b.subtree_count { return false; }
+        }
+        fn entries<K>(root: Option<&ExactOrderNode<K>>) -> impl Iterator<Item = (&K, &ExactCount)> {
+            let mut stack = Vec::new_in(PersistentAllocation);
+            let mut cursor = root;
+            std::iter::from_fn(move || {
+                while let Some(node) = cursor { stack.push(node); cursor = node.left.as_deref(); }
+                let node = stack.pop()?;
+                cursor = node.right.as_deref();
+                Some((&node.key, &node.multiplicity))
+            })
+        }
+        entries(self.root.as_deref()).eq(entries(other.root.as_deref()))
+    }
+}
+impl<K: Eq> Eq for ExactOrderedMultiset<K> {}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ExactF64Sum {
     negative: bool,
@@ -427,6 +455,24 @@ pub struct ExactF64Sum {
 }
 
 impl ExactF64Sum {
+    pub fn try_reserve_limbs1244(&mut self,capacity:usize)->Result<(),std::collections::TryReserveError>{self.magnitude.try_reserve_limbs1244(capacity)}
+    pub fn magnitude_bits1244(&self)->usize{self.magnitude.bit_len()}
+    pub fn limb_capacity1248(&self)->usize{self.magnitude.limb_capacity()}
+    /// Requested limb allocation of a signed merge, assuming the same-sign
+    /// growth is explicitly reserved before calling merge/remove_sum.
+    /// A replacement copies only the incoming magnitude, not its capacity.
+    pub fn merge_layout1245(&self, other: &Self, remove: bool) -> (usize, usize) {
+        if other.magnitude.is_zero() { return (0, 0); }
+        let incoming = other.magnitude.bit_len().div_ceil(64);
+        if self.magnitude.is_zero() || self.negative != (other.negative ^ remove) && self.magnitude < other.magnitude {
+            return (0, incoming);
+        }
+        if self.negative == (other.negative ^ remove) {
+            let needed = self.magnitude.bit_len().div_ceil(64).max(incoming).saturating_add(1);
+            if needed > self.magnitude.limb_capacity() { return (needed, needed); }
+        }
+        (0, 0)
+    }
     pub fn add(&mut self, value: f64) -> Result<(), AggregateError> {
         self.add_many(value, 1)
     }
@@ -486,6 +532,19 @@ impl ExactF64Sum {
 
     pub fn merge(&mut self, other: &Self) {
         self.add_signed(other.negative, &other.magnitude);
+    }
+
+    pub fn remove_sum(&mut self, other: &Self) {
+        self.add_signed(!other.negative, &other.magnitude);
+    }
+
+    pub fn multiply_exact(&mut self, multiplicity: &ExactNatural) {
+        if multiplicity.is_zero() {
+            self.negative = false;
+            self.magnitude = ExactNatural::zero();
+            return;
+        }
+        self.magnitude.multiply_assign(multiplicity);
     }
 
     pub fn cmp_f64_exact(&self, rhs: f64) -> Result<Ordering, AggregateError> {
@@ -777,6 +836,31 @@ mod tests {
 
         values.remove_one(&20).unwrap();
         assert_eq!(values.select_lower_quantile(1, 2), Some(&10));
+    }
+
+    #[test]
+    fn cont1099_persistent_ordered_snapshot_and_independent_shape() {
+        let mut before = ExactOrderedMultiset::default();
+        for i in 0..4096 { before.add_one(i); }
+        let frozen = before.clone();
+        let mut oracle = (0..4096).collect::<Vec<i64>>();
+        let mut seed = 7u64;
+        for _ in 0..512 {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+            let pos = (seed as usize) % oracle.len();
+            let removed = oracle.remove(pos);
+            before.remove_one(&removed).unwrap();
+            let inserted = ((seed >> 32) % 8192) as i64;
+            before.add_one(inserted); oracle.push(inserted);
+        }
+        oracle.sort_unstable();
+        let mut rebuilt = ExactOrderedMultiset::default();
+        for &v in oracle.iter().rev() { rebuilt.add_one(v); }
+        assert_eq!(before, rebuilt);
+        for (rank, value) in oracle.iter().enumerate() { assert_eq!(before.select_from_start(rank as u64), Some(value)); }
+        assert_eq!(frozen.total_count(), ExactCount::from_u128(4096));
+        assert_eq!(frozen.select_from_start(0),Some(&0));
+        assert_eq!(frozen.select_from_end(0),Some(&4095));
     }
 
     #[test]

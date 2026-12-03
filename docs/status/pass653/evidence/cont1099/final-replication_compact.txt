@@ -1,0 +1,3 @@
+test tests::cont562_native_single_file_replication_membership_retains_one_durable_authority ... ok
+test tests::cont564_native_single_file_replication_effect_branch_quorum_survives_cold_reopen ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1075 filtered out; finished in 0.32s

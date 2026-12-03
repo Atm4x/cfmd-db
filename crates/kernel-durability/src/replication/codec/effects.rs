@@ -1,15 +1,17 @@
 use std::collections::BTreeSet;
 
+use kernel_auth::Sha256Digest;
 use kernel_change::RevisionEffectId;
-use kernel_types::{ClientTransactionId, RevisionId};
+use kernel_types::RevisionId;
 
 use super::super::{
-    DurableSequencerOrder, ReplicaId, ReplicatedEffectEnvelope, ReplicationBranchId,
-    ReplicationMembership, ReplicationMembershipChange, ReplicationQuorumCertificate,
+    DurableSequencerOrder, ReplicaId, ReplicatedEffectEnvelope, ReplicatedSourceBinding831,
+    ReplicationBranchId, ReplicationMembership, ReplicationMembershipChange,
+    ReplicationPublishedSourceMaterial830, ReplicationQuorumCertificate,
 };
 use crate::binary_codec::{Cursor, push_len, push_u64, push_u128};
-use crate::domain::{DurableRevisionEffectRecord, IdempotencyEpoch};
-use crate::metadata;
+use crate::native_causal_codec::{encode_effect, decode_effect};
+
 use crate::runtime::CodecError;
 
 #[must_use]
@@ -38,6 +40,15 @@ pub(in crate::replication) fn encode_ingest(
     push_u64(&mut out, envelope.ordered_by.epoch);
     push_u64(&mut out, envelope.ordered_by.position);
     encode_effect(&mut out, &envelope.effect)?;
+    if let Some(binding) = envelope.source_binding {
+        out.push(0xB1);
+        push_u64(&mut out, binding.membership_epoch);
+        push_u64(&mut out, binding.material.source_generation);
+        push_u64(&mut out, binding.material.checkpoint_revision.raw());
+        out.extend_from_slice(&binding.material.semantic_digest.0);
+        out.extend_from_slice(&binding.material.physical_digest.0);
+        out.extend_from_slice(&binding.material.retained_suffix_digest.0);
+    }
     Ok(out)
 }
 
@@ -54,6 +65,48 @@ pub(in crate::replication) fn decode_ingest(
         position: cursor.u64()?,
     };
     let effect = decode_effect(&mut cursor)?;
+    let source_binding = if cursor.position() == bytes.len() {
+        None
+    } else {
+        if cursor.u8()? != 0xB1 {
+            return Err("replicated source binding extension tag is invalid");
+        }
+        let membership_epoch = cursor.u64()?;
+        let source_generation = cursor.u64()?;
+        let checkpoint_revision = RevisionId::new(cursor.u64()?);
+        let semantic_digest = Sha256Digest(
+            cursor
+                .take(32)?
+                .try_into()
+                .map_err(|_| "semantic digest decode")?,
+        );
+        let physical_digest = Sha256Digest(
+            cursor
+                .take(32)?
+                .try_into()
+                .map_err(|_| "physical digest decode")?,
+        );
+        let retained_suffix_digest = Sha256Digest(
+            cursor
+                .take(32)?
+                .try_into()
+                .map_err(|_| "suffix digest decode")?,
+        );
+        let binding = ReplicatedSourceBinding831 {
+            membership_epoch,
+            material: ReplicationPublishedSourceMaterial830 {
+                source_generation,
+                checkpoint_revision,
+                semantic_digest,
+                physical_digest,
+                retained_suffix_digest,
+            },
+        };
+        binding
+            .validate()
+            .map_err(|_| "invalid replicated source binding")?;
+        Some(binding)
+    };
     cursor.finish()?;
     Ok(ReplicatedEffectEnvelope {
         origin,
@@ -61,58 +114,8 @@ pub(in crate::replication) fn decode_ingest(
         branch,
         effect,
         ordered_by,
+        source_binding,
     })
-}
-
-fn encode_effect(
-    out: &mut Vec<u8>,
-    effect: &DurableRevisionEffectRecord,
-) -> Result<(), CodecError> {
-    push_u128(out, effect.id.0);
-    push_len(out, effect.prerequisites.len())?;
-    for prerequisite in &effect.prerequisites {
-        push_u128(out, prerequisite.0);
-    }
-    push_u64(out, effect.transaction_epoch.raw());
-    push_u128(out, effect.transaction_id.raw());
-    metadata::encode_transaction_intent(out, &effect.intent)?;
-    metadata::encode_revision_change(out, &effect.change)?;
-    push_u64(out, effect.source_revision.raw());
-    push_u64(out, effect.target_revision.raw());
-    Ok(())
-}
-
-fn decode_effect(cursor: &mut Cursor<'_>) -> Result<DurableRevisionEffectRecord, &'static str> {
-    let id = RevisionEffectId(cursor.u128()?);
-    let count = cursor.len()?;
-    let mut prerequisites = BTreeSet::new();
-    let mut previous = None;
-    for _ in 0..count {
-        let prerequisite = RevisionEffectId(cursor.u128()?);
-        if previous.is_some_and(|prior| prior >= prerequisite) {
-            return Err("replicated prerequisites are not strictly sorted and unique");
-        }
-        previous = Some(prerequisite);
-        prerequisites.insert(prerequisite);
-    }
-    let transaction_epoch = IdempotencyEpoch::new(cursor.u64()?);
-    let transaction_id = ClientTransactionId::new(cursor.u128()?);
-    let intent = metadata::decode_transaction_intent(cursor)?;
-    let change = metadata::decode_revision_change(cursor)?;
-    let source_revision = RevisionId::new(cursor.u64()?);
-    let target_revision = RevisionId::new(cursor.u64()?);
-    let effect = DurableRevisionEffectRecord {
-        id,
-        prerequisites,
-        transaction_epoch,
-        transaction_id,
-        intent,
-        change,
-        source_revision,
-        target_revision,
-    };
-    effect.validate_identity()?;
-    Ok(effect)
 }
 
 pub(in crate::replication) fn decode_retire(

@@ -1,0 +1,945 @@
+{
+  "commands": {
+    "check1097a": {
+      "command": "check1097a; see included run scripts and log excerpts",
+      "exit": "101",
+      "start": "",
+      "end": "",
+      "sha256": "6e03b03141d4730b97519e7e3b29cede57b877d8b67073d05081aac93ed19245",
+      "bytes": 23324,
+      "results": null,
+      "failed_lines": [],
+      "errors": [
+        "error[E0425]: cannot find type `CodecError` in this scope",
+        "error: could not compile `kernel-durability` (lib) due to 1 previous error; 13 warnings emitted",
+        "error: could not compile `kernel-durability` (lib test) due to 1 previous error; 21 warnings emitted"
+      ],
+      "tail": "intentional, prefix it with an underscore: `_pins`\n    |\n    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default\n\nFor more information about this error, try `rustc --explain E0425`.\nwarning: `kernel-durability` (lib) generated 13 warnings\nerror: could not compile `kernel-durability` (lib) due to 1 previous error; 13 warnings emitted\nwarning: build failed, waiting for other jobs to finish...\nwarning: unused import: `BinarySource`\n   --> crates/kernel-durability/src/checkpoint/tests.rs:997:39\n    |\n997 |     use crate::binary_codec::{Cursor, BinarySource};\n    |                                       ^^^^^^^^^^^^\n\nwarning: `kernel-durability` (lib test) generated 21 warnings (10 duplicates)\nerror: could not compile `kernel-durability` (lib test) due to 1 previous error; 21 warnings emitted\nwarning: unused dependency `kernel-semantic-index`\n  --> crates/kernel-query/Cargo.toml:17:1\n   |\n17 | kernel-semantic-index = { path = \"../kernel-semantic-index\" }\n   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n   |\n   = note: `cargo::unused_dependencies` is set to `warn` by default\nhelp: consider removing the dependency on `kernel-semantic-index`\nwarning: `kernel-query` (manifest) generated 1 warning\n"
+    },
+    "check1097b": {
+      "command": "check1097b; see included run scripts and log excerpts",
+      "exit": "101",
+      "start": "",
+      "end": "",
+      "sha256": "7df637ce38c7a4c082a8e17fa8d95aff3edd23fac1b32f7ce008898b6dcd9170",
+      "bytes": 159827,
+      "results": null,
+      "failed_lines": [],
+      "errors": [
+        "error[E0608]: cannot index into a value of type `Result<Vec<u8>, CodecError>`",
+        "error[E0608]: cannot index into a value of type `Result<Vec<u8>, CodecError>`",
+        "error[E0308]: mismatched types",
+        "error: could not compile `kernel-plan` (lib test) due to 3 previous errors; 38 warnings emitted"
+      ],
+      "tail": "text`\n\nwarning: unused variable: `context`\n   --> crates/kernel-plan/src/test_parts/segment_07.rs:546:10\n    |\n546 |     let (context, registry, relation, layout, mut root) =\n    |          ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_context`\n\nwarning: variable does not need to be mutable\n     --> crates/kernel-plan/src/test_parts/segment_07.rs:17015:9\n      |\n17015 |     let mut observations = (0..2).map(|root| {\n      |         ----^^^^^^^^^^^^\n      |         |\n      |         help: remove this `mut`\n\nSome errors have detailed explanations: E0308, E0608.\nFor more information about an error, try `rustc --explain E0308`.\nwarning: `kernel-plan` (lib test) generated 38 warnings (15 duplicates)\nerror: could not compile `kernel-plan` (lib test) due to 3 previous errors; 38 warnings emitted\nwarning: unused dependency `kernel-semantic-index`\n  --> crates/kernel-query/Cargo.toml:17:1\n   |\n17 | kernel-semantic-index = { path = \"../kernel-semantic-index\" }\n   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n   |\n   = note: `cargo::unused_dependencies` is set to `warn` by default\nhelp: consider removing the dependency on `kernel-semantic-index`\nwarning: `kernel-query` (manifest) generated 1 warning\n"
+    },
+    "check1097c": {
+      "command": "check1097c; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "",
+      "end": "",
+      "sha256": "53336b4aaf6f29efa29efb8206a05c97c07f837d00690b21931ddec7aa0b23f6",
+      "bytes": 178559,
+      "results": null,
+      "failed_lines": [],
+      "errors": [],
+      "tail": "  --> crates/kernel-plan/src/test_parts/segment_06.rs:11596:4\n      |\n11596 | fn cont599_crc32c(bytes: &[u8]) -> u32 {\n      |    ^^^^^^^^^^^^^^\n\nwarning: function `cont599_reframe` is never used\n     --> crates/kernel-plan/src/test_parts/segment_06.rs:11607:4\n      |\n11607 | fn cont599_reframe(bytes: &mut [u8], offset: usize, length: usize) {\n      |    ^^^^^^^^^^^^^^^\n\nwarning: function `cont599_patch_wal_inverse_bytes` is never used\n     --> crates/kernel-plan/src/test_parts/segment_06.rs:11615:4\n      |\n11615 | fn cont599_patch_wal_inverse_bytes(bytes: &mut [u8]) {\n      |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\nwarning: `kernel-plan` (lib test) generated 83 warnings (32 duplicates) (run `cargo fix --lib -p kernel-plan --tests` to apply 22 suggestions)\nwarning: unused dependency `kernel-semantic-index`\n  --> crates/kernel-query/Cargo.toml:17:1\n   |\n17 | kernel-semantic-index = { path = \"../kernel-semantic-index\" }\n   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n   |\n   = note: `cargo::unused_dependencies` is set to `warn` by default\nhelp: consider removing the dependency on `kernel-semantic-index`\nwarning: `kernel-query` (manifest) generated 1 warning\n    Finished `dev` profile [unoptimized] target(s) in 26.75s\n"
+    },
+    "check1097d": {
+      "command": "check1097d; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "",
+      "end": "",
+      "sha256": "be36e58b3f0ac199a682e99ec078ce68335ccfd71cfb037af7017e9298c0ad40",
+      "bytes": 178559,
+      "results": null,
+      "failed_lines": [],
+      "errors": [],
+      "tail": "  --> crates/kernel-plan/src/test_parts/segment_06.rs:11596:4\n      |\n11596 | fn cont599_crc32c(bytes: &[u8]) -> u32 {\n      |    ^^^^^^^^^^^^^^\n\nwarning: function `cont599_reframe` is never used\n     --> crates/kernel-plan/src/test_parts/segment_06.rs:11607:4\n      |\n11607 | fn cont599_reframe(bytes: &mut [u8], offset: usize, length: usize) {\n      |    ^^^^^^^^^^^^^^^\n\nwarning: function `cont599_patch_wal_inverse_bytes` is never used\n     --> crates/kernel-plan/src/test_parts/segment_06.rs:11615:4\n      |\n11615 | fn cont599_patch_wal_inverse_bytes(bytes: &mut [u8]) {\n      |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\nwarning: `kernel-plan` (lib test) generated 83 warnings (32 duplicates) (run `cargo fix --lib -p kernel-plan --tests` to apply 22 suggestions)\nwarning: unused dependency `kernel-semantic-index`\n  --> crates/kernel-query/Cargo.toml:17:1\n   |\n17 | kernel-semantic-index = { path = \"../kernel-semantic-index\" }\n   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n   |\n   = note: `cargo::unused_dependencies` is set to `warn` by default\nhelp: consider removing the dependency on `kernel-semantic-index`\nwarning: `kernel-query` (manifest) generated 1 warning\n    Finished `dev` profile [unoptimized] target(s) in 28.35s\n"
+    },
+    "check1097e": {
+      "command": "check1097e; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "2026-11-27T19:54:35Z",
+      "end": "2026-11-27T19:55:08Z",
+      "sha256": "b0911ad2fa41c90de645d43b96de2475148dc769327af07b79ef5430458387b2",
+      "bytes": 179066,
+      "results": null,
+      "failed_lines": [],
+      "errors": [],
+      "tail": "  --> crates/kernel-plan/src/test_parts/segment_06.rs:11596:4\n      |\n11596 | fn cont599_crc32c(bytes: &[u8]) -> u32 {\n      |    ^^^^^^^^^^^^^^\n\nwarning: function `cont599_reframe` is never used\n     --> crates/kernel-plan/src/test_parts/segment_06.rs:11607:4\n      |\n11607 | fn cont599_reframe(bytes: &mut [u8], offset: usize, length: usize) {\n      |    ^^^^^^^^^^^^^^^\n\nwarning: function `cont599_patch_wal_inverse_bytes` is never used\n     --> crates/kernel-plan/src/test_parts/segment_06.rs:11615:4\n      |\n11615 | fn cont599_patch_wal_inverse_bytes(bytes: &mut [u8]) {\n      |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\nwarning: `kernel-plan` (lib test) generated 83 warnings (32 duplicates) (run `cargo fix --lib -p kernel-plan --tests` to apply 22 suggestions)\nwarning: unused dependency `kernel-semantic-index`\n  --> crates/kernel-query/Cargo.toml:17:1\n   |\n17 | kernel-semantic-index = { path = \"../kernel-semantic-index\" }\n   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n   |\n   = note: `cargo::unused_dependencies` is set to `warn` by default\nhelp: consider removing the dependency on `kernel-semantic-index`\nwarning: `kernel-query` (manifest) generated 1 warning\n    Finished `dev` profile [unoptimized] target(s) in 32.38s\n"
+    },
+    "checkall1097final": {
+      "command": "checkall1097final; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "2026-11-27T20:00:54Z",
+      "end": "2026-11-27T20:01:31Z",
+      "sha256": "812b65330a1d2f79cf4214f15ca688a5e14e20958fe01e725085ee8aa6b14f40",
+      "bytes": 179066,
+      "results": null,
+      "failed_lines": [],
+      "errors": [],
+      "tail": "  --> crates/kernel-plan/src/test_parts/segment_06.rs:11596:4\n      |\n11596 | fn cont599_crc32c(bytes: &[u8]) -> u32 {\n      |    ^^^^^^^^^^^^^^\n\nwarning: function `cont599_reframe` is never used\n     --> crates/kernel-plan/src/test_parts/segment_06.rs:11607:4\n      |\n11607 | fn cont599_reframe(bytes: &mut [u8], offset: usize, length: usize) {\n      |    ^^^^^^^^^^^^^^^\n\nwarning: function `cont599_patch_wal_inverse_bytes` is never used\n     --> crates/kernel-plan/src/test_parts/segment_06.rs:11615:4\n      |\n11615 | fn cont599_patch_wal_inverse_bytes(bytes: &mut [u8]) {\n      |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\nwarning: `kernel-plan` (lib test) generated 83 warnings (32 duplicates) (run `cargo fix --lib -p kernel-plan --tests` to apply 22 suggestions)\nwarning: unused dependency `kernel-semantic-index`\n  --> crates/kernel-query/Cargo.toml:17:1\n   |\n17 | kernel-semantic-index = { path = \"../kernel-semantic-index\" }\n   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n   |\n   = note: `cargo::unused_dependencies` is set to `warn` by default\nhelp: consider removing the dependency on `kernel-semantic-index`\nwarning: `kernel-query` (manifest) generated 1 warning\n    Finished `dev` profile [unoptimized] target(s) in 36.46s\n"
+    },
+    "durability1097extra-compaction": {
+      "command": "durability1097extra-compaction; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "2026-11-27T19:58:48Z",
+      "end": "2026-11-27T19:59:06Z",
+      "sha256": "f9394e0dfba1671e0486897b0cb7b98c7ab0f3339ecc3de4822056979c4d96ab",
+      "bytes": 3419,
+      "results": {
+        "binaries": 1,
+        "pass": 29,
+        "fail": 0,
+        "skip": 0
+      },
+      "failed_lines": [],
+      "errors": [],
+      "tail": "k\ntest store::tests::single_file_compaction_relocates_authority_without_losing_live_prepare_or_wal ... ok\ntest store::tests::single_file_compaction_short_and_interrupted_io_make_forward_progress_plaintext_and_encrypted ... ok\ntest store::tests::single_file_compaction_torn_root_matrix_falls_back_plaintext_and_encrypted ... ok\ntest store::tests::single_file_compaction_wal_premature_eof_is_structural_corruption_plaintext_and_encrypted ... ok\ntest store::tests::single_file_historical_epoch_survives_checkpoint_rotations_and_compaction ... ok\ntest store::tests::subprocess_kill_at_every_single_file_compaction_boundary_reopens_plaintext_and_encrypted ... \nrunning 1 test\n\nrunning 1 test\n\nrunning 1 test\n\nrunning 1 test\n\nrunning 1 test\n\nrunning 1 test\n\nrunning 1 test\n\nrunning 1 test\n\nrunning 1 test\n\nrunning 1 test\n\nrunning 1 test\n\nrunning 1 test\n\nrunning 1 test\n\nrunning 1 test\n\nrunning 1 test\n\nrunning 1 test\n\nrunning 1 test\n\nrunning 1 test\n\nrunning 1 test\n\nrunning 1 test\n\nrunning 1 test\n\nrunning 1 test\nok\ntest store::tests::subprocess_kill_during_compaction_never_removes_active_generation ... \nrunning 1 test\n\nrunning 1 test\n\nrunning 1 test\nok\n\ntest result: ok. 29 passed; 0 failed; 0 ignored; 0 measured; 672 filtered out; finished in 18.26s\n\n"
+    },
+    "durability1097extra-freshness": {
+      "command": "durability1097extra-freshness; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "2026-11-27T19:58:40Z",
+      "end": "2026-11-27T19:58:47Z",
+      "sha256": "1b51ba42e487286affaf178d6a8f3da400214db22fddc81acbb1b942fb1edd5d",
+      "bytes": 3034,
+      "results": {
+        "binaries": 1,
+        "pass": 29,
+        "fail": 0,
+        "skip": 0
+      },
+      "failed_lines": [],
+      "errors": [],
+      "tail": "le_stale_and_rolled_back_state_before_recovery ... ok\ntest store::tests::external_freshness_transfer_failure_leaves_target_sealed_and_source_authoritative ... ok\ntest store::tests::external_freshness_transfer_never_rolls_back_to_source_after_target_corruption ... ok\ntest store::tests::external_freshness_transfer_preserves_direct_encryption_floor ... ok\ntest store::tests::external_freshness_transfer_preserves_wrapped_provider_authority_floor ... ok\ntest store::tests::externally_anchored_live_fork_bootstraps_independent_target_freshness_root ... ok\ntest store::tests::failed_commit_freshness_advance_keeps_live_authority_at_durable_commit ... ok\ntest store::tests::failed_recovery_does_not_advance_external_freshness_authority ... ok\ntest store::tests::single_file_external_freshness_survives_commit_rotation_and_rejects_rollback ... ok\ntest store::tests::single_file_external_freshness_tracks_streaming_carry_forward ... ok\ntest store::tests::streaming_checkpoint_freshness_failure_keeps_live_authority_at_published_generation ... ok\ntest store::tests::synchronous_checkpoint_freshness_failure_keeps_live_authority_at_published_generation ... ok\n\ntest result: ok. 29 passed; 0 failed; 0 ignored; 0 measured; 672 filtered out; finished in 6.97s\n\n"
+    },
+    "durability1097extra-replication": {
+      "command": "durability1097extra-replication; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "2026-11-27T19:59:06Z",
+      "end": "2026-11-27T19:59:09Z",
+      "sha256": "7ce38bb872fc0399892f04a77cfdd3d4bb151503c94fa1cfa548a29d7057edb5",
+      "bytes": 6931,
+      "results": {
+        "binaries": 1,
+        "pass": 59,
+        "fail": 0,
+        "skip": 1
+      },
+      "failed_lines": [],
+      "errors": [],
+      "tail": "_corruption_is_not_silently_truncated ... ok\ntest store::tests::replication_journal_rejects_nonzero_reserved_header_byte ... ok\ntest store::tests::replication_journal_truncates_only_an_incomplete_tail_on_reopen ... ok\ntest store::tests::replication_membership_rotation_requires_previous_quorum_and_fences_stale_certificates ... ok\ntest store::tests::replication_membership_vote_once_blocks_conflicting_successors_across_restart ... ok\ntest store::tests::replication_membership_votes_share_one_successor_owner_across_restart ... ok\ntest store::tests::replication_semantic_carrier_does_not_pay_superseded_term_promise_history ... ok\ntest store::tests::replication_term_and_leader_authority_fences_stale_leader_and_survives_restart ... ok\ntest store::tests::replication_vote_once_rejects_conflicting_effects_across_leaders_and_survives_restart ... ok\ntest store::tests::single_file_replication_authority_replays_live_wal_and_survives_rotation ... ok\ntest store::tests::single_file_streaming_checkpoint_carries_exact_wal_and_replication_suffix ... ok\ntest store::tests::volatile_migration_history_and_replication_promote_as_one_canonical_authority ... ok\n\ntest result: ok. 59 passed; 0 failed; 1 ignored; 0 measured; 641 filtered out; finished in 3.39s\n\n"
+    },
+    "durability1097extra-retention": {
+      "command": "durability1097extra-retention; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "2026-11-27T19:58:47Z",
+      "end": "2026-11-27T19:58:48Z",
+      "sha256": "983d65d4691fe18a95ec413a6182bece50d2432cb6452db3848eac8265c0e383",
+      "bytes": 1816,
+      "results": {
+        "binaries": 1,
+        "pass": 16,
+        "fail": 0,
+        "skip": 0
+      },
+      "failed_lines": [],
+      "errors": [],
+      "tail": " ok\ntest store::tests::cont734_atomic_retention_cut_encrypted_single_file_cold_parity ... ok\ntest store::tests::cont734_atomic_retention_cut_prepublication_fault_restores_all_owners ... ok\ntest store::tests::cont734_crash_worker_atomic_retention_cut ... ok\ntest store::tests::cont734_isolated_retention_cut_kill_all_seven_manifest_boundaries ... \nrunning 1 test\n\nrunning 1 test\n\nrunning 1 test\n\nrunning 1 test\n\nrunning 1 test\n\nrunning 1 test\n\nrunning 1 test\nok\ntest store::tests::cont734_isolated_retention_cut_rejects_unrelated_history_without_mutation ... ok\ntest store::tests::cont736_selective_retention_audit_rejects_forged_owner_and_partition_holes ... ok\ntest store::tests::cont736_selective_retention_boundary_is_source_bound_across_cold_open ... ok\ntest store::tests::cont805_original_relation_retention_writer_survives_two_cold_replays ... ok\ntest store::tests::cont805_rejects_relation_retention_deadline_before_original_target ... ok\ntest store::tests::cont898_retained_born_carrier_must_not_be_consumed_twice_after_retention_cut ... ok\ntest store::tests::cont899_checkpoint_born_carrier_requires_original_liveness_across_retention ... ok\n\ntest result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 685 filtered out; finished in 0.48s\n\n"
+    },
+    "durability1097extra-streaming": {
+      "command": "durability1097extra-streaming; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "2026-11-27T19:58:39Z",
+      "end": "2026-11-27T19:58:40Z",
+      "sha256": "966be152457e4a000d5ff14b2d0c48c262de3955f4e90e737067af808e8c41e5",
+      "bytes": 2614,
+      "results": {
+        "binaries": 1,
+        "pass": 26,
+        "fail": 0,
+        "skip": 0
+      },
+      "failed_lines": [],
+      "errors": [],
+      "tail": "ile_external_freshness_tracks_streaming_carry_forward ... ok\ntest store::tests::single_file_streaming_checkpoint_archives_pinned_historical_epoch ... ok\ntest store::tests::single_file_streaming_checkpoint_carries_exact_wal_and_replication_suffix ... ok\ntest store::tests::single_file_streaming_factorized_cut_carries_newer_wal_exactly ... ok\ntest store::tests::streaming_checkpoint_allows_commits_during_build_and_after_publication ... ok\ntest store::tests::streaming_checkpoint_capsule_recovers_prepare_before_cut_commit_after_cut ... ok\ntest store::tests::streaming_checkpoint_chunk_corruption_blocks_publish_and_old_authority_survives ... ok\ntest store::tests::streaming_checkpoint_freshness_failure_keeps_live_authority_at_published_generation ... ok\ntest store::tests::streaming_checkpoint_rejects_unencodable_chunk_count_before_sidecar_publication ... ok\ntest store::tests::streaming_checkpoint_rejects_unverified_shadow_wal_tail_before_publication ... ok\ntest store::tests::streaming_publication_discards_pre_cut_stale_prepare_tombstone ... ok\ntest store::tests::streaming_reopen_restores_unresolved_prepare_identity_before_wal_mutation ... ok\n\ntest result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 675 filtered out; finished in 1.51s\n\n"
+    },
+    "durability1097final": {
+      "command": "durability1097final; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "2026-11-27T19:55:00Z",
+      "end": "2026-11-27T19:55:57Z",
+      "sha256": "f48b681f71cfc40c74b049a84fe129d8b002f785c96165b2616744c6254c91e8",
+      "bytes": 28253,
+      "results": {
+        "binaries": 1,
+        "pass": 27,
+        "fail": 0,
+        "skip": 1
+      },
+      "failed_lines": [],
+      "errors": [],
+      "tail": "urnal::tests::cont957_native_append_root_bound_to_external_issuer_rejects_rollback ... ok\ntest native_causal_journal::tests::cont958_atomic_native_group_carries_exact_causal_chain_and_lsn ... ok\ntest native_causal_journal::tests::cont958_issuer_bound_recovery_cannot_erase_acknowledged_native_effect ... ok\ntest native_causal_journal::tests::cont958_issuer_bound_recovery_rejects_complete_corruption_and_foreign_root ... ok\ntest native_causal_journal::tests::cont958_issuer_bound_torn_tail_recovery_preserves_complete_native_group ... ok\ntest native_causal_journal::tests::cont958_native_group_failed_preflight_cannot_append_prefix ... ok\ntest native_causal_journal::tests::cont958_native_group_framing_blocks_partial_group_visibility ... ok\ntest native_causal_journal::tests::cont958_native_group_preserves_preexisting_pending_prepare ... ok\ntest native_causal_journal::tests::cont964_volatile_and_disk_share_canonical_causal_state_and_root ... ok\ntest native_causal_journal::tests::cont964_volatile_atomic_group_respects_head_and_retained_frontier ... ok\ntest store::tests::published_manifest_with_missing_native_causal_journal_is_corruption ... ok\n\ntest result: ok. 27 passed; 0 failed; 1 ignored; 0 measured; 672 filtered out; finished in 9.88s\n\n"
+    },
+    "durability1097free": {
+      "command": "durability1097free; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "2026-11-27T19:57:51Z",
+      "end": "2026-11-27T19:58:39Z",
+      "sha256": "d5654da0a3b94bdceffb2cab8621a0d6752ef9e72bd4a2c5356ceaea6cd540d5",
+      "bytes": 26578,
+      "results": {
+        "binaries": 1,
+        "pass": 28,
+        "fail": 0,
+        "skip": 1
+      },
+      "failed_lines": [],
+      "errors": [],
+      "tail": "rnal::tests::cont957_native_append_root_bound_to_external_issuer_rejects_rollback ... ok\ntest native_causal_journal::tests::cont958_atomic_native_group_carries_exact_causal_chain_and_lsn ... ok\ntest native_causal_journal::tests::cont958_issuer_bound_recovery_cannot_erase_acknowledged_native_effect ... ok\ntest native_causal_journal::tests::cont958_issuer_bound_recovery_rejects_complete_corruption_and_foreign_root ... ok\ntest native_causal_journal::tests::cont958_issuer_bound_torn_tail_recovery_preserves_complete_native_group ... ok\ntest native_causal_journal::tests::cont958_native_group_failed_preflight_cannot_append_prefix ... ok\ntest native_causal_journal::tests::cont958_native_group_framing_blocks_partial_group_visibility ... ok\ntest native_causal_journal::tests::cont958_native_group_preserves_preexisting_pending_prepare ... ok\ntest native_causal_journal::tests::cont964_volatile_and_disk_share_canonical_causal_state_and_root ... ok\ntest native_causal_journal::tests::cont964_volatile_atomic_group_respects_head_and_retained_frontier ... ok\ntest store::tests::published_manifest_with_missing_native_causal_journal_is_corruption ... ok\n\ntest result: ok. 28 passed; 0 failed; 1 ignored; 0 measured; 672 filtered out; finished in 10.68s\n\n"
+    },
+    "kernel1097final-checkpoint_rehydrates": {
+      "command": "kernel1097final-checkpoint_rehydrates; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "2026-11-27T19:58:08Z",
+      "end": "2026-11-27T19:58:08Z",
+      "sha256": "98db028d7de2ecf2bf79a4286f336e418f70b1473fe64278c146208ea31ce167",
+      "bytes": 207,
+      "results": {
+        "binaries": 1,
+        "pass": 1,
+        "fail": 0,
+        "skip": 0
+      },
+      "failed_lines": [],
+      "errors": [],
+      "tail": "\nrunning 1 test\ntest tests::checkpoint_rehydrates_observable_atom_core_without_semantic_rebuild_work ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1070 filtered out; finished in 0.03s\n\n"
+    },
+    "kernel1097final-cont1032": {
+      "command": "kernel1097final-cont1032; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "2026-11-27T19:58:08Z",
+      "end": "2026-11-27T19:58:08Z",
+      "sha256": "b2d5e87be92d37ef33872f4a050a783556116aaaa9b32bde4c2ba88a73e6a308",
+      "bytes": 235,
+      "results": {
+        "binaries": 1,
+        "pass": 1,
+        "fail": 0,
+        "skip": 0
+      },
+      "failed_lines": [],
+      "errors": [],
+      "tail": "\nrunning 1 test\ntest rnd_cont62_chunk_authority::cont1032_native_chunk_frames_share_only_unchanged_cow_chunks_and_cold_admission ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1070 filtered out; finished in 0.40s\n\n"
+    },
+    "kernel1097final-cont1073": {
+      "command": "kernel1097final-cont1073; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "2026-11-27T19:58:08Z",
+      "end": "2026-11-27T19:58:09Z",
+      "sha256": "6bbede8e9aa275666f350396701fd65c226e1d3d5632410dfe70d881ca51c25c",
+      "bytes": 316,
+      "results": {
+        "binaries": 1,
+        "pass": 2,
+        "fail": 0,
+        "skip": 0
+      },
+      "failed_lines": [],
+      "errors": [],
+      "tail": "\nrunning 2 tests\ntest rnd_cont62_chunk_authority::cont1073_native_frame_install_matches_materialized_oracle ... ok\ntest rnd_cont62_chunk_authority::cont1073_native_frame_install_rejects_rehashed_invalid_images ... ok\n\ntest result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1069 filtered out; finished in 0.57s\n\n"
+    },
+    "kernel1097final-cont1087": {
+      "command": "kernel1097final-cont1087; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "2026-11-27T19:57:21Z",
+      "end": "2026-11-27T19:57:23Z",
+      "sha256": "abbe64d2544fa9a724c389066c69b0f2b9e7f09be515409d72a1a509a7dac75d",
+      "bytes": 369,
+      "results": {
+        "binaries": 1,
+        "pass": 3,
+        "fail": 0,
+        "skip": 0
+      },
+      "failed_lines": [],
+      "errors": [],
+      "tail": "\nrunning 3 tests\ntest rnd_cont62_chunk_authority::cont1087_certified_native_frame_reuse_matches_cold ... ok\ntest tests::cont1087_rowlocal_carrier_catchup_two_retries_noninjective_bag ... ok\ntest tests::cont1087_rowlocal_multi_record_tail_and_overflow_fail_closed ... ok\n\ntest result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 1068 filtered out; finished in 1.97s\n\n"
+    },
+    "kernel1097final-cont1089": {
+      "command": "kernel1097final-cont1089; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "2026-11-27T19:57:23Z",
+      "end": "2026-11-27T19:57:23Z",
+      "sha256": "4c6aceef60dab147e877d807e82de07254414090b5875974dd4024e0bea3ceb7",
+      "bytes": 286,
+      "results": {
+        "binaries": 1,
+        "pass": 2,
+        "fail": 0,
+        "skip": 0
+      },
+      "failed_lines": [],
+      "errors": [],
+      "tail": "\nrunning 2 tests\ntest tests::cont1089_passthrough_gamma_pair_retained_across_unrelated_retry ... ok\ntest tests::cont1089_rowlocal_live_reference_semantics_matches_cold_each_prefix ... ok\n\ntest result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1069 filtered out; finished in 0.10s\n\n"
+    },
+    "kernel1097final-cont1090": {
+      "command": "kernel1097final-cont1090; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "2026-11-27T19:57:20Z",
+      "end": "2026-11-27T19:57:21Z",
+      "sha256": "1d8b3a8e5e21a87fbdd6d3fd3237e348b357b52fb86577e211a0a2286edf74d2",
+      "bytes": 375,
+      "results": {
+        "binaries": 1,
+        "pass": 3,
+        "fail": 0,
+        "skip": 0
+      },
+      "failed_lines": [],
+      "errors": [],
+      "tail": "\nrunning 3 tests\ntest runtime_impl::cont1090_durable_admission_fifo_poison_and_no_barge ... ok\ntest tests::cont1090_migration_wal_boundaries_keep_old_root_readable_and_publish_once ... ok\ntest tests::cont1090_single_large_causal_record_rejects_before_migration_prepare ... ok\n\ntest result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 1068 filtered out; finished in 0.75s\n\n"
+    },
+    "kernel1097final-cont1091": {
+      "command": "kernel1097final-cont1091; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "2026-11-27T19:57:19Z",
+      "end": "2026-11-27T19:57:20Z",
+      "sha256": "7a1ed007f4ebade1aad0871857439dd139e9bffb5f991d67529036bd00a77ce0",
+      "bytes": 302,
+      "results": {
+        "binaries": 1,
+        "pass": 2,
+        "fail": 0,
+        "skip": 0
+      },
+      "failed_lines": [],
+      "errors": [],
+      "tail": "\nrunning 2 tests\ntest runtime_impl::cont1091_admission_reservation_cancels_and_bucket_collisions_are_fifo ... ok\ntest tests::cont1091_final_retry_reserves_progress_while_snapshot_readers_continue ... ok\n\ntest result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1069 filtered out; finished in 1.14s\n\n"
+    },
+    "kernel1097final-cont1097": {
+      "command": "kernel1097final-cont1097; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "2026-11-27T19:57:19Z",
+      "end": "2026-11-27T19:57:19Z",
+      "sha256": "20e943bf7f3519315136783cdc0cce6c8115939eb3294ba7d5ec7ce029d85437",
+      "bytes": 202,
+      "results": {
+        "binaries": 1,
+        "pass": 1,
+        "fail": 0,
+        "skip": 0
+      },
+      "failed_lines": [],
+      "errors": [],
+      "tail": "\nrunning 1 test\ntest rnd_cont62_chunk_authority::cont1097_lazy_native_issuer_free_pages_and_aba ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1070 filtered out; finished in 0.46s\n\n"
+    },
+    "kernel1097final-cont125": {
+      "command": "kernel1097final-cont125; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "2026-11-27T19:58:09Z",
+      "end": "2026-11-27T19:58:09Z",
+      "sha256": "3b7ef53a928bea3b5602c6dcb19c7923ffe0bc30fb906d95f9c6d6e0a34a4163",
+      "bytes": 116,
+      "results": {
+        "binaries": 1,
+        "pass": 0,
+        "fail": 0,
+        "skip": 0
+      },
+      "failed_lines": [],
+      "errors": [],
+      "tail": "\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1071 filtered out; finished in 0.00s\n\n"
+    },
+    "kernel1097final-cont177": {
+      "command": "kernel1097final-cont177; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "2026-11-27T19:58:09Z",
+      "end": "2026-11-27T19:58:09Z",
+      "sha256": "d696e9606e3b0bb086dfe97a10d25c883d255978aa3f484865b693c572f8b17c",
+      "bytes": 351,
+      "results": {
+        "binaries": 1,
+        "pass": 2,
+        "fail": 0,
+        "skip": 0
+      },
+      "failed_lines": [],
+      "errors": [],
+      "tail": "\nrunning 2 tests\ntest rnd_cont62_chunk_authority::cont121_direct_checkpoint_tests::cont177_exact_byte_image_reconstructs_mixed_chunk_codecs_and_fifo ... ok\ntest tests::cont177_direct_byte_checkpoint_exact_fifo_generation_recovery_and_corruption ... ok\n\ntest result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1069 filtered out; finished in 0.02s\n\n"
+    },
+    "kernel1097final-cont629": {
+      "command": "kernel1097final-cont629; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "2026-11-27T19:57:23Z",
+      "end": "2026-11-27T19:57:23Z",
+      "sha256": "45d15a367f884bce9d3c1938e8f43006e7851a31c46aa1eba9aac236bd456438",
+      "bytes": 200,
+      "results": {
+        "binaries": 1,
+        "pass": 1,
+        "fail": 0,
+        "skip": 0
+      },
+      "failed_lines": [],
+      "errors": [],
+      "tail": "\nrunning 1 test\ntest tests::cont629_native_migration_concurrent_txid_and_exact_root_admission ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1070 filtered out; finished in 0.07s\n\n"
+    },
+    "kernel1097final-cont630": {
+      "command": "kernel1097final-cont630; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "2026-11-27T19:57:23Z",
+      "end": "2026-11-27T19:57:23Z",
+      "sha256": "653a0d444515bf73169105277dc02ffcd116ef479f3833b74df46683dad3d0cf",
+      "bytes": 297,
+      "results": {
+        "binaries": 1,
+        "pass": 2,
+        "fail": 0,
+        "skip": 0
+      },
+      "failed_lines": [],
+      "errors": [],
+      "tail": "\nrunning 2 tests\ntest tests::cont630_native_migration_crash_worker ... ok\ntest tests::cont630_native_migration_process_crash_at_wal_boundaries ... \nrunning 1 test\n\nrunning 1 test\n\nrunning 1 test\nok\n\ntest result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1069 filtered out; finished in 0.13s\n\n"
+    },
+    "kernel1097final-cont873": {
+      "command": "kernel1097final-cont873; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "2026-11-27T19:58:09Z",
+      "end": "2026-11-27T19:58:09Z",
+      "sha256": "3ee0266ee02eb8222b7dc23c37e2cb252dc0550eeb0bcd4d7cf9de3f0dcfce20",
+      "bytes": 398,
+      "results": {
+        "binaries": 1,
+        "pass": 2,
+        "fail": 0,
+        "skip": 0
+      },
+      "failed_lines": [],
+      "errors": [],
+      "tail": "\nrunning 2 tests\ntest runtime_impl::cont873_causal_epoch_lift_tests::cont873_fails_closed_on_incomplete_bijection_tampered_rows_and_reordered_history ... ok\ntest runtime_impl::cont873_causal_epoch_lift_tests::cont873_interleaved_bag_duplicates_preserve_original_event_order_and_physical_rank ... ok\n\ntest result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1069 filtered out; finished in 0.00s\n\n"
+    },
+    "kernel1097final-cont875": {
+      "command": "kernel1097final-cont875; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "2026-11-27T19:58:09Z",
+      "end": "2026-11-27T19:58:09Z",
+      "sha256": "2678e490a860a467e644a0283acb7048e5247f7500db976451a6e7c75af61be7",
+      "bytes": 370,
+      "results": {
+        "binaries": 1,
+        "pass": 2,
+        "fail": 0,
+        "skip": 0
+      },
+      "failed_lines": [],
+      "errors": [],
+      "tail": "\nrunning 2 tests\ntest runtime_impl::cont875_wal_history_algebra_tests::cont875_fail_closed_missing_wal_aba_wrong_preimage_and_target_b1 ... ok\ntest runtime_impl::cont875_wal_history_algebra_tests::cont875_historical_delete_update_aba_and_duplicate_bag_occurrences ... ok\n\ntest result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1069 filtered out; finished in 0.00s\n\n"
+    },
+    "kernel1097final-gamma": {
+      "command": "kernel1097final-gamma; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "2026-11-27T19:57:45Z",
+      "end": "2026-11-27T19:58:07Z",
+      "sha256": "1dff8c7dd57d69e9899d20b1d083d431e64547e75d5c2c819ab056422b65843e",
+      "bytes": 9193,
+      "results": {
+        "binaries": 1,
+        "pass": 80,
+        "fail": 0,
+        "skip": 8
+      },
+      "failed_lines": [],
+      "errors": [],
+      "tail": "tests::pass653_cont58_original_antijoin_gamma_b3_scope ... ignored, CONT58 opt-in original AntiJoin+Gamma original 1k/10k/20k benchmark\ntest tests::pass653_cont68_exact_i64_gamma_operator ... ok\ntest tests::pass653_cont69_single_gamma_owner_full_prefix ... ok\ntest tests::persisted_text_observable_atom_maintains_delta_and_pins_gamma ... ok\ntest tests::prepared_gamma_quotient_factors_reuse_delta_maintained_canonical_keys ... ok\ntest tests::registered_gamma_materialization_owns_selected_state_across_publications ... ok\ntest tests::rnd111_certified_gamma_leaf_apply_matches_exact_direct_source_fifo_and_physical_identity ... ok\ntest tests::rnd112_exhaustive_gamma_partition_pages_are_bijective_to_one_direct_physical_owner ... ok\ntest tests::rnd112_gamma_partition_handles_empty_and_set_cardinality ... ok\ntest tests::rnd_gamma_primary_dual_matched_benchmark ... ignored, release table-shaped blocker benchmark\ntest tests::rnd_gamma_primary_runtime_pair_publication_and_rollback ... ok\ntest tests::semantic_statistics_are_invalidated_by_gamma_change ... ok\ntest tests::structural_gamma_quotient_factors_are_materialized_and_delta_maintained ... ok\n\ntest result: ok. 80 passed; 0 failed; 8 ignored; 0 measured; 983 filtered out; finished in 21.92s\n\n"
+    },
+    "kernel1097final-retention": {
+      "command": "kernel1097final-retention; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "2026-11-27T19:58:07Z",
+      "end": "2026-11-27T19:58:08Z",
+      "sha256": "8cc6a95fa846d83a134442cd82913fcff53d5e7880e7b945f7a774644f52b6ae",
+      "bytes": 1950,
+      "results": {
+        "binaries": 1,
+        "pass": 15,
+        "fail": 0,
+        "skip": 2
+      },
+      "failed_lines": [],
+      "errors": [],
+      "tail": "th ... ok\ntest fiber_retention_plan::tests::protected_plan_remains_reachable_without_any_synthesized_realizer ... ok\ntest fiber_retention_plan::tests::retained_budget_can_fail_closed_when_no_reference_fits ... ok\ntest fiber_retention_plan::tests::shared_atoms_are_charged_once_and_fastest_retained_witness_is_used ... ok\ntest fiber_retention_plan::tests::strict_measured_dominance_allows_synthesized_replacement ... ok\ntest fused_i64_pair::cont99_retention_tests::allocation_and_long_history_probe ... ignored, CONT99 isolated release allocator/root-retention oracle; run exactly one test per process\ntest fused_i64_pair::cont99_retention_tests::pinned_history_full_prefix_abba ... ignored, CONT99 pinned 1025 immutable roots, same-source AB/BA full-prefix release probe\ntest migration_physical::tests::source_retention_frontier_is_derived_from_real_native_target_layouts ... ok\ntest tests::cont169_semantic_class_catalog_import_delta_retention_checkpoint_exact ... ok\ntest tests::cont722_query_expiring_retention_remains_fail_closed_for_checkpoint ... ok\ntest tests::volatile_historical_release_removes_durable_and_runtime_retention_together ... ok\n\ntest result: ok. 15 passed; 0 failed; 2 ignored; 0 measured; 1054 filtered out; finished in 0.18s\n\n"
+    },
+    "kernel1097final-row_local": {
+      "command": "kernel1097final-row_local; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "2026-11-27T19:57:45Z",
+      "end": "2026-11-27T19:57:45Z",
+      "sha256": "fdf901584d13fd4f94ad6ea94a85747400fa5c274aebfb6fc0c28f656380b24e",
+      "bytes": 704,
+      "results": {
+        "binaries": 1,
+        "pass": 6,
+        "fail": 0,
+        "skip": 0
+      },
+      "failed_lines": [],
+      "errors": [],
+      "tail": "\nrunning 6 tests\ntest migration_physical::tests::row_local_migration_cursor_streams_columnar_source_without_full_relation_materialization ... ok\ntest tests::cont393_row_local_migration_replays_native_with_target_row_proof ... ok\ntest tests::cont717_row_local_bridge_preserves_handles_and_remains_fail_closed_historically ... ok\ntest tests::cont718_row_local_wal_retains_noninjective_raw_preimage_and_rejects_forgery ... ok\ntest tests::cont869_row_local_bag_twins_keep_independent_physical_inverse_handles ... ok\ntest tests::p474_schema_aware_relation_walker_transports_row_local_delta_after_reopen ... ok\n\ntest result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 1065 filtered out; finished in 0.41s\n\n"
+    },
+    "kernel1097final-rowlocal": {
+      "command": "kernel1097final-rowlocal; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "2026-11-27T19:57:23Z",
+      "end": "2026-11-27T19:57:45Z",
+      "sha256": "ebdb02036a03611b29676be2e08aa0239d80c1210af3fde9a024adb1307c5eb5",
+      "bytes": 1301,
+      "results": {
+        "binaries": 1,
+        "pass": 13,
+        "fail": 0,
+        "skip": 0
+      },
+      "failed_lines": [],
+      "errors": [],
+      "tail": "rier_catchup_two_retries_noninjective_bag ... ok\ntest tests::cont1087_rowlocal_multi_record_tail_and_overflow_fail_closed ... ok\ntest tests::cont1089_rowlocal_live_reference_semantics_matches_cold_each_prefix ... ok\ntest tests::cont1096_rowlocal_32768_delta_cold_oracle ... ok\ntest tests::cont602_rowlocal_reissue_bag_aba_directory_singlefile ... ok\ntest tests::cont721_rowlocal_seven_real_sigkill_checkpoint_and_compaction ... \nrunning 1 test\n\nrunning 1 test\n\nrunning 1 test\n\nrunning 1 test\n\nrunning 1 test\n\nrunning 1 test\n\nrunning 1 test\nok\ntest tests::cont721_rowlocal_seven_sigkill_checkpoint_worker ... ok\ntest tests::cont723_joint_query_rowlocal_checkpoint_compaction_cold_provenance ... ok\ntest tests::cont724_query_reads_same_source_as_simultaneous_rowlocal_rewrite ... ok\ntest tests::cont725_mixed_operator_graph_then_query_then_rowlocal_retains_source_epochs ... ok\ntest tests::cont869_original_mixed_wal_derives_rowlocal_physical_inverse_without_publishing ... ok\ntest tests::cont877_original_archived_bag_history_uses_canonical_rowlocal_wal ... ok\ntest tests::cont881_recursive_unary_bag_operators_cold_open_and_affected_rowlocal ... ok\n\ntest result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 1058 filtered out; finished in 21.58s\n\n"
+    },
+    "kernel1097final": {
+      "command": "kernel1097final; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "2026-11-27T19:56:12Z",
+      "end": "2026-11-27T19:57:19Z",
+      "sha256": "e3491ef8a27f7b64d39e66bd71402bf3616ab413d155b5b1e5b141cc9306c12d",
+      "bytes": 66972,
+      "results": {
+        "binaries": 1,
+        "pass": 25,
+        "fail": 0,
+        "skip": 0
+      },
+      "failed_lines": [],
+      "errors": [],
+      "tail": "y_single_file ... ok\ntest tests::cont601_pre_migration_gamma_requires_old_physical_authority ... ok\ntest tests::cont618_source_native_migration_joint_candidate_is_pinned_and_not_published ... ok\ntest tests::cont619_native_migration_lineage_certifies_bag_aba_across_all_slices ... ok\ntest tests::cont621_native_migration_wal_publisher_bag_aba_two_epochs ... ok\ntest tests::cont626_historical_relation_receipts_preserve_bag_aba_across_migration ... ok\ntest tests::cont629_native_migration_concurrent_txid_and_exact_root_admission ... ok\ntest tests::cont630_native_migration_crash_worker ... ok\ntest tests::cont630_native_migration_process_crash_at_wal_boundaries ... \nrunning 1 test\n\nrunning 1 test\n\nrunning 1 test\nok\ntest tests::cont687_pre_migration_cph1_source_survives_first_checkpoint_and_physical_prune ... ok\ntest tests::cont716_passthrough_migration_raw_order_cold_recovery ... ok\ntest tests::cont781_migration_anchored_archived_union_birth_issuer_roundtrip ... ok\ntest tests::durable_schema_migration_publishes_target_and_complement_atomically ... ok\ntest tests::p479_formation_world_seal_rejects_guard_change_before_migration_boundary ... ok\n\ntest result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 1046 filtered out; finished in 2.40s\n\n"
+    },
+    "kernel1097finalptr": {
+      "command": "kernel1097finalptr; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "2026-11-27T20:03:10Z",
+      "end": "2026-11-27T20:04:01Z",
+      "sha256": "39af7862cdeda17703bdb8310d94a4c2971395e87f53011ffaef05a1e9a30b12",
+      "bytes": 63434,
+      "results": {
+        "binaries": 1,
+        "pass": 1,
+        "fail": 0,
+        "skip": 0
+      },
+      "failed_lines": [],
+      "errors": [],
+      "tail": "ary_server: Cont975ExternalFence,\n    |     ^^^^^^^^^^^^^^^^\n\nwarning: function `cont599_crc32c` is never used\n     --> crates/kernel-plan/src/test_parts/segment_06.rs:11596:4\n      |\n11596 | fn cont599_crc32c(bytes: &[u8]) -> u32 {\n      |    ^^^^^^^^^^^^^^\n\nwarning: function `cont599_reframe` is never used\n     --> crates/kernel-plan/src/test_parts/segment_06.rs:11607:4\n      |\n11607 | fn cont599_reframe(bytes: &mut [u8], offset: usize, length: usize) {\n      |    ^^^^^^^^^^^^^^^\n\nwarning: function `cont599_patch_wal_inverse_bytes` is never used\n     --> crates/kernel-plan/src/test_parts/segment_06.rs:11615:4\n      |\n11615 | fn cont599_patch_wal_inverse_bytes(bytes: &mut [u8]) {\n      |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\nwarning: `kernel-plan` (lib test) generated 83 warnings (run `cargo fix --lib -p kernel-plan --tests` to apply 36 suggestions)\n    Finished `test` profile [unoptimized] target(s) in 51.52s\n     Running unittests src/lib.rs (/tmp/cf-target1087/debug/build/kernel-plan/64276263504adec3/out/kernel_plan-64276263504adec3)\n\nrunning 1 test\ntest tests::cont1089_passthrough_gamma_pair_retained_across_unrelated_retry ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1070 filtered out; finished in 0.06s\n\n"
+    },
+    "kernel1097scaleprofile": {
+      "command": "kernel1097scaleprofile; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "2026-11-27T20:04:08Z",
+      "end": "2026-11-27T20:04:14Z",
+      "sha256": "1d5c3efdfc7af71b01c8d872f018db08056d6ac4470801a7dcc21b79066e5c55",
+      "bytes": 4657532,
+      "results": {
+        "binaries": 1,
+        "pass": 1,
+        "fail": 0,
+        "skip": 0
+      },
+      "failed_lines": [],
+      "errors": [],
+      "tail": "data elapsed_ns=184799 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=6144 live_after=6144 peak_absolute=262144 failures=0\nCONT1055_ALLOC_DOMAIN phase=recovery1069_native_scan domain=history elapsed_ns=184799 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=228 live_after=228 peak_absolute=253 failures=0\nCONT1055_ALLOC_DOMAIN phase=recovery1069_native_scan domain=history_scratch elapsed_ns=184799 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=192 failures=0\nCONT1055_ALLOC_DOMAIN phase=recovery1069_native_scan domain=journal elapsed_ns=184799 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=32 live_after=32 peak_absolute=8969376 failures=0\nCONT1055_ALLOC_DOMAIN phase=recovery1069_native_scan domain=codec elapsed_ns=184799 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=65536 failures=0\nCONT1055_ALLOC_DOMAIN phase=recovery1069_native_scan domain=value elapsed_ns=184799 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=5243888 live_after=5243888 peak_absolute=5244064 failures=0\nok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1070 filtered out; finished in 6.49s\n\n"
+    },
+    "kernel1097sealed-cont384": {
+      "command": "kernel1097sealed-cont384; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "2026-11-27T20:05:52Z",
+      "end": "2026-11-27T20:05:52Z",
+      "sha256": "827990ad80f3f087c2e456c0afc55e44f381cdbd1c10d161eaae9fa98bd070ee",
+      "bytes": 318,
+      "results": {
+        "binaries": 1,
+        "pass": 2,
+        "fail": 0,
+        "skip": 0
+      },
+      "failed_lines": [],
+      "errors": [],
+      "tail": "\nrunning 2 tests\ntest tests::cont384_consuming_live_full_head_after_wal_tail_preserves_carrier_birth_and_reopens ... ok\ntest tests::cont384_live_origin_admission_rejects_foreign_handle_birth_and_gamma_coordinate ... ok\n\ntest result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1069 filtered out; finished in 0.05s\n\n"
+    },
+    "kernel1097sealed-cont389": {
+      "command": "kernel1097sealed-cont389; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "2026-11-27T20:05:52Z",
+      "end": "2026-11-27T20:05:52Z",
+      "sha256": "dc557e72ba48cbf62a1ee5651df6f9a9ef0658f75cec76bb9ff27e261c8aed93",
+      "bytes": 207,
+      "results": {
+        "binaries": 1,
+        "pass": 1,
+        "fail": 0,
+        "skip": 0
+      },
+      "failed_lines": [],
+      "errors": [],
+      "tail": "\nrunning 1 test\ntest tests::cont389_source_admitted_lineage_rejects_forged_proposal_and_foreign_root ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1070 filtered out; finished in 0.03s\n\n"
+    },
+    "kernel1097sealed-cont399": {
+      "command": "kernel1097sealed-cont399; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "2026-11-27T20:05:52Z",
+      "end": "2026-11-27T20:05:52Z",
+      "sha256": "f00777e9b08b4b70df8aa7cb077ca5e5edf036838628526e20fb8758fcd93e58",
+      "bytes": 384,
+      "results": {
+        "binaries": 1,
+        "pass": 3,
+        "fail": 0,
+        "skip": 0
+      },
+      "failed_lines": [],
+      "errors": [],
+      "tail": "\nrunning 3 tests\ntest tests::cont399_bag_survivor_identity_and_forged_touched_effect_are_exact ... ok\ntest tests::cont399_file_backed_bag_fifo_survivor_keeps_original_birth ... ok\ntest tests::cont399_full_mixed_materialized_touched_relation_uses_source_issued_carrier_successor ... ok\n\ntest result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 1068 filtered out; finished in 0.05s\n\n"
+    },
+    "kernel1097sealed-cont619": {
+      "command": "kernel1097sealed-cont619; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "2026-11-27T20:05:52Z",
+      "end": "2026-11-27T20:05:52Z",
+      "sha256": "6bc13609c9921aaab7edf2b6c6b9b6ab0cd3a1bcd4aed836de66e33e28d512dc",
+      "bytes": 203,
+      "results": {
+        "binaries": 1,
+        "pass": 1,
+        "fail": 0,
+        "skip": 0
+      },
+      "failed_lines": [],
+      "errors": [],
+      "tail": "\nrunning 1 test\ntest tests::cont619_native_migration_lineage_certifies_bag_aba_across_all_slices ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1070 filtered out; finished in 0.07s\n\n"
+    },
+    "kernel1097sealed-cont714": {
+      "command": "kernel1097sealed-cont714; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "2026-11-27T20:05:52Z",
+      "end": "2026-11-27T20:05:52Z",
+      "sha256": "3e1edd7e07d353a419c3b767f5eaf35d7e215e21d521ed0a7eccc27081d919e6",
+      "bytes": 206,
+      "results": {
+        "binaries": 1,
+        "pass": 1,
+        "fail": 0,
+        "skip": 0
+      },
+      "failed_lines": [],
+      "errors": [],
+      "tail": "\nrunning 1 test\ntest tests::cont714_native_carrier_lineage_two_commits_checkpoint_and_cold_recovery ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1070 filtered out; finished in 0.04s\n\n"
+    },
+    "kernel1097sealed-cont716": {
+      "command": "kernel1097sealed-cont716; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "2026-11-27T20:05:52Z",
+      "end": "2026-11-27T20:05:53Z",
+      "sha256": "67e9f3fe02208c5bf6130b05d446d81c6c3b778c8dbe8137cbbc06308275ce45",
+      "bytes": 188,
+      "results": {
+        "binaries": 1,
+        "pass": 1,
+        "fail": 0,
+        "skip": 0
+      },
+      "failed_lines": [],
+      "errors": [],
+      "tail": "\nrunning 1 test\ntest tests::cont716_passthrough_migration_raw_order_cold_recovery ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1070 filtered out; finished in 0.14s\n\n"
+    },
+    "kernel1097sealed-cont723": {
+      "command": "kernel1097sealed-cont723; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "2026-11-27T20:05:53Z",
+      "end": "2026-11-27T20:05:55Z",
+      "sha256": "78397998d7e952be561b81fedd1f6d10b7c6c7864163b77ed5a3536a116237ad",
+      "bytes": 201,
+      "results": {
+        "binaries": 1,
+        "pass": 1,
+        "fail": 0,
+        "skip": 0
+      },
+      "failed_lines": [],
+      "errors": [],
+      "tail": "\nrunning 1 test\ntest tests::cont723_joint_query_rowlocal_checkpoint_compaction_cold_provenance ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1070 filtered out; finished in 2.55s\n\n"
+    },
+    "kernel1097sealed-cont866": {
+      "command": "kernel1097sealed-cont866; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "2026-11-27T20:05:55Z",
+      "end": "2026-11-27T20:05:55Z",
+      "sha256": "bb59dda82546d60743d83c388aa8836d747de9f522a7165b8d3e1e368368eb3f",
+      "bytes": 210,
+      "results": {
+        "binaries": 1,
+        "pass": 1,
+        "fail": 0,
+        "skip": 0
+      },
+      "failed_lines": [],
+      "errors": [],
+      "tail": "\nrunning 1 test\ntest tests::cont866_native_mixed_epoch_rename_inverse_is_derived_from_original_preimage ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1070 filtered out; finished in 0.12s\n\n"
+    },
+    "kernel1097sealed-cont868": {
+      "command": "kernel1097sealed-cont868; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "2026-11-27T20:05:55Z",
+      "end": "2026-11-27T20:05:55Z",
+      "sha256": "2992a247379534516f9db5eeeb5a61d92228bad5c01d42349881609c014a182a",
+      "bytes": 208,
+      "results": {
+        "binaries": 1,
+        "pass": 1,
+        "fail": 0,
+        "skip": 0
+      },
+      "failed_lines": [],
+      "errors": [],
+      "tail": "\nrunning 1 test\ntest tests::cont868_native_mixed_epoch_numeric_conversion_inverse_survives_checkpoint ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1070 filtered out; finished in 0.17s\n\n"
+    },
+    "kernel1097sealedgamma": {
+      "command": "kernel1097sealedgamma; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "2026-11-27T20:05:31Z",
+      "end": "2026-11-27T20:05:52Z",
+      "sha256": "6f3e20c6fa6128b9bf8ef822ff206000f9bdcbc003e2d01ebdf0c43e88f7eac1",
+      "bytes": 9193,
+      "results": {
+        "binaries": 1,
+        "pass": 80,
+        "fail": 0,
+        "skip": 8
+      },
+      "failed_lines": [],
+      "errors": [],
+      "tail": "tests::pass653_cont58_original_antijoin_gamma_b3_scope ... ignored, CONT58 opt-in original AntiJoin+Gamma original 1k/10k/20k benchmark\ntest tests::pass653_cont68_exact_i64_gamma_operator ... ok\ntest tests::pass653_cont69_single_gamma_owner_full_prefix ... ok\ntest tests::persisted_text_observable_atom_maintains_delta_and_pins_gamma ... ok\ntest tests::prepared_gamma_quotient_factors_reuse_delta_maintained_canonical_keys ... ok\ntest tests::registered_gamma_materialization_owns_selected_state_across_publications ... ok\ntest tests::rnd111_certified_gamma_leaf_apply_matches_exact_direct_source_fifo_and_physical_identity ... ok\ntest tests::rnd112_exhaustive_gamma_partition_pages_are_bijective_to_one_direct_physical_owner ... ok\ntest tests::rnd112_gamma_partition_handles_empty_and_set_cardinality ... ok\ntest tests::rnd_gamma_primary_dual_matched_benchmark ... ignored, release table-shaped blocker benchmark\ntest tests::rnd_gamma_primary_runtime_pair_publication_and_rollback ... ok\ntest tests::semantic_statistics_are_invalidated_by_gamma_change ... ok\ntest tests::structural_gamma_quotient_factors_are_materialized_and_delta_maintained ... ok\n\ntest result: ok. 80 passed; 0 failed; 8 ignored; 0 measured; 983 filtered out; finished in 20.41s\n\n"
+    },
+    "kernel1097sealedmigration": {
+      "command": "kernel1097sealedmigration; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "2026-11-27T20:05:12Z",
+      "end": "2026-11-27T20:05:13Z",
+      "sha256": "f8af260ee27fc91821cde9aa5eeb810c6dbc4a4073d7dd4222b83cb204a998db",
+      "bytes": 2415,
+      "results": {
+        "binaries": 1,
+        "pass": 25,
+        "fail": 0,
+        "skip": 0
+      },
+      "failed_lines": [],
+      "errors": [],
+      "tail": "y_single_file ... ok\ntest tests::cont601_pre_migration_gamma_requires_old_physical_authority ... ok\ntest tests::cont618_source_native_migration_joint_candidate_is_pinned_and_not_published ... ok\ntest tests::cont619_native_migration_lineage_certifies_bag_aba_across_all_slices ... ok\ntest tests::cont621_native_migration_wal_publisher_bag_aba_two_epochs ... ok\ntest tests::cont626_historical_relation_receipts_preserve_bag_aba_across_migration ... ok\ntest tests::cont629_native_migration_concurrent_txid_and_exact_root_admission ... ok\ntest tests::cont630_native_migration_crash_worker ... ok\ntest tests::cont630_native_migration_process_crash_at_wal_boundaries ... \nrunning 1 test\n\nrunning 1 test\n\nrunning 1 test\nok\ntest tests::cont687_pre_migration_cph1_source_survives_first_checkpoint_and_physical_prune ... ok\ntest tests::cont716_passthrough_migration_raw_order_cold_recovery ... ok\ntest tests::cont781_migration_anchored_archived_union_birth_issuer_roundtrip ... ok\ntest tests::durable_schema_migration_publishes_target_and_complement_atomically ... ok\ntest tests::p479_formation_world_seal_rejects_guard_change_before_migration_boundary ... ok\n\ntest result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 1046 filtered out; finished in 1.78s\n\n"
+    },
+    "kernel1097sealedrowlocal": {
+      "command": "kernel1097sealedrowlocal; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "2026-11-27T20:05:13Z",
+      "end": "2026-11-27T20:05:31Z",
+      "sha256": "9a92ad241d9ed0f44816f7853ef2fb635ff1bb7cfeb160ad5c866b5c61e72b77",
+      "bytes": 1301,
+      "results": {
+        "binaries": 1,
+        "pass": 13,
+        "fail": 0,
+        "skip": 0
+      },
+      "failed_lines": [],
+      "errors": [],
+      "tail": "rier_catchup_two_retries_noninjective_bag ... ok\ntest tests::cont1087_rowlocal_multi_record_tail_and_overflow_fail_closed ... ok\ntest tests::cont1089_rowlocal_live_reference_semantics_matches_cold_each_prefix ... ok\ntest tests::cont1096_rowlocal_32768_delta_cold_oracle ... ok\ntest tests::cont602_rowlocal_reissue_bag_aba_directory_singlefile ... ok\ntest tests::cont721_rowlocal_seven_real_sigkill_checkpoint_and_compaction ... \nrunning 1 test\n\nrunning 1 test\n\nrunning 1 test\n\nrunning 1 test\n\nrunning 1 test\n\nrunning 1 test\n\nrunning 1 test\nok\ntest tests::cont721_rowlocal_seven_sigkill_checkpoint_worker ... ok\ntest tests::cont723_joint_query_rowlocal_checkpoint_compaction_cold_provenance ... ok\ntest tests::cont724_query_reads_same_source_as_simultaneous_rowlocal_rewrite ... ok\ntest tests::cont725_mixed_operator_graph_then_query_then_rowlocal_retains_source_epochs ... ok\ntest tests::cont869_original_mixed_wal_derives_rowlocal_physical_inverse_without_publishing ... ok\ntest tests::cont877_original_archived_bag_history_uses_canonical_rowlocal_wal ... ok\ntest tests::cont881_recursive_unary_bag_operators_cold_open_and_affected_rowlocal ... ok\n\ntest result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 1058 filtered out; finished in 18.05s\n\n"
+    },
+    "matchedscalar1097": {
+      "command": "matchedscalar1097; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "2026-11-27T20:02:53Z",
+      "end": "2026-11-27T20:02:57Z",
+      "sha256": "aea97439ccd63936d5f08fe609ef1ec76c42ae5a3cf9204be67eefdddd0c26cc",
+      "bytes": 1269,
+      "results": null,
+      "failed_lines": [],
+      "errors": [],
+      "tail": "37 records 0.331s\nn4096-p0-B PASS 10637 records 0.307s\nn4096-p1-B PASS 10637 records 0.330s\nn4096-p1-A PASS 10637 records 0.301s\nn4096-p2-A PASS 10637 records 0.355s\nn4096-p2-B PASS 10637 records 0.305s\nn4096-p3-B PASS 10637 records 0.306s\nn4096-p3-A PASS 10637 records 0.303s\nN=4096 point       25.00us /      24.43us = 1.03x (4 pairs)\nN=4096 filter     443.57us /     440.93us = 1.05x (4 pairs)\nN=4096 top        338.49us /     353.09us = 0.95x (4 pairs)\nN=4096 insert     836.76us /     857.65us = 0.91x (4 pairs)\nN=4096 update     787.52us /     771.49us = 1.00x (4 pairs)\nN=4096 mixed     1009.98us /     947.49us = 1.03x (4 pairs)\nN=4096 delete     817.96us /     753.61us = 1.03x (4 pairs)\nN=4096 retry       22.20us /      21.96us = 1.03x (4 pairs)\nN=4096 inverse     834.57us /     802.00us = 1.00x (4 pairs)\nN=4096 redo       900.47us /     806.26us = 1.01x (4 pairs)\nN=4096 seed    185428.48us /  189538.43us = 0.97x (4 pairs)\nN=4096 watch_init    2422.68us /    2649.04us = 0.90x (4 pairs)\nN=4096 history_point     268.14us /     262.07us = 1.15x (4 pairs)\nN=4096 reopen   32846.40us /   31715.51us = 1.02x (4 pairs)\nN=4096 history     830.90us /     841.96us = 1.01x (4 pairs)\nN=4096 delta       25.40us /      24.43us = 1.05x (4 pairs)\n"
+    },
+    "probe1097matched": {
+      "command": "probe1097matched; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "2026-11-27T20:02:57Z",
+      "end": "2026-11-27T20:03:03Z",
+      "sha256": "3b18cd6919cf1f00ece2504ceca7f87d4a04c7093be9086a8dfaafef7e5fe58f",
+      "bytes": 1060,
+      "results": null,
+      "failed_lines": [],
+      "errors": [],
+      "tail": "ordinary-1-0-candidate 0 none 64 40581665\nordinary-1-0-baseline 0 none 64 38195836\nordinary-1-1-baseline 0 none 64 41896776\nordinary-1-1-candidate 0 none 64 39411954\nordinary-1-2-candidate 0 none 64 38489878\nordinary-1-2-baseline 0 none 64 85756189\nordinary-1-3-baseline 0 none 64 38639363\nordinary-1-3-candidate 0 none 64 38772425\nordinary-4-0-candidate 0 none 256 189051265\nordinary-4-0-baseline 0 none 256 190873960\nordinary-4-1-baseline 0 none 256 190544461\nordinary-4-1-candidate 0 none 256 189790365\nordinary-4-2-candidate 0 none 256 212781101\nordinary-4-2-baseline 0 none 256 197256455\nordinary-4-3-baseline 0 none 256 217123626\nordinary-4-3-candidate 0 none 256 211195689\nmigration-4-0-candidate 0 committed 15 19111822\nmigration-4-0-baseline 0 committed 17 51200606\nmigration-4-1-baseline 0 committed 20 25641685\nmigration-4-1-candidate 0 committed 16 40307935\nmigration-4-2-candidate 0 committed 13 18145124\nmigration-4-2-baseline 0 committed 18 32537105\nmigration-4-3-baseline 0 committed 18 22336368\nmigration-4-3-candidate 0 committed 15 18585661\n"
+    },
+    "publicall1097final": {
+      "command": "publicall1097final; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "2026-11-27T20:01:31Z",
+      "end": "2026-11-27T20:02:46Z",
+      "sha256": "e532e1386477d82cd8e35bfe89257793df3422c783fa423eefbc04867f2462af",
+      "bytes": 147664,
+      "results": {
+        "binaries": 47,
+        "pass": 197,
+        "fail": 0,
+        "skip": 2
+      },
+      "failed_lines": [],
+      "errors": [],
+      "tail": "e_index ... ok\ntest native_owned_delete_orphan_remains_fail_closed_and_staging_is_atomic ... ok\ntest native_owned_keep_replacement_tracks_exact_membership_and_preserves_orphans ... ok\ntest native_owned_orphan_closure_is_one_scoped_wal_with_lifecycle_retirement ... ok\n\ntest result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.29s\n\n     Running tests/native_default_cutover.rs (/tmp/cf-target1087/debug/build/cfmd/f7a4a56697da9155/out/native_default_cutover-f7a4a56697da9155)\n\nrunning 4 tests\ntest cont1049_default_backup_restore_preserves_checkpointed_history_and_retry ... ok\ntest default_object_first_database_is_carrier_native_across_recovery ... ok\ntest default_relational_database_commits_exact_carrier_effects_without_full_owner ... ok\ntest native_default_reopens_physical_owner_without_legacy_constructor ... ok\n\ntest result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s\n\n     Running tests/public_api_contract.rs (/tmp/cf-target1087/debug/build/cfmd/f4e3561cab45da6d/out/public_api_contract-f4e3561cab45da6d)\n\nrunning 1 test\ntest carrier_native_public_contract_compiles ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n"
+    },
+    "release1097final": {
+      "command": "release1097final; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "2026-11-27T19:58:09Z",
+      "end": "2026-11-27T20:00:54Z",
+      "sha256": "7db276a269aee00117f8dddd831e9e801a78f2839efd656da54232a5eb339012",
+      "bytes": 116626,
+      "results": null,
+      "failed_lines": [],
+      "errors": [],
+      "tail": "s/cfmd-runtime/src/typed.rs:1102:25\n     |\n1101 | impl<R, P: Projection<R>> TypedQuery<R, P> {\n     | ------------------------------------------ method in this implementation\n1102 |     pub(crate) const fn projection(&self) -> &P {\n     |                         ^^^^^^^^^^\n\nwarning: method `try_map` is never used\n   --> crates/cfmd-runtime/src/watch.rs:137:8\n    |\n110 | impl<T> WatchDrain<T> {\n    | --------------------- method in this implementation\n...\n137 |     fn try_map<U>(self, mut map: impl FnMut(T) -> Result<U>) -> Result<WatchDrain<U>> {\n    |        ^^^^^^^\n\nwarning: method `replace_footprint` is never used\n   --> crates/cfmd-runtime/src/watch.rs:247:8\n    |\n241 | impl WatchAuthorization {\n    | ----------------------- method in this implementation\n...\n247 |     fn replace_footprint(&mut self, footprint: kernel_query::RelReadFootprint) -> Result<()> {\n    |        ^^^^^^^^^^^^^^^^^\n\n   Compiling cfmd v0.1.0 (/tmp/cf1087/crates/cfmd)\nwarning: `cfmd-runtime` (lib) generated 43 warnings (run `cargo fix --lib -p cfmd-runtime` to apply 6 suggestions)\nwarning: `kernel-plan` (lib) generated 170 warnings (run `cargo fix --lib -p kernel-plan` to apply 15 suggestions)\n    Finished `release` profile [optimized] target(s) in 2m 45s\n"
+    },
+    "scale1097": {
+      "command": "scale1097; see included run scripts and log excerpts",
+      "exit": "0",
+      "start": "2026-11-27T20:03:03Z",
+      "end": "2026-11-27T20:03:10Z",
+      "sha256": "c1e76023f6831beed45b2776e6d4c82e338ad96ce0e061bc8cb135788386fac0",
+      "bytes": 648,
+      "results": null,
+      "failed_lines": [],
+      "errors": [],
+      "tail": "16384-migration-4-0-candidate 0 committed 31 32998494\n16384-migration-4-0-baseline 0 committed 69 236771508\n16384-migration-4-1-baseline 0 committed 48 60106347\n16384-migration-4-1-candidate 0 committed 39 42679711\n16384-migration-4-2-candidate 0 committed 34 36061761\n16384-migration-4-2-baseline 0 committed 50 64928847\n32768-migration-4-0-candidate 0 committed 60 105431188\n32768-migration-4-0-baseline 0 committed 93 123945379\n32768-migration-4-1-baseline 0 committed 94 121785198\n32768-migration-4-1-candidate 0 committed 68 203082598\n32768-migration-4-2-candidate 0 committed 52 64332173\n32768-migration-4-2-baseline 0 committed 91 119114635\n"
+    },
+    "durability1096stagefinal": {
+      "command": "Current staged migration binding test (reused log name)",
+      "exit": "0",
+      "start": "2026-11-27T19:55:57Z",
+      "end": "2026-11-27T19:56:12Z",
+      "sha256": "a02e60bcff86a869c3de2aa1c4350d212d13d254f6e919d992a82b8aed1dfd68",
+      "bytes": 23437,
+      "results": {
+        "binaries": 1,
+        "pass": 2,
+        "fail": 0,
+        "skip": 0
+      },
+      "failed_lines": [],
+      "errors": [],
+      "tail": "\n\nwarning: struct `CommitRecord` is never constructed\n  --> crates/kernel-durability/src/wal_payload.rs:25:19\n   |\n25 | pub(crate) struct CommitRecord {\n   |                   ^^^^^^^^^^^^\n\nwarning: function `encode_commit_payload` is never used\n  --> crates/kernel-durability/src/wal_payload.rs:61:15\n   |\n61 | pub(crate) fn encode_commit_payload(record: &CommitRecord) -> Vec<u8> {\n   |               ^^^^^^^^^^^^^^^^^^^^^\n\nwarning: function `decode_commit_payload` is never used\n  --> crates/kernel-durability/src/wal_payload.rs:68:15\n   |\n68 | pub(crate) fn decode_commit_payload(\n   |               ^^^^^^^^^^^^^^^^^^^^^\n\nwarning: `kernel-durability` (lib) generated 41 warnings (run `cargo fix --lib -p kernel-durability` to apply 13 suggestions)\n    Finished `test` profile [unoptimized] target(s) in 15.20s\n     Running tests/cont1090_staged_migration.rs (/tmp/cf-target1087/debug/build/kernel-durability/4772a89066a11d80/out/cont1090_staged_migration-4772a89066a11d80)\n\nrunning 2 tests\ntest cont1092_streaming_checkpoint_retires_live_extent_and_carries_reference ... ok\ntest staged_migration_binds_store_epoch_and_exact_canonical_prepare ... ok\n\ntest result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s\n\n"
+    },
+    "sqlite-scalar": {
+      "command": "fresh frozen sqlite-scalar, N4096/N128 4 pairs 8 cycles 2 warmup CPU0",
+      "exit": "0",
+      "start": "2026-11-27T20:02:47Z",
+      "end": "2026-11-27T20:02:50Z",
+      "sha256": "8da4875f5b65189775654909530a5e822b0e2d57e08603cd8bb3bb7d7873dfc9",
+      "bytes": 2502,
+      "results": null,
+      "failed_lines": [],
+      "errors": [],
+      "tail": "12.68us /     443.56us = 5.74x (4 pairs)\nN=4096 history_point     246.58us /      15.71us = 15.52x (4 pairs)\nN=4096 reopen   32029.08us /    1089.42us = 29.83x (4 pairs)\nN=4096 history     854.22us /     824.81us = 1.02x (4 pairs)\nN=4096 delta       28.38us /      26.23us = 1.09x (4 pairs)\nN=128 point       20.36us /       5.61us = 3.58x (4 pairs)\nN=128 filter      29.73us /      17.92us = 1.66x (4 pairs)\nN=128 top         22.55us /      41.95us = 0.53x (4 pairs)\nN=128 insert     799.61us /     365.87us = 2.24x (4 pairs)\nN=128 update     797.02us /     381.29us = 2.15x (4 pairs)\nN=128 mixed      894.64us /     381.91us = 2.63x (4 pairs)\nN=128 delete     748.90us /     334.37us = 2.22x (4 pairs)\nN=128 retry       22.68us /      18.35us = 1.25x (4 pairs)\nN=128 inverse     807.52us /     374.82us = 2.26x (4 pairs)\nN=128 redo       823.71us /     354.19us = 2.43x (4 pairs)\nN=128 seed      7129.59us /    1080.00us = 5.81x (4 pairs)\nN=128 watch_init      96.93us /      39.38us = 3.00x (4 pairs)\nN=128 history_point     171.70us /      14.78us = 13.06x (4 pairs)\nN=128 reopen    4624.18us /     487.19us = 10.10x (4 pairs)\nN=128 history     144.58us /      60.13us = 2.41x (4 pairs)\nN=128 delta       25.54us /      24.99us = 1.01x (4 pairs)\n"
+    },
+    "sqlite-gamma": {
+      "command": "fresh frozen sqlite-gamma, N4096/N128 4 pairs 8 cycles 2 warmup CPU0",
+      "exit": "0",
+      "start": "2026-11-27T20:02:50Z",
+      "end": "2026-11-27T20:02:53Z",
+      "sha256": "d56b1ec19bf6d8803cbbaa763b83a8e776d5cd65c1df7434f9c46fcf7afe3cac",
+      "bytes": 1506,
+      "results": null,
+      "failed_lines": [],
+      "errors": [],
+      "tail": "ORACLE PASS\nn128-p1-sqlite ORACLE PASS\nn128-p1-cfmd ORACLE PASS\nn128-p2-cfmd ORACLE PASS\nn128-p2-sqlite ORACLE PASS\nn128-p3-sqlite ORACLE PASS\nn128-p3-cfmd ORACLE PASS\nRUNS 16 FAILURES []\n4096 seed 60.08231 54.06641 1.141\n4096 join 3.01067 2.1338 1.385\n4096 anti 1.68477 1.25181 1.347\n4096 mixed 0.98043 0.59678 1.598\n4096 reopen 22.78761 1.15606 19.178\n4096 left 0.66704 0.51586 1.3\n4096 right 0.24566 0.21952 1.172\n4096 final_join 2.59883 2.14166 1.213\n4096 final_anti 1.60358 1.16663 1.375\n4096 history_admit 0.08838 3.591 0.024\n4096 history_left 0.76421 0.94204 0.786\n4096 history_right 0.28173 0.30649 0.9\n4096 history_join 2.67977 2.19384 1.23\n4096 history_anti 1.62313 1.16482 1.379\n4096 receipts 0.05639 0.01934 2.966\n128 seed 1.81731 1.5164 1.181\n128 join 0.08848 0.07111 1.231\n128 anti 0.04853 0.03568 1.345\n128 mixed 0.73033 0.39262 1.898\n128 reopen 1.40273 0.27788 5.083\n128 left 0.02632 0.02145 1.241\n128 right 0.00799 0.01021 0.801\n128 final_join 0.07054 0.08557 0.898\n128 final_anti 0.04885 0.03671 1.349\n128 history_admit 0.04438 0.33392 0.141\n128 history_left 0.02704 0.03157 0.857\n128 history_right 0.01154 0.0132 0.889\n128 history_join 0.07759 0.06827 1.141\n128 history_anti 0.0522 0.03347 1.565\n128 receipts 0.00388 0.00758 0.495\n"
+    }
+  },
+  "identities": {
+    "/tmp/scalar1096-release.bin": {
+      "sha256": "aa3be0c02a9e0520267ef80e4586ed5be65dfcf3d43e8f9656ec7f5a897ad4d6",
+      "bytes": 29295424
+    },
+    "/tmp/gamma1096-release.bin": {
+      "sha256": "1c7b7f88957e50e81017eaa393f196f3567f08fe477c0d5529649db8458c4d66",
+      "bytes": 26909320
+    },
+    "/tmp/admission1096-release.bin": {
+      "sha256": "2df46c189eb2d51a12415a19c762d1740acd9781b6e8ed97bab81b48d7242217",
+      "bytes": 27100160
+    },
+    "/tmp/measure1097/sqlite_scalar": {
+      "sha256": "c9f6585295054a48c62cba6336c1fcd8f17be13a00c817f5a66214723a71ce41",
+      "bytes": 25848
+    },
+    "/tmp/measure1097/sqlite_gamma": {
+      "sha256": "661c59006ce294c038babcf2b7cc31138cd226dd806e9c3042b254bcfa91e74f",
+      "bytes": 21832
+    },
+    "/tmp/cf-target1087/release/examples/cont1051_scalar_effect_probe": {
+      "sha256": "ac995fb89dfce90315e1c9a82c48f301457a3c46d5feea86a0da6eb24cfe8b00",
+      "bytes": 29345008
+    },
+    "/tmp/cf-target1087/release/examples/cont1061_gamma_bag_probe": {
+      "sha256": "e7c42121f2c557c2ebc83342898f737a6632e00400253d9443ae8a0b7e29803c",
+      "bytes": 26958520
+    },
+    "/tmp/cf-target1087/release/examples/cont1091_admission_probe": {
+      "sha256": "0f88c5538b852122f6f7fcf51e260bba0666f01963a8f96dec07a5a7a88c4ca4",
+      "bytes": 27169496
+    },
+    "kernel1097finalptr": {
+      "sha256": "ef915f056c815bd0866ed3913ca873c482d5822ed20ee9e43b4df6063c5219fc",
+      "bytes": 154512616
+    },
+    "kernel1097final": {
+      "sha256": "ef915f056c815bd0866ed3913ca873c482d5822ed20ee9e43b4df6063c5219fc",
+      "bytes": 154512616
+    },
+    "durability1097free": {
+      "sha256": "c2e5e06db5bc69e20db9b0f8bdb4bd562a441e83e087249311a5f138b518562b",
+      "bytes": 63284912
+    },
+    "/tmp/measure1097/sqlite-scalar/summary.json": {
+      "sha256": "05a7dd1d233ea9da9bfa7c70fecbca16bfaa0e2d79ed70feacf4474debcc7198",
+      "bytes": 25271
+    },
+    "/tmp/measure1097/sqlite-scalar/raw.csv": {
+      "sha256": "1f795fafa6af4aa806380e04dab560d27dae867d30e7405b2811824123c16e59",
+      "bytes": 63026
+    },
+    "/tmp/measure1097/sqlite-gamma/summary.json": {
+      "sha256": "7b6e31828c1ac29fc0e8db58f6fa720ef8146055af745a82019a62e574d7b1ec",
+      "bytes": 532288
+    },
+    "/tmp/measure1097/sqlite-gamma/raw.json": {
+      "sha256": "86fa472eee178b4deba740d35980c1bece28175a31c1ed5c50ef2250341b6231",
+      "bytes": 524777
+    },
+    "/tmp/measure1097/matched-scalar/summary.json": {
+      "sha256": "327e7816a11267f1396c33d3e402d02c5edf906de3b3d5a48fdc157993f32512",
+      "bytes": 12710
+    },
+    "/tmp/measure1097/matched-scalar/raw.csv": {
+      "sha256": "8dd656015f7a33ff8c57f02950e0ab8b2f732e3446a526e1cc88bc71d23bd8fd",
+      "bytes": 32256
+    },
+    "/tmp/cf1087/tools/cont100_sqlite_gate/scenario_checklist1068.py": {
+      "sha256": "f67c02373a1d34091018d4c4e5ae13964f56e7808e1752869e59a71ba0eca6a6",
+      "bytes": 6407
+    }
+  }
+}

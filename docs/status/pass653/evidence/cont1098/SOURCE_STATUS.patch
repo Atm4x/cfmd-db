@@ -1,0 +1,2289 @@
+--- a/PASS653_START_HERE.md
++++ b/PASS653_START_HERE.md
+@@ -1,3 +1,7 @@
++# CFMD PASS653 — CONT1098: stable handle lineage and narrow positive-credit admission cutover
++
++Main 6/7; B0/1; B00–B12 0/13, B07 FAIL B10 OPEN 11 PARTIAL. No gate promotion. Live lineage stable handles + shared persistent birth/coordinate metadata; narrow scalar FIFO positive-credit lease with pre-PREPARE exact causal receipt. Changed Γ/model rules, universal bounded residual work, complete migration/recovery recertification remain OPEN. See docs/status/pass653/evidence/cont1098/. Deferred consuming batch preserved.
++
+ # CFMD PASS653 — CONT1097: native issuer, persistent free pages and live B1 cutover
+ 
+ Main 6/7; B0/1; B00–B12 0/13, B07 FAIL B10 OPEN 11 PARTIAL. No gate promotion. CFNA v8 / CFMDPHYS v4: commitment-bound lazy native frame issuance, persistent free pages, direct live Physical/B1 admission. Rank birth lineage, changed Γ/model rules and positive credits remain OPEN. Evidence: docs/status/pass653/evidence/cont1097/. Deferred consuming batch preserved.
+--- a/crates/cfmd/tests/cont1086_online_migration.rs
++++ b/crates/cfmd/tests/cont1086_online_migration.rs
+@@ -278,3 +278,41 @@
+     drop(db);
+     verify(&Database::builder(fixture.path()).storage(Storage::SingleFile).open().unwrap());
+ }
++
++#[test]
++fn cont1098_competing_online_migrations_share_one_publication_lane() {
++    for (storage, encryption) in [(Storage::Directory, Encryption::None),
++        (Storage::SingleFile, Encryption::None),
++        (Storage::SingleFile, Encryption::aes256_gcm_siv(EncryptionKey::from_bytes([98; 32]).unwrap()))] {
++        let fixture = Fixture::new();
++        let db = Database::builder(fixture.path()).storage(storage).encryption(encryption.clone()).schema(schema(1)).create().unwrap();
++        let seed: Vec<_> = (0..4096).collect();
++        let base = publish(&db, 1, R, &seed, &[]);
++        let old = db.snapshot().unwrap();
++        let a = db.prepare_migration(&MigrationModel::new(10981, schema(2))).unwrap();
++        let b = db.prepare_migration(&MigrationModel::new(10982, schema(3))).unwrap();
++        let start = std::sync::Arc::new(std::sync::Barrier::new(3));
++        let left = { let (db, start, a) = (db.clone(), start.clone(), a.clone());
++            std::thread::spawn(move || { start.wait(); db.execute_migration_online(&a, TransactionId::new(2), MigrationHistoryPolicy::Forget, 4) }) };
++        let right = { let (db, start, b) = (db.clone(), start.clone(), b.clone());
++            std::thread::spawn(move || { start.wait(); db.execute_migration_online(&b, TransactionId::new(3), MigrationHistoryPolicy::Forget, 4) }) };
++        start.wait();
++        let (schema_revision, winner, tx, committed) = match (left.join().unwrap(), right.join().unwrap()) {
++            (Ok(CommitOutcome::Committed { revision }), Err(e)) if e.kind() == ErrorKind::StaleRevision => (2, &a, 2, revision),
++            (Err(e), Ok(CommitOutcome::Committed { revision })) if e.kind() == ErrorKind::StaleRevision => (3, &b, 3, revision),
++            result => panic!("two online migrations did not linearize: {result:?}"),
++        };
++        assert_eq!(committed.raw(), base.raw() + 1);
++        assert!(matches!(db.execute_migration_online(winner, TransactionId::new(tx), MigrationHistoryPolicy::Forget, 4).unwrap(), CommitOutcome::AlreadyCommitted { revision } if revision == committed));
++        assert_eq!(old.schema_revision(), 1);
++        assert_eq!(db.snapshot().unwrap().schema_revision(), schema_revision);
++        assert_eq!(old.execute(&Query::scan(R)).unwrap().rows(), seed.iter().copied().map(row).collect::<Vec<_>>());
++        publish(&db, 4, S, &[42], &[]);
++        drop(old); drop(db);
++        let cold = Database::builder(fixture.path()).storage(storage).encryption(encryption).open().unwrap();
++        assert_eq!(cold.snapshot().unwrap().schema_revision(), schema_revision);
++        assert_eq!(cold.snapshot().unwrap().revision().raw(), base.raw() + 2);
++        assert_eq!(cold.snapshot().unwrap().execute(&Query::scan(R)).unwrap().rows(), seed.iter().copied().map(row).collect::<Vec<_>>());
++        assert_eq!(cold.snapshot().unwrap().execute(&Query::scan(S)).unwrap().rows(), &[row(42)]);
++    }
++}
+--- a/crates/kernel-durability/src/store/transition.rs
++++ b/crates/kernel-durability/src/store/transition.rs
+@@ -398,6 +398,20 @@
+         descriptor: DurableRevisionDescriptor,
+         durable_prepare: bool,
+     ) -> Result<DurablePrepareToken, DurabilityError> {
++        self.prepare_owned_descriptor_with_admission1098(descriptor, durable_prepare, None)
++    }
++
++    pub fn prepare_owned_admitted1098(
++        &mut self, descriptor: DurableRevisionDescriptor, durable_prepare: bool,
++        mut admit: impl FnMut(&crate::domain::DurableRevisionEffectRecord) -> Result<(),DurabilityError>,
++    ) -> Result<DurablePrepareToken,DurabilityError> {
++        self.prepare_owned_descriptor_with_admission1098(descriptor, durable_prepare, Some(&mut admit))
++    }
++
++    fn prepare_owned_descriptor_with_admission1098(
++        &mut self, descriptor: DurableRevisionDescriptor, durable_prepare: bool,
++        admit: Option<&mut dyn FnMut(&crate::domain::DurableRevisionEffectRecord) -> Result<(),DurabilityError>>,
++    ) -> Result<DurablePrepareToken,DurabilityError> {
+         let stage = std::time::Instant::now();
+         let mut next_effect_id = self.next_revision_effect_id;
+         let descriptor = bind_owned_prepare_descriptor_at(
+@@ -413,6 +427,16 @@
+         rnd135_diag("prepare.gamma_and_intent_validation", stage);
+         let stage = std::time::Instant::now();
+         validate_revision_advancement(&descriptor)?;
++        let admitted_receipt = if let Some(admit) = admit {
++            let mut overlay = super::causal_ledger::CausalCommitOverlay::new(&self.revision_effects, &self.revision_effect_frontiers);
++            overlay.prepare_append(&descriptor)?;
++            let record = overlay.effect(descriptor.revision_effect_id.ok_or(DurabilityError::Protocol {
++                offset: 0, reason: "admission requires bound causal effect identity" })?).ok_or(DurabilityError::Protocol {
++                offset: 0, reason: "admission requires exact causal record" })?;
++            admit(&record)?;
++            Some(record)
++        } else { None };
++
+         let token = self.wal.prepare(&descriptor)
+             .inspect_err(|_| self.poisoned = true)?;
+         rnd135_diag("prepare.append_wal", stage);
+@@ -429,6 +453,10 @@
+         let stage = std::time::Instant::now();
+         self.prepared_transactions
+             .publish_prepare(token, descriptor);
++        if let Some(receipt) = admitted_receipt {
++            self.prepared_transactions.install_causal_receipt(token.prepare_lsn(), receipt)
++                .inspect_err(|_| self.poisoned = true)?;
++        }
+         self.next_revision_effect_id = next_effect_id;
+         self.semantic_registry = semantic_registry;
+         if durable_prepare {
+--- a/crates/kernel-plan/src/direct_relation_root.rs
++++ b/crates/kernel-plan/src/direct_relation_root.rs
+@@ -1507,6 +1507,15 @@
+                 .physical
+                 .shares_immutable_physical_authority(&source.physical)
+             && self.locations == source.locations
++    }
++
++    /// Identity of the stable handle order/frontier, independent of Γ keys.
++    pub(crate) fn shares_lineage_order1098(&self, source: &Self) -> bool {
++        self.occurrence.next_occurrence_slot() == source.occurrence.next_occurrence_slot()
++            && self.occurrence.occurrence_count() == source.occurrence.occurrence_count()
++            && (self.occurrence.shares_handle_order1098(&source.occurrence)
++                || (self.physical.shares_immutable_physical_authority(&source.physical)
++                    && self.locations.shares_root_with(&source.locations)))
+     }
+ 
+     /// Identity transition within the same pinned Γ epoch. Unchanged
+--- a/crates/kernel-plan/src/runtime_impl/bundle/gamma_pair.rs
++++ b/crates/kernel-plan/src/runtime_impl/bundle/gamma_pair.rs
+@@ -1,5 +1,5 @@
+ /// CONT405: birth provenance belongs to stable source-bound handles, not B1
+-/// ordinals. The persistent map shares untouched AVL nodes across epochs;
++/// ordinals. The persistent map shares untouched pages across epochs;
+ /// source-relative edits only replace their touched search paths.
+ #[derive(Debug, Clone)]
+ enum GammaBirthColumn404 {
+@@ -51,10 +51,8 @@
+             Self::Uniform(default) => {
+                 let base = *default;
+                 let mut overrides = kernel_persistent::PersistentOrdMap::default();
+-                let changes = edits
+-                    .iter()
+-                    .map(|(handle, epoch)| (*handle, epoch.filter(|epoch| *epoch != base)))
+-                    .collect::<Vec<_>>();
++                let mut changes = Vec::with_capacity_in(edits.len(), cfmd_allocator::MetadataAllocation);
++                changes.extend(edits.iter().map(|(handle, epoch)| (*handle, epoch.filter(|epoch| *epoch != base))));
+                 if !overrides.patch_sorted_unique_owned(&changes) {
+                     return false;
+                 }
+@@ -67,11 +65,11 @@
+                 true
+             }
+             Self::Sparse { default, overrides } => {
+-                let changes = edits
+-                    .iter()
+-                    .map(|(handle, epoch)| (*handle, epoch.filter(|epoch| *epoch != *default)))
+-                    .collect::<Vec<_>>();
+-                overrides.patch_sorted_unique_owned(&changes)
++                let mut changes = Vec::with_capacity_in(edits.len(), cfmd_allocator::MetadataAllocation);
++                changes.extend(edits.iter().map(|(handle, epoch)| (*handle, epoch.filter(|epoch| *epoch != *default))));
++                if !overrides.patch_sorted_unique_owned(&changes) { return false; }
++                if overrides.is_empty() { *self = Self::Uniform(*default); }
++                true
+             }
+         }
+     }
+@@ -574,10 +572,8 @@
+                             )?
+                         }
+                         GammaBirthAdmission407::CertifiedOrigins(births) => {
+-                            let ranks = births.certified_birth_ranks1072(physical, relation)?;
+-                            GammaPhysicalCarrierReader404::admitted_checkpoint_stream1072(
+-                                relation, Arc::clone(authority), ranks,
+-                            )?
++                            let column = births.certified_birth_column1098(physical, relation)?;
++                            GammaPhysicalCarrierReader404 { relation, physical: Arc::clone(authority), births: column }
+                         }
+                     };
+                     views.push(kernel_query::gamma_primary_cfmd::GammaAuthoritativeRowView::bind_physical404(
+--- a/crates/kernel-plan/src/runtime_impl/bundle/rowless_durable370.rs
++++ b/crates/kernel-plan/src/runtime_impl/bundle/rowless_durable370.rs
+@@ -1012,8 +1012,13 @@
+         // The exact origin overlay shares immutable pages; staging a private
+         // successor never clones the accumulated WAL tail or checkpoint basis.
+         let mut next_births = births.as_deref().cloned();
+-        if let (Some(next), Some(effect)) = (next_births.as_mut(), certified_effect.as_ref()) {
+-            next.verify_and_advance(effect).map_err(|_| {
++        if let Some(next) = next_births.as_mut() {
++            let target = Arc::clone(&prepared.candidate.physical);
++            let result = match certified_effect.as_ref() {
++                Some(effect) => next.verify_and_advance(effect, target),
++                None => next.rebase_head458(target).map(|rebound| *next = rebound),
++            };
++            result.map_err(|_| {
+                 DurableRuntimeCommitError::Runtime(
+                     PhysicalExecutionError::InvalidRevisionTransition,
+                 )
+--- a/crates/kernel-plan/src/runtime_impl/durable/admission1090.rs
++++ b/crates/kernel-plan/src/runtime_impl/durable/admission1090.rs
+@@ -1,87 +1,176 @@
+-/// FIFO admission for the single durable store. The queue is not an independent
+-/// state authority: a ticket exclusively owns the original store mutex until
+-/// its guard drops. No heap allocation per admission and no barging try_lock.
++/// One FIFO durable owner. A migration lease borrows its admission lane;
++/// the parked head retains its ticket and the holder never advances it.
+ #[derive(Debug)]
+ struct DurableAdmission1090<T> {
+     next: std::sync::atomic::AtomicU64,
+     serving: std::sync::atomic::AtomicU64,
+     waiters: [AdmissionWaitBucket1091; ADMISSION_WAIT_BUCKETS1091],
++    lane: Mutex<AdmissionLane1098>,
++    lane_wake: std::sync::Condvar,
+     store: Mutex<T>,
+ }
+-
+-// Fixed-size parking buckets: only waiters sharing the next ticket's bucket
+-// wake. Collisions are harmless; no per-ticket heap node or lost wake.
+ const ADMISSION_WAIT_BUCKETS1091: usize = 16;
+-
+ #[derive(Debug)]
+ struct AdmissionWaitBucket1091 {
+     sleep: Mutex<()>,
+     wake: std::sync::Condvar,
+ }
+-
++#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
++struct AdmissionCost1098 {
++    records: usize,
++    coordinates: usize,
++    bytes: u64,
++    work: usize,
++}
++impl AdmissionCost1098 {
++    fn fits(self, left: Self) -> bool {
++        self.records <= left.records && self.coordinates <= left.coordinates && self.bytes <= left.bytes && self.work <= left.work
++    }
++    fn consume(&mut self, cost: Self) {
++        debug_assert!(cost.fits(*self));
++        self.records -= cost.records; self.coordinates -= cost.coordinates;
++        self.bytes -= cost.bytes; self.work -= cost.work;
++    }
++}
++#[derive(Debug)]
++struct AdmissionLeaseState1098 {
++    remaining: AdmissionCost1098,
++    fanout: usize,
++    closed: bool,
++    waiting: bool,
++    yield_to_writer: bool,
++}
++#[derive(Debug, Default)]
++struct AdmissionLane1098 {
++    active: bool,
++    holder: bool,
++    lease: Option<AdmissionLeaseState1098>,
++}
+ #[derive(Debug)]
+ struct DurableAdmissionError1090;
+-
++const ADMISSION_EXHAUSTED1098: &str = "online migration lease requires source fence before publication";
++fn admission_exhausted1098(error: &DurableRuntimeCommitError) -> bool {
++    matches!(error, DurableRuntimeCommitError::PrepareDurability(DurabilityError::Protocol { reason, .. }) if *reason == ADMISSION_EXHAUSTED1098)
++}
+ struct DurableAdmissionTurn1090<'a, T> {
+     owner: &'a DurableAdmission1090<T>,
+-}
+-
++    holder: bool,
++}
+ impl<T> Drop for DurableAdmissionTurn1090<'_, T> {
+     fn drop(&mut self) {
+         use std::sync::atomic::Ordering::SeqCst;
+-        let next = self.owner.serving.fetch_add(1, SeqCst).wrapping_add(1);
+-        // Publish eligibility before checking whether a waiter exists. With
+-        // the ticket fetch and eligibility load in the same SC order, a
+-        // later entrant either sees its eligibility or is included in this
+-        // wake. The sleep mutex closes the check -> wait race.
+-        if self.owner.next.load(SeqCst) != next {
+-            let bucket = self.owner.bucket1091(next);
+-            let _sleep = bucket.sleep.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+-            bucket.wake.notify_all();
+-        }
+-    }
+-}
+-
++        let mut lane = self.owner.lane1098();
++        debug_assert!(lane.active && lane.holder == self.holder);
++        lane.active = false;
++        lane.holder = false;
++        if self.holder {
++            if let Some(lease) = lane.lease.as_mut() { lease.yield_to_writer = true; }
++        } else {
++            if let Some(lease) = lane.lease.as_mut() { lease.yield_to_writer = false; }
++            let next = self.owner.serving.fetch_add(1, SeqCst).wrapping_add(1);
++            if self.owner.next.load(SeqCst) != next {
++                let bucket = self.owner.bucket1091(next);
++                let _sleep = bucket.sleep.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
++                bucket.wake.notify_all();
++            }
++        }
++        self.owner.lane_wake.notify_all();
++    }
++}
+ impl<T> DurableAdmissionTurn1090<'_, T> {
+-    /// Keep the FIFO turn while dropping/reacquiring only the data mutex.
+-    /// A reserved migration can prepare privately without any other store
+-    /// admission changing its source. Dropping the turn advances the next eligible waiter.
+     fn lock_store1091(&self) -> Result<MutexGuard<'_, T>, DurableAdmissionError1090> {
+         self.owner.store.lock().map_err(|_| DurableAdmissionError1090)
+     }
+-}
+-
++    /// No store, root or birth guard may survive this transfer.
++    fn park1098(&mut self) {
++        debug_assert!(!self.holder);
++        let mut lane = self.owner.lane1098();
++        if lane.lease.is_none() { return; }
++        debug_assert!(lane.active && !lane.holder);
++        lane.active = false;
++        lane.lease.as_mut().unwrap().closed = true;
++        self.owner.lane_wake.notify_all();
++        while lane.active || lane.lease.is_some() { lane = self.owner.wait_lane1098(lane); }
++        lane.active = true;
++    }
++}
++struct MigrationAdmissionLease1098<'a, T> { owner: &'a DurableAdmission1090<T> }
++impl<T> Drop for MigrationAdmissionLease1098<'_, T> {
++    fn drop(&mut self) {
++        let mut lane = self.owner.lane1098();
++        debug_assert!(!lane.holder);
++        lane.lease.as_mut().unwrap().closed = true;
++        self.owner.lane_wake.notify_all();
++        while lane.active { lane = self.owner.wait_lane1098(lane); }
++        lane.lease = None;
++        self.owner.lane_wake.notify_all();
++    }
++}
++impl<'a,T> MigrationAdmissionLease1098<'a,T> {
++    fn close1098(&self) {
++        let mut lane = self.owner.lane1098();
++        lane.lease.as_mut().unwrap().closed = true;
++        self.owner.lane_wake.notify_all();
++    }
++    fn enter1098(&self) -> DurableAdmissionTurn1090<'a,T> {
++        use std::sync::atomic::Ordering::SeqCst;
++        let mut lane = self.owner.lane1098();
++        lane.lease.as_mut().unwrap().waiting = true;
++        loop {
++            let lease = lane.lease.as_ref().unwrap();
++            let queued = self.owner.next.load(SeqCst) != self.owner.serving.load(SeqCst);
++            if !lane.active && (lease.closed || !lease.yield_to_writer || !queued) { break; }
++            lane = self.owner.wait_lane1098(lane);
++        }
++        lane.lease.as_mut().unwrap().waiting = false;
++        lane.active = true;
++        lane.holder = true;
++        DurableAdmissionTurn1090 { owner: self.owner, holder: true }
++    }
++    #[cfg(test)]
++    fn remaining1098(&self) -> AdmissionCost1098 { self.owner.lane1098().lease.as_ref().unwrap().remaining }
++}
+ struct DurableAdmissionGuard1090<'a, T> {
+-    // Field order: release the store (including poison on unwind) before
+-    // making the next ticket eligible.
+     store: MutexGuard<'a, T>,
+     _turn: DurableAdmissionTurn1090<'a, T>,
+-}
+-
++    pending_charge: Option<AdmissionCost1098>,
++}
+ impl<T> std::ops::Deref for DurableAdmissionGuard1090<'_, T> {
+     type Target = T;
+     fn deref(&self) -> &T { &self.store }
+ }
+-
+ impl<T> std::ops::DerefMut for DurableAdmissionGuard1090<'_, T> {
+     fn deref_mut(&mut self) -> &mut T { &mut self.store }
+ }
+-
++impl<T> DurableAdmissionGuard1090<'_,T> {
++    fn park1098(self) {
++        let Self { store, mut _turn, .. } = self;
++        drop(store);
++        _turn.park1098();
++    }
++}
+ impl<T> DurableAdmission1090<T> {
+     fn new(store: T) -> Self {
+         Self {
+             next: std::sync::atomic::AtomicU64::new(0),
+             serving: std::sync::atomic::AtomicU64::new(0),
+             waiters: std::array::from_fn(|_| AdmissionWaitBucket1091 { sleep: Mutex::new(()), wake: std::sync::Condvar::new() }),
++            lane: Mutex::new(AdmissionLane1098::default()),
++            lane_wake: std::sync::Condvar::new(),
+             store: Mutex::new(store),
+         }
+     }
+-
++    fn lane1098(&self) -> MutexGuard<'_,AdmissionLane1098> {
++        self.lane.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
++    }
++    fn wait_lane1098<'a>(&self, lane: MutexGuard<'a,AdmissionLane1098>) -> MutexGuard<'a,AdmissionLane1098> {
++        self.lane_wake.wait(lane).unwrap_or_else(std::sync::PoisonError::into_inner)
++    }
+     fn bucket1091(&self, ticket: u64) -> &AdmissionWaitBucket1091 {
+         &self.waiters[(ticket % ADMISSION_WAIT_BUCKETS1091 as u64) as usize]
+     }
+-
+-    fn enter1091(&self) -> DurableAdmissionTurn1090<'_, T> {
++    fn enter1091(&self) -> DurableAdmissionTurn1090<'_, T> { self.enter_mode1098(false) }
++    fn enter_mode1098(&self, supported: bool) -> DurableAdmissionTurn1090<'_,T> {
+         use std::sync::atomic::Ordering::SeqCst;
+         let ticket = self.next.fetch_add(1, SeqCst);
+         if self.serving.load(SeqCst) != ticket {
+@@ -91,27 +180,99 @@
+                 sleep = bucket.wake.wait(sleep).unwrap_or_else(std::sync::PoisonError::into_inner);
+             }
+         }
+-        DurableAdmissionTurn1090 { owner: self }
+-    }
+-
+-    fn lock(&self) -> Result<DurableAdmissionGuard1090<'_, T>, DurableAdmissionError1090> {
+-        let turn = self.enter1091();
++        let mut lane = self.lane1098();
++        loop {
++            if let Some(lease) = lane.lease.as_mut() {
++                if !supported { lease.closed = true; self.lane_wake.notify_all(); }
++                if lease.closed || lease.waiting && !lease.yield_to_writer || lane.active {
++                    lane = self.wait_lane1098(lane); continue;
++                }
++            } else if lane.active { lane = self.wait_lane1098(lane); continue; }
++            break;
++        }
++        lane.active = true;
++        DurableAdmissionTurn1090 { owner: self, holder: false }
++    }
++    fn begin_lease1098<'a>(&'a self, turn: &DurableAdmissionTurn1090<'_,T>, fanout: usize) -> MigrationAdmissionLease1098<'a,T> {
++        debug_assert!(std::ptr::eq(self,turn.owner) && !turn.holder);
++        let mut lane = self.lane1098();
++        assert!(lane.active && lane.lease.is_none());
++        lane.lease = Some(AdmissionLeaseState1098 {
++            remaining: AdmissionCost1098 { records: MIGRATION_SUFFIX_RECORDS1090, coordinates: MIGRATION_SUFFIX_MUTATIONS1090,
++                bytes: MIGRATION_SUFFIX_BYTES1090, work: MIGRATION_SUFFIX_FANOUT_UNITS1090 },
++            fanout, closed: false, waiting: false, yield_to_writer: false,
++        });
++        MigrationAdmissionLease1098 { owner: self }
++    }
++    fn lock(&self) -> Result<DurableAdmissionGuard1090<'_, T>, DurableAdmissionError1090> { self.lock_mode1098(false) }
++    /// Only explicitly audited reads or exact, receipt-charged writers use this lane.
++    fn lock_supported1098(&self) -> Result<DurableAdmissionGuard1090<'_,T>, DurableAdmissionError1090> { self.lock_mode1098(true) }
++    fn lock_mode1098(&self, supported: bool) -> Result<DurableAdmissionGuard1090<'_,T>,DurableAdmissionError1090> {
++        let turn = self.enter_mode1098(supported);
+         let store = self.store.lock().map_err(|_| DurableAdmissionError1090)?;
+-        Ok(DurableAdmissionGuard1090 { store, _turn: turn })
+-    }
+-
++        Ok(DurableAdmissionGuard1090 { store, _turn: turn, pending_charge: None })
++    }
+     #[cfg(test)]
+     fn try_lock(&self) -> Result<DurableAdmissionGuard1090<'_, T>, DurableAdmissionError1090> {
+         use std::sync::atomic::Ordering::SeqCst;
++        let mut lane = self.lane1098();
++        if lane.active || lane.lease.is_some() { return Err(DurableAdmissionError1090); }
+         let serving = self.serving.load(SeqCst);
+         self.next.compare_exchange(serving, serving.wrapping_add(1), SeqCst, SeqCst)
+             .map_err(|_| DurableAdmissionError1090)?;
+-        let turn = DurableAdmissionTurn1090 { owner: self };
++        lane.active = true;
++        drop(lane);
++        let turn = DurableAdmissionTurn1090 { owner: self, holder: false };
+         let store = self.store.try_lock().map_err(|_| DurableAdmissionError1090)?;
+-        Ok(DurableAdmissionGuard1090 { store, _turn: turn })
+-    }
+-}
+-
++        Ok(DurableAdmissionGuard1090 { store, _turn: turn, pending_charge: None })
++    }
++}
++impl DurableAdmissionGuard1090<'_,DurableRevisionStore> {
++    fn prepare_with_credit1098(&mut self, descriptor: DurableRevisionDescriptor, durable_prepare: bool) -> Result<kernel_durability::DurablePrepareToken,DurabilityError> {
++        let owner = self._turn.owner;
++        let fanout = owner.lane1098().lease.as_ref().map(|lease| lease.fanout);
++        let Some(fanout) = fanout else { return if durable_prepare { self.store.durably_prepare_owned(descriptor) } else { self.store.prepare_deferred_owned(descriptor) }; };
++        let mut charge = None;
++        let token = self.store.prepare_owned_admitted1098(descriptor, durable_prepare, |record| {
++            let cost = if matches!(&record.change, DurableRevisionChange::RelationData { carrier_effect: Some(_), .. }) {
++                migration_record_cost1098(record, fanout)?
++            } else { None };
++            let mut lane = owner.lane1098();
++            let lease = lane.lease.as_mut().expect("active ordinary turn protects lease");
++            if let Some(cost) = cost.filter(|cost| cost.fits(lease.remaining)) {
++                charge = Some(cost); Ok(())
++            } else {
++                lease.closed = true;
++                owner.lane_wake.notify_all();
++                Err(DurabilityError::Protocol { offset: 0, reason: ADMISSION_EXHAUSTED1098 })
++            }
++        })?;
++        self.pending_charge = charge;
++        Ok(token)
++    }
++ }
++impl RevisionDurability for DurableAdmissionGuard1090<'_,DurableRevisionStore> {
++    fn durably_prepare(&mut self, descriptor: &DurableRevisionDescriptor) -> Result<kernel_durability::DurablePrepareToken,DurabilityError> {
++        self.prepare_with_credit1098(descriptor.clone(), true)
++    }
++    fn durably_prepare_owned(&mut self, descriptor: DurableRevisionDescriptor) -> Result<kernel_durability::DurablePrepareToken,DurabilityError> {
++        self.prepare_with_credit1098(descriptor, true)
++    }
++    fn prepare_deferred_owned(&mut self, descriptor: DurableRevisionDescriptor) -> Result<kernel_durability::DurablePrepareToken,DurabilityError> {
++        self.prepare_with_credit1098(descriptor, false)
++    }
++    fn prepared_causal_receipt(&mut self, token: kernel_durability::DurablePrepareToken) -> Result<Option<Arc<DurableRevisionEffectRecord>>,DurabilityError> {
++        self.store.prepared_causal_receipt(token)
++    }
++    fn durably_commit(&mut self, token: kernel_durability::DurablePrepareToken) -> Result<DurableCommitReceipt,DurabilityError> {
++        let committed = self.store.durably_commit(token)?;
++        if let Some(charge) = self.pending_charge.take() {
++            let mut lane = self._turn.owner.lane1098();
++            if let Some(lease) = lane.lease.as_mut() { lease.remaining.consume(charge); }
++        }
++        Ok(committed)
++    }
++}
+ #[cfg(test)]
+ #[test]
+ fn cont1090_durable_admission_fifo_poison_and_no_barge() {
+@@ -197,3 +358,40 @@
+     }).is_err());
+     assert_eq!(gate.lock().unwrap().len(), count + 1);
+ }
++
++#[cfg(test)]
++#[test]
++fn cont1098_lease_handoff_cancellation_preserves_ticket_and_one_lane() {
++    use std::sync::atomic::Ordering::SeqCst;
++    let gate = Arc::new(DurableAdmission1090::new(Vec::<u64>::new()));
++    let first = gate.enter1091();
++    let lease = gate.begin_lease1098(&first, 1);
++    drop(first);
++    let initial = lease.remaining1098();
++    let first_writer = gate.lock_supported1098().unwrap();
++    assert_eq!(lease.remaining1098(),initial);
++    drop(first_writer);
++    let mut workers = Vec::new();
++    for i in 0..4 {
++        let g = Arc::clone(&gate);
++        workers.push(std::thread::spawn(move || g.lock().unwrap().push(i)));
++        let until = std::time::Instant::now()+std::time::Duration::from_secs(5);
++        while gate.next.load(SeqCst) != i+3 {
++            assert!(std::time::Instant::now()<until);
++            std::thread::yield_now();
++        }
++    }
++    let holder = lease.enter1098();
++    assert_eq!(gate.serving.load(SeqCst), 2);
++    assert!(gate.try_lock().is_err());
++    holder.lock_store1091().unwrap().push(100);
++    drop(holder);
++    drop(lease);
++    for worker in workers { worker.join().unwrap(); }
++    assert_eq!(*gate.lock().unwrap(), vec![100,0,1,2,3]);
++    let turn=gate.enter1091();
++    let second=gate.begin_lease1098(&turn,1);
++    drop(turn);
++    drop(second);
++    assert_eq!(gate.lock().unwrap().len(),5);
++}
+--- a/crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs
++++ b/crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs
+@@ -21,31 +21,33 @@
+     n
+ }
+ 
++fn migration_record_cost1098(record: &DurableRevisionEffectRecord, fanout: usize) -> Result<Option<AdmissionCost1098>,DurabilityError> {
++    use kernel_durability::DurableRevisionChange;
++    let mut coordinates = 0usize;
++    let (relations, carrier) = match &record.change {
++        DurableRevisionChange::RelationData { relation_mutations, carrier_effect, .. } => (relation_mutations,carrier_effect),
++        DurableRevisionChange::MixedRevision { relation_mutations, carrier_effect, model_delta, model_complement, .. } => {
++            coordinates = coordinates.saturating_add(migration_model_coordinates1090(model_delta));
++            if let Some(reverse) = model_complement { coordinates = coordinates.saturating_add(migration_model_coordinates1090(reverse)); }
++            (relation_mutations,carrier_effect)
++        }
++        _ => return Ok(None),
++    };
++    if let Some(effect) = carrier { coordinates = coordinates.saturating_add(effect.mutations().len()); }
++    for m in relations {
++        coordinates = coordinates.saturating_add(m.inserted.len()).saturating_add(m.removed.len()).saturating_add(m.object_field_writes.len());
++    }
++    Ok(Some(AdmissionCost1098 { records: 1, coordinates,
++        bytes: record.canonical_wire_len1090().map_err(DurabilityError::Encode)?,
++        work: coordinates.saturating_mul(fanout.max(1)) }))
++}
+ fn migration_suffix_budget1090(records: &[Arc<DurableRevisionEffectRecord>], fanout: usize) -> Result<bool, DurabilityError> {
+-    if records.len() > MIGRATION_SUFFIX_RECORDS1090 { return Ok(false); }
+-    let mut mutations = 0usize;
+-    let mut bytes = 0u64;
++    let mut remaining = AdmissionCost1098 { records: MIGRATION_SUFFIX_RECORDS1090, coordinates: MIGRATION_SUFFIX_MUTATIONS1090,
++        bytes: MIGRATION_SUFFIX_BYTES1090, work: MIGRATION_SUFFIX_FANOUT_UNITS1090 };
+     for record in records {
+-        use kernel_durability::DurableRevisionChange;
+-        let (relations, carrier) = match &record.change {
+-            DurableRevisionChange::RelationData { relation_mutations, carrier_effect, .. }
+-                => (relation_mutations, carrier_effect),
+-            DurableRevisionChange::MixedRevision { relation_mutations, carrier_effect, model_delta, model_complement, .. } => {
+-                mutations = mutations.saturating_add(migration_model_coordinates1090(model_delta));
+-                if let Some(reverse) = model_complement { mutations = mutations.saturating_add(migration_model_coordinates1090(reverse)); }
+-                (relation_mutations, carrier_effect)
+-            }
+-            // A whole-revision replacement has no finite coordinate witness.
+-            _ => return Ok(false),
+-        };
+-        if let Some(effect) = carrier { mutations = mutations.saturating_add(effect.mutations().len()); }
+-        for m in relations {
+-            mutations = mutations.saturating_add(m.inserted.len()).saturating_add(m.removed.len()).saturating_add(m.object_field_writes.len());
+-        }
+-        if mutations > MIGRATION_SUFFIX_MUTATIONS1090
+-            || mutations.saturating_mul(fanout.max(1)) > MIGRATION_SUFFIX_FANOUT_UNITS1090 { return Ok(false); }
+-        bytes = bytes.saturating_add(record.canonical_wire_len1090().map_err(DurabilityError::Encode)?);
+-        if bytes > MIGRATION_SUFFIX_BYTES1090 { return Ok(false); }
++        let Some(cost) = migration_record_cost1098(record,fanout)? else { return Ok(false); };
++        if !cost.fits(remaining) { return Ok(false); }
++        remaining.consume(cost);
+     }
+     Ok(true)
+ }
+@@ -617,7 +619,7 @@
+         if target_revision <= source_revision || edits.is_empty() {
+             return Err(PhysicalExecutionError::InvalidRevisionTransition.into());
+         }
+-        let store = self.durability.lock().map_err(|_| {
++        let store = self.durability.lock_supported1098().map_err(|_| {
+             DurableRuntimeCommitError::PrepareDurability(DurabilityError::Poisoned)
+         })?;
+         if store.requires_recovery() || store.durable_head() != source_revision {
+@@ -751,7 +753,8 @@
+         if effect.is_empty() {
+             return Err(PhysicalExecutionError::InvalidRevisionTransition.into());
+         }
+-        let mut store = self.durability.lock().map_err(|_| {
++        let admitted = inverse_of.is_none() && source_fence.is_none() && received_fence.is_none();
++        let mut store = self.durability.lock_mode1098(admitted).map_err(|_| {
+             DurableRuntimeCommitError::PrepareDurability(DurabilityError::Poisoned)
+         })?;
+         let expected_guard851 = inverse_of.unwrap_or_else(|| kernel_durability::native_finite_ordinary_guard851(
+@@ -825,9 +828,15 @@
+         let lineage = births.as_mut().ok_or(
+             PhysicalExecutionError::InvalidRevisionTransition,
+         )?;
+-        let receipt = self.cell.commit_source_issued_finite_with_guard851(
+-            transaction_id, effect, &self.registry, &mut *store, lineage, inverse_of,
+-        )?;
++        let result = self.cell.commit_source_issued_finite_with_guard851(
++            transaction_id, effect, &self.registry, &mut store, lineage, inverse_of,
++        );
++        drop(births);
++        if result.as_ref().is_err_and(admission_exhausted1098) {
++            store.park1098();
++            return Err(PhysicalExecutionError::StalePreparedTransition.into());
++        }
++        let receipt = result?;
+         let relations = effect.mutations().iter().filter_map(|mutation| {
+             match mutation.owner() {
+                 kernel_model::CarrierOwner::Relation(relation) => Some(relation),
+@@ -2592,10 +2601,8 @@
+         Ok(())
+     }
+     fn certify_lineage457(&self) -> Result<(), DurabilityError> {
+-        if self.rows.root.revision() != self.births.checkpoint.revision()
+-            && self.rows.root.revision() < self.births.checkpoint.revision() {
+-            return Err(DurabilityError::Protocol {offset: 0,
+-                reason: "head B1 precedes certified Carrier lineage"});
++        if !Arc::ptr_eq(&self.rows.root, &self.births.head) {
++            return Err(DurabilityError::Protocol { offset: 0, reason: "head B1 differs from certified Carrier lineage" });
+         }
+         for definition in self.rows.semantic_context.schema.relations() {
+             self.visit_carrier_lineage457(definition.id, &mut |_, _, _| Ok(()))?;
+@@ -2606,23 +2613,13 @@
+         visitor: &mut dyn FnMut(kernel_types::StableRowHandle, RevisionId,
+             &[kernel_model::CarrierSemanticCoordinate]) -> Result<(), DurabilityError>,
+     ) -> Result<(), DurabilityError> {
+-        let same_checkpoint = Arc::ptr_eq(&self.rows.root, &self.births.checkpoint)
+-            && self.births.overrides.is_empty();
+-        let ranks = self.births.provenance.get(&relation);
+-        let mut rank = 0usize;
++        let owner = self.births.relations.get(&relation).ok_or(DurabilityError::Protocol { offset: 0, reason: "missing relation lineage" })?;
++        if !Arc::ptr_eq(&self.rows.root, &self.births.head) {
++            return Err(DurabilityError::Protocol { offset: 0, reason: "foreign B1 lineage" });
++        }
+         kernel_durability::SourceIssuedCheckpointRows::visit_handles(self, relation, &mut |handle| {
+-            let birth = if same_checkpoint {
+-                match ranks {
+-                    Some(ranks) => ranks.get(rank),
+-                    None => Some(self.births.checkpoint.revision()),
+-                }
+-            } else {
+-                self.births.origin(relation, handle)
+-            }.ok_or(DurabilityError::Protocol {offset: 0,
+-                reason: "B1 handle missing source-issued birth proof"})?;
+-            rank += 1;
+-            let coordinates = self.births.coordinate_owner1084(relation, handle)
+-                .map_or(&[] as &[kernel_model::CarrierSemanticCoordinate], |keys| keys.as_ref());
++            let birth = owner.births.get(handle);
++            let coordinates = owner.coordinates.get(&handle).map_or(&[][..], |keys| keys.as_ref());
+             if birth > self.rows.root.revision() {
+                 return Err(DurabilityError::Protocol {offset: 0,
+                     reason: "Carrier birth after pinned checkpoint head"});
+@@ -3260,6 +3257,13 @@
+ }
+ 
+ impl SourceNativeMigrationLineage619 {
++    #[cfg(test)]
++    pub(crate) fn shares_relation_lineage1098(&self, relation: SemanticId) -> bool {
++        match (self.source_births1086.relations.get(&relation),self.births.relations.get(&relation)) {
++            (Some(source),Some(target)) => Arc::ptr_eq(source,target), _ => false,
++        }
++    }
++
+     pub(crate) fn birth619(
+         &self,
+         relation: SemanticId,
+@@ -3288,7 +3292,7 @@
+     ) -> Result<SourceNativeMigrationLineage619, DurableRuntimeCommitError> {
+         let (source, source_births) = self.pin_native_migration_source1086()?;
+         let issued = self.prepare_source_native_migration_lineage_at1086(source, source_births,
+-            program, target_revision, None, None)?;
++            program, target_revision, None, None, false)?;
+         let (live, lineage) = self.pin_native_migration_source1086()?;
+         if !Arc::ptr_eq(&live.root, &issued.prepared.source.root)
+             || !lineage.same_authority1086(&issued.source_births1086) {
+@@ -3317,9 +3321,10 @@
+         target_revision: RevisionId,
+         previous: Option<&CertifiedMigrationRetry1089>,
+         suffix: Option<&[Arc<DurableRevisionEffectRecord>]>,
++        sparse_required: bool,
+     ) -> Result<SourceNativeMigrationLineage619, DurableRuntimeCommitError> {
+         let (prepared, target) = self.prepare_source_native_migration_target_at1086(
+-            source, program, target_revision, previous, suffix, Some(&source_births))?;
++            source, program, target_revision, previous, suffix, Some(&source_births), sparse_required)?;
+         Ok(SourceNativeMigrationLineage619 { prepared,
+             births: target.ok_or(PhysicalExecutionError::InvalidRevisionTransition)?,
+             source_births1086: source_births })
+@@ -3396,10 +3401,9 @@
+         Ok((pinned.revision_id(), pinned.source_semantic_context460().schema.revision.raw(), found))
+     }
+ 
+-    /// Optimistically catch up to a newer HEAD of the exact prepared schema.
+-    /// The final retry of the supported scalar class retains one FIFO turn
+-    /// from capture to publication (zero additional admission credit). Other
+-    /// classes stay optimistic. No bounded writer-pause guarantee.
++    /// Supported scalar migrations open a finite positive causal-credit lease
++    /// at first capture. The same FIFO owner fences the residual publication;
++    /// no additional row authority or optimistic retry spin for unsupported work.
+     pub fn migrate_schema_online1086(
+         &self,
+         transaction_id: ClientTransactionId,
+@@ -3438,15 +3442,12 @@
+             program, complement, 3, false, |_, _| {}, observer)
+     }
+ 
+-    /// Zero-credit progress reservation. This class excludes Query rewrites,
+-    /// object/field/model-rule and materialization work. It does NOT establish
+-    /// a bound on wall-clock writer interruption: full descriptor serialization
+-    /// and fsync still scale with the source. Only the final retry is fenced.
+     fn with_migration_store1092<T>(&self, held: Option<&DurableAdmissionTurn1090<'_, DurableRevisionStore>>,
++        lease: Option<&MigrationAdmissionLease1098<'_,DurableRevisionStore>>,
+         f: impl FnOnce(&mut DurableRevisionStore) -> Result<T, DurabilityError>) -> Result<T, DurabilityError> {
+         let temporary;
+         let ticket = if let Some(ticket) = held { ticket }
+-            else { temporary = self.durability.enter1091(); &temporary };
++            else { temporary = lease.map_or_else(|| self.durability.enter1091(), |lease| lease.enter1098()); &temporary };
+         let mut store = ticket.lock_store1091().map_err(|_| DurabilityError::Poisoned)?;
+         f(&mut store)
+     }
+@@ -3454,6 +3455,7 @@
+     fn migration_progress_class1091(
+         source: &RuntimeRevisionSnapshot<kernel_revision::RowlessRevisionCandidate>,
+         program: &kernel_transport::SchemaMigrationProgram,
++        registry: &kernel_semantics::SemanticRegistry,
+     ) -> bool {
+         let scalar = |schema: &kernel_schema::Schema| {
+             schema.fields().next().is_none() && schema.objects().next().is_none()
+@@ -3463,18 +3465,49 @@
+                         kernel_schema::ScalarType::Unit | kernel_schema::ScalarType::Bool |
+                         kernel_schema::ScalarType::I64 | kernel_schema::ScalarType::F64))))
+         };
+-        source.root().materializations().is_empty()
++        if !(source.root().materializations().is_empty()
++            && source.root().durable_physical_artifact_specs().iter().all(|a| matches!(a, DurablePhysicalArtifactSpec::RelationLayout { .. }))
+             && scalar(&source.source_semantic_context460().schema)
+             && scalar(&program.target().schema)
+             && program.field_rewrites().is_empty()
+             && program.relation_rewrites().iter().all(|rewrite|
+-                matches!(rewrite, kernel_transport::MigrationRelationRewrite::Rows(_)))
++                matches!(rewrite, kernel_transport::MigrationRelationRewrite::Rows(_)))) { return false; }
++        let Ok(transport) = program.verify(source.source_semantic_context460(), registry) else { return false; };
++        // A changed Passthrough canonicalizer requires an initial B1 scan even
++        // on retry. Do not admit that class to the residual fence.
++        transport.target().schema.relations().all(|definition| match transport.relation_slice(definition.id) {
++            Some(kernel_transport::MigrationRelationSlice::Passthrough { relation }) => {
++                let Some(old) = transport.source().schema.relation(relation) else { return false; };
++                if old.columns != definition.columns || old.semantics != definition.semantics { return false; }
++                let eqs = match &definition.semantics {
++                    kernel_schema::RelationSemantics::Set { column_equivalences }
++                    | kernel_schema::RelationSemantics::Bag { column_equivalences } => column_equivalences,
++                };
++                eqs.iter().all(|id| registry.compile_equivalence(transport.source(), *id).ok()
++                    .zip(registry.compile_equivalence(transport.target(), *id).ok()).is_some_and(|(a,b)| a == b))
++            }
++            Some(kernel_transport::MigrationRelationSlice::RowLocal { .. }) => true,
++            _ => false,
++        })
++    }
++
++    #[cfg(test)]
++    pub(crate) fn test_lease_remaining1098(&self) -> Option<(usize,usize,u64,usize)> {
++        self.durability.lane1098().lease.as_ref().map(|l| {
++            let c = l.remaining; (c.records,c.coordinates,c.bytes,c.work)
++        })
++    }
++    #[cfg(test)]
++    pub(crate) fn test_lease_parked1098(&self) -> bool {
++        let lane = self.durability.lane1098();
++        !lane.active && lane.lease.as_ref().is_some_and(|l| l.closed)
+     }
+ 
+     #[cfg(test)]
+     pub(crate) fn test_durable_queue_depth1091(&self) -> u64 {
+         use std::sync::atomic::Ordering::SeqCst;
+         self.durability.next.load(SeqCst).wrapping_sub(self.durability.serving.load(SeqCst))
++            + u64::from(self.durability.lane1098().holder)
+     }
+ 
+     #[cfg(test)]
+@@ -3498,7 +3531,7 @@
+         program: &kernel_transport::SchemaMigrationProgram,
+         migration_complement: &DurableMigrationComplement,
+         max_attempts: usize,
+-        reserve_final_retry: bool,
++        positive_progress: bool,
+         mut after_capture: impl FnMut(usize, &SourceNativeMigrationTarget618),
+         mut publication_observer: impl FnMut(bool, &RuntimeRevisionSnapshot<kernel_revision::RowlessRevisionCandidate>),
+     ) -> Result<DurableRuntimeCommitOutcome, DurableRuntimeCommitError> {
+@@ -3509,8 +3542,9 @@
+         let mut previous: Option<CertifiedMigrationRetry1089> = None;
+         let mut stage_reuse1093 = None;
+         let mut reservation = None;
++        let mut lease: Option<MigrationAdmissionLease1098<'_,DurableRevisionStore>> = None;
+         for attempt in 0..max_attempts.max(1) {
+-        let mut turn = Some(self.durability.enter1091());
++        let mut turn = Some(lease.as_ref().map_or_else(|| self.durability.enter1091(), |lease| lease.enter1098()));
+         let (source, source_births, target_revision, suffix, mut binding, fenced) = {
+             let mut durable = turn.as_ref().unwrap().lock_store1091().map_err(|_| {
+                 DurableRuntimeCommitError::PrepareDurability(DurabilityError::Poisoned)
+@@ -3561,12 +3595,16 @@
+                     .ok_or(DurableRuntimeCommitError::SchemaAwareTransitionUnavailable { revision: start })?)
+             } else { None };
+             let binding = durable.pin_migration_prepare1090().map_err(DurableRuntimeCommitError::PrepareDurability)?;
+-            let fenced = reserve_final_retry && fixed_target.is_none() && attempt > 0
+-                && attempt + 1 == max_attempts && Self::migration_progress_class1091(&source, program);
++            if positive_progress && fixed_target.is_none() && attempt == 0
++                && Self::migration_progress_class1091(&source, program, &self.registry) {
++                let fanout = program.target().schema.relations().count().saturating_add(source.root().materializations().len());
++                lease = Some(self.durability.begin_lease1098(turn.as_ref().unwrap(), fanout));
++            }
++            let fenced = lease.is_some() && attempt > 0;
+             (source, source_births, target_revision, suffix, binding, fenced)
+         };
+         if !fenced { drop(turn.take()); }
+-        let _reservation_phase = fenced.then(|| cfmd_allocator::AllocationPhase::start("migration1091_progress_reservation"));
++        let _reservation_phase = fenced.then(|| cfmd_allocator::AllocationPhase::start("migration1098_residual_fence"));
+         if let Some(records) = &suffix {
+             let _phase = cfmd_allocator::AllocationPhase::start("migration1090_suffix_budget");
+             let fanout = program.target().schema.relations().count()
+@@ -3577,10 +3615,10 @@
+         }
+         let issued = match self.prepare_source_native_migration_lineage_at1086(
+             source, source_births, program, target_revision,
+-            previous.as_ref(), suffix.as_deref()) {
++            previous.as_ref(), suffix.as_deref(), fenced) {
+             Ok(issued) => issued,
+             Err(preflight_error) => {
+-                let durable = turn.get_or_insert_with(|| self.durability.enter1091()).lock_store1091().map_err(|_| {
++                let durable = turn.get_or_insert_with(|| lease.as_ref().map_or_else(|| self.durability.enter1091(), |lease| lease.enter1098())).lock_store1091().map_err(|_| {
+                     DurableRuntimeCommitError::PrepareDurability(DurabilityError::Poisoned)
+                 })?;
+                 if let Some(committed) = durable.transaction_intent(transaction_id) {
+@@ -3656,18 +3694,19 @@
+                 turn = Some(self.durability.enter1091());
+             }
+             // Optimistic online staging uses a separate turn per bounded write.
+-            let mut reserved = self.with_migration_store1092(turn.as_ref(), |store|
++            let mut reserved = self.with_migration_store1092(turn.as_ref(), lease.as_ref(), |store|
+                 store.reserve_migration_extent1092(&mut binding, encoded))
+                 .map_err(DurableRuntimeCommitError::PrepareDurability)?;
+-            while !self.with_migration_store1092(turn.as_ref(), |store|
++            while !self.with_migration_store1092(turn.as_ref(), lease.as_ref(), |store|
+                 store.write_migration_extent_chunk1092(&mut reserved))
+                 .map_err(DurableRuntimeCommitError::PrepareDurability)? {}
+             let mut synced = reserved.finish().map_err(DurableRuntimeCommitError::PrepareDurability)?;
+             stage_reuse1093 = synced.take_reuse1093();
+             Ok(synced)
+         })();
++        if let Some(lease) = &lease { lease.close1098(); }
+         let _publication_phase = cfmd_allocator::AllocationPhase::start("migration1090_publication_ticket");
+-        let mut durable = turn.get_or_insert_with(|| self.durability.enter1091()).lock_store1091().map_err(|_| {
++        let mut durable = turn.get_or_insert_with(|| lease.as_ref().map_or_else(|| self.durability.enter1091(), |lease| lease.enter1098())).lock_store1091().map_err(|_| {
+             DurableRuntimeCommitError::PrepareDurability(DurabilityError::Poisoned)
+         })?;
+         if let Some(committed) = durable.transaction_intent(transaction_id) {
+@@ -3703,12 +3742,15 @@
+             || !history.same_authority1086(&issued.source_births1086)
+             || !durable.migration_prepare_matches1090(&binding)
+         {
+-            if fixed_target.is_none() && attempt + 1 < max_attempts {
++            if fixed_target.is_none() && attempt + 1 < max_attempts && (!positive_progress || lease.is_some()) {
+                 let advanced = durable.durable_head() > issued.prepared.source.source_revision_id460();
+                 drop(live);
+                 drop(births);
+                 drop(durable);
+                 drop(turn.take());
++                if !advanced && lease.is_some() {
++                    return Err(DurableRuntimeCommitError::SchemaAwareTransitionUnavailable { revision: issued.prepared.source.source_revision_id460() });
++                }
+                 if advanced {
+                     previous = Some(CertifiedMigrationRetry1089 {
+                         preimages: row_local_preimages718,
+@@ -3801,6 +3843,7 @@
+         drop(births);
+         drop(durable);
+         drop(turn.take());
++        drop(lease.take());
+         drop(_reservation_phase);
+         self.publish_verified_schema_epoch_transport(source_context, program.clone(), transport);
+         self.revision_publication.notify_revision_published();
+@@ -3822,7 +3865,7 @@
+         target_revision: RevisionId,
+     ) -> Result<SourceNativeMigrationTarget618, DurableRuntimeCommitError> {
+         let source = self.cell.snapshot()?;
+-        self.prepare_source_native_migration_target_at1086(source, program, target_revision, None, None, None)
++        self.prepare_source_native_migration_target_at1086(source, program, target_revision, None, None, None, false)
+             .map(|(prepared, _)| prepared)
+     }
+ 
+@@ -3834,6 +3877,7 @@
+         previous: Option<&CertifiedMigrationRetry1089>,
+         suffix: Option<&[Arc<DurableRevisionEffectRecord>]>,
+         source_births: Option<&CheckpointCarrierOrigins382>,
++        sparse_required: bool,
+     ) -> Result<(SourceNativeMigrationTarget618, Option<CheckpointCarrierOrigins382>), DurableRuntimeCommitError> {
+         let source_revision = source.source_revision_id460();
+         if source_revision.raw().checked_add(1).map(RevisionId::new)
+@@ -3844,6 +3888,9 @@
+         let transport = Arc::new(program
+             .verify(source.source_semantic_context460(), &self.registry)
+             .map_err(DurableRuntimeCommitError::MigrationTransport)?);
++        if sparse_required && (previous.is_none() || suffix.is_none_or(|records| records.is_empty())) {
++            return Err(DurableRuntimeCommitError::SchemaAwareTransitionUnavailable { revision: source_revision });
++        }
+         let non_relation = source.source_non_relation_state462()
+             .ok_or(PhysicalExecutionError::InvalidRevisionTransition)?;
+         let non_relation = transport.transport_non_relation_state(&non_relation)
+@@ -3868,6 +3915,9 @@
+             }
+             _ => None,
+         };
++        if sparse_required && delta.is_none() {
++            return Err(DurableRuntimeCommitError::SchemaAwareTransitionUnavailable { revision: source_revision });
++        }
+         let (semantic, admitted_vmf) = if let Some(delta) = delta {
+             let _phase = cfmd_allocator::AllocationPhase::start("migration1089_semantic_sparse");
+             let prior = previous.ok_or(PhysicalExecutionError::InvalidRevisionTransition)?;
+@@ -6496,7 +6546,7 @@
+             return Err(PhysicalExecutionError::DuplicateRelationMutation(pair[0].relation).into());
+         }
+         {
+-            let durability = self.durability.lock().map_err(|_| {
++            let durability = self.durability.lock_supported1098().map_err(|_| {
+                 if let Ok(mut state) = self.cell.root.write() {
+                     *state = RuntimeRevisionCellState::RecoveryRequired;
+                 }
+@@ -6957,7 +7007,10 @@
+             }
+         }).collect::<Vec<_>>();
+         drop(source);
+-        let mut store = self.durability.lock().map_err(|_| {
++        let admitted = model_delta.is_empty() && !cascade_issuer && !exact_object_source540
++            && remote_adoption569.is_none() && relational.is_empty() && guard.is_none()
++            && mutations.iter().all(|mutation| mutation.object_field_writes.is_empty());
++        let mut store = self.durability.lock_mode1098(admitted).map_err(|_| {
+             if let Ok(mut state) = self.cell.root.write() {
+                 *state = RuntimeRevisionCellState::RecoveryRequired;
+             }
+@@ -7014,13 +7067,13 @@
+                 });
+             }
+         }
+-        self.cell.commit_combined_from_issued_source_with_adoption569(
++        let result = self.cell.commit_combined_from_issued_source_with_adoption569(
+             transaction_id,
+             &realized,
+             target,
+             &self.registry,
+             (!model_delta.is_empty()).then_some((model_delta, &inverse)),
+-            &mut *store,
++            &mut store,
+             births.as_mut(),
+             Some(&issued),
+             Some(original_mutations),
+@@ -7032,7 +7085,13 @@
+                 &issued.provenance.0, original_model_delta,
+             )),
+             remote_adoption569,
+-        ).map(|receipt| {
++        );
++        drop(births);
++        if result.as_ref().is_err_and(admission_exhausted1098) {
++            store.park1098();
++            return Err(PhysicalExecutionError::StalePreparedTransition.into());
++        }
++        result.map(|receipt| {
+             // Publish a wake ONLY after the single WAL + Physical/B1 head has
+             // committed. Retried or conflicting txids returned earlier do not wake.
+             let relations = original_mutations.iter().map(|m| m.relation).collect::<Vec<_>>();
+@@ -9169,133 +9228,53 @@
+     Ok((root, checked))
+ }
+ 
+-/// A certified rank-to-birth function with two physical encodings of the
+-/// same immutable information. Adjacent equal epochs are compressed without
+-/// changing source-bound handle authority or introducing a row representation.
+-#[derive(Debug, Clone)]
+-enum RankedBirthEpochs {
+-    Dense(Arc<[RevisionId]>),
+-    Runs {
+-        len: usize,
+-        starts: Arc<[(usize, RevisionId)]>,
+-    },
+-}
+-
+-impl RankedBirthEpochs {
+-    fn from_dense(births: Vec<RevisionId>) -> Self {
+-        let mut starts = Vec::new();
+-        let mut previous = None;
+-        let dense_bytes = births
+-            .len()
+-            .saturating_mul(std::mem::size_of::<RevisionId>());
+-        let run_bytes = std::mem::size_of::<(usize, RevisionId)>();
+-        for (rank, &birth) in births.iter().enumerate() {
+-            if previous != Some(birth) {
+-                // Once the runs would use as much space as dense ranks,
+-                // further observations cannot make run encoding cheaper.
+-                if starts.len().saturating_add(1).saturating_mul(run_bytes) >= dense_bytes {
+-                    return Self::Dense(Arc::from(births));
+-                }
+-                starts.push((rank, birth));
+-                previous = Some(birth);
+-            }
+-        }
+-        Self::Runs {
+-            len: births.len(),
+-            starts: Arc::from(starts),
+-        }
+-    }
+-
+-    fn from_exact_stream<E>(len: usize, mut birth_at: impl FnMut(usize) -> Result<RevisionId, E>)
+-        -> Result<Self, E>
+-    {
+-        let mut starts = Vec::new();
+-        let dense_bytes = len.saturating_mul(std::mem::size_of::<RevisionId>());
+-        let run_bytes = std::mem::size_of::<(usize, RevisionId)>();
+-        let mut previous = None;
+-        for rank in 0..len {
+-            let birth = birth_at(rank)?;
+-            if previous == Some(birth) {
+-                continue;
+-            }
+-            if starts.len().saturating_add(1).saturating_mul(run_bytes) >= dense_bytes {
+-                let mut dense = Vec::with_capacity(len);
+-                for (i, &(_, run_birth)) in starts.iter().enumerate() {
+-                    let end = starts.get(i + 1).map_or(rank, |&(start, _)| start);
+-                    dense.resize(end, run_birth);
+-                }
+-                dense.push(birth);
+-                for next in rank + 1..len {
+-                    dense.push(birth_at(next)?);
+-                }
+-                return Ok(Self::Dense(Arc::from(dense)));
+-            }
+-            starts.push((rank, birth));
+-            previous = Some(birth);
+-        }
+-        Ok(Self::Runs { len, starts: Arc::from(starts) })
+-    }
+-
+-    fn get(&self, rank: usize) -> Option<RevisionId> {
+-        match self {
+-            Self::Dense(births) => births.get(rank).copied(),
+-            Self::Runs { len, starts } => {
+-                if rank >= *len {
+-                    return None;
+-                }
+-                let end = starts.partition_point(|(start, _)| *start <= rank);
+-                end.checked_sub(1)
+-                    .and_then(|index| starts.get(index).map(|(_, birth)| *birth))
+-            }
+-        }
+-    }
+-
+-    fn len1072(&self) -> usize {
+-        match self {
+-            Self::Dense(births) => births.len(),
+-            Self::Runs { len, .. } => *len,
+-        }
+-    }
+-
+-    fn iter1072(&self) -> impl ExactSizeIterator<Item = Option<RevisionId>> + '_ {
+-        let mut run = 0usize;
+-        (0..self.len1072()).map(move |rank| match self {
+-            Self::Dense(births) => births.get(rank).copied(),
+-            Self::Runs { starts, .. } => {
+-                if starts.get(run + 1).is_some_and(|(start, _)| *start == rank) {
+-                    run += 1;
+-                }
+-                starts.get(run).filter(|(start, _)| *start <= rank).map(|(_, birth)| *birth)
+-            }
+-        })
+-    }
+-
+-    #[cfg(test)]
+-    fn retained_bytes(&self) -> usize {
+-        match self {
+-            Self::Dense(births) => births.len() * std::mem::size_of::<RevisionId>(),
+-            Self::Runs { starts, .. } => starts.len() * std::mem::size_of::<(usize, RevisionId)>(),
+-        }
+-    }
+-}
+-
+-/// Immutable checkpoint birth basis plus a persistent exact WAL override.
+-/// Speculative publication clones root handles, not the accumulated tail.
+-/// A tombstone shadows a checkpoint occurrence; a live override carries its
+-/// original birth and current keys.
+-type CarrierOriginKey1084 = (SemanticId, kernel_types::StableRowHandle);
+ type CarrierOriginKeys1084 = Arc<[kernel_model::CarrierSemanticCoordinate]>;
+ #[derive(Debug, Clone)]
+-struct LiveCarrierOrigin1084 {
+-    birth: RevisionId,
+-    keys: CarrierOriginKeys1084,
+-}
++struct RelationLineage1098 {
++    births: GammaBirthColumn404,
++    coordinates: PersistentOrdMap<kernel_types::StableRowHandle, CarrierOriginKeys1084>,
++}
++impl RelationLineage1098 {
++    fn uniform(epoch: RevisionId) -> Self {
++        Self { births: GammaBirthColumn404::Uniform(epoch), coordinates: PersistentOrdMap::default() }
++    }
++
++    fn from_exact(
++        leaf: &crate::DirectRelationRoot,
++        epoch: RevisionId,
++        entries: impl IntoIterator<Item = Result<(kernel_types::StableRowHandle, RevisionId, CarrierOriginKeys1084), RuntimeRecoveryError>>,
++    ) -> Result<Self, RuntimeRecoveryError> {
++        let mut handles = leaf.occurrence().iter_occurrence_handles_in_logical_order();
++        let mut default = None;
++        let mut overrides = Vec::new_in(cfmd_allocator::MetadataAllocation);
++        let mut coordinates = Vec::new_in(cfmd_allocator::MetadataAllocation);
++        for entry in entries {
++            let (handle, birth, keys) = entry?;
++            if handles.next() != Some(handle) || birth > epoch {
++                return Err(RuntimeRecoveryError::BaseRevisionMismatch);
++            }
++            if birth != *default.get_or_insert(birth) { overrides.push((handle, birth)); }
++            if !keys.is_empty() { coordinates.push((handle, keys)); }
++        }
++        if handles.next().is_some() { return Err(RuntimeRecoveryError::BaseRevisionMismatch); }
++        let default = default.unwrap_or(epoch);
++        let births = if overrides.is_empty() { GammaBirthColumn404::Uniform(default) } else {
++            overrides.sort_unstable_by_key(|(handle, _)| *handle);
++            GammaBirthColumn404::Sparse { default, overrides: PersistentOrdMap::from_sorted_unique_in1059(overrides)
++                .ok_or(RuntimeRecoveryError::BaseRevisionMismatch)? }
++        };
++        coordinates.sort_unstable_by_key(|(handle, _)| *handle);
++        Ok(Self { births, coordinates: PersistentOrdMap::from_sorted_unique_in1059(coordinates)
++            .ok_or(RuntimeRecoveryError::BaseRevisionMismatch)? })
++    }
++}
++
++/// The only live membership authority is the current B1 root. Birth and
++/// coordinate pages are immutable sparse metadata keyed by full stable handle.
+ #[derive(Debug, Clone)]
+ pub(crate) struct CheckpointCarrierOrigins382 {
+-    checkpoint: Arc<crate::DirectRelationSetRoot>,
+-    provenance: Arc<BTreeMap<SemanticId, RankedBirthEpochs>>,
+-    checkpoint_coordinates: Arc<BTreeMap<CarrierOriginKey1084, CarrierOriginKeys1084>>,
+-    overrides: PersistentOrdMap<CarrierOriginKey1084, Option<LiveCarrierOrigin1084>>,
++    head: Arc<crate::DirectRelationSetRoot>,
++    relations: PersistentOrdMap<SemanticId, Arc<RelationLineage1098>>,
+ }
+ 
+ /// One authenticated finite-handle Update, bound to a serving root.
+@@ -9311,257 +9290,164 @@
+ 
+ impl CheckpointCarrierOrigins382 {
+     fn same_authority1086(&self, other: &Self) -> bool {
+-        Arc::ptr_eq(&self.checkpoint, &other.checkpoint)
+-            && Arc::ptr_eq(&self.provenance, &other.provenance)
+-            && Arc::ptr_eq(&self.checkpoint_coordinates, &other.checkpoint_coordinates)
+-            && self.overrides.shares_root_with(&other.overrides)
+-    }
+-
+-    /// Stage the exact checkpoint-relative lineage claimed by the already
+-    /// authenticated bootstrap. This value is PRIVATE to cold preparation:
+-    /// the final issuer must pass the independent writable scan before either
+-    /// its physical root or this origin map can enter a runtime.
++        Arc::ptr_eq(&self.head, &other.head) && self.relations.shares_root_with(&other.relations)
++    }
++
+     fn from_provisional_bootstrap1084(
+         root: Arc<crate::DirectRelationSetRoot>,
+         proposal: &kernel_durability::CheckpointBootstrapProposal,
+     ) -> Result<Self, RuntimeRecoveryError> {
+-        if root.revision() != proposal.revision()
+-            || root.semantic_context() != proposal.semantic_context() {
++        if root.revision() != proposal.revision() || root.semantic_context() != proposal.semantic_context() {
+             return Err(RuntimeRecoveryError::BaseRevisionMismatch);
+         }
+-        let mut provenance = BTreeMap::new();
+-        let mut coordinates = BTreeMap::new();
++        let mut relations = PersistentOrdMap::default();
+         for definition in root.semantic_context().schema.relations() {
+             let relation = definition.id;
+             let leaf = root.relation(relation).ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
+-            let count = leaf.occurrence().occurrence_count();
+-            if proposal.cardinality(relation).unwrap_or(0) != count {
++            if proposal.cardinality(relation).unwrap_or(0) != leaf.occurrence().occurrence_count() {
+                 return Err(RuntimeRecoveryError::BaseRevisionMismatch);
+             }
+-            let entries = proposal.provenance().get(&relation);
+-            if entries.is_some_and(|entries| entries.len() != count) {
+-                return Err(RuntimeRecoveryError::BaseRevisionMismatch);
+-            }
+-            let ranks = RankedBirthEpochs::from_exact_stream(count, |rank| {
+-                let Some(entry) = entries.map(|entries| &entries[rank]) else {
+-                    return Ok::<_, RuntimeRecoveryError>(proposal.revision());
+-                };
+-                if entry.source_revision > proposal.revision() {
+-                    return Err(RuntimeRecoveryError::BaseRevisionMismatch);
+-                }
+-                if !entry.coordinates.is_empty() {
+-                    coordinates.insert((relation, entry.handle), Arc::clone(&entry.coordinates));
+-                }
+-                Ok(entry.source_revision)
+-            })?;
+-            provenance.insert(relation, ranks);
+-        }
+-        Ok(Self {
+-            checkpoint: root,
+-            provenance: Arc::new(provenance),
+-            checkpoint_coordinates: Arc::new(coordinates),
+-            overrides: PersistentOrdMap::default(),
+-        })
+-    }
+-
+-    /// This constructor consumes a source-issued certificate, not arbitrary
+-    /// provenance. Its B1 rank equality and checkpoint-epoch source binding
+-    /// have already been independently checked at durable admission.
++            let owner = match proposal.provenance().get(&relation) {
++                Some(entries) => RelationLineage1098::from_exact(leaf, root.revision(), entries.iter().map(|e|
++                    Ok((e.handle, e.source_revision, Arc::clone(&e.coordinates)))))?,
++                None => RelationLineage1098::uniform(root.revision()),
++            };
++            relations.insert(relation, Arc::new(owner));
++        }
++        if proposal.provenance().keys().any(|id| !relations.contains_key(id)) {
++            return Err(RuntimeRecoveryError::BaseRevisionMismatch);
++        }
++        Ok(Self { head: root, relations })
++    }
++
+     fn from_admitted389(
+         root: Arc<crate::DirectRelationSetRoot>,
+         admitted: crate::direct_relation_root::AdmittedCheckpointLineage389,
+     ) -> Result<Self, RuntimeRecoveryError> {
+-        let (births, coordinates) = admitted.into_lineage_for_root458(&root)?;
+-        Ok(Self {
+-            checkpoint: root,
+-            provenance: Arc::new(births
+-                .into_iter()
+-                .map(|(relation, ranks)| (relation, RankedBirthEpochs::from_dense(ranks)))
+-                .collect()),
+-            checkpoint_coordinates: Arc::new(coordinates),
+-            overrides: PersistentOrdMap::default(),
+-        })
++        let (mut births, mut coordinates) = admitted.into_lineage_for_root458(&root)?;
++        let mut relations = PersistentOrdMap::default();
++        for definition in root.semantic_context().schema.relations() {
++            let relation = definition.id;
++            let leaf = root.relation(relation).ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
++            let ranks = births.remove(&relation).ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
++            if ranks.len() != leaf.occurrence().occurrence_count() { return Err(RuntimeRecoveryError::BaseRevisionMismatch); }
++            let owner = RelationLineage1098::from_exact(leaf, root.revision(),
++                leaf.occurrence().iter_occurrence_handles_in_logical_order().zip(ranks).map(|(handle,birth)|
++                    Ok((handle,birth,coordinates.remove(&(relation,handle)).unwrap_or_else(|| Arc::from([]))))))?;
++            relations.insert(relation, Arc::new(owner));
++        }
++        if !births.is_empty() || !coordinates.is_empty() { return Err(RuntimeRecoveryError::BaseRevisionMismatch); }
++        Ok(Self { head: root, relations })
+     }
+ 
+     pub(crate) fn new(
+         root: Arc<crate::DirectRelationSetRoot>,
+-        provenance: BTreeMap<SemanticId, Vec<kernel_durability::SourceNativeOccurrence>>,
++        mut provenance: BTreeMap<SemanticId, Vec<kernel_durability::SourceNativeOccurrence>>,
+     ) -> Result<Self, RuntimeRecoveryError> {
+-        let mut birth_ranks = BTreeMap::new();
+-        let mut coordinates = BTreeMap::new();
+-        for (relation, occurrences) in provenance {
+-            let physical = root.relation(relation).ok_or(DurabilityError::Protocol {
+-                offset: 0,
+-                reason: "checkpoint birth relation has no physical authority",
+-            })?;
+-            let mut handles = physical
+-                .occurrence()
+-                .iter_occurrence_handles_in_logical_order();
+-            let mut births = Vec::with_capacity(occurrences.len());
+-            for occurrence in occurrences {
+-                if handles.next() != Some(occurrence.handle)
+-                    || occurrence.source_revision > root.revision()
+-                {
+-                    return Err(DurabilityError::Protocol {
+-                        offset: 0,
+-                        reason: "checkpoint birth order or epoch differs from certified B1",
+-                    }
+-                    .into());
+-                }
+-                births.push(occurrence.source_revision);
+-                if !occurrence.coordinates.is_empty() {
+-                    coordinates.insert((relation, occurrence.handle), occurrence.coordinates);
+-                }
+-            }
+-            if handles.next().is_some() {
+-                return Err(DurabilityError::Protocol {
+-                    offset: 0,
+-                    reason: "checkpoint birth rank count differs from certified B1",
+-                }
+-                .into());
+-            }
+-            birth_ranks.insert(relation, RankedBirthEpochs::from_dense(births));
+-        }
+-        Ok(Self {
+-            checkpoint: root,
+-            provenance: Arc::new(birth_ranks),
+-            checkpoint_coordinates: Arc::new(coordinates),
+-            overrides: PersistentOrdMap::default(),
+-        })
++        let mut relations = PersistentOrdMap::default();
++        for definition in root.semantic_context().schema.relations() {
++            let relation = definition.id;
++            let leaf = root.relation(relation).ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
++            let owner = match provenance.remove(&relation) {
++                Some(entries) => RelationLineage1098::from_exact(leaf, root.revision(), entries.into_iter().map(|e|
++                    Ok((e.handle, e.source_revision, e.coordinates))))?,
++                None => RelationLineage1098::uniform(root.revision()),
++            };
++            relations.insert(relation, Arc::new(owner));
++        }
++        if !provenance.is_empty() { return Err(RuntimeRecoveryError::BaseRevisionMismatch); }
++        Ok(Self { head: root, relations })
+     }
+ 
+     #[cfg(test)]
+     pub(crate) fn retained_birth_bytes388(&self) -> usize {
+-        self.provenance
+-            .values()
+-            .map(RankedBirthEpochs::retained_bytes)
+-            .sum()
+-    }
+-
+-    /// The independently decoded FullRevision target owns birth metadata until
+-    /// its rows are consumed. Check each target handle against the admitted
+-    /// physical B1 and retain only rank->birth, never a second row catalog.
++        self.relations.values().map(|owner| match &owner.births {
++            GammaBirthColumn404::Uniform(_) => std::mem::size_of::<RevisionId>(),
++            GammaBirthColumn404::Sparse { overrides, .. } => std::mem::size_of::<RevisionId>()
++                + overrides.len() * std::mem::size_of::<(kernel_types::StableRowHandle, RevisionId)>(),
++        }).sum()
++    }
++
+     fn from_full_target392(
+         physical: Arc<crate::DirectRelationSetRoot>,
+         target: &kernel_revision::Revision,
+     ) -> Result<Self, RuntimeRecoveryError> {
+-        if target.id() != physical.revision()
+-            || target.semantic_context() != physical.semantic_context()
+-        {
++        if target.id() != physical.revision() || target.semantic_context() != physical.semantic_context() {
+             return Err(RuntimeRecoveryError::BaseRevisionMismatch);
+         }
+-        let mut provenance = BTreeMap::new();
+-        let mut coordinates = BTreeMap::new();
++        let mut relations = PersistentOrdMap::default();
+         for definition in target.semantic_context().schema.relations() {
+             let relation = definition.id;
+-            let source = physical
+-                .relation(relation)
+-                .ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
++            let leaf = physical.relation(relation).ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
+             let rows = target.state().model.relations.get_shared(&relation);
+-            let mut handles = source
+-                .occurrence()
+-                .iter_occurrence_handles_in_logical_order();
+             let len = rows.map_or(0, kernel_model::SharedRelationRows::len);
+-            let births = RankedBirthEpochs::from_exact_stream(len, |rank| {
+-                let (handle, birth) = match rows {
++            let owner = RelationLineage1098::from_exact(leaf, target.id(), (0..len).map(|rank| {
++                match rows {
+                     Some(rows) if rows.is_carrier_owned() => {
+-                        let carrier = rows
+-                            .carrier_at(rank)
+-                            .ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
+-                        if !carrier.semantic_coordinates().is_empty() {
+-                            coordinates.insert((relation, carrier.occurrence()),
+-                                Arc::from(carrier.semantic_coordinates()));
++                        let carrier = rows.carrier_at(rank).ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
++                        if carrier.owner() != kernel_model::CarrierOwner::Relation(relation) {
++                            return Err(RuntimeRecoveryError::BaseRevisionMismatch);
+                         }
+-                        (carrier.occurrence(), carrier.source_revision())
++                        Ok((carrier.occurrence(), carrier.source_revision(), carrier.semantic_coordinates_arc1084()))
+                     }
+-                    _ => (
+-                        kernel_types::StableRowHandle {
+-                            slot: rank,
+-                            generation: 0,
+-                        },
+-                        target.id(),
+-                    ),
+-                };
+-                if handles.next() != Some(handle) || birth > target.id() {
+-                    return Err(RuntimeRecoveryError::BaseRevisionMismatch);
++                    _ => Ok((kernel_types::StableRowHandle { slot: rank, generation: 0 }, target.id(), Arc::from([]))),
+                 }
+-                Ok::<_, RuntimeRecoveryError>(birth)
+-            })?;
+-            if handles.next().is_some() {
+-                return Err(RuntimeRecoveryError::BaseRevisionMismatch);
+-            }
+-            provenance.insert(relation, births);
+-        }
+-        Ok(Self {
+-            checkpoint: physical,
+-            provenance: Arc::new(provenance),
+-            checkpoint_coordinates: Arc::new(coordinates),
+-            overrides: PersistentOrdMap::default(),
+-        })
+-    }
+-
+-    /// Transfer births of preserved source occurrences and assign migration-epoch
+-    /// births to rewritten target rows, without retaining the old physical root.
++            }))?;
++            relations.insert(relation, Arc::new(owner));
++        }
++        Ok(Self { head: physical, relations })
++    }
++
++    /// Live migration is bound by shared physical/locator authority or exact
++    /// B1 order root. Independent disk recovery explicitly uses its own order audit.
+     fn rebind_migration393(
+         &self,
+         new_root: Arc<crate::DirectRelationSetRoot>,
+         source: &crate::DirectRelationSetRoot,
+         transport: &kernel_transport::SchemaMigrationTransport,
+     ) -> Result<Self, RuntimeRecoveryError> {
+-        let mut provenance = BTreeMap::new();
+-        let mut coordinates = BTreeMap::new();
++        self.rebind_lineage1098(new_root, source, transport,
++            |old,new| new.shares_lineage_order1098(old))
++    }
++
++    fn rebind_recovered_migration1098(
++        &self,
++        new_root: Arc<crate::DirectRelationSetRoot>,
++        source: &crate::DirectRelationSetRoot,
++        transport: &kernel_transport::SchemaMigrationTransport,
++    ) -> Result<Self, RuntimeRecoveryError> {
++        self.rebind_lineage1098(new_root, source, transport, |old,new|
++            old.occurrence().next_occurrence_slot() == new.occurrence().next_occurrence_slot()
++            && old.occurrence().iter_occurrence_handles_in_logical_order().eq(new.occurrence().iter_occurrence_handles_in_logical_order()))
++    }
++
++    fn rebind_lineage1098(
++        &self,
++        new_root: Arc<crate::DirectRelationSetRoot>,
++        source: &crate::DirectRelationSetRoot,
++        transport: &kernel_transport::SchemaMigrationTransport,
++        certify_passthrough: impl Fn(&crate::DirectRelationRoot, &crate::DirectRelationRoot) -> bool,
++    ) -> Result<Self, RuntimeRecoveryError> {
++        if !std::ptr::eq(self.head.as_ref(), source) || new_root.revision() <= source.revision() {
++            return Err(RuntimeRecoveryError::BaseRevisionMismatch);
++        }
++        let mut relations = PersistentOrdMap::default();
+         for definition in new_root.semantic_context().schema.relations() {
+             let relation = definition.id;
+-            let new_leaf = new_root
+-                .relation(relation)
+-                .ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
+-            let births = match transport.relation_slice(relation) {
+-                Some(kernel_transport::MigrationRelationSlice::Passthrough { .. }) => {
+-                    let old_leaf = source
+-                        .relation(relation)
+-                        .ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
+-                    let mut old_handles = old_leaf
+-                        .occurrence()
+-                        .iter_occurrence_handles_in_logical_order();
+-                    let mut new_handles = new_leaf
+-                        .occurrence()
+-                        .iter_occurrence_handles_in_logical_order();
+-                    let len = old_leaf.occurrence().occurrence_count();
+-                    if len != new_leaf.occurrence().occurrence_count() {
+-                        return Err(RuntimeRecoveryError::BaseRevisionMismatch);
+-                    }
+-                    let births = RankedBirthEpochs::from_exact_stream(len, |_| {
+-                        let old = old_handles.next().ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
+-                        let new = new_handles.next().ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
+-                        if old != new { return Err(RuntimeRecoveryError::BaseRevisionMismatch); }
+-                        if let Some(keys) = self.coordinate_owner1084(relation, old).filter(|keys| !keys.is_empty()) {
+-                            coordinates.insert((relation, new), Arc::clone(keys));
+-                        }
+-                        self.origin(relation, old).ok_or(RuntimeRecoveryError::BaseRevisionMismatch)
+-                    })?;
+-                    if old_handles.next().is_some() || new_handles.next().is_some() {
+-                        return Err(RuntimeRecoveryError::BaseRevisionMismatch);
+-                    }
+-                    births
++            let new_leaf = new_root.relation(relation).ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
++            let owner = match transport.relation_slice(relation) {
++                Some(kernel_transport::MigrationRelationSlice::Passthrough { relation: original }) => {
++                    let old = source.relation(original).ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
++                    if !certify_passthrough(old, new_leaf) { return Err(RuntimeRecoveryError::BaseRevisionMismatch); }
++                    Arc::clone(self.relations.get(&original).ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?)
+                 }
+-                Some(
+-                    kernel_transport::MigrationRelationSlice::RowLocal { .. }
+-                    | kernel_transport::MigrationRelationSlice::Query { .. },
+-                ) => {
+-                    let len = new_leaf.occurrence().occurrence_count();
+-                    RankedBirthEpochs::Runs { len, starts: if len == 0 { Arc::from([]) }
+-                        else { Arc::from([(0, new_root.revision())]) } }
+-                }
++                Some(kernel_transport::MigrationRelationSlice::RowLocal { .. } | kernel_transport::MigrationRelationSlice::Query { .. }) =>
++                    Arc::new(RelationLineage1098::uniform(new_root.revision())),
+                 _ => return Err(RuntimeRecoveryError::BaseRevisionMismatch),
+             };
+-            provenance.insert(relation, births);
+-        }
+-        Ok(Self {
+-            checkpoint: new_root,
+-            provenance: Arc::new(provenance),
+-            checkpoint_coordinates: Arc::new(coordinates),
+-            overrides: PersistentOrdMap::default(),
+-        })
++            relations.insert(relation, owner);
++        }
++        Ok(Self { head: new_root, relations })
+     }
+ 
+     /// Canonically bind B1-issued mixed edits to the original retained Carrier
+@@ -9639,28 +9525,10 @@
+         Ok(effect)
+     }
+ 
+-    fn checkpoint_origin1084(&self, relation: SemanticId, handle: kernel_types::StableRowHandle) -> Option<RevisionId> {
+-        let physical = self.checkpoint.relation(relation)?;
+-        let rank = physical.occurrence().logical_position_of_handle(handle)?;
+-        match self.provenance.get(&relation) {
+-            Some(births) => births.get(rank),
+-            None => Some(self.checkpoint.revision()),
+-        }
+-    }
+-    fn coordinate_owner1084(&self, relation: SemanticId, handle: kernel_types::StableRowHandle) -> Option<&CarrierOriginKeys1084> {
+-        match self.overrides.get(&(relation, handle)) {
+-            Some(Some(live)) => Some(&live.keys),
+-            Some(None) => None,
+-            None => self.checkpoint_coordinates.get(&(relation, handle)),
+-        }
+-    }
+     fn lookup_origin1084(&self, relation: SemanticId, handle: kernel_types::StableRowHandle) -> Option<(RevisionId, &[kernel_model::CarrierSemanticCoordinate])> {
+-        match self.overrides.get(&(relation, handle)) {
+-            Some(Some(live)) => Some((live.birth, &live.keys)),
+-            Some(None) => None,
+-            None => Some((self.checkpoint_origin1084(relation, handle)?,
+-                self.checkpoint_coordinates.get(&(relation, handle)).map_or(&[], |keys| keys.as_ref()))),
+-        }
++        if !self.head.relation(relation)?.occurrence().contains_occurrence_handle1056(handle) { return None; }
++        let owner = self.relations.get(&relation)?;
++        Some((owner.births.get(handle), owner.coordinates.get(&handle).map_or(&[], |keys| keys.as_ref())))
+     }
+     pub(crate) fn origin(&self, relation: SemanticId, handle: kernel_types::StableRowHandle) -> Option<RevisionId> {
+         self.lookup_origin1084(relation, handle).map(|(birth, _)| birth)
+@@ -9671,51 +9539,30 @@
+     pub(crate) fn certify_checkpoint_root1072(
+         &self, root: &crate::DirectRelationSetRoot,
+     ) -> Result<(), PhysicalExecutionError> {
+-        if !std::ptr::eq(self.checkpoint.as_ref(), root) || !self.overrides.is_empty() {
+-            return Err(PhysicalExecutionError::InvalidRevisionTransition);
+-        }
++        if !std::ptr::eq(self.head.as_ref(), root) { return Err(PhysicalExecutionError::InvalidRevisionTransition); }
+         Ok(())
+     }
+ 
+-    pub(crate) fn certified_birth_ranks1072(
+-        &self, root: &crate::DirectRelationSetRoot, relation: SemanticId,
+-    ) -> Result<impl ExactSizeIterator<Item = Result<RevisionId, PhysicalExecutionError>> + '_, PhysicalExecutionError> {
++    fn certified_birth_column1098(&self, root: &crate::DirectRelationSetRoot, relation: SemanticId)
++        -> Result<GammaBirthColumn404, PhysicalExecutionError> {
+         self.certify_checkpoint_root1072(root)?;
+-        let leaf = root.relation(relation).ok_or(PhysicalExecutionError::InvalidRevisionTransition)?;
+-        let ranks = self.provenance.get(&relation).ok_or(PhysicalExecutionError::InvalidRevisionTransition)?;
+-        if ranks.len1072() != leaf.occurrence().occurrence_count() {
+-            return Err(PhysicalExecutionError::InvalidRevisionTransition);
+-        }
+-        Ok(ranks.iter1072().map(|birth| birth.ok_or(PhysicalExecutionError::InvalidRevisionTransition)))
+-    }
+-
+-    /// Rebase a consumed head lineage to its new immutable physical checkpoint.
+-    /// The resulting birth index contains no rows or transient WAL-tail maps.
+-    pub(crate) fn rebase_head458(
+-        &self, head: Arc<crate::DirectRelationSetRoot>,
+-    ) -> Result<Self, RuntimeRecoveryError> {
+-        let mut provenance = BTreeMap::new();
+-        let mut coordinates = BTreeMap::new();
+-        for definition in head.semantic_context().schema.relations() {
+-            let relation = definition.id;
+-            let leaf = head.relation(relation).ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
+-            let mut handles = leaf.occurrence().iter_occurrence_handles_in_logical_order();
+-            let len = leaf.occurrence().occurrence_count();
+-            let births = RankedBirthEpochs::from_exact_stream(len, |_| {
+-                let handle = handles.next().ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
+-                let birth = self.origin(relation, handle).ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
+-                if let Some(keys) = self.coordinate_owner1084(relation, handle).filter(|keys| !keys.is_empty()) {
+-                    coordinates.insert((relation, handle), Arc::clone(keys));
+-                }
+-                Ok::<_, RuntimeRecoveryError>(birth)
+-            })?;
+-            if handles.next().is_some() {
+-                return Err(RuntimeRecoveryError::BaseRevisionMismatch);
+-            }
+-            provenance.insert(relation, births);
+-        }
+-        Ok(Self { checkpoint: head, provenance: Arc::new(provenance),
+-            checkpoint_coordinates: Arc::new(coordinates), overrides: PersistentOrdMap::default() })
++        Ok(self.relations.get(&relation).ok_or(PhysicalExecutionError::InvalidRevisionTransition)?.births.clone())
++    }
++
++    /// Artifact-only rebinding and data-free advancement share the exact
++    /// immutable order authority; no live rank materialization is permitted.
++    pub(crate) fn rebase_head458(&self, head: Arc<crate::DirectRelationSetRoot>) -> Result<Self, RuntimeRecoveryError> {
++        if Arc::ptr_eq(&self.head, &head) { return Ok(self.clone()); }
++        if head.revision() < self.head.revision() || head.semantic_context() != self.head.semantic_context()
++            || head.semantic_context().schema.relations().count() != self.relations.len() {
++            return Err(RuntimeRecoveryError::BaseRevisionMismatch);
++        }
++        for (relation, _) in self.relations.iter() {
++            let old = self.head.relation(*relation).ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
++            let new = head.relation(*relation).ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
++            if !new.shares_lineage_order1098(old) { return Err(RuntimeRecoveryError::BaseRevisionMismatch); }
++        }
++        Ok(Self { head, relations: self.relations.clone() })
+     }
+ 
+     /// A short-lived issuer receipt for the *existing* runtime P09/P16 edge.
+@@ -9729,7 +9576,7 @@
+     ) -> Result<SourceIssuedRuntimeUpdateReceipt649, PhysicalExecutionError> {
+         if !source.source_epoch_token403.certifies(&source.physical)
+             || source.revision.id() != source.physical.revision()
+-            || self.checkpoint.revision() > source.revision.id()
++            || self.head.revision() != source.revision.id()
+             || effect.source_revision() != source.revision.id()
+         {
+             return Err(PhysicalExecutionError::StalePreparedTransition);
+@@ -9883,7 +9730,7 @@
+         effect: &kernel_semantics::CarrierCommitEffect,
+     ) -> Result<(), RuntimeRecoveryError> {
+         use kernel_semantics::CarrierMutation;
+-        if effect.source_revision() >= effect.target_revision() {
++        if effect.source_revision() != self.head.revision() || effect.source_revision() >= effect.target_revision() {
+             return Err(RuntimeRecoveryError::BaseRevisionMismatch);
+         }
+         let mut touched = BTreeSet::new();
+@@ -9934,49 +9781,70 @@
+     pub(crate) fn verify_and_advance(
+         &mut self,
+         effect: &kernel_semantics::CarrierCommitEffect,
++        target: Arc<crate::DirectRelationSetRoot>,
+     ) -> Result<(), RuntimeRecoveryError> {
+         use kernel_semantics::CarrierMutation;
+         self.validate_transition1084(effect)?;
+-        // Only the private, already validated successor is edited here. The
+-        // concrete origin keys and Arc payloads have no user-defined cloning
+-        // or ordering callbacks. Keep any published root under ordinary COW.
+-        let mut overrides = std::mem::take(&mut self.overrides);
++        if target.revision() != effect.target_revision() || target.semantic_context() != self.head.semantic_context() {
++            return Err(RuntimeRecoveryError::BaseRevisionMismatch);
++        }
++        let _phase = cfmd_allocator::AllocationPhase::start("lineage1098_sparse_advance");
++        let mut changes = BTreeMap::<SemanticId, Vec<_, cfmd_allocator::MetadataAllocation>>::new();
+         for mutation in effect.mutations() {
+-            let kernel_model::CarrierOwner::Relation(relation) = mutation.owner() else {
+-                unreachable!("validated relation owner");
++            let kernel_model::CarrierOwner::Relation(relation) = mutation.owner() else { unreachable!() };
++            let leaf = target.relation(relation).ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
++            let (handle, birth, keys) = match mutation {
++                CarrierMutation::Create { new } => (new.occurrence(), Some(new.source_revision()), Some(new.semantic_coordinates_arc1084())),
++                CarrierMutation::Delete { source, .. } => (source.occurrence, None, None),
++                CarrierMutation::Update { source, old, new } => (source.occurrence, Some(old.source_revision()), Some(new.semantic_coordinates_arc1084())),
+             };
+-            match mutation {
+-                CarrierMutation::Create { new } => {
+-                    overrides = overrides.into_insert1085((relation, new.occurrence()), Some(LiveCarrierOrigin1084 {
+-                        birth: new.source_revision(), keys: new.semantic_coordinates_arc1084(),
+-                    })).0;
++            if leaf.occurrence().contains_occurrence_handle1056(handle) != birth.is_some() {
++                return Err(RuntimeRecoveryError::BaseRevisionMismatch);
++            }
++            changes.entry(relation).or_insert_with(|| Vec::new_in(cfmd_allocator::MetadataAllocation))
++                .push((handle, birth, keys, matches!(mutation, CarrierMutation::Update { .. })));
++        }
++        // The caller supplies a P16-admitted successor. Check relation geometry
++        // here as well; unchanged relations cannot silently acquire a new order.
++        for (relation, _) in self.relations.iter() {
++            let source_leaf = self.head.relation(*relation).ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
++            let target_leaf = target.relation(*relation).ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
++            if let Some(edits) = changes.get(relation) {
++                let creates = edits.iter().filter(|(_, birth, _, update)| birth.is_some() && !update).count();
++                let deletes = edits.iter().filter(|(_, birth, _, _)| birth.is_none()).count();
++                if source_leaf.occurrence().occurrence_count().checked_sub(deletes).and_then(|n| n.checked_add(creates))
++                    != Some(target_leaf.occurrence().occurrence_count())
++                    || target_leaf.occurrence().next_occurrence_slot() < source_leaf.occurrence().next_occurrence_slot() {
++                    return Err(RuntimeRecoveryError::BaseRevisionMismatch);
+                 }
+-                CarrierMutation::Delete { source, .. } => {
+-                    let key = (relation, source.occurrence);
+-                    if self.checkpoint_origin1084(relation, source.occurrence).is_some() {
+-                        overrides = overrides.into_insert1085(key, None).0;
+-                    } else {
+-                        overrides = overrides.into_remove1085(&key).0;
+-                    }
++            } else if !target_leaf.shares_lineage_order1098(source_leaf) {
++                return Err(RuntimeRecoveryError::BaseRevisionMismatch);
++            }
++        }
++        let mut relations = self.relations.clone();
++        for (relation, edits) in &mut changes {
++            edits.sort_unstable_by_key(|(handle,_,_,_)| *handle);
++            let old = relations.get(relation).ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
++            let mut owner = old.as_ref().clone();
++            let mut birth_edits = Vec::new_in(cfmd_allocator::MetadataAllocation);
++            let mut coordinates_changed = false;
++            for (handle,birth,keys,update) in edits {
++                if !*update { birth_edits.push((*handle,*birth)); }
++                let keys = keys.as_ref().filter(|keys| !keys.is_empty());
++                if owner.coordinates.get(handle).map(|keys| keys.as_ref()) != keys.map(|keys| keys.as_ref()) {
++                    coordinates_changed = true;
++                    match keys { Some(keys) => { owner.coordinates.insert(*handle, Arc::clone(keys)); },
++                        None => { owner.coordinates.remove(handle); } }
+                 }
+-                CarrierMutation::Update { source, old, new } => {
+-                    if old.semantic_coordinates() == new.semantic_coordinates() { continue; }
+-                    let key = (relation, source.occurrence);
+-                    let birth = old.source_revision();
+-                    if self.checkpoint_origin1084(relation, source.occurrence) == Some(birth)
+-                        && self.checkpoint_coordinates.get(&key).map_or(&[][..], |keys| keys.as_ref()) == new.semantic_coordinates() {
+-                        overrides = overrides.into_remove1085(&key).0;
+-                    } else {
+-                        overrides = overrides.into_insert1085(key, Some(LiveCarrierOrigin1084 {
+-                            birth, keys: new.semantic_coordinates_arc1084(),
+-                        })).0;
+-                    }
+-                }
+-            }
+-        }
+-        self.overrides = overrides;
++            }
++            if !owner.births.patch(&birth_edits) { return Err(RuntimeRecoveryError::BaseRevisionMismatch); }
++            if coordinates_changed || !birth_edits.is_empty() { relations.insert(*relation, Arc::new(owner)); }
++        }
++        self.relations = relations;
++        self.head = target;
+         Ok(())
+     }
++
+ }
+ 
+ /// Rebuilds one shared relational observation forest from the independently
+@@ -10528,7 +10396,7 @@
+                 &next.physical.relation_roots(),
+             );
+             if let Some(lineage) = origins.as_mut() {
+-                **lineage = lineage.rebind_migration393(
++                **lineage = lineage.rebind_recovered_migration1098(
+                     physical,
+                     source.root.physical.as_ref(),
+                     &transport,
+@@ -10874,6 +10742,7 @@
+                 Some(receipt)
+             } else { None };
+             drop(source);
++            let lineage_target1098 = Arc::clone(&prepared.candidate.physical);
+             cell = prepared.publish_private_replay1085(cell, |historical, context| {
+                 if let Some(receipt) = certified_receipt {
+                     let native = canonical_deltas.iter().map(|(relation, delta)| {
+@@ -10885,7 +10754,7 @@
+                     bind_durable_relation_history1085(historical, descriptor.source_revision,
+                         descriptor.target_revision, context, Arc::clone(receipt), &native, registry, model_transition)?;
+                 }
+-                lineage.verify_and_advance(expected_effect)?;
++                lineage.verify_and_advance(expected_effect, lineage_target1098)?;
+                 historical.index_carrier_effect(expected_effect.clone());
+                 Ok(())
+             })?;
+@@ -11075,7 +10944,7 @@
+             ));
+         }
+         if let Some(lineage) = origins.as_mut() {
+-            lineage.verify_and_advance(expected_effect)?;
++            lineage.verify_and_advance(expected_effect, Arc::clone(&prepared.candidate.physical))?;
+         }
+         drop(phase1060);
+         let phase1060 = cfmd_allocator::AllocationPhase::start("replay1060_history");
+@@ -11285,7 +11154,7 @@
+         transaction: kernel_types::ClientTransactionId,
+         matches: impl FnOnce(&kernel_durability::DurableCommittedTransaction) -> bool,
+     ) -> Result<Option<kernel_types::RevisionId>, DurableRuntimeCommitError> {
+-        let durability = self.durability.lock().map_err(|_| {
++        let durability = self.durability.lock_supported1098().map_err(|_| {
+             DurableRuntimeCommitError::PrepareDurability(DurabilityError::Poisoned)
+         })?;
+         if durability.requires_recovery() {
+@@ -11343,36 +11212,4 @@
+     }
+ }
+ 
+-#[cfg(test)]
+-mod cont1027_stream_birth_tests {
+-    use super::*;
+-
+-    #[test]
+-    fn stream_birth_encoding_matches_dense_reference_exhaustively() {
+-        for len in 0..=13 {
+-            for bits in 0usize..(1usize << len) {
+-                let values = (0..len).map(|rank| RevisionId::new(((bits >> rank) & 1) as u64 + 1)).collect::<Vec<_>>();
+-                let reference = RankedBirthEpochs::from_dense(values.clone());
+-                let mut visits = 0;
+-                let streamed = RankedBirthEpochs::from_exact_stream(len, |rank| {
+-                    assert_eq!(rank, visits);
+-                    visits += 1;
+-                    Ok::<_, ()>(values[rank])
+-                }).unwrap();
+-                assert_eq!(visits, len);
+-                assert_eq!(reference.retained_bytes(), streamed.retained_bytes());
+-                for rank in 0..=len { assert_eq!(reference.get(rank), streamed.get(rank)); }
+-                assert_eq!(reference.iter1072().collect::<Option<Vec<_>>>(), Some(values.clone()));
+-                assert_eq!(streamed.iter1072().collect::<Option<Vec<_>>>(), Some(values));
+-            }
+-        }
+-        let len = 1_000_000;
+-        let streamed = RankedBirthEpochs::from_exact_stream(len, |_| Ok::<_, ()>(RevisionId::new(1))).unwrap();
+-        assert!(matches!(streamed, RankedBirthEpochs::Runs { .. }));
+-        assert_eq!(streamed.retained_bytes(), std::mem::size_of::<(usize, RevisionId)>());
+-        assert_eq!(streamed.get(len - 1), Some(RevisionId::new(1)));
+-        assert_eq!(streamed.get(len), None);
+-        assert_eq!(streamed.iter1072().count(), len);
+-        assert!(RankedBirthEpochs::from_exact_stream(100, |rank| if rank == 79 { Err(()) } else { Ok(RevisionId::new(1)) }).is_err());
+-    }
+-}
++
+--- a/crates/kernel-plan/src/test_parts/segment_06.rs
++++ b/crates/kernel-plan/src/test_parts/segment_06.rs
+@@ -5846,7 +5846,7 @@
+ }
+ 
+ #[test]
+-fn cont388_compact_birth_index_dense_and_run_encoded_are_rank_exact() {
++fn cont388_compact_birth_index_sparse_and_uniform_are_handle_exact() {
+     let values = (0..64).collect::<Vec<i64>>();
+     let (_, _, relation, _, root) = scan_runtime_bundle(38_811, 48_811, &values);
+     let physical = root.physical_direct_root_arc_for_checkpoint372();
+@@ -5882,7 +5882,7 @@
+     .unwrap();
+     assert_eq!(
+         runs.retained_birth_bytes388(),
+-        std::mem::size_of::<(usize, RevisionId)>()
++        std::mem::size_of::<RevisionId>()
+     );
+     let alternating = (0..handles.len())
+         .map(|rank| if rank % 2 == 0 { early } else { late })
+@@ -5892,7 +5892,7 @@
+             .unwrap();
+     assert_eq!(
+         dense.retained_birth_bytes388(),
+-        handles.len() * std::mem::size_of::<RevisionId>()
++        std::mem::size_of::<RevisionId>() + (handles.len() / 2) * std::mem::size_of::<(kernel_types::StableRowHandle, RevisionId)>()
+     );
+     for (rank, handle) in handles.iter().copied().enumerate() {
+         assert_eq!(runs.origin(relation, handle), Some(early));
+@@ -11895,7 +11895,7 @@
+ #[test]
+ fn cont645_same_handle_update_preserves_certified_birth_across_two_wal_edges() {
+     use kernel_semantics::{CarrierCommitEffect, CarrierMutation, SourceOccurrenceHandle};
+-    let (_, _, relation, _, root) = scan_runtime_bundle(38_845, 48_845, &[2, 2, 3]);
++    let (_, registry, relation, _, root) = scan_runtime_bundle(38_845, 48_845, &[2, 2, 3]);
+     let physical = root.physical_direct_root_arc_for_checkpoint372();
+     let handles = physical.relation(relation).unwrap().occurrence()
+         .occurrence_handles_in_logical_order();
+@@ -11925,7 +11925,9 @@
+             source: SourceOccurrenceHandle::new(RevisionId::new(38_845), old.owner(), handle),
+             old: Arc::clone(&old), new: Arc::clone(&mid),
+         }]);
+-    births.verify_and_advance(&effect).unwrap();
++    let candidate = physical.prepare_source_issued_updates646(effect.target_revision(), &[(relation, vec![(handle, vec![Value::I64(2)], vec![Value::I64(7)])])], &registry).unwrap();
++    let physical = Arc::clone(candidate.successor());
++    births.verify_and_advance(&effect, Arc::clone(&physical)).unwrap();
+     assert_eq!(births.origin(relation, handle), Some(birth));
+     assert_eq!(births.coordinates458(relation, handle), Some([coordinate.clone()].as_slice()));
+     assert_eq!(births.origin(relation, handles[0]), Some(birth));
+@@ -11936,7 +11938,8 @@
+             source: SourceOccurrenceHandle::new(RevisionId::new(38_846), second_old.owner(), handle),
+             old: second_old, new: second_new,
+         }]);
+-    births.verify_and_advance(&effect).unwrap();
++    let candidate = physical.prepare_source_issued_updates646(effect.target_revision(), &[(relation, vec![(handle, vec![Value::I64(7)], vec![Value::I64(9)])])], &registry).unwrap();
++    births.verify_and_advance(&effect, Arc::clone(candidate.successor())).unwrap();
+     assert_eq!(births.origin(relation, handle), Some(birth));
+     assert_eq!(births.coordinates458(relation, handle), Some([].as_slice()));
+     assert_eq!(births.origin(relation, handles[2]), Some(birth));
+@@ -11945,13 +11948,13 @@
+ #[test]
+ fn cont645_update_rejects_handle_substitution_and_invalid_batch_atomically() {
+     use kernel_semantics::{CarrierCommitEffect, CarrierMutation, SourceOccurrenceHandle};
+-    let (_, _, relation, _, root) = scan_runtime_bundle(38_855, 48_855, &[2, 2, 3]);
++    let (_, registry, relation, _, root) = scan_runtime_bundle(38_855, 48_855, &[2, 2, 3]);
+     let physical = root.physical_direct_root_arc_for_checkpoint372();
+     let handles = physical.relation(relation).unwrap().occurrence()
+         .occurrence_handles_in_logical_order();
+     let birth = RevisionId::new(38_855);
+     let mut births = crate::runtime_impl::CheckpointCarrierOrigins382::new(
+-        physical, std::collections::BTreeMap::from([(
++        Arc::clone(&physical), std::collections::BTreeMap::from([(
+             relation, handles.iter().copied().map(|handle| {
+                 kernel_durability::SourceNativeOccurrence {
+                     source_revision: birth, handle, coordinates: Arc::from([]),
+@@ -11969,9 +11972,11 @@
+         source: SourceOccurrenceHandle::new(birth, old.owner(), handles[1]),
+         old: Arc::clone(&old), new: forged_new,
+     };
++    let candidate = physical.prepare_source_issued_updates646(RevisionId::new(38_856), &[(relation, vec![(handles[1], vec![Value::I64(2)], vec![Value::I64(4)])])], &registry).unwrap();
++    let successor = Arc::clone(candidate.successor());
+     assert!(births.verify_and_advance(&CarrierCommitEffect::new(
+         birth, RevisionId::new(38_856), vec![foreign],
+-    )).is_err());
++    ), Arc::clone(&successor)).is_err());
+     let valid_new = Arc::new(kernel_model::Carrier::new_relation_occurrence(
+         relation, Arc::new(vec![Value::I64(4)]), RevisionId::new(38_856), handles[1], Arc::from([]),
+     ));
+@@ -11987,13 +11992,13 @@
+     )};
+     assert!(births.verify_and_advance(&CarrierCommitEffect::new(
+         birth, RevisionId::new(38_856), vec![valid.clone(), bogus],
+-    )).is_err());
++    ), Arc::clone(&successor)).is_err());
+     assert_eq!(births.origin(relation, handles[0]), Some(birth));
+     assert_eq!(births.origin(relation, handles[1]), Some(birth));
+     assert_eq!(births.origin(relation, handles[2]), Some(birth));
+     births.verify_and_advance(&CarrierCommitEffect::new(
+         birth, RevisionId::new(38_856), vec![valid],
+-    )).unwrap();
++    ), Arc::clone(&successor)).unwrap();
+     assert_eq!(births.origin(relation, handles[1]), Some(birth));
+ }
+ 
+@@ -12038,7 +12043,9 @@
+     let replacement_root = crate::DirectRelationSetRoot::assemble([
+         Arc::clone(candidate.successor()),
+     ]).unwrap();
+-    let rebased = origins.rebase_head458(replacement_root).unwrap();
++    assert!(origins.rebase_head458(Arc::clone(&replacement_root)).is_err());
++    let mut rebased = origins.clone();
++    rebased.verify_and_advance(&update(Arc::clone(&old), Arc::clone(&new)), replacement_root).unwrap();
+     assert_eq!(rebased.origin(relation, handle), Some(birth));
+     assert_eq!(rebased.origin(relation, handles[0]), Some(birth));
+     assert_eq!(rebased.origin(relation, handles[2]), Some(birth));
+@@ -12096,7 +12103,9 @@
+     assert_eq!(successor.relation(relation).unwrap().occurrence().occurrence_handles_in_logical_order(), handles);
+     assert_eq!(source.relation(relation).unwrap().row(handle), Some(vec![Value::I64(11)]));
+     assert_eq!(origins.origin(relation, handle), Some(birth));
+-    let rebased = origins.rebase_head458(Arc::clone(successor)).unwrap();
++    assert!(origins.rebase_head458(Arc::clone(successor)).is_err());
++    let mut rebased = origins.clone();
++    rebased.verify_and_advance(&effect, Arc::clone(successor)).unwrap();
+     assert_eq!(rebased.origin(relation, handle), Some(birth));
+     assert!(origins.prepare_source_issued_root_updates646(&source,
+         &CarrierCommitEffect::new(rev, target, vec![CarrierMutation::Update {
+@@ -12688,52 +12697,77 @@
+ #[test]
+ fn cont1084_lineage_overlay_exact_lifecycle_and_atomicity() {
+     use kernel_semantics::{CarrierCommitEffect, CarrierMutation, SourceOccurrenceHandle};
+-    use kernel_types::StableRowHandle;
+-    let (_, _, relation, _, root) = scan_runtime_bundle(48_084, 58_084, &[2, 2, 3]);
+-    let physical = root.physical_direct_root_arc_for_checkpoint372();
++    use crate::direct_relation_root::SourceIssuedRelationEdits647;
++    let (_, registry, relation, _, root) = scan_runtime_bundle(48_084, 58_084, &[2, 2, 3]);
++    let mut physical = root.physical_direct_root_arc_for_checkpoint372();
+     let handles = physical.relation(relation).unwrap().occurrence().occurrence_handles_in_logical_order();
+     let base = RevisionId::new(48_084);
+     let key = kernel_model::CarrierSemanticCoordinate::new(sid(48_084), sid(48_085), &[9_u8][..]);
+     let empty: Arc<[_]> = Arc::from([]);
+     let keyed: Arc<[_]> = Arc::from([key]);
+-    let mut origins = crate::runtime_impl::CheckpointCarrierOrigins382::new(physical,
++    let mut origins = crate::runtime_impl::CheckpointCarrierOrigins382::new(Arc::clone(&physical),
+         BTreeMap::from([(relation, handles.iter().map(|&handle| kernel_durability::SourceNativeOccurrence {
+             source_revision: base, handle, coordinates: Arc::clone(&keyed),
+         }).collect())])).unwrap();
+     let mut model = BTreeMap::from_iter(handles.iter().map(|&h| (h, (base, Arc::clone(&keyed)))));
+     let initial = origins.clone();
+-    let make = |h, birth, keys| Arc::new(kernel_model::Carrier::new_relation_occurrence(
+-        relation, Arc::new(vec![Value::I64(2)]), birth, h, keys));
+     let mut known = handles.clone();
+     for i in 0..384_usize {
+         let source = RevisionId::new(48_084 + i as u64);
+         let target = RevisionId::new(48_085 + i as u64);
+-        let h = if i % 3 == 0 || model.is_empty() {
+-            let h = StableRowHandle { slot: 100 + i / 9, generation: (i + 1) as u64 };
+-            known.push(h); h
+-        } else { *model.keys().nth((i * 17) % model.len()).unwrap() };
+-        let old = model.get(&h).cloned();
+         let next_keys = if i % 2 == 0 { Arc::clone(&keyed) } else { Arc::clone(&empty) };
+-        let mutation = match old {
+-            None => { model.insert(h, (target, Arc::clone(&next_keys))); CarrierMutation::Create { new: make(h, target, next_keys) } }
+-            Some((birth, keys)) => {
+-                let old = make(h, birth, keys);
+-                let source = SourceOccurrenceHandle::new(source, old.owner(), h);
+-                if i % 3 == 1 { model.remove(&h); CarrierMutation::Delete { source, old } }
+-                else { model.insert(h, (birth, Arc::clone(&next_keys))); CarrierMutation::Update { source, old, new: make(h, target, next_keys) } }
++        let mut removed = Vec::new();
++        let mut updated = Vec::new();
++        let mut created = Vec::new();
++        if i % 3 == 0 || model.is_empty() {
++            created.push(vec![Value::I64(i as i64)]);
++        } else {
++            let h = *model.keys().nth((i * 17) % model.len()).unwrap();
++            let row = physical.relation(relation).unwrap().row(h).unwrap().to_vec();
++            if i % 3 == 1 { removed.push((h,row)); }
++            else { updated.push((h,row,vec![Value::I64(i as i64)])); }
++        }
++        let candidate = physical.prepare_source_issued_edits647(target, &[(relation,
++            SourceIssuedRelationEdits647::MixedExact { removed: &removed, updated: &updated, created: &created })], &registry).unwrap();
++        let physical_effect = candidate.source_carrier_effect652().unwrap();
++        assert_eq!(physical_effect.mutations().len(), 1);
++        let make = |row, h, birth, keys| Arc::new(kernel_model::Carrier::new_relation_occurrence(relation, row, birth, h, keys));
++        let (h, mutation) = match &physical_effect.mutations()[0] {
++            CarrierMutation::Create { new } => {
++                let h = new.occurrence();
++                known.push(h);
++                assert!(model.insert(h,(target,Arc::clone(&next_keys))).is_none());
++                (h, CarrierMutation::Create { new: make(new.relation_row_arc().unwrap(), h, target, next_keys) })
++            }
++            CarrierMutation::Delete { source, old } => {
++                let h = source.occurrence;
++                let (birth, keys) = model.remove(&h).unwrap();
++                (h, CarrierMutation::Delete { source: *source, old: make(old.relation_row_arc().unwrap(), h, birth, keys) })
++            }
++            CarrierMutation::Update { source, old, new } => {
++                let h = source.occurrence;
++                let (birth, keys) = model.insert(h, (model[&h].0, Arc::clone(&next_keys))).unwrap();
++                (h, CarrierMutation::Update { source: SourceOccurrenceHandle::new(source.revision, old.owner(), h),
++                    old: make(old.relation_row_arc().unwrap(), h, birth, keys),
++                    new: make(new.relation_row_arc().unwrap(), h, target, next_keys) })
+             }
+         };
++        let successor = Arc::clone(candidate.successor());
+         let invalid = CarrierCommitEffect::new(source, target, vec![mutation.clone(), mutation.clone()]);
+-        assert!(origins.verify_and_advance(&invalid).is_err());
++        assert!(origins.verify_and_advance(&invalid, Arc::clone(&successor)).is_err());
+         let frozen = origins.clone();
+         let effect = CarrierCommitEffect::new(source, target, vec![mutation]);
+         origins.validate_transition1084(&effect).unwrap();
+         assert_eq!(origins.origin(relation, h), frozen.origin(relation, h));
+-        origins.verify_and_advance(&effect).unwrap();
++        origins.verify_and_advance(&effect, Arc::clone(&successor)).unwrap();
++        physical = successor;
+         for &h in &known {
+             assert_eq!(origins.origin(relation, h), model.get(&h).map(|v| v.0));
+             assert_eq!(origins.coordinates458(relation, h), model.get(&h).map(|v| v.1.as_ref()));
+         }
++        // An arbitrary absent generation is not a member of the default birth epoch.
++        let foreign = kernel_types::StableRowHandle { slot: h.slot, generation: h.generation + 1 };
++        assert!(origins.origin(relation, foreign).is_none());
+         for &h in &handles { assert_eq!(initial.origin(relation, h), Some(base)); assert_eq!(initial.coordinates458(relation,h), Some(keyed.as_ref())); }
+     }
+ }
+@@ -12741,19 +12775,19 @@
+ #[cfg(feature = "allocation-probe")]
+ #[test]
+ fn cont1084_lineage_growth_census() {
+-    use kernel_semantics::{CarrierCommitEffect, CarrierMutation};
+-    use kernel_types::StableRowHandle;
+-    let (_, _, relation, _, root) = scan_runtime_bundle(48_086, 58_086, &[2]);
++    use crate::direct_relation_root::SourceIssuedRelationEdits647;
++    let (_, registry, relation, _, root) = scan_runtime_bundle(48_086, 58_086, &[2]);
+     let physical = root.physical_direct_root_arc_for_checkpoint372();
+-    let origins = crate::runtime_impl::CheckpointCarrierOrigins382::new(physical, BTreeMap::new()).unwrap();
++    let origins = crate::runtime_impl::CheckpointCarrierOrigins382::new(Arc::clone(&physical), BTreeMap::new()).unwrap();
+     for n in [256_usize, 1024, 4096] {
++        let mut head = Arc::clone(&physical);
+         let effects = (0..n).map(|i| {
+-            let source = RevisionId::new(48_086 + i as u64);
+             let target = RevisionId::new(48_087 + i as u64);
+-            let new = Arc::new(kernel_model::Carrier::new_relation_occurrence(relation,
+-                Arc::new(vec![Value::I64(i as i64)]), target,
+-                StableRowHandle { slot: i + 100, generation: 1 }, Arc::from([])));
+-            CarrierCommitEffect::new(source, target, vec![CarrierMutation::Create { new }])
++            let candidate = head.prepare_source_issued_edits647(target, &[(relation,
++                SourceIssuedRelationEdits647::MixedExact { removed: &[], updated: &[], created: &[vec![Value::I64(i as i64)]] })], &registry).unwrap();
++            let effect = candidate.source_carrier_effect652().unwrap();
++            head = Arc::clone(candidate.successor());
++            (effect, Arc::clone(&head))
+         }).collect::<Vec<_>>();
+         for variant in ["copy-model", "persistent", "persistent", "copy-model"] {
+             let before = cfmd_allocator::HeapProbe::snapshot();
+@@ -12761,23 +12795,23 @@
+             let clock = std::time::Instant::now();
+             if variant == "copy-model" {
+                 let mut map = BTreeMap::new();
+-                for e in &effects {
++                for (e, _) in &effects {
+                     let new = e.mutations()[0].replacement().unwrap();
+                     let mut next = map.clone();
+                     next.insert(new.occurrence(), new.source_revision());
+                     std::hint::black_box(&map);
+                     map = next;
+                 }
+-                for e in &effects { let new = e.mutations()[0].replacement().unwrap(); assert_eq!(map.get(&new.occurrence()), Some(&new.source_revision())); }
++                for (e, _) in &effects { let new = e.mutations()[0].replacement().unwrap(); assert_eq!(map.get(&new.occurrence()), Some(&new.source_revision())); }
+             } else {
+                 let mut state = origins.clone();
+-                for e in &effects {
++                for (e, successor) in &effects {
+                     let mut next = state.clone();
+-                    next.verify_and_advance(e).unwrap();
++                    next.verify_and_advance(e, Arc::clone(successor)).unwrap();
+                     std::hint::black_box(&state);
+                     state = next;
+                 }
+-                for e in &effects { let new = e.mutations()[0].replacement().unwrap(); assert_eq!(state.origin(relation, new.occurrence()), Some(new.source_revision())); }
++                for (e, _) in &effects { let new = e.mutations()[0].replacement().unwrap(); assert_eq!(state.origin(relation, new.occurrence()), Some(new.source_revision())); }
+             }
+             let elapsed = clock.elapsed().as_nanos();
+             let after = cfmd_allocator::HeapProbe::snapshot();
+--- a/crates/kernel-plan/src/test_parts/segment_07.rs
++++ b/crates/kernel-plan/src/test_parts/segment_07.rs
+@@ -13175,6 +13175,7 @@
+         let issued = native.prepare_source_native_migration_lineage619(
+             &program, RevisionId::new(base + 3),
+         ).unwrap();
++        assert_eq!(issued.shares_relation_lineage1098(target_relation), mode == 0);
+         assert_eq!(issued.prepared.source.source_revision_id460(), RevisionId::new(base + 2));
+         assert_eq!(issued.prepared.target.revision_id(), RevisionId::new(base + 3));
+         let leaf = issued.prepared.target.physical_direct_root()
+@@ -21462,7 +21463,7 @@
+ }
+ 
+ #[test]
+-fn cont1091_final_retry_reserves_progress_while_snapshot_readers_continue() {
++fn cont1091_positive_credit_residual_fence_while_snapshot_readers_continue() {
+     use crate::SourceIssuedFiniteRelationEdit657;
+     let base = 1_091_000_u64;
+     let relation = sid(base + 1);
+@@ -21497,14 +21498,23 @@
+         |attempt, candidate| {
+             attempts += 1;
+             if attempt == 0 {
++                let initial = native.test_lease_remaining1098().unwrap();
++                assert_eq!(initial.0, 256);
+                 let effect = native.issue_source_issued_finite_effect657(RevisionId::new(base), RevisionId::new(base + 1),
+                     &[SourceIssuedFiniteRelationEdit657 { relation, removed: vec![], updated: vec![],
+                         created: vec![vec![Value::I64(9000)]] }]).unwrap();
+-                native.commit_source_issued_finite655(ClientTransactionId::new(u128::from(base + 901)), &effect).unwrap();
++                let writer_tx = ClientTransactionId::new(u128::from(base + 901));
++                native.commit_source_issued_finite655(writer_tx, &effect).unwrap();
++                let remaining = native.test_lease_remaining1098().unwrap();
++                assert_eq!(remaining.0, initial.0 - 1);
++                assert!(remaining.1 < initial.1 && remaining.2 < initial.2 && remaining.3 < initial.3);
++                assert!(matches!(native.commit_source_issued_finite655(writer_tx, &effect).unwrap(), DurableRuntimeCommitOutcome::AlreadyCommitted { .. }));
++                assert!(native.commit_source_issued_finite655(ClientTransactionId::new(u128::from(base + 999)), &effect).is_err());
++                assert_eq!(native.test_lease_remaining1098(), Some(remaining));
+                 return;
+             }
+             assert_eq!(candidate.source.revision_id(), RevisionId::new(base + 1));
+-            assert_eq!(native.test_durable_queue_depth1091(), 1, "final retry must own one turn");
++            assert_eq!(native.test_durable_queue_depth1091(), 1, "residual fence must own one lane");
+             let read = native.snapshot().unwrap();
+             assert_eq!(read.revision_id(), RevisionId::new(base + 1));
+             assert_eq!(read.source_semantic_context460(), &context);
+@@ -21554,3 +21564,73 @@
+     assert_eq!(rows[4097].1, vec![Value::F64Bits(9100.0f64.to_bits())]);
+     drop(snapshot); drop(cold); std::fs::remove_dir_all(dir).unwrap();
+ }
++
++#[test]
++fn cont1098_positive_credit_oversize_parks_before_prepare_all_profiles() {
++    use crate::SourceIssuedFiniteRelationEdit657;
++    for mode in 0..3 {
++        let base = 1_098_000 + mode * 1000;
++        let dir = durable_test_dir(&format!("cont1098-oversize-{mode}"));
++        let file = if mode == 0 { dir.clone() } else { dir.with_extension("cfmd") };
++        let encryption = if mode == 2 {
++            kernel_durability::StorageEncryption::aes256_gcm_siv(
++                kernel_durability::StorageEncryptionKey::try_new([0x98; 32]).unwrap())
++        } else { kernel_durability::StorageEncryption::None };
++        let (context, registry, relation) = planning_context();
++        let rows = vec![vec![Value::I64(1)],vec![Value::I64(2)]];
++        let mut state = kernel_model::DatabaseState::default();
++        state.model.relations.insert(relation,rows.clone());
++        let revision = kernel_revision::Revision::build(RevisionId::new(base),&context,&registry,state).unwrap();
++        let mut physical = PhysicalStore::default();
++        physical.install(relation,LayoutBinding::RECOVERY_ROW_STORE,NativeRelation::row_store(rows)).unwrap();
++        let bundle = RuntimeRevisionBundle::build(revision,physical,BTreeMap::from([(relation,LayoutBinding::RECOVERY_ROW_STORE)]),&[],&registry).unwrap();
++        let storage = RuntimeStorageOptions::new(if mode == 0 { RuntimeDurabilityBackend::Directory }
++            else { RuntimeDurabilityBackend::SingleFile }).with_encryption(encryption.clone());
++        let full = DurableRuntime::create_with_storage_options(bundle,&file,&registry,&storage).unwrap();
++        full.checkpoint().unwrap();
++        let native = Arc::new(full.into_rowless_authority().unwrap());
++        let mut target = context.clone();
++        target.schema.revision = SchemaRevisionId::new(base+2);
++        let program = kernel_transport::SchemaMigrationProgram::new(target, vec![], vec![]);
++        let complement = DurableMigrationComplement::from_capsule(kernel_lens::ComplementCapsule {
++            source_schema: context.schema.revision, target_schema: program.target().schema.revision,
++            lens_spec: kernel_lens::LensSpecId(sid(base+200)), semantic_pins: kernel_lens::SemanticManifestId(sid(base+300)),
++            encoding_version: 1, complement: Value::Unit,
++        },kernel_lens::ComplementRetention::Forever);
++        let txid = ClientTransactionId::new(u128::from(base+10));
++        let oversized_txid = ClientTransactionId::new(u128::from(base+11));
++        let mut worker = None;
++        native.test_migrate_schema_progress1091(txid,&context,&program,&complement,2,|attempt,_| {
++            assert_eq!(attempt,0);
++            let initial = native.test_lease_remaining1098().unwrap();
++            let rt = Arc::clone(&native);
++            worker = Some(std::thread::spawn(move || {
++                let effect = rt.issue_source_issued_finite_effect657(RevisionId::new(base),RevisionId::new(base+1),
++                    &[SourceIssuedFiniteRelationEdit657 { relation, removed: vec![], updated: vec![],
++                        created: (0..4097).map(|i| vec![Value::I64(i)]).collect() }]).unwrap();
++                rt.commit_source_issued_finite655(oversized_txid,&effect)
++            }));
++            let until = std::time::Instant::now()+std::time::Duration::from_secs(20);
++            while !native.test_lease_parked1098() {
++                assert!(std::time::Instant::now()<until,"oversized writer never parked");
++                std::thread::yield_now();
++            }
++            assert_eq!(native.test_lease_remaining1098(),Some(initial));
++            assert_eq!(native.test_durable_queue_depth1091(),1);
++            assert_eq!(native.snapshot().unwrap().revision_id(),RevisionId::new(base));
++        }).unwrap();
++        assert!(matches!(worker.unwrap().join().unwrap(), Err(DurableRuntimeCommitError::Runtime(PhysicalExecutionError::StalePreparedTransition))));
++        assert!(native.test_lease_remaining1098().is_none());
++        assert_eq!(native.snapshot().unwrap().revision_id(),RevisionId::new(base+1));
++        drop(native);
++        let cold = if mode == 0 { DurableRuntime::open_rowless_authority(&file).unwrap() }
++            else { DurableRuntime::open_single_file_rowless_authority558(&file,&encryption).unwrap() };
++        let head = cold.snapshot().unwrap();
++        assert_eq!(head.revision_id(),RevisionId::new(base+1));
++        assert_eq!(head.physical_direct_root().relation(relation).unwrap().occurrence().occurrence_count(),2);
++        assert_eq!(head.source_semantic_context460(),program.target());
++        drop(head); drop(cold);
++        if mode == 0 { std::fs::remove_dir_all(&file).unwrap(); } else { std::fs::remove_file(&file).unwrap(); }
++        println!("CONT1098_OVERSIZE,{mode},PASS");
++    }
++}
+--- a/crates/kernel-query/src/relation_state.rs
++++ b/crates/kernel-query/src/relation_state.rs
+@@ -2268,6 +2268,11 @@
+         self.ordered_occurrences.rank_of(&handle)
+     }
+ 
++    /// Exact immutable order pages, not extensional equality or a rank scan.
++    pub fn shares_handle_order1098(&self, source: &Self) -> bool {
++        self.ordered_occurrences.shares_root_with(&source.ordered_occurrences)
++    }
++
+     /// Identity membership without constructing the rank-prefix projection.
+     pub fn contains_occurrence_handle1056(&self, handle: kernel_types::StableRowHandle) -> bool {
+         self.ordered_occurrences.contains_key(&handle)

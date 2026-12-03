@@ -1,0 +1,2 @@
+# Union R&D (not production)
+Ordered Choice adds preceding alternatives; Join uses disjoint prefix slabs left-prefix*right-full and left-fixed*right-prefix under constraints. Per-class signed prefix surplus max(0,prefix-old). Need global branch-aware rank/select and quotient over all branches; avoid concatenated distributed product order and output-sized support. 3750 scenarios, 58676 class mass checks, 40126 prefix/fixed checks, 7500 signed checks passed. Raw Python oracle separate.

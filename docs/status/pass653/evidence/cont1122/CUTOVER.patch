@@ -1,0 +1,927 @@
+--- a/crates/kernel-plan/src/runtime_impl/bundle/gamma_pair.rs
++++ b/crates/kernel-plan/src/runtime_impl/bundle/gamma_pair.rs
+@@ -784,13 +784,14 @@
+                         .ok_or(PhysicalExecutionError::MissingRuntimeRelationBinding(relation))
+                 }).collect::<Result<BTreeMap<_, _>, _>>()?;
+                 let causal_order = if can_seed_causal414 {
++                    if let Some(witness) = CausalOutputOrderWitness414::seed_lazy_antijoin1122(&spec.query, &sources, plan, revision.semantic_context())? { Some(witness) } else {
+                     let output = spec.query.evaluate(
+                         &physical_view, revision.semantic_context(), registry,
+                     )?;
+                     CausalOutputOrderWitness414::seed(
+                         &spec.query, &sources, &output, plan.result_type(),
+                         revision.semantic_context(), registry,
+-                    )?
++                    )? }
+                 } else { None };
+                 RuntimeMaterializationState::DeferredPhysicalObservation(Arc::new(
+                     DeferredPhysicalObservation413 {
+--- a/crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs
++++ b/crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs
+@@ -3680,7 +3680,9 @@
+         if !source.root().materializations().is_empty() {
+             for (&id, state) in source.root().materializations() {
+                 if let RuntimeMaterializationState::DeferredPhysicalObservation(view) = state {
+-                    if view.causal_order.is_some() || view.static_owner.semantic_context.context() != transport.source()
++                    let causal_transport = view.observation_plan.certifies_lazy_antijoin1122(&view.static_owner.query, transport.target())
++                        && view.static_owner.query.scan_relations().into_iter().any(|relation| !matches!(transport.relation_slice(relation), Some(kernel_transport::MigrationRelationSlice::Passthrough { relation: original }) if original == relation));
++                    if (view.causal_order.is_some() && !causal_transport) || view.static_owner.semantic_context.context() != transport.source()
+                         || !matches!(view.observation_plan.certifies_migration_derivative1119(&view.static_owner.query,
+                             transport.target(), registry), Ok(true)) {
+                         return None;
+--- a/crates/kernel-plan/src/runtime_impl/owner_types.rs
++++ b/crates/kernel-plan/src/runtime_impl/owner_types.rs
+@@ -1115,8 +1115,61 @@
+ }
+ 
+ #[derive(Debug, Clone, PartialEq, Eq)]
++struct CausalEventRun1122 {
++    occurrence: CausalPhysicalOccurrence414,
++    mass: u64,
++}
++
++impl CausalPhysicalOccurrence414 {
++    fn same_birth1122(&self, other: &Self) -> bool {
++        self.handle == other.handle && match (&self.source, &other.source) {
++            (CausalOccurrenceSource415::Physical(a), CausalOccurrenceSource415::Physical(b)) => Arc::ptr_eq(a, b),
++            (CausalOccurrenceSource415::Historical(a), CausalOccurrenceSource415::Historical(b)) => a == b,
++            _ => false,
++        }
++    }
++}
++
++#[derive(Debug, Clone, PartialEq, Eq)]
++struct CausalBaseline1122 {
++    left: Arc<crate::DirectRelationRoot>,
++    right: Arc<crate::DirectRelationRoot>,
++    left_column: usize,
++    retired: PersistentOrdMap<kernel_query::CanonicalRowKey, u64>,
++}
++
++impl CausalBaseline1122 {
++    fn visible1122(&self, row: &[Value]) -> Result<bool, kernel_query::RelQueryError> {
++        Ok(self.right.occurrence().live_gamma_class_mass1122(std::slice::from_ref(row.get(self.left_column).ok_or(kernel_query::RelQueryError::InconsistentIncrementalDelta)?))? == 0)
++    }
++    fn consume1122(&mut self, row: &[Value], key: &kernel_query::CanonicalRowKey, mass: u64) -> Result<u64, kernel_query::RelQueryError> {
++        if !self.visible1122(row)? { return Ok(mass); }
++        let initial = u64::try_from(self.left.occurrence().live_gamma_class_mass1122(row)?).map_err(|_| kernel_query::RelQueryError::DerivedIdentityExhausted)?;
++        let retired = self.retired.get(key).copied().unwrap_or(0);
++        let consumed = mass.min(initial.checked_sub(retired).ok_or(kernel_query::RelQueryError::InconsistentIncrementalDelta)?);
++        if consumed != 0 { self.retired.insert(key.clone(), retired + consumed); }
++        Ok(mass - consumed)
++    }
++    fn visit1122(&self, mut visit: impl FnMut(u64, &CausalPhysicalOccurrence414) -> Result<(), kernel_query::RelQueryError>) -> Result<(), kernel_query::RelQueryError> {
++        let invalid = || kernel_query::RelQueryError::InconsistentIncrementalDelta;
++        let mut skip = BTreeMap::<&kernel_query::CanonicalRowKey, u64>::new();
++        for (key, mass) in self.retired.iter() { skip.insert(key, *mass); }
++        for (rank, handle) in self.left.occurrence().iter_occurrence_handles_in_logical_order().enumerate() {
++            let row = self.left.row(handle).ok_or_else(invalid)?;
++            if !self.visible1122(&row)? { continue; }
++            let key = self.left.occurrence().canonical_class_key1122(handle).ok_or_else(invalid)?;
++            if let Some(left) = skip.get_mut(key) { if *left != 0 { *left -= 1; continue; } }
++            visit(u64::try_from(rank).map_err(|_| invalid())?, &CausalPhysicalOccurrence414 { source: CausalOccurrenceSource415::Physical(Arc::clone(&self.left)), handle })?;
++        }
++        if skip.values().any(|mass| *mass != 0) { return Err(invalid()); }
++        Ok(())
++    }
++}
++
++#[derive(Debug, Clone, PartialEq, Eq)]
+ struct CausalOutputOrderWitness414 {
+-    ordered: PersistentOrdMap<u64, CausalPhysicalOccurrence414>,
++    baseline: Option<CausalBaseline1122>,
++    ordered: PersistentOrdMap<u64, CausalEventRun1122>,
+     by_class: PersistentOrdMap<kernel_query::CanonicalRowKey, PersistentOrdSet<u64>>,
+     next_event: u64,
+     result_type: kernel_query::RelType,
+@@ -1164,24 +1217,113 @@
+         hasher.finish()
+     }
+ 
++    fn insert_run_at1122(
++        &mut self,
++        id: u64,
++        occurrence: CausalPhysicalOccurrence414,
++        mass: u64,
++        canonicalizer: &kernel_query::RelationRowCanonicalizer,
++    ) -> Result<(), kernel_query::RelQueryError> {
++        let invalid = || kernel_query::RelQueryError::InconsistentIncrementalDelta;
++        if mass == 0 || id.checked_add(mass).is_none() { return Err(invalid()); }
++        // Only an identical certified birth can share an event run. Equal Γ
++        // classes, or even equal rows from distinct births, do not suffice.
++        if let Some((previous, run)) = self.ordered.iter().next_back() {
++            let previous = *previous;
++            let end = previous.checked_add(run.mass).ok_or_else(invalid)?;
++            if end > id { return Err(invalid()); }
++            if end == id && run.occurrence.same_birth1122(&occurrence) {
++                let new_mass = run.mass.checked_add(mass).ok_or_else(invalid)?;
++                self.ordered.get_mut(&previous).ok_or_else(invalid)?.mass = new_mass;
++                return Ok(());
++            }
++        }
++        let key = Self::key(&occurrence.row()?, canonicalizer)?;
++        let mut bucket = self.by_class.get(&key).cloned().unwrap_or_default();
++        if !bucket.insert(id) { return Err(invalid()); }
++        if self.ordered.insert(id, CausalEventRun1122 { occurrence, mass }).is_some() {
++            return Err(invalid());
++        }
++        self.by_class.insert(key, bucket);
++        Ok(())
++    }
++
++    fn insert_weighted1122(
++        &mut self,
++        occurrence: CausalPhysicalOccurrence414,
++        mass: u64,
++        canonicalizer: &kernel_query::RelationRowCanonicalizer,
++    ) -> Result<(), kernel_query::RelQueryError> {
++        let id = self.next_event;
++        let end = id.checked_add(mass).ok_or(kernel_query::RelQueryError::TransitionEpochExhausted)?;
++        self.insert_run_at1122(id, occurrence, mass, canonicalizer)?;
++        self.next_event = end;
++        Ok(())
++    }
++
+     fn insert(
+         &mut self,
+         occurrence: CausalPhysicalOccurrence414,
+         canonicalizer: &kernel_query::RelationRowCanonicalizer,
+     ) -> Result<(), kernel_query::RelQueryError> {
+-        let key = Self::key(&occurrence.row()?, canonicalizer)?;
+-        let id = self.next_event;
+-        self.next_event = id.checked_add(1)
+-            .ok_or(kernel_query::RelQueryError::TransitionEpochExhausted)?;
+-        if self.ordered.insert(id, occurrence).is_some() {
+-            return Err(kernel_query::RelQueryError::InconsistentIncrementalDelta);
+-        }
+-        let mut bucket = self.by_class.get(&key).cloned().unwrap_or_default();
+-        if !bucket.insert(id) {
+-            return Err(kernel_query::RelQueryError::InconsistentIncrementalDelta);
+-        }
+-        self.by_class.insert(key, bucket);
++        self.insert_weighted1122(occurrence, 1, canonicalizer)
++    }
++
++    fn remove_weighted1122(
++        &mut self, row: &[Value], key: kernel_query::CanonicalRowKey, mut mass: u64,
++    ) -> Result<(), kernel_query::RelQueryError> {
++        let invalid = || kernel_query::RelQueryError::InconsistentIncrementalDelta;
++        if let Some(baseline) = &mut self.baseline { mass = baseline.consume1122(row, &key, mass)?; }
++        if mass == 0 { return Ok(()); }
++        let mut bucket = self.by_class.get(&key).cloned().ok_or_else(invalid)?;
++        while mass != 0 {
++            let id = *bucket.iter().next().ok_or_else(invalid)?;
++            let mut run = self.ordered.remove(&id).ok_or_else(invalid)?;
++            if !bucket.remove(&id) { return Err(invalid()); }
++            if mass < run.mass {
++                let remaining = id.checked_add(mass).ok_or_else(invalid)?;
++                run.mass -= mass;
++                if !bucket.insert(remaining) || self.ordered.insert(remaining, run).is_some() {
++                    return Err(invalid());
++                }
++                break;
++            }
++            mass -= run.mass;
++        }
++        if bucket.is_empty() { self.by_class.remove(&key); }
++        else { self.by_class.insert(key, bucket); }
+         Ok(())
++    }
++
++    fn logical_mass1122(&self) -> Result<usize, kernel_query::RelQueryError> {
++        self.ordered.values().try_fold(0usize, |sum, run| {
++            usize::try_from(run.mass).ok().and_then(|mass| sum.checked_add(mass))
++                .ok_or(kernel_query::RelQueryError::DerivedIdentityExhausted)
++        })
++    }
++
++    fn occurrences1122(&self) -> impl Iterator<Item=(u64, &CausalPhysicalOccurrence414)> {
++        self.ordered.iter().flat_map(|(start, run)| {
++            (*start..(*start + run.mass)).map(move |sequence| (sequence, &run.occurrence))
++        })
++    }
++
++    fn visit_occurrences1122(&self, mut visit: impl FnMut(u64, &CausalPhysicalOccurrence414) -> Result<(), kernel_query::RelQueryError>) -> Result<(), kernel_query::RelQueryError> {
++        if let Some(baseline) = &self.baseline { baseline.visit1122(&mut visit)?; }
++        for (sequence, occurrence) in self.occurrences1122() { visit(sequence, occurrence)?; }
++        Ok(())
++    }
++
++    fn seed_lazy_antijoin1122(query: &RelExpr, roots: &BTreeMap<SemanticId, Arc<crate::DirectRelationRoot>>,
++        plan: &kernel_query::WorkloadSelectedObservationPlan, context: &kernel_schema::SemanticContext,
++    ) -> Result<Option<Self>, kernel_query::RelQueryError> {
++        if !plan.certifies_lazy_antijoin1122(query, context) { return Ok(None); }
++        let RelExpr::AntiJoin { left, right, left_column, .. } = query else { unreachable!() };
++        let (RelExpr::Scan(left), RelExpr::Scan(right)) = (left.as_ref(), right.as_ref()) else { unreachable!() };
++        let left = roots.get(left).ok_or(kernel_query::RelQueryError::UnknownRelation(*left))?.clone();
++        let right = roots.get(right).ok_or(kernel_query::RelQueryError::UnknownRelation(*right))?.clone();
++        let next_event = u64::try_from(left.occurrence().occurrence_count()).map_err(|_| kernel_query::RelQueryError::DerivedIdentityExhausted)?;
++        Ok(Some(Self { baseline: Some(CausalBaseline1122 { left, right, left_column: *left_column, retired: PersistentOrdMap::default() }), ordered: PersistentOrdMap::default(), by_class: PersistentOrdMap::default(), next_event, result_type: plan.result_type().clone() }))
+     }
+ 
+     fn seed(
+@@ -1217,6 +1359,7 @@
+             pool.entry(key).or_default().entry(fingerprint).or_default().push_back(candidate);
+         }
+         let mut witness = Self {
++            baseline: None,
+             ordered: PersistentOrdMap::default(),
+             by_class: PersistentOrdMap::default(),
+             next_event: 0,
+@@ -1250,8 +1393,10 @@
+     ) -> Result<CausalOrderCheckpointImage415, kernel_query::RelQueryError> {
+         let permitted = Self::checkpoint_source_relations572(query)
+             .ok_or(kernel_query::RelQueryError::InconsistentIncrementalDelta)?;
+-        let mut events = Vec::with_capacity(self.ordered.len());
+-        for (sequence, occurrence) in self.ordered.iter() {
++        let mut events = Vec::new();
++        events.try_reserve_exact(self.logical_mass1122()?)
++            .map_err(|_| kernel_query::RelQueryError::DerivedIdentityExhausted)?;
++        self.visit_occurrences1122(|sequence, occurrence| {
+             let (relation, source_revision, historical_row) = match &occurrence.source {
+                 CausalOccurrenceSource415::Physical(source) => {
+                     let relation = source.relation();
+@@ -1267,10 +1412,11 @@
+                 return Err(kernel_query::RelQueryError::InconsistentIncrementalDelta);
+             }
+             events.push(CausalCheckpointEvent415 {
+-                sequence: *sequence, relation, source_revision,
++                sequence, relation, source_revision,
+                 handle: occurrence.handle, historical_row,
+             });
+-        }
++            Ok(())
++        })?;
+         let mut image = CausalOrderCheckpointImage415 {
+             materialization_id, checkpoint_revision, query: query.clone(),
+             result_type: self.result_type.clone(), next_event: self.next_event,
+@@ -1289,15 +1435,17 @@
+         current: &BTreeMap<SemanticId, Arc<crate::DirectRelationRoot>>,
+     ) -> Result<(usize, usize), kernel_query::RelQueryError> {
+         let invalid = || kernel_query::RelQueryError::InconsistentIncrementalDelta;
+-        if self.ordered.len() != image.events.len() || self.next_event != image.next_event
++        if self.next_event != image.next_event
+             || self.result_type != image.result_type
+         {
+             return Err(invalid());
+         }
+         let mut verified = 0usize;
+         let mut inherited = 0usize;
+-        for ((sequence, occurrence), event) in self.ordered.iter().zip(&image.events) {
+-            if *sequence != event.sequence || occurrence.handle != event.handle {
++        let mut events = image.events.iter();
++        self.visit_occurrences1122(|sequence, occurrence| {
++            let event = events.next().ok_or_else(invalid)?;
++            if sequence != event.sequence || occurrence.handle != event.handle {
+                 return Err(invalid());
+             }
+             match &occurrence.source {
+@@ -1327,7 +1475,9 @@
+                     inherited += 1;
+                 }
+             }
+-        }
++            Ok(())
++        })?;
++        if events.next().is_some() { return Err(invalid()); }
+         Ok((verified, inherited))
+     }
+ 
+@@ -1500,6 +1650,7 @@
+             expected_type.clone(), context, registry,
+         )?;
+         let mut next = Self {
++            baseline: None,
+             ordered: PersistentOrdMap::default(),
+             by_class: PersistentOrdMap::default(),
+             next_event: image.next_event,
+@@ -1531,15 +1682,7 @@
+                 CausalOccurrenceSource415::Physical(Arc::clone(live))
+             };
+             let occurrence = CausalPhysicalOccurrence414 { source, handle: item.handle };
+-            let key = Self::key(&occurrence.row()?, &canonicalizer)?;
+-            if next.ordered.insert(item.sequence, occurrence).is_some() {
+-                return Err(kernel_query::RelQueryError::InconsistentIncrementalDelta);
+-            }
+-            let mut bucket = next.by_class.get(&key).cloned().unwrap_or_default();
+-            if !bucket.insert(item.sequence) {
+-                return Err(kernel_query::RelQueryError::InconsistentIncrementalDelta);
+-            }
+-            next.by_class.insert(key, bucket);
++            next.insert_run_at1122(item.sequence, occurrence, 1, &canonicalizer)?;
+         }
+         Ok(next)
+     }
+@@ -1553,9 +1696,19 @@
+         admitted_current: &BTreeMap<SemanticId, Arc<crate::DirectRelationRoot>>,
+     ) -> Result<(Self, usize), kernel_query::RelQueryError> {
+         let mut next = self.clone();
++        if let Some(baseline) = next.baseline.take() {
++            baseline.visit1122(|sequence, occurrence| {
++                let key = baseline.left.occurrence().canonical_class_key1122(occurrence.handle).ok_or(kernel_query::RelQueryError::InconsistentIncrementalDelta)?.clone();
++                let mut bucket = next.by_class.get(&key).cloned().unwrap_or_default();
++                if !bucket.insert(sequence) || next.ordered.insert(sequence, CausalEventRun1122 { occurrence: occurrence.clone(), mass: 1 }).is_some() { return Err(kernel_query::RelQueryError::InconsistentIncrementalDelta); }
++                next.by_class.insert(key, bucket);
++                Ok(())
++            })?;
++        }
+         let mut archived = BTreeMap::<(usize, kernel_types::StableRowHandle),
+             Arc<CausalHistoricalValueCapsule415>>::new();
+-        for (event, occurrence) in self.ordered.iter() {
++        for (event, run) in next.ordered.clone().iter() {
++            let occurrence = &run.occurrence;
+             let CausalOccurrenceSource415::Physical(source) = &occurrence.source else {
+                 continue;
+             };
+@@ -1576,9 +1729,12 @@
+                 archived.insert(source_id, Arc::clone(&new));
+                 new
+             };
+-            next.ordered.insert(*event, CausalPhysicalOccurrence414 {
+-                source: CausalOccurrenceSource415::Historical(capsule),
+-                handle: occurrence.handle,
++            next.ordered.insert(*event, CausalEventRun1122 {
++                occurrence: CausalPhysicalOccurrence414 {
++                    source: CausalOccurrenceSource415::Historical(capsule),
++                    handle: occurrence.handle,
++                },
++                mass: run.mass,
+             });
+         }
+         Ok((next, archived.len()))
+@@ -1590,8 +1746,11 @@
+         admitted_current: &BTreeMap<SemanticId, Arc<crate::DirectRelationRoot>>,
+     ) -> usize {
+         let mut obsolete = std::collections::BTreeSet::new();
+-        for occurrence in self.ordered.values() {
+-            if let CausalOccurrenceSource415::Physical(source) = &occurrence.source {
++        if let Some(baseline) = &self.baseline {
++            for source in [&baseline.left, &baseline.right] { if !admitted_current.get(&source.relation()).is_some_and(|live| Arc::ptr_eq(live, source)) { obsolete.insert(Arc::as_ptr(source) as usize); } }
++        }
++        for run in self.ordered.values() {
++            if let CausalOccurrenceSource415::Physical(source) = &run.occurrence.source {
+                 if !admitted_current.get(&source.relation())
+                     .is_some_and(|live| Arc::ptr_eq(live, source)) {
+                     obsolete.insert(Arc::as_ptr(source) as usize);
+@@ -1602,10 +1761,70 @@
+     }
+ 
+     fn output_value(&self) -> Result<RelationValue, kernel_query::RelQueryError> {
+-        let rows = self.ordered.values()
+-            .map(CausalPhysicalOccurrence414::row)
+-            .collect::<Result<Vec<_>, _>>()?;
++        let mut rows = Vec::new();
++        rows.try_reserve_exact(self.logical_mass1122()?)
++            .map_err(|_| kernel_query::RelQueryError::DerivedIdentityExhausted)?;
++        if let Some(baseline) = &self.baseline { baseline.visit1122(|_, occurrence| { rows.push(occurrence.row()?); Ok(()) })?; }
++        for run in self.ordered.values() {
++            let row = run.occurrence.row()?;
++            let count = usize::try_from(run.mass).map_err(|_| kernel_query::RelQueryError::DerivedIdentityExhausted)?;
++            rows.extend(std::iter::repeat_n(row, count));
++        }
+         Ok(RelationValue::Bag(rows))
++    }
++
++    fn append_row_run1122(
++        &mut self,
++        row: &kernel_query::Row,
++        mass: u64,
++        source_relations: &[SemanticId],
++        target_roots: &BTreeMap<SemanticId, Arc<crate::DirectRelationRoot>>,
++        canonicalizer: &kernel_query::RelationRowCanonicalizer,
++    ) -> Result<(), kernel_query::RelQueryError> {
++        for relation in source_relations {
++            let leaf = target_roots.get(relation)
++                .ok_or(kernel_query::RelQueryError::UnknownRelation(*relation))?;
++            for handle in leaf.occurrence().live_gamma_class_handles(row)? {
++                if leaf.row(handle).as_ref() == Some(row) {
++                    return self.insert_weighted1122(CausalPhysicalOccurrence414 {
++                        source: CausalOccurrenceSource415::Physical(Arc::clone(leaf)), handle,
++                    }, mass, canonicalizer);
++                }
++            }
++        }
++        Err(kernel_query::RelQueryError::InconsistentIncrementalDelta)
++    }
++
++    fn successor_weighted1122(
++        &self,
++        query: &RelExpr,
++        target_roots: &BTreeMap<SemanticId, Arc<crate::DirectRelationRoot>>,
++        delta: &kernel_query::ExactDelta<kernel_query::Row>,
++        context: &kernel_schema::SemanticContext,
++        registry: &kernel_semantics::SemanticRegistry,
++    ) -> Result<Self, kernel_query::RelQueryError> {
++        use kernel_query::ExactDeltaView;
++        let canonicalizer = kernel_query::RelationRowCanonicalizer::compile(
++            self.result_type.clone(), context, registry,
++        )?;
++        let mut next = self.clone();
++        let source_relations = Self::checkpoint_source_relations572(query)
++            .ok_or(kernel_query::RelQueryError::InconsistentIncrementalDelta)?;
++        // RelationDelta applies all FIFO removals before appending births.
++        // Preserve support order within each sign, without expanding a coefficient.
++        for negative in [true, false] {
++            let mut result = Ok(());
++            delta.visit_exact(|weight, row| {
++                if result.is_err() || weight.is_zero() || weight.is_negative() != negative { return; }
++                result = (|| {
++                    let mass = weight.magnitude().to_u64().ok_or(kernel_query::RelQueryError::DerivedIdentityExhausted)?;
++                    if negative { next.remove_weighted1122(row, Self::key(row, &canonicalizer)?, mass) }
++                    else { next.append_row_run1122(row, mass, &source_relations, target_roots, &canonicalizer) }
++                })();
++            });
++            result?;
++        }
++        Ok(next)
+     }
+ 
+     fn successor(
+@@ -1623,42 +1842,26 @@
+             self.result_type.clone(), context, registry,
+         )?;
+         let mut next = self.clone();
+-        for row in &delta.removed {
+-            let key = Self::key(row, &canonicalizer)?;
+-            let mut bucket = next.by_class.get(&key).cloned()
+-                .ok_or(kernel_query::RelQueryError::InconsistentIncrementalDelta)?;
+-            let id = *bucket.iter().next()
+-                .ok_or(kernel_query::RelQueryError::InconsistentIncrementalDelta)?;
+-            if !bucket.remove(&id) || next.ordered.remove(&id).is_none() {
+-                return Err(kernel_query::RelQueryError::InconsistentIncrementalDelta);
+-            }
+-            if bucket.is_empty() { next.by_class.remove(&key); }
+-            else { next.by_class.insert(key, bucket); }
+-        }
+-        if !delta.inserted.is_empty() {
+-            let source_relations = Self::checkpoint_source_relations572(query)
+-                .ok_or(kernel_query::RelQueryError::InconsistentIncrementalDelta)?;
+-            for row in &delta.inserted {
+-                let mut anchor = None;
+-                for relation in &source_relations {
+-                    let leaf = target_roots.get(relation)
+-                        .ok_or(kernel_query::RelQueryError::UnknownRelation(*relation))?;
+-                    for handle in leaf.occurrence().live_gamma_class_handles(row)? {
+-                        if leaf.row(handle).as_ref() == Some(row) {
+-                            anchor = Some(CausalPhysicalOccurrence414 {
+-                                source: CausalOccurrenceSource415::Physical(Arc::clone(leaf)), handle,
+-                            });
+-                            break;
+-                        }
+-                    }
+-                    if anchor.is_some() { break; }
++        let source_relations = Self::checkpoint_source_relations572(query)
++            .ok_or(kernel_query::RelQueryError::InconsistentIncrementalDelta)?;
++        for (negative, rows) in [(true, &delta.removed), (false, &delta.inserted)] {
++            let mut start = 0;
++            while start < rows.len() {
++                let row = &rows[start];
++                let mut end = start + 1;
++                while end < rows.len() && &rows[end] == row { end += 1; }
++                let mass = u64::try_from(end - start).map_err(|_| kernel_query::RelQueryError::DerivedIdentityExhausted)?;
++                if negative {
++                    next.remove_weighted1122(row, Self::key(row, &canonicalizer)?, mass)?;
++                } else {
++                    next.append_row_run1122(row, mass, &source_relations, target_roots, &canonicalizer)?;
+                 }
+-                next.insert(anchor.ok_or(kernel_query::RelQueryError::InconsistentIncrementalDelta)?,
+-                    &canonicalizer)?;
++                start = end;
+             }
+         }
+         Ok(next)
+     }
++
+ }
+ 
+ /// A source-issued physical leaf remains the only base-value owner.
+@@ -1696,6 +1899,8 @@
+ }
+ 
+ impl DeferredPhysicalObservation413 {
++    #[cfg(test)]
++    pub(crate) fn test_causal_runs1122(&self) -> Option<(usize, usize, bool)> { self.causal_order.as_ref().map(|order| (order.ordered.len(), order.logical_mass1122().unwrap(), order.baseline.is_some())) }
+     #[cfg(test)]
+     pub(crate) fn test_static_owner_identity1119(&self) -> usize { Arc::as_ptr(&self.static_owner) as usize }
+     fn rebind_migration1118(&self,
+@@ -1730,7 +1935,7 @@
+         binding: &kernel_semantics::SchemaBinding, registry: &kernel_semantics::SemanticRegistry,
+     ) -> Result<Option<Self>, PhysicalExecutionError> {
+         let context = binding.context();
+-        if self.causal_order.is_some() || self.static_owner.semantic_context.context() != context
++        if (self.causal_order.is_some() && !self.observation_plan.certifies_lazy_antijoin1122(&self.static_owner.query, context)) || self.static_owner.semantic_context.context() != context
+             || prior.semantic_context() != context || target.semantic_context() != context
+             || self.observation_plan.bound_revision() != Some(self.revision) || self.revision > prior.revision()
+             || prior.revision() >= target.revision() { return Ok(None); }
+@@ -1756,8 +1961,9 @@
+                 }
+                 Ok(())
+             })? else { return Ok(None); };
++        let causal_order = if self.causal_order.is_some() { Some(CausalOutputOrderWitness414::seed_lazy_antijoin1122(&self.static_owner.query, &sources, &observation_plan, context)?.ok_or_else(invalid)?) } else { None };
+         Ok(Some(Self { static_owner: Arc::clone(&self.static_owner), sources, observation_plan,
+-            causal_order: None, revision: target.revision(),
++            causal_order, revision: target.revision(),
+             transition_epoch: self.transition_epoch.checked_add(1).ok_or_else(invalid)? }))
+     }
+ 
+@@ -1799,12 +2005,23 @@
+         if observation_plan.bound_revision() != Some(source_revision) {
+             observation_plan.certify_dependency_frontier_rebind(self.revision, source_revision)?;
+         }
+-        let delta = observation_plan.observe(carrier_effect, context, registry)?
+-            .into_relation_delta()
+-            .ok_or(kernel_query::RelQueryError::InconsistentIncrementalDelta)?;
+-        let causal_order = self.causal_order.as_ref().map(|witness| {
+-            witness.successor(&self.static_owner.query, &sources, &delta, context, registry)
+-        }).transpose()?;
++        let (delta, causal_order) = if let Some(witness) = &self.causal_order {
++            if let Some(weighted) = observation_plan.observe_blocker_weighted1122(carrier_effect, context, registry)? {
++                let order = witness.successor_weighted1122(&self.static_owner.query, &sources, &weighted, context, registry)?;
++                // The externally delivered RelationDelta is still occurrence-sized.
++                // Do not expand the weighted producer effect to maintain order.
++                (observation_plan.materialize_weighted_output1122(&weighted)?, Some(order))
++            } else {
++                let delta = observation_plan.observe(carrier_effect, context, registry)?
++                    .into_relation_delta().ok_or(kernel_query::RelQueryError::InconsistentIncrementalDelta)?;
++                let order = witness.successor(&self.static_owner.query, &sources, &delta, context, registry)?;
++                (delta, Some(order))
++            }
++        } else {
++            let delta = observation_plan.observe(carrier_effect, context, registry)?
++                .into_relation_delta().ok_or(kernel_query::RelQueryError::InconsistentIncrementalDelta)?;
++            (delta, None)
++        };
+         let successor = Self {
+             static_owner: Arc::clone(&self.static_owner),
+             sources,
+--- a/crates/kernel-plan/src/test_parts/segment_07.rs
++++ b/crates/kernel-plan/src/test_parts/segment_07.rs
+@@ -25484,3 +25484,129 @@
+         if mode==0{std::fs::remove_dir_all(&file).unwrap()}else{std::fs::remove_file(&file).unwrap()};println!("CONT1121_FACTOR_SET_CRASH mode={mode} point={point} PASS");
+     }}
+ }
++
++fn cont1122_direct_antijoin_bag_case(mode:u64,staged:bool,n:usize,forced:Option<&std::path::Path>) {
++    use crate::SourceIssuedFiniteRelationEdit657;
++    let base=1_522_000+mode*1000+u64::from(staged)*100;
++    let (context,registry,left,right,eq)=two_relation_context();
++    let row=|key|vec![Value::I64(key)];
++    let anti=RelExpr::AntiJoin{left:Box::new(RelExpr::Scan(left)),right:Box::new(RelExpr::Scan(right)),left_column:0,right_column:0,equivalence:eq};
++    let id=MaterializationId::new(u128::from(base+1));
++    let left_transform=RelExpr::Union{left:Box::new(RelExpr::Scan(left)),right:Box::new(RelExpr::Scan(left))};
++    let mut target=context.clone();target.schema=Schema::new(SchemaRevisionId::new(base+5));
++    for relation in [left,right] {target.schema.define_relation_with_column_ids(context.schema.relation(relation).unwrap().clone(),vec![sid(base+6)]).unwrap();}
++    let program=kernel_transport::SchemaMigrationProgram::new(target.clone(),vec![],[(left,left_transform),(right,RelExpr::Scan(right))].into_iter().map(|(target_relation,transform)|kernel_transport::MigrationRelationRewrite::Query(kernel_transport::RelationRewrite{target_relation,transform})).collect());
++    let source_left=[vec![row(7);n],vec![row(8),row(7),row(9)]].concat();
++    let mut state=kernel_model::DatabaseState::default();let mut physical=PhysicalStore::default();let mut layouts=BTreeMap::new();
++    for (relation,rows) in [(left,source_left.clone()),(right,vec![row(7)])] {state.model.relations.insert(relation,rows.clone());physical.install(relation,LayoutBinding::RECOVERY_ROW_STORE,NativeRelation::row_store(rows)).unwrap();layouts.insert(relation,LayoutBinding::RECOVERY_ROW_STORE);}
++    let revision=kernel_revision::Revision::build(RevisionId::new(base),&context,&registry,state).unwrap();
++    let bundle=RuntimeRevisionBundle::build(revision,physical,layouts,&[RuntimeMaterializationSpec{id,query:anti.clone()}],&registry).unwrap();
++    let dir=durable_test_dir(&format!("cont1122-bag-{mode}-{n}-{staged}"));let file=forced.map(std::path::Path::to_path_buf).unwrap_or_else(||if mode==0{dir}else{dir.with_extension("cfmd")});
++    let storage=RuntimeStorageOptions::new(if mode==0{RuntimeDurabilityBackend::Directory}else{RuntimeDurabilityBackend::SingleFile}).with_encryption(cont1115_bootstrap_encryption(mode));
++    let full=DurableRuntime::create_with_storage_options(bundle,&file,&registry,&storage).unwrap();full.checkpoint().unwrap();let native=full.into_rowless_authority().unwrap();
++    let complement=DurableMigrationComplement::from_capsule(kernel_lens::ComplementCapsule{source_schema:context.schema.revision,target_schema:target.schema.revision,lens_spec:kernel_lens::LensSpecId(sid(base+8)),semantic_pins:kernel_lens::SemanticManifestId(sid(base+9)),encoding_version:1,complement:Value::Unit},kernel_lens::ComplementRetention::Forever);
++    let old=native.snapshot().unwrap();let old_output=old.root().materialization(id).unwrap().output_value(&context,&registry).unwrap();assert_eq!(old_output.rows(),&[row(8),row(9)]);
++    let get=|bundle:&RuntimeRevisionBundle<kernel_revision::RowlessRevisionCandidate>,relation:SemanticId,key:i64| {let leaf=bundle.physical_direct_root().relation(relation).unwrap();leaf.occurrence().iter_occurrence_handles_in_logical_order().find(|h|leaf.row(*h)==Some(row(key))).unwrap()};
++    let mut owner=None;let mut attempts=0;let mut expected=None;
++    native.test_migrate_schema_progress_mode1115(ClientTransactionId::new(u128::from(base+10)),&context,&program,&complement,4,staged,|attempt,candidate|{
++        attempts+=1;assert!(native.test_nonlinear_lease1107().unwrap().2);
++        let view=candidate.target.materialization(id).unwrap();let RuntimeMaterializationState::DeferredPhysicalObservation(v)=view else{panic!("native deferred blocker")};
++        assert_eq!(v.test_causal_runs1122(),Some((0,0,true)),"unpublished retry accumulated causal events");
++        if let Some(prior)=owner.replace(v.test_static_owner_identity1119()){assert_eq!(prior,v.test_static_owner_identity1119(),"blocker producer rebuilt");}
++        let source=PinnedDirectRelationRead::bind(candidate.target.physical_direct_root(),candidate.target.revision_id()).unwrap();let oracle=anti.evaluate(&source,&target,&registry).unwrap();assert_eq!(view.output_value(&target,&registry).unwrap(),oracle);expected=Some(oracle);
++        let head=native.snapshot().unwrap();let mut source_expected=vec![row(8),row(9)];if attempt>=1 {source_expected.extend(vec![row(7);n+1]);}if attempt>=2 {source_expected.remove(0);}
++        assert_eq!(head.root().materialization(id).unwrap().output_value(&context,&registry).unwrap().rows(),source_expected);
++        if attempt==2{return;}
++        let edits=if attempt==0{vec![SourceIssuedFiniteRelationEdit657{relation:right,removed:vec![(get(head.root(),right,7),row(7))],updated:vec![],created:vec![]}]}else{vec![SourceIssuedFiniteRelationEdit657{relation:right,removed:vec![],updated:vec![],created:vec![row(8)]}]};
++        let rev=head.revision_id();let before=native.test_lease_remaining1098().unwrap();let effect=native.issue_source_issued_finite_effect657(rev,RevisionId::new(rev.raw()+1),&edits).unwrap();drop(head);
++        native.commit_source_issued_finite655(ClientTransactionId::new(u128::from(base+11+attempt as u64)),&effect).unwrap();let after=native.test_lease_remaining1098().unwrap();assert_eq!(after.0,before.0-1);assert!(after.3<before.3);
++    }).unwrap();assert_eq!(attempts,3);assert_eq!(old.root().materialization(id).unwrap().output_value(&context,&registry).unwrap(),old_output);drop(old);
++    let expected=expected.unwrap();assert_eq!(native.snapshot().unwrap().root().materialization(id).unwrap().output_value(&target,&registry).unwrap(),expected);drop(native);
++    let cold=cont1115_bootstrap_open(&file,mode);assert_eq!(cold.snapshot().unwrap().root().materialization(id).unwrap().output_value(&target,&registry).unwrap(),expected);
++    let mut expected=expected.into_rows();
++    for step in 0..5 {
++        let snap=cold.snapshot().unwrap();let rev=snap.revision_id();
++        let edit=match step {
++            0=>{expected.extend([row(8),row(8)]);SourceIssuedFiniteRelationEdit657{relation:right,removed:vec![(get(snap.root(),right,8),row(8))],updated:vec![],created:vec![]}},
++            1=>{expected.retain(|r|*r!=row(7));SourceIssuedFiniteRelationEdit657{relation:right,removed:vec![],updated:vec![],created:vec![row(7)]}},
++            2=>{expected.extend(vec![row(7);2*(n+1)]);SourceIssuedFiniteRelationEdit657{relation:right,removed:vec![(get(snap.root(),right,7),row(7))],updated:vec![],created:vec![]}},
++            3=>{expected.remove(expected.iter().position(|r|*r==row(7)).unwrap());SourceIssuedFiniteRelationEdit657{relation:left,removed:vec![(get(snap.root(),left,7),row(7))],updated:vec![],created:vec![]}},
++            _=>{expected.push(row(9));SourceIssuedFiniteRelationEdit657{relation:left,removed:vec![],updated:vec![],created:vec![row(9)]}},
++        };
++        let effect=cold.issue_source_issued_finite_effect657(rev,RevisionId::new(rev.raw()+1),&[edit]).unwrap();drop(snap);cold.commit_source_issued_finite655(ClientTransactionId::new(u128::from(base+20+step)),&effect).unwrap();
++        let snap=cold.snapshot().unwrap();let view=snap.root().materialization(id).unwrap();assert_eq!(view.output_value(&target,&registry).unwrap().rows(),expected,"step {step}");
++        if step==3 {let RuntimeMaterializationState::DeferredPhysicalObservation(v)=view else{panic!()};let (runs,mass,_)=v.test_causal_runs1122().unwrap();assert!(runs<=3,"{runs} runs for {mass} events");assert!(mass>=2*n+1);println!("CONT1122_WEIGHTED_LIVE mode={mode} n={n} runs={runs} mass={mass}");}
++    }
++    cold.checkpoint_rowless458().unwrap();cold.compact_obsolete_generations_rowless456().unwrap();drop(cold);let cold=cont1115_bootstrap_open(&file,mode);let snapshot=cold.snapshot().unwrap();let view=snapshot.root().materialization(id).unwrap();assert_eq!(view.output_value(&target,&registry).unwrap().rows(),expected);let RuntimeMaterializationState::DeferredPhysicalObservation(v)=view else{panic!()};let (runs,mass,baseline)=v.test_causal_runs1122().unwrap();assert!(!baseline);assert_eq!(mass,expected.len());assert!(runs<=5,"recovery failed to compress {mass} events into runs: {runs}");println!("CONT1122_WEIGHTED_RECOVERED mode={mode} n={n} runs={runs} mass={mass}");drop(snapshot);drop(cold);
++    if mode==0{std::fs::remove_dir_all(&file).unwrap()}else{std::fs::remove_file(&file).unwrap()};
++    println!("CONT1122_DIRECT_BAG mode={mode} staged={staged} n={n} retries=2 partial_fifo cold PASS");
++}
++
++#[test]
++fn cont1122_direct_antijoin_bag_migration(){for mode in 0..3 {for staged in [false,true] {cont1122_direct_antijoin_bag_case(mode,staged,12,None);}}}
++
++#[test]
++fn cont1122_large_weighted_antijoin_bag_migration(){cont1122_direct_antijoin_bag_case(0,true,4096,None);}
++
++#[test]
++#[cfg(target_os="linux")]
++fn cont1122_direct_bag_crash_worker(){
++    let Some(file)=std::env::var_os("CFMD_BAG_WORKER1122") else{return;};
++    let mode=std::env::var("CFMD_BAG_MODE1122").unwrap().parse().unwrap();
++    cont1122_direct_antijoin_bag_case(mode,true,12,Some(std::path::Path::new(&file)));
++    panic!("Bag worker missed crash boundary");
++}
++
++#[test]
++#[cfg(target_os="linux")]
++fn cont1122_direct_bag_crash_matrix(){
++    for mode in 0..3_u64 {for point in ["extent_reserved","extent_staged","before_prepare","after_prepare","after_commit"] {
++        let base=1_522_000+mode*1000+100;
++        let dir=durable_test_dir(&format!("cont1122-bag-crash-{mode}-{point}"));
++        let file=if mode==0{dir.clone()}else{dir.with_extension("cfmd")};let marker=dir.with_extension("bag-marker1122");
++        let mut child=std::process::Command::new(std::env::current_exe().unwrap()).arg("--exact").arg("tests::cont1122_direct_bag_crash_worker").arg("--nocapture")
++            .env("CFMD_BAG_WORKER1122",&file).env("CFMD_BAG_MODE1122",mode.to_string())
++            .env("CFMD_NATIVE_MIGRATION_FAULT630",point).env("CFMD_NATIVE_MIGRATION_FAULT_ATTEMPT1107","2").env("CFMD_NATIVE_MIGRATION_MARKER630",&marker).spawn().unwrap();
++        let until=std::time::Instant::now()+std::time::Duration::from_secs(30);
++        while !marker.is_file(){if let Some(status)=child.try_wait().unwrap(){panic!("Bag child exited before {mode}/{point}: {status}");}if std::time::Instant::now()>=until{child.kill().unwrap();child.wait().unwrap();panic!("Bag killpoint timeout {mode}/{point}");}std::thread::sleep(std::time::Duration::from_millis(5));}
++        child.kill().unwrap();child.wait().unwrap();std::fs::remove_file(marker).unwrap();
++        let migrated=point=="after_commit";let cold=cont1115_bootstrap_open(&file,mode);let head=cold.snapshot().unwrap();let context=head.source_semantic_context460();
++        assert_eq!(head.revision_id(),RevisionId::new(base+2+u64::from(migrated)));
++        assert_eq!(context.schema.revision,SchemaRevisionId::new(if migrated{base+5}else{200}));
++        let row=|i|vec![Value::I64(i)];let expected=if migrated{[vec![row(7);13],vec![row(9)],vec![row(7);13],vec![row(9)]].concat()}else{[vec![row(9)],vec![row(7);13]].concat()};
++        let id=MaterializationId::new(u128::from(base+1));
++        assert_eq!(head.materialization(id).unwrap().output_value(context,cold.semantic_registry()).unwrap().rows(),expected);
++        assert!(head.root().violation_state().is_zero());drop(head);drop(cold);
++        if mode==0{std::fs::remove_dir_all(&file).unwrap()}else{std::fs::remove_file(&file).unwrap()};println!("CONT1122_BAG_CRASH mode={mode} point={point} PASS");
++    }}
++}
++
++#[test]
++fn cont1122_antijoin_weighted_classes_with_distinct_payloads(){
++    use crate::SourceIssuedFiniteRelationEdit657;
++    let (mut context,registry,left,right,eq)=two_relation_context();
++    context.schema=Schema::new(SchemaRevisionId::new(1_522_900));
++    for (relation,width) in [(left,2),(right,1)] {context.schema.define_relation(RelationDef{id:relation,columns:vec![TypeExpr::Scalar(ScalarType::I64);width],semantics:RelationSemantics::Bag{column_equivalences:vec![eq;width]}}).unwrap();}
++    let base=1_522_900;let id=MaterializationId::new(u128::from(base+1));
++    let row=|key,payload|vec![Value::I64(key),Value::I64(payload)];let key=|key|vec![Value::I64(key)];
++    let mut state=kernel_model::DatabaseState::default();let mut physical=PhysicalStore::default();let mut layouts=BTreeMap::new();
++    for (relation,rows) in [(left,vec![row(1,10),row(2,20),row(1,11),row(1,10),row(2,21)]),(right,vec![key(2)])] {state.model.relations.insert(relation,rows.clone());physical.install(relation,LayoutBinding::RECOVERY_ROW_STORE,NativeRelation::row_store(rows)).unwrap();layouts.insert(relation,LayoutBinding::RECOVERY_ROW_STORE);}
++    let rev=kernel_revision::Revision::build(RevisionId::new(base),&context,&registry,state).unwrap();let anti=RelExpr::AntiJoin{left:Box::new(RelExpr::Scan(left)),right:Box::new(RelExpr::Scan(right)),left_column:0,right_column:0,equivalence:eq};
++    let bundle=RuntimeRevisionBundle::build(rev,physical,layouts,&[RuntimeMaterializationSpec{id,query:anti}],&registry).unwrap();let file=durable_test_dir("cont1122-multi-column-class");
++    let full=DurableRuntime::create(bundle,&file,&registry).unwrap();full.checkpoint().unwrap();let native=full.into_rowless_authority().unwrap();let old=native.snapshot().unwrap();let initial=vec![row(1,10),row(1,11),row(1,10)];assert_eq!(old.materialization(id).unwrap().output_value(&context,&registry).unwrap().rows(),initial);
++    let mut expected=initial.clone();
++    for step in 0..5 {
++        let snap=native.snapshot().unwrap();let rev=snap.revision_id();let get=|relation,row:&Vec<Value>|{let leaf=snap.physical_direct_root().relation(relation).unwrap();leaf.occurrence().iter_occurrence_handles_in_logical_order().find(|h|leaf.row(*h).as_ref()==Some(row)).unwrap()};
++        let edit=match step{
++            0=>{expected.remove(0);SourceIssuedFiniteRelationEdit657{relation:left,removed:vec![(get(left,&row(1,10)),row(1,10))],updated:vec![],created:vec![]}},
++            1=>{expected.clear();SourceIssuedFiniteRelationEdit657{relation:right,removed:vec![],updated:vec![],created:vec![key(1)]}},
++            2=>{expected=vec![row(2,20),row(2,21)];SourceIssuedFiniteRelationEdit657{relation:right,removed:vec![(get(right,&key(2)),key(2))],updated:vec![],created:vec![]}},
++            3=>{expected.push(row(2,20));SourceIssuedFiniteRelationEdit657{relation:left,removed:vec![],updated:vec![],created:vec![row(2,20)]}},
++            _=>{expected.remove(0);SourceIssuedFiniteRelationEdit657{relation:left,removed:vec![(get(left,&row(2,20)),row(2,20))],updated:vec![],created:vec![]}},
++        };
++        let effect=native.issue_source_issued_finite_effect657(rev,RevisionId::new(rev.raw()+1),&[edit]).unwrap();drop(snap);native.commit_source_issued_finite655(ClientTransactionId::new(u128::from(base+10+step)),&effect).unwrap();
++        assert_eq!(native.snapshot().unwrap().materialization(id).unwrap().output_value(&context,&registry).unwrap().rows(),expected,"step {step}");
++    }
++    assert_eq!(old.materialization(id).unwrap().output_value(&context,&registry).unwrap().rows(),initial);drop(old);
++    native.checkpoint_rowless458().unwrap();native.compact_obsolete_generations_rowless456().unwrap();drop(native);let cold=DurableRuntime::open_rowless_authority(&file).unwrap();assert_eq!(cold.snapshot().unwrap().materialization(id).unwrap().output_value(&context,&registry).unwrap().rows(),expected);drop(cold);std::fs::remove_dir_all(file).unwrap();
++}
+--- a/crates/kernel-query/src/carrier_observation.rs
++++ b/crates/kernel-query/src/carrier_observation.rs
+@@ -119,6 +119,7 @@
+ 
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ struct DirectBlockerProducer {
++    expression: Arc<RelExpr>,
+     left_relation: SemanticId,
+     right_relation: SemanticId,
+     state: PersistentFactorBlockerProjection,
+@@ -136,18 +137,19 @@
+         let (RelExpr::Scan(left_relation), RelExpr::Scan(right_relation)) = (left, right) else {
+             return None;
+         };
+-        Some(Self { left_relation: *left_relation, right_relation: *right_relation, state: state.clone() })
+-    }
+-
+-    fn observe(
+-        &mut self,
+-        commit: &CarrierCommitEffect,
++        Some(Self { expression: Arc::new(expression.clone()), left_relation: *left_relation, right_relation: *right_relation, state: state.clone() })
++    }
++
++    fn plan_signed_rows1122(
++        &self,
+         context: &kernel_schema::SemanticContext,
+         registry: &kernel_semantics::SemanticRegistry,
+-    ) -> Result<CarrierObservationEffect, RelQueryError> {
++        emit_effect: bool,
++        visit: impl FnOnce(&mut dyn FnMut(SemanticId, bool, &[Value]) -> Result<(), RelQueryError>) -> Result<(), RelQueryError>,
++    ) -> Result<crate::PlannedDeltaEffect<crate::factor_program::FactorBlockerProjectionPatch, ExactDelta<Row>>, RelQueryError> {
+         let mut left = ExactDelta::default();
+         let mut right = ExactDelta::default();
+-        visit_carrier_signed_rows1120(commit, &mut |relation, insert, row| {
++        visit(&mut |relation, insert, row| {
+             let weight = kernel_exact::ExactInteger::from_i64(if insert { 1 } else { -1 });
+             if relation == self.left_relation {
+                 left.push_exact(weight.clone(), row.to_vec());
+@@ -157,26 +159,26 @@
+             }
+             Ok(())
+         })?;
+-        let planned = self
+-            .state
+-            .plan_exact_delta_views(&left, &right, context, registry)?;
++        self.state.plan_exact_delta_views1122(&left, &right, context, registry, emit_effect)
++    }
++
++    fn observe(
++        &mut self,
++        commit: &CarrierCommitEffect,
++        context: &kernel_schema::SemanticContext,
++        registry: &kernel_semantics::SemanticRegistry,
++    ) -> Result<CarrierObservationEffect, RelQueryError> {
++        let planned = self.plan_signed_rows1122(context, registry, true, |visit| visit_carrier_signed_rows1120(commit, visit))?;
+         let result_type = self.state.result_type().clone();
+         let delta = materialize_exact_delta_view(&planned.effect, result_type.clone())?;
+         self.state.commit_patch(planned.patch);
+         Ok(CarrierObservationEffect {
+-            inserted: delta
+-                .inserted
+-                .into_iter()
+-                .map(|row| ObservationRow::Derived(Arc::new(row)))
+-                .collect(),
+-            removed: delta
+-                .removed
+-                .into_iter()
+-                .map(|row| ObservationRow::Derived(Arc::new(row)))
+-                .collect(),
++            inserted: delta.inserted.into_iter().map(|row| ObservationRow::Derived(Arc::new(row))).collect(),
++            removed: delta.removed.into_iter().map(|row| ObservationRow::Derived(Arc::new(row))).collect(),
+             result_type,
+         })
+     }
++
+ }
+ 
+ #[derive(Debug, Clone, PartialEq, Eq)]
+@@ -642,6 +644,18 @@
+         }
+     }
+ 
++    pub fn certifies_lazy_antijoin1122(&self, expression: &RelExpr, context: &kernel_schema::SemanticContext) -> bool {
++        let WorkloadSelectedObservationProducer::Blocker(blocker) = &self.producer else { return false; };
++        if blocker.expression.as_ref() != expression { return false; }
++        let RelExpr::AntiJoin { left, right, left_column, right_column, equivalence } = expression else { return false; };
++        let (RelExpr::Scan(left), RelExpr::Scan(right)) = (left.as_ref(), right.as_ref()) else { return false; };
++        let (Some(l), Some(r)) = (context.schema.relation(*left), context.schema.relation(*right)) else { return false; };
++        let (kernel_schema::RelationSemantics::Bag { column_equivalences: le }, kernel_schema::RelationSemantics::Bag { column_equivalences: re }) = (&l.semantics, &r.semantics) else { return false; };
++        *right_column == 0 && r.columns.len() == 1 && le.get(*left_column) == Some(equivalence) && re.first() == Some(equivalence)
++            && l.columns.iter().chain(&r.columns).all(|ty| *ty == kernel_schema::TypeExpr::Scalar(kernel_schema::ScalarType::I64))
++            && le.iter().chain(re).all(|eq| context.environment.module(*eq) == Some(kernel_semantics::EquivalenceModule::I64Exact.digest()))
++    }
++
+     fn matches_migration_producer1119(&self, expression: &RelExpr) -> bool {
+         match &self.producer {
+             WorkloadSelectedObservationProducer::Linear(retained) => retained == expression,
+@@ -655,7 +669,7 @@
+             WorkloadSelectedObservationProducer::Factor(bridge, retained) => {
+                 retained.as_ref() == expression && bridge.is_canonical_set1121()
+             }
+-            _ => false,
++            WorkloadSelectedObservationProducer::Blocker(blocker) => blocker.expression.as_ref() == expression,
+         }
+     }
+ 
+@@ -666,6 +680,7 @@
+     ) -> Result<bool, RelQueryError> {
+         if !self.matches_migration_producer1119(expression) { return Ok(false); }
+         expression.typecheck(target, registry)?;
++        if matches!(&self.producer, WorkloadSelectedObservationProducer::Blocker(_)) { return Ok(self.certifies_lazy_antijoin1122(expression, target)); }
+         if matches!(&self.producer, WorkloadSelectedObservationProducer::Linear(_))
+             && !linear_expression_supported(expression, target, registry)? { return Ok(false); }
+         if matches!(&self.producer, WorkloadSelectedObservationProducer::Factor(..)) {
+@@ -692,6 +707,7 @@
+     ) -> Result<Option<Self>, RelQueryError> {
+         if self.semantic_revision != context.revision() || self.bound_revision != Some(source_revision)
+             || source_revision >= target_revision || !self.matches_migration_producer1119(expression) { return Ok(None); }
++        let blocker_eligible = self.certifies_lazy_antijoin1122(expression, context);
+         match &mut self.producer {
+             WorkloadSelectedObservationProducer::SharedGamma(gamma) => {
+                 gamma.apply_signed_rows1119(context, registry, visit)?;
+@@ -701,7 +717,11 @@
+                 bridge.apply_signed_rows1120(context, registry, visit)?;
+             }
+             WorkloadSelectedObservationProducer::Linear(_) => {}
+-            WorkloadSelectedObservationProducer::Blocker(_) => return Ok(None),
++            WorkloadSelectedObservationProducer::Blocker(blocker) => {
++                if !blocker_eligible { return Ok(None); }
++                let planned = blocker.plan_signed_rows1122(context, registry, false, visit)?;
++                blocker.state.commit_patch(planned.patch);
++            }
+         }
+         self.bound_revision = Some(target_revision);
+         Ok(Some(self))
+@@ -765,6 +785,30 @@
+                 | WorkloadSelectedObservationProducer::Blocker(_)
+                 | WorkloadSelectedObservationProducer::Factor(..)
+         )
++    }
++
++    /// The causal owner consumes the exact signed support before public
++    /// RelationDelta delivery. The caller owns a private candidate plan;
++    /// a failed causal transition must discard the entire candidate.
++    pub fn observe_blocker_weighted1122(
++        &mut self,
++        commit: &CarrierCommitEffect,
++        context: &kernel_schema::SemanticContext,
++        registry: &kernel_semantics::SemanticRegistry,
++    ) -> Result<Option<ExactDelta<Row>>, RelQueryError> {
++        let WorkloadSelectedObservationProducer::Blocker(blocker) = &mut self.producer else { return Ok(None); };
++        if context.revision() != self.semantic_revision { return Err(RelQueryError::SemanticRevisionMismatch); }
++        if self.bound_revision.is_some_and(|revision| revision != commit.source_revision()) {
++            return Err(RelQueryError::RevisionBindingMismatch);
++        }
++        let planned = blocker.plan_signed_rows1122(context, registry, true, |visit| visit_carrier_signed_rows1120(commit, visit))?;
++        blocker.state.commit_patch(planned.patch);
++        self.bound_revision = Some(commit.target_revision());
++        Ok(Some(planned.effect))
++    }
++
++    pub fn materialize_weighted_output1122(&self, delta: &ExactDelta<Row>) -> Result<crate::RelationDelta, RelQueryError> {
++        materialize_exact_delta_view(delta, self.result_type.clone())
+     }
+ 
+     pub fn observe(
+@@ -2358,7 +2402,7 @@
+         assert!(matches!(&plan.producer,WorkloadSelectedObservationProducer::Blocker(_)));
+         assert_eq!(source.visits.get(),2,"selected Blocker owner seeded again");
+         // Multirow chronology remains a distinct capability and is not waived.
+-        assert!(!plan.certifies_migration_derivative1119(&anti,&context,&registry).unwrap());
++        assert!(plan.certifies_migration_derivative1119(&anti,&context,&registry).unwrap());
+     }
+ 
+     #[test]
+--- a/crates/kernel-query/src/factor_program/blocker.rs
++++ b/crates/kernel-query/src/factor_program/blocker.rs
+@@ -1136,6 +1136,18 @@
+         registry: &kernel_semantics::SemanticRegistry,
+     ) -> Result<PlannedDeltaEffect<FactorBlockerProjectionPatch, ExactDelta<Row>>, RelQueryError>
+     {
++        self.plan_exact_delta_views1122(left_delta, right_delta, context, registry, true)
++    }
++
++    pub(crate) fn plan_exact_delta_views1122<LD: ExactDeltaView<Row>, RD: ExactDeltaView<Row>>(
++        &self,
++        left_delta: &LD,
++        right_delta: &RD,
++        context: &kernel_schema::SemanticContext,
++        registry: &kernel_semantics::SemanticRegistry,
++        emit_effect: bool,
++    ) -> Result<PlannedDeltaEffect<FactorBlockerProjectionPatch, ExactDelta<Row>>, RelQueryError>
++    {
+         if context != self.semantic_context.context() {
+             return Err(RelQueryError::SemanticRevisionMismatch);
+         }
+@@ -1169,6 +1181,7 @@
+                 right_delta,
+                 context,
+                 registry,
++                emit_effect,
+             )?,
+         };
+         if self.retained_units_after_patch(&planned.patch)? > MAX_FACTOR_BLOCKER_RETAINED_UNITS {
+@@ -1306,6 +1319,7 @@
+         right_delta: &RD,
+         context: &kernel_schema::SemanticContext,
+         registry: &kernel_semantics::SemanticRegistry,
++        emit_effect: bool,
+     ) -> Result<PlannedDeltaEffect<FactorBlockerProjectionPatch, ExactDelta<Row>>, RelQueryError>
+     {
+         let mut local = BTreeMap::<kernel_semantics::CanonicalEqKey, AntiJoinBlockerClass>::new();
+@@ -1328,7 +1342,7 @@
+             context,
+             registry,
+         )?;
+-        let (effect, writes) = Self::anti_join_effect(classes, local, &changes);
++        let (effect, writes) = if emit_effect { Self::anti_join_effect(classes, local, &changes) } else { (ExactDelta::default(), local.into_iter().collect()) };
+         Ok(PlannedDeltaEffect {
+             patch: FactorBlockerProjectionPatch(FactorBlockerProjectionPatchInner::AntiJoin(
+                 writes,
+--- a/crates/kernel-query/src/relation_state.rs
++++ b/crates/kernel-query/src/relation_state.rs
+@@ -2269,6 +2269,15 @@
+         Ok(explicit.into_iter().flatten().chain(ordinary.into_iter().flat_map(|bucket|bucket.iter().copied())))
+     }
+ 
++    pub fn canonical_class_key1122(&self, handle: kernel_types::StableRowHandle) -> Option<&CanonicalRowKey> {
++        self.ordered_occurrences.get(&handle)
++    }
++
++    pub fn live_gamma_class_mass1122(&self, row: &[Value]) -> Result<usize, RelQueryError> {
++        let key = self.canonical_key(row)?;
++        Ok(self.occurrences.get(&key).map_or(0, |bucket| bucket.len()))
++    }
++
+     #[must_use]
+     pub fn occurrence_count(&self) -> usize {
+         self.ordered_occurrences.len()

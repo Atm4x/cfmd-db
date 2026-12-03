@@ -1,0 +1,35 @@
+CONT1037_PHASE phase=migration1088_lineage alloc=0 grow=0 shrink=0 free=0 bytes=0 live_before=0 live_after=0 failures=0 elapsed_ns=5167 peak=0
+CONT1055_ALLOC_DOMAIN phase=migration1088_lineage domain=persistent elapsed_ns=5167 alloc=1 grow=0 shrink=0 free=0 requested=32 adopted=0 live_before=6464 live_after=6496 peak_absolute=8496 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1088_lineage domain=native elapsed_ns=5167 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=5184 live_after=5184 peak_absolute=5232 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1088_lineage domain=physical elapsed_ns=5167 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=505 live_after=505 peak_absolute=684 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1088_lineage domain=metadata elapsed_ns=5167 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=262144 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1088_lineage domain=history elapsed_ns=5167 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=0 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1088_lineage domain=history_scratch elapsed_ns=5167 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=0 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1088_lineage domain=journal elapsed_ns=5167 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=0 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1088_lineage domain=codec elapsed_ns=5167 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=65536 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1088_lineage domain=value elapsed_ns=5167 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=400 live_after=400 peak_absolute=400 failures=0
+CONT1096_TYPED_GRAPH pages=4 new_bytes=1110 reused_bytes=0 node_bytes=4055 node_records=70 pack_bytes=5361 dependencies=0 owned_bytes=897 borrowed_bytes=213 metadata_bytes=647 changed_pages=4 removed_pages=0
+CONT1037_PHASE phase=migration1088_lineage alloc=0 grow=0 shrink=0 free=0 bytes=0 live_before=0 live_after=0 failures=0 elapsed_ns=4156 peak=0
+CONT1055_ALLOC_DOMAIN phase=migration1088_lineage domain=persistent elapsed_ns=4156 alloc=1 grow=0 shrink=0 free=0 requested=32 adopted=0 live_before=12080 live_after=12112 peak_absolute=12968 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1088_lineage domain=native elapsed_ns=4156 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=5968 live_after=5968 peak_absolute=8552 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1088_lineage domain=physical elapsed_ns=4156 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=912 live_after=912 peak_absolute=1043 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1088_lineage domain=metadata elapsed_ns=4156 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=48 live_after=48 peak_absolute=262144 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1088_lineage domain=history elapsed_ns=4156 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=75 live_after=75 peak_absolute=100 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1088_lineage domain=history_scratch elapsed_ns=4156 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=384 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1088_lineage domain=journal elapsed_ns=4156 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=10656 live_after=10656 peak_absolute=18436 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1088_lineage domain=codec elapsed_ns=4156 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=65536 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1088_lineage domain=value elapsed_ns=4156 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=816 live_after=816 peak_absolute=960 failures=0
+CONT1096_TYPED_GRAPH pages=4 new_bytes=1110 reused_bytes=0 node_bytes=4055 node_records=70 pack_bytes=5361 dependencies=1 owned_bytes=897 borrowed_bytes=213 metadata_bytes=647 changed_pages=4 removed_pages=0
+CONT1037_PHASE phase=migration1088_lineage alloc=0 grow=0 shrink=0 free=0 bytes=0 live_before=0 live_after=0 failures=0 elapsed_ns=8503 peak=0
+CONT1055_ALLOC_DOMAIN phase=migration1088_lineage domain=persistent elapsed_ns=8503 alloc=1 grow=0 shrink=0 free=0 requested=32 adopted=0 live_before=12928 live_after=12960 peak_absolute=18952 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1088_lineage domain=native elapsed_ns=8503 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=4160 live_after=4160 peak_absolute=9344 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1088_lineage domain=physical elapsed_ns=8503 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=928 live_after=928 peak_absolute=1450 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1088_lineage domain=metadata elapsed_ns=8503 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=64 live_after=64 peak_absolute=262144 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1088_lineage domain=history elapsed_ns=8503 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=214 live_after=214 peak_absolute=239 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1088_lineage domain=history_scratch elapsed_ns=8503 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=384 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1088_lineage domain=journal elapsed_ns=8503 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=21288 live_after=21288 peak_absolute=29100 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1088_lineage domain=codec elapsed_ns=8503 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=65536 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1088_lineage domain=value elapsed_ns=8503 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=1392 live_after=1392 peak_absolute=1536 failures=0
+CONT1096_TYPED_GRAPH pages=4 new_bytes=1110 reused_bytes=0 node_bytes=4055 node_records=70 pack_bytes=5361 dependencies=2 owned_bytes=897 borrowed_bytes=213 metadata_bytes=647 changed_pages=4 removed_pages=0
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1071 filtered out; finished in 0.07s
+	Maximum resident set size (kbytes): 54756

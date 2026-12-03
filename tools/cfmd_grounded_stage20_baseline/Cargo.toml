@@ -1,0 +1,8 @@
+[package]
+name = "cfmd-grounded-stage20-baseline"
+version = "0.1.0"
+edition = "2024"
+publish = false
+[workspace]
+[dependencies]
+kernel-persistent = { package = "cfmd-persistent-stage20-baseline", path = "../cfmd_persistent_stage20_baseline" }

@@ -16,6 +16,11 @@ impl PreparedPlan {
 
     #[must_use]
     pub fn semantic_context(&self) -> &kernel_schema::SemanticContext {
+        self.semantic_context.context()
+    }
+
+    #[must_use]
+    pub fn schema_binding(&self) -> &kernel_semantics::SchemaBinding {
         &self.semantic_context
     }
 
@@ -104,7 +109,7 @@ impl PreparedPlan {
         context: &kernel_schema::SemanticContext,
         registry: &kernel_semantics::SemanticRegistry,
     ) -> Result<RelationValue, RelQueryError> {
-        if context != &self.semantic_context {
+        if context != self.semantic_context.context() {
             return Err(RelQueryError::SemanticRevisionMismatch);
         }
         self.physical().reference_execute(model, context, registry)
@@ -131,7 +136,7 @@ impl PreparedPlan {
         context: &kernel_schema::SemanticContext,
         registry: &kernel_semantics::SemanticRegistry,
     ) -> Result<(RelationValue, ExecutionStats), PhysicalExecutionError> {
-        if context != &self.semantic_context {
+        if context != self.semantic_context.context() {
             return Err(RelQueryError::SemanticRevisionMismatch.into());
         }
         self.execute_native_pinned(store, registry)
@@ -250,7 +255,9 @@ pub fn prepare_baseline(
     Ok(PreparedPlan {
         lowering,
         result_type,
-        semantic_context: context.clone(),
+        semantic_context: kernel_semantics::SchemaBinding::certify_source_or_new(
+            None, context, registry,
+        ).map_err(RelQueryError::from)?,
         anchor_pullback_program,
         semantic_quotient_program,
     })
@@ -295,7 +302,9 @@ pub fn prepare_with_catalog(
     Ok(PreparedPlan {
         lowering,
         result_type,
-        semantic_context: context.clone(),
+        semantic_context: kernel_semantics::SchemaBinding::certify_source_or_new(
+            None, context, registry,
+        ).map_err(RelQueryError::from)?,
         anchor_pullback_program,
         semantic_quotient_program,
     })

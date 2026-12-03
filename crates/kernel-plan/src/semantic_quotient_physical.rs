@@ -3,7 +3,9 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
-use kernel_persistent::{PersistentOrdMap, PersistentVec as PersistentPhysicalVec};
+use kernel_persistent::PersistentOrdMap;
+
+use crate::PersistentPhysicalVec;
 use kernel_types::SemanticId;
 
 use crate::physical_delta::PhysicalRelationDelta;

@@ -1,13 +1,23 @@
+pub mod physical_page_directory121;
+#[cfg(test)]
 const PAGE: usize = 256;
 const BRANCH: usize = 32;
 
+mod diagnostics;
+pub use diagnostics::{
+    PersistentDiagnostics, persistent_diagnostics_snapshot, reset_persistent_diagnostics,
+    take_persistent_diagnostics,
+};
+
 mod ordered;
 pub use ordered::{
-    PersistentOrdMap, PersistentOrdMapIter, PersistentOrdMapStorageProbe, PersistentOrdSet,
+    PersistentOrdMap, PersistentOrdMapIter, PersistentOrdMapStorageProbe, PersistentOrdSet, AllocatedOrdMap1257, AllocatedOrdMapIter1257, MapAllocation1257, OrdMapEntryPin1266,
 };
 
 mod vector;
-pub use vector::{PersistentVec, PersistentVecIter, PersistentVecStorageProbe};
+pub use vector::{
+    PersistentVec, PersistentVecIter, PersistentVecStorageProbe, PersistentVecWithPage,
+};
 
 #[cfg(test)]
 mod tests {
@@ -34,6 +44,95 @@ mod tests {
     }
 
     #[test]
+    fn cont1063_borrowed_membership_delta_preserves_scalar_set_semantics() {
+        use super::PersistentOrdSet;
+        use std::collections::BTreeSet;
+        let source: PersistentOrdSet<_> = (0..4096).map(|i| i * 2).collect();
+        let original: BTreeSet<_> = source.iter().copied().collect();
+        let mut actual = source.clone();
+        let mut oracle = original.clone();
+        let suffix = (8192..16384).collect::<Vec<_>>();
+        actual.apply_member_delta1063(&suffix, &[0, 2, 4]);
+        for i in [0, 2, 4] { oracle.remove(&i); }
+        oracle.extend(suffix);
+        assert!(actual.iter().eq(oracle.iter()));
+        let mut rng=1063u64;
+        for _ in 0..256 {
+            let mut next = || { rng=rng.wrapping_mul(6364136223846793005).wrapping_add(1); (rng%20000) as i32 };
+            let inserted = (0..32).map(|_| next()).collect::<Vec<_>>();
+            let removed = (0..16).map(|_| next()).collect::<Vec<_>>();
+            let pinned=actual.clone(); let previous=oracle.clone();
+            actual.apply_member_delta1063(&inserted, &removed);
+            for i in removed { oracle.remove(&i); } oracle.extend(inserted);
+            assert!(actual.iter().eq(oracle.iter()));
+            assert!(pinned.iter().eq(previous.iter()));
+        }
+        assert!(source.iter().eq(original.iter()));
+    }
+
+    #[test]
+    fn cont201_radix_prefix_and_equality_match_dense_oracle() {
+        for length in [0, 1, 7, 255, 256, 257, 511, 512, 8191, 8192, 8193, 16385] {
+            let original = PersistentVec::from_vec(
+                (0..length).map(|value| value as i32).collect::<Vec<i32>>(),
+            );
+            let mut appended = original.clone();
+            appended.push(123_456);
+            assert!(original.is_exact_prefix_of(&appended), "length {length}");
+            assert!(!appended.is_exact_prefix_of(&original));
+            assert_eq!(original, original.clone());
+            let mut changed = appended.clone();
+            if length > 0 {
+                changed.set(length - 1, -12);
+                assert!(!original.is_exact_prefix_of(&changed));
+            }
+            let mut equal = original.clone();
+            if length > 0 {
+                equal.set(length - 1, (length - 1) as i32);
+            }
+            assert!(original.is_exact_prefix_of(&equal));
+            assert_eq!(original, equal);
+        }
+        let empty = PersistentVec::<i32>::default();
+        assert!(empty.is_exact_prefix_of(&empty));
+    }
+
+    #[test]
+    fn cont201_radix_prefix_skips_unmodified_pages() {
+        #[derive(Clone, Debug)]
+        struct Counted {
+            value: usize,
+            comparisons: Arc<AtomicUsize>,
+        }
+        impl PartialEq for Counted {
+            fn eq(&self, other: &Self) -> bool {
+                self.comparisons.fetch_add(1, Ordering::Relaxed);
+                self.value == other.value
+            }
+        }
+        let comparisons = Arc::new(AtomicUsize::new(0));
+        let mut original = PersistentVec::from_vec(
+            (0..65537)
+                .map(|value| Counted {
+                    value,
+                    comparisons: Arc::clone(&comparisons),
+                })
+                .collect(),
+        );
+        let source = original.clone();
+        original.push(Counted {
+            value: 65537,
+            comparisons: Arc::clone(&comparisons),
+        });
+        comparisons.store(0, Ordering::Relaxed);
+        assert!(source.is_exact_prefix_of(&original));
+        assert!(comparisons.load(Ordering::Relaxed) <= 256);
+        comparisons.store(0, Ordering::Relaxed);
+        assert_eq!(source, source.clone());
+        assert_eq!(comparisons.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
     fn ordered_map_novel_insert_clones_only_search_path() {
         let clones = Arc::new(AtomicUsize::new(0));
         let mut map = PersistentOrdMap::default();
@@ -55,7 +154,7 @@ mod tests {
                 clones: Arc::clone(&clones),
             },
         );
-        assert!(clones.load(Ordering::Relaxed) < 128);
+        assert!(clones.load(Ordering::Relaxed) <= 32);
         assert_eq!(snapshot.get(&65_536).map(|value| value.value), None);
         assert_eq!(map.get(&65_536).map(|value| value.value), Some(65_536));
     }
@@ -76,7 +175,7 @@ mod tests {
         let snapshot = map.clone();
         clones.store(0, Ordering::Relaxed);
         map.get_mut(&32_768).unwrap().value = 7;
-        assert!(clones.load(Ordering::Relaxed) < 128);
+        assert!(clones.load(Ordering::Relaxed) <= 32);
         assert_eq!(snapshot.get(&32_768).map(|value| value.value), Some(32_768));
         assert_eq!(map.get(&32_768).map(|value| value.value), Some(7));
     }
@@ -121,7 +220,7 @@ mod tests {
         let height = map.root.as_ref().map_or(0, |root| root.height);
         assert!(
             height <= 24,
-            "AVL height grew unexpectedly after removals: {height}"
+            "Page-tree height grew unexpectedly after removals: {height}"
         );
     }
 
@@ -162,7 +261,7 @@ mod tests {
             map.insert(key, key);
         }
         let height = map.root.as_ref().map_or(0, |root| root.height);
-        assert!(height <= 24, "AVL height grew unexpectedly: {height}");
+        assert!(height <= 24, "Page-tree height grew unexpectedly: {height}");
     }
 
     #[test]
@@ -193,6 +292,25 @@ mod tests {
         assert_eq!(boundary.remove(PAGE - 1), (PAGE - 1) as u64);
         assert_eq!(boundary.len(), PAGE);
         assert_eq!(boundary[PAGE - 1], PAGE as u64);
+    }
+
+    #[test]
+    fn iter_from_borrows_exact_suffix_across_radix_boundaries() {
+        let mut initial = PersistentVec::from_vec((0_u64..65_537).collect());
+        let retained = initial.clone();
+        initial.push(65_537);
+        for start in [0, 255, 256, 65_535, 65_536, 65_537, 65_538, 70_000] {
+            assert!(
+                initial
+                    .iter_from(start)
+                    .copied()
+                    .eq((start.min(initial.len()) as u64)..(initial.len() as u64))
+            );
+        }
+        assert_eq!(
+            retained.iter_from(65_536).copied().collect::<Vec<_>>(),
+            vec![65_536]
+        );
     }
 
     #[test]
@@ -306,11 +424,37 @@ mod tests {
         let height = map.root.as_ref().map_or(0, |root| root.height);
         assert!(
             height <= 24,
-            "AVL height grew unexpectedly after retain: {height}"
+            "Page-tree height grew unexpectedly after retain: {height}"
         );
         assert!(
             clone_count < 12_000,
             "bulk retain cloned {clone_count} values"
         );
     }
+}
+
+#[cfg(test)]
+#[test]
+fn cont1266_entry_pin_never_copies_payload_and_survives_divergent_leaf() {
+    use std::sync::{Arc,atomic::{AtomicUsize,Ordering}};
+    struct Witness {contents:Vec<u64>,clones:Arc<AtomicUsize>}
+    impl Clone for Witness {
+        fn clone(&self)->Self{self.clones.fetch_add(1,Ordering::Relaxed);Self{contents:self.contents.clone(),clones:self.clones.clone()}}
+    }
+    let clones=Arc::new(AtomicUsize::new(0));
+    let payload=(0..4096u64).collect::<Vec<_>>();
+    let mut m=(0..600).map(|key|(key,Witness{contents:payload.clone(),clones:clones.clone()})).collect::<PersistentOrdMap<_,_>>();
+    let count=clones.load(Ordering::Relaxed);
+    let at=m.get(&319).unwrap().contents.as_ptr();
+    let pin=m.pin_entry1266(&319).unwrap();
+    assert_eq!(*pin.key_value().0,319);
+    assert_eq!(pin.key_value().1.contents.as_ptr(),at);
+    assert_eq!(clones.load(Ordering::Relaxed),count);
+    assert!(m.pin_entry1266(&600).is_none());
+    m.get_mut(&319).unwrap().contents[0]=42;
+    assert_eq!(m[&319].contents[0],42);
+    drop(m);
+    assert_eq!(pin.key_value().1.contents,payload);
+    assert_eq!(pin.key_value().1.contents.as_ptr(),at);
+    println!("CONT1266_FRONTIER_PIN cloned_values_at_pin=0 payload=4096 exact_leaf_retained=true PASS");
 }

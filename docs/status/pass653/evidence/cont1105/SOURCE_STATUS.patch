@@ -1,0 +1,733 @@
+--- a/crates/kernel-plan/src/direct_relation_root.rs
++++ b/crates/kernel-plan/src/direct_relation_root.rs
+@@ -4,6 +4,8 @@
+ //! A prepared candidate is an immutable complete successor of the accepted
+ //! physical/B1 brick. General materialization and WAL cutover remain separate.
+ use std::sync::{Arc, OnceLock, RwLock};
++use std::collections::{BTreeMap, BTreeSet};
++use kernel_query::{OrderedOccurrenceGraph1105, OccurrenceWork1105, ScanOccurrenceChange1105};
+ 
+ use kernel_persistent::{PersistentOrdMap, PersistentOrdSet};
+ use kernel_query::{RelType, RelationBaseDeltaAdvance, RelationBaseWitness, RelationDelta, Row};
+@@ -55,6 +57,8 @@
+     source: Arc<DirectRelationSetRoot>,
+     target: Arc<DirectRelationSetRoot>,
+     transport: Arc<kernel_transport::SchemaMigrationTransport>,
++    query_graphs1105: BTreeMap<SemanticId, OrderedOccurrenceGraph1105>,
++    query_touched1105: BTreeMap<SemanticId, Vec<StableRowHandle>>,
+ }
+ 
+ pub(crate) struct MigrationSemanticDelta1089 {
+@@ -78,11 +82,11 @@
+         })
+     }
+ 
+-    pub(crate) fn certifies_unchanged_nonlinear_queries1104(&self, source: &DirectRelationSetRoot) -> bool {
++    pub(crate) fn supports_nonlinear_retry1105(&self, source: &DirectRelationSetRoot) -> bool {
+         if self.source.semantic_context() != source.semantic_context() || !self.has_nonlinear_query1104() { return false; }
+         self.transport.target().schema.relations().all(|def| {
+             let Some(kernel_transport::MigrationRelationSlice::Query { source_relations, .. }) = self.transport.relation_slice(def.id) else { return true; };
+-            self.transport.bag_occurrence_query1104(def.id).is_some() || source_relations.iter().all(|&dep| {
++            self.transport.bag_occurrence_query1104(def.id).is_some() || self.query_graphs1105.contains_key(&def.id) || source_relations.iter().all(|&dep| {
+                 self.source.relation(dep).zip(source.relation(dep)).is_some_and(|(old,new)| Arc::ptr_eq(old,new)
+                     || new.certifies_unchanged_epoch_lift_from(old,new.revision(),source.semantic_context()))
+             })
+@@ -151,7 +155,27 @@
+                         // and the retained target-content certificate.
+                         let before = prior.target.relation(relation).ok_or_else(invalid)?;
+                         let after = self.target.relation(relation).ok_or_else(invalid)?;
+-                        if touched.iter().any(|(source,_)| source_relations.contains(source))
++                        if let Some(handles) = self.query_touched1105.get(&relation) {
++                            let mut removed = Vec::new_in(cfmd_allocator::NativeAllocation);
++                            let mut inserted = Vec::new_in(cfmd_allocator::NativeAllocation);
++                            let mut replacements = Vec::new_in(cfmd_allocator::NativeAllocation);
++                            let mut live_touched = Vec::new_in(cfmd_allocator::NativeAllocation);
++                            let mut append_rank = before.occurrence().occurrence_count();
++                            for &handle in handles {
++                                let new_rank = after.occurrence().logical_position_of_handle(handle).ok_or_else(invalid)?;
++                                if let Some(old_rank) = before.occurrence().logical_position_of_handle(handle) {
++                                    if old_rank != new_rank { return Err(invalid()); }
++                                    removed.push(old_rank); replacements.push((old_rank, inserted.len()));
++                                } else {
++                                    if new_rank != append_rank { return Err(invalid()); }
++                                    append_rank += 1;
++                                }
++                                inserted.push(after.row(handle).ok_or_else(invalid)?);
++                                live_touched.push(handle);
++                            }
++                            if append_rank != after.occurrence().occurrence_count() { return Err(invalid()); }
++                            if !inserted.is_empty() { changes.push(MigrationSemanticDelta1089 {relation,removed,inserted,replacements,touched:live_touched}); }
++                        } else if touched.iter().any(|(source,_)| source_relations.contains(source))
+                             || (!Arc::ptr_eq(before,after) && !after.certifies_unchanged_epoch_lift_from(
+                                 before, after.revision(), self.transport.target())) { return Ok(None); }
+                         continue;
+@@ -292,6 +316,87 @@
+ 
+     /// Advance the admitted target Physical/B1 owner using the exact source causal prefix.
+     /// Numeric handles and frontier survive RowLocal; semantic identity is epoch-scoped.
++    /// Rank-preserving raw edits and tail appends use the current authenticated
++    /// dense native order. A middle insertion, removal, or moved derivation is
++    /// rejected until the durable B1 order owner is decoupled from numeric slots.
++    fn catch_up_ordered_query1105(&self, source: &DirectRelationSetRoot, relation: SemanticId,
++        records: &[Arc<kernel_durability::DurableRevisionEffectRecord>], registry: &SemanticRegistry,
++    ) -> Result<(Arc<DirectRelationRoot>, OrderedOccurrenceGraph1105, Vec<StableRowHandle>), PhysicalExecutionError> {
++        let _phase = cfmd_allocator::AllocationPhase::start("migration1105_ordered_query");
++        let invalid = || PhysicalExecutionError::InvalidRevisionTransition;
++        let unsupported = || PhysicalExecutionError::Query(kernel_query::RelQueryError::UnsupportedOccurrenceOrder1105);
++        let mut graph = self.query_graphs1105.get(&relation).ok_or_else(unsupported)?.clone();
++        let mut target = Arc::clone(self.target.relation(relation).ok_or_else(invalid)?);
++        let dependencies = self.transport.relation_slice(relation).ok_or_else(invalid)?.source_relations();
++        let mut cursor = self.source.revision();
++        let mut touched = BTreeSet::new();
++        let mut work = OccurrenceWork1105::new(65_536);
++        for record in records {
++            if record.source_revision != cursor || record.target_revision <= cursor || record.validate_identity().is_err() { return Err(invalid()); }
++            let effect = match &record.change {
++                kernel_durability::DurableRevisionChange::RelationData { semantic_revision, carrier_effect: Some(effect), .. }
++                | kernel_durability::DurableRevisionChange::MixedRevision { semantic_revision, carrier_effect: Some(effect), .. }
++                    if *semantic_revision == source.semantic_context().revision() => effect,
++                _ => return Err(unsupported()),
++            };
++            if effect.source_revision() != cursor || effect.target_revision() != record.target_revision { return Err(invalid()); }
++            let mut changes = BTreeMap::<SemanticId, Vec<ScanOccurrenceChange1105>>::new();
++            for mutation in effect.mutations() {
++                let kernel_model::CarrierOwner::Relation(dep) = mutation.owner() else { continue; };
++                if !dependencies.contains(&dep) { continue; }
++                if let Some(h) = mutation.source() {
++                    let previous = mutation.previous().ok_or_else(invalid)?;
++                    if h.revision != cursor || h.owner != mutation.owner() || previous.owner() != h.owner || previous.occurrence() != h.occurrence { return Err(invalid()); }
++                }
++                let (handle,before,after) = match mutation {
++                    CarrierMutation::Delete {source,old} => (source.occurrence,Some(old.relation_row().ok_or_else(invalid)?.clone()),None),
++                    CarrierMutation::Update {source,old,new} => {
++                        if new.occurrence()!=source.occurrence || new.owner()!=source.owner || new.source_revision()!=record.target_revision { return Err(invalid()); }
++                        (source.occurrence,Some(old.relation_row().ok_or_else(invalid)?.clone()),Some(new.relation_row().ok_or_else(invalid)?.clone()))
++                    },
++                    CarrierMutation::Create {new} => {
++                        if new.source_revision()!=record.target_revision || new.owner()!=mutation.owner() {return Err(invalid());}
++                        (new.occurrence(),None,Some(new.relation_row().ok_or_else(invalid)?.clone()))
++                    },
++                };
++                changes.entry(dep).or_default().push(ScanOccurrenceChange1105 {handle,before,after});
++            }
++            let (next_graph, delta) = graph.advance(&changes,registry,&mut work)?;
++            let mut updates = Vec::new(); let mut created = Vec::new();
++            let base_count = graph.len();
++            if target.occurrence().occurrence_count()!=base_count || target.occurrence().next_occurrence_slot()!=base_count {return Err(invalid());}
++            for edit in delta {
++                match (edit.before,edit.after) {
++                    (Some(old),Some(new)) if old.identity==new.identity => {
++                        let rank=graph.rank(&old.identity).ok_or_else(invalid)?;
++                        if next_graph.rank(&new.identity)!=Some(rank) {return Err(unsupported());}
++                        let handle=StableRowHandle{slot:rank,generation:0};
++                        if old.row!=new.row {updates.push((handle,old.row.as_ref().clone(),new.row.as_ref().clone()));touched.insert(handle);}
++                    },
++                    (None,Some(new))=>{
++                        let rank=next_graph.rank(&new.identity).ok_or_else(invalid)?;
++                        if rank<base_count {return Err(unsupported());}
++                        created.push((rank,new.row.as_ref().clone()));
++                    },
++                    _=>return Err(unsupported()),
++                }
++            }
++            created.sort_unstable_by_key(|(rank,_)|*rank);
++            if base_count.checked_add(created.len())!=Some(next_graph.len()) {return Err(unsupported());}
++            let mut rows=Vec::with_capacity(created.len());
++            for (offset,(rank,row)) in created.into_iter().enumerate(){if base_count.checked_add(offset)!=Some(rank){return Err(unsupported());}touched.insert(StableRowHandle{slot:rank,generation:0});rows.push(row);}
++            let revision=record.target_revision.raw().checked_add(1).map(RevisionId::new).ok_or_else(invalid)?;
++            target=if updates.is_empty()&&rows.is_empty(){target.prepare_unchanged_revision(revision,self.transport.target())?.successor}else{
++                let candidate=target.prepare_exact_mixed652(revision,&[],&updates,&rows,target.occurrence(),registry)?;
++                if candidate.inserted_handles.iter().enumerate().any(|(i,h)|h.slot!=base_count+i||h.generation!=0){return Err(invalid());}
++                candidate.successor
++            };
++            graph=next_graph;cursor=record.target_revision;
++        }
++        if cursor!=source.revision(){return Err(invalid());}
++        Ok((target,graph,touched.into_iter().collect()))
++    }
++
+     fn catch_up_occurrences1104(
+         &self, source: &DirectRelationSetRoot, source_relation: SemanticId, relation: SemanticId,
+         transport: &kernel_transport::SchemaMigrationTransport,
+@@ -3173,6 +3278,28 @@
+     /// Reuse independently admitted target leaves only under a sealed proof
+     /// of identical transport and shared source content. Durable replay still
+     /// independently validates every persisted image.
++    /// Explicit occurrence graph admission is conservative: do not expand a
++    /// huge factored intermediate merely to retain a retry candidate.
++    fn initial_ordered_query1105(source:&Self, transport:&kernel_transport::SchemaMigrationTransport,
++        relation:SemanticId,registry:&SemanticRegistry,
++    )->Result<Option<OrderedOccurrenceGraph1105>,PhysicalExecutionError>{
++        let invalid=||PhysicalExecutionError::InvalidRevisionTransition;
++        let scalar=|ty:&kernel_schema::TypeExpr|matches!(ty,kernel_schema::TypeExpr::Scalar(kernel_schema::ScalarType::Unit|kernel_schema::ScalarType::Bool|kernel_schema::ScalarType::I64|kernel_schema::ScalarType::F64|kernel_schema::ScalarType::Text));
++        if !transport.target().schema.relation(relation).ok_or_else(invalid)?.columns.iter().all(scalar){return Ok(None);}
++        let expr=transport.query_expression1105(relation).ok_or_else(invalid)?;
++        let program=Arc::new(kernel_query::RelDifferentialProgram::compile(expr,transport.source(),registry)?);
++        let mut counts=BTreeMap::new();
++        for dep in transport.relation_slice(relation).ok_or_else(invalid)?.source_relations(){
++            if !transport.source().schema.relation(dep).ok_or_else(invalid)?.columns.iter().all(scalar){return Ok(None);}
++            counts.insert(dep,source.relation(dep).ok_or_else(invalid)?.occurrence().occurrence_count());
++        }
++        const INITIAL_LIMIT:usize=1_048_576;
++        if program.physical_program().execution_graph().node_count()==0 || kernel_query::OrderedOccurrenceGraph1105::initial_work_bound(&program,&counts)?.is_none_or(|bound|bound>INITIAL_LIMIT){return Ok(None);}
++        let mut inputs=BTreeMap::new();
++        for (&dep,&count) in &counts{let mut rows=Vec::with_capacity(count);source.relation(dep).ok_or_else(invalid)?.visit_historical_occurrences1055::<false>(|handle,row|{rows.push((handle,row.to_vec()));Ok(())})?;inputs.insert(dep,rows);}
++        Ok(OrderedOccurrenceGraph1105::build(program,&inputs,registry,&mut OccurrenceWork1105::new(INITIAL_LIMIT))?)
++    }
++
+     pub(crate) fn issue_verified_migration_images1086(
+         source: &Arc<Self>,
+         target_revision: RevisionId,
+@@ -3203,6 +3330,8 @@
+             .map_err(|_| PhysicalExecutionError::InvalidRevisionTransition)?;
+         let mut roots = Vec::with_capacity(ids.len());
+         let mut images = Vec::with_capacity(ids.len());
++        let mut query_graphs1105 = BTreeMap::new();
++        let mut query_touched1105 = BTreeMap::new();
+         for definition in target.schema.relations() {
+             let relation = definition.id;
+             let slice = transport.relation_slice(relation)
+@@ -3221,6 +3350,7 @@
+                 prior.target.relation(relation)
+             });
+             let leaf = if let Some(leaf) = unchanged {
++                if let Some(graph) = previous.and_then(|prior| prior.query_graphs1105.get(&relation)) { query_graphs1105.insert(relation,graph.clone()); }
+                 if leaf.revision() == target_revision { Arc::clone(leaf) }
+                 else { leaf.prepare_unchanged_revision(target_revision, target)?.successor }
+             } else {
+@@ -3290,12 +3420,21 @@
+                                     .restore_checkpoint_frontier1048(old.occurrence().next_occurrence_slot())?;
+                                 Self::install_migration_leaf1097(relation, layout, kind, rel_type.columns.len(), rows, occurrence)?
+                             }
++                        } else if let Some(prior)=previous {
++                            let records=suffix.ok_or(PhysicalExecutionError::InvalidRevisionTransition)?;
++                            let (leaf,graph,touched)=prior.catch_up_ordered_query1105(source,relation,records,registry)?;
++                            query_graphs1105.insert(relation,graph);query_touched1105.insert(relation,touched);leaf
+                         } else {
+-                            let reader = crate::runtime_impl::PinnedDirectRelationRead::bind(source.as_ref(), source.revision())
+-                                .map_err(|_| PhysicalExecutionError::InvalidRevisionTransition)?;
+-                            let rows = transport.evaluate_query_slice_from_source(relation, &reader, registry)
+-                                .map_err(PhysicalExecutionError::MigrationTransport)?
+-                                .ok_or(PhysicalExecutionError::InvalidRevisionTransition)?.into_rows();
++                            let rows=if let Some(graph)=Self::initial_ordered_query1105(source,transport,relation,registry)?{
++                                let rows=graph.occurrences().map(|e|e.row.as_ref().clone()).collect::<Vec<_>>();
++                                query_graphs1105.insert(relation,graph);rows
++                            }else{
++                                let reader = crate::runtime_impl::PinnedDirectRelationRead::bind(source.as_ref(), source.revision())
++                                    .map_err(|_| PhysicalExecutionError::InvalidRevisionTransition)?;
++                                transport.evaluate_query_slice_from_source(relation, &reader, registry)
++                                    .map_err(PhysicalExecutionError::MigrationTransport)?
++                                    .ok_or(PhysicalExecutionError::InvalidRevisionTransition)?.into_rows()
++                            };
+                             let occurrence = RelationBaseWitness::build_from_borrowed_rows_with_schema_binding(
+                                 target_revision, relation, rows.iter(), |slot| Some(StableRowHandle { slot, generation: 0 }),
+                                 rel_type.clone(), target, registry, Some(&binding))?;
+@@ -3320,7 +3459,7 @@
+             else { Self::assemble(roots)? };
+         checked.certify_durable_layout_recipes344(target, recipes)?;
+         let reuse = CertifiedMigrationReuse1086 { source: Arc::clone(source), target: Arc::clone(&checked),
+-            transport: Arc::clone(transport) };
++            transport: Arc::clone(transport), query_graphs1105,query_touched1105 };
+         Ok((images, checked, reuse))
+     }
+ 
+--- a/crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs
++++ b/crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs
+@@ -3764,11 +3764,10 @@
+             (source, source_births, target_revision, suffix, binding, fenced)
+         };
+         if !fenced { drop(turn.take()); }
+-        // Nonlinear Query without a bounded lease has only a certified
+-        // dependency-disjoint optimistic retry. Never rebuild a changed
+-        // nonlinear result as an implicit public retry.
++        // Nonlinear Query retries use admitted ordered occurrence state or
++        // an exact unchanged dependency certificate. No full residual rebuild.
+         if positive_progress && attempt > 0 && lease.is_none() {
+-            if !previous.as_ref().is_some_and(|prior| prior.physical.certifies_unchanged_nonlinear_queries1104(source.root().physical.as_ref())) {
++            if !previous.as_ref().is_some_and(|prior| prior.physical.supports_nonlinear_retry1105(source.root().physical.as_ref())) {
+                 return Err(DurableRuntimeCommitError::SchemaAwareTransitionUnavailable { revision: source.source_revision_id460() });
+             }
+         }
+@@ -3800,6 +3799,10 @@
+                         committed_target: committed.target_revision(),
+                         requested_target: target_revision,
+                     });
++                }
++                if matches!(&preflight_error, DurableRuntimeCommitError::Runtime(PhysicalExecutionError::Query(
++                    kernel_query::RelQueryError::UnsupportedOccurrenceOrder1105 | kernel_query::RelQueryError::OccurrenceWorkBudgetExceeded1105))) {
++                    return Err(DurableRuntimeCommitError::SchemaAwareTransitionUnavailable { revision: target_revision });
+                 }
+                 return Err(preflight_error);
+             }
+--- a/crates/kernel-plan/src/test_parts/segment_07.rs
++++ b/crates/kernel-plan/src/test_parts/segment_07.rs
+@@ -22979,7 +22979,7 @@
+         assert_eq!(attempt,0); changed_callbacks+=1;
+         assert!(native.test_lease_remaining1098().is_none());
+         let effect=native.issue_source_issued_finite_effect657(base,RevisionId::new(base.raw()+1),&[crate::SourceIssuedFiniteRelationEdit657 {
+-            relation:left,removed:vec![],updated:vec![],created:vec![row(1)],
++            relation:right,removed:vec![],updated:vec![],created:vec![row(1)],
+         }]).unwrap();
+         native.commit_source_issued_finite655(ClientTransactionId::new(1_104_511),&effect).unwrap();
+     });
+@@ -23019,3 +23019,80 @@
+     drop(head);drop(cold);std::fs::remove_dir_all(dir).unwrap();
+     println!("CONT1104_ARBITRARY_QUERY,unchanged_dependencies,Join,PASS");
+ }
++
++#[test]
++fn cont1105_ordered_query_changed_dependencies() {
++    for mode in 0..3 { for grouped in [false,true] { cont1105_ordered_query_retry(mode,grouped); } }
++}
++
++fn cont1105_ordered_query_retry(mode:u64,grouped:bool) {
++    let (mut context,registry,left,right,eq)=two_relation_context();
++    let base=1_105_000+mode*100+u64::from(grouped)*10;
++    let out=sid(base+50);
++    let mut schema=Schema::new(context.schema.revision);
++    for rel in [left,right]{schema.define_relation(RelationDef{id:rel,columns:vec![TypeExpr::Scalar(ScalarType::I64);2],semantics:RelationSemantics::Bag{column_equivalences:vec![eq;2]}}).unwrap();}
++    context.schema=schema;
++    let join=RelExpr::JoinEq{left:Box::new(RelExpr::Scan(left)),right:Box::new(RelExpr::Scan(right)),left_column:0,right_column:0,equivalence:eq};
++    let expr=if grouped{RelExpr::Group{input:Box::new(join),group_columns:vec![],group_equivalences:vec![],aggregate:kernel_query::AggregateSpec::Count{result_equivalence:eq}}}else{join};
++    let mut target=context.clone();target.schema=Schema::new(SchemaRevisionId::new(base+50));let ty=expr.typecheck(&context,&registry).unwrap();target.schema.define_relation(RelationDef{id:out,columns:ty.columns,semantics:ty.semantics}).unwrap();
++    let program=kernel_transport::SchemaMigrationProgram::new(target.clone(),vec![],vec![kernel_transport::MigrationRelationRewrite::Query(kernel_transport::RelationRewrite{target_relation:out,transform:expr.clone()})]);
++    let transport=program.verify(&context,&registry).unwrap();assert!(transport.bag_occurrence_query1104(out).is_none());
++    let dir=durable_test_dir(&format!("cont1105-ordered-retry-{mode}-{grouped}"));let file=if mode==0{dir.clone()}else{dir.with_extension("cfmd")};
++    let encryption=if mode==2{kernel_durability::StorageEncryption::aes256_gcm_siv(kernel_durability::StorageEncryptionKey::try_new([0x35;32]).unwrap())}else{kernel_durability::StorageEncryption::None};
++    let storage=RuntimeStorageOptions::new(if mode==0{RuntimeDurabilityBackend::Directory}else{RuntimeDurabilityBackend::SingleFile}).with_encryption(encryption.clone());
++    let row=|key,v|vec![Value::I64(key),Value::I64(v)];let left_rows=vec![row(1,10),row(1,11),row(2,12)];let right_rows=vec![row(1,20),row(1,21),row(2,22)];
++    let mut model=kernel_model::FiniteModel::default();let mut physical=PhysicalStore::default();let mut layouts=BTreeMap::new();
++    for (relation,rows) in [(left,left_rows.clone()),(right,right_rows.clone())]{model.relations.insert(relation,rows.clone());physical.install(relation,LayoutBinding::RECOVERY_ROW_STORE,NativeRelation::row_store(rows)).unwrap();layouts.insert(relation,LayoutBinding::RECOVERY_ROW_STORE);}
++    let revision=kernel_revision::Revision::build(RevisionId::new(base),&context,&registry,kernel_model::DatabaseState{model,..Default::default()}).unwrap();let bundle=RuntimeRevisionBundle::build(revision,physical,layouts,&[],&registry).unwrap();
++    let full=DurableRuntime::create_with_storage_options(bundle,&file,&registry,&storage).unwrap();full.checkpoint().unwrap();let native=full.into_rowless_authority().unwrap();let pinned=native.snapshot().unwrap();
++    let handles=pinned.physical_direct_root().relation(left).unwrap().occurrence().occurrence_handles_in_logical_order();
++    let complement=DurableMigrationComplement::from_capsule(kernel_lens::ComplementCapsule{source_schema:context.schema.revision,target_schema:target.schema.revision,lens_spec:kernel_lens::LensSpecId(sid(base+51)),semantic_pins:kernel_lens::SemanticManifestId(sid(base+52)),encoding_version:1,complement:Value::Unit},kernel_lens::ComplementRetention::Forever);
++    let mut attempts=0;let mut first:Option<Arc<crate::DirectRelationRoot>>=None;let mut expected=Vec::new();
++    let result=native.test_migrate_schema_progress1091(ClientTransactionId::new(u128::from(base+60)),&context,&program,&complement,4,|attempt,candidate|{
++        attempts+=1;assert!(native.test_lease_remaining1098().is_none());
++        let source=candidate.source.physical_root_for_test588();let leaf=candidate.target.physical_direct_root().relation(out).unwrap();let reader=PinnedDirectRelationRead::bind(&source,source.revision()).unwrap();
++        expected=expr.evaluate(&reader,&context,&registry).unwrap().into_rows();assert_eq!(leaf.ordered().unwrap().into_iter().map(|(_,r)|r).collect::<Vec<_>>(),expected);
++        let oracle=crate::DirectRelationSetRoot::recover_source_native_migration393(&source,candidate.target.revision_id(),&target,&[],&candidate.images,&registry,&transport).unwrap();assert_eq!(oracle.relation(out).unwrap().occurrence(),leaf.occurrence());
++        cont1089_verify_semantic_oracle(&candidate.target,&registry);
++        let h=kernel_types::StableRowHandle{slot:0,generation:0};if let Some(old)=&first{assert_eq!(old.physical_id(h),leaf.physical_id(h));assert_eq!(old.occurrence().occurrence_count(),if grouped{1}else{5});}else{first=Some(Arc::clone(leaf));}
++        if attempt<2{let head=native.snapshot().unwrap().revision_id();let edit=if attempt==0{
++            crate::SourceIssuedFiniteRelationEdit657{relation:left,removed:vec![],updated:vec![(handles[0],row(1,10),row(1,99))],created:vec![row(1,30)]}
++        }else{crate::SourceIssuedFiniteRelationEdit657{relation:right,removed:vec![],updated:vec![],created:vec![row(if grouped{1}else{999},40)]}};
++            let effect=native.issue_source_issued_finite_effect657(head,RevisionId::new(head.raw()+1),&[edit]).unwrap();native.commit_source_issued_finite655(ClientTransactionId::new(u128::from(base+61+attempt as u64)),&effect).unwrap();}
++    }).unwrap();assert!(matches!(result,DurableRuntimeCommitOutcome::Committed(_)));assert_eq!(attempts,3);
++    let verify=|runtime:&DurableRuntime<kernel_revision::RowlessRevisionCandidate>|{let head=runtime.snapshot().unwrap();assert_eq!(head.revision_id(),RevisionId::new(base+3));let leaf=head.physical_direct_root().relation(out).unwrap();assert_eq!(leaf.ordered().unwrap().into_iter().map(|(_,r)|r).collect::<Vec<_>>(),expected);assert_eq!(leaf.occurrence().next_occurrence_slot(),expected.len());cont1089_verify_semantic_oracle(head.root(),&registry);};
++    verify(&native);assert_eq!(pinned.physical_direct_root().relation(left).unwrap().ordered().unwrap().into_iter().map(|(_,r)|r).collect::<Vec<_>>(),left_rows);
++    drop(pinned);drop(native);let open=||if mode==0{DurableRuntime::open_rowless_authority(&file).unwrap()}else{DurableRuntime::open_single_file_rowless_authority558(&file,&encryption).unwrap()};let cold=open();verify(&cold);cold.checkpoint_rowless458().unwrap();cold.compact_obsolete_generations_rowless456().unwrap();drop(cold);let cold=open();verify(&cold);drop(cold);
++    if mode==0{std::fs::remove_dir_all(&file).unwrap()}else{std::fs::remove_file(&file).unwrap()};println!("CONT1105_QUERY_RETRY,{mode},{grouped},two_retries,PASS");
++}
++
++#[test]
++#[cfg(target_os="linux")]
++fn cont1105_union_crash_worker() {
++    if std::env::var_os("CFMD_UNION_WORKER1105").is_none(){return;}
++    let file=std::path::PathBuf::from(std::env::var_os("CFMD_UNION_FILE1105").unwrap());let mode=std::env::var("CFMD_UNION_MODE1105").unwrap().parse::<u64>().unwrap();let base=std::env::var("CFMD_UNION_BASE1105").unwrap().parse::<u64>().unwrap();
++    let encryption=if mode==2{kernel_durability::StorageEncryption::aes256_gcm_siv(kernel_durability::StorageEncryptionKey::try_new([0x44;32]).unwrap())}else{kernel_durability::StorageEncryption::None};
++    let native=if mode==0{DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_rowless_authority(&file).unwrap()}else{DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_single_file_rowless_authority558(&file,&encryption).unwrap()};
++    let old=native.snapshot().unwrap();let context=old.source_semantic_context460().clone();let relation=context.schema.relations().next().unwrap().id;let out=sid(base+50);let def=context.schema.relation(relation).unwrap();let mut target=context.clone();target.schema=Schema::new(SchemaRevisionId::new(base+50));target.schema.define_relation(RelationDef{id:out,columns:def.columns.clone(),semantics:def.semantics.clone()}).unwrap();
++    let expr=RelExpr::Union{left:Box::new(RelExpr::Scan(relation)),right:Box::new(RelExpr::Scan(relation))};let program=kernel_transport::SchemaMigrationProgram::new(target,vec![],vec![kernel_transport::MigrationRelationRewrite::Query(kernel_transport::RelationRewrite{target_relation:out,transform:expr})]);
++    let complement=DurableMigrationComplement::from_capsule(kernel_lens::ComplementCapsule{source_schema:context.schema.revision,target_schema:program.target().schema.revision,lens_spec:kernel_lens::LensSpecId(sid(base+20)),semantic_pins:kernel_lens::SemanticManifestId(sid(base+21)),encoding_version:1,complement:Value::Unit},kernel_lens::ComplementRetention::Forever);
++    let handle=old.physical_direct_root().relation(relation).unwrap().occurrence().occurrence_handles_in_logical_order()[0];
++    native.test_migrate_schema_progress1091(ClientTransactionId::new(u128::from(base+2)),&context,&program,&complement,3,|attempt,candidate|{
++        assert!(native.test_lease_remaining1098().is_none());
++        if attempt==0{let effect=native.issue_source_issued_finite_effect657(RevisionId::new(base),RevisionId::new(base+1),&[crate::SourceIssuedFiniteRelationEdit657{relation,removed:vec![],updated:vec![(handle,vec![Value::I64(7)],vec![Value::I64(8)])],created:vec![]}]).unwrap();native.commit_source_issued_finite655(ClientTransactionId::new(u128::from(base+1)),&effect).unwrap();}
++        else{assert_eq!(attempt,1);let leaf=candidate.target.physical_direct_root().relation(out).unwrap();let n=leaf.occurrence().occurrence_count()/2;for slot in [0,n]{assert_eq!(leaf.row(kernel_types::StableRowHandle{slot,generation:0}),Some(vec![Value::I64(8)]));}}
++    }).unwrap();panic!("Union worker missed killpoint");
++}
++
++#[test]
++#[cfg(target_os="linux")]
++fn cont1105_union_optimistic_staging_wal_crash() {
++    for mode in 0..3_u64{for (index,point) in ["extent_reserved","extent_partial","extent_staged","before_prepare","after_prepare","after_commit"].into_iter().enumerate(){
++        let base=1_106_000+mode*1000+100*index as u64;let dir=durable_test_dir(&format!("cont1105-union-crash-{mode}-{point}"));let file=if mode==0{dir.clone()}else{dir.with_extension("cfmd")};
++        let encryption=if mode==2{kernel_durability::StorageEncryption::aes256_gcm_siv(kernel_durability::StorageEncryptionKey::try_new([0x44;32]).unwrap())}else{kernel_durability::StorageEncryption::None};let (context,registry,relation)=planning_context();let rows=vec![vec![Value::I64(7)];4096];let mut model=kernel_model::FiniteModel::default();model.relations.insert(relation,rows.clone());let mut physical=PhysicalStore::default();physical.install(relation,LayoutBinding::RECOVERY_ROW_STORE,NativeRelation::row_store(rows.clone())).unwrap();let revision=kernel_revision::Revision::build(RevisionId::new(base),&context,&registry,kernel_model::DatabaseState{model,..Default::default()}).unwrap();let bundle=RuntimeRevisionBundle::build(revision,physical,BTreeMap::from([(relation,LayoutBinding::RECOVERY_ROW_STORE)]),&[],&registry).unwrap();let storage=RuntimeStorageOptions::new(if mode==0{RuntimeDurabilityBackend::Directory}else{RuntimeDurabilityBackend::SingleFile}).with_encryption(encryption.clone());let full=DurableRuntime::create_with_storage_options(bundle,&file,&registry,&storage).unwrap();full.checkpoint().unwrap();drop(full);
++        let marker=dir.with_extension("marker1105");let mut child=Command::new(std::env::current_exe().unwrap()).arg("--exact").arg("tests::cont1105_union_crash_worker").arg("--nocapture").env("CFMD_UNION_WORKER1105","1").env("CFMD_UNION_FILE1105",&file).env("CFMD_UNION_MODE1105",mode.to_string()).env("CFMD_UNION_BASE1105",base.to_string()).env("CFMD_NATIVE_MIGRATION_FAULT630",point).env("CFMD_NATIVE_MIGRATION_MARKER630",&marker).spawn().unwrap();let deadline=std::time::Instant::now()+std::time::Duration::from_secs(40);
++        while !marker.is_file(){if let Some(status)=child.try_wait().unwrap(){panic!("Union worker exited before {mode}/{point}: {status}");}if std::time::Instant::now()>=deadline{child.kill().unwrap();child.wait().unwrap();panic!("Union crash timeout {mode}/{point}");}std::thread::sleep(std::time::Duration::from_millis(5));}child.kill().unwrap();child.wait().unwrap();std::fs::remove_file(marker).unwrap();
++        let committed=point=="after_commit";let cold=if mode==0{DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_rowless_authority(&file).unwrap()}else{DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_single_file_rowless_authority558(&file,&encryption).unwrap()};let head=cold.snapshot().unwrap();assert_eq!(head.revision_id(),RevisionId::new(base+1+u64::from(committed)));assert_eq!(head.source_semantic_context460().schema.revision,if committed{SchemaRevisionId::new(base+50)}else{context.schema.revision});
++        let leaf=head.physical_direct_root().relation(if committed{sid(base+50)}else{relation}).unwrap();let mut expected=rows;expected[0][0]=Value::I64(8);if committed{expected.extend(expected.clone());}assert_eq!(leaf.ordered().unwrap().into_iter().map(|(_,r)|r).collect::<Vec<_>>(),expected);assert_eq!(leaf.occurrence().next_occurrence_slot(),expected.len());cont1089_verify_semantic_oracle(head.root(),&registry);drop(head);drop(cold);if mode==0{std::fs::remove_dir_all(&file).unwrap()}else{std::fs::remove_file(&file).unwrap()};println!("CONT1105_UNION_CRASH,{mode},{point},PASS");
++    }}
++}
+--- a/crates/kernel-query/src/differential_program.rs
++++ b/crates/kernel-query/src/differential_program.rs
+@@ -1,3 +1,5 @@
++mod ordered_occurrence1105;
++pub use ordered_occurrence1105::*;
+ use super::{
+     BTreeMap, BTreeSet, Change, CompiledDeltaProgram, FactorBlockerProgram, Impact,
+     MaterializedGroupDeltaState, MaterializedJoinDeltaState, MaterializedSetSupportState,
+--- /dev/null
++++ b/crates/kernel-query/src/differential_program/ordered_occurrence1105.rs
+@@ -0,0 +1,258 @@
++use super::{RelDifferentialNode, RelDifferentialProgram};
++use crate::{AggregateSpec, CanonicalRowKey, NodeId, OrderDirection, OrderComparison, PreparedRelGraph, RelExpr, RelQueryError, Row, Value};
++use kernel_persistent::PersistentOrdMap;
++use kernel_schema::{RelationSemantics, SemanticContext};
++use kernel_semantics::{SemanticRegistry,CanonicalOrderKey};
++use std::cmp::Reverse;
++use kernel_types::{SemanticId, StableRowHandle};
++use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
++
++type Shared<T> = Arc<T>;
++fn share<T>(v:T)->Shared<T>{Arc::new(v)}
++fn invalid()->RelQueryError {RelQueryError::InconsistentIncrementalDelta}
++
++/// Identity is a derivation, never an output rank. Ordering is independently maintained.
++#[derive(Debug,Clone,PartialEq,Eq,PartialOrd,Ord)]
++pub enum Derivation1105 {
++    Scan(NodeId, StableRowHandle),
++    Branch(NodeId, bool, Shared<Self>),
++    Pair(NodeId, Shared<Self>, Shared<Self>),
++    Class(NodeId, CanonicalRowKey),
++}
++#[derive(Debug,Clone,PartialEq,Eq,PartialOrd,Ord)]
++pub enum OccurrenceOrder1105 {
++    Minimum,
++    Global,
++    Source(StableRowHandle),
++    Branch(bool, Shared<Self>),
++    Pair(Shared<Self>, Shared<Self>),
++    Top(DirectedOrder1105, Shared<Self>),
++    Maximum,
++}
++#[derive(Debug,Clone,PartialEq,Eq,PartialOrd,Ord)]
++pub enum DirectedOrder1105 { Asc(CanonicalOrderKey), Desc(Reverse<CanonicalOrderKey>) }
++#[derive(Debug,Clone,PartialEq,Eq)]
++pub struct OrderedOccurrence1105 {
++    pub identity: Shared<Derivation1105>,
++    pub order: Shared<OccurrenceOrder1105>,
++    pub row: Shared<Row>,
++}
++#[derive(Debug,Clone,PartialEq,Eq)]
++pub struct OccurrenceChange1105 {pub before: Option<OrderedOccurrence1105>, pub after: Option<OrderedOccurrence1105>}
++#[derive(Debug,Clone,PartialEq,Eq)]
++pub struct ScanOccurrenceChange1105 {pub handle:StableRowHandle,pub before:Option<Row>,pub after:Option<Row>}
++/// Counts actual candidate visits and emitted transitions, not time or bytes.
++#[derive(Debug,Clone)]
++pub struct OccurrenceWork1105 {remaining:usize,used:usize}
++impl OccurrenceWork1105 {
++    pub fn new(limit:usize)->Self{Self{remaining:limit,used:0}}
++    pub fn used(&self)->usize{self.used}
++    fn charge(&mut self,n:usize)->Result<(),RelQueryError>{
++        self.remaining=self.remaining.checked_sub(n).ok_or(RelQueryError::OccurrenceWorkBudgetExceeded1105)?;
++        self.used+=n; Ok(())
++    }
++}
++type Id=Shared<Derivation1105>;
++type Order=Shared<OccurrenceOrder1105>;
++type Entry=OrderedOccurrence1105;
++type Members=PersistentOrdMap<Order,Entry>;
++type Desired=BTreeMap<Id,Option<Entry>>;
++type Delta=Vec<OccurrenceChange1105>;
++#[derive(Debug,Clone,Default)]
++struct Output {ids:PersistentOrdMap<Id,Entry>,order:Members}
++impl Output {
++    fn apply(&mut self,wanted:Desired,work:&mut OccurrenceWork1105)->Result<Delta,RelQueryError>{
++        let mut changes=Vec::new();
++        for (id,after) in wanted {
++            let before=self.ids.get(&id).cloned();
++            if before==after {continue;}
++            work.charge(1)?;
++            if let Some(old)=&before {
++                if self.ids.remove(&id).as_ref()!=Some(old)||self.order.remove(&old.order).as_ref()!=Some(old){return Err(invalid());}
++            }
++            changes.push(OccurrenceChange1105{before,after});
++        }
++        for change in &changes {if let Some(new)=&change.after{
++            if self.ids.insert(new.identity.clone(),new.clone()).is_some()||self.order.insert(new.order.clone(),new.clone()).is_some(){return Err(invalid());}
++        }}
++        Ok(changes)
++    }
++}
++#[derive(Debug,Clone)]
++enum KeySpec {Row(Vec<SemanticId>),Column(usize,SemanticId),Group(Vec<usize>,Vec<SemanticId>)}
++impl KeySpec {
++    fn key(&self,row:&Row,ctx:&SemanticContext,reg:&SemanticRegistry)->Result<CanonicalRowKey,RelQueryError>{
++        match self {Self::Group(cols,eq)=>crate::canonical_row_key(&crate::project_row(row,cols)?,eq,ctx,reg),Self::Row(eq)=>crate::canonical_row_key(row,eq,ctx,reg),Self::Column(col,eq)=>{
++            let value=row.get(*col).ok_or(RelQueryError::ColumnOutOfBounds)?;
++            Ok(std::iter::once(reg.canonical_equivalence_key(ctx,*eq,value)?).collect())
++        }}
++    }
++}
++#[derive(Debug,Clone,Default)]
++struct Fibers(PersistentOrdMap<CanonicalRowKey,Members>);
++impl Fibers {
++    fn get(&self,key:&CanonicalRowKey)->Option<&Members>{self.0.get(key)}
++    fn apply(&mut self,delta:&[OccurrenceChange1105],spec:&KeySpec,ctx:&SemanticContext,reg:&SemanticRegistry,work:&mut OccurrenceWork1105)->Result<BTreeSet<CanonicalRowKey>,RelQueryError>{
++        let mut touched=BTreeSet::new();
++        for ch in delta {if let Some(old)=&ch.before {
++            work.charge(1)?;let key=spec.key(&old.row,ctx,reg)?;
++            let bucket=self.0.get_mut(&key).ok_or_else(invalid)?;
++            if bucket.remove(&old.order).as_ref()!=Some(old){return Err(invalid());}
++            if bucket.is_empty(){self.0.remove(&key);}
++            touched.insert(key);
++        }}
++        for ch in delta {if let Some(new)=&ch.after {
++            work.charge(1)?;let key=spec.key(&new.row,ctx,reg)?;
++            if self.0.get(&key).is_none(){self.0.insert(key.clone(),Members::default());}
++            if self.0.get_mut(&key).ok_or_else(invalid)?.insert(new.order.clone(),new.clone()).is_some(){return Err(invalid());}
++            touched.insert(key);
++        }}
++        Ok(touched)
++    }
++}
++#[derive(Debug,Clone,Default)]
++struct State{output:Output,left:Fibers,right:Fibers,sums:PersistentOrdMap<CanonicalRowKey,kernel_aggregate::ExactF64Sum>,ordered:Members}
++#[derive(Debug,Clone)]
++enum Linear {Pass,Project(Vec<usize>),EqConst(usize,Value,SemanticId),EqColumns(usize,usize,SemanticId),OrderConst(usize,Value,SemanticId,OrderComparison)}
++impl Linear {
++    fn entry(&self,e:&Entry,ctx:&SemanticContext,reg:&SemanticRegistry)->Result<Option<Entry>,RelQueryError>{
++        let col=|i:usize|e.row.get(i).ok_or(RelQueryError::ColumnOutOfBounds);
++        let keep=match self {
++            Self::Pass=>true,
++            Self::Project(cols)=>return Ok(Some(Entry{identity:e.identity.clone(),order:e.order.clone(),row:share(crate::project_row(&e.row,cols)?)})),
++            Self::EqConst(i,v,eq)=>reg.equivalent(ctx,*eq,col(*i)?,v)?,
++            Self::EqColumns(i,j,eq)=>reg.equivalent(ctx,*eq,col(*i)?,col(*j)?)?,
++            Self::OrderConst(i,v,ord,cmp)=>{let c=reg.compare(ctx,*ord,col(*i)?,v)?;match cmp{OrderComparison::Less=>c.is_lt(),OrderComparison::LessOrEqual=>c.is_le(),OrderComparison::Greater=>c.is_gt(),OrderComparison::GreaterOrEqual=>c.is_ge()}},
++        }; Ok(keep.then(||e.clone()))
++    }
++}
++#[derive(Debug,Clone)]
++enum Op {Scan(SemanticId),Linear(NodeId,Linear,Option<KeySpec>),Union(NodeId,NodeId,Option<KeySpec>),Join(NodeId,NodeId,KeySpec,KeySpec),Blocker(NodeId,NodeId,KeySpec,KeySpec,bool),Group(NodeId,Vec<usize>,KeySpec,AggregateSpec),Top(NodeId,usize,SemanticId,OrderDirection,usize)}
++fn lower(n:&RelDifferentialNode,id:NodeId,g:&PreparedRelGraph,ops:&mut BTreeMap<NodeId,Op>)->Result<bool,RelQueryError>{
++    let eqs=|i|g.result_type(i).map(|t|super::relation_column_equivalences(t).to_vec()).ok_or_else(invalid);
++    let set=|i|g.result_type(i).is_some_and(|t|matches!(t.semantics,RelationSemantics::Set{..}));
++    let unary=|input:&RelDifferentialNode,ops:&mut BTreeMap<NodeId,Op>|->Result<Option<NodeId>,RelQueryError>{let c=g.unary_input(id).ok_or_else(invalid)?;Ok(lower(input,c,g,ops)?.then_some(c))};
++    let binary=|l:&RelDifferentialNode,r:&RelDifferentialNode,ops:&mut BTreeMap<NodeId,Op>|->Result<Option<(NodeId,NodeId)>,RelQueryError>{let (a,b)=g.binary_inputs(id).ok_or_else(invalid)?;Ok((lower(l,a,g,ops)?&&lower(r,b,g,ops)?).then_some((a,b)))};
++    let op=match n {
++        RelDifferentialNode::Scan{relation}=>Op::Scan(*relation),
++        RelDifferentialNode::FilterEqConst{input,column,value,equivalence}=>{let Some(c)=unary(input,ops)? else{return Ok(false)};Op::Linear(c,Linear::EqConst(*column,value.clone(),*equivalence),None)},
++        RelDifferentialNode::FilterEqColumns{input,left_column,right_column,equivalence}=>{let Some(c)=unary(input,ops)? else{return Ok(false)};Op::Linear(c,Linear::EqColumns(*left_column,*right_column,*equivalence),None)},
++        RelDifferentialNode::FilterOrderConst{input,column,value,ordering,comparison}=>{let Some(c)=unary(input,ops)? else{return Ok(false)};Op::Linear(c,Linear::OrderConst(*column,value.clone(),*ordering,*comparison),None)},
++        RelDifferentialNode::Project{input,columns,..}=>{let Some(c)=unary(input,ops)? else{return Ok(false)};Op::Linear(c,Linear::Project(columns.clone()),if set(id){Some(KeySpec::Row(eqs(id)?))}else{None})},
++        RelDifferentialNode::Distinct{input,..}=>{let Some(c)=unary(input,ops)? else{return Ok(false)};Op::Linear(c,Linear::Pass,Some(KeySpec::Row(eqs(id)?)))},
++        RelDifferentialNode::PromoteToBag{input,..}=>{let Some(c)=unary(input,ops)? else{return Ok(false)};Op::Linear(c,Linear::Pass,None)},
++        RelDifferentialNode::Union{left,right,..}=>{let Some((a,b))=binary(left,right,ops)? else{return Ok(false)};Op::Union(a,b,if set(id){Some(KeySpec::Row(eqs(id)?))}else{None})},
++        RelDifferentialNode::JoinEq{left,right,result_expr,..}=>{let Some((a,b))=binary(left,right,ops)? else{return Ok(false)};let RelExpr::JoinEq{left_column,right_column,equivalence,..}=result_expr else{return Err(invalid())};Op::Join(a,b,KeySpec::Column(*left_column,*equivalence),KeySpec::Column(*right_column,*equivalence))},
++        RelDifferentialNode::AntiJoin{left,right,result_expr}=>{let Some((a,b))=binary(left,right,ops)? else{return Ok(false)};let RelExpr::AntiJoin{left_column,right_column,equivalence,..}=result_expr else{return Err(invalid())};Op::Blocker(a,b,KeySpec::Column(*left_column,*equivalence),KeySpec::Column(*right_column,*equivalence),true)},
++        RelDifferentialNode::Difference{left,right,..}=>{let Some((a,b))=binary(left,right,ops)? else{return Ok(false)};Op::Blocker(a,b,KeySpec::Row(eqs(a)?),KeySpec::Row(eqs(b)?),false)},
++        RelDifferentialNode::Group{input,result_expr,..}=>{let Some(c)=unary(input,ops)? else{return Ok(false)};let RelExpr::Group{group_columns,group_equivalences,aggregate,..}=result_expr else{return Err(invalid())};Op::Group(c,group_columns.clone(),KeySpec::Group(group_columns.clone(),group_equivalences.clone()),aggregate.clone())},
++        RelDifferentialNode::TopKWithTies{input,result_expr,..}=>{let Some(c)=unary(input,ops)? else{return Ok(false)};let RelExpr::TopKWithTies{column,ordering,direction,k,..}=result_expr else{return Err(invalid())};Op::Top(c,*column,*ordering,*direction,*k)},
++    };ops.insert(id,op);Ok(true)
++}
++fn desires(delta:&[OccurrenceChange1105])->Desired{let mut result=Desired::new();for d in delta{if let Some(e)=&d.before{result.insert(e.identity.clone(),None);}if let Some(e)=&d.after{result.insert(e.identity.clone(),Some(e.clone()));}}result}
++fn quotient(state:&mut State,node:NodeId,delta:&[OccurrenceChange1105],spec:&KeySpec,ctx:&SemanticContext,reg:&SemanticRegistry,work:&mut OccurrenceWork1105)->Result<Desired,RelQueryError>{
++    let keys=state.left.apply(delta,spec,ctx,reg,work)?;let mut wanted=Desired::new();
++    for key in keys{let id=share(Derivation1105::Class(node,key.clone()));let entry=state.left.get(&key).and_then(|b|b.iter().next()).map(|(_,e)|Entry{identity:id.clone(),order:e.order.clone(),row:e.row.clone()});wanted.insert(id,entry);}
++    Ok(wanted)
++}
++fn branch(node:NodeId,side:bool,e:&Entry)->Entry{Entry{identity:share(Derivation1105::Branch(node,side,e.identity.clone())),order:share(OccurrenceOrder1105::Branch(side,e.order.clone())),row:e.row.clone()}}
++fn pair(node:NodeId,l:&Entry,r:&Entry)->Entry{let mut row=Vec::with_capacity(l.row.len()+r.row.len());row.extend(l.row.iter().cloned());row.extend(r.row.iter().cloned());Entry{identity:share(Derivation1105::Pair(node,l.identity.clone(),r.identity.clone())),order:share(OccurrenceOrder1105::Pair(l.order.clone(),r.order.clone())),row:share(row)}}
++fn join(state:&mut State,node:NodeId,dl:&Delta,dr:&Delta,lk:&KeySpec,rk:&KeySpec,ctx:&SemanticContext,reg:&SemanticRegistry,work:&mut OccurrenceWork1105)->Result<Desired,RelQueryError>{
++    let oldl=state.left.clone();let oldr=state.right.clone();state.left.apply(dl,lk,ctx,reg,work)?;state.right.apply(dr,rk,ctx,reg,work)?;
++    let changed:BTreeSet<_>=dl.iter().flat_map(|d|d.before.iter().chain(d.after.iter())).map(|e|e.identity.clone()).collect();let mut out=Desired::new();
++    for after in [false,true]{let (left,right)=if after{(&state.left,&state.right)}else{(&oldl,&oldr)};
++        for d in dl{if let Some(l)=if after{&d.after}else{&d.before}{if let Some(bucket)=right.get(&lk.key(&l.row,ctx,reg)?){work.charge(bucket.len())?;for (_,r) in bucket.iter(){let e=pair(node,l,r);out.insert(e.identity.clone(),after.then_some(e));}}}}
++        for d in dr{if let Some(r)=if after{&d.after}else{&d.before}{if let Some(bucket)=left.get(&rk.key(&r.row,ctx,reg)?){work.charge(bucket.len())?;for (_,l) in bucket.iter(){if changed.contains(&l.identity){continue}let e=pair(node,l,r);out.insert(e.identity.clone(),after.then_some(e));}}}}
++    }Ok(out)
++}
++fn cutoff(l:Option<&Members>,r:Option<&Members>,anti:bool)->Order{let n=r.map_or(0,Members::len);if n==0{return share(OccurrenceOrder1105::Minimum)}if anti{return share(OccurrenceOrder1105::Maximum)}l.and_then(|b|b.key_at_rank(n)).cloned().unwrap_or_else(||share(OccurrenceOrder1105::Maximum))}
++fn blocker(state:&mut State,dl:&Delta,dr:&Delta,lk:&KeySpec,rk:&KeySpec,anti:bool,ctx:&SemanticContext,reg:&SemanticRegistry,work:&mut OccurrenceWork1105)->Result<Desired,RelQueryError>{
++    let oldl=state.left.clone();let oldr=state.right.clone();let mut keys=state.left.apply(dl,lk,ctx,reg,work)?;keys.extend(state.right.apply(dr,rk,ctx,reg,work)?);
++    let mut affected=BTreeMap::<Id,Option<Entry>>::new();
++    for d in dl{if let Some(e)=&d.before{affected.insert(e.identity.clone(),None);}if let Some(e)=&d.after{affected.insert(e.identity.clone(),Some(e.clone()));}}
++    for key in keys{let a=cutoff(oldl.get(&key),oldr.get(&key),anti);let b=cutoff(state.left.get(&key),state.right.get(&key),anti);if a==b{continue}
++        let (lo,hi)=if a<b{(&a,&b)}else{(&b,&a)};
++        if let Some(bucket)=oldl.get(&key){let start=bucket.rank_before(lo);let end=bucket.rank_before(hi);work.charge(end-start)?;for (_,e) in bucket.iter_from_rank1103(start).take(end-start){affected.entry(e.identity.clone()).or_insert(None);}}
++        if let Some(bucket)=state.left.get(&key){let start=bucket.rank_before(lo);let end=bucket.rank_before(hi);work.charge(end-start)?;for (_,e) in bucket.iter_from_rank1103(start).take(end-start){affected.insert(e.identity.clone(),Some(e.clone()));}}
++    }
++    for e in affected.values_mut(){if let Some(row)=e{let key=lk.key(&row.row,ctx,reg)?;if row.order<cutoff(state.left.get(&key),state.right.get(&key),anti){*e=None;}}}Ok(affected)
++}
++fn group(state:&mut State,node:NodeId,delta:&Delta,cols:&[usize],spec:&KeySpec,aggregate:&AggregateSpec,ctx:&SemanticContext,reg:&SemanticRegistry,work:&mut OccurrenceWork1105)->Result<Desired,RelQueryError>{
++    let mut keys=state.left.apply(delta,spec,ctx,reg,work)?;
++    if cols.is_empty(){keys.insert(CanonicalRowKey::default());}
++    if let AggregateSpec::ExactF64Sum{value_column,..}=aggregate{
++        for after in [false,true]{for d in delta{if let Some(e)=if after{&d.after}else{&d.before}{
++            work.charge(1)?;let key=spec.key(&e.row,ctx,reg)?;let Some(Value::F64Bits(bits))=e.row.get(*value_column) else{return Err(RelQueryError::TypeMismatch)};
++            if state.sums.get(&key).is_none(){if !after{return Err(invalid())}state.sums.insert(key.clone(),Default::default());}
++            let sum=state.sums.get_mut(&key).ok_or_else(invalid)?;if after{sum.add(f64::from_bits(*bits))?}else{sum.remove(f64::from_bits(*bits))?}
++        }}}
++    }
++    let mut out=Desired::new();for key in keys{let id=share(Derivation1105::Class(node,key.clone()));let bucket=state.left.get(&key);let count=bucket.map_or(0,Members::len);
++        if count==0 && !cols.is_empty(){state.sums.remove(&key);out.insert(id,None);continue}
++        let (mut row,order)=if let Some((_,e))=bucket.and_then(|b|b.iter().next()){(crate::project_row(&e.row,cols)?,e.order.clone())}else{(Vec::new(),share(OccurrenceOrder1105::Global))};
++        let value=match aggregate{AggregateSpec::Count{..}=>Value::I64(i64::try_from(count).map_err(|_|kernel_aggregate::AggregateError::CountOverflow)?),AggregateSpec::ExactF64Sum{..}=>Value::F64Bits(state.sums.get(&key).map_or(0.0,|s|s.finish()).to_bits())};row.push(value);
++        out.insert(id.clone(),Some(Entry{identity:id,order,row:share(row)}));
++    }Ok(out)
++}
++fn top_entry(e:&Entry,col:usize,ord:SemanticId,dir:OrderDirection,ctx:&SemanticContext,reg:&SemanticRegistry)->Result<Entry,RelQueryError>{
++    let value=e.row.get(col).ok_or(RelQueryError::ColumnOutOfBounds)?;let key=reg.canonical_order_key(ctx,ord,value)?;
++    let key=match dir{OrderDirection::Ascending=>DirectedOrder1105::Asc(key),OrderDirection::Descending=>DirectedOrder1105::Desc(Reverse(key))};
++    Ok(Entry{identity:e.identity.clone(),order:share(OccurrenceOrder1105::Top(key,e.order.clone())),row:e.row.clone()})
++}
++fn top_bound(rows:&Members,k:usize)->Result<Order,RelQueryError>{if k==0{return Ok(share(OccurrenceOrder1105::Minimum))}if k>=rows.len(){return Ok(share(OccurrenceOrder1105::Maximum))}let Some(key)=rows.key_at_rank(k-1) else{return Err(invalid())};let OccurrenceOrder1105::Top(key,_)=key.as_ref() else{return Err(invalid())};Ok(share(OccurrenceOrder1105::Top(key.clone(),share(OccurrenceOrder1105::Maximum))))}
++fn top(state:&mut State,delta:&Delta,col:usize,ord:SemanticId,dir:OrderDirection,k:usize,ctx:&SemanticContext,reg:&SemanticRegistry,work:&mut OccurrenceWork1105)->Result<Desired,RelQueryError>{
++    let old=state.ordered.clone();let a=top_bound(&old,k)?;let mut out=Desired::new();
++    for ch in delta{if let Some(e)=&ch.before{work.charge(1)?;let e=top_entry(e,col,ord,dir,ctx,reg)?;if state.ordered.remove(&e.order).as_ref()!=Some(&e){return Err(invalid())}out.insert(e.identity.clone(),None);}}
++    for ch in delta{if let Some(e)=&ch.after{work.charge(1)?;let e=top_entry(e,col,ord,dir,ctx,reg)?;if state.ordered.insert(e.order.clone(),e.clone()).is_some(){return Err(invalid())}out.insert(e.identity.clone(),Some(e));}}
++    let b=top_bound(&state.ordered,k)?;let (lo,hi)=if a<b{(&a,&b)}else{(&b,&a)};
++    for (rows,after) in [(&old,false),(&state.ordered,true)]{let start=rows.rank_before(lo);let end=rows.rank_before(hi);work.charge(end-start)?;for (_,e) in rows.iter_from_rank1103(start).take(end-start){if after{out.insert(e.identity.clone(),Some(e.clone()));}else{out.entry(e.identity.clone()).or_insert(None);}}}
++    for e in out.values_mut(){if e.as_ref().is_some_and(|e|e.order>=b){*e=None;}}Ok(out)
++}
++/// A second lowering of the existing typed differential program. The raw ordered
++/// output is necessary for physical migration; the value-only delta is not used.
++/// Explicit intermediate occurrences require an output-work budget; this is not a factorized physical row store.
++#[derive(Debug,Clone)]
++pub struct OrderedOccurrenceGraph1105{program:Arc<RelDifferentialProgram>,ops:Arc<BTreeMap<NodeId,Op>>,states:PersistentOrdMap<NodeId,Shared<State>>}
++impl OrderedOccurrenceGraph1105{
++    pub fn supports(program:&RelDifferentialProgram)->Result<bool,RelQueryError>{let g=program.physical_program().execution_graph();lower(&program.root,g.root(),g,&mut BTreeMap::new())}
++    /// Conservative initial explicit-owner bound. A product upper bound keeps
++    /// a factored Count-over-Join from accidentally expanding an unbounded intermediate.
++    pub fn initial_work_bound(program:&RelDifferentialProgram,counts:&BTreeMap<SemanticId,usize>)->Result<Option<usize>,RelQueryError>{
++        let g=program.physical_program().execution_graph();let mut ops=BTreeMap::new();if !lower(&program.root,g.root(),g,&mut ops)?{return Ok(None)}
++        let mut mass=BTreeMap::<NodeId,usize>::new();let mut work=0usize;
++        for (id,op) in ops{let (n,input)=match op{
++            Op::Scan(rel)=>{let n=*counts.get(&rel).ok_or_else(invalid)?;(n,n)},
++            Op::Linear(c,..)|Op::Top(c,..)=>{let n=mass[&c];(n,n)},
++            Op::Group(c,..)=>{let n=mass[&c];(n.max(1),n)},
++            Op::Union(a,b,..)=>{let n=mass[&a].saturating_add(mass[&b]);(n,n)},
++            Op::Join(a,b,..)=>(mass[&a].saturating_mul(mass[&b]),mass[&a].saturating_add(mass[&b])),
++            Op::Blocker(a,b,..)=>(mass[&a],mass[&a].saturating_add(mass[&b])),
++        };mass.insert(id,n);work=work.saturating_add(n.saturating_add(input).saturating_mul(8));}Ok(Some(work))
++    }
++    pub fn build(program:Arc<RelDifferentialProgram>,inputs:&BTreeMap<SemanticId,Vec<(StableRowHandle,Row)>>,reg:&SemanticRegistry,work:&mut OccurrenceWork1105)->Result<Option<Self>,RelQueryError>{
++        let g=program.physical_program().execution_graph();let mut ops=BTreeMap::new();if !lower(&program.root,g.root(),g,&mut ops)?{return Ok(None)}
++        let states=ops.keys().map(|id|(*id,share(State::default()))).collect();let graph=Self{program,ops:Arc::new(ops),states};
++        let mut changes=BTreeMap::new();for (rel,rows) in inputs{work.charge(rows.len())?;changes.insert(*rel,rows.iter().map(|(handle,row)|ScanOccurrenceChange1105{handle:*handle,before:None,after:Some(row.clone())}).collect());}
++        Ok(Some(graph.advance(&changes,reg,work)?.0))
++    }
++    fn root(&self)->&Output{&self.states.get(&self.program.physical_program().execution_graph().root()).expect("compiled root").output}
++    pub fn len(&self)->usize{self.root().ids.len()}
++    pub fn occurrences(&self)->impl Iterator<Item=&Entry>{self.root().order.iter().map(|(_,e)|e)}
++    pub fn rank(&self,id:&Derivation1105)->Option<usize>{let entry=self.root().ids.get(id)?;self.root().order.rank_of(&entry.order)}
++    pub fn advance(&self,inputs:&BTreeMap<SemanticId,Vec<ScanOccurrenceChange1105>>,reg:&SemanticRegistry,work:&mut OccurrenceWork1105)->Result<(Self,Delta),RelQueryError>{
++        let ctx=self.program.schema_binding().context();let mut next=self.clone();let mut deltas=BTreeMap::<NodeId,Delta>::new();
++        for (&id,op) in self.ops.iter(){let old=self.states.get(&id).ok_or_else(invalid)?;let mut state=(**old).clone();
++            let wanted=match op {
++                Op::Scan(rel)=>{let Some(changes)=inputs.get(rel) else{deltas.insert(id,Vec::new());continue};let mut wanted=Desired::new();for ch in changes{work.charge(1)?;let key=share(Derivation1105::Scan(id,ch.handle));let before=old.output.ids.get(&key).map(|e|e.row.as_ref());if before!=ch.before.as_ref()||wanted.contains_key(&key){return Err(invalid())}wanted.insert(key.clone(),ch.after.as_ref().map(|row|Entry{identity:key,order:share(OccurrenceOrder1105::Source(ch.handle)),row:share(row.clone())}));}wanted},
++                Op::Linear(c,linear,q)=>{let mut delta=Vec::new();for ch in deltas.get(c).ok_or_else(invalid)?{work.charge(1)?;delta.push(OccurrenceChange1105{before:ch.before.as_ref().map(|e|linear.entry(e,ctx,reg)).transpose()?.flatten(),after:ch.after.as_ref().map(|e|linear.entry(e,ctx,reg)).transpose()?.flatten()});}if let Some(spec)=q{quotient(&mut state,id,&delta,spec,ctx,reg,work)?}else{desires(&delta)}},
++                Op::Union(a,b,q)=>{let mut delta=Vec::new();for (child,side) in [(*a,false),(*b,true)]{for ch in deltas.get(&child).ok_or_else(invalid)?{work.charge(1)?;delta.push(OccurrenceChange1105{before:ch.before.as_ref().map(|e|branch(id,side,e)),after:ch.after.as_ref().map(|e|branch(id,side,e))});}}if let Some(spec)=q{quotient(&mut state,id,&delta,spec,ctx,reg,work)?}else{desires(&delta)}},
++                Op::Join(a,b,lk,rk)=>join(&mut state,id,deltas.get(a).ok_or_else(invalid)?,deltas.get(b).ok_or_else(invalid)?,lk,rk,ctx,reg,work)?,
++                Op::Blocker(a,b,lk,rk,anti)=>blocker(&mut state,deltas.get(a).ok_or_else(invalid)?,deltas.get(b).ok_or_else(invalid)?,lk,rk,*anti,ctx,reg,work)?,
++                Op::Group(c,cols,spec,agg)=>group(&mut state,id,deltas.get(c).ok_or_else(invalid)?,cols,spec,agg,ctx,reg,work)?,
++                Op::Top(c,col,ord,dir,k)=>top(&mut state,deltas.get(c).ok_or_else(invalid)?,*col,*ord,*dir,*k,ctx,reg,work)?,
++            };
++            let delta=state.output.apply(wanted,work)?;next.states.insert(id,share(state));deltas.insert(id,delta);
++        }
++        let root=self.program.physical_program().execution_graph().root();Ok((next,deltas.remove(&root).ok_or_else(invalid)?))
++    }
++}
+--- a/crates/kernel-query/src/lib.rs
++++ b/crates/kernel-query/src/lib.rs
+@@ -103,6 +103,7 @@
+ pub use composition::MaterializedJoinGroupTopKState;
+ 
+ pub use differential_program::{
++    OrderedOccurrenceGraph1105, OrderedOccurrence1105, Derivation1105, OccurrenceOrder1105, OccurrenceChange1105, ScanOccurrenceChange1105, OccurrenceWork1105,
+     RelDifferentialClass, RelDifferentialProgram, RelDifferentialStateRequirement,
+     RelObservationGuard, RelObservationKey,
+ };
+--- a/crates/kernel-query/src/parts/relational_tests.rs
++++ b/crates/kernel-query/src/parts/relational_tests.rs
+@@ -7200,6 +7200,64 @@
+         assert_eq!(after.next_occurrence_slot(), witness.next_occurrence_slot());
+     }
+ 
++    #[test]
++    fn cont1105_ordered_graph_all_operator_compositions() {
++        let (mut context,mut registry, text_eq,left,right)=setup();
++        let i64_eq=SemanticId::new(101);let ordering=SemanticId::new(102);
++        context.environment.pin_module(ordering,registry.install_ordering(OrderingModule::I64Ascending));
++        let scan=|id|Box::new(RelExpr::Scan(id));
++        let union=RelExpr::Union{left:scan(left),right:scan(right)};
++        let join=RelExpr::JoinEq{left:scan(left),right:scan(right),left_column:0,right_column:0,equivalence:text_eq};
++        let diff=RelExpr::Difference{left:scan(left),right:scan(right)};
++        let anti=RelExpr::AntiJoin{left:scan(left),right:scan(right),left_column:0,right_column:0,equivalence:text_eq};
++        let distinct=RelExpr::Distinct{input:Box::new(union.clone()),column_equivalences:vec![text_eq,i64_eq]};
++        let group=|input:RelExpr,cols:Vec<usize>,eqs:Vec<SemanticId>|RelExpr::Group{input:Box::new(input),group_columns:cols,group_equivalences:eqs,aggregate:AggregateSpec::Count{result_equivalence:i64_eq}};
++        let top=|input:RelExpr,direction,k|RelExpr::TopKWithTies{input:Box::new(input),column:1,ordering,direction,k};
++        let projected=RelExpr::Project{input:Box::new(distinct.clone()),columns:vec![0]};
++        let queries=[union.clone(),join.clone(),diff.clone(),anti.clone(),distinct.clone(),projected.clone(),group(union.clone(),vec![0],vec![text_eq]),group(join.clone(),vec![],vec![]),top(union.clone(),OrderDirection::Descending,3),top(diff.clone(),OrderDirection::Ascending,1),top(anti.clone(),OrderDirection::Ascending,0),RelExpr::PromoteToBag(Box::new(projected.clone())),RelExpr::Project{input:Box::new(RelExpr::FilterEqColumns{input:Box::new(join.clone()),left_column:1,right_column:3,equivalence:i64_eq}),columns:vec![0,3]},RelExpr::Union{left:Box::new(projected.clone()),right:Box::new(projected.clone())},RelExpr::Difference{left:Box::new(distinct.clone()),right:Box::new(RelExpr::Distinct{input:scan(right),column_equivalences:vec![text_eq,i64_eq]})},top(group(union.clone(),vec![0],vec![text_eq]),OrderDirection::Descending,2),RelExpr::FilterEqConst{input:Box::new(union.clone()),column:0,value:Value::Text("A".into()),equivalence:text_eq},RelExpr::FilterOrderConst{input:Box::new(join),column:3,value:Value::I64(2),ordering,comparison:OrderComparison::LessOrEqual}];
++        let row=|v:&str,n|vec![Value::Text(v.into()),Value::I64(n)];let handle=|slot|StableRowHandle{slot,generation:0};
++        let mut inputs=BTreeMap::from([(left,vec![(handle(0),row("A",1)),(handle(2),row("a",1)),(handle(5),row("B",2)),(handle(8),row("c",3))]),(right,vec![(handle(1),row("a",1)),(handle(4),row("C",2)),(handle(7),row("c",3))])]);
++        let mut graphs=queries.iter().map(|expr|OrderedOccurrenceGraph1105::build(Arc::new(RelDifferentialProgram::compile(expr,&context,&registry).unwrap()),&inputs,&registry,&mut OccurrenceWork1105::new(100_000)).unwrap().unwrap()).collect::<Vec<_>>();
++        let oracle=|graphs:&[OrderedOccurrenceGraph1105],inputs:&BTreeMap<SemanticId,Vec<(StableRowHandle,Row)>>|{let mut model=FiniteModel::default();for (rel,rows) in inputs{model.relations.insert(*rel,rows.iter().map(|(_,r)|r.clone()).collect::<Vec<_>>());}for (i,(expr,g)) in queries.iter().zip(graphs).enumerate(){let expected=expr.evaluate(&model,&context,&registry).unwrap().into_rows();let actual=g.occurrences().map(|e|e.row.as_ref().clone()).collect::<Vec<_>>();assert_eq!(actual,expected,"operator {i} {expr:?}");for (rank,e) in g.occurrences().enumerate(){assert_eq!(g.rank(&e.identity),Some(rank));}}};
++        oracle(&graphs,&inputs);
++        let mut seed=103u64;let mut frontier=20;
++        for _ in 0..70{let old=graphs.clone();let old_inputs=inputs.clone();let mut changes=BTreeMap::new();for rel in [left,right]{let entries=inputs.get_mut(&rel).unwrap();seed=seed.wrapping_mul(6364136223846793005).wrapping_add(1);let action=seed%3;let next=row(["a","A","b","B","c","C"][(seed>>12) as usize%6],((seed>>20)%4)as i64);let ch=if entries.is_empty()||action==0{let h=handle(frontier);frontier+=1;entries.push((h,next.clone()));ScanOccurrenceChange1105{handle:h,before:None,after:Some(next)}}else{let index=(seed>>8)as usize%entries.len();let(h,before)=entries[index].clone();if action==1{entries.remove(index);ScanOccurrenceChange1105{handle:h,before:Some(before),after:None}}else{entries[index].1=next.clone();ScanOccurrenceChange1105{handle:h,before:Some(before),after:Some(next)}}};changes.insert(rel,vec![ch]);}
++            for g in &mut graphs{let (next,delta)=g.advance(&changes,&registry,&mut OccurrenceWork1105::new(100_000)).unwrap();let mut reconstructed=g.occurrences().map(|e|(e.identity.clone(),e.clone())).collect::<BTreeMap<_,_>>();for d in delta{if let Some(before)=d.before{assert_eq!(reconstructed.remove(&before.identity),Some(before));}if let Some(after)=d.after{assert!(reconstructed.insert(after.identity.clone(),after).is_none());}}assert_eq!(reconstructed.len(),next.len());assert!(next.occurrences().all(|e|reconstructed.get(&e.identity)==Some(e)));*g=next;}
++            oracle(&graphs,&inputs);oracle(&old,&old_inputs);
++        }
++        println!("CONT1105_ORDERED_GRAPH,18 expressions,70 two-source transitions,PASS");
++    }
++
++    #[test]
++    fn cont1105_group_sum_empty_representative_and_generation() {
++        let (mut ctx,mut reg,text_eq,rel,_)=setup();let eq=SemanticId::new(6500);
++        ctx.environment.pin_module(eq,reg.install_equivalence(EquivalenceModule::F64Bitwise));
++        let mut schema=Schema::new(ctx.schema.revision);
++        schema.define_relation(RelationDef{id:rel,columns:vec![TypeExpr::Scalar(ScalarType::Text),TypeExpr::Scalar(ScalarType::F64)],semantics:RelationSemantics::Bag{column_equivalences:vec![text_eq,eq]}}).unwrap();ctx.schema=schema;
++        let expressions=[RelExpr::Group{input:Box::new(RelExpr::Scan(rel)),group_columns:vec![],group_equivalences:vec![],aggregate:AggregateSpec::ExactF64Sum{value_column:1,result_equivalence:eq}},RelExpr::Group{input:Box::new(RelExpr::Scan(rel)),group_columns:vec![0],group_equivalences:vec![text_eq],aggregate:AggregateSpec::ExactF64Sum{value_column:1,result_equivalence:eq}}];
++        let mut inputs=Vec::<(StableRowHandle,Row)>::new();let h=|slot,generation|StableRowHandle{slot,generation};let row=|key:&str,value:f64|vec![Value::Text(key.into()),Value::F64Bits(value.to_bits())];
++        let mut graphs=expressions.iter().map(|e|OrderedOccurrenceGraph1105::build(Arc::new(RelDifferentialProgram::compile(e,&ctx,&reg).unwrap()),&BTreeMap::from([(rel,vec![])]),&reg,&mut OccurrenceWork1105::new(1000)).unwrap().unwrap()).collect::<Vec<_>>();
++        let oracle=|graphs:&[OrderedOccurrenceGraph1105],inputs:&[(StableRowHandle,Row)]|{let mut model=FiniteModel::default();model.relations.insert(rel,inputs.iter().map(|(_,r)|r.clone()).collect::<Vec<_>>());for (expr,g) in expressions.iter().zip(graphs){assert_eq!(g.occurrences().map(|e|e.row.as_ref().clone()).collect::<Vec<_>>(),expr.evaluate(&model,&ctx,&reg).unwrap().into_rows());}};
++        oracle(&graphs,&inputs);
++        let mut apply=|changes:Vec<ScanOccurrenceChange1105>|{for ch in &changes{if ch.before.is_some(){inputs.retain(|(handle,_)|*handle!=ch.handle);}if let Some(row)=&ch.after{inputs.push((ch.handle,row.clone()));}}inputs.sort_by_key(|(h,_)|*h);let changes=BTreeMap::from([(rel,changes)]);for g in &mut graphs{*g=g.advance(&changes,&reg,&mut OccurrenceWork1105::new(1000)).unwrap().0;}oracle(&graphs,&inputs);};
++        apply(vec![ScanOccurrenceChange1105{handle:h(0,0),before:None,after:Some(row("A",1e30))},ScanOccurrenceChange1105{handle:h(3,0),before:None,after:Some(row("a",0.125))},ScanOccurrenceChange1105{handle:h(6,0),before:None,after:Some(row("a",-1e30))}]);
++        apply(vec![ScanOccurrenceChange1105{handle:h(0,0),before:Some(row("A",1e30)),after:None},ScanOccurrenceChange1105{handle:h(6,0),before:Some(row("a",-1e30)),after:None}]);
++        apply(vec![ScanOccurrenceChange1105{handle:h(3,0),before:Some(row("a",0.125)),after:None}]);
++        apply(vec![ScanOccurrenceChange1105{handle:h(0,1),before:None,after:Some(row("a",-0.5))}]);
++        assert!(matches!(graphs[0].advance(&BTreeMap::from([(rel,vec![ScanOccurrenceChange1105{handle:h(0,0),before:Some(row("a",-0.5)),after:None}])]),&reg,&mut OccurrenceWork1105::new(1000)),Err(RelQueryError::InconsistentIncrementalDelta)));
++        println!("CONT1105_SUM,global_and_keyed,empty_and_generation,PASS");
++    }
++
++    #[test]
++    fn cont1105_join_fanout_budget_and_fixed_suffix() {
++        let (context,registry,eq,left,right)=setup();let expr=RelExpr::JoinEq{left:Box::new(RelExpr::Scan(left)),right:Box::new(RelExpr::Scan(right)),left_column:0,right_column:0,equivalence:eq};let program=Arc::new(RelDifferentialProgram::compile(&expr,&context,&registry).unwrap());
++        let h=|slot|StableRowHandle{slot,generation:0};let row=|s:&str,v|vec![Value::Text(s.into()),Value::I64(v)];
++        let mut measured=Vec::new();for n in [4096,32768]{let inputs=BTreeMap::from([(left,vec![(h(0),row("cold",1))]),(right,(0..n).map(|i|(h(i),row(if i==0{"cold"}else{"hot"},i as i64))).collect())]);let graph=OrderedOccurrenceGraph1105::build(program.clone(),&inputs,&registry,&mut OccurrenceWork1105::new(n*30)).unwrap().unwrap();assert_eq!(graph.len(),1);
++            let changes=BTreeMap::from([(left,vec![ScanOccurrenceChange1105{handle:h(0),before:Some(row("cold",1)),after:Some(row("cold",2))}])]);let mut work=OccurrenceWork1105::new(50);let phase=cfmd_allocator::AllocationPhase::start("cont1105_fixed_join_suffix");let (next,delta)=graph.advance(&changes,&registry,&mut work).unwrap();drop(phase);assert_eq!(delta.len(),1);assert_eq!(next.len(),1);measured.push(work.used());
++            let hot=BTreeMap::from([(left,vec![ScanOccurrenceChange1105{handle:h(1),before:None,after:Some(row("HOT",3))}])]);assert!(matches!(graph.advance(&hot,&registry,&mut OccurrenceWork1105::new(100)),Err(RelQueryError::OccurrenceWorkBudgetExceeded1105)));assert_eq!(graph.len(),1);println!("CONT1105_FANOUT,{n},fixed_work={},oversized_rejected,PASS",work.used());}
++        assert_eq!(measured[0],measured[1]);
++    }
++
+ }
+ 
+ #[cfg(test)]
+@@ -9536,4 +9594,5 @@
+         drop(oldest);
+         assert!(probe.is_fully_reclaimed());
+     }
++
+ }
+--- a/crates/kernel-query/src/rel_model.rs
++++ b/crates/kernel-query/src/rel_model.rs
+@@ -83,6 +83,8 @@
+ 
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ pub enum RelQueryError {
++    OccurrenceWorkBudgetExceeded1105,
++    UnsupportedOccurrenceOrder1105,
+     UnknownRelation(kernel_types::SemanticId),
+     ColumnOutOfBounds,
+     EquivalenceArityMismatch,
+--- a/crates/kernel-transport/src/typed.rs
++++ b/crates/kernel-transport/src/typed.rs
+@@ -2238,6 +2238,14 @@
+         })
+     }
+ 
++    /// Borrow the verified typed Query expression; no second schema authority.
++    pub fn query_expression1105(&self, target_relation: kernel_types::SemanticId) -> Option<&kernel_query::RelExpr> {
++        self.relation_rewrites.iter().find_map(|item| {
++            let PreparedMigrationRelationRewrite::Query { rewrite, .. } = item else { return None; };
++            (rewrite.target_relation == target_relation).then(|| rewrite.transform.expression())
++        })
++    }
++
+     /// Evaluate a verified relational rewrite directly against a pinned
+     /// source-epoch physical reader. No source FiniteModel is reconstructed.
+     /// Only the current target relation's query result is transiently owned.

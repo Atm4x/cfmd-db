@@ -18,9 +18,197 @@ use crate::wal_frame::{
 };
 use crate::wal_payload::{
     CommitRecord, decode_commit_payload, decode_intent_seal_payload, decode_prepare_payload,
+    decode_prepare_abort_payload,
 };
 
 use super::{WAL_FRESHNESS_PREFIX_DOMAIN, wal_aad_context};
+
+
+/// Exact WAL *envelope* lineage, deliberately distinct from a semantically
+/// validated or query-ready durable revision. All frames (including PREPARE
+/// payloads) pass framing, LSN and CRC / encryption authentication checks.
+/// Semantic transition and physical page proofs remain deferred obligations.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct WalEnvelopeFrontier {
+    pub(crate) committed_head: RevisionId,
+    pub(crate) committed_count: u64,
+    pub(crate) frame_count: u64,
+    pub(crate) scanned_bytes: u64,
+    pub(crate) clean: bool,
+}
+
+pub(crate) fn scan_wal_envelope_frontier(
+    reader: &mut impl Read,
+    region_len: u64,
+    base_revision: RevisionId,
+    first_lsn: u64,
+    crypto: Option<&StorageAeadCodec>,
+) -> Result<WalEnvelopeFrontier, DurabilityError> {
+    if first_lsn == 0 {
+        return Err(DurabilityError::Protocol {
+            offset: 0, reason: "WAL first LSN must be nonzero",
+        });
+    }
+    let mut offset = 0_u64;
+    let mut lsn = first_lsn;
+    let mut head = base_revision;
+    let mut committed_count = 0_u64;
+    let mut frame_count = 0_u64;
+    let mut pending = BTreeMap::<u64, (RevisionId, RevisionId, u32)>::new();
+    while offset < region_len {
+        let frame = match read_wal_reader_frame(reader, region_len, offset, offset, lsn, crypto)? {
+            ReaderFrameRead::Complete(frame) => frame,
+            ReaderFrameRead::Tail(_) => {
+                return Ok(WalEnvelopeFrontier {
+                    committed_head: head,
+                    committed_count,
+                    frame_count,
+                    scanned_bytes: offset,
+                    clean: false,
+                });
+            }
+        };
+        match frame.kind {
+            RecordKind::PrepareRevision => {
+                // Read only the canonical identity prefix. The realized rows,
+                // intent and semantic payload are not allocated or decoded.
+                let payload = &frame.payload;
+                if payload.len() < 2 + 16 + 8 + 1 + 8
+                    || u16::from_le_bytes([payload[0], payload[1]])
+                        != crate::wal_payload::MUTATION_FORMAT_TAG
+                {
+                    return Err(DurabilityError::Corruption {
+                        offset: offset as usize,
+                        reason: "invalid WAL PREPARE identity prefix",
+                    });
+                }
+                let has_effect = payload[26];
+                let source_offset = match has_effect {
+                    0 => 27,
+                    1 => 43,
+                    _ => return Err(DurabilityError::Corruption {
+                        offset: offset as usize,
+                        reason: "invalid WAL PREPARE effect flag",
+                    }),
+                };
+                let Some(source_bytes) = payload.get(source_offset..source_offset + 8) else {
+                    return Err(DurabilityError::Corruption {
+                        offset: offset as usize,
+                        reason: "truncated WAL PREPARE source revision",
+                    });
+                };
+                let source = RevisionId::new(u64::from_le_bytes(source_bytes.try_into().unwrap()));
+                if pending.insert(frame.lsn, (source, frame.revision, frame.payload_crc)).is_some() {
+                    return Err(DurabilityError::Protocol {
+                        offset: offset as usize,
+                        reason: "duplicate WAL PREPARE LSN",
+                    });
+                }
+            }
+            RecordKind::CommitRevision => {
+                let commit = decode_commit_payload(frame.revision, &frame.payload).map_err(|reason| {
+                    DurabilityError::Corruption { offset: offset as usize, reason }
+                })?;
+                let Some(&(source, target, prepare_crc)) = pending.get(&commit.prepare_lsn) else {
+                    return Err(DurabilityError::Protocol {
+                        offset: offset as usize,
+                        reason: "WAL COMMIT has no matching PREPARE envelope",
+                    });
+                };
+                if prepare_crc != commit.prepare_payload_crc32c
+                    || source != head
+                    || target != commit.target_revision
+                    || target <= head
+                {
+                    return Err(DurabilityError::Protocol {
+                        offset: offset as usize,
+                        reason: "WAL COMMIT breaks exact envelope lineage",
+                    });
+                }
+                pending.remove(&commit.prepare_lsn);
+                head = target;
+                committed_count = committed_count.checked_add(1).ok_or(DurabilityError::PayloadTooLarge)?;
+            }
+            RecordKind::AbortPrepared => {
+                let token = decode_prepare_abort_payload(frame.revision, &frame.payload)
+                    .map_err(|reason| DurabilityError::Corruption { offset: offset as usize, reason })?;
+                let Some(&(source, target, crc)) = pending.get(&token.prepare_lsn()) else {
+                    return Err(DurabilityError::Protocol { offset: offset as usize, reason: "ABORT references missing PREPARE envelope" });
+                };
+                if source != head || target != token.target_revision()
+                    || crc != token.prepare_payload_crc32c() {
+                    return Err(DurabilityError::Protocol { offset: offset as usize, reason: "ABORT does not match exact PREPARE envelope" });
+                }
+                pending.remove(&token.prepare_lsn());
+            }
+            RecordKind::SealClientIntent | RecordKind::ReplicationAuthority => {
+                // Frame CRC / AEAD authenticated above. Semantic processing
+                // belongs to the full recovery validator, not this projection.
+            }
+        }
+        offset = offset.checked_add(frame.frame_len as u64).ok_or(DurabilityError::PayloadTooLarge)?;
+        lsn = lsn.checked_add(1).ok_or(DurabilityError::LsnExhausted)?;
+        frame_count = frame_count.checked_add(1).ok_or(DurabilityError::PayloadTooLarge)?;
+    }
+    Ok(WalEnvelopeFrontier {
+        committed_head: head,
+        committed_count,
+        frame_count,
+        scanned_bytes: offset,
+        clean: true,
+    })
+}
+
+/// Re-scan the original on-disk WAL byte range beginning at an existing
+/// PREPARE frame. The frame identity, LSN and payload CRC remain source-owned;
+/// this never rewrites a descriptor or publishes a replacement generation.
+/// It deliberately rejects interleaved/seeded dependencies outside the suffix.
+pub(crate) fn certify_original_raw_suffix809(
+    file: &mut std::fs::File,
+    base_revision: RevisionId,
+    first_lsn: u64,
+) -> Result<(u64, u64, RecoveryScan, [u8; 32]), DurabilityError> {
+    let invalid = || DurabilityError::Protocol {
+        offset: 0,
+        reason: "original retained WAL bytes have no independently replayable frame boundary",
+    };
+    if first_lsn <= 1 { return Err(invalid()); }
+    let length = file.metadata()?.len();
+    let mut offset = 0_u64;
+    let mut expected_lsn = 1_u64;
+    while expected_lsn < first_lsn {
+        if offset >= length { return Err(invalid()); }
+        file.seek(SeekFrom::Start(offset))?;
+        let frame = match read_wal_reader_frame(
+            file, length, offset, offset, expected_lsn, None,
+        )? {
+            ReaderFrameRead::Complete(frame) => frame,
+            ReaderFrameRead::Tail(_) => return Err(invalid()),
+        };
+        offset = offset.checked_add(frame.frame_len as u64).ok_or_else(invalid)?;
+        expected_lsn = expected_lsn.checked_add(1).ok_or_else(invalid)?;
+    }
+    if offset == 0 || offset >= length { return Err(invalid()); }
+    let (scan, _) = scan_wal_file_region_seeded(
+        file, offset, length, base_revision, first_lsn, &[], None,
+    )?;
+    if scan.tail_status() != &TailStatus::Clean
+        || !scan.unresolved_prepares().is_empty()
+        || !scan.replication_authority_frames().is_empty()
+        || scan.committed().first().is_none_or(|entry| entry.prepare_lsn != first_lsn)
+    { return Err(invalid()); }
+    file.seek(SeekFrom::Start(offset))?;
+    let mut remaining = length - offset;
+    let mut hasher = Sha256::new();
+    let mut chunk = [0u8; 64 * 1024];
+    while remaining > 0 {
+        let wanted = remaining.min(chunk.len() as u64) as usize;
+        file.read_exact(&mut chunk[..wanted])?;
+        hasher.update(&chunk[..wanted]);
+        remaining -= wanted as u64;
+    }
+    Ok((offset, length, scan, hasher.finalize().into()))
+}
 
 pub fn scan_wal(bytes: &[u8], base_revision: RevisionId) -> Result<RecoveryScan, DurabilityError> {
     scan_wal_seeded(bytes, base_revision, 1, &[])
@@ -446,6 +634,7 @@ impl ScanState {
         match frame.kind {
             RecordKind::PrepareRevision => self.accept_prepare(frame),
             RecordKind::CommitRevision => self.accept_commit(frame),
+            RecordKind::AbortPrepared => self.accept_abort(frame),
             RecordKind::SealClientIntent => self.accept_intent_seal(frame),
             RecordKind::ReplicationAuthority => {
                 if frame.revision != RevisionId::new(0) {
@@ -651,7 +840,7 @@ impl ScanState {
                 reason: "commit source revision does not match durable head",
             });
         }
-        if descriptor.target_revision == descriptor.source_revision {
+        if descriptor.target_revision <= descriptor.source_revision {
             return Err(DurabilityError::Protocol {
                 offset: frame.offset,
                 reason: "revision transition does not advance identity",
@@ -669,6 +858,40 @@ impl ScanState {
             commit_lsn: frame.lsn,
         });
         self.durable_head = target_revision;
+        Ok(())
+    }
+
+    fn accept_abort(&mut self, frame: &DecodedFrame<'_>) -> Result<(), DurabilityError> {
+        let token = decode_prepare_abort_payload(frame.revision, frame.payload)
+            .map_err(|reason| DurabilityError::Corruption { offset: frame.offset, reason })?;
+        let Some(&(owner, crc)) = self.prepares_by_lsn.get(&token.prepare_lsn()) else {
+            return Err(DurabilityError::Protocol {
+                offset: frame.offset, reason: "ABORT references missing or already retired PREPARE",
+            });
+        };
+        let descriptor = &self.prepare_owners[owner].descriptor;
+        let key = DurableTransactionKey::new(descriptor.idempotency_epoch, descriptor.transaction_id);
+        if self.committed_transaction_keys.contains(&key)
+            || self.commits.contains_key(&token.target_revision())
+            || descriptor.source_revision != self.durable_head
+            || descriptor.target_revision != token.target_revision()
+            || descriptor.transaction_id != token.transaction_id()
+            || descriptor.revision_effect_id != Some(token.revision_effect_id())
+            || crc != token.prepare_payload_crc32c()
+        {
+            return Err(DurabilityError::Protocol {
+                offset: frame.offset, reason: "ABORT cannot retire a committed or different exact PREPARE",
+            });
+        }
+        // Only one surviving alias may be retired by one exact WAL record.
+        if self.prepares_by_lsn.values().filter(|(candidate, _)| *candidate == owner).count() != 1 {
+            return Err(DurabilityError::Protocol {
+                offset: frame.offset, reason: "ABORT requires a unique active PREPARE alias",
+            });
+        }
+        self.prepares_by_lsn.remove(&token.prepare_lsn());
+        self.prepare_transaction_identity.remove(&key);
+        self.prepare_identity.remove(&descriptor.target_revision);
         Ok(())
     }
 
@@ -760,11 +983,11 @@ impl ScanState {
                 crate::domain::DurableCommittedTransaction::from_descriptor_intent(
                     descriptor.target_revision,
                     &descriptor.intent,
-                ),
+                ).with_atomic_group_retry1213(descriptor.atomic_group1213.map(|group| (group, descriptor.source_revision))),
             );
             debug_assert!(previous.is_none());
             committed.push(CommittedRevision {
-                descriptor,
+                descriptor: std::sync::Arc::new(descriptor),
                 prepare_lsn: revision.prepare_lsn,
                 prepare_payload_crc32c: revision.prepare_payload_crc32c,
                 commit_lsn: revision.commit_lsn,
@@ -850,9 +1073,39 @@ mod tests {
     }
 
     #[test]
+    fn full_recovery_matches_sparse_and_rejects_regressive_authority() {
+        for (source, target, allowed) in [(2, 7, true), (8, 7, false)] {
+            let revision = descriptor(source, target, Value::I64(5));
+            let prepare = crate::wal_frame::encode_frame(
+                1, crate::wal_frame::RecordKind::PrepareRevision,
+                RevisionId::new(target),
+                &crate::wal_payload::encode_prepare_payload(&revision).unwrap(),
+            ).unwrap();
+            let commit = crate::wal_frame::encode_frame(
+                2, crate::wal_frame::RecordKind::CommitRevision,
+                RevisionId::new(target),
+                &crate::wal_payload::encode_commit_payload(&crate::wal_payload::CommitRecord {
+                    target_revision: RevisionId::new(target),
+                    prepare_lsn: 1,
+                    prepare_payload_crc32c: prepare.payload_crc32c,
+                }),
+            ).unwrap();
+            let mut bytes = prepare.bytes;
+            bytes.extend_from_slice(&commit.bytes);
+            let full = super::scan_wal(&bytes, RevisionId::new(source));
+            let envelope = super::scan_wal_envelope_frontier(
+                &mut bytes.as_slice(), bytes.len() as u64,
+                RevisionId::new(source), 1, None,
+            );
+            assert_eq!(full.is_ok(), allowed);
+            assert_eq!(envelope.is_ok(), allowed);
+        }
+    }
+
+    #[test]
     fn exact_duplicate_prepares_share_one_recovery_owner() {
         let mut state = ScanState::new(RevisionId::new(1));
-        let descriptor = descriptor(1, 2, Value::Text("large-owner".repeat(32)));
+        let descriptor = descriptor(1, 2, Value::Text("large-owner".repeat(32).into()));
         state.seed_prepare(7, descriptor.clone(), 11).unwrap();
         state.seed_prepare(8, descriptor, 11).unwrap();
 
@@ -860,5 +1113,80 @@ mod tests {
         assert_eq!(state.prepare_identity.len(), 1);
         assert_eq!(state.prepare_transaction_identity.len(), 1);
         assert_eq!(state.prepares_by_lsn.len(), 2);
+    }
+}
+
+#[cfg(test)]
+mod rnd94_envelope_tests {
+    use super::*;
+    use crate::wal_frame::{encode_frame, RecordKind};
+    use crate::wal_payload::{encode_commit_payload, CommitRecord};
+
+    fn prepare_payload(source: u64) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&crate::wal_payload::MUTATION_FORMAT_TAG.to_le_bytes());
+        bytes.extend_from_slice(&[0_u8; 16]);
+        bytes.extend_from_slice(&1_u64.to_le_bytes());
+        bytes.push(0);
+        bytes.extend_from_slice(&source.to_le_bytes());
+        bytes
+    }
+
+    #[test]
+    fn envelope_frontier_preserves_exact_frame_commit_lineage() {
+        let prep = encode_frame(1, RecordKind::PrepareRevision, RevisionId::new(2), &prepare_payload(1)).unwrap();
+        let commit = encode_frame(2, RecordKind::CommitRevision, RevisionId::new(2), &encode_commit_payload(&CommitRecord {
+            target_revision: RevisionId::new(2),
+            prepare_lsn: 1,
+            prepare_payload_crc32c: prep.payload_crc32c,
+        })).unwrap();
+        let mut bytes = prep.bytes.clone();
+        bytes.extend_from_slice(&commit.bytes);
+        let got = scan_wal_envelope_frontier(&mut bytes.as_slice(), bytes.len() as u64, RevisionId::new(1), 1, None).unwrap();
+        assert_eq!(got.committed_head, RevisionId::new(2));
+        assert_eq!(got.committed_count, 1);
+        assert_eq!(got.frame_count, 2);
+        assert!(got.clean);
+        let err = scan_wal_envelope_frontier(&mut bytes.as_slice(), bytes.len() as u64, RevisionId::new(3), 1, None).unwrap_err();
+        assert!(matches!(err, DurabilityError::Protocol { .. }));
+    }
+
+    #[test]
+    fn envelope_frontier_accepts_sparse_monotonic_revision_ids() {
+        let prep = encode_frame(1, RecordKind::PrepareRevision, RevisionId::new(7), &prepare_payload(2)).unwrap();
+        let commit = encode_frame(2, RecordKind::CommitRevision, RevisionId::new(7), &encode_commit_payload(&CommitRecord {
+            target_revision: RevisionId::new(7),
+            prepare_lsn: 1,
+            prepare_payload_crc32c: prep.payload_crc32c,
+        })).unwrap();
+        let mut bytes = prep.bytes;
+        bytes.extend_from_slice(&commit.bytes);
+        let frontier = scan_wal_envelope_frontier(
+            &mut bytes.as_slice(), bytes.len() as u64, RevisionId::new(2), 1, None,
+        ).unwrap();
+        assert_eq!(frontier.committed_head, RevisionId::new(7));
+        assert_eq!(frontier.committed_count, 1);
+        assert!(scan_wal_envelope_frontier(
+            &mut bytes.as_slice(), bytes.len() as u64, RevisionId::new(8), 1, None,
+        ).is_err());
+    }
+
+    #[test]
+    fn envelope_frontier_rejects_corrupt_prepare_crc_and_torn_commit() {
+        let prep = encode_frame(1, RecordKind::PrepareRevision, RevisionId::new(2), &prepare_payload(1)).unwrap();
+        let commit = encode_frame(2, RecordKind::CommitRevision, RevisionId::new(2), &encode_commit_payload(&CommitRecord {
+            target_revision: RevisionId::new(2),
+            prepare_lsn: 1,
+            prepare_payload_crc32c: prep.payload_crc32c,
+        })).unwrap();
+        let mut bytes = prep.bytes.clone();
+        bytes.extend_from_slice(&commit.bytes);
+        bytes[36] ^= 1;
+        assert!(scan_wal_envelope_frontier(&mut bytes.as_slice(), bytes.len() as u64, RevisionId::new(1), 1, None).is_err());
+        let mut torn = prep.bytes;
+        torn.extend_from_slice(&commit.bytes[..12]);
+        let got = scan_wal_envelope_frontier(&mut torn.as_slice(), torn.len() as u64, RevisionId::new(1), 1, None).unwrap();
+        assert!(!got.clean);
+        assert_eq!(got.committed_head, RevisionId::new(1));
     }
 }

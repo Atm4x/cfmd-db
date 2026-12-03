@@ -1,0 +1,584 @@
+[
+  {
+    "name": "check",
+    "stage": "intermediate",
+    "exit": "0",
+    "start": null,
+    "end": null,
+    "counts": [],
+    "observed_terminal_lines": null,
+    "log_sha256": "ee07d671d9ff70ae18db19b51e7ea8e119bad219bb89a68f0ba0824db6f105a5",
+    "failures": []
+  },
+  {
+    "name": "build",
+    "stage": "intermediate",
+    "exit": "101",
+    "start": null,
+    "end": null,
+    "counts": [],
+    "observed_terminal_lines": null,
+    "log_sha256": "f932ffb1a6b237f7acae74220aa69467c8f7f0f9506b5e0fb77b7c24b9a91eaa",
+    "failures": [
+      "error: could not compile `kernel-plan` (lib test) due to 3 previous errors; 38 warnings emitted"
+    ]
+  },
+  {
+    "name": "build2",
+    "stage": "intermediate",
+    "exit": "0",
+    "start": null,
+    "end": null,
+    "counts": [],
+    "observed_terminal_lines": null,
+    "log_sha256": "7dbd35e5b0beed793eaf9021f1bae6ba482f4fe19ad19b5105f6869901a8d517",
+    "failures": []
+  },
+  {
+    "name": "oracle",
+    "stage": "intermediate",
+    "exit": "101",
+    "start": null,
+    "end": null,
+    "counts": [
+      {
+        "passed": 0,
+        "failed": 1,
+        "ignored": 0
+      }
+    ],
+    "observed_terminal_lines": null,
+    "log_sha256": "f0dbc93132830256f375d858fc22d74137e43cbc21c5c42e87eaad4638d912ee",
+    "failures": [
+      "thread 'tests::cont1100_gamma_factorized_positive_lease_all_profiles' (17937) panicked at crates/kernel-plan/src/test_parts/segment_07.rs:22154:156:"
+    ]
+  },
+  {
+    "name": "build3",
+    "stage": "production cutover verified",
+    "exit": "0",
+    "start": null,
+    "end": null,
+    "counts": [],
+    "observed_terminal_lines": null,
+    "log_sha256": "4511b71db8dfede4f612848fdd33f459163e94b073752bae378ce2c31a4a0d13",
+    "failures": []
+  },
+  {
+    "name": "oracle2",
+    "stage": "production cutover verified",
+    "exit": "0",
+    "start": null,
+    "end": null,
+    "counts": [
+      {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0
+      }
+    ],
+    "observed_terminal_lines": null,
+    "log_sha256": "f62d6c9d9b0a6d4dd2e6df26b74aeb0bac6518d7e86390a4c2b4136a47300dcd",
+    "failures": []
+  },
+  {
+    "name": "scale",
+    "stage": "production cutover verified",
+    "exit": "0",
+    "start": "2026-11-27T21:11:19Z",
+    "end": "2026-11-27T21:11:29Z",
+    "counts": [
+      {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0
+      }
+    ],
+    "observed_terminal_lines": null,
+    "log_sha256": "1b5fcfafa8d15fcebbdf156db7ec2b919fe5faec53b7bee2b4fbf43996e9a3c7",
+    "failures": []
+  },
+  {
+    "name": "final-gamma",
+    "stage": "production cutover verified",
+    "exit": "0",
+    "start": "2026-11-27T21:11:29Z",
+    "end": "2026-11-27T21:11:52Z",
+    "counts": [
+      {
+        "passed": 83,
+        "failed": 0,
+        "ignored": 9
+      }
+    ],
+    "observed_terminal_lines": null,
+    "log_sha256": "dcbf2a753c73bfa2524761c5915c65ed3bd98b4197be95ac1ec43561636601ff",
+    "failures": []
+  },
+  {
+    "name": "final-migration",
+    "stage": "production cutover verified",
+    "exit": "0",
+    "start": "2026-11-27T21:11:52Z",
+    "end": "2026-11-27T21:11:54Z",
+    "counts": [
+      {
+        "passed": 25,
+        "failed": 0,
+        "ignored": 0
+      }
+    ],
+    "observed_terminal_lines": null,
+    "log_sha256": "ed5e14ccbf8d55d41c78fb72f31cb8395e00bc2efc0dbca97c7cca8d02e86a26",
+    "failures": []
+  },
+  {
+    "name": "final-rowlocal",
+    "stage": "production cutover verified",
+    "exit": "0",
+    "start": "2026-11-27T21:11:54Z",
+    "end": "2026-11-27T21:12:12Z",
+    "counts": [
+      {
+        "passed": 14,
+        "failed": 0,
+        "ignored": 0
+      }
+    ],
+    "observed_terminal_lines": null,
+    "log_sha256": "7162cd964355de65f11bf33a742193a11dfeb3f9dfd8db58de0fcddc00475434",
+    "failures": []
+  },
+  {
+    "name": "final-inverse",
+    "stage": "production cutover verified",
+    "exit": "0",
+    "start": "2026-11-27T21:12:12Z",
+    "end": "2026-11-27T21:12:17Z",
+    "counts": [
+      {
+        "passed": 36,
+        "failed": 0,
+        "ignored": 0
+      }
+    ],
+    "observed_terminal_lines": null,
+    "log_sha256": "f8484b602a59154248290ab8f243860fbda7a1f5aee6750eaa52111863365bd1",
+    "failures": []
+  },
+  {
+    "name": "final-retention",
+    "stage": "production cutover verified",
+    "exit": "0",
+    "start": "2026-11-27T21:12:17Z",
+    "end": "2026-11-27T21:12:17Z",
+    "counts": [
+      {
+        "passed": 15,
+        "failed": 0,
+        "ignored": 2
+      }
+    ],
+    "observed_terminal_lines": null,
+    "log_sha256": "18d149273377df400b77933ddc6ae187e117dca74a1bc90730f8d7098131d3e2",
+    "failures": []
+  },
+  {
+    "name": "final-cont1099",
+    "stage": "production cutover verified",
+    "exit": "0",
+    "start": "2026-11-27T21:12:17Z",
+    "end": "2026-11-27T21:12:23Z",
+    "counts": [
+      {
+        "passed": 6,
+        "failed": 0,
+        "ignored": 1
+      }
+    ],
+    "observed_terminal_lines": null,
+    "log_sha256": "434c72ae187ec0945dbcdcb99e777fffef843d5e28368c8161d8b2bb58c3e95e",
+    "failures": []
+  },
+  {
+    "name": "final-cont1098",
+    "stage": "production cutover verified",
+    "exit": "0",
+    "start": "2026-11-27T21:12:23Z",
+    "end": "2026-11-27T21:12:24Z",
+    "counts": [
+      {
+        "passed": 2,
+        "failed": 0,
+        "ignored": 0
+      }
+    ],
+    "observed_terminal_lines": null,
+    "log_sha256": "33988004522c0692c5558702e3f77532f6c892f0cfada572490ef6e1819be44e",
+    "failures": []
+  },
+  {
+    "name": "final-cont645",
+    "stage": "production cutover verified",
+    "exit": "0",
+    "start": "2026-11-27T21:12:24Z",
+    "end": "2026-11-27T21:12:24Z",
+    "counts": [
+      {
+        "passed": 4,
+        "failed": 0,
+        "ignored": 0
+      }
+    ],
+    "observed_terminal_lines": null,
+    "log_sha256": "a753e85e79c1b078d78b67a4e3abf7129b959b1219a668046e1ed33f458db139",
+    "failures": []
+  },
+  {
+    "name": "final-cont646",
+    "stage": "production cutover verified",
+    "exit": "0",
+    "start": "2026-11-27T21:12:24Z",
+    "end": "2026-11-27T21:12:24Z",
+    "counts": [
+      {
+        "passed": 6,
+        "failed": 0,
+        "ignored": 0
+      }
+    ],
+    "observed_terminal_lines": null,
+    "log_sha256": "1e5e9187e3e8078ec6f92494071c29f6c3652b26e845d66aef27e1706f1f4ea7",
+    "failures": []
+  },
+  {
+    "name": "final-cont1089",
+    "stage": "production cutover verified",
+    "exit": "0",
+    "start": "2026-11-27T21:12:24Z",
+    "end": "2026-11-27T21:12:24Z",
+    "counts": [
+      {
+        "passed": 2,
+        "failed": 0,
+        "ignored": 0
+      }
+    ],
+    "observed_terminal_lines": null,
+    "log_sha256": "4aa91cabf6c62eaecf5698e042cf0986834f7d71ffd7d17cddfd84aae7604f30",
+    "failures": []
+  },
+  {
+    "name": "final-cont1091",
+    "stage": "production cutover verified",
+    "exit": "0",
+    "start": "2026-11-27T21:12:24Z",
+    "end": "2026-11-27T21:12:25Z",
+    "counts": [
+      {
+        "passed": 2,
+        "failed": 0,
+        "ignored": 0
+      }
+    ],
+    "observed_terminal_lines": null,
+    "log_sha256": "68d4eddbd7eb43e45a5295b7f726f07b0768a19d994c5d6bf1fa12f28b184c5b",
+    "failures": []
+  },
+  {
+    "name": "final-audit",
+    "stage": "production cutover verified",
+    "exit": "0",
+    "start": "2026-11-27T21:12:25Z",
+    "end": "2026-11-27T21:12:28Z",
+    "counts": [
+      {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0
+      }
+    ],
+    "observed_terminal_lines": null,
+    "log_sha256": "cbe0c51dcc0d5bdf27ca08c0e4d769c912ebc37709ae7188110d4e6e3ce75015",
+    "failures": []
+  },
+  {
+    "name": "final-check",
+    "stage": "production cutover verified",
+    "exit": "0",
+    "start": "2026-11-27T21:12:28Z",
+    "end": "2026-11-27T21:12:49Z",
+    "counts": [],
+    "observed_terminal_lines": null,
+    "log_sha256": "11759f2d74f84f1941964886f72a6e75345c27c7aef2a68b8bd596befefc0a3e",
+    "failures": []
+  },
+  {
+    "name": "query",
+    "stage": "production cutover verified",
+    "exit": "0",
+    "start": "2026-11-27T21:12:49Z",
+    "end": "2026-11-27T21:13:07Z",
+    "counts": [
+      {
+        "passed": 9,
+        "failed": 0,
+        "ignored": 1
+      }
+    ],
+    "observed_terminal_lines": null,
+    "log_sha256": "158f6ab3ab07fa4e17444e3a79be0f585302a5a034b9b1a0ca8f64b22c5f417f",
+    "failures": []
+  },
+  {
+    "name": "public",
+    "stage": "final candidate",
+    "exit": "0",
+    "start": "2026-11-27T21:13:07Z",
+    "end": "2026-11-27T21:13:57Z",
+    "counts": [
+      {
+        "passed": 8,
+        "failed": 0,
+        "ignored": 0
+      }
+    ],
+    "observed_terminal_lines": null,
+    "log_sha256": "c50b48831d3d3f42a57dc81848a56c5d8f92b2a3d76cac9b58aa13df6c745e93",
+    "failures": []
+  },
+  {
+    "name": "build4",
+    "stage": "final candidate",
+    "exit": "0",
+    "start": "2026-11-27T21:13:57Z",
+    "end": "2026-11-27T21:14:51Z",
+    "counts": [],
+    "observed_terminal_lines": null,
+    "log_sha256": "df45592e96cb589dc2f0e2d5f0b29d1633915704f0f2ef0d97434520804e70cf",
+    "failures": []
+  },
+  {
+    "name": "concurrent",
+    "stage": "final candidate",
+    "exit": "0",
+    "start": "2026-11-27T21:14:51Z",
+    "end": "2026-11-27T21:15:03Z",
+    "counts": [
+      {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0
+      }
+    ],
+    "observed_terminal_lines": null,
+    "log_sha256": "2f72c2c073738579c0a3f0ff386c5895a7f008af0f7a892139f814fa9ae2c5d6",
+    "failures": []
+  },
+  {
+    "name": "crash",
+    "stage": "final candidate",
+    "exit": "0",
+    "start": "2026-11-27T21:15:03Z",
+    "end": "2026-11-27T21:15:34Z",
+    "counts": [
+      {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0
+      }
+    ],
+    "observed_terminal_lines": null,
+    "log_sha256": "fe3ecdb7a251f272839a6360a15fa01d3d9c303df966c1923162da5bb83b3434",
+    "failures": []
+  },
+  {
+    "name": "final-new",
+    "stage": "final candidate",
+    "exit": "0",
+    "start": "2026-11-27T21:15:34Z",
+    "end": "2026-11-27T21:15:37Z",
+    "counts": [
+      {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0
+      }
+    ],
+    "observed_terminal_lines": null,
+    "log_sha256": "1a2fdc93cc1dd426c4b282657e52c0ead4718cbfb264e851d416a346027b2722",
+    "failures": []
+  },
+  {
+    "name": "final-check2",
+    "stage": "final candidate",
+    "exit": "0",
+    "start": "2026-11-27T21:15:37Z",
+    "end": "2026-11-27T21:15:48Z",
+    "counts": [],
+    "observed_terminal_lines": null,
+    "log_sha256": "3ce3461d13ec3219528ec6277b5848bb016b13157df699d1a7bd0c7ff9117541",
+    "failures": []
+  },
+  {
+    "name": "release",
+    "stage": "interrupted/incomplete",
+    "exit": "WALLCLOCK_CANCELLED",
+    "start": "2026-11-27T21:14:52Z",
+    "end": "2026-11-27T21:22:12Z",
+    "counts": [],
+    "observed_terminal_lines": null,
+    "log_sha256": "821751d8167edb77358ebae67a1bb2d37f240f2791ab4628c46b5c3a7d22c43c",
+    "failures": []
+  },
+  {
+    "name": "sqlite-scalar",
+    "stage": "final candidate",
+    "exit": "NOT RUN",
+    "start": null,
+    "end": null,
+    "counts": [],
+    "observed_terminal_lines": null,
+    "log_sha256": null,
+    "failures": []
+  },
+  {
+    "name": "sqlite-gamma",
+    "stage": "final candidate",
+    "exit": "NOT RUN",
+    "start": null,
+    "end": null,
+    "counts": [],
+    "observed_terminal_lines": null,
+    "log_sha256": null,
+    "failures": []
+  },
+  {
+    "name": "final-regamma",
+    "stage": "production cutover verified",
+    "exit": "0",
+    "start": "2026-11-27T21:16:48Z",
+    "end": "2026-11-27T21:17:56Z",
+    "counts": [
+      {
+        "passed": 86,
+        "failed": 0,
+        "ignored": 9
+      }
+    ],
+    "observed_terminal_lines": null,
+    "log_sha256": "ab2a3a786df8e0f7203aa1ca3d1c2869d7f2894218fcee7734eed0916b1fb3de",
+    "failures": []
+  },
+  {
+    "name": "final-recovery",
+    "stage": "production cutover verified",
+    "exit": "0",
+    "start": "2026-11-27T21:17:56Z",
+    "end": "2026-11-27T21:18:01Z",
+    "counts": [
+      {
+        "passed": 7,
+        "failed": 0,
+        "ignored": 0
+      }
+    ],
+    "observed_terminal_lines": null,
+    "log_sha256": "6ef123a5d5e81685ed743e3275f7e9885ccf35082eabb0782d09217396e66756",
+    "failures": []
+  },
+  {
+    "name": "final-durability",
+    "stage": "production cutover verified",
+    "exit": "0",
+    "start": "2026-11-27T21:18:01Z",
+    "end": "2026-11-27T21:18:03Z",
+    "counts": [
+      {
+        "passed": 22,
+        "failed": 0,
+        "ignored": 0
+      }
+    ],
+    "observed_terminal_lines": null,
+    "log_sha256": "1c1fd78e8415906e4d1e8d1e8045148e57b4b3d82b419e04c9f06ab5ef85ecef",
+    "failures": []
+  },
+  {
+    "name": "final-sigkill-chain",
+    "stage": "production cutover verified",
+    "exit": "0",
+    "start": "2026-11-27T21:18:18Z",
+    "end": "2026-11-27T21:18:42Z",
+    "counts": [
+      {
+        "passed": 6,
+        "failed": 0,
+        "ignored": 0
+      }
+    ],
+    "observed_terminal_lines": null,
+    "log_sha256": "e5249aa6ce4fd998582958be8a19ef66d41aa2b93637f80692eeeb243090dec4",
+    "failures": []
+  },
+  {
+    "name": "final-extent",
+    "stage": "production cutover verified",
+    "exit": "0",
+    "start": "2026-11-27T21:19:00Z",
+    "end": "2026-11-27T21:19:02Z",
+    "counts": [
+      {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0
+      }
+    ],
+    "observed_terminal_lines": null,
+    "log_sha256": "56879564d9805f8b90259953111c6dad9c60d3fb19f941aa25fc51689bbcf72d",
+    "failures": []
+  },
+  {
+    "name": "final-rank",
+    "stage": "production cutover verified",
+    "exit": "0",
+    "start": "2026-11-27T21:18:42Z",
+    "end": "2026-11-27T21:18:42Z",
+    "counts": [
+      {
+        "passed": 2,
+        "failed": 0,
+        "ignored": 0
+      }
+    ],
+    "observed_terminal_lines": null,
+    "log_sha256": "05314aa02a6e1b3426a0695acd0213cab4f4cc10946c28f6aeea483867cfe3e4",
+    "failures": []
+  },
+  {
+    "name": "final-whole-kernel",
+    "stage": "interrupted/incomplete",
+    "exit": "124",
+    "start": "2026-11-27T21:18:56Z",
+    "end": "2026-11-27T21:21:26Z",
+    "counts": [],
+    "observed_terminal_lines": {
+      "ok": 720,
+      "FAILED": 0,
+      "ignored": 58
+    },
+    "log_sha256": "9cbd1fd37462151b9433325e35ecf77bf4f20a7bb75521598aa9cde1deb170ed",
+    "failures": []
+  },
+  {
+    "name": "final-all-targets",
+    "stage": "interrupted/incomplete",
+    "exit": "124",
+    "start": "2026-11-27T21:20:28Z",
+    "end": "2026-11-27T21:21:48Z",
+    "counts": [],
+    "observed_terminal_lines": null,
+    "log_sha256": "1d82d1bfe312178f7ee41058fe51c7216a07c21b3052b5b6e98a153cac82f463",
+    "failures": []
+  }
+]

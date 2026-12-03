@@ -60,7 +60,7 @@ impl PackedSumColumn {
                 let ordinal = u32::try_from(payload.len())
                     .map_err(|_| RealizationError::PackedSumPayloadTooLarge(tag))?;
                 payload_ordinals.push(ordinal);
-                payload.push(*value);
+                payload.push(value.into_inner());
             }
         }
         let packed_tags = pack_tags(&local_tags, bits_per_tag);
@@ -224,7 +224,7 @@ impl PackedSumColumn {
         };
         Ok(Value::Variant {
             tag,
-            value: Box::new(value),
+            value: kernel_model::PayloadBox::new(value),
         })
     }
 }

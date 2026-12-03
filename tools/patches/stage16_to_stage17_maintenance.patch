@@ -1,0 +1,214 @@
+--- a/crates/kernel-grounded-closure/src/maintenance.rs
++++ b/crates/kernel-grounded-closure/src/maintenance.rs
+@@ -56,6 +56,60 @@
+     }
+ }
+ 
++/// A prepared structural change that holds exclusive access to its destination.
++/// Dropping this value aborts the change without publishing any of its effects.
++/// Preparation is not an OOM-safe allocation contract: the underlying persistent
++/// collections still use the ordinary process allocator.
++#[must_use = "a prepared change has no effect until commit() is called"]
++pub struct GroundedStructuralTransaction<'a> {
++    target: &'a mut GroundedMaintenance,
++    staged: GroundedMaintenance,
++    stats: GroundedWorkStats,
++    appended_rule_ids: Vec<GroundedRuleId>,
++}
++
++impl GroundedStructuralTransaction<'_> {
++    #[must_use]
++    pub const fn program(&self) -> &GroundedProgram {
++        &self.staged.program
++    }
++
++    #[must_use]
++    pub const fn certificate(&self) -> &GroundedCertificate {
++        &self.staged.certificate
++    }
++
++    #[must_use]
++    pub const fn stats(&self) -> &GroundedWorkStats {
++        &self.stats
++    }
++
++    #[must_use]
++    pub fn appended_rule_ids(&self) -> &[GroundedRuleId] {
++        &self.appended_rule_ids
++    }
++
++    /// Publish the fully prepared state with an ownership move and no new
++    /// allocations. The exclusive borrow prevents intervening updates.
++    pub fn commit(self) -> (GroundedWorkStats, Vec<GroundedRuleId>) {
++        let Self {
++            target,
++            staged,
++            stats,
++            appended_rule_ids,
++        } = self;
++        *target = staged;
++        (stats, appended_rule_ids)
++    }
++}
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++enum GroundedPreparationCheckpoint {
++    AfterSnapshot,
++    AfterPatch,
++    AfterCertificateCheck,
++}
++
+ impl GroundedMaintenance {
+     pub fn new(program: GroundedProgram) -> Result<Self, GroundedClosureError> {
+         program.validate()?;
+@@ -102,6 +156,40 @@
+         ))
+     }
+ 
++    /// Prepare a structural patch against an independent persistent snapshot.
++    ///
++    /// If preparation returns an error, or the resulting transaction is dropped,
++    /// the current program, indices, certificate and scratch are unchanged.
++    /// Commit only moves the prepared state into place; it never allocates.
++    ///
++    /// This is an explicit strong publication boundary, not a promise that
++    /// allocations in the preparation phase can recover from process OOM.
++    pub fn prepare_structural_patch(
++        &mut self,
++        patch: GroundedStructuralPatch,
++    ) -> Result<GroundedStructuralTransaction<'_>, GroundedClosureError> {
++        self.prepare_structural_patch_with_checkpoint(patch, |_| {})
++    }
++
++    fn prepare_structural_patch_with_checkpoint(
++        &mut self,
++        patch: GroundedStructuralPatch,
++        mut checkpoint: impl FnMut(GroundedPreparationCheckpoint),
++    ) -> Result<GroundedStructuralTransaction<'_>, GroundedClosureError> {
++        let mut staged = self.clone();
++        checkpoint(GroundedPreparationCheckpoint::AfterSnapshot);
++        let (stats, appended_rule_ids) = staged.apply_structural_patch(patch)?;
++        checkpoint(GroundedPreparationCheckpoint::AfterPatch);
++        check(&staged.program, &staged.certificate)?;
++        checkpoint(GroundedPreparationCheckpoint::AfterCertificateCheck);
++        Ok(GroundedStructuralTransaction {
++            target: self,
++            staged,
++            stats,
++            appended_rule_ids,
++        })
++    }
++
+     pub fn apply_structural_patch(
+         &mut self,
+         patch: GroundedStructuralPatch,
+@@ -1337,6 +1425,109 @@
+     }
+ 
+     #[test]
++    fn stage17_prepared_commit_matches_direct_structural_patch() {
++        let atom = GroundedAtomId::new;
++        let base = GroundedProgram::new(5, [atom(0)], vec![GroundedRule::new([atom(0)], atom(1))])
++            .unwrap();
++        let mut direct = GroundedMaintenance::new(base.clone()).unwrap();
++        let mut guarded = GroundedMaintenance::new(base).unwrap();
++        let snapshot = guarded.clone();
++        let patch = GroundedStructuralPatch {
++            append_atoms: 2,
++            append_rules: vec![
++                GroundedRule::new([atom(1)], atom(5)),
++                GroundedRule::new([atom(5)], atom(6)),
++            ],
++            add_seeds: vec![atom(3)],
++            ..Default::default()
++        };
++        let expected = direct.apply_structural_patch(patch.clone()).unwrap();
++        let pending = guarded.prepare_structural_patch(patch).unwrap();
++        assert_eq!(pending.program(), direct.program());
++        assert_eq!(pending.certificate(), direct.certificate());
++        assert_eq!(pending.stats(), &expected.0);
++        assert_eq!(pending.appended_rule_ids(), expected.1.as_slice());
++        assert_eq!(snapshot.program().atom_count(), 5);
++        assert_eq!(snapshot.program().rules().len(), 1);
++        let actual = pending.commit();
++        assert_eq!(actual, expected);
++        assert_eq!(guarded.program(), direct.program());
++        assert_eq!(guarded.certificate(), direct.certificate());
++        assert_eq!(check(guarded.program(), guarded.certificate()), Ok(()));
++        assert_eq!(check(snapshot.program(), snapshot.certificate()), Ok(()));
++    }
++
++    #[test]
++    fn stage17_prepared_drop_and_invalid_patch_leave_all_state_unchanged() {
++        let atom = GroundedAtomId::new;
++        let mut maintained = GroundedMaintenance::new(
++            GroundedProgram::new(5, [atom(0)], vec![GroundedRule::new([atom(0)], atom(1))])
++                .unwrap(),
++        )
++        .unwrap();
++        let original = maintained.clone();
++        let patch = GroundedStructuralPatch {
++            append_atoms: 1,
++            append_rules: vec![GroundedRule::new([atom(1)], atom(5))],
++            ..Default::default()
++        };
++        let pending = maintained.prepare_structural_patch(patch).unwrap();
++        assert!(pending.certificate().is_live(atom(5)));
++        drop(pending);
++        assert_eq!(maintained.program(), original.program());
++        assert_eq!(maintained.certificate(), original.certificate());
++        assert_eq!(maintained.index, original.index);
++        assert_eq!(maintained.witness_index, original.witness_index);
++        assert!(
++            maintained
++                .prepare_structural_patch(GroundedStructuralPatch {
++                    add_seeds: vec![atom(999)],
++                    ..Default::default()
++                })
++                .is_err()
++        );
++        assert_eq!(maintained.program(), original.program());
++        assert_eq!(maintained.certificate(), original.certificate());
++        assert_eq!(maintained.index, original.index);
++        assert_eq!(maintained.witness_index, original.witness_index);
++    }
++
++    #[test]
++    fn stage17_injected_preparation_panics_never_publish_partial_state() {
++        use std::panic::{AssertUnwindSafe, catch_unwind};
++        let atom = GroundedAtomId::new;
++        let original = GroundedMaintenance::new(
++            GroundedProgram::new(4, [atom(0)], vec![GroundedRule::new([atom(0)], atom(1))])
++                .unwrap(),
++        )
++        .unwrap();
++        for fail_at in [
++            GroundedPreparationCheckpoint::AfterSnapshot,
++            GroundedPreparationCheckpoint::AfterPatch,
++            GroundedPreparationCheckpoint::AfterCertificateCheck,
++        ] {
++            let mut target = original.clone();
++            let patch = GroundedStructuralPatch {
++                append_atoms: 1,
++                append_rules: vec![GroundedRule::new([atom(1)], atom(4))],
++                ..Default::default()
++            };
++            let result = catch_unwind(AssertUnwindSafe(|| {
++                let pending = target.prepare_structural_patch_with_checkpoint(patch, |phase| {
++                    assert_ne!(phase, fail_at, "injected failure: {phase:?}");
++                });
++                drop(pending);
++            }));
++            assert!(result.is_err(), "checkpoint {fail_at:?}");
++            assert_eq!(target.program(), original.program());
++            assert_eq!(target.certificate(), original.certificate());
++            assert_eq!(target.index, original.index);
++            assert_eq!(target.witness_index, original.witness_index);
++            assert_eq!(check(target.program(), target.certificate()), Ok(()));
++        }
++    }
++
++    #[test]
+     fn deletion_must_not_double_count_newly_derived_premises() {
+         let atom = GroundedAtomId::new;
+         let rule = GroundedRuleId::new;

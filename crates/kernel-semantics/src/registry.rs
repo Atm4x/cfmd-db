@@ -1,4 +1,7 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 use kernel_model::{FiniteModel, Value};
 use kernel_schema::{ModuleDigest, SemanticContext};
@@ -15,21 +18,37 @@ use crate::implementation_descriptor::BuiltinSemanticModuleSpec;
 use crate::ordering::{OrderingImplementation, OrderingModule};
 use crate::tokenizer::{TokenizerImplementation, TokenizerModule};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
+pub struct RegistryValidationEpoch(Arc<()>);
+
+#[derive(Debug, Clone)]
 pub struct SemanticRegistry {
-    equivalences: BTreeMap<ModuleDigest, EquivalenceImplementation>,
-    tokenizers: BTreeMap<ModuleDigest, TokenizerImplementation>,
-    orderings: BTreeMap<ModuleDigest, OrderingImplementation>,
-    ordering_compatibilities: BTreeSet<OrderingCompatibilitySpec>,
+    equivalences: Arc<BTreeMap<ModuleDigest, EquivalenceImplementation>>,
+    tokenizers: Arc<BTreeMap<ModuleDigest, TokenizerImplementation>>,
+    orderings: Arc<BTreeMap<ModuleDigest, OrderingImplementation>>,
+    ordering_compatibilities: Arc<BTreeSet<OrderingCompatibilitySpec>>,
+    validation_epoch: RegistryValidationEpoch,
 }
+
+impl PartialEq for SemanticRegistry {
+    fn eq(&self, other: &Self) -> bool {
+        self.equivalences == other.equivalences
+            && self.tokenizers == other.tokenizers
+            && self.orderings == other.orderings
+            && self.ordering_compatibilities == other.ordering_compatibilities
+    }
+}
+
+impl Eq for SemanticRegistry {}
 
 impl Default for SemanticRegistry {
     fn default() -> Self {
         let mut registry = Self {
-            equivalences: BTreeMap::new(),
-            tokenizers: BTreeMap::new(),
-            orderings: BTreeMap::new(),
-            ordering_compatibilities: BTreeSet::new(),
+            equivalences: Arc::new(BTreeMap::new()),
+            tokenizers: Arc::new(BTreeMap::new()),
+            orderings: Arc::new(BTreeMap::new()),
+            ordering_compatibilities: Arc::new(BTreeSet::new()),
+            validation_epoch: RegistryValidationEpoch(Arc::new(())),
         };
         for spec in BUILTIN_ORDERING_COMPATIBILITIES {
             if let Ok(checked) =
@@ -43,6 +62,20 @@ impl Default for SemanticRegistry {
 }
 
 impl SemanticRegistry {
+    #[must_use]
+    pub fn validation_epoch(&self) -> RegistryValidationEpoch {
+        self.validation_epoch.clone()
+    }
+
+    #[must_use]
+    pub fn shares_validation_epoch(&self, validated: &RegistryValidationEpoch) -> bool {
+        Arc::ptr_eq(&self.validation_epoch.0, &validated.0)
+    }
+
+    fn invalidate_validation_epoch(&mut self) {
+        self.validation_epoch = RegistryValidationEpoch(Arc::new(()));
+    }
+
     /// Installs one builtin implementation from its durable descriptor and
     /// returns the digest that callers must compare with the pinned semantic
     /// environment.
@@ -97,7 +130,7 @@ impl SemanticRegistry {
     #[must_use]
     pub fn builtin_module_specs(&self) -> Vec<BuiltinSemanticModuleSpec> {
         let mut by_digest = BTreeMap::new();
-        for (&digest, implementation) in &self.equivalences {
+        for (&digest, implementation) in self.equivalences.iter() {
             by_digest.insert(
                 digest,
                 BuiltinSemanticModuleSpec::Equivalence {
@@ -106,7 +139,7 @@ impl SemanticRegistry {
                 },
             );
         }
-        for (&digest, implementation) in &self.tokenizers {
+        for (&digest, implementation) in self.tokenizers.iter() {
             by_digest.insert(
                 digest,
                 BuiltinSemanticModuleSpec::Tokenizer {
@@ -115,7 +148,7 @@ impl SemanticRegistry {
                 },
             );
         }
-        for (&digest, implementation) in &self.orderings {
+        for (&digest, implementation) in self.orderings.iter() {
             by_digest.insert(
                 digest,
                 BuiltinSemanticModuleSpec::Ordering {
@@ -148,7 +181,11 @@ impl SemanticRegistry {
     ) {
         let spec = *checked.spec();
         let _ = checked.into_inner();
-        self.ordering_compatibilities.insert(spec);
+        if self.ordering_compatibilities.contains(&spec) {
+            return;
+        }
+        Arc::make_mut(&mut self.ordering_compatibilities).insert(spec);
+        self.invalidate_validation_epoch();
     }
 
     pub fn install_certified_implementation(
@@ -301,7 +338,11 @@ impl SemanticRegistry {
             implementation_revision,
         };
         let digest = implementation.digest();
-        self.orderings.insert(digest, implementation);
+        if self.orderings.get(&digest) == Some(&implementation) {
+            return digest;
+        }
+        Arc::make_mut(&mut self.orderings).insert(digest, implementation);
+        self.invalidate_validation_epoch();
         digest
     }
 
@@ -319,7 +360,11 @@ impl SemanticRegistry {
             implementation_revision,
         };
         let digest = implementation.digest();
-        self.tokenizers.insert(digest, implementation);
+        if self.tokenizers.get(&digest) == Some(&implementation) {
+            return digest;
+        }
+        Arc::make_mut(&mut self.tokenizers).insert(digest, implementation);
+        self.invalidate_validation_epoch();
         digest
     }
 
@@ -354,7 +399,11 @@ impl SemanticRegistry {
             implementation_revision,
         };
         let digest = implementation.digest();
-        self.equivalences.insert(digest, implementation);
+        if self.equivalences.get(&digest) == Some(&implementation) {
+            return digest;
+        }
+        Arc::make_mut(&mut self.equivalences).insert(digest, implementation);
+        self.invalidate_validation_epoch();
         digest
     }
 
@@ -389,15 +438,26 @@ impl SemanticRegistry {
         context: &SemanticContext,
         model: &FiniteModel,
     ) -> Result<(), SemanticError> {
-        for value in model.fields.values() {
+        self.validate_values(
+            context,
+            model.fields.values().chain(
+                model
+                    .relations
+                    .values()
+                    .flat_map(|rows| rows.iter().flat_map(|row| row.iter())),
+            ),
+        )
+    }
+
+    /// The same recursive Γ/typed-value authority used by whole-model checks,
+    /// over a certified fragment's exact borrowed values.
+    pub fn validate_values<'a>(
+        &self,
+        context: &SemanticContext,
+        values: impl IntoIterator<Item = &'a Value>,
+    ) -> Result<(), SemanticError> {
+        for value in values {
             self.validate_value(context, value)?;
-        }
-        for tuples in model.relations.values() {
-            for tuple in tuples {
-                for value in tuple {
-                    self.validate_value(context, value)?;
-                }
-            }
         }
         Ok(())
     }

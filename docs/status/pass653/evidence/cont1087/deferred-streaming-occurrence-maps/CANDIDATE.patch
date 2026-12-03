@@ -1,0 +1,49 @@
+--- a/crates/kernel-plan/src/direct_relation_root.rs
++++ b/crates/kernel-plan/src/direct_relation_root.rs
+@@ -86,14 +86,12 @@
+             previous.clone()
+         } else {
+             let _phase = cfmd_allocator::AllocationPhase::start("migration1087_bind_occurrences");
+-            let mut locations = PersistentOrdMap::default();
+-            for (old_handle, target_handle) in old.occurrence.iter_occurrence_handles_in_logical_order()
+-                .zip(target.occurrence.iter_occurrence_handles_in_logical_order()) {
+-                if locations.insert(old_handle, target.physical_id(target_handle).ok_or_else(invalid)?).is_some() {
+-                    return Err(invalid());
+-                }
+-            }
+-            locations
++            let entries = old.occurrence.iter_occurrence_handles_in_logical_order()
++                .zip(target.occurrence.iter_occurrence_handles_in_logical_order())
++                .map_while(|(old_handle, target_handle)| target.physical_id(target_handle)
++                    .map(|id| (old_handle, id)));
++            PersistentOrdMap::from_sorted_unique_stream1079(entries, old.occurrence.occurrence_count())
++                .ok_or_else(invalid)?
+         };
+         let mut physical = target.physical.clone();
+         let mut cursor = self.source.revision();
+@@ -3478,17 +3476,14 @@
+                 registry,
+                 Some(&binding),
+             )?.restore_checkpoint_frontier1048(expected_frontier)?;
+-            let mut locations = PersistentOrdMap::default();
+-            for ((physical_id, _), handle) in ordered
+-                .into_iter()
+-                .zip(witness.iter_occurrence_handles_in_logical_order())
+-            {
+-                if locations.insert(handle, physical_id).is_some() {
+-                    return Err(PhysicalExecutionError::LogicalPhysicalStateMismatch(
+-                        relation,
+-                    ));
+-                }
+-            }
++            let count = ordered.len();
++            if witness.occurrence_count() != count {
++                return Err(PhysicalExecutionError::LogicalPhysicalStateMismatch(relation));
++            }
++            let locations = PersistentOrdMap::from_sorted_unique_stream1079(
++                ordered.into_iter().zip(witness.iter_occurrence_handles_in_logical_order())
++                    .map(|((physical_id, _), handle)| (handle, physical_id)), count,
++            ).ok_or(PhysicalExecutionError::LogicalPhysicalStateMismatch(relation))?;
+             roots.push(DirectRelationRoot {
+                 relation,
+                 layout,

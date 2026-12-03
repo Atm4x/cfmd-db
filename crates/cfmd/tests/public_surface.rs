@@ -6,7 +6,7 @@ use std::{
 
 use cfmd::__private::{IntentJournal, TransactionId};
 use cfmd::{
-    CfmdEntity, CfmdSchema, CommitOutcome, Database, DiagnosticCode, EntitySet, ErrorDiagnosticExt,
+    CfmdEntity, CfmdSchema, CommitOutcome, full::Database as Database, DiagnosticCode, EntitySet, ErrorDiagnosticExt,
     ErrorKind, Id, ModelRuleExpr, Object, ObjectPredicate, RecoveryAuthority, RecoveryOperation,
     RecoveryReason, RuleOrderComparison, RuleValueExpr, Schema, SemanticRuleExpr,
 };
@@ -291,6 +291,37 @@ struct OwnerSchema {
     owners: EntitySet<Owner>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, CfmdEntity)]
+#[cfmd(key = "cont219.cascade-root")]
+struct CascadeRoot {
+    #[cfmd(id)]
+    id: Id<CascadeRoot>,
+    #[cfmd(orphan = "delete")]
+    branches: cfmd::OwnedMany<CascadeBranch>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, CfmdEntity)]
+#[cfmd(key = "cont219.cascade-branch")]
+struct CascadeBranch {
+    #[cfmd(id)]
+    id: Id<CascadeBranch>,
+    #[cfmd(orphan = "delete")]
+    leaves: cfmd::OwnedMany<CascadeLeaf>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, CfmdEntity)]
+#[cfmd(key = "cont219.cascade-leaf")]
+struct CascadeLeaf {
+    #[cfmd(id)]
+    id: Id<CascadeLeaf>,
+    value: String,
+}
+
+#[derive(CfmdSchema)]
+struct CascadeSchema {
+    roots: EntitySet<CascadeRoot>,
+}
+
 #[derive(Debug, Clone, PartialEq, CfmdEntity)]
 #[cfmd(key = "example.ordered-f64")]
 struct OrderedF64 {
@@ -351,7 +382,7 @@ fn temp_path() -> std::path::PathBuf {
     ))
 }
 
-fn create_typed<S>(path: &std::path::Path) -> cfmd::Result<cfmd::Context<S>>
+fn create_typed<S>(path: &std::path::Path) -> cfmd::Result<cfmd::Context<S, kernel_revision::Revision>>
 where
     S: cfmd::DatabaseDefinition,
 {
@@ -360,7 +391,7 @@ where
         .context::<S>()
 }
 
-fn open_typed<S>(path: &std::path::Path) -> cfmd::Result<cfmd::Context<S>>
+fn open_typed<S>(path: &std::path::Path) -> cfmd::Result<cfmd::Context<S, kernel_revision::Revision>>
 where
     S: CfmdSchema,
 {
@@ -1632,7 +1663,7 @@ fn derive_many_is_first_class_object_relation() {
     assert_eq!(
         parent
             .children
-            .where_(|child| child.score().eq(9))
+            .full_where_(|child| child.score().eq(9))
             .expect("relationship query")
             .all()
             .expect("filtered relationship")
@@ -2103,6 +2134,20 @@ fn owned_many_delete_if_unowned_applies_after_owner_lifecycle_cleanup() {
         .commit_plan(&plan, TransactionId::new(343_010))
         .expect("seed commit");
 
+    let snapshot = database.snapshot().expect("watch snapshot");
+    let assets = snapshot.objects::<Asset>().expect("assets");
+    let mut watch = assets
+        .where_(|asset| asset.id().eq(Id::new(10)))
+        .watch()
+        .expect("asset watch");
+    let mut raw_scan_watch = snapshot
+        .watch(&cfmd::dynamic::Query::scan(Asset::relation_id()))
+        .expect("Carrier direct-scan watch");
+    assert_eq!(watch.initial().len(), 1);
+    assert_eq!(raw_scan_watch.initial().rows().len(), 1);
+    drop(assets);
+    drop(snapshot);
+
     let snapshot = database.snapshot().expect("snapshot");
     let delete = snapshot
         .objects::<Owner>()
@@ -2115,6 +2160,20 @@ fn owned_many_delete_if_unowned_applies_after_owner_lifecycle_cleanup() {
         .commit_plan(&delete, TransactionId::new(343_011))
         .expect("delete commit");
 
+    let event = watch
+        .try_recv()
+        .expect("watch read")
+        .expect("orphan delete event");
+    assert!(event.inserted().is_empty());
+    assert_eq!(event.removed().len(), 1);
+    assert_eq!(event.removed()[0].id.raw(), 10);
+    let raw_event = raw_scan_watch
+        .try_recv()
+        .expect("Carrier direct-scan watch read")
+        .expect("Carrier direct-scan orphan delete event");
+    assert!(raw_event.inserted().is_empty());
+    assert_eq!(raw_event.removed().len(), 1);
+
     let snapshot = database.snapshot().expect("snapshot");
     assert!(
         snapshot
@@ -2124,8 +2183,25 @@ fn owned_many_delete_if_unowned_applies_after_owner_lifecycle_cleanup() {
             .expect("lookup")
             .is_none()
     );
+    drop(watch);
+    drop(raw_scan_watch);
     drop(snapshot);
     drop(database);
+
+    let reopened = Database::open(&path).expect("reopen Carrier-owned orphan-delete database");
+    let snapshot = reopened.snapshot().expect("reopened snapshot");
+    assert!(
+        snapshot
+            .objects::<Asset>()
+            .expect("reopened assets")
+            .get(Id::new(10))
+            .expect("reopened lookup")
+            .is_none()
+    );
+    let history = reopened.history().expect("reopened Carrier history");
+    assert!(!history.entries().is_empty());
+    drop(snapshot);
+    drop(reopened);
     fs::remove_file(path).expect("remove db");
 }
 
@@ -2149,7 +2225,7 @@ fn many_selection_moves_only_matching_edges_without_materializing_targets() {
     let destination = parents.require(Id::new(2)).expect("destination");
     let selected = source
         .children
-        .where_(|child| child.score().eq(9))
+        .full_where_(|child| child.score().eq(9))
         .expect("selection");
     assert_eq!(
         selected.ids().expect("identity projection"),
@@ -2253,7 +2329,7 @@ fn owned_selection_preview_exposes_orphan_deletion_before_commit() {
         .expect("owner");
     let selection = owner
         .assets
-        .where_(|asset| asset.label().eq("drop".to_owned()))
+        .full_where_(|asset| asset.label().eq("drop".to_owned()))
         .expect("selection");
     let mut transaction = IntentJournal::new();
     selection
@@ -5101,7 +5177,7 @@ fn partial_context_binds_by_semantic_fields_and_blocks_full_row_mutation() {
     let mut partial_tx = IntentJournal::new();
     let error = ctx
         .accounts
-        .add(
+        .full_add(
             &mut partial_tx,
             HostileReaderAccount {
                 id: Id::new(378_002),
@@ -5114,8 +5190,8 @@ fn partial_context_binds_by_semantic_fields_and_blocks_full_row_mutation() {
 
     let error = ctx
         .accounts
-        .query()
-        .expect("partial query")
+        .full_query()
+        .expect("explicit historical partial query")
         .update(&mut partial_tx, |mut row| {
             row.doctor_note = "changed".to_owned();
             row
@@ -5340,7 +5416,7 @@ fn client_bind_can_keep_old_reference_name_without_authoritative_alias() {
         .expect("old local reference name binds explicitly after reopen");
     let rows = legacy
         .patients
-        .where_(|patient| patient.doctor().eq(doctor.id))
+        .full_where_(|patient| patient.doctor().eq(doctor.id))
         .expect("legacy reference predicate")
         .all()
         .expect("legacy reference query");
@@ -5435,6 +5511,7 @@ fn bridged_partial_identity_delete_preserves_hidden_reference_lifecycle_and_dele
         .object::<Task>()
         .build()
         .expect("source object schema");
+    let source_identity = source.clone();
     let database = Database::create(&path, source).expect("source database");
     let user = User {
         id: Id::new(564_001),
@@ -5484,7 +5561,9 @@ fn bridged_partial_identity_delete_preserves_hidden_reference_lifecycle_and_dele
         PermissionSet::from([Permission::Read]),
     ));
     let denied_ctx = denied
-        .context::<VersionedIdentityOnlyTaskSchema>()
+        .begin_context()
+        .expect("admit read-only source world")
+        .context_with_source_schema::<VersionedIdentityOnlyTaskSchema>(source_identity.clone())
         .expect("bridged partial context");
     let error = denied_ctx
         .remove_id(|schema| &schema.tasks, Id::new(564_010))
@@ -5496,7 +5575,9 @@ fn bridged_partial_identity_delete_preserves_hidden_reference_lifecycle_and_dele
         PermissionSet::from([Permission::DeleteObject(Task::relation_id())]),
     ));
     let ctx = delete_only
-        .context::<VersionedIdentityOnlyTaskSchema>()
+        .begin_context()
+        .expect("admit delete-only source world")
+        .context_with_source_schema::<VersionedIdentityOnlyTaskSchema>(source_identity)
         .expect("bridged delete-only partial context");
     ctx.remove_id(|schema| &schema.tasks, Id::new(564_010))
         .expect("stage bridged identity delete");
@@ -6943,4 +7024,1716 @@ fn value_object_query_mutation_does_not_invent_semantic_identity() {
     );
     drop(database);
     fs::remove_file(path).expect("remove database");
+}
+
+#[test]
+fn cont218_orphan_cascade_and_same_relation_insert_share_one_exact_transition() {
+    let path = temp_path();
+    let schema = Schema::builder()
+        .object::<Owner>()
+        .object::<Asset>()
+        .build()
+        .expect("owned schema");
+    let database = Database::builder(&path)
+        .schema(schema)
+        .create()
+        .expect("database");
+    let source = database.snapshot().expect("source");
+    let seed = source
+        .objects::<Owner>()
+        .expect("owners")
+        .insert(Owner::cfmd_new(
+            Id::new(1),
+            "owner".into(),
+            cfmd::OwnedMany::new([Asset {
+                id: Id::new(10),
+                label: "orphan".into(),
+            }]),
+        ))
+        .expect("initial objects");
+    database
+        .commit_plan(&seed, TransactionId::new(218_010))
+        .expect("seed");
+    drop(source);
+
+    let source = database.snapshot().expect("new source");
+    let delete = source
+        .objects::<Owner>()
+        .expect("owners")
+        .where_(|owner| owner.id().eq(Id::new(1)))
+        .delete_plan()
+        .expect("delete owner and orphan");
+    let create = source
+        .objects::<Asset>()
+        .expect("assets")
+        .insert(Asset {
+            id: Id::new(11),
+            label: "independent".into(),
+        })
+        .expect("insert another target into same relation");
+    let combined = delete.and(create).expect("compose same-source transition");
+    database
+        .commit_plan(&combined, TransactionId::new(218_011))
+        .expect("atomic orphan cascade and target insert");
+    drop(source);
+
+    let check = |db: &Database| {
+        let snapshot = db.snapshot().expect("snapshot");
+        let assets = snapshot.objects::<Asset>().expect("assets");
+        assert!(assets.get(Id::new(10)).expect("orphan lookup").is_none());
+        assert_eq!(
+            assets.require(Id::new(11)).expect("new target").label,
+            "independent"
+        );
+        assert!(
+            snapshot
+                .objects::<Owner>()
+                .expect("owners")
+                .all()
+                .expect("all")
+                .is_empty()
+        );
+    };
+    check(&database);
+    drop(database);
+    let reopened = Database::open(&path).expect("reopen");
+    check(&reopened);
+    drop(reopened);
+    fs::remove_file(path).expect("cleanup");
+}
+
+#[test]
+fn cont219_recursive_owned_orphan_deletes_preserve_retained_and_cold_reopen() {
+    let path = temp_path();
+    let schema = Schema::builder()
+        .object::<CascadeRoot>()
+        .object::<CascadeBranch>()
+        .object::<CascadeLeaf>()
+        .build()
+        .expect("nested ownership schema");
+    let database = Database::builder(&path)
+        .schema(schema)
+        .create()
+        .expect("database");
+    let source = database.snapshot().expect("source");
+    let seed = source
+        .objects::<CascadeRoot>()
+        .expect("roots")
+        .insert(CascadeRoot::cfmd_new(
+            Id::new(1),
+            cfmd::OwnedMany::new([CascadeBranch::cfmd_new(
+                Id::new(10),
+                cfmd::OwnedMany::new([CascadeLeaf {
+                    id: Id::new(100),
+                    value: "nested".into(),
+                }]),
+            )]),
+        ))
+        .expect("nested seed");
+    database
+        .commit_plan(&seed, TransactionId::new(219_001))
+        .expect("seed commit");
+    drop(source);
+
+    let retained = database.snapshot().expect("retained prior revision");
+    assert!(
+        retained
+            .objects::<CascadeLeaf>()
+            .expect("leaves")
+            .get(Id::new(100))
+            .expect("source leaf")
+            .is_some()
+    );
+    let before = database.snapshot().expect("delete source");
+    let delete = before
+        .objects::<CascadeRoot>()
+        .expect("roots")
+        .where_(|root| root.id().eq(Id::new(1)))
+        .delete_plan()
+        .expect("delete root");
+    database
+        .commit_plan(&delete, TransactionId::new(219_002))
+        .expect("recursive orphan deletion");
+    drop(before);
+
+    let verify_deleted = |db: &Database| {
+        let snapshot = db.snapshot().expect("snapshot");
+        assert!(
+            snapshot
+                .objects::<CascadeRoot>()
+                .expect("roots")
+                .all()
+                .expect("root rows")
+                .is_empty()
+        );
+        assert!(
+            snapshot
+                .objects::<CascadeBranch>()
+                .expect("branches")
+                .all()
+                .expect("branch rows")
+                .is_empty()
+        );
+        assert!(
+            snapshot
+                .objects::<CascadeLeaf>()
+                .expect("leaves")
+                .all()
+                .expect("leaf rows")
+                .is_empty()
+        );
+        for relation in [
+            CascadeRoot::many_fields()[0].relation(),
+            CascadeBranch::many_fields()[0].relation(),
+        ] {
+            assert!(
+                snapshot
+                    .execute(&cfmd::dynamic::Query::scan(relation))
+                    .expect("edge relation")
+                    .rows()
+                    .is_empty()
+            );
+        }
+    };
+    verify_deleted(&database);
+    assert!(
+        retained
+            .objects::<CascadeLeaf>()
+            .expect("retained leaves")
+            .get(Id::new(100))
+            .expect("retained lookup")
+            .is_some()
+    );
+    drop(retained);
+    drop(database);
+    let reopened = Database::open(&path).expect("cold reopen");
+    verify_deleted(&reopened);
+    assert!(reopened.history().expect("history").entries().len() >= 2);
+    drop(reopened);
+    fs::remove_file(path).expect("cleanup");
+}
+
+#[test]
+fn cont219_atomic_reparent_preserves_nested_descendants_until_final_orphan() {
+    let path = temp_path();
+    let schema = Schema::builder()
+        .object::<CascadeRoot>()
+        .object::<CascadeBranch>()
+        .object::<CascadeLeaf>()
+        .build()
+        .expect("schema");
+    let database = Database::builder(&path)
+        .schema(schema)
+        .create()
+        .expect("db");
+    let source = database.snapshot().expect("source");
+    let roots = source.objects::<CascadeRoot>().expect("roots");
+    let seed = roots
+        .insert(CascadeRoot::cfmd_new(
+            Id::new(1),
+            cfmd::OwnedMany::new([CascadeBranch::cfmd_new(
+                Id::new(10),
+                cfmd::OwnedMany::new([CascadeLeaf {
+                    id: Id::new(100),
+                    value: "preserved".into(),
+                }]),
+            )]),
+        ))
+        .expect("first root")
+        .and(
+            roots
+                .insert(CascadeRoot::cfmd_new(Id::new(2), cfmd::OwnedMany::empty()))
+                .expect("second root"),
+        )
+        .expect("seed composition");
+    database
+        .commit_plan(&seed, TransactionId::new(219_020))
+        .expect("seed commit");
+    drop(roots);
+    drop(source);
+
+    let context = database.context::<CascadeSchema>().expect("context");
+    let from = context.roots.require(Id::new(1)).expect("first owner");
+    let to = context.roots.require(Id::new(2)).expect("second owner");
+    context
+        .move_to(&from.branches, Id::new(10), &to.branches)
+        .expect("reparent");
+    context.commit().expect("atomic move");
+    drop(from);
+    drop(to);
+    drop(context);
+
+    let snapshot = database.snapshot().expect("delete source");
+    let delete_first = snapshot
+        .objects::<CascadeRoot>()
+        .expect("roots")
+        .where_(|root| root.id().eq(Id::new(1)))
+        .delete_plan()
+        .expect("delete first root");
+    database
+        .commit_plan(&delete_first, TransactionId::new(219_021))
+        .expect("delete former owner");
+    drop(snapshot);
+    let retained = database.snapshot().expect("retained reparented revision");
+    assert!(
+        retained
+            .objects::<CascadeBranch>()
+            .expect("branches")
+            .get(Id::new(10))
+            .expect("branch")
+            .is_some()
+    );
+    assert!(
+        retained
+            .objects::<CascadeLeaf>()
+            .expect("leaves")
+            .get(Id::new(100))
+            .expect("leaf")
+            .is_some()
+    );
+    assert_eq!(
+        retained
+            .objects::<CascadeRoot>()
+            .expect("roots")
+            .require(Id::new(2))
+            .expect("new owner")
+            .branches
+            .count()
+            .expect("count"),
+        1
+    );
+    let delete_last = retained
+        .objects::<CascadeRoot>()
+        .expect("roots")
+        .where_(|root| root.id().eq(Id::new(2)))
+        .delete_plan()
+        .expect("delete last root");
+    database
+        .commit_plan(&delete_last, TransactionId::new(219_022))
+        .expect("last owner cascade");
+    assert!(
+        database
+            .snapshot()
+            .expect("now")
+            .objects::<CascadeLeaf>()
+            .expect("leaves")
+            .all()
+            .expect("leaf rows")
+            .is_empty()
+    );
+    assert!(
+        retained
+            .objects::<CascadeLeaf>()
+            .expect("retained leaves")
+            .get(Id::new(100))
+            .expect("retained leaf")
+            .is_some()
+    );
+    drop(retained);
+    drop(database);
+    let reopened = Database::open(&path).expect("cold reopen");
+    assert!(
+        reopened
+            .snapshot()
+            .expect("snapshot")
+            .objects::<CascadeLeaf>()
+            .expect("leaves")
+            .all()
+            .expect("rows")
+            .is_empty()
+    );
+    drop(reopened);
+    fs::remove_file(path).expect("remove");
+}
+
+#[test]
+fn cont220_raw_owned_detach_requires_lifecycle_contract() {
+    let path = temp_path();
+    let schema = Schema::builder()
+        .object::<Owner>()
+        .object::<Asset>()
+        .build()
+        .expect("schema");
+    let database = Database::builder(&path)
+        .schema(schema)
+        .create()
+        .expect("db");
+    let source = database.snapshot().expect("source");
+    let seed = source
+        .objects::<Owner>()
+        .expect("owners")
+        .insert(Owner::cfmd_new(
+            Id::new(1),
+            "owner".into(),
+            cfmd::OwnedMany::new([Asset {
+                id: Id::new(10),
+                label: "asset".into(),
+            }]),
+        ))
+        .expect("seed");
+    database
+        .commit_plan(&seed, TransactionId::new(220_001))
+        .expect("seed commit");
+    drop(source);
+
+    let source = database.snapshot().expect("source");
+    let relation = Owner::many_fields()[0].relation();
+    let edge = source
+        .execute(&cfmd::dynamic::Query::scan(relation))
+        .expect("edge scan")
+        .rows()[0]
+        .clone();
+    let mut raw = database.plan().expect("raw plan");
+    raw.remove(relation, edge);
+    assert_eq!(
+        database
+            .commit_plan(&raw, TransactionId::new(220_002))
+            .expect_err("raw detach must not bypass orphan deletion")
+            .kind(),
+        ErrorKind::InvalidPlan
+    );
+    for (relation_id, transaction) in [
+        (Owner::relation_id(), TransactionId::new(220_003)),
+        (Asset::relation_id(), TransactionId::new(220_004)),
+    ] {
+        let row = source
+            .execute(&cfmd::dynamic::Query::scan(relation_id))
+            .expect("object row scan")
+            .rows()[0]
+            .clone();
+        let mut plan = database.plan().expect("raw object plan");
+        plan.remove(relation_id, row);
+        assert_eq!(
+            database
+                .commit_plan(&plan, transaction)
+                .expect_err("raw object deletion must preserve lifecycle authority")
+                .kind(),
+            ErrorKind::InvalidPlan
+        );
+    }
+    let roots = source.objects::<Owner>().expect("owners");
+    let typed = roots
+        .insert(Owner::cfmd_new(
+            Id::new(2),
+            "other".into(),
+            cfmd::OwnedMany::empty(),
+        ))
+        .expect("typed root insertion");
+    let mixed = typed.and(raw.clone()).expect("compose typed with raw");
+    assert_eq!(
+        database
+            .commit_plan(&mixed, TransactionId::new(220_005))
+            .expect_err("typed contract must not launder raw edge deletion")
+            .kind(),
+        ErrorKind::InvalidPlan
+    );
+    assert_eq!(
+        database
+            .snapshot()
+            .expect("after")
+            .objects::<Asset>()
+            .expect("assets")
+            .all()
+            .expect("rows")
+            .len(),
+        1
+    );
+    drop(raw);
+    drop(source);
+    drop(database);
+    fs::remove_file(path).expect("cleanup");
+}
+
+#[test]
+fn cont220_same_identity_replacement_preserves_owned_edge_and_history() {
+    let path = temp_path();
+    let schema = Schema::builder()
+        .object::<Owner>()
+        .object::<Asset>()
+        .build()
+        .expect("schema");
+    let database = Database::builder(&path)
+        .schema(schema)
+        .create()
+        .expect("db");
+    let source = database.snapshot().expect("source");
+    let seed = source
+        .objects::<Owner>()
+        .expect("owners")
+        .insert(Owner::cfmd_new(
+            Id::new(1),
+            "before".into(),
+            cfmd::OwnedMany::new([Asset {
+                id: Id::new(10),
+                label: "child".into(),
+            }]),
+        ))
+        .expect("seed");
+    database
+        .commit_plan(&seed, TransactionId::new(220_100))
+        .expect("seed commit");
+    drop(source);
+    let retained = database.snapshot().expect("retained");
+    let source = database.snapshot().expect("source");
+    let owners = source.objects::<Owner>().expect("owners");
+    let deleted = owners
+        .where_(|x| x.id().eq(Id::new(1)))
+        .delete_plan()
+        .expect("delete");
+    let inserted = owners
+        .insert(Owner::cfmd_new(
+            Id::new(1),
+            "after".into(),
+            cfmd::OwnedMany::empty(),
+        ))
+        .expect("replacement");
+    database
+        .commit_plan(
+            &deleted.and(inserted).expect("mixed"),
+            TransactionId::new(220_101),
+        )
+        .expect("replacement commit");
+    let verify = |db: &Database| {
+        let now = db.snapshot().expect("now");
+        assert_eq!(
+            now.objects::<Owner>()
+                .expect("owners")
+                .require(Id::new(1))
+                .expect("survivor")
+                .name,
+            "after"
+        );
+        assert!(
+            now.objects::<Asset>()
+                .expect("assets")
+                .get(Id::new(10))
+                .expect("orphan")
+                .is_some()
+        );
+        assert_eq!(
+            now.execute(&cfmd::dynamic::Query::scan(
+                Owner::many_fields()[0].relation()
+            ))
+            .expect("edge scan")
+            .rows()
+            .len(),
+            1
+        );
+    };
+    verify(&database);
+    assert_eq!(
+        retained
+            .objects::<Owner>()
+            .expect("old owners")
+            .require(Id::new(1))
+            .expect("old root")
+            .name,
+        "before"
+    );
+    assert!(
+        retained
+            .objects::<Asset>()
+            .expect("old assets")
+            .get(Id::new(10))
+            .expect("old child")
+            .is_some()
+    );
+    drop(owners);
+    drop(source);
+    drop(retained);
+    drop(database);
+    let reopened = Database::open(&path).expect("reopen");
+    verify(&reopened);
+    drop(reopened);
+    fs::remove_file(path).expect("remove");
+}
+
+#[test]
+fn cont221_dynamic_lifecycle_root_delete_cascades_through_retained_history_and_reopen() {
+    let path = temp_path();
+    let schema = Schema::builder()
+        .object::<CascadeRoot>()
+        .object::<CascadeBranch>()
+        .object::<CascadeLeaf>()
+        .build()
+        .expect("schema");
+    let database = Database::builder(&path)
+        .schema(schema)
+        .create()
+        .expect("db");
+    let source = database.snapshot().expect("source");
+    let seed = source
+        .objects::<CascadeRoot>()
+        .expect("roots")
+        .insert(CascadeRoot::cfmd_new(
+            Id::new(1),
+            cfmd::OwnedMany::new([CascadeBranch::cfmd_new(
+                Id::new(10),
+                cfmd::OwnedMany::new([CascadeLeaf {
+                    id: Id::new(100),
+                    value: "leaf".into(),
+                }]),
+            )]),
+        ))
+        .expect("seed");
+    database
+        .commit_plan(&seed, TransactionId::new(221_001))
+        .expect("seed commit");
+    drop(source);
+
+    let retained = database.snapshot().expect("retained");
+    let raw_root = retained
+        .execute(&cfmd::dynamic::Query::scan(CascadeRoot::relation_id()))
+        .expect("root scan")
+        .rows()[0]
+        .clone();
+    let mut dynamic = database.plan().expect("untyped plan");
+    dynamic
+        .delete_object(CascadeRoot::relation_id(), raw_root)
+        .expect("schema-authoritative delete");
+    database
+        .commit_plan(&dynamic, TransactionId::new(221_002))
+        .expect("dynamic lifecycle commit");
+    let verify = |db: &Database| {
+        let state = db.snapshot().expect("state");
+        for relation in [
+            CascadeRoot::relation_id(),
+            CascadeBranch::relation_id(),
+            CascadeLeaf::relation_id(),
+            CascadeRoot::many_fields()[0].relation(),
+            CascadeBranch::many_fields()[0].relation(),
+        ] {
+            assert!(
+                state
+                    .execute(&cfmd::dynamic::Query::scan(relation))
+                    .expect("scan")
+                    .rows()
+                    .is_empty()
+            );
+        }
+    };
+    verify(&database);
+    assert_eq!(
+        retained
+            .objects::<CascadeLeaf>()
+            .expect("retained leaves")
+            .all()
+            .expect("rows")
+            .len(),
+        1
+    );
+    drop(dynamic);
+    drop(retained);
+    drop(database);
+    let reopened = Database::open(&path).expect("cold reopen");
+    verify(&reopened);
+    drop(reopened);
+    fs::remove_file(path).expect("cleanup");
+}
+
+#[test]
+fn cont221_dynamic_owned_move_then_detach_is_atomic_and_source_bound() {
+    let path = temp_path();
+    let schema = Schema::builder()
+        .object::<Owner>()
+        .object::<Asset>()
+        .build()
+        .expect("schema");
+    let database = Database::builder(&path)
+        .schema(schema)
+        .create()
+        .expect("db");
+    let before = database.snapshot().expect("before");
+    let owners = before.objects::<Owner>().expect("owners");
+    let seed = owners
+        .insert(Owner::cfmd_new(
+            Id::new(1),
+            "first".into(),
+            cfmd::OwnedMany::new([Asset {
+                id: Id::new(10),
+                label: "child".into(),
+            }]),
+        ))
+        .expect("first")
+        .and(
+            owners
+                .insert(Owner::cfmd_new(
+                    Id::new(2),
+                    "second".into(),
+                    cfmd::OwnedMany::empty(),
+                ))
+                .expect("second"),
+        )
+        .expect("seed");
+    database
+        .commit_plan(&seed, TransactionId::new(221_010))
+        .expect("seed commit");
+    drop(owners);
+    drop(before);
+
+    let snapshot = database.snapshot().expect("snapshot");
+    let relation = Owner::many_fields()[0].relation();
+    let old = snapshot
+        .execute(&cfmd::dynamic::Query::scan(relation))
+        .expect("edge")
+        .rows()[0]
+        .clone();
+    let mut moved = database.plan().expect("plan");
+    let next = moved
+        .relationship_row(relation, 2, 10)
+        .expect("canonical edge row");
+    moved
+        .move_relationship(relation, old.clone(), relation, next.clone())
+        .expect("dynamic move");
+    database
+        .commit_plan(&moved, TransactionId::new(221_011))
+        .expect("move commit");
+    assert_eq!(
+        database
+            .snapshot()
+            .expect("now")
+            .objects::<Asset>()
+            .expect("assets")
+            .all()
+            .expect("rows")
+            .len(),
+        1
+    );
+    assert_eq!(
+        database
+            .snapshot()
+            .expect("now")
+            .execute(&cfmd::dynamic::Query::scan(relation))
+            .expect("edge")
+            .rows(),
+        &[next.clone()]
+    );
+
+    let mut detach = database.plan().expect("detach plan");
+    detach
+        .detach_relationship(relation, next)
+        .expect("schema-authoritative detach");
+    database
+        .commit_plan(&detach, TransactionId::new(221_012))
+        .expect("orphan delete commit");
+    assert!(
+        database
+            .snapshot()
+            .expect("now")
+            .objects::<Asset>()
+            .expect("assets")
+            .all()
+            .expect("rows")
+            .is_empty()
+    );
+    drop(detach);
+    drop(moved);
+    drop(snapshot);
+    drop(database);
+    let reopened = Database::open(&path).expect("reopen");
+    assert!(
+        reopened
+            .snapshot()
+            .expect("state")
+            .objects::<Asset>()
+            .expect("assets")
+            .all()
+            .expect("rows")
+            .is_empty()
+    );
+    drop(reopened);
+    fs::remove_file(path).expect("cleanup");
+}
+
+#[test]
+fn cont221_dynamic_object_create_delete_and_raw_mutation_separation() {
+    let path = temp_path();
+    let schema = Schema::builder().object::<Todo>().build().expect("schema");
+    let database = Database::builder(&path)
+        .schema(schema)
+        .create()
+        .expect("db");
+    let relation = Todo::relation_id();
+    let row = vec![
+        cfmd::dynamic::Value::HistoricalEntityRef(cfmd::dynamic::EntityRef {
+            entity_type: Todo::type_id(),
+            id: 221,
+        }),
+        cfmd::dynamic::Value::Text("untyped".to_string()),
+        cfmd::dynamic::Value::Bool(true),
+    ];
+    let mut create = database.plan().expect("plan");
+    create
+        .create_object(relation, row.clone())
+        .expect("object creation");
+    database
+        .commit_plan(&create, TransactionId::new(221_021))
+        .expect("create commit");
+    assert_eq!(
+        database
+            .snapshot()
+            .expect("state")
+            .objects::<Todo>()
+            .expect("todos")
+            .require(Id::new(221))
+            .expect("object")
+            .title,
+        "untyped"
+    );
+    let retained = database.snapshot().expect("retained");
+    let mut delete = database.plan().expect("plan");
+    delete
+        .delete_object(relation, row.clone())
+        .expect("object deletion");
+    database
+        .commit_plan(&delete, TransactionId::new(221_022))
+        .expect("delete commit");
+    assert!(
+        database
+            .snapshot()
+            .expect("after")
+            .objects::<Todo>()
+            .expect("todos")
+            .all()
+            .expect("rows")
+            .is_empty()
+    );
+    assert_eq!(
+        retained
+            .objects::<Todo>()
+            .expect("historical todos")
+            .all()
+            .expect("rows")
+            .len(),
+        1
+    );
+    drop(retained);
+    drop(delete);
+    drop(create);
+    drop(database);
+    let reopened = Database::open(&path).expect("reopen");
+    assert!(
+        reopened
+            .snapshot()
+            .expect("state")
+            .objects::<Todo>()
+            .expect("todos")
+            .all()
+            .expect("rows")
+            .is_empty()
+    );
+    drop(reopened);
+    fs::remove_file(path).expect("cleanup");
+}
+
+#[test]
+fn cont221_dynamic_relationship_rejects_mismatched_live_identity() {
+    let path = temp_path();
+    let schema = Schema::builder()
+        .object::<Owner>()
+        .object::<Asset>()
+        .build()
+        .expect("schema");
+    let database = Database::builder(&path)
+        .schema(schema)
+        .create()
+        .expect("db");
+    let relation = Owner::many_fields()[0].relation();
+    let mut plan = database.plan().expect("plan");
+    let mut row = plan
+        .relationship_row(relation, 1, 10)
+        .expect("canonical edge");
+    if let cfmd::dynamic::Value::LiveEntityRef(reference) = &mut row[2] {
+        reference.id = 1;
+    } else {
+        panic!("expected live witness")
+    }
+    assert_eq!(
+        plan.attach_relationship(relation, row)
+            .expect_err("mismatched witness rejected")
+            .kind(),
+        ErrorKind::InvalidPlan
+    );
+    let first = plan
+        .relationship_row(relation, 1, 10)
+        .expect("first target");
+    let changed_target = plan
+        .relationship_row(relation, 2, 11)
+        .expect("another target");
+    assert_eq!(
+        plan.move_relationship(relation, first, relation, changed_target)
+            .expect_err("move must not launder a different attachment target")
+            .kind(),
+        ErrorKind::InvalidPlan
+    );
+    drop(plan);
+    drop(database);
+    fs::remove_file(path).expect("cleanup");
+}
+
+#[test]
+fn cont221_typed_and_dynamic_mutations_share_one_owned_transition() {
+    let path = temp_path();
+    let schema = Schema::builder()
+        .object::<Owner>()
+        .object::<Asset>()
+        .build()
+        .expect("schema");
+    let database = Database::builder(&path)
+        .schema(schema)
+        .create()
+        .expect("db");
+    let source = database.snapshot().expect("source");
+    let typed = source
+        .objects::<Owner>()
+        .expect("owners")
+        .insert(Owner::cfmd_new(
+            Id::new(1),
+            "mixed".into(),
+            cfmd::OwnedMany::empty(),
+        ))
+        .expect("typed create");
+    let mut dynamic = database.plan().expect("dynamic plan");
+    let edge = Owner::many_fields()[0].relation();
+    let asset = Asset::relation_id();
+    dynamic
+        .create_object(
+            asset,
+            vec![
+                cfmd::dynamic::Value::HistoricalEntityRef(cfmd::dynamic::EntityRef {
+                    entity_type: Asset::type_id(),
+                    id: 10,
+                }),
+                cfmd::dynamic::Value::Text("child".into()),
+            ],
+        )
+        .expect("untyped child");
+    let row = dynamic.relationship_row(edge, 1, 10).expect("owned edge");
+    dynamic
+        .attach_relationship(edge, row)
+        .expect("dynamic attach");
+    let combined = typed.and(dynamic).expect("typed/dynamic composition");
+    database
+        .commit_plan(&combined, TransactionId::new(221_030))
+        .expect("single mixed commit");
+    let verify = |db: &Database| {
+        let source = db.snapshot().expect("snapshot");
+        assert_eq!(
+            source
+                .objects::<Owner>()
+                .expect("owner")
+                .all()
+                .expect("rows")
+                .len(),
+            1
+        );
+        assert_eq!(
+            source
+                .objects::<Asset>()
+                .expect("asset")
+                .require(Id::new(10))
+                .expect("attached")
+                .label,
+            "child"
+        );
+        assert_eq!(
+            source
+                .execute(&cfmd::dynamic::Query::scan(edge))
+                .expect("edge")
+                .rows()
+                .len(),
+            1
+        );
+    };
+    verify(&database);
+    drop(source);
+    drop(combined);
+    drop(database);
+    let reopened = Database::open(&path).expect("reopen");
+    verify(&reopened);
+    drop(reopened);
+    fs::remove_file(path).expect("cleanup");
+}
+
+#[test]
+fn cont221_dynamic_object_reference_projection_and_joint_delete() {
+    let path = temp_path();
+    let schema = Schema::builder()
+        .object::<User>()
+        .object::<Task>()
+        .build()
+        .expect("schema");
+    let database = Database::builder(&path)
+        .schema(schema)
+        .create()
+        .expect("db");
+    let owner = vec![
+        cfmd::dynamic::Value::HistoricalEntityRef(cfmd::dynamic::EntityRef {
+            entity_type: User::type_id(),
+            id: 1,
+        }),
+        cfmd::dynamic::Value::Text("owner".into()),
+    ];
+    let task = vec![
+        cfmd::dynamic::Value::HistoricalEntityRef(cfmd::dynamic::EntityRef {
+            entity_type: Task::type_id(),
+            id: 10,
+        }),
+        cfmd::dynamic::Value::Text("assignment".into()),
+        cfmd::dynamic::Value::HistoricalEntityRef(cfmd::dynamic::EntityRef {
+            entity_type: User::type_id(),
+            id: 1,
+        }),
+        cfmd::dynamic::Value::Option(None),
+    ];
+    let mut create = database.plan().expect("create");
+    create
+        .create_object(User::relation_id(), owner.clone())
+        .expect("owner");
+    create
+        .create_object(Task::relation_id(), task.clone())
+        .expect("task");
+    database
+        .commit_plan(&create, TransactionId::new(221_040))
+        .expect("create together");
+    assert_eq!(
+        database
+            .snapshot()
+            .expect("snapshot")
+            .objects::<Task>()
+            .expect("tasks")
+            .all()
+            .expect("rows")
+            .len(),
+        1
+    );
+    let retained = database.snapshot().expect("retained");
+    let mut forbidden = database.plan().expect("forbidden");
+    forbidden
+        .delete_object(User::relation_id(), owner.clone())
+        .expect("plan owner deletion");
+    assert!(
+        database
+            .commit_plan(&forbidden, TransactionId::new(221_041))
+            .is_err(),
+        "dangling live reference cannot publish"
+    );
+    let mut delete = database.plan().expect("joint delete");
+    delete
+        .delete_object(Task::relation_id(), task)
+        .expect("delete task");
+    delete
+        .delete_object(User::relation_id(), owner)
+        .expect("delete owner");
+    database
+        .commit_plan(&delete, TransactionId::new(221_042))
+        .expect("joint source-bound removal");
+    assert_eq!(
+        retained
+            .objects::<Task>()
+            .expect("retained tasks")
+            .all()
+            .expect("rows")
+            .len(),
+        1
+    );
+    drop(create);
+    drop(forbidden);
+    drop(delete);
+    drop(retained);
+    drop(database);
+    let reopened = Database::open(&path).expect("reopen");
+    let state = reopened.snapshot().expect("state");
+    assert!(
+        state
+            .objects::<Task>()
+            .expect("tasks")
+            .all()
+            .expect("rows")
+            .is_empty()
+    );
+    assert!(
+        state
+            .objects::<User>()
+            .expect("users")
+            .all()
+            .expect("rows")
+            .is_empty()
+    );
+    drop(state);
+    drop(reopened);
+    fs::remove_file(path).expect("cleanup");
+}
+
+#[test]
+fn cont225_two_hop_lifecycle_reparent_reincarnation_capabilities_and_retained_reopen() {
+    use cfmd::dynamic::{MigrationHistoryPolicy, MigrationModel};
+    use cfmd::{Permission, PermissionSet, PrincipalId, Session};
+
+    let path = temp_path();
+    let make_schema = |revision| {
+        Schema::builder()
+            .revisions(revision, 1)
+            .object::<CascadeRoot>()
+            .object::<CascadeBranch>()
+            .object::<CascadeLeaf>()
+            .build()
+            .expect("authoritative cascade schema")
+    };
+    let original = make_schema(225_000);
+    let database = Database::create(&path, original.clone()).expect("source database");
+    let source = database.snapshot().expect("initial snapshot");
+    let roots = source.objects::<CascadeRoot>().expect("roots");
+    let seed = roots
+        .insert(CascadeRoot::cfmd_new(
+            Id::new(1),
+            cfmd::OwnedMany::new([CascadeBranch::cfmd_new(
+                Id::new(10),
+                cfmd::OwnedMany::new([CascadeLeaf {
+                    id: Id::new(100),
+                    value: "before migrations".into(),
+                }]),
+            )]),
+        ))
+        .expect("root with nested children")
+        .and(
+            roots
+                .insert(CascadeRoot::cfmd_new(Id::new(2), cfmd::OwnedMany::empty()))
+                .expect("destination root"),
+        )
+        .expect("atomic seed");
+    database
+        .commit_plan(&seed, TransactionId::new(225_001))
+        .expect("seed commit");
+    drop(roots);
+    drop(source);
+    let retained = database.snapshot().expect("pre-migration retained view");
+    let original_revision = retained.revision();
+
+    for (revision, id) in [(225_001, 225_002), (225_002, 225_003)] {
+        let migration = MigrationModel::new(id, make_schema(revision));
+        let prepared = database
+            .prepare_migration(&migration)
+            .expect("prepare exact hop");
+        database
+            .execute_migration(
+                &prepared,
+                TransactionId::new(id),
+                MigrationHistoryPolicy::Forget,
+            )
+            .expect("publish exact hop");
+    }
+
+    let historical = database
+        .at(original_revision)
+        .expect("historical source world after two exact schema cutovers");
+    assert_eq!(historical.schema_revision(), 225_000);
+    assert!(
+        historical
+            .objects::<CascadeLeaf>()
+            .expect("historical leaves")
+            .get(Id::new(100))
+            .expect("historical leaf")
+            .is_some()
+    );
+    drop(historical);
+
+    let edge_relation = CascadeRoot::many_fields()[0].relation();
+    let move_only = database.session(Session::new(
+        PrincipalId::new(225_004),
+        PermissionSet::from([
+            Permission::Read,
+            Permission::MoveRelationship(edge_relation),
+        ]),
+    ));
+    let context = move_only
+        .begin_context()
+        .expect("session")
+        .context_with_source_schema::<CascadeSchema>(original)
+        .expect("old schema context after two exact hops");
+    let from = context.roots.require(Id::new(1)).expect("old owner");
+    let to = context.roots.require(Id::new(2)).expect("new owner");
+    context
+        .move_to(&from.branches, Id::new(10), &to.branches)
+        .expect("stage bridged reparent");
+    context
+        .commit()
+        .expect("move-only authority after two hops");
+    drop(from);
+    drop(to);
+    drop(context);
+
+    let check_attached = |db: &Database| {
+        let now = db.snapshot().expect("current snapshot");
+        assert_eq!(
+            now.objects::<CascadeRoot>()
+                .expect("roots")
+                .require(Id::new(2))
+                .expect("destination")
+                .branches
+                .count()
+                .expect("branch count"),
+            1
+        );
+        assert!(
+            now.objects::<CascadeLeaf>()
+                .unwrap()
+                .get(Id::new(100))
+                .unwrap()
+                .is_some()
+        );
+    };
+    check_attached(&database);
+
+    let previous = database.snapshot().expect("pre-reincarnation");
+    let root_set = previous.objects::<CascadeRoot>().expect("roots");
+    let reincarnation = root_set
+        .where_(|root| root.id().eq(Id::new(2)))
+        .delete_plan()
+        .expect("delete")
+        .and(
+            root_set
+                .insert(CascadeRoot::cfmd_new(Id::new(2), cfmd::OwnedMany::empty()))
+                .expect("same identity insert"),
+        )
+        .expect("atomic same-identity plan");
+    database
+        .commit_plan(&reincarnation, TransactionId::new(225_005))
+        .expect("same-identity reincarnation must preserve owner edges");
+    check_attached(&database);
+    assert!(
+        retained
+            .objects::<CascadeLeaf>()
+            .expect("historical leaves")
+            .get(Id::new(100))
+            .expect("retained leaf")
+            .is_some()
+    );
+
+    let delete = database
+        .snapshot()
+        .expect("delete source")
+        .objects::<CascadeRoot>()
+        .expect("roots")
+        .where_(|root| root.id().eq(Id::new(2)))
+        .delete_plan()
+        .expect("delete final owner");
+    database
+        .commit_plan(&delete, TransactionId::new(225_006))
+        .expect("final owner and cascade delete");
+    assert!(
+        database
+            .snapshot()
+            .unwrap()
+            .objects::<CascadeLeaf>()
+            .unwrap()
+            .all()
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        retained
+            .objects::<CascadeLeaf>()
+            .unwrap()
+            .get(Id::new(100))
+            .unwrap()
+            .is_some()
+    );
+    drop(delete);
+    drop(reincarnation);
+    drop(root_set);
+    drop(previous);
+    drop(retained);
+    drop(seed);
+    drop(move_only);
+    drop(database);
+
+    let reopened = Database::open(&path).expect("cold reopen after two schema hops");
+    let historical = reopened
+        .at(original_revision)
+        .expect("cold recovered source epoch across both cutovers");
+    assert_eq!(historical.schema_revision(), 225_000);
+    assert!(
+        historical
+            .objects::<CascadeLeaf>()
+            .expect("historical leaves after reopen")
+            .get(Id::new(100))
+            .expect("historical leaf after reopen")
+            .is_some()
+    );
+    drop(historical);
+    let now = reopened.snapshot().expect("reopened snapshot");
+    assert_eq!(now.objects::<CascadeRoot>().unwrap().count().unwrap(), 1);
+    assert!(
+        now.objects::<CascadeBranch>()
+            .unwrap()
+            .all()
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        now.objects::<CascadeLeaf>()
+            .unwrap()
+            .all()
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        now.execute(&cfmd::dynamic::Query::scan(edge_relation))
+            .unwrap()
+            .rows()
+            .is_empty()
+    );
+    drop(now);
+    drop(reopened);
+    fs::remove_file(path).expect("remove database");
+}
+
+#[test]
+fn cont225_two_hop_reference_fields_enforce_live_permissions_and_retained_views() {
+    use cfmd::dynamic::{MigrationHistoryPolicy, MigrationModel};
+    use cfmd::{Permission, PermissionSet, PrincipalId, Session};
+
+    let path = temp_path();
+    let schema = |revision| {
+        Schema::builder()
+            .revisions(revision, 1)
+            .object::<User>()
+            .object::<Task>()
+            .build()
+            .expect("reference schema")
+    };
+    let source_schema = schema(225_100);
+    let database = Database::create(&path, source_schema.clone()).expect("source database");
+    let mut seed = IntentJournal::new();
+    for id in [1, 2] {
+        database
+            .objects::<User>()
+            .expect("users")
+            .add(
+                &mut seed,
+                User {
+                    id: Id::new(id),
+                    name: format!("user-{id}"),
+                },
+            )
+            .expect("stage user");
+    }
+    database
+        .objects::<Task>()
+        .expect("tasks")
+        .add(
+            &mut seed,
+            Task {
+                id: Id::new(10),
+                title: "original".into(),
+                owner: cfmd::Ref::new(Id::new(1)),
+                reviewer: None,
+            },
+        )
+        .expect("stage task");
+    database.commit(&seed).expect("seed commit");
+    let retained = database.snapshot().expect("source retained snapshot");
+
+    for (revision, migration_id) in [(225_101, 225_111), (225_102, 225_112)] {
+        database
+            .migrate(
+                &MigrationModel::new(migration_id, schema(revision)),
+                TransactionId::new(migration_id),
+                MigrationHistoryPolicy::Forget,
+            )
+            .expect("exact hop");
+    }
+
+    let identity = Task::relation_id();
+    let owner_field = database
+        .snapshot()
+        .expect("current schema")
+        .schema()
+        .expect("schema")
+        .relation(identity)
+        .expect("task relation")
+        .column_ids()[2];
+
+    let denied = database.session(Session::new(
+        PrincipalId::new(225_120),
+        PermissionSet::from([Permission::Read]),
+    ));
+    let denied_context = denied
+        .begin_context()
+        .expect("admit read-only session")
+        .context_with_source_schema::<AppSchema>(source_schema.clone())
+        .expect("old read-only contract");
+    assert_eq!(
+        denied_context
+            .set(
+                |app| &app.tasks,
+                Id::new(10),
+                TaskFields::owner,
+                cfmd::Ref::new(Id::new(2)),
+            )
+            .expect_err("read-only session cannot stage bridged ref patch")
+            .kind(),
+        ErrorKind::PermissionDenied
+    );
+
+    let grant = Session::new(
+        PrincipalId::new(225_121),
+        PermissionSet::from([
+            Permission::Read,
+            Permission::WriteField {
+                relation: identity,
+                field: owner_field,
+            },
+        ]),
+    );
+    let scoped = database
+        .session(grant.clone())
+        .begin_context()
+        .expect("admit revocable session")
+        .context_with_source_schema::<AppSchema>(source_schema.clone())
+        .expect("old write contract");
+    scoped
+        .set(
+            |app| &app.tasks,
+            Id::new(10),
+            TaskFields::owner,
+            cfmd::Ref::new(Id::new(2)),
+        )
+        .expect("stage authorized field patch");
+    grant.revoke().expect("revoke prior to cutover");
+    assert_eq!(
+        scoped
+            .commit()
+            .expect_err("revocation before publication must win")
+            .kind(),
+        ErrorKind::SessionRevoked
+    );
+
+    let valid = database
+        .session(Session::new(
+            PrincipalId::new(225_122),
+            PermissionSet::from([
+                Permission::Read,
+                Permission::WriteField {
+                    relation: identity,
+                    field: owner_field,
+                },
+            ]),
+        ))
+        .begin_context()
+        .expect("admit authorized session")
+        .context_with_source_schema::<AppSchema>(source_schema)
+        .expect("third source context");
+    valid
+        .set(
+            |app| &app.tasks,
+            Id::new(10),
+            TaskFields::owner,
+            cfmd::Ref::new(Id::new(2)),
+        )
+        .expect("stage authorized exact bridged patch");
+    valid.commit().expect("authorized bridged patch");
+    let now = database.snapshot().expect("current world");
+    assert_eq!(
+        now.objects::<Task>()
+            .expect("tasks")
+            .require(Id::new(10))
+            .expect("task")
+            .owner
+            .id(),
+        Id::new(2)
+    );
+    assert_eq!(
+        retained
+            .objects::<Task>()
+            .expect("retained tasks")
+            .require(Id::new(10))
+            .expect("retained task")
+            .owner
+            .id(),
+        Id::new(1)
+    );
+    drop(now);
+    drop(valid);
+    drop(scoped);
+    drop(grant);
+    drop(denied_context);
+    drop(denied);
+    drop(retained);
+    drop(seed);
+    drop(database);
+
+    let reopened = Database::open(&path).expect("cold reopen");
+    assert_eq!(
+        reopened
+            .snapshot()
+            .expect("reopened world")
+            .objects::<Task>()
+            .expect("reopened tasks")
+            .require(Id::new(10))
+            .expect("reopened task")
+            .owner
+            .id(),
+        Id::new(2)
+    );
+    drop(reopened);
+    fs::remove_file(path).expect("cleanup");
+}
+
+#[test]
+fn cont232_scoped_reference_patches_then_delete_are_source_relative() {
+    let path = temp_path();
+    let database = Database::create(
+        &path,
+        Schema::builder()
+            .object::<User>()
+            .object::<Task>()
+            .build()
+            .expect("schema"),
+    )
+    .expect("create");
+    let alice = User {
+        id: Id::new(232_101),
+        name: "Alice".into(),
+    };
+    let bob = User {
+        id: Id::new(232_102),
+        name: "Bob".into(),
+    };
+    let task = Task {
+        id: Id::new(232_111),
+        title: "retained".into(),
+        owner: cfmd::Ref::new(alice.id),
+        reviewer: None,
+    };
+    let mut seed = IntentJournal::new();
+    let snapshot = database.snapshot().expect("snapshot");
+    snapshot
+        .objects::<User>()
+        .unwrap()
+        .add(&mut seed, alice.clone())
+        .unwrap();
+    snapshot
+        .objects::<User>()
+        .unwrap()
+        .add(&mut seed, bob.clone())
+        .unwrap();
+    snapshot
+        .objects::<Task>()
+        .unwrap()
+        .add(&mut seed, task.clone())
+        .unwrap();
+    database.commit(&seed).unwrap();
+    drop(seed);
+    drop(snapshot);
+    let retained = database.snapshot().unwrap();
+    let ctx = database
+        .context::<PartialTaskSchema>()
+        .expect("partial context");
+    ctx.set(
+        |schema| &schema.tasks,
+        Id::new(232_111),
+        PartialTaskFields::owner,
+        cfmd::Ref::new(bob.id),
+    )
+    .expect("stage required ref patch");
+    ctx.set(
+        |schema| &schema.tasks,
+        Id::new(232_111),
+        PartialTaskFields::reviewer,
+        Some(cfmd::Ref::new(alice.id)),
+    )
+    .expect("stage optional ref patch");
+    ctx.remove_id(|schema| &schema.tasks, Id::new(232_111))
+        .expect("source relative delete");
+    ctx.commit().expect("commit ref-delete");
+    assert_eq!(
+        database
+            .snapshot()
+            .unwrap()
+            .objects::<Task>()
+            .unwrap()
+            .count()
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        retained
+            .objects::<Task>()
+            .unwrap()
+            .require(Id::new(232_111))
+            .unwrap(),
+        task
+    );
+    drop(ctx);
+    drop(retained);
+    drop(database);
+    let reopened = Database::open(&path).unwrap();
+    assert_eq!(
+        reopened
+            .snapshot()
+            .unwrap()
+            .objects::<Task>()
+            .unwrap()
+            .count()
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        reopened
+            .snapshot()
+            .unwrap()
+            .objects::<User>()
+            .unwrap()
+            .count()
+            .unwrap(),
+        2
+    );
+    drop(reopened);
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn cont232_scoped_owned_move_roundtrip_is_one_noop_transition() {
+    let path = temp_path();
+    let schema = Schema::builder()
+        .object::<Owner>()
+        .object::<Asset>()
+        .build()
+        .expect("schema");
+    let database = Database::create(&path, schema).unwrap();
+    let snapshot = database.snapshot().unwrap();
+    let owners = snapshot.objects::<Owner>().unwrap();
+    let seed = owners
+        .insert(Owner::cfmd_new(
+            Id::new(232_1),
+            "first".into(),
+            cfmd::OwnedMany::new([Asset {
+                id: Id::new(232_10),
+                label: "asset".into(),
+            }]),
+        ))
+        .unwrap()
+        .and(
+            owners
+                .insert(Owner::cfmd_new(
+                    Id::new(232_2),
+                    "second".into(),
+                    cfmd::OwnedMany::empty(),
+                ))
+                .unwrap(),
+        )
+        .unwrap();
+    drop(owners);
+    drop(snapshot);
+    database
+        .commit_plan(&seed, TransactionId::new(232_001))
+        .unwrap();
+    let retained = database.snapshot().unwrap();
+    let scope = database.context::<OwnerSchema>().unwrap();
+    let left = scope.owners.require(Id::new(232_1)).unwrap();
+    let right = scope.owners.require(Id::new(232_2)).unwrap();
+    scope
+        .move_to(&left.assets, Id::new(232_10), &right.assets)
+        .unwrap();
+    assert_eq!(
+        scope
+            .owners
+            .require(Id::new(232_1))
+            .unwrap()
+            .assets
+            .count()
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        scope
+            .owners
+            .require(Id::new(232_2))
+            .unwrap()
+            .assets
+            .count()
+            .unwrap(),
+        1
+    );
+    scope
+        .move_to(&right.assets, Id::new(232_10), &left.assets)
+        .unwrap();
+    scope
+        .set(
+            |schema| &schema.owners,
+            Id::new(232_1),
+            OwnerFields::name,
+            "first-updated".to_string(),
+        )
+        .unwrap();
+    scope.commit().expect("roundtrip scoped move");
+    let current = database.snapshot().unwrap();
+    assert_eq!(
+        current
+            .objects::<Owner>()
+            .unwrap()
+            .require(Id::new(232_1))
+            .unwrap()
+            .assets
+            .count()
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        current
+            .objects::<Owner>()
+            .unwrap()
+            .require(Id::new(232_2))
+            .unwrap()
+            .assets
+            .count()
+            .unwrap(),
+        0
+    );
+    assert_eq!(current.objects::<Asset>().unwrap().count().unwrap(), 1);
+    assert_eq!(
+        retained
+            .objects::<Owner>()
+            .unwrap()
+            .require(Id::new(232_1))
+            .unwrap()
+            .assets
+            .count()
+            .unwrap(),
+        1
+    );
+    drop(current);
+    drop(retained);
+    drop(left);
+    drop(right);
+    drop(scope);
+    drop(database);
+    let reopened = Database::open(&path).unwrap();
+    assert_eq!(
+        reopened
+            .snapshot()
+            .unwrap()
+            .objects::<Owner>()
+            .unwrap()
+            .require(Id::new(232_1))
+            .unwrap()
+            .assets
+            .count()
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        reopened
+            .snapshot()
+            .unwrap()
+            .objects::<Asset>()
+            .unwrap()
+            .count()
+            .unwrap(),
+        1
+    );
+    drop(reopened);
+    let _ = fs::remove_file(path);
 }

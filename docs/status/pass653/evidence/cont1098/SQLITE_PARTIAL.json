@@ -1,0 +1,11 @@
+{
+  "cont": "CONT1098",
+  "sizes": {
+    "4096": {}
+  },
+  "missing": {
+    "scalar": "NOT RUN / NOT COMPLETED",
+    "gamma": "NOT RUN / NOT COMPLETED"
+  },
+  "last_full_baseline": "CONT1097"
+}

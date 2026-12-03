@@ -1,0 +1,102 @@
+CONT1037_PHASE phase=gamma1100_factorized_output alloc=0 grow=0 shrink=0 free=0 bytes=0 live_before=0 live_after=0 failures=0 elapsed_ns=36345 peak=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=persistent elapsed_ns=36345 alloc=1 grow=1 shrink=0 free=0 requested=400 adopted=0 live_before=8058912 live_after=8059232 peak_absolute=12858256 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=native elapsed_ns=36345 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=3217024 live_after=3217024 peak_absolute=6463552 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=physical elapsed_ns=36345 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=2161031 live_after=2161031 peak_absolute=2220328 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=metadata elapsed_ns=36345 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=262144 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=history elapsed_ns=36345 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=0 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=history_scratch elapsed_ns=36345 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=0 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=journal elapsed_ns=36345 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=0 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=codec elapsed_ns=36345 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=65536 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=value elapsed_ns=36345 alloc=2 grow=0 shrink=0 free=0 requested=496 adopted=0 live_before=4194864 live_after=4195360 peak_absolute=4195360 failures=0
+CONT1037_PHASE phase=gamma1100_factorized_output alloc=0 grow=0 shrink=0 free=0 bytes=0 live_before=0 live_after=0 failures=0 elapsed_ns=35174 peak=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=persistent elapsed_ns=35174 alloc=1 grow=1 shrink=0 free=0 requested=400 adopted=0 live_before=8058912 live_after=8059232 peak_absolute=12858256 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=native elapsed_ns=35174 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=3217024 live_after=3217024 peak_absolute=6463552 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=physical elapsed_ns=35174 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=2161031 live_after=2161031 peak_absolute=2220328 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=metadata elapsed_ns=35174 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=262144 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=history elapsed_ns=35174 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=0 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=history_scratch elapsed_ns=35174 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=0 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=journal elapsed_ns=35174 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=0 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=codec elapsed_ns=35174 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=65536 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=value elapsed_ns=35174 alloc=2 grow=0 shrink=0 free=0 requested=496 adopted=0 live_before=4194864 live_after=4195360 peak_absolute=4195360 failures=0
+CONT1037_PHASE phase=gamma1100_factorized_output alloc=0 grow=0 shrink=0 free=0 bytes=0 live_before=0 live_after=0 failures=0 elapsed_ns=40381 peak=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=persistent elapsed_ns=40381 alloc=1 grow=1 shrink=0 free=0 requested=400 adopted=0 live_before=8063888 live_after=8064208 peak_absolute=12858256 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=native elapsed_ns=40381 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=3217408 live_after=3217408 peak_absolute=6463552 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=physical elapsed_ns=40381 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=2161047 live_after=2161047 peak_absolute=2220328 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=metadata elapsed_ns=40381 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=262144 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=history elapsed_ns=40381 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=68 live_after=68 peak_absolute=68 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=history_scratch elapsed_ns=40381 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=192 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=journal elapsed_ns=40381 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=32 live_after=32 peak_absolute=1024 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=codec elapsed_ns=40381 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=65536 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=value elapsed_ns=40381 alloc=2 grow=0 shrink=0 free=0 requested=496 adopted=0 live_before=4195520 live_after=4196016 peak_absolute=4196016 failures=0
+CONT1037_PHASE phase=gamma1100_factorized_output alloc=0 grow=0 shrink=0 free=0 bytes=0 live_before=0 live_after=0 failures=0 elapsed_ns=13591 peak=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=persistent elapsed_ns=13591 alloc=1 grow=1 shrink=0 free=0 requested=400 adopted=0 live_before=8063888 live_after=8064208 peak_absolute=12858256 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=native elapsed_ns=13591 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=3217408 live_after=3217408 peak_absolute=6463552 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=physical elapsed_ns=13591 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=2161047 live_after=2161047 peak_absolute=2220328 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=metadata elapsed_ns=13591 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=262144 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=history elapsed_ns=13591 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=68 live_after=68 peak_absolute=68 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=history_scratch elapsed_ns=13591 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=192 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=journal elapsed_ns=13591 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=32 live_after=32 peak_absolute=1024 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=codec elapsed_ns=13591 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=65536 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=value elapsed_ns=13591 alloc=2 grow=0 shrink=0 free=0 requested=496 adopted=0 live_before=4195520 live_after=4196016 peak_absolute=4196016 failures=0
+CONT1037_PHASE phase=gamma1100_factorized_output alloc=0 grow=0 shrink=0 free=0 bytes=0 live_before=0 live_after=0 failures=0 elapsed_ns=15583 peak=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=persistent elapsed_ns=15583 alloc=1 grow=1 shrink=0 free=0 requested=400 adopted=0 live_before=8067112 live_after=8067432 peak_absolute=12858256 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=native elapsed_ns=15583 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=3217640 live_after=3217640 peak_absolute=6463552 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=physical elapsed_ns=15583 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=2161071 live_after=2161071 peak_absolute=2220328 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=metadata elapsed_ns=15583 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=262144 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=history elapsed_ns=15583 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=93 live_after=93 peak_absolute=93 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=history_scratch elapsed_ns=15583 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=192 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=journal elapsed_ns=15583 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=32 live_after=32 peak_absolute=1024 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=codec elapsed_ns=15583 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=65536 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=value elapsed_ns=15583 alloc=2 grow=0 shrink=0 free=0 requested=496 adopted=0 live_before=4196272 live_after=4196768 peak_absolute=4196768 failures=0
+CONT1037_PHASE phase=gamma1100_factorized_output alloc=0 grow=0 shrink=0 free=0 bytes=0 live_before=0 live_after=0 failures=0 elapsed_ns=15293 peak=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=persistent elapsed_ns=15293 alloc=1 grow=1 shrink=0 free=0 requested=400 adopted=0 live_before=8067112 live_after=8067432 peak_absolute=12858256 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=native elapsed_ns=15293 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=3217640 live_after=3217640 peak_absolute=6463552 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=physical elapsed_ns=15293 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=2161071 live_after=2161071 peak_absolute=2220328 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=metadata elapsed_ns=15293 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=262144 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=history elapsed_ns=15293 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=93 live_after=93 peak_absolute=93 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=history_scratch elapsed_ns=15293 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=192 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=journal elapsed_ns=15293 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=32 live_after=32 peak_absolute=1024 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=codec elapsed_ns=15293 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=65536 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=value elapsed_ns=15293 alloc=2 grow=0 shrink=0 free=0 requested=496 adopted=0 live_before=4196272 live_after=4196768 peak_absolute=4196768 failures=0
+CONT1037_PHASE phase=migration1101_retired_owners alloc=0 grow=0 shrink=0 free=0 bytes=0 live_before=0 live_after=0 failures=0 elapsed_ns=326542 peak=0
+CONT1055_ALLOC_DOMAIN phase=migration1101_retired_owners domain=persistent elapsed_ns=326542 alloc=0 grow=0 shrink=0 free=13 requested=0 adopted=0 live_before=8071448 live_after=8067896 peak_absolute=12858256 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1101_retired_owners domain=native elapsed_ns=326542 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=3217656 live_after=3217656 peak_absolute=6463552 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1101_retired_owners domain=physical elapsed_ns=326542 alloc=0 grow=0 shrink=0 free=80 requested=0 adopted=0 live_before=2172617 live_after=2163212 peak_absolute=2220328 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1101_retired_owners domain=metadata elapsed_ns=326542 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=262144 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1101_retired_owners domain=history elapsed_ns=326542 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=157 live_after=157 peak_absolute=182 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1101_retired_owners domain=history_scratch elapsed_ns=326542 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=192 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1101_retired_owners domain=journal elapsed_ns=326542 alloc=0 grow=0 shrink=0 free=5 requested=0 adopted=0 live_before=690600 live_after=32 peak_absolute=3560294 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1101_retired_owners domain=codec elapsed_ns=326542 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=65536 failures=0
+CONT1055_ALLOC_DOMAIN phase=migration1101_retired_owners domain=value elapsed_ns=326542 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=4196944 live_after=4196944 peak_absolute=4196944 failures=0
+CONT1037_PHASE phase=gamma1100_factorized_output alloc=0 grow=0 shrink=0 free=0 bytes=0 live_before=0 live_after=0 failures=0 elapsed_ns=35644 peak=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=persistent elapsed_ns=35644 alloc=1 grow=1 shrink=0 free=0 requested=400 adopted=0 live_before=5806288 live_after=5806608 peak_absolute=12858256 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=native elapsed_ns=35644 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=3217024 live_after=3217024 peak_absolute=6463552 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=physical elapsed_ns=35644 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=6481615 live_after=6481615 peak_absolute=6541780 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=metadata elapsed_ns=35644 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=48 live_after=48 peak_absolute=262144 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=history elapsed_ns=35644 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=182 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=history_scratch elapsed_ns=35644 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=192 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=journal elapsed_ns=35644 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=4712532 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=codec elapsed_ns=35644 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=65536 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=value elapsed_ns=35644 alloc=2 grow=0 shrink=0 free=0 requested=496 adopted=0 live_before=4195248 live_after=4195744 peak_absolute=4196944 failures=0
+CONT1037_PHASE phase=gamma1100_factorized_output alloc=0 grow=0 shrink=0 free=0 bytes=0 live_before=0 live_after=0 failures=0 elapsed_ns=21642 peak=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=persistent elapsed_ns=21642 alloc=1 grow=1 shrink=0 free=0 requested=400 adopted=0 live_before=5806080 live_after=5806400 peak_absolute=12858256 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=native elapsed_ns=21642 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=3217408 live_after=3217408 peak_absolute=6463552 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=physical elapsed_ns=21642 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=6481631 live_after=6481631 peak_absolute=6541780 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=metadata elapsed_ns=21642 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=48 live_after=48 peak_absolute=262144 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=history elapsed_ns=21642 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=68 live_after=68 peak_absolute=182 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=history_scratch elapsed_ns=21642 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=192 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=journal elapsed_ns=21642 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=4712532 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=codec elapsed_ns=21642 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=65536 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=value elapsed_ns=21642 alloc=2 grow=0 shrink=0 free=0 requested=496 adopted=0 live_before=4195056 live_after=4195552 peak_absolute=4196944 failures=0
+CONT1037_PHASE phase=gamma1100_factorized_output alloc=0 grow=0 shrink=0 free=0 bytes=0 live_before=0 live_after=0 failures=0 elapsed_ns=19970 peak=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=persistent elapsed_ns=19970 alloc=1 grow=1 shrink=0 free=0 requested=400 adopted=0 live_before=5808680 live_after=5809000 peak_absolute=12858256 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=native elapsed_ns=19970 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=3217640 live_after=3217640 peak_absolute=6463552 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=physical elapsed_ns=19970 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=6481655 live_after=6481655 peak_absolute=6541780 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=metadata elapsed_ns=19970 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=48 live_after=48 peak_absolute=262144 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=history elapsed_ns=19970 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=93 live_after=93 peak_absolute=182 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=history_scratch elapsed_ns=19970 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=192 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=journal elapsed_ns=19970 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=4712532 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=codec elapsed_ns=19970 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=65536 failures=0
+CONT1055_ALLOC_DOMAIN phase=gamma1100_factorized_output domain=value elapsed_ns=19970 alloc=2 grow=0 shrink=0 free=0 requested=496 adopted=0 live_before=4195056 live_after=4195552 peak_absolute=4196944 failures=0
+CONT1100_FACTOR_GAMMA,0,32768,0,PASS
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1084 filtered out; finished in 9.86s

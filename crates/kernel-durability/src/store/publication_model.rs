@@ -75,6 +75,9 @@ fn production_boundary(point: StoreFaultPoint) -> ModelBoundary {
             step.publication_boundary()
                 .expect("non-publication compaction step has no publication-model boundary"),
         ),
+        StoreFaultPoint::SingleFileCheckpoint(_) => {
+            unreachable!("single-file checkpoint uses an independent publication model")
+        }
     }
 }
 

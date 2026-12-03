@@ -1,5 +1,50 @@
+fn pass652_diag_runtime_commit_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var_os("CFMD_PASS652_DIAG").is_some())
+}
+
+fn pass652_diag_runtime_commit_stage(stage: &str, start: std::time::Instant) {
+    if pass652_diag_runtime_commit_enabled() {
+        eprintln!(
+            "CFMD_DIAG|layer=durable_runtime|stage={stage}|us={:.3}",
+            start.elapsed().as_secs_f64() * 1e6
+        );
+    }
+}
+
 impl DurableRuntime {
-    pub(crate) fn check_mixed_client_retry(
+    fn canonical_borrowed_relation_mutations<'a, 'm>(
+        mutations: &'a [RevisionRelationMutation<'m>],
+    ) -> Result<Vec<&'a RevisionRelationMutation<'m>>, PhysicalExecutionError> {
+        let mut ordered: Vec<_> = mutations.iter().collect();
+        ordered.sort_unstable_by_key(|mutation| mutation.relation);
+        if let Some(duplicate) = ordered
+            .windows(2)
+            .find(|pair| pair[0].relation == pair[1].relation)
+        {
+            return Err(PhysicalExecutionError::DuplicateRelationMutation(
+                duplicate[0].relation,
+            ));
+        }
+        Ok(ordered)
+    }
+
+    fn borrowed_mutations_match_durable(
+        ordered: &[&RevisionRelationMutation<'_>],
+        durable: &[DurableRelationMutation],
+    ) -> bool {
+        ordered.len() == durable.len()
+            && ordered.iter().zip(durable).all(|(source, stored)| {
+                source.relation == stored.relation
+                    && source.delta.inserted == stored.inserted
+                    && source.delta.removed == stored.removed
+                    && source.object_field_writes == stored.object_field_writes
+                    && source.authorization == stored.authorization
+            })
+    }
+
+    #[doc(hidden)]
+    pub fn check_mixed_client_retry(
         &self,
         transaction_id: ClientTransactionId,
         client_semantic_revision: kernel_types::SemanticRevision,
@@ -8,7 +53,8 @@ impl DurableRuntime {
         client_guard_digest: Option<kernel_durability::ClientIntentGuardDigest>,
         requested_target: RevisionId,
     ) -> Result<Option<RevisionId>, DurableRuntimeCommitError> {
-        let durable_client_mutations = Self::canonical_durable_relation_mutations(client_mutations)?;
+        let borrowed_client_mutations =
+            Self::canonical_borrowed_relation_mutations(client_mutations)?;
         let durability = self.durability.lock().map_err(|_| {
             let _ = self.cell.force_recovery_required();
             DurableRuntimeCommitError::PrepareDurability(DurabilityError::Poisoned)
@@ -16,12 +62,16 @@ impl DurableRuntime {
         let Some(committed_intent) = durability.transaction_intent(transaction_id) else {
             return Ok(None);
         };
-        if committed_intent.matches_mixed_client_intent(
-            client_semantic_revision,
-            &durable_client_mutations,
-            client_model_delta,
-            client_guard_digest,
-        ) {
+        let matches = matches!(
+            committed_intent.borrowed_client_intent(),
+            kernel_durability::DurableClientIntentView::MixedRevision {
+                semantic_revision, mutations, delta, guard,
+            } if semantic_revision == client_semantic_revision
+                && Self::borrowed_mutations_match_durable(&borrowed_client_mutations, mutations)
+                && delta == client_model_delta
+                && guard == client_guard_digest
+        );
+        if matches {
             return Ok(Some(committed_intent.target_revision()));
         }
         Err(DurableRuntimeCommitError::TransactionIdConflict {
@@ -55,6 +105,170 @@ impl DurableRuntime {
                 target_revision: request.target_revision.id(),
                 mutations: request.mutations,
             },
+        )
+    }
+
+    /// A targetless ingress for the existing full-owner mixed commit. The
+    /// successor is derived from the source root and exact relation/nonrelation
+    /// changes; no caller-provided full Revision enters publication. This does
+    /// not replace the full committed owner and must not be confused with the
+    /// rowless Physical/B1 writer.
+    fn derive_mixed_target537(
+        &self,
+        request: &DerivedMixedRevisionTransitionRequest537<'_>,
+    ) -> Result<kernel_revision::Revision, DurableRuntimeCommitError> {
+        let snapshot = self.cell.snapshot()?;
+        if snapshot.revision().id() != request.source_revision {
+            return Err(PhysicalExecutionError::InvalidRevisionTransition.into());
+        }
+        let source_context = snapshot.revision().semantic_context().clone();
+        let relation_target = snapshot
+            .derive_relation_target_revision(request.target_revision, request.mutations, &self.registry)
+            .map_err(|error| match error {
+                RuntimeRevisionDerivationError::Runtime(error) => error.into(),
+                RuntimeRevisionDerivationError::Revision(error) =>
+                    DurableRuntimeCommitError::Recovery(RuntimeRecoveryError::Revision(error)),
+            })?;
+        let mut state = relation_target.state().clone();
+        request.model_delta.apply_to_nonrelation(state.non_relation_mut());
+        let target = kernel_revision::Revision::build(
+            request.target_revision, &source_context, &self.registry, state,
+        ).map_err(|error| DurableRuntimeCommitError::Recovery(
+            RuntimeRecoveryError::Revision(error)
+        ))?;
+        drop(snapshot);
+        Ok(target)
+    }
+
+    /// Derives the object successor inside the kernel from one source-issued
+    /// relation effect and nonrelation projection, without accepting full state.
+    #[allow(clippy::too_many_arguments)]
+    pub fn commit_source_issued_object542(
+        &self,
+        transaction_id: ClientTransactionId,
+        source_revision: RevisionId,
+        target_revision: RevisionId,
+        mutations: &[RevisionRelationMutation<'_>],
+        source_witnesses: &BTreeMap<kernel_types::SemanticId, &kernel_query::RelationBaseWitness>,
+        removed_memberships: &[(kernel_types::SemanticId, kernel_types::EntityId)],
+        owned_target_constraints: &[(kernel_types::SemanticId, kernel_types::EntityId)],
+        project: impl FnOnce(kernel_model::ModelNonRelationMut<'_>) -> Result<(), kernel_revision::RevisionError>,
+        client_guard_digest: Option<kernel_durability::ClientIntentGuardDigest>,
+        guard_observation: Option<&RuntimeGuardObservationFootprint>,
+        relational_observations: &[RuntimeRelationalCausalObservation],
+    ) -> Result<DurableRuntimeCommitOutcome, DurableRuntimeCommitError> {
+        let source = self.cell.snapshot()?;
+        if source.revision().id() != source_revision {
+            return Err(PhysicalExecutionError::InvalidRevisionTransition.into());
+        }
+        let changes = mutations.iter().map(|mutation| {
+            source_witnesses.get(&mutation.relation).map(|witness| {
+                kernel_revision::ObjectCarrierDelta539 {
+                    relation: mutation.relation, delta: mutation.delta, witness,
+                }
+            }).ok_or(PhysicalExecutionError::InvalidRevisionTransition)
+        }).collect::<Result<Vec<_>, _>>()?;
+        let (target, certified_transition) = source.revision().derive_object_successor542(
+            target_revision, &self.registry, &changes, source_witnesses,
+            removed_memberships, owned_target_constraints, project,
+        ).map_err(|error| DurableRuntimeCommitError::Recovery(
+            RuntimeRecoveryError::Revision(error)
+        ))?;
+        let model_delta = DurableModelDelta::between_nonrelation(
+            source.revision().non_relation_view(), target.non_relation_view(),
+        );
+        drop(source);
+        self.commit_mixed_revision_guarded_with_dependencies_and_relational_observations(
+            transaction_id,
+            &MixedRevisionTransitionRequest {
+                source_revision,
+                target_revision: &target,
+                mutations,
+                model_delta: &model_delta,
+                certified_transition: certified_transition.as_ref(),
+                registry: &self.registry,
+            },
+            client_guard_digest,
+            guard_observation,
+            relational_observations,
+        )
+    }
+
+    pub fn commit_derived_mixed_revision537(
+        &self,
+        transaction_id: ClientTransactionId,
+        request: &DerivedMixedRevisionTransitionRequest537<'_>,
+        client_guard_digest: Option<kernel_durability::ClientIntentGuardDigest>,
+        guard_observation: Option<&RuntimeGuardObservationFootprint>,
+        relational_observations: &[RuntimeRelationalCausalObservation],
+    ) -> Result<DurableRuntimeCommitOutcome, DurableRuntimeCommitError> {
+        if let Some(target_revision) = self.check_mixed_client_retry(
+            transaction_id,
+            request.source_semantic_revision,
+            request.mutations,
+            request.model_delta,
+            client_guard_digest,
+            request.target_revision,
+        )? {
+            return Ok(DurableRuntimeCommitOutcome::AlreadyCommitted { target_revision });
+        }
+        let target = self.derive_mixed_target537(request)?;
+        self.commit_mixed_revision_guarded_with_dependencies_and_relational_observations(
+            transaction_id,
+            &MixedRevisionTransitionRequest {
+                source_revision: request.source_revision,
+                target_revision: &target,
+                mutations: request.mutations,
+                model_delta: request.model_delta,
+                certified_transition: None,
+                registry: &self.registry,
+            },
+            client_guard_digest,
+            guard_observation,
+            relational_observations,
+        )
+    }
+
+    /// Certified stale field publication retains the ORIGINAL client effect
+    /// as durable retry identity, while the rebased source-issued effect is
+    /// independently derived from the single kernel-owned current root.
+    #[allow(clippy::too_many_arguments, reason = "Retain distinct client identity and realized effect")]
+    pub fn commit_derived_mixed_residual537(
+        &self,
+        transaction_id: ClientTransactionId,
+        request: &DerivedMixedRevisionTransitionRequest537<'_>,
+        client_mutations: &[RevisionRelationMutation<'_>],
+        client_model_delta: &DurableModelDelta,
+        client_guard_digest: Option<kernel_durability::ClientIntentGuardDigest>,
+        guard_observation: Option<&RuntimeGuardObservationFootprint>,
+        relational_observations: &[RuntimeRelationalCausalObservation],
+    ) -> Result<DurableRuntimeCommitOutcome, DurableRuntimeCommitError> {
+        if let Some(target_revision) = self.check_mixed_client_retry(
+            transaction_id,
+            request.source_semantic_revision,
+            client_mutations,
+            client_model_delta,
+            client_guard_digest,
+            request.target_revision,
+        )? {
+            return Ok(DurableRuntimeCommitOutcome::AlreadyCommitted { target_revision });
+        }
+        let target = self.derive_mixed_target537(request)?;
+        self.commit_mixed_revision_residual_guarded_with_dependencies_and_relational_observations(
+            transaction_id,
+            &MixedRevisionTransitionRequest {
+                source_revision: request.source_revision,
+                target_revision: &target,
+                mutations: request.mutations,
+                model_delta: request.model_delta,
+                certified_transition: None,
+                registry: &self.registry,
+            },
+            client_mutations,
+            client_model_delta,
+            client_guard_digest,
+            guard_observation,
+            relational_observations,
         )
     }
 
@@ -101,6 +315,52 @@ impl DurableRuntime {
         )
     }
 
+    fn build_mixed_revision_intent(
+        &self,
+        request: &MixedRevisionTransitionRequest<'_>,
+        client_guard_digest: Option<kernel_durability::ClientIntentGuardDigest>,
+        guard_observation: Option<&RuntimeGuardObservationFootprint>,
+        relational_observations: &[RuntimeRelationalCausalObservation],
+    ) -> Result<DurableTransactionIntent, DurableRuntimeCommitError> {
+        let durable_mutations = Self::canonical_durable_relation_mutations(request.mutations)?;
+        DurableTransactionIntent::mixed_revision(
+            request.source_revision,
+            request.target_revision,
+            request.target_revision.semantic_revision(),
+            durable_mutations,
+            request.model_delta.clone(),
+            &self.registry,
+        )
+        .map_err(DurabilityError::Encode)
+        .map_err(DurableRuntimeCommitError::PrepareDurability)
+        .map(|intent| {
+            intent
+                .with_client_guard_digest(client_guard_digest)
+                .with_causal_observations(guard_observation.into_iter().flat_map(|observation| {
+                    observation.coordinates().iter().map(|coordinate| {
+                        durable_causal_observation(
+                            coordinate,
+                            observation.exact_value(coordinate),
+                            observation.preservation_rule(coordinate),
+                        )
+                    })
+                }))
+                .with_causal_observation_groups(guard_observation.into_iter().flat_map(
+                    |observation| {
+                        observation
+                            .joint_groups()
+                            .iter()
+                            .filter_map(durable_causal_observation_group)
+                    },
+                ))
+                .with_relational_causal_observations(
+                    relational_observations
+                        .iter()
+                        .map(durable_relational_causal_observation),
+                )
+        })
+    }
+
     pub fn commit_mixed_revision_guarded_with_dependencies_and_relational_observations(
         &self,
         transaction_id: ClientTransactionId,
@@ -109,44 +369,22 @@ impl DurableRuntime {
         guard_observation: Option<&RuntimeGuardObservationFootprint>,
         relational_observations: &[RuntimeRelationalCausalObservation],
     ) -> Result<DurableRuntimeCommitOutcome, DurableRuntimeCommitError> {
-        let durable_mutations = Self::canonical_durable_relation_mutations(request.mutations)?;
-        let requested_intent = DurableTransactionIntent::mixed_revision(
-            request.source_revision,
-            request.target_revision,
-            request.target_revision.semantic_revision(),
-            durable_mutations,
-            request.model_delta.clone(),
-            request.model_complement.clone(),
-            &self.registry,
-        )
-        .map_err(DurabilityError::Encode)
-        .map_err(DurableRuntimeCommitError::PrepareDurability)?
-        .with_client_guard_digest(client_guard_digest)
-        .with_causal_observations(
-            guard_observation
-                .into_iter()
-                .flat_map(|observation| observation.coordinates().iter().map(|coordinate| {
-                    durable_causal_observation(
-                        coordinate,
-                        observation.exact_value(coordinate),
-                        observation.preservation_rule(coordinate),
-                    )
-                })),
-        )
-        .with_causal_observation_groups(
-            guard_observation
-                .into_iter()
-                .flat_map(|observation| observation.joint_groups().iter().filter_map(durable_causal_observation_group)),
-        )
-        .with_relational_causal_observations(
-            relational_observations
-                .iter()
-                .map(durable_relational_causal_observation),
-        );
+        let total_start = std::time::Instant::now();
+        let stage_start = std::time::Instant::now();
+        let requested_intent = self.build_mixed_revision_intent(
+            request,
+            client_guard_digest,
+            guard_observation,
+            relational_observations,
+        )?;
+        pass652_diag_runtime_commit_stage("build_requested_intent", stage_start);
+        let stage_start = std::time::Instant::now();
         let mut durability = self.durability.lock().map_err(|_| {
             let _ = self.cell.force_recovery_required();
             DurableRuntimeCommitError::PrepareDurability(DurabilityError::Poisoned)
         })?;
+        pass652_diag_runtime_commit_stage("lock_durability", stage_start);
+        let stage_start = std::time::Instant::now();
         if let Some(committed_intent) = durability.transaction_intent(transaction_id) {
             if committed_intent.same_client_intent(&requested_intent) {
                 return Ok(DurableRuntimeCommitOutcome::AlreadyCommitted {
@@ -159,33 +397,50 @@ impl DurableRuntime {
                 requested_target: requested_intent.target_revision(),
             });
         }
+        pass652_diag_runtime_commit_stage("transaction_intent_lookup", stage_start);
         let authorized_request = MixedRevisionTransitionRequest {
             source_revision: request.source_revision,
             target_revision: request.target_revision,
             mutations: request.mutations,
             model_delta: request.model_delta,
-            model_complement: request.model_complement,
+            certified_transition: request.certified_transition,
             registry: &self.registry,
         };
+        let stage_start = std::time::Instant::now();
         let snapshot = self.cell.snapshot()?;
+        pass652_diag_runtime_commit_stage("cell_snapshot", stage_start);
+        let stage_start = std::time::Instant::now();
         if let Some(guard_observation) = guard_observation {
             match snapshot
                 .certify_read_dependencies_stable(guard_observation)
                 .map_err(|error| match error {
-                    RuntimeHistoricalSnapshotError::Runtime(error) => DurableRuntimeCommitError::Runtime(error),
-                    RuntimeHistoricalSnapshotError::Durability(error) => DurableRuntimeCommitError::PrepareDurability(error),
-                    _ => DurableRuntimeCommitError::Runtime(PhysicalExecutionError::InvalidRevisionTransition),
-                })?
-            {
+                    RuntimeHistoricalSnapshotError::Runtime(error) => {
+                        DurableRuntimeCommitError::Runtime(error)
+                    }
+                    RuntimeHistoricalSnapshotError::Durability(error) => {
+                        DurableRuntimeCommitError::PrepareDurability(error)
+                    }
+                    _ => DurableRuntimeCommitError::Runtime(
+                        PhysicalExecutionError::InvalidRevisionTransition,
+                    ),
+                })? {
                 RuntimeTransitionRebaseOutcome::Certified(_) => {}
                 RuntimeTransitionRebaseOutcome::Conflict(conflict) => {
                     return Err(DurableRuntimeCommitError::GuardDependencyConflict(conflict));
                 }
             }
         }
-        let prepared = snapshot.prepare_mixed_revision(&authorized_request)?.with_causal_observations(guard_observation);
+        pass652_diag_runtime_commit_stage("guard_dependency_validation", stage_start);
+        let stage_start = std::time::Instant::now();
+        let prepared = snapshot
+            .prepare_mixed_revision(&authorized_request)?
+            .with_causal_observations(guard_observation)
+            .with_relational_causal_observations(relational_observations.iter().cloned());
+        pass652_diag_runtime_commit_stage("prepare_mixed_revision", stage_start);
         drop(snapshot);
-        self.cell
+        let stage_start = std::time::Instant::now();
+        let result = self
+            .cell
             .commit_prepared_durable_guarded(
                 transaction_id,
                 prepared,
@@ -201,7 +456,10 @@ impl DurableRuntime {
                     .collect::<Vec<_>>();
                 self.signal_relation_publication(&relations);
                 DurableRuntimeCommitOutcome::Committed(receipt)
-            })
+            });
+        pass652_diag_runtime_commit_stage("commit_prepared_and_signal", stage_start);
+        pass652_diag_runtime_commit_stage("total", total_start);
+        result
     }
 
     /// Publishes a certified residual mixed-data effect while retaining the
@@ -287,6 +545,7 @@ impl DurableRuntime {
             client_guard_digest,
             guard_observation,
             relational_observations,
+            None,
         )
     }
 
@@ -304,16 +563,22 @@ impl DurableRuntime {
         client_guard_digest: Option<kernel_durability::ClientIntentGuardDigest>,
         guard_observation: Option<&RuntimeGuardObservationFootprint>,
         relational_observations: &[RuntimeRelationalCausalObservation],
+        source_receipts410: Option<&SourceIssuedSchemaReceipts410>,
     ) -> Result<DurableRuntimeCommitOutcome, DurableRuntimeCommitError> {
-        let durable_client_mutations = Self::canonical_durable_relation_mutations(client_mutations)?;
+        let durable_client_mutations =
+            Self::canonical_durable_relation_mutations(client_mutations)?;
         let durable_causal_observations = guard_observation
             .map(|observation| {
-                observation.coordinates().iter()
-                    .map(|coordinate| durable_causal_observation(
-                        coordinate,
-                        observation.exact_value(coordinate),
-                        observation.preservation_rule(coordinate),
-                    ))
+                observation
+                    .coordinates()
+                    .iter()
+                    .map(|coordinate| {
+                        durable_causal_observation(
+                            coordinate,
+                            observation.exact_value(coordinate),
+                            observation.preservation_rule(coordinate),
+                        )
+                    })
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default();
@@ -323,18 +588,18 @@ impl DurableRuntime {
             client_semantic_revision,
             durable_client_mutations.clone(),
             client_model_delta.clone(),
-            request.model_complement.clone(),
             &self.registry,
         )
         .map_err(DurabilityError::Encode)
         .map_err(DurableRuntimeCommitError::PrepareDurability)?
         .with_client_guard_digest(client_guard_digest)
         .with_causal_observations(durable_causal_observations)
-        .with_causal_observation_groups(
-            guard_observation
-                .into_iter()
-                .flat_map(|observation| observation.joint_groups().iter().filter_map(durable_causal_observation_group)),
-        )
+        .with_causal_observation_groups(guard_observation.into_iter().flat_map(|observation| {
+            observation
+                .joint_groups()
+                .iter()
+                .filter_map(durable_causal_observation_group)
+        }))
         .with_relational_causal_observations(
             relational_observations
                 .iter()
@@ -361,7 +626,7 @@ impl DurableRuntime {
             target_revision: request.target_revision,
             mutations: request.mutations,
             model_delta: request.model_delta,
-            model_complement: request.model_complement,
+            certified_transition: request.certified_transition,
             registry: &self.registry,
         };
         let snapshot = self.cell.snapshot()?;
@@ -369,11 +634,16 @@ impl DurableRuntime {
             match snapshot
                 .certify_read_dependencies_stable(guard_observation)
                 .map_err(|error| match error {
-                    RuntimeHistoricalSnapshotError::Runtime(error) => DurableRuntimeCommitError::Runtime(error),
-                    RuntimeHistoricalSnapshotError::Durability(error) => DurableRuntimeCommitError::PrepareDurability(error),
-                    _ => DurableRuntimeCommitError::Runtime(PhysicalExecutionError::InvalidRevisionTransition),
-                })?
-            {
+                    RuntimeHistoricalSnapshotError::Runtime(error) => {
+                        DurableRuntimeCommitError::Runtime(error)
+                    }
+                    RuntimeHistoricalSnapshotError::Durability(error) => {
+                        DurableRuntimeCommitError::PrepareDurability(error)
+                    }
+                    _ => DurableRuntimeCommitError::Runtime(
+                        PhysicalExecutionError::InvalidRevisionTransition,
+                    ),
+                })? {
                 RuntimeTransitionRebaseOutcome::Certified(_) => {}
                 RuntimeTransitionRebaseOutcome::Conflict(conflict) => {
                     return Err(DurableRuntimeCommitError::GuardDependencyConflict(conflict));
@@ -381,8 +651,11 @@ impl DurableRuntime {
             }
         }
         let prepared = snapshot
-            .prepare_mixed_revision(&authorized_request)?
-            .with_causal_observations(guard_observation);
+            .prepare_mixed_revision_with_schema_receipts410(
+                &authorized_request, source_receipts410,
+            )?
+            .with_causal_observations(guard_observation)
+            .with_relational_causal_observations(relational_observations.iter().cloned());
         drop(snapshot);
         self.cell
             .commit_prepared_mixed_residual_durable(
@@ -390,7 +663,6 @@ impl DurableRuntime {
                 prepared,
                 durable_client_mutations,
                 client_model_delta.clone(),
-                request.model_complement.clone(),
                 client_semantic_revision,
                 client_guard_digest,
                 &self.registry,
@@ -426,6 +698,7 @@ impl DurableRuntime {
     pub fn check_relation_data_retry(
         &self,
         transaction_id: ClientTransactionId,
+        client_semantic_revision: kernel_types::SemanticRevision,
         mut durable_mutations: Vec<DurableRelationMutation>,
         client_guard_digest: Option<kernel_durability::ClientIntentGuardDigest>,
         requested_target: RevisionId,
@@ -445,10 +718,13 @@ impl DurableRuntime {
             return Ok(None);
         };
         let matches = matches!(
-                &committed_intent.intent,
-                DurableClientIntent::RelationData { relation_mutations, guard_digest, .. }
-                    if relation_mutations == &durable_mutations && *guard_digest == client_guard_digest
-            );
+            committed_intent.borrowed_client_intent(),
+            kernel_durability::DurableClientIntentView::RelationData {
+                semantic_revision, mutations, guard, ..
+            } if semantic_revision == client_semantic_revision
+                && mutations == durable_mutations.as_slice()
+                && guard == client_guard_digest
+        );
         if matches {
             return Ok(Some(committed_intent.target_revision()));
         }
@@ -497,16 +773,16 @@ impl DurableRuntime {
         guard_observation: Option<&RuntimeGuardObservationFootprint>,
         relational_observations: &[RuntimeRelationalCausalObservation],
     ) -> Result<DurableRuntimeCommitOutcome, DurableRuntimeCommitError> {
-        let durable_mutations = Self::canonical_durable_relation_mutations(request.mutations)?;
+        let borrowed_mutations = Self::canonical_borrowed_relation_mutations(request.mutations)?;
         let mut durability = self.durability.lock().map_err(|_| {
             let _ = self.cell.force_recovery_required();
             DurableRuntimeCommitError::PrepareDurability(DurabilityError::Poisoned)
         })?;
         if let Some(committed_intent) = durability.transaction_intent(transaction_id) {
             let matches = matches!(
-                &committed_intent.intent,
-                DurableClientIntent::RelationData { relation_mutations, guard_digest, .. }
-                    if relation_mutations == &durable_mutations && *guard_digest == client_guard_digest
+                committed_intent.borrowed_client_intent(),
+                kernel_durability::DurableClientIntentView::RelationData { mutations, guard, .. }
+                    if Self::borrowed_mutations_match_durable(&borrowed_mutations, mutations) && guard == client_guard_digest
             );
             if matches {
                 return Ok(DurableRuntimeCommitOutcome::AlreadyCommitted {
@@ -529,12 +805,11 @@ impl DurableRuntime {
             request.target_revision,
             request.mutations,
         )?;
-        let prepared =
-            snapshot
-                .root()
-                .prepare_revision_derived(&target, request.mutations, &self.registry)?
-                .with_causal_observations(guard_observation)
-                .with_relational_causal_observations(relational_observations.iter().cloned());
+        let prepared = snapshot
+            .root()
+            .prepare_revision_derived(&target, request.mutations, &self.registry)?
+            .with_causal_observations(guard_observation)
+            .with_relational_causal_observations(relational_observations.iter().cloned());
         drop(snapshot);
         self.cell
             .commit_prepared_durable_guarded(
@@ -662,18 +937,19 @@ impl DurableRuntime {
         guard_observation: Option<&RuntimeGuardObservationFootprint>,
         relational_observations: &[RuntimeRelationalCausalObservation],
     ) -> Result<DurableRuntimeCommitOutcome, DurableRuntimeCommitError> {
-        let durable_client_mutations = Self::canonical_durable_relation_mutations(client_mutations)?;
+        let durable_client_mutations =
+            Self::canonical_durable_relation_mutations(client_mutations)?;
         let mut durability = self.durability.lock().map_err(|_| {
             let _ = self.cell.force_recovery_required();
             DurableRuntimeCommitError::PrepareDurability(DurabilityError::Poisoned)
         })?;
         if let Some(committed_intent) = durability.transaction_intent(transaction_id) {
             let matches = matches!(
-                &committed_intent.intent,
-                DurableClientIntent::RelationData { semantic_revision, relation_mutations, guard_digest, .. }
-                    if *semantic_revision == client_semantic_revision
-                        && relation_mutations == &durable_client_mutations
-                        && *guard_digest == client_guard_digest
+                committed_intent.borrowed_client_intent(),
+                kernel_durability::DurableClientIntentView::RelationData { semantic_revision, mutations, guard, .. }
+                    if semantic_revision == client_semantic_revision
+                        && mutations == durable_client_mutations.as_slice()
+                        && guard == client_guard_digest
             );
             if matches {
                 return Ok(DurableRuntimeCommitOutcome::AlreadyCommitted {
@@ -739,10 +1015,10 @@ impl DurableRuntime {
         })?;
         if let Some(committed_intent) = durability.transaction_intent(transaction_id) {
             let matches = matches!(
-                &committed_intent.intent,
-                DurableClientIntent::RelationRewrite { relation_mutations, rewrite_intents, .. }
-                    if relation_mutations == &durable_mutations
-                        && rewrite_intents == &durable_rewrite_intents
+                committed_intent.borrowed_client_intent(),
+                kernel_durability::DurableClientIntentView::RelationRewrite { mutations, rewrites, .. }
+                    if mutations == durable_mutations.as_slice()
+                        && rewrites == durable_rewrite_intents.as_slice()
             );
             if matches {
                 return Ok(DurableRuntimeCommitOutcome::AlreadyCommitted {
@@ -766,8 +1042,8 @@ impl DurableRuntime {
             .map(|rewrite| RevisionRelationMutation {
                 relation: rewrite.relation,
                 delta: rewrite.rewrite.delta(),
-            object_field_writes: &[],
-            authorization: kernel_durability::DurableRelationAuthorization::default(),
+                object_field_writes: &[],
+                authorization: kernel_durability::DurableRelationAuthorization::default(),
             })
             .collect::<Vec<_>>();
         let target =
@@ -811,10 +1087,10 @@ impl DurableRuntime {
         })?;
         if let Some(committed_intent) = durability.transaction_intent(transaction_id) {
             let matches = matches!(
-                &committed_intent.intent,
-                DurableClientIntent::RelationRewrite { relation_mutations, rewrite_intents, .. }
-                    if relation_mutations == &durable_mutations
-                        && rewrite_intents == &durable_rewrite_intents
+                committed_intent.borrowed_client_intent(),
+                kernel_durability::DurableClientIntentView::RelationRewrite { mutations, rewrites, .. }
+                    if mutations == durable_mutations.as_slice()
+                        && rewrites == durable_rewrite_intents.as_slice()
             );
             if matches {
                 return Ok(DurableRuntimeCommitOutcome::AlreadyCommitted {
@@ -838,8 +1114,8 @@ impl DurableRuntime {
             .map(|rewrite| RevisionRelationMutation {
                 relation: rewrite.relation,
                 delta: rewrite.rewrite.delta(),
-            object_field_writes: &[],
-            authorization: kernel_durability::DurableRelationAuthorization::default(),
+                object_field_writes: &[],
+                authorization: kernel_durability::DurableRelationAuthorization::default(),
             })
             .collect::<Vec<_>>();
         let target =
@@ -1030,15 +1306,15 @@ impl DurableRuntime {
         })?;
         if let Some(committed_intent) = durability.transaction_intent(transaction_id) {
             let matches = matches!(
-                &committed_intent.intent,
-                DurableClientIntent::RelationResolution {
-                    relation_mutations,
-                    rewrite_intents,
-                    causal_parents: committed_parents,
+                committed_intent.borrowed_client_intent(),
+                kernel_durability::DurableClientIntentView::RelationResolution {
+                    mutations,
+                    rewrites,
+                    parents: committed_parents,
                     ..
-                } if relation_mutations == &durable_mutations
-                    && rewrite_intents == &durable_rewrite_intents
-                    && committed_parents == &causal_parents
+                } if mutations == durable_mutations.as_slice()
+                    && rewrites == durable_rewrite_intents.as_slice()
+                    && committed_parents == causal_parents.as_slice()
             );
             if matches {
                 return Ok(DurableRuntimeCommitOutcome::AlreadyCommitted {
@@ -1062,8 +1338,8 @@ impl DurableRuntime {
             .map(|rewrite| RevisionRelationMutation {
                 relation: rewrite.relation,
                 delta: rewrite.rewrite.delta(),
-            object_field_writes: &[],
-            authorization: kernel_durability::DurableRelationAuthorization::default(),
+                object_field_writes: &[],
+                authorization: kernel_durability::DurableRelationAuthorization::default(),
             })
             .collect::<Vec<_>>();
         let target =
@@ -1086,5 +1362,4 @@ impl DurableRuntime {
                 DurableRuntimeCommitOutcome::Committed(receipt)
             })
     }
-
 }

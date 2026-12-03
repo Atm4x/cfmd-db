@@ -64,6 +64,7 @@ fn expand_schema(input: &DeriveInput) -> syn::Result<TokenStream2> {
         members.push((ident, target.clone()));
     }
 
+    let static_member = members.iter().map(|(_, target)| target);
     let register = members.iter().map(|(_, target)| {
         quote! {
             let builder = builder.object::<#target>();
@@ -92,6 +93,12 @@ fn expand_schema(input: &DeriveInput) -> syn::Result<TokenStream2> {
     Ok(quote! {
         impl ::cfmd::CfmdSchema for #name {
             type DefinitionAuthority = #authority;
+
+            fn __static_declared_type1076() -> Option<::std::any::TypeId> {
+                if true #(&& <#static_member as ::cfmd::Object>::__STATIC_DECLARATION1076)* {
+                    Some(::std::any::TypeId::of::<Self>())
+                } else { None }
+            }
 
             fn definition() -> ::cfmd::Result<::cfmd::Schema> {
                 let builder = ::cfmd::Schema::builder();
@@ -275,12 +282,22 @@ fn expand_entity(input: &DeriveInput) -> syn::Result<TokenStream2> {
         .iter()
         .find(|field| matches!(field.kind, FieldKind::Identity))
         .expect("identity count was validated");
+    let empty_relationship_checks = virtual_fields.iter().map(|entry| {
+        let ident = entry.ident;
+        quote!(self.#ident.__source_empty483()?;)
+    });
     let row_codec = row_codec_tokens(name, &stored_fields, &virtual_fields);
     let constructor = constructor_tokens(name, entity_vis, &stored_fields, &virtual_fields);
     let bind_relations =
         bind_relations_tokens(name, identity.ident, &stored_fields, &virtual_fields);
     let identity_method = identity_method_tokens(identity.ident);
-    let append_insert = append_insert_tokens(name, identity.ident, &stored_fields, &virtual_fields);
+    // This index is fixed by the generated RowCodec and must not inspect
+    // E::fields(): a self-Ref<T> field would recurse into E::fields() forever.
+    let identity_column = stored_fields.iter().position(|entry| matches!(entry.kind, FieldKind::Identity))
+        .expect("validated identity must be among inline fields");
+    let source_graph = source_graph_tokens(name, identity.ident, &virtual_fields);
+    let static_field = stored_fields.iter().map(|entry| &entry.field.ty);
+    let simple_declaration = many.is_empty() && stored_fields.iter().all(|entry| entry.rules.is_empty());
     let field_schema = stored_fields.iter().map(|entry| {
         let ident = entry.ident;
         let ty = &entry.field.ty;
@@ -360,6 +377,11 @@ fn expand_entity(input: &DeriveInput) -> syn::Result<TokenStream2> {
         impl ::cfmd::Object for #name {
             type Proxy = #proxy;
             const KEY: &'static str = #key;
+            const __STATIC_IDENTITY1076: bool = true;
+            const __STATIC_READ_BINDING1076: bool = #simple_declaration #(&& <#static_field as ::cfmd::ObjectValue>::__STATIC_SCHEMA1076)*;
+            const __STATIC_DECLARATION1076: bool = Self::__STATIC_READ_BINDING1076 && #simple_declaration;
+
+            fn identity_column() -> Option<usize> { Some(#identity_column) }
 
             fn fields() -> Vec<::cfmd::ObjectFieldSchema> {
                 vec![#(#field_schema),*]
@@ -371,7 +393,11 @@ fn expand_entity(input: &DeriveInput) -> syn::Result<TokenStream2> {
 
             #bind_relations
             #identity_method
-            #append_insert
+            fn __source_empty_relationships483(&self) -> ::cfmd::Result<()> {
+                #(#empty_relationship_checks)*
+                Ok(())
+            }
+            #source_graph
 
             fn proxy(relation: ::cfmd::__private::Relation<Self>) -> Self::Proxy {
                 #proxy {
@@ -456,71 +482,92 @@ fn bind_relations_tokens(
     stored_fields: &[&EntityField<'_>],
     virtual_fields: &[&EntityField<'_>],
 ) -> TokenStream2 {
-    let references = stored_fields.iter().filter_map(|entry| match &entry.kind {
+    // The same generated fields bind to an immutable source-native reader,
+    // without carrying a full Revision or durable writer into the object.
+    let source_references = stored_fields.iter().filter_map(|entry| match &entry.kind {
         FieldKind::Reference(_) => {
             let ident = entry.ident;
-            Some(quote!(self.#ident.__bind(context.clone());))
+            Some(quote!(self.#ident.__bind_source_native470(reader.clone());))
         }
         FieldKind::OptionalReference(_) => {
             let ident = entry.ident;
             Some(quote! {
                 if let Some(reference) = self.#ident.as_mut() {
-                    reference.__bind(context.clone());
+                    reference.__bind_source_native470(reader.clone());
                 }
             })
         }
         _ => None,
-    });
-    let references = references.collect::<Vec<_>>();
-    if virtual_fields.is_empty() && references.is_empty() {
-        return quote! {};
-    }
-    let bindings = virtual_fields.iter().map(|entry| {
+    }).collect::<Vec<_>>();
+    let speculative_references = stored_fields.iter().filter_map(|entry| match &entry.kind {
+        FieldKind::Reference(_) => {
+            let ident = entry.ident;
+            Some(quote!(self.#ident.__bind_speculative492(reader.clone());))
+        }
+        FieldKind::OptionalReference(_) => {
+            let ident = entry.ident;
+            Some(quote! {
+                if let Some(reference) = self.#ident.as_mut() {
+                    reference.__bind_speculative492(reader.clone());
+                }
+            })
+        }
+        _ => None,
+    }).collect::<Vec<_>>();
+    let speculative_many = virtual_fields.iter().map(|entry| {
         let ident = entry.ident;
-        let FieldKind::VirtualMany {
-            target,
-            owned,
-            orphan_delete,
-            ..
-        } = &entry.kind
-        else {
-            unreachable!("virtual field list contains only relationship collections");
+        let FieldKind::VirtualMany { owned, orphan_delete, .. } = &entry.kind else {
+            unreachable!("explicit Many relationship expected")
         };
-        if *owned {
+        let ownership = if *owned {
+            let policy = if *orphan_delete {
+                quote!(::cfmd::OrphanPolicy::DeleteIfUnowned)
+            } else { quote!(::cfmd::OrphanPolicy::Keep) };
+            quote!(self.#ident.__set_orphan_policy(#policy);)
+        } else { quote!() };
+        quote! {
+            self.#ident.__bind_speculative492::<#source>(
+                reader.clone(), source_id, stringify!(#ident));
+            #ownership
+        }
+    }).collect::<Vec<_>>();
+    let source_many = virtual_fields.iter().map(|entry| {
+        let ident = entry.ident;
+        let FieldKind::VirtualMany { owned, orphan_delete, .. } = &entry.kind else {
+            unreachable!("virtual relationship field expected")
+        };
+        let ownership = if *owned {
             let policy = if *orphan_delete {
                 quote!(::cfmd::OrphanPolicy::DeleteIfUnowned)
             } else {
                 quote!(::cfmd::OrphanPolicy::Keep)
             };
-            quote! {
-                self.#ident.__bind(
-                    context.clone(),
-                    ::cfmd::__private::many_relation_id::<#source>(stringify!(#ident)),
-                    source_id,
-                    <#source as ::cfmd::Object>::type_id(),
-                    ::cfmd::__private::identity_equivalence_id::<#source>()?,
-                    ::cfmd::__private::identity_equivalence_id::<#target>()?,
-                );
-                self.#ident.__set_orphan_policy(#policy);
-            }
-        } else {
-            quote! {
-                self.#ident.__bind(
-                    context.clone(),
-                    ::cfmd::__private::many_relation_id::<#source>(stringify!(#ident)),
-                    source_id,
-                    <#source as ::cfmd::Object>::type_id(),
-                    ::cfmd::__private::identity_equivalence_id::<#source>()?,
-                    ::cfmd::__private::identity_equivalence_id::<#target>()?,
-                );
-            }
+            quote!(self.#ident.__set_orphan_policy(#policy);)
+        } else { quote!() };
+        quote! {
+            self.#ident.__bind_source_native470::<#source>(
+                reader.clone(), source_id, stringify!(#ident));
+            #ownership
         }
-    });
+    }).collect::<Vec<_>>();
     quote! {
-        fn __bind_relations(&mut self, context: &::cfmd::__private::ReadContext) -> ::cfmd::Result<()> {
+        fn __bind_source_relations470(
+            &mut self, reader: &::cfmd::__private::DetachedReadContext468,
+        ) -> ::cfmd::Result<()> {
             let source_id = self.#identity.raw();
-            #(#references)*
-            #(#bindings)*
+            let _ = (reader, source_id);
+            #(#source_references)*
+            #(#source_many)*
+            Ok(())
+        }
+
+        fn __bind_speculative_relations492(
+            &mut self, reader: &::cfmd::SourceScopedRead488,
+        ) -> ::cfmd::Result<()> {
+            let source_id = self.#identity.raw();
+            let _ = (reader, source_id);
+            #(#speculative_references)*
+            #(#speculative_many)*
             Ok(())
         }
     }
@@ -534,91 +581,67 @@ fn identity_method_tokens(identity: &Ident) -> TokenStream2 {
     }
 }
 
-fn append_insert_tokens(
+fn source_graph_tokens(
     source: &Ident,
     identity: &Ident,
-    _stored_fields: &[&EntityField<'_>],
     virtual_fields: &[&EntityField<'_>],
 ) -> TokenStream2 {
     if virtual_fields.is_empty() {
-        return quote! {};
+        return TokenStream2::new();
     }
-    let insert_edges = virtual_fields
-        .iter()
-        .map(|entry| {
-            let ident = entry.ident;
-            let FieldKind::VirtualMany { target, owned, orphan_delete, .. } = &entry.kind else {
-                unreachable!("virtual field list contains only relationship collections");
-            };
-            let register = if *owned {
-                let policy = if *orphan_delete { quote!(::cfmd::OrphanPolicy::DeleteIfUnowned) } else { quote!(::cfmd::OrphanPolicy::Keep) };
-                quote!(::cfmd::__private::register_owned_many::<#source, #target>(plan, stringify!(#ident), #policy)?;)
-            } else { TokenStream2::new() };
+    let staging = virtual_fields.iter().map(|entry| {
+        let ident = entry.ident;
+        let FieldKind::VirtualMany { target, owned, .. } = &entry.kind else {
+            unreachable!("source graph field is not virtual Many")
+        };
+        let pending = format_ident!("__pending_{}", ident);
+        let drain = quote! {
+            let #pending = ::core::mem::take(&mut self.#ident).__into_pending()?;
+        };
+        let attach = if *owned {
             quote! {
-                #register
-                for target in ::core::mem::take(&mut self.#ident).__into_pending()? {
-                    let target_id = <#target as ::cfmd::Object>::__identity_raw(&target)?;
-                    <#target as ::cfmd::Object>::__append_insert(target, context, plan)?;
-                    ::cfmd::__private::append_many_edge::<#source, #target>(
-                        plan,
-                        stringify!(#ident),
-                        source_id,
-                        target_id,
-                    )?;
+                for child in #pending {
+                    let target_id = <#target as ::cfmd::Object>::__identity_raw(&child)?;
+                    <#target as ::cfmd::Object>::__stage_source_graph941(child, plan)?;
+                    plan.attach_newborn_owned483::<#source, #target>(source_id, stringify!(#ident), ::cfmd::Id::new(target_id))?;
                 }
             }
-        })
-        .collect::<Vec<_>>();
-    let update_edges = virtual_fields.iter().map(|entry| {
-        let ident = entry.ident;
-        let FieldKind::VirtualMany { target, owned, orphan_delete, .. } = &entry.kind else {
-            unreachable!("virtual field list contains only relationship collections");
-        };
-        let register = if *owned {
-            let policy = if *orphan_delete { quote!(::cfmd::OrphanPolicy::DeleteIfUnowned) } else { quote!(::cfmd::OrphanPolicy::Keep) };
-            quote!(::cfmd::__private::register_owned_many::<#source, #target>(plan, stringify!(#ident), #policy)?;)
-        } else { TokenStream2::new() };
-        quote! {
-            #register
-            let relation = ::cfmd::__private::many_relation_id::<#source>(stringify!(#ident));
-            if !self.#ident.__preserves_binding(context, relation, source_id)? {
-                ::cfmd::__private::append_remove_many_edges::<#source>(
-                    context,
-                    plan,
-                    stringify!(#ident),
-                    source_id,
-                )?;
-                for target in ::core::mem::take(&mut self.#ident).__into_pending()? {
-                    let target_id = <#target as ::cfmd::Object>::__identity_raw(&target)?;
-                    <#target as ::cfmd::Object>::__append_insert(target, context, plan)?;
-                    ::cfmd::__private::append_many_edge::<#source, #target>(
-                        plan,
-                        stringify!(#ident),
-                        source_id,
-                        target_id,
-                    )?;
+        } else {
+            quote! {
+                for child in #pending {
+                    let target_id = <#target as ::cfmd::Object>::__identity_raw(&child)?;
+                    <#target as ::cfmd::Object>::__stage_source_graph941(child, plan)?;
+                    plan.attach_newborn_many483::<#source, #target>(source_id, stringify!(#ident), ::cfmd::Id::new(target_id))?;
                 }
+            }
+        };
+        (drain, attach)
+    }).collect::<Vec<_>>();
+    let drain = staging.iter().map(|(before, _)| before);
+    let attach = staging.iter().map(|(_, after)| after);
+    let reserve_nested = virtual_fields.iter().map(|entry| {
+        let ident = entry.ident;
+        let FieldKind::VirtualMany { target, .. } = &entry.kind else {
+            unreachable!("source graph field must be virtual Many")
+        };
+        quote! {
+            for child in self.#ident.__graph_pending942()? {
+                <#target as ::cfmd::Object>::__reserve_source_graph942(child, plan)?;
             }
         }
     });
     quote! {
-        fn __append_relationships(
-            &mut self,
-            context: &::cfmd::__private::ReadContext,
-            plan: &mut ::cfmd::__private::Plan,
-        ) -> ::cfmd::Result<()> {
-            let source_id = self.#identity.raw();
-            #(#insert_edges)*
+        fn __reserve_source_graph942(&self, plan: &mut ::cfmd::SourcePlan479) -> ::cfmd::Result<()> {
+            plan.reserve_graph_birth942::<Self>(self.#identity)?;
+            #(#reserve_nested)*
             Ok(())
         }
 
-        fn __append_update_relationships(
-            &mut self,
-            context: &::cfmd::__private::ReadContext,
-            plan: &mut ::cfmd::__private::Plan,
-        ) -> ::cfmd::Result<()> {
-            let source_id = self.#identity.raw();
-            #(#update_edges)*
+        fn __stage_source_graph941(mut self, plan: &mut ::cfmd::SourcePlan479) -> ::cfmd::Result<()> {
+            let source_id = self.#identity;
+            #(#drain)*
+            plan.create_flat481(self)?;
+            #(#attach)*
             Ok(())
         }
     }

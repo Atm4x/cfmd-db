@@ -1,0 +1,211 @@
+warning: unused import: `encode_ordered_occurrence_key`
+ --> crates/kernel-semantics/src/certified_relation_coordinate.rs:9:55
+  |
+9 |     SemanticError, SemanticRegistry, domain_for_type, encode_ordered_occurrence_key,
+  |                                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: use of deprecated method `std::sync::atomic::Atomic::<u64>::fetch_update`: renamed to `try_update` for consistency
+  --> crates/kernel-semantics/src/observable.rs:89:14
+   |
+89 |             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+   |              ^^^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+help: replace the use of the deprecated method
+   |
+89 -             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+89 +             .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+   |
+
+warning: use of deprecated method `std::sync::atomic::Atomic::<u64>::fetch_update`: renamed to `try_update` for consistency
+  --> crates/kernel-semantics/src/semantic_class_catalog.rs:55:14
+   |
+55 |             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+   |              ^^^^^^^^^^^^
+   |
+help: replace the use of the deprecated method
+   |
+55 -             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+55 +             .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+   |
+
+warning: use of deprecated method `std::sync::atomic::Atomic::<u64>::fetch_update`: renamed to `try_update` for consistency
+   --> crates/kernel-semantics/src/semantic_class_catalog.rs:114:14
+    |
+114 |             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+    |              ^^^^^^^^^^^^
+    |
+help: replace the use of the deprecated method
+    |
+114 -             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+114 +             .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+    |
+
+warning: unused import: `SemanticRegistry`
+ --> crates/kernel-query/src/relation_state/historical_gamma_support.rs:8:45
+  |
+8 | use kernel_semantics::{CompiledEquivalence, SemanticRegistry};
+  |                                             ^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `state`
+    --> crates/kernel-query/src/maintained_plan.rs:1056:75
+     |
+1056 |                     let FlatMaintainedRelPlanNodeKind::PersistentFactor { state } = &cell.state.kind else {
+     |                                                                           ^^^^^ help: try ignoring the field: `state: _`
+     |
+     = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: type `OrderedHandleLookupCursor<'a>` is more private than the item `OrderedOccurrencePages::get_with_cursor`
+   --> crates/kernel-query/src/relation_state/ordered_pages.rs:125:5
+    |
+125 | /     pub fn get_with_cursor<'a>(
+126 | |         &'a self,
+127 | |         handle: &StableRowHandle,
+128 | |         cursor: &mut OrderedHandleLookupCursor<'a>,
+129 | |     ) -> Option<&'a CanonicalRowKey> {
+    | |____________________________________^ method `OrderedOccurrencePages::get_with_cursor` is reachable at visibility `pub(crate)`
+    |
+note: but type `OrderedHandleLookupCursor<'a>` is only usable at visibility `pub(in crate::relation_state)`
+   --> crates/kernel-query/src/relation_state/ordered_pages.rs:37:1
+    |
+ 37 | pub(super) struct OrderedHandleLookupCursor<'a> {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = note: `#[warn(private_interfaces)]` on by default
+
+warning: type `OrderedOccurrencePagesProbe` is more private than the item `OrderedOccurrencePages::unique_storage_probe_against`
+   --> crates/kernel-query/src/relation_state/ordered_pages.rs:461:5
+    |
+461 |     pub fn unique_storage_probe_against(&self, other: &Self) -> OrderedOccurrencePagesProbe {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ method `OrderedOccurrencePages::unique_storage_probe_against` is reachable at visibility `pub(crate)`
+    |
+note: but type `OrderedOccurrencePagesProbe` is only usable at visibility `pub(in crate::relation_state)`
+   --> crates/kernel-query/src/relation_state/ordered_pages.rs:21:1
+    |
+ 21 | pub(super) struct OrderedOccurrencePagesProbe {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: method `schema_binding` is never used
+   --> crates/kernel-query/src/factor_program/blocker.rs:863:19
+    |
+827 | impl PersistentFactorBlockerProjection {
+    | -------------------------------------- method in this implementation
+...
+863 |     pub(crate) fn schema_binding(&self) -> &kernel_semantics::SchemaBinding {
+    |                   ^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: methods `iter`, `remove`, `shares_storage_with`, and `shares_page_with` are never used
+   --> crates/kernel-query/src/relation_state.rs:103:8
+    |
+ 86 | impl OccurrenceHandles {
+    | ---------------------- methods in this implementation
+...
+103 |     fn iter(&self) -> OccurrenceHandlesIter<'_> {
+    |        ^^^^
+...
+133 |     fn remove(&mut self, index: usize) {
+    |        ^^^^^^
+...
+149 |     fn shares_storage_with(&self, other: &Self) -> bool {
+    |        ^^^^^^^^^^^^^^^^^^^
+...
+156 |     fn shares_page_with(&self, other: &Self, index: usize) -> bool {
+    |        ^^^^^^^^^^^^^^^^
+
+warning: methods `pop_front` and `remove_handle` are never used
+   --> crates/kernel-query/src/relation_state.rs:255:8
+    |
+213 | impl OccurrenceBucket {
+    | --------------------- methods in this implementation
+...
+255 |     fn pop_front(&mut self) -> Option<OccurrenceHandle> {
+    |        ^^^^^^^^^
+...
+275 |     fn remove_handle(&mut self, handle: OccurrenceHandle) -> bool {
+    |        ^^^^^^^^^^^^^
+
+warning: methods `is_empty`, `insert`, and `remove` are never used
+   --> crates/kernel-query/src/relation_state/class_pages.rs:107:12
+    |
+ 36 | impl CanonicalClassPages {
+    | ------------------------ methods in this implementation
+...
+107 |     pub fn is_empty(&self) -> bool {
+    |            ^^^^^^^^
+...
+139 |     pub fn insert(
+    |            ^^^^^^
+...
+150 |     pub fn remove(&mut self, key: &CanonicalRowKey) -> Option<OccurrenceBucket> {
+    |            ^^^^^^
+
+warning: methods `contains_key`, `insert`, `remove`, and `patch_sorted_unique_owned` are never used
+   --> crates/kernel-query/src/relation_state/ordered_pages.rs:155:12
+    |
+ 78 | impl OrderedOccurrencePages {
+    | --------------------------- methods in this implementation
+...
+155 |     pub fn contains_key(&self, handle: &StableRowHandle) -> bool {
+    |            ^^^^^^^^^^^^
+...
+198 |     pub fn insert(
+    |            ^^^^^^
+...
+217 |     pub fn remove(&mut self, handle: &StableRowHandle) -> Option<CanonicalRowKey> {
+    |            ^^^^^^
+...
+231 |     pub fn patch_sorted_unique_owned(
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: methods `rewind_exact`, `total_mass`, and `matches_gamma` are never used
+   --> crates/kernel-query/src/relation_state/historical_gamma_support.rs:145:19
+    |
+ 21 | impl CompactHistoricalGammaSupport {
+    | ---------------------------------- methods in this implementation
+...
+145 |     pub(super) fn rewind_exact(
+    |                   ^^^^^^^^^^^^
+...
+168 |     pub(super) fn total_mass(&self) -> usize {
+    |                   ^^^^^^^^^^
+...
+172 |     pub(super) fn matches_gamma(&self, witness: &RelationBaseWitness) -> bool {
+    |                   ^^^^^^^^^^^^^
+
+warning: struct `SupportTransition709` is never constructed
+  --> crates/kernel-query/src/support_transition_law709.rs:16:19
+   |
+16 | pub(crate) struct SupportTransition709 {
+   |                   ^^^^^^^^^^^^^^^^^^^^
+
+warning: method `compose` is never used
+  --> crates/kernel-query/src/support_transition_law709.rs:29:19
+   |
+25 | impl SupportTransition709 {
+   | ------------------------- method in this implementation
+...
+29 |     pub(crate) fn compose(&self, next: &Self) -> Option<Self> {
+   |                   ^^^^^^^
+
+warning: method `transition` is never used
+  --> crates/kernel-query/src/support_transition_law709.rs:74:19
+   |
+42 | impl SupportLaw709 {
+   | ------------------ method in this implementation
+...
+74 |     pub(crate) fn transition(
+   |                   ^^^^^^^^^^
+
+warning: unused dependency `kernel-semantic-index`
+  --> crates/kernel-query/Cargo.toml:16:1
+   |
+16 | kernel-semantic-index = { path = "../kernel-semantic-index" }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `kernel-semantic-index`

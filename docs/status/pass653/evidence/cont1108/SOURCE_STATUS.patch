@@ -1,0 +1,958 @@
+--- a/PASS653_START_HERE.md
++++ b/PASS653_START_HERE.md
+@@ -1,3 +1,7 @@
++# CFMD PASS653 — CONT1108: source-bound exact ingress, rolling prefix staging and factorized Count/Join
++
++Main 6/7; B0/1; B00–B12 0/13, B07 FAIL B10 OPEN 11 PARTIAL. No gate promotion. General exact source candidates form native descriptor and query preview outside FIFO against a pinned immutable source; final single durable publisher rechecks exact authority and charges accepted COMMIT only. Unsupported mixed/object/inverse/group positive lease still fences. Rolling certified prefix staging reuses exact admitted suffix while lease open, final reservation still necessary. Global Count directly above JoinEq uses persistent per-key cardinalities and exact sum of products without enumerating pairs. Other huge intermediates, general types, nonmonotone unary/RowLocal, full recovery recertification and proven bounded writer pause OPEN. Evidence: docs/status/pass653/evidence/cont1108/. Deferred consuming batch preserved.
++
+ # CFMD PASS653 — CONT1107: output-aware nonlinear Query positive-credit lease
+ 
+ Main 6/7; B0/1; B00–B12 0/13, B07 FAIL B10 OPEN 11 PARTIAL. No gate promotion. Fixed-width scalar nonlinear Query (no materializations) uses conservative graph cardinality/work reservation during bootstrap, then exact source-bound ordered graph preview under the same FIFO lease. Accepted canonical COMMIT alone advances credits and graph; sparse residual uses retained exact graph transitions, never full live evaluation. Ordinary finite commit forms preview outside FIFO and binds it to canonical receipt at admission; general exact still previews inside FIFO. Logical output envelopes are not physical dirty-page/heap/time bounds. General types, arbitrary factorized expansion, subsequent unary/RowLocal over nonmonotone source, mixed admission, complete recovery recertification and bounded pause OPEN. Evidence: docs/status/pass653/evidence/cont1107/. Deferred consuming batch preserved.
+--- a/crates/cfmd-runtime/src/runtime.rs
++++ b/crates/cfmd-runtime/src/runtime.rs
+@@ -2205,13 +2205,13 @@
+ 
+     /// Retry publication against the latest HEAD of the exact prepared schema.
+     /// Ordinary optimistic attempts permit concurrent readers and writers.
+-    /// When at least two attempts are allowed, the final retry of a fixed-width scalar
+-    /// Passthrough/RowLocal migration with no fields, objects, model rules or
+-    /// materializations reserves the single FIFO admission turn through
+-    /// private preparation and publication. Snapshot reads remain available;
+-    /// store users may wait for the entire final retry. No time bound is
+-    /// promised. Other classes stay optimistic; suffix limits and schema or
+-    /// authority conflicts can still cause StaleRevision without cutover.
++    /// Supported fixed-width scalar migrations admit a finite causal suffix
++    /// while preparing and staging intermediate target prefixes. When credit
++    /// is exhausted or the last permitted retry is reached, the same FIFO
++    /// owner fences residual preparation and publication. Snapshot reads
++    /// remain available; store users may wait for the residual. No time bound
++    /// is promised. Unsupported classes stay optimistic or reject; suffix
++    /// limits and schema/authority conflicts can cause StaleRevision.
+     pub fn execute_migration_online(
+         &self,
+         prepared: &crate::PreparedSourceNativeMigration622,
+--- a/crates/kernel-plan/src/direct_relation_root.rs
++++ b/crates/kernel-plan/src/direct_relation_root.rs
+@@ -129,12 +129,23 @@
+         self.work_used = self.work_used.checked_add(step.work()).expect("bounded lease work");
+         self.steps.push(step);
+     }
+-    fn certifies(&self, source: RevisionId, target: RevisionId,
+-        records: &[Arc<kernel_durability::DurableRevisionEffectRecord>]) -> bool {
+-        self.anchor == source && self.cursor == target && self.steps.len() == records.len()
+-            && self.steps.iter().zip(records).all(|(step, record)| step.preview.effect.source_revision() == record.source_revision
+-                && step.preview.effect.target_revision() == record.target_revision && step.id == record.id && record.validate_identity().is_ok())
++    fn steps_for_suffix1108(&self, source: RevisionId, target: RevisionId,
++        records: &[Arc<kernel_durability::DurableRevisionEffectRecord>]) -> Option<&[Arc<OrderedQueryLeaseStep1107>]> {
++        if source < self.anchor || source > target || self.cursor != target { return None; }
++        let start = self.steps.partition_point(|step| step.preview.effect.target_revision() <= source);
++        let steps = self.steps.get(start..)?;
++        if steps.len() != records.len() { return None; }
++        let mut cursor = source;
++        for (step, record) in steps.iter().zip(records) {
++            if record.source_revision != cursor || record.target_revision <= cursor
++                || step.preview.effect.source_revision() != record.source_revision
++                || step.preview.effect.target_revision() != record.target_revision
++                || step.id != record.id || record.validate_identity().is_err() { return None; }
++            cursor = record.target_revision;
++        }
++        (cursor == target).then_some(steps)
+     }
++
+ }
+ 
+ fn ordered_query_record_effect1107(record: &kernel_durability::DurableRevisionEffectRecord,
+@@ -469,10 +480,12 @@
+         let mut cursor = self.source.revision();
+         let mut touched = BTreeSet::new();
+         let mut work = OccurrenceWork1105::new(65_536);
++        let certified = replay.map(|replay| replay.steps_for_suffix1108(cursor, source.revision(), records)
++            .ok_or_else(invalid)).transpose()?;
+         for (index, record) in records.iter().enumerate() {
+             if record.source_revision != cursor || record.target_revision <= cursor || record.validate_identity().is_err() { return Err(invalid()); }
+-            let (next_graph, delta) = if let Some(replay) = replay {
+-                let step = replay.steps.get(index).ok_or_else(invalid)?;
++            let (next_graph, delta) = if let Some(steps) = certified {
++                let step = steps.get(index).ok_or_else(invalid)?;
+                 if let Some((next, delta)) = step.preview.edits.get(&relation) { (next.clone(), delta.clone()) }
+                 else { (graph.clone(), Vec::new()) }
+             } else {
+@@ -3490,7 +3503,7 @@
+             return Err(PhysicalExecutionError::InvalidRevisionTransition);
+         }
+         if let Some(replay) = query_replay {
+-            if !previous.zip(suffix).is_some_and(|(prior,records)| replay.certifies(prior.source.revision(), source.revision(), records)) {
++            if !previous.zip(suffix).is_some_and(|(prior,records)| replay.steps_for_suffix1108(prior.source.revision(), source.revision(), records).is_some()) {
+                 return Err(PhysicalExecutionError::InvalidRevisionTransition);
+             }
+         }
+--- a/crates/kernel-plan/src/runtime_impl/bundle/revision_prepare.rs
++++ b/crates/kernel-plan/src/runtime_impl/bundle/revision_prepare.rs
+@@ -3639,6 +3639,17 @@
+         schema_receipts: Option<&SourceIssuedSchemaReceipts410>,
+     ) -> Result<PreparedRowlessVolatilePublication369, PhysicalExecutionError> {
+         let source = self.snapshot()?.root;
++        Self::prepare_combined_from_root1108(source, mutations, target_revision, registry, model_transition, schema_receipts)
++    }
++
++    fn prepare_combined_from_root1108(
++        source: Arc<RuntimeRevisionBundle<kernel_revision::RowlessRevisionCandidate>>,
++        mutations: &[RevisionRelationMutation<'_>],
++        target_revision: RevisionId,
++        registry: &kernel_semantics::SemanticRegistry,
++        model_transition: Option<(&DurableModelDelta, &DurableModelDelta)>,
++        schema_receipts: Option<&SourceIssuedSchemaReceipts410>,
++    ) -> Result<PreparedRowlessVolatilePublication369, PhysicalExecutionError> {
+         let (candidate, admission, output_deltas) = source
+             .prepare_rowless_volatile_publication369(
+                 mutations, target_revision, registry, model_transition, schema_receipts,
+--- a/crates/kernel-plan/src/runtime_impl/durable/admission1090.rs
++++ b/crates/kernel-plan/src/runtime_impl/durable/admission1090.rs
+@@ -98,7 +98,7 @@
+                 if !Arc::ptr_eq(&self.plans, &prepared.plans) || prepared.revision != self.revision { return None; }
+                 Some(prepared.transition.as_ref()?.bind_record(record).ok()?)
+             }
+-            (Some(graph), None) => Some(graph.preview(record, &self.registry, self.graph_work_left).ok()?),
++            (Some(_), None) => return None,
+             (None, _) => None,
+         };
+         let mut graph_work = step.as_ref().map_or(0, |step| step.work());
+@@ -226,6 +226,7 @@
+         lane.holder = true;
+         DurableAdmissionTurn1090 { owner: self.owner, holder: true }
+     }
++    fn is_closed1108(&self) -> bool { self.owner.lane1098().lease.as_ref().is_some_and(|lease| lease.closed) }
+     fn has_nonlinear1107(&self) -> bool { self.owner.lane1098().lease.as_ref().is_some_and(|l| l.nonlinear.is_some()) }
+     fn query_replay1107(&self) -> Option<crate::direct_relation_root::OrderedQueryLeaseReplay1107> {
+         self.owner.lane1098().lease.as_ref()?.nonlinear.as_ref()?.exact.clone()
+--- a/crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs
++++ b/crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs
+@@ -3520,8 +3520,9 @@
+     }
+ 
+     /// Supported scalar migrations open a finite positive causal-credit lease
+-    /// at first capture. The same FIFO owner fences the residual publication;
+-    /// no additional row authority or optimistic retry spin for unsupported work.
++    /// at first capture. Intermediate sparse prefixes stage under an open
++    /// lease; the same FIFO owner closes only for publication, exhaustion or
++    /// the final permitted retry. No extra row or WAL authority.
+     pub fn migrate_schema_online1086(
+         &self,
+         transaction_id: ClientTransactionId,
+@@ -3794,7 +3795,7 @@
+         let mut lease: Option<MigrationAdmissionLease1098<'_,DurableRevisionStore>> = None;
+         for attempt in 0..max_attempts.max(1) {
+         let mut turn = Some(lease.as_ref().map_or_else(|| self.durability.enter1091(), |lease| lease.enter1098()));
+-        let (source, source_births, target_revision, suffix, mut binding, fenced) = {
++        let (source, source_births, target_revision, suffix, mut binding, fenced, query_replay) = {
+             let mut durable = turn.as_ref().unwrap().lock_store1091().map_err(|_| {
+                 DurableRuntimeCommitError::PrepareDurability(DurabilityError::Poisoned)
+             })?;
+@@ -3850,8 +3851,13 @@
+                     lease = Some(self.durability.begin_lease1107(turn.as_ref().unwrap(), fanout, nonlinear));
+                 }
+             }
+-            let fenced = lease.is_some() && attempt > 0;
+-            (source, source_births, target_revision, suffix, binding, fenced)
++            let leased_retry = attempt > 0 && lease.is_some();
++            let fenced = leased_retry && lease.as_ref().is_some_and(|lease| lease.is_closed1108());
++            let query_replay = if leased_retry && lease.as_ref().is_some_and(|lease| lease.has_nonlinear1107()) {
++                Some(lease.as_ref().and_then(|lease| lease.query_replay1107())
++                    .ok_or(PhysicalExecutionError::InvalidRevisionTransition)?)
++            } else { None };
++            (source, source_births, target_revision, suffix, binding, fenced, query_replay)
+         };
+         if !fenced { drop(turn.take()); }
+         if attempt == 0 { before_initial_build(); }
+@@ -3872,12 +3878,10 @@
+             }
+         }
+         let require_ordered_graph = lease.as_ref().is_some_and(|l| l.has_nonlinear1107());
+-        let query_replay = if fenced && require_ordered_graph {
+-            Some(lease.as_ref().and_then(|l| l.query_replay1107()).ok_or(PhysicalExecutionError::InvalidRevisionTransition)?)
+-        } else { None };
++        let sparse_required = attempt > 0 && lease.is_some();
+         let issued = match self.prepare_source_native_migration_lineage_at1086(
+             source, source_births, program, target_revision,
+-            previous.as_ref(), suffix.as_deref(), fenced, require_ordered_graph, query_replay.as_ref()) {
++            previous.as_ref(), suffix.as_deref(), sparse_required, require_ordered_graph, query_replay.as_ref()) {
+             Ok(issued) => issued,
+             Err(preflight_error) => {
+                 let durable = turn.get_or_insert_with(|| lease.as_ref().map_or_else(|| self.durability.enter1091(), |lease| lease.enter1098())).lock_store1091().map_err(|_| {
+@@ -3994,7 +3998,6 @@
+             }
+             Ok(synced)
+         })();
+-        if let Some(lease) = &lease { lease.close1098(); }
+         let _publication_phase = cfmd_allocator::AllocationPhase::start("migration1090_publication_ticket");
+         let mut durable = turn.get_or_insert_with(|| lease.as_ref().map_or_else(|| self.durability.enter1091(), |lease| lease.enter1098())).lock_store1091().map_err(|_| {
+             DurableRuntimeCommitError::PrepareDurability(DurabilityError::Poisoned)
+@@ -4035,6 +4038,9 @@
+             if !fenced && fixed_target.is_none() && attempt + 1 < max_attempts
+                 && (!positive_progress || lease.is_some() || issued.prepared.reuse1086.has_nonlinear_query1104()) {
+                 let advanced = durable.durable_head() > issued.prepared.source.source_revision_id460();
++                if advanced && max_attempts.saturating_sub(attempt) <= 2 {
++                    if let Some(lease) = &lease { lease.close1098(); }
++                }
+                 drop(live);
+                 drop(births);
+                 drop(durable);
+@@ -4054,6 +4060,9 @@
+                 revision: issued.prepared.source.source_revision_id460(),
+             });
+         }
++        // Same-head staged candidate is ready. Close only now (or when the
++        // final permitted retry / an exhausted writer has already fenced).
++        if let Some(lease) = &lease { lease.close1098(); }
+         drop(live);
+         let rebound = issued.births;
+         let staged = staged?;
+@@ -6651,7 +6660,7 @@
+         self.commit_current_schema_intent_with_adoption569(
+             transaction_id, formation_revision, formation_semantic_revision,
+             mutations, &DurableModelDelta::default(), None, None, &[],
+-            false, None, false, Some(adoption),
++            false, None, false, Some(adoption), || {},
+         )
+     }
+ 
+@@ -6790,7 +6799,7 @@
+         self.commit_current_schema_intent_with_adoption569(
+             transaction_id, formation_revision, formation_semantic_revision,
+             mutations, model_delta, guard_digest, guard, relational, cascade_issuer,
+-            source_handle_transport, exact_object_source540, None,
++            source_handle_transport, exact_object_source540, None, || {},
+         )
+     }
+ 
+@@ -6809,6 +6818,7 @@
+         source_handle_transport: Option<SourceHandleTransport508<'_>>,
+         exact_object_source540: bool,
+         remote_adoption569: Option<kernel_durability::DurableRemoteAdoption566>,
++        after_candidate: impl FnOnce(),
+     ) -> Result<DurableRuntimeCommitOutcome, DurableRuntimeCommitError> {
+         let guard_digest = guard_digest_with_source_handles508(
+             guard_digest, source_handle_transport,
+@@ -6848,13 +6858,13 @@
+         {
+             return Err(PhysicalExecutionError::DuplicateRelationMutation(pair[0].relation).into());
+         }
+-        {
+-            let durability = self.durability.lock_supported1098().map_err(|_| {
+-                if let Ok(mut state) = self.cell.root.write() {
+-                    *state = RuntimeRevisionCellState::RecoveryRequired;
+-                }
+-                DurableRuntimeCommitError::PrepareDurability(DurabilityError::Poisoned)
+-            })?;
++        let lock_error = |_| {
++            if let Ok(mut state) = self.cell.root.write() {
++                *state = RuntimeRevisionCellState::RecoveryRequired;
++            }
++            DurableRuntimeCommitError::PrepareDurability(DurabilityError::Poisoned)
++        };
++        let check_retry = |durability: &kernel_durability::DurableRevisionStore| -> Result<Option<DurableRuntimeCommitOutcome>, DurableRuntimeCommitError> {
+             if let Some(committed) = durability.transaction_intent(transaction_id) {
+                 let match_intent = match committed.borrowed_client_intent() {
+                     kernel_durability::DurableClientIntentView::RelationData {
+@@ -6883,9 +6893,9 @@
+                     });
+                 }
+                 if match_intent {
+-                    return Ok(DurableRuntimeCommitOutcome::AlreadyCommitted {
++                    return Ok(Some(DurableRuntimeCommitOutcome::AlreadyCommitted {
+                         target_revision: committed.target_revision(),
+-                    });
++                    }));
+                 }
+                 return Err(DurableRuntimeCommitError::TransactionIdConflict {
+                     transaction_id,
+@@ -6893,8 +6903,24 @@
+                     requested_target: formation_revision,
+                 });
+             }
+-        }
+-        let source = self.snapshot()?;
++            Ok(None)
++        };
++        // Capture one coherent immutable source and lease identity. Formation
++        // has no ticket and unsupported publishers do not close the lease yet.
++        let (source, lineage, query_pin) = {
++            let store = self.durability.lock_supported1098().map_err(lock_error)?;
++            if let Some(outcome) = check_retry(&store)? { return Ok(outcome); }
++            let births = self.rowless_births.lock().map_err(|_| {
++                DurableRuntimeCommitError::PrepareDurability(DurabilityError::Poisoned)
++            })?;
++            let lineage = births.as_ref().ok_or(PhysicalExecutionError::InvalidRevisionTransition)?;
++            let source = self.cell.snapshot()?;
++            if store.requires_recovery() || store.durable_head() != source.revision_id()
++                || !Arc::ptr_eq(&lineage.head, &source.root.physical) {
++                return Err(PhysicalExecutionError::StalePreparedTransition.into());
++            }
++            (source, lineage.clone(), store.pin_exact_query1107())
++        };
+         let source_revision = source.revision_id();
+         if exact_object_source540 && !source_handle_transport.is_some_and(|transport| {
+             source_revision == formation_revision
+@@ -7309,60 +7335,28 @@
+                 authorization: *authorization,
+             }
+         }).collect::<Vec<_>>();
+-        drop(source);
+         let admitted = model_delta.is_empty() && !cascade_issuer && !exact_object_source540
+             && remote_adoption569.is_none() && relational.is_empty() && guard.is_none()
+             && mutations.iter().all(|mutation| mutation.object_field_writes.is_empty());
+-        let mut store = self.durability.lock_mode1098(admitted).map_err(|_| {
+-            if let Ok(mut state) = self.cell.root.write() {
+-                *state = RuntimeRevisionCellState::RecoveryRequired;
+-            }
+-            DurableRuntimeCommitError::PrepareDurability(DurabilityError::Poisoned)
+-        })?;
+-        let mut births = self.rowless_births.lock()
+-            .map_err(|_| DurableRuntimeCommitError::PrepareDurability(DurabilityError::Poisoned))?;
+         if let Some(transport) = source_handle_transport {
+-            let head = self.snapshot()?;
+-            let lineage = births.as_ref().ok_or(
+-                PhysicalExecutionError::InvalidRevisionTransition,
+-            )?;
+-            // Every exact removal in an object transition must still be the
+-            // same B1/Γ handle with the same source birth at the actual WAL
+-            // lock. The proof comes from the issued Carrier receipts, never
+-            // from a value-equal relation reconstructed from a full Revision.
++            let head = &source;
++            let lineage = &lineage;
++            // Certify transport against the pinned root and lineage. The
++            // publisher rechecks both immutable authorities before PREPARE.
+             let object_handles_valid541 = match object_carrier_effect541.as_ref() {
+                 Some(effect) => effect.certifies_born_against_source(transport.formation)
+-                    && effect.certifies_born_against_source(&head)
++                    && effect.certifies_born_against_source(head)
+                     && certify_source_handles_against_head508(
+-                        transport.formation, &effect.removed, lineage, &head,
++                        transport.formation, &effect.removed, lineage, head,
+                     )? == Some(head.source_revision_id460()),
+                 None => true,
+             };
+-            // A newer writer may have published while the source-issued P08
+-            // receipts were derived. Reject rather than reuse those receipts.
+             if !object_handles_valid541
+-                || head.revision_id() != source_revision
+-                || (exact_object_source540 && (
+-                    !head.same_pinned_physical486(transport.formation)
+-                    || head.root_version() != transport.formation.root_version()
+-                ))
+-                || (stale_reissue509 && [guard, stale_model_write_guard514.as_ref()]
+-                    .into_iter().flatten().any(|observation| {
+-                        !matches!(head.certify_read_dependencies_stable(observation),
+-                            Ok(RuntimeTransitionRebaseOutcome::Certified(_)))
+-                    }))
+-                || (stale_reissue509 && head
+-                    .certify_relational_observations_stable511(relational, &self.registry)
+-                    .is_err())
+-                || (stale_reissue509 && !certify_nonrelation_graph_frame516(
+-                    transport.formation.rowless_revision().non_relation_view(),
+-                    head.rowless_revision().non_relation_view(), original_model_delta,
+-                ))
+                 || certify_source_handles_against_head508(
+-                    transport.formation, transport.coordinates, lineage, &head,
++                    transport.formation, transport.coordinates, lineage, head,
+                 )? != Some(head.source_revision_id460())
+                 || certify_relation_frame_against_head509(
+-                    transport.formation, original_mutations, lineage, &head,
++                    transport.formation, original_mutations, lineage, head,
+                 )? != Some(head.source_revision_id460())
+             {
+                 return Err(DurableRuntimeCommitError::SchemaAwareTransitionUnavailable {
+@@ -7370,24 +7364,49 @@
+                 });
+             }
+         }
+-        let result = self.cell.commit_combined_from_issued_source_with_adoption569(
+-            transaction_id,
+-            &realized,
+-            target,
+-            &self.registry,
+-            (!model_delta.is_empty()).then_some((model_delta, &inverse)),
+-            &mut store,
+-            births.as_mut(),
+-            Some(&issued),
+-            Some(original_mutations),
+-            Some(SourceIssuedCausalAuthority432 {
+-                guard_digest, guard, relational,
+-                formation: source_handle_transport.map(|transport| transport.formation),
+-            }),
+-            source_issued_cascade.as_ref().map(|issued| (
+-                &issued.provenance.0, original_model_delta,
+-            )),
+-            remote_adoption569,
++        let model_transition = (!model_delta.is_empty()).then_some((model_delta, &inverse));
++        let mut realized = realized;
++        realized.sort_by_key(|mutation| mutation.relation);
++        let candidate = (|| {
++            let _phase = cfmd_allocator::AllocationPhase::start("exact1108_durable_candidate");
++            let prepared = RuntimeRevisionCell::prepare_combined_from_root1108(
++                Arc::clone(&source.root), &realized, target, &self.registry, model_transition, Some(&issued),
++            )?;
++            RuntimeRevisionCell::prepare_native_durable_publication1102(
++                prepared, transaction_id, &realized, target, &self.registry, model_transition,
++                Some(&lineage), Some(&issued), Some(original_mutations),
++                Some(SourceIssuedCausalAuthority432 {
++                    guard_digest, guard, relational,
++                    formation: source_handle_transport.map(|transport| transport.formation),
++                }),
++                source_issued_cascade.as_ref().map(|issued| (&issued.provenance.0, original_model_delta)),
++                remote_adoption569, false, None,
++            )
++        })();
++        let query_preview = match (&candidate, query_pin.filter(|_| admitted)) {
++            (Ok(candidate), Some(pin)) => match &candidate.expected_change {
++                DurableRevisionChange::RelationData { carrier_effect: Some(effect), .. } => Some(pin.compute(effect)),
++                _ => None,
++            },
++            _ => None,
++        };
++        after_candidate();
++        let mut store = self.durability.lock_mode1098(admitted).map_err(lock_error)?;
++        if let Some(outcome) = check_retry(&store)? { return Ok(outcome); }
++        if store.requires_recovery() || store.durable_head() != source_revision {
++            return Err(PhysicalExecutionError::StalePreparedTransition.into());
++        }
++        if candidate.is_ok() && admitted && !store.install_finite_query_preview1107(query_preview.clone()) {
++            return Err(PhysicalExecutionError::StalePreparedTransition.into());
++        }
++        let mut births = self.rowless_births.lock()
++            .map_err(|_| DurableRuntimeCommitError::PrepareDurability(DurabilityError::Poisoned))?;
++        let live = births.as_mut().ok_or(PhysicalExecutionError::InvalidRevisionTransition)?;
++        if !Arc::ptr_eq(&self.cell.snapshot()?.root, &source.root) || !live.same_authority1086(&lineage) {
++            return Err(PhysicalExecutionError::StalePreparedTransition.into());
++        }
++        let result = self.cell.publish_native_durable1102(
++            candidate?, &realized, &self.registry, model_transition, &mut store, Some(live),
+         );
+         drop(births);
+         if result.as_ref().is_err_and(admission_exhausted1098) {
+@@ -7404,6 +7423,22 @@
+     }
+ 
+     #[cfg(test)]
++    pub(crate) fn test_commit_exact_prepared1108(
++        &self,
++        transaction_id: ClientTransactionId,
++        formation_revision: RevisionId,
++        formation_semantic_revision: kernel_types::SemanticRevision,
++        mutations: &[RevisionRelationMutation<'_>],
++        model_delta: &DurableModelDelta,
++        after_candidate: impl FnOnce(),
++    ) -> Result<DurableRuntimeCommitOutcome, DurableRuntimeCommitError> {
++        self.commit_current_schema_intent_with_adoption569(
++            transaction_id, formation_revision, formation_semantic_revision,
++            mutations, model_delta, None, None, &[], false, None, false, None, after_candidate,
++        )
++    }
++
++    #[cfg(test)]
+     pub(crate) fn cont408_live_birth_for_test(
+         &self,
+         relation: SemanticId,
+--- a/crates/kernel-plan/src/test_parts/segment_07.rs
++++ b/crates/kernel-plan/src/test_parts/segment_07.rs
+@@ -23143,9 +23143,18 @@
+ 
+ #[test]
+ fn cont1107_nonlinear_fanout_parks_before_prepare() {
++    cont1108_fanout_parks(false);
++}
++
++#[test]
++fn cont1108_exact_fanout_parks_before_prepare() {
++    cont1108_fanout_parks(true);
++}
++
++fn cont1108_fanout_parks(exact: bool) {
+     for mode in 0..3_u64 {
+         let (context, registry, left, right, eq) = two_relation_context();
+-        let base = 1_117_000 + mode*100;
++        let base = 1_117_000 + mode*100 + u64::from(exact)*10_000;
+         let out = sid(base+50);
+         let expr = RelExpr::JoinEq { left:Box::new(RelExpr::Scan(left)), right:Box::new(RelExpr::Scan(right)),left_column:0,right_column:0,equivalence:eq };
+         let mut target=context.clone();target.schema=Schema::new(SchemaRevisionId::new(base+50));let ty=expr.typecheck(&context,&registry).unwrap();target.schema.define_relation(RelationDef{id:out,columns:ty.columns,semantics:ty.semantics}).unwrap();
+@@ -23168,7 +23177,8 @@
+                 native.commit_source_issued_finite655(ClientTransactionId::new(u128::from(base+61)),&effect).unwrap();
+                 let after=native.test_lease_remaining1098().unwrap();assert_eq!(after.0,before.0-1);
+                 let graph_before=native.test_nonlinear_lease1107();
+-                let rt=Arc::clone(&native);worker=Some(std::thread::spawn(move||{
++                let rt=Arc::clone(&native);let ctx=context.clone();let reg=registry.clone();worker=Some(std::thread::spawn(move||{
++                    if exact { return cont1108_exact_insert(&rt,&ctx,&reg,left,RevisionId::new(base+1),u128::from(base+62),7,||{}); }
+                     let effect=rt.issue_source_issued_finite_effect657(RevisionId::new(base+1),RevisionId::new(base+2),&[crate::SourceIssuedFiniteRelationEdit657{relation:left,removed:vec![],updated:vec![],created:vec![vec![Value::I64(7)]]}]).unwrap();
+                     rt.commit_source_issued_finite655(ClientTransactionId::new(u128::from(base+62)),&effect)
+                 }));
+@@ -23181,7 +23191,7 @@
+         drop(pinned);drop(native);
+         let cold=if mode==0{DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_rowless_authority(&file).unwrap()}else{DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_single_file_rowless_authority558(&file,&encryption).unwrap()};
+         let head=cold.snapshot().unwrap();assert_eq!(head.revision_id(),RevisionId::new(base+2));assert_eq!(head.physical_direct_root().relation(out).unwrap().ordered().unwrap().into_iter().map(|(_,r)|r).collect::<Vec<_>>(),vec![vec![Value::I64(7);2];1025]);cont1089_verify_semantic_oracle(head.root(),&registry);drop(head);drop(cold);
+-        if mode==0{std::fs::remove_dir_all(&file).unwrap()}else{std::fs::remove_file(&file).unwrap()};println!("CONT1107_FANOUT,{mode},accepted=1,parked_output=1025,PASS");
++        if mode==0{std::fs::remove_dir_all(&file).unwrap()}else{std::fs::remove_file(&file).unwrap()};println!("CONT1107_FANOUT,{mode},accepted=1,parked_output=1025,exact={exact},PASS");
+     }
+ }
+ 
+@@ -23224,25 +23234,50 @@
+     let file=std::path::PathBuf::from(std::env::var_os("CFMD_QUERY_FILE1107").unwrap());let mode=std::env::var("CFMD_QUERY_MODE1107").unwrap().parse::<u64>().unwrap();let base=std::env::var("CFMD_QUERY_BASE1107").unwrap().parse::<u64>().unwrap();
+     let encryption=if mode==2{kernel_durability::StorageEncryption::aes256_gcm_siv(kernel_durability::StorageEncryptionKey::try_new([0x44;32]).unwrap())}else{kernel_durability::StorageEncryption::None};
+     let native=if mode==0{DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_rowless_authority(&file).unwrap()}else{DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_single_file_rowless_authority558(&file,&encryption).unwrap()};
++    let native=Arc::new(native);
++    let parked=std::env::var_os("CFMD_QUERY_PARKED1108").is_some();
+     let old=native.snapshot().unwrap();let context=old.source_semantic_context460().clone();let relation=context.schema.relations().next().unwrap().id;let out=sid(base+50);let def=context.schema.relation(relation).unwrap();let mut target=context.clone();target.schema=Schema::new(SchemaRevisionId::new(base+50));target.schema.define_relation(RelationDef{id:out,columns:def.columns.clone(),semantics:def.semantics.clone()}).unwrap();
+     let expr=RelExpr::Union{left:Box::new(RelExpr::Scan(relation)),right:Box::new(RelExpr::Scan(relation))};let program=kernel_transport::SchemaMigrationProgram::new(target,vec![],vec![kernel_transport::MigrationRelationRewrite::Query(kernel_transport::RelationRewrite{target_relation:out,transform:expr})]);
+     let complement=DurableMigrationComplement::from_capsule(kernel_lens::ComplementCapsule{source_schema:context.schema.revision,target_schema:program.target().schema.revision,lens_spec:kernel_lens::LensSpecId(sid(base+20)),semantic_pins:kernel_lens::SemanticManifestId(sid(base+21)),encoding_version:1,complement:Value::Unit},kernel_lens::ComplementRetention::Forever);
++    let mut worker=None;
+     native.test_migrate_schema_progress1091(ClientTransactionId::new(u128::from(base+2)),&context,&program,&complement,2,|attempt,candidate|{
+         assert!(native.test_nonlinear_lease1107().unwrap().2);
+-        if attempt==0{let effect=native.issue_source_issued_finite_effect657(RevisionId::new(base),RevisionId::new(base+1),&[crate::SourceIssuedFiniteRelationEdit657{relation,removed:vec![],updated:vec![],created:(400..700).map(cont1107_crash_row).collect()}]).unwrap();native.commit_source_issued_finite655(ClientTransactionId::new(u128::from(base+1)),&effect).unwrap();}
++        if attempt==0{let effect=native.issue_source_issued_finite_effect657(RevisionId::new(base),RevisionId::new(base+1),&[crate::SourceIssuedFiniteRelationEdit657{relation,removed:vec![],updated:vec![],created:(400..700).map(cont1107_crash_row).collect()}]).unwrap();native.commit_source_issued_finite655(ClientTransactionId::new(u128::from(base+1)),&effect).unwrap();
++            if parked {
++                let before=native.test_lease_remaining1098();let graph=native.test_nonlinear_lease1107();
++                let rt=Arc::clone(&native);let ctx=context.clone();let (_,registry,_)=planning_context();
++                worker=Some(std::thread::spawn(move||{
++                    let delta=RelationDelta{inserted:(700..1000).map(cont1107_crash_row).collect(),removed:vec![],result_type:RelExpr::Scan(relation).typecheck(&ctx,&registry).unwrap()};
++                    rt.test_commit_exact_prepared1108(ClientTransactionId::new(u128::from(base+3)),RevisionId::new(base+1),ctx.revision(),&[RevisionRelationMutation{relation,delta:&delta,object_field_writes:&[],authorization:kernel_durability::DurableRelationAuthorization::default()}],&DurableModelDelta::default(),||{})
++                }));
++                let until=std::time::Instant::now()+std::time::Duration::from_secs(20);
++                while !native.test_lease_parked1098(){assert!(std::time::Instant::now()<until,"parked crash writer did not park");std::thread::yield_now();}
++                assert_eq!(native.test_durable_queue_depth1091(),1);assert_eq!(native.test_lease_remaining1098(),before);assert_eq!(native.test_nonlinear_lease1107(),graph);
++                println!("CONT1108_CRASH_PARKED,{mode},source_head={},PASS",base+1);
++            }
++        }
+         else{assert_eq!(attempt,1);let leaf=candidate.target.physical_direct_root().relation(out).unwrap();let handles=leaf.occurrence().occurrence_handles_in_logical_order();assert_eq!(handles.len(),1400);assert!(handles.windows(2).any(|p|p[0]>p[1]));}
+-    }).unwrap();panic!("nonlinear worker missed killpoint");
++    }).unwrap();if let Some(worker)=worker{let _=worker.join();}panic!("nonlinear worker missed killpoint");
+ }
+ #[test]
+ #[cfg(target_os="linux")]
+ fn cont1107_nonlinear_residual_staging_wal_crash(){
++    cont1108_residual_crash_matrix(false);
++}
++#[test]
++#[cfg(target_os="linux")]
++fn cont1108_parked_exact_writer_residual_crash(){
++    cont1108_residual_crash_matrix(true);
++}
++#[cfg(target_os="linux")]
++fn cont1108_residual_crash_matrix(parked:bool){
+     for mode in 0..3_u64{for (index,point) in ["extent_reserved","extent_partial","extent_staged","before_prepare","after_prepare","after_commit"].into_iter().enumerate(){
+-        let base=1_119_000+mode*1000+100*index as u64;let dir=durable_test_dir(&format!("cont1107-query-crash-{mode}-{point}"));let file=if mode==0{dir.clone()}else{dir.with_extension("cfmd")};
++        let base=1_119_000+mode*1000+100*index as u64+u64::from(parked)*20_000;let dir=durable_test_dir(&format!("cont1107-query-crash-{mode}-{point}"));let file=if mode==0{dir.clone()}else{dir.with_extension("cfmd")};
+         let encryption=if mode==2{kernel_durability::StorageEncryption::aes256_gcm_siv(kernel_durability::StorageEncryptionKey::try_new([0x44;32]).unwrap())}else{kernel_durability::StorageEncryption::None};let (mut context,registry,relation)=planning_context();let eq=match &context.schema.relation(relation).unwrap().semantics{RelationSemantics::Bag{column_equivalences}=>column_equivalences[0],_=>panic!("Bag expected")};let mut schema=Schema::new(context.schema.revision);schema.define_relation(RelationDef{id:relation,columns:vec![TypeExpr::Scalar(ScalarType::I64);16],semantics:RelationSemantics::Bag{column_equivalences:vec![eq;16]}}).unwrap();context.schema=schema;
+         let rows=(0..400).map(cont1107_crash_row).collect::<Vec<_>>();let mut model=kernel_model::FiniteModel::default();model.relations.insert(relation,rows.clone());let mut physical=PhysicalStore::default();physical.install(relation,LayoutBinding::RECOVERY_ROW_STORE,NativeRelation::row_store(rows)).unwrap();let revision=kernel_revision::Revision::build(RevisionId::new(base),&context,&registry,kernel_model::DatabaseState{model,..Default::default()}).unwrap();let bundle=RuntimeRevisionBundle::build(revision,physical,BTreeMap::from([(relation,LayoutBinding::RECOVERY_ROW_STORE)]),&[],&registry).unwrap();let storage=RuntimeStorageOptions::new(if mode==0{RuntimeDurabilityBackend::Directory}else{RuntimeDurabilityBackend::SingleFile}).with_encryption(encryption.clone());let full=DurableRuntime::create_with_storage_options(bundle,&file,&registry,&storage).unwrap();full.checkpoint().unwrap();drop(full);
+-        let marker=dir.with_extension("marker1107");let mut child=Command::new(std::env::current_exe().unwrap()).arg("--exact").arg("tests::cont1107_nonlinear_crash_worker").arg("--nocapture").env("CFMD_QUERY_WORKER1107","1").env("CFMD_QUERY_FILE1107",&file).env("CFMD_QUERY_MODE1107",mode.to_string()).env("CFMD_QUERY_BASE1107",base.to_string()).env("CFMD_NATIVE_MIGRATION_FAULT630",point).env("CFMD_NATIVE_MIGRATION_FAULT_ATTEMPT1107","1").env("CFMD_NATIVE_MIGRATION_MARKER630",&marker).spawn().unwrap();let deadline=std::time::Instant::now()+std::time::Duration::from_secs(40);
++        let marker=dir.with_extension("marker1107");let mut cmd=Command::new(std::env::current_exe().unwrap());if parked{cmd.env("CFMD_QUERY_PARKED1108","1");}let mut child=cmd.arg("--exact").arg("tests::cont1107_nonlinear_crash_worker").arg("--nocapture").env("CFMD_QUERY_WORKER1107","1").env("CFMD_QUERY_FILE1107",&file).env("CFMD_QUERY_MODE1107",mode.to_string()).env("CFMD_QUERY_BASE1107",base.to_string()).env("CFMD_NATIVE_MIGRATION_FAULT630",point).env("CFMD_NATIVE_MIGRATION_FAULT_ATTEMPT1107","1").env("CFMD_NATIVE_MIGRATION_MARKER630",&marker).spawn().unwrap();let deadline=std::time::Instant::now()+std::time::Duration::from_secs(40);
+         while !marker.is_file(){if let Some(status)=child.try_wait().unwrap(){panic!("nonlinear worker exited before {mode}/{point}: {status}");}if std::time::Instant::now()>=deadline{child.kill().unwrap();child.wait().unwrap();panic!("nonlinear crash timeout {mode}/{point}");}std::thread::sleep(std::time::Duration::from_millis(5));}child.kill().unwrap();child.wait().unwrap();std::fs::remove_file(marker).unwrap();
+-        let committed=point=="after_commit";let cold=if mode==0{DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_rowless_authority(&file).unwrap()}else{DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_single_file_rowless_authority558(&file,&encryption).unwrap()};let head=cold.snapshot().unwrap();assert_eq!(head.revision_id(),RevisionId::new(base+1+u64::from(committed)));assert_eq!(head.source_semantic_context460().schema.revision,if committed{SchemaRevisionId::new(base+50)}else{context.schema.revision});let leaf=head.physical_direct_root().relation(if committed{sid(base+50)}else{relation}).unwrap();let mut expected=(0..700).map(cont1107_crash_row).collect::<Vec<_>>();if committed{expected.extend(expected.clone());assert!(leaf.occurrence().occurrence_handles_in_logical_order().windows(2).any(|p|p[0]>p[1]));}assert_eq!(leaf.ordered().unwrap().into_iter().map(|(_,r)|r).collect::<Vec<_>>(),expected);cont1089_verify_semantic_oracle(head.root(),&registry);drop(head);drop(cold);if mode==0{std::fs::remove_dir_all(&file).unwrap()}else{std::fs::remove_file(&file).unwrap()};println!("CONT1107_RESIDUAL_CRASH,{mode},{point},PASS");
++        let committed=point=="after_commit";let cold=if mode==0{DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_rowless_authority(&file).unwrap()}else{DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_single_file_rowless_authority558(&file,&encryption).unwrap()};let head=cold.snapshot().unwrap();assert_eq!(head.revision_id(),RevisionId::new(base+1+u64::from(committed)));assert_eq!(head.source_semantic_context460().schema.revision,if committed{SchemaRevisionId::new(base+50)}else{context.schema.revision});let leaf=head.physical_direct_root().relation(if committed{sid(base+50)}else{relation}).unwrap();let mut expected=(0..700).map(cont1107_crash_row).collect::<Vec<_>>();if committed{expected.extend(expected.clone());assert!(leaf.occurrence().occurrence_handles_in_logical_order().windows(2).any(|p|p[0]>p[1]));}assert_eq!(leaf.ordered().unwrap().into_iter().map(|(_,r)|r).collect::<Vec<_>>(),expected);cont1089_verify_semantic_oracle(head.root(),&registry);drop(head);drop(cold);if mode==0{std::fs::remove_dir_all(&file).unwrap()}else{std::fs::remove_file(&file).unwrap()};println!("CONT1107_RESIDUAL_CRASH,{mode},{point},parked={parked},PASS");
+     }}
+ }
+ 
+@@ -23256,3 +23291,244 @@
+     let complement=DurableMigrationComplement::from_capsule(kernel_lens::ComplementCapsule{source_schema:context.schema.revision,target_schema:target.schema.revision,lens_spec:kernel_lens::LensSpecId(sid(base+51)),semantic_pins:kernel_lens::SemanticManifestId(sid(base+52)),encoding_version:1,complement:Value::Unit},kernel_lens::ComplementRetention::Forever);let mut attempts=0;let mut work_spent=0;
+     native.test_migrate_schema_progress1091(ClientTransactionId::new(u128::from(base+60)),&context,&program,&complement,2,|attempt,candidate|{attempts+=1;let leaf=candidate.target.physical_direct_root().relation(out).unwrap();assert_eq!(leaf.occurrence().occurrence_count(),n+attempt);if attempt==0{let (_,before,ready)=native.test_nonlinear_lease1107().unwrap();assert!(ready);let effect=native.issue_source_issued_finite_effect657(RevisionId::new(base),RevisionId::new(base+1),&[crate::SourceIssuedFiniteRelationEdit657{relation:left,removed:vec![],updated:vec![],created:vec![vec![Value::I64(7)]]}]).unwrap();native.commit_source_issued_finite655(ClientTransactionId::new(u128::from(base+61)),&effect).unwrap();work_spent=before-native.test_nonlinear_lease1107().unwrap().1;assert!(work_spent>0&&work_spent<100);}else{let source=candidate.source.physical_root_for_test588();let reader=PinnedDirectRelationRead::bind(&source,source.revision()).unwrap();assert_eq!(leaf.ordered().unwrap().into_iter().map(|(_,r)|r).collect::<Vec<_>>(),expr.evaluate(&reader,&context,&registry).unwrap().into_rows());}}).unwrap();assert_eq!(attempts,2);drop(native);let cold=DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_rowless_authority(&dir).unwrap();let head=cold.snapshot().unwrap();assert_eq!(head.revision_id(),RevisionId::new(base+2));assert_eq!(head.physical_direct_root().relation(out).unwrap().occurrence().occurrence_count(),n+1);cont1089_verify_semantic_oracle(head.root(),&registry);drop(head);drop(cold);std::fs::remove_dir_all(dir).unwrap();println!("CONT1107_SPARSE_JOIN,{n},work={work_spent},PASS");
+ }
++
++fn cont1108_exact_insert(
++    native: &DurableRuntime<kernel_revision::RowlessRevisionCandidate>,
++    context: &kernel_schema::SemanticContext,
++    registry: &kernel_semantics::SemanticRegistry,
++    relation: SemanticId,
++    source: RevisionId,
++    tx: u128,
++    value: i64,
++    after_candidate: impl FnOnce(),
++) -> Result<DurableRuntimeCommitOutcome, DurableRuntimeCommitError> {
++    let delta = RelationDelta {
++        inserted: vec![vec![Value::I64(value)]], removed: vec![],
++        result_type: RelExpr::Scan(relation).typecheck(context, registry).unwrap(),
++    };
++    native.test_commit_exact_prepared1108(
++        ClientTransactionId::new(tx), source, context.revision(),
++        &[RevisionRelationMutation { relation, delta: &delta, object_field_writes: &[],
++            authorization: kernel_durability::DurableRelationAuthorization::default() }],
++        &DurableModelDelta::default(), after_candidate,
++    )
++}
++
++#[test]
++fn cont1108_exact_ingress_rolling_certified_prefixes() {
++    for mode in 0..3_u64 {
++        let (context, registry, left, right, _) = two_relation_context();
++        let base = 1_108_000 + 100 * mode;
++        let out = sid(base + 50);
++        let expression = RelExpr::Union { left: Box::new(RelExpr::Scan(left)), right: Box::new(RelExpr::Scan(right)) };
++        let ty = expression.typecheck(&context, &registry).unwrap();
++        let mut target = context.clone();
++        target.schema = Schema::new(SchemaRevisionId::new(base + 50));
++        target.schema.define_relation(RelationDef { id: out, columns: ty.columns, semantics: ty.semantics }).unwrap();
++        let program = kernel_transport::SchemaMigrationProgram::new(target.clone(), vec![], vec![
++            kernel_transport::MigrationRelationRewrite::Query(kernel_transport::RelationRewrite { target_relation: out, transform: expression.clone() })]);
++        let dir = durable_test_dir(&format!("cont1108-rolling-{mode}"));
++        let file = if mode == 0 { dir.clone() } else { dir.with_extension("cfmd") };
++        let encryption = if mode == 2 { kernel_durability::StorageEncryption::aes256_gcm_siv(kernel_durability::StorageEncryptionKey::try_new([0x58; 32]).unwrap()) } else { kernel_durability::StorageEncryption::None };
++        let storage = RuntimeStorageOptions::new(if mode == 0 { RuntimeDurabilityBackend::Directory } else { RuntimeDurabilityBackend::SingleFile }).with_encryption(encryption.clone());
++        let row = |v| vec![Value::I64(v)];
++        let n = 4096;
++        let left_rows = (0..n).map(|v| row(v as i64)).collect::<Vec<_>>();
++        let right_rows = vec![row(-1), row(-2)];
++        let mut model = kernel_model::FiniteModel::default();
++        let mut physical = PhysicalStore::default();
++        let mut layouts = BTreeMap::new();
++        for (relation, rows) in [(left, left_rows.clone()), (right, right_rows.clone())] {
++            model.relations.insert(relation, rows.clone());
++            physical.install(relation, LayoutBinding::RECOVERY_ROW_STORE, NativeRelation::row_store(rows)).unwrap();
++            layouts.insert(relation, LayoutBinding::RECOVERY_ROW_STORE);
++        }
++        let revision = kernel_revision::Revision::build(RevisionId::new(base - 1), &context, &registry, kernel_model::DatabaseState { model, ..Default::default() }).unwrap();
++        let bundle = RuntimeRevisionBundle::build(revision, physical, layouts, &[], &registry).unwrap();
++        let full = DurableRuntime::create_with_storage_options(bundle, &file, &registry, &storage).unwrap();
++        full.checkpoint().unwrap();
++        let native = full.into_rowless_authority().unwrap();
++        let complement = DurableMigrationComplement::from_capsule(kernel_lens::ComplementCapsule {
++            source_schema: context.schema.revision, target_schema: target.schema.revision,
++            lens_spec: kernel_lens::LensSpecId(sid(base + 51)), semantic_pins: kernel_lens::SemanticManifestId(sid(base + 52)), encoding_version: 1, complement: Value::Unit,
++        }, kernel_lens::ComplementRetention::Forever);
++        let initial = RevisionId::new(base - 1);
++        // The same durable HEAD must not authorize a preview produced before
++        // a new exact graph became the lease owner.
++        std::thread::scope(|scope| {
++            let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel(0);
++            let (resume_tx, resume_rx) = std::sync::mpsc::sync_channel(0);
++            let (rt, ctx, reg) = (&native, &context, &registry);
++            let mut worker = Some(scope.spawn(move || cont1108_exact_insert(rt, ctx, reg, right, initial,
++                u128::from(base + 70), -99, || { ready_tx.send(()).unwrap(); resume_rx.recv().unwrap(); })));
++            ready_rx.recv_timeout(std::time::Duration::from_secs(20)).unwrap();
++            let mut resume_tx = Some(resume_tx);
++            let cancelled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
++                native.test_migrate_schema_progress1107(ClientTransactionId::new(u128::from(base + 71)), &context, &program, &complement,
++                    || {}, |_, _| {
++                        let before = native.test_lease_remaining1098().unwrap();
++                        resume_tx.take().unwrap().send(()).unwrap();
++                        let result = worker.take().unwrap().join().unwrap();
++                        assert!(matches!(result, Err(DurableRuntimeCommitError::Runtime(PhysicalExecutionError::StalePreparedTransition))));
++                        assert_eq!(native.test_lease_remaining1098(), Some(before));
++                        assert_eq!(native.snapshot().unwrap().revision_id(), initial);
++                        std::panic::panic_any("cont1108_cancel_activation");
++                    }).unwrap();
++            }));
++            assert_eq!(cancelled.unwrap_err().downcast_ref::<&str>(), Some(&"cont1108_cancel_activation"));
++            assert!(native.test_lease_remaining1098().is_none());
++        });
++        // A preview pinned to the old lease may commit once that lease is
++        // cancelled, provided the actual source root/lineage is still HEAD.
++        std::thread::scope(|scope| {
++            let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel(0);
++            let (resume_tx, resume_rx) = std::sync::mpsc::sync_channel(0);
++            let (rt, ctx, reg) = (&native, &context, &registry);
++            let mut ready_tx = Some(ready_tx);
++            let mut resume_rx = Some(resume_rx);
++            let mut worker = None;
++            let cancelled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
++                native.test_migrate_schema_progress1107(ClientTransactionId::new(u128::from(base + 72)), &context, &program, &complement,
++                    || {}, |_, _| {
++                        let ready_tx = ready_tx.take().unwrap();
++                        let resume_rx = resume_rx.take().unwrap();
++                        worker = Some(scope.spawn(move || cont1108_exact_insert(rt, ctx, reg, right, initial,
++                            u128::from(base + 73), -3, || { ready_tx.send(()).unwrap(); resume_rx.recv().unwrap(); })));
++                        ready_rx.recv_timeout(std::time::Duration::from_secs(20)).unwrap();
++                        assert!(native.test_nonlinear_lease1107().unwrap().2);
++                        std::panic::panic_any("cont1108_cancel_retirement");
++                    }).unwrap();
++            }));
++            resume_tx.send(()).unwrap();
++            assert!(matches!(worker.take().unwrap().join().unwrap().unwrap(), DurableRuntimeCommitOutcome::Committed(_)));
++            assert_eq!(cancelled.unwrap_err().downcast_ref::<&str>(), Some(&"cont1108_cancel_retirement"));
++            assert!(native.test_lease_remaining1098().is_none());
++        });
++        assert_eq!(native.snapshot().unwrap().revision_id(), RevisionId::new(base));
++        println!("CONT1108_LEASE_LIFECYCLE,{mode},activation_stale,retirement_commit,cancelled_twice,PASS");
++        let old = native.snapshot().unwrap();
++        let mut attempts = 0;
++        let mut expected = Vec::new();
++        let mut prior: Option<Arc<crate::DirectRelationRoot>> = None;
++        let migration_tx = ClientTransactionId::new(u128::from(base + 60));
++        let outcome = native.test_migrate_schema_progress1091(migration_tx, &context, &program, &complement, 4, |attempt, candidate| {
++            attempts += 1;
++            let head = native.snapshot().unwrap().revision_id();
++            assert_eq!(head, RevisionId::new(base + attempt as u64));
++            assert_eq!(candidate.source.revision_id(), head);
++            let (cursor, _, ready) = native.test_nonlinear_lease1107().unwrap();
++            assert!(ready); assert_eq!(cursor, head);
++            let pinned = candidate.source.physical_root_for_test588();
++            let reader = PinnedDirectRelationRead::bind(&pinned, head).unwrap();
++            expected = expression.evaluate(&reader, &context, &registry).unwrap().into_rows();
++            let leaf = candidate.target.physical_direct_root().relation(out).unwrap();
++            assert_eq!(leaf.ordered().unwrap().into_iter().map(|(_, r)| r).collect::<Vec<_>>(), expected);
++            if let Some(previous) = &prior {
++                for handle in previous.occurrence().occurrence_handles_in_logical_order() {
++                    assert_eq!(previous.physical_id(handle), leaf.physical_id(handle));
++                }
++                assert!(leaf.occurrence().occurrence_handles_in_logical_order().windows(2).any(|w| w[0] > w[1]));
++            }
++            prior = Some(Arc::clone(leaf));
++            if attempt == 3 {
++                assert_eq!(native.test_durable_queue_depth1091(), 1);
++                return;
++            }
++            assert_eq!(native.test_durable_queue_depth1091(), 0, "intermediate prefix must leave FIFO open");
++            let before = native.test_lease_remaining1098().unwrap();
++            let tx = u128::from(base + 70 + attempt as u64);
++            let relation = if attempt == 1 { right } else { left };
++            let v = 10_000 + attempt as i64;
++            let start = std::time::Instant::now();
++            if attempt == 0 {
++                let stale = cont1108_exact_insert(&native, &context, &registry, relation, head, tx + 10, v + 99, || {
++                    assert_eq!(native.test_durable_queue_depth1091(), 0);
++                    assert!(matches!(cont1108_exact_insert(&native, &context, &registry, relation, head, tx, v, || {}).unwrap(), DurableRuntimeCommitOutcome::Committed(_)));
++                });
++                assert!(matches!(stale, Err(DurableRuntimeCommitError::Runtime(PhysicalExecutionError::StalePreparedTransition))), "{stale:?}");
++            } else if attempt == 1 {
++                let duplicate = cont1108_exact_insert(&native, &context, &registry, relation, head, tx, v, || {
++                    assert!(matches!(cont1108_exact_insert(&native, &context, &registry, relation, head, tx, v, || {}).unwrap(), DurableRuntimeCommitOutcome::Committed(_)));
++                }).unwrap();
++                assert!(matches!(duplicate, DurableRuntimeCommitOutcome::AlreadyCommitted { .. }));
++                let conflict = cont1108_exact_insert(&native, &context, &registry, relation, head, tx, v + 99, || {});
++                assert!(matches!(conflict, Err(DurableRuntimeCommitError::TransactionIdConflict { .. })));
++            } else {
++                assert!(matches!(cont1108_exact_insert(&native, &context, &registry, relation, head, tx, v, || {}).unwrap(), DurableRuntimeCommitOutcome::Committed(_)));
++            }
++            assert_eq!(native.test_lease_remaining1098().unwrap().0, before.0 - 1);
++            assert_eq!(native.test_nonlinear_lease1107().unwrap().0, RevisionId::new(head.raw() + 1));
++            println!("CONT1108_PREFIX,{mode},{attempt},writer_elapsed_ns={},PASS", start.elapsed().as_nanos());
++        }).unwrap();
++        assert!(matches!(outcome, DurableRuntimeCommitOutcome::Committed(_)));
++        assert_eq!(attempts, 4);
++        assert!(native.test_lease_remaining1098().is_none());
++        assert_eq!(old.revision_id(), RevisionId::new(base));
++        assert_eq!(old.physical_direct_root().relation(left).unwrap().occurrence().occurrence_count(), n);
++        let verify = |native: &DurableRuntime<kernel_revision::RowlessRevisionCandidate>| {
++            let snapshot = native.snapshot().unwrap();
++            assert_eq!(snapshot.revision_id(), RevisionId::new(base + 4));
++            assert_eq!(snapshot.physical_direct_root().relation(out).unwrap().ordered().unwrap().into_iter().map(|(_, r)| r).collect::<Vec<_>>(), expected);
++            cont1089_verify_semantic_oracle(snapshot.root(), &registry);
++        };
++        verify(&native); drop(old); drop(native);
++        let open = || if mode == 0 { DurableRuntime::open_rowless_authority(&file).unwrap() } else { DurableRuntime::open_single_file_rowless_authority558(&file, &encryption).unwrap() };
++        let cold = open(); verify(&cold); cold.checkpoint_rowless458().unwrap(); cold.compact_obsolete_generations_rowless456().unwrap(); drop(cold);
++        let cold = open(); verify(&cold); drop(cold);
++        if mode == 0 { std::fs::remove_dir_all(&file).unwrap(); } else { std::fs::remove_file(&file).unwrap(); }
++        println!("CONT1108_ROLLING,{mode},n={n},three_exact_prefixes,cold_compact,PASS");
++    }
++}
++
++#[test]
++fn cont1108_factorized_count_join_durable() {
++    for mode in 0..3_u64 {
++        let (context, registry, left, right, eq) = two_relation_context();
++        let base = 1_128_000 + mode*100;
++        let out = sid(base+50);
++        let join = RelExpr::JoinEq { left:Box::new(RelExpr::Scan(left)), right:Box::new(RelExpr::Scan(right)), left_column:0, right_column:0, equivalence:eq };
++        let expr = RelExpr::Group { input:Box::new(join), group_columns:vec![], group_equivalences:vec![], aggregate:kernel_query::AggregateSpec::Count { result_equivalence:eq } };
++        let ty=expr.typecheck(&context,&registry).unwrap();
++        let mut target=context.clone();target.schema=Schema::new(SchemaRevisionId::new(base+50));
++        target.schema.define_relation(RelationDef{id:out,columns:ty.columns,semantics:ty.semantics}).unwrap();
++        let program=kernel_transport::SchemaMigrationProgram::new(target.clone(),vec![],vec![kernel_transport::MigrationRelationRewrite::Query(kernel_transport::RelationRewrite{target_relation:out,transform:expr.clone()})]);
++        let dir=durable_test_dir(&format!("cont1108-count-join-{mode}"));
++        let file=if mode==0{dir.clone()}else{dir.with_extension("cfmd")};
++        let encryption=if mode==2{kernel_durability::StorageEncryption::aes256_gcm_siv(kernel_durability::StorageEncryptionKey::try_new([0x68;32]).unwrap())}else{kernel_durability::StorageEncryption::None};
++        let storage=RuntimeStorageOptions::new(if mode==0{RuntimeDurabilityBackend::Directory}else{RuntimeDurabilityBackend::SingleFile}).with_encryption(encryption.clone());
++        let n=768usize;let rows=vec![vec![Value::I64(7)];n];
++        let mut model=kernel_model::FiniteModel::default();let mut physical=PhysicalStore::default();let mut layouts=BTreeMap::new();
++        for relation in [left,right]{model.relations.insert(relation,rows.clone());physical.install(relation,LayoutBinding::RECOVERY_ROW_STORE,NativeRelation::row_store(rows.clone())).unwrap();layouts.insert(relation,LayoutBinding::RECOVERY_ROW_STORE);}
++        let revision=kernel_revision::Revision::build(RevisionId::new(base),&context,&registry,kernel_model::DatabaseState{model,..Default::default()}).unwrap();
++        let bundle=RuntimeRevisionBundle::build(revision,physical,layouts,&[],&registry).unwrap();
++        let full=DurableRuntime::create_with_storage_options(bundle,&file,&registry,&storage).unwrap();full.checkpoint().unwrap();let native=full.into_rowless_authority().unwrap();
++        let complement=DurableMigrationComplement::from_capsule(kernel_lens::ComplementCapsule{source_schema:context.schema.revision,target_schema:target.schema.revision,lens_spec:kernel_lens::LensSpecId(sid(base+51)),semantic_pins:kernel_lens::SemanticManifestId(sid(base+52)),encoding_version:1,complement:Value::Unit},kernel_lens::ComplementRetention::Forever);
++        let mut seen=0;let mut work=0;let mut handle=None;
++        native.test_migrate_schema_progress1091(ClientTransactionId::new(u128::from(base+60)),&context,&program,&complement,2,|attempt,candidate|{
++            seen+=1;
++            let leaf=candidate.target.physical_direct_root().relation(out).unwrap();
++            let expected=vec![vec![Value::I64((n*(n+attempt)) as i64)]];
++            assert_eq!(leaf.ordered().unwrap().into_iter().map(|(_,r)|r).collect::<Vec<_>>(),expected);
++            let h=leaf.occurrence().occurrence_handles_in_logical_order()[0];
++            if attempt==0{
++                handle=Some(h);
++                let before=native.test_nonlinear_lease1107().unwrap();assert!(before.2);
++                assert!(matches!(cont1108_exact_insert(&native,&context,&registry,left,RevisionId::new(base),u128::from(base+61),7,||{}).unwrap(),DurableRuntimeCommitOutcome::Committed(_)));
++                work=before.1-native.test_nonlinear_lease1107().unwrap().1;assert!(work>0&&work<32);
++            }else{
++                assert_eq!(attempt,1);assert_eq!(Some(h),handle);
++                let pinned=candidate.source.physical_root_for_test588();let reader=PinnedDirectRelationRead::bind(&pinned,pinned.revision()).unwrap();
++                assert_eq!(expr.evaluate(&reader,&context,&registry).unwrap().into_rows(),expected);
++            }
++        }).unwrap();assert_eq!(seen,2);drop(native);
++        let open=||if mode==0{DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_rowless_authority(&file).unwrap()}else{DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_single_file_rowless_authority558(&file,&encryption).unwrap()};
++        let verify=|rt:&DurableRuntime<kernel_revision::RowlessRevisionCandidate>|{
++            let head=rt.snapshot().unwrap();assert_eq!(head.revision_id(),RevisionId::new(base+2));
++            assert_eq!(head.physical_direct_root().relation(out).unwrap().ordered().unwrap().into_iter().map(|(_,r)|r).collect::<Vec<_>>(),vec![vec![Value::I64((n*(n+1)) as i64)]]);
++            cont1089_verify_semantic_oracle(head.root(),&registry);
++        };
++        let cold=open();verify(&cold);cold.checkpoint_rowless458().unwrap();cold.compact_obsolete_generations_rowless456().unwrap();drop(cold);let cold=open();verify(&cold);drop(cold);
++        if mode==0{std::fs::remove_dir_all(&file).unwrap()}else{std::fs::remove_file(&file).unwrap()};
++        println!("CONT1108_COUNT_JOIN_DURABLE,{mode},pairs={},edit_units={work},cold_compact,PASS",n*(n+1));
++    }
++}
+--- a/crates/kernel-query/src/differential_program/ordered_occurrence1105.rs
++++ b/crates/kernel-query/src/differential_program/ordered_occurrence1105.rs
+@@ -111,7 +111,7 @@
+     }
+ }
+ #[derive(Debug,Clone,Default)]
+-struct State{output:Output,left:Fibers,right:Fibers,sums:PersistentOrdMap<CanonicalRowKey,kernel_aggregate::ExactF64Sum>,ordered:Members,scan_frontier:usize}
++struct State{output:Output,left:Fibers,right:Fibers,sums:PersistentOrdMap<CanonicalRowKey,kernel_aggregate::ExactF64Sum>,ordered:Members,scan_frontier:usize,count_join:Option<Arc<CountJoinState1108>>}
+ #[derive(Debug,Clone)]
+ enum Linear {Pass,Project(Vec<usize>),EqConst(usize,Value,SemanticId),EqColumns(usize,usize,SemanticId),OrderConst(usize,Value,SemanticId,OrderComparison)}
+ impl Linear {
+@@ -127,7 +127,7 @@
+     }
+ }
+ #[derive(Debug,Clone)]
+-enum Op {Scan(SemanticId),Linear(NodeId,Linear,Option<KeySpec>),Union(NodeId,NodeId,Option<KeySpec>),Join(NodeId,NodeId,KeySpec,KeySpec),Blocker(NodeId,NodeId,KeySpec,KeySpec,bool),Group(NodeId,Vec<usize>,KeySpec,AggregateSpec),Top(NodeId,usize,SemanticId,OrderDirection,usize)}
++enum Op {Scan(SemanticId),Linear(NodeId,Linear,Option<KeySpec>),Union(NodeId,NodeId,Option<KeySpec>),Join(NodeId,NodeId,KeySpec,KeySpec),CountJoin(NodeId,NodeId,KeySpec,KeySpec),Blocker(NodeId,NodeId,KeySpec,KeySpec,bool),Group(NodeId,Vec<usize>,KeySpec,AggregateSpec),Top(NodeId,usize,SemanticId,OrderDirection,usize)}
+ fn lower(n:&RelDifferentialNode,id:NodeId,g:&PreparedRelGraph,ops:&mut BTreeMap<NodeId,Op>)->Result<bool,RelQueryError>{
+     let eqs=|i|g.result_type(i).map(|t|super::relation_column_equivalences(t).to_vec()).ok_or_else(invalid);
+     let set=|i|g.result_type(i).is_some_and(|t|matches!(t.semantics,RelationSemantics::Set{..}));
+@@ -145,7 +145,18 @@
+         RelDifferentialNode::JoinEq{left,right,result_expr,..}=>{let Some((a,b))=binary(left,right,ops)? else{return Ok(false)};let RelExpr::JoinEq{left_column,right_column,equivalence,..}=result_expr else{return Err(invalid())};Op::Join(a,b,KeySpec::Column(*left_column,*equivalence),KeySpec::Column(*right_column,*equivalence))},
+         RelDifferentialNode::AntiJoin{left,right,result_expr}=>{let Some((a,b))=binary(left,right,ops)? else{return Ok(false)};let RelExpr::AntiJoin{left_column,right_column,equivalence,..}=result_expr else{return Err(invalid())};Op::Blocker(a,b,KeySpec::Column(*left_column,*equivalence),KeySpec::Column(*right_column,*equivalence),true)},
+         RelDifferentialNode::Difference{left,right,..}=>{let Some((a,b))=binary(left,right,ops)? else{return Ok(false)};Op::Blocker(a,b,KeySpec::Row(eqs(a)?),KeySpec::Row(eqs(b)?),false)},
+-        RelDifferentialNode::Group{input,result_expr,..}=>{let Some(c)=unary(input,ops)? else{return Ok(false)};let RelExpr::Group{group_columns,group_equivalences,aggregate,..}=result_expr else{return Err(invalid())};Op::Group(c,group_columns.clone(),KeySpec::Group(group_columns.clone(),group_equivalences.clone()),aggregate.clone())},
++        RelDifferentialNode::Group{input,result_expr,..}=>{
++            let Some(c)=unary(input,ops)? else{return Ok(false)};
++            let RelExpr::Group{group_columns,group_equivalences,aggregate,..}=result_expr else{return Err(invalid())};
++            if group_columns.is_empty() && matches!(aggregate,AggregateSpec::Count{..}) && g.user_count(c)==Some(1) {
++                if let Some(Op::Join(a,b,lk,rk))=ops.get(&c).cloned() {
++                    ops.remove(&c);
++                    ops.insert(id,Op::CountJoin(a,b,lk,rk));
++                    return Ok(true);
++                }
++            }
++            Op::Group(c,group_columns.clone(),KeySpec::Group(group_columns.clone(),group_equivalences.clone()),aggregate.clone())
++        },
+         RelDifferentialNode::TopKWithTies{input,result_expr,..}=>{let Some(c)=unary(input,ops)? else{return Ok(false)};let RelExpr::TopKWithTies{column,ordering,direction,k,..}=result_expr else{return Err(invalid())};Op::Top(c,*column,*ordering,*direction,*k)},
+     };ops.insert(id,op);Ok(true)
+ }
+@@ -165,6 +176,49 @@
+         for d in dr{if let Some(r)=if after{&d.after}else{&d.before}{if let Some(bucket)=left.get(&rk.key(&r.row,ctx,reg)?){work.charge(bucket.len())?;for (_,l) in bucket.iter(){if changed.contains(&l.identity){continue}let e=pair(node,l,r);out.insert(e.identity.clone(),after.then_some(e));}}}}
+     }Ok(out)
+ }
++/// A global Count consumes the product measure of each equality fiber,
++/// never its pairs. The ordinary child nodes still certify exact occurrences.
++#[derive(Debug,Clone,Default)]
++struct CountJoinState1108 {
++    left: PersistentOrdMap<CanonicalRowKey,usize>,
++    right: PersistentOrdMap<CanonicalRowKey,usize>,
++    total: kernel_aggregate::ExactCount,
++}
++fn count_join_edits1108(counts:&mut PersistentOrdMap<CanonicalRowKey,usize>,delta:&Delta,
++    spec:&KeySpec,ctx:&SemanticContext,reg:&SemanticRegistry,work:&mut OccurrenceWork1105,
++    touched:&mut BTreeSet<CanonicalRowKey>)->Result<(),RelQueryError>{
++    for after in [false,true] {
++        for edit in delta {
++            let Some(entry)=(if after{&edit.after}else{&edit.before}) else{continue};
++            work.charge(1)?;
++            let key=spec.key(&entry.row,ctx,reg)?;
++            let old=counts.get(&key).copied().unwrap_or(0);
++            let next=if after{old.checked_add(1)}else{old.checked_sub(1)}.ok_or_else(invalid)?;
++            if next==0 {counts.remove(&key);} else {counts.insert(key.clone(),next);}
++            touched.insert(key);
++        }
++    }
++    Ok(())
++}
++fn count_join1108(state:&mut CountJoinState1108,node:NodeId,dl:&Delta,dr:&Delta,lk:&KeySpec,rk:&KeySpec,
++    ctx:&SemanticContext,reg:&SemanticRegistry,work:&mut OccurrenceWork1105)->Result<Desired,RelQueryError>{
++    let _phase=cfmd_allocator::AllocationPhase::start("query1108_count_join_fibers");
++    let old_left=state.left.clone();let old_right=state.right.clone();
++    let mut touched=BTreeSet::new();
++    count_join_edits1108(&mut state.left,dl,lk,ctx,reg,work,&mut touched)?;
++    count_join_edits1108(&mut state.right,dr,rk,ctx,reg,work,&mut touched)?;
++    let product=|l:&PersistentOrdMap<CanonicalRowKey,usize>,r:&PersistentOrdMap<CanonicalRowKey,usize>,key:&CanonicalRowKey| {
++        (l.get(key).copied().unwrap_or(0) as u128)*(r.get(key).copied().unwrap_or(0) as u128)
++    };
++    for key in touched {
++        work.charge(1)?;
++        state.total.remove_many(product(&old_left,&old_right,&key))?;
++        state.total.add_many(product(&state.left,&state.right,&key));
++    }
++    let value=Value::I64(state.total.finish_i64()?);
++    let identity=share(Derivation1105::Class(node,CanonicalRowKey::default()));
++    Ok(BTreeMap::from([(identity.clone(),Some(Entry{identity,order:share(OccurrenceOrder1105::Global),row:share(vec![value])}))]))
++}
+ fn cutoff(l:Option<&Members>,r:Option<&Members>,anti:bool)->Order{let n=r.map_or(0,Members::len);if n==0{return share(OccurrenceOrder1105::Minimum)}if anti{return share(OccurrenceOrder1105::Maximum)}l.and_then(|b|b.key_at_rank(n)).cloned().unwrap_or_else(||share(OccurrenceOrder1105::Maximum))}
+ fn blocker(state:&mut State,dl:&Delta,dr:&Delta,lk:&KeySpec,rk:&KeySpec,anti:bool,ctx:&SemanticContext,reg:&SemanticRegistry,work:&mut OccurrenceWork1105)->Result<Desired,RelQueryError>{
+     let oldl=state.left.clone();let oldr=state.right.clone();let mut keys=state.left.apply(dl,lk,ctx,reg,work)?;keys.extend(state.right.apply(dr,rk,ctx,reg,work)?);
+@@ -257,6 +311,11 @@
+                     let visits = delta[a].saturating_mul(mass[b]).saturating_add(delta[b].saturating_mul(mass[a])).saturating_mul(2);
+                     (mass[a].saturating_mul(mass[b]), visits, d.saturating_mul(2).saturating_add(visits.saturating_mul(2)))
+                 }
++                Op::CountJoin(a,b,..) => {
++                    let d=delta[a].saturating_add(delta[b]);
++                    let out=usize::from(d!=0);
++                    (1,out,d.saturating_mul(4).saturating_add(out))
++                }
+                 Op::Blocker(a,b,..) => {
+                     let d = delta[a].saturating_add(delta[b]);
+                     // Changed-key fibers are disjoint on each side of the transition.
+@@ -305,6 +364,7 @@
+             Op::Group(c,..)=>{let n=mass[&c];(n.max(1),n)},
+             Op::Union(a,b,..)=>{let n=mass[&a].saturating_add(mass[&b]);(n,n)},
+             Op::Join(a,b,..)=>(mass[&a].saturating_mul(mass[&b]),mass[&a].saturating_add(mass[&b])),
++            Op::CountJoin(a,b,..)=>(1,mass[&a].saturating_add(mass[&b])),
+             Op::Blocker(a,b,..)=>(mass[&a],mass[&a].saturating_add(mass[&b])),
+         };mass.insert(id,n);work=work.saturating_add(n.saturating_add(input).saturating_mul(8));}Ok(Some(work))
+     }
+@@ -363,6 +423,7 @@
+                 Op::Linear(c,linear,q)=>{let mut delta=Vec::new();for ch in deltas.get(c).ok_or_else(invalid)?{work.charge(1)?;delta.push(OccurrenceChange1105{before:ch.before.as_ref().map(|e|linear.entry(e,ctx,reg)).transpose()?.flatten(),after:ch.after.as_ref().map(|e|linear.entry(e,ctx,reg)).transpose()?.flatten()});}if let Some(spec)=q{quotient(&mut state,id,&delta,spec,ctx,reg,work)?}else{desires(&delta)}},
+                 Op::Union(a,b,q)=>{let mut delta=Vec::new();for (child,side) in [(*a,false),(*b,true)]{for ch in deltas.get(&child).ok_or_else(invalid)?{work.charge(1)?;delta.push(OccurrenceChange1105{before:ch.before.as_ref().map(|e|branch(id,side,e)),after:ch.after.as_ref().map(|e|branch(id,side,e))});}}if let Some(spec)=q{quotient(&mut state,id,&delta,spec,ctx,reg,work)?}else{desires(&delta)}},
+                 Op::Join(a,b,lk,rk)=>join(&mut state,id,deltas.get(a).ok_or_else(invalid)?,deltas.get(b).ok_or_else(invalid)?,lk,rk,ctx,reg,work)?,
++                Op::CountJoin(a,b,lk,rk)=>count_join1108(Arc::make_mut(state.count_join.get_or_insert_with(||share(Default::default()))),id,deltas.get(a).ok_or_else(invalid)?,deltas.get(b).ok_or_else(invalid)?,lk,rk,ctx,reg,work)?,
+                 Op::Blocker(a,b,lk,rk,anti)=>blocker(&mut state,deltas.get(a).ok_or_else(invalid)?,deltas.get(b).ok_or_else(invalid)?,lk,rk,*anti,ctx,reg,work)?,
+                 Op::Group(c,cols,spec,agg)=>group(&mut state,id,deltas.get(c).ok_or_else(invalid)?,cols,spec,agg,ctx,reg,work)?,
+                 Op::Top(c,col,ord,dir,k)=>top(&mut state,deltas.get(c).ok_or_else(invalid)?,*col,*ord,*dir,*k,ctx,reg,work)?,
+--- a/crates/kernel-query/src/parts/relational_tests.rs
++++ b/crates/kernel-query/src/parts/relational_tests.rs
+@@ -7232,6 +7232,40 @@
+     }
+ 
+     #[test]
++    fn cont1108_count_join_factorized_work() {
++        let (context,registry,eq,left,right)=setup();
++        let count_eq=SemanticId::new(101);
++        let join=RelExpr::JoinEq{left:Box::new(RelExpr::Scan(left)),right:Box::new(RelExpr::Scan(right)),left_column:0,right_column:0,equivalence:eq};
++        let expr=RelExpr::Group{input:Box::new(join),group_columns:vec![],group_equivalences:vec![],aggregate:AggregateSpec::Count{result_equivalence:count_eq}};
++        let program=Arc::new(RelDifferentialProgram::compile(&expr,&context,&registry).unwrap());
++        let n=4096usize;
++        let h=|slot|StableRowHandle{slot,generation:0};
++        let row=|s:&str|vec![Value::Text(s.into()),Value::I64(7)];
++        let inputs=BTreeMap::from([(left,(0..n).map(|i|(h(i),row("A"))).collect()),(right,(0..n).map(|i|(h(i),row("a"))).collect())]);
++        let counts=BTreeMap::from([(left,n),(right,n)]);
++        let bound=OrderedOccurrenceGraph1105::initial_work_bound(&program,&counts).unwrap().unwrap();
++        assert!(bound<200_000);
++        let mut initial=OccurrenceWork1105::new(bound);
++        let graph=OrderedOccurrenceGraph1105::build(program.clone(),&inputs,&registry,&mut initial).unwrap().unwrap();
++        let total=|g:&OrderedOccurrenceGraph1105|g.occurrences().next().unwrap().row[0].clone();
++        assert_eq!(graph.len(),1);assert_eq!(total(&graph),Value::I64((n*n) as i64));
++        let handle=graph.placed_occurrences1106().next().unwrap().0;
++        let edits=BTreeMap::from([(left,vec![ScanOccurrenceChange1105{handle:h(0),before:Some(row("A")),after:Some(row("b"))}]),(right,vec![ScanOccurrenceChange1105{handle:h(n),before:None,after:Some(row("B"))}])]);
++        let plan=OccurrenceAdmissionPlan1107::compile(&program).unwrap().unwrap();
++        let bound=plan.bound(&BTreeMap::from([(left,n),(right,n+1)]),&BTreeMap::from([(left,1),(right,1)])).unwrap();
++        let mut work=OccurrenceWork1105::new(bound.work);
++        let (next,delta)=graph.advance(&edits,&registry,&mut work).unwrap();
++        assert_eq!(total(&next),Value::I64(((n-1)*n+1) as i64));assert_eq!(delta.len(),1);
++        assert_eq!(next.placed_occurrences1106().next().unwrap().0,handle);
++        assert_eq!(total(&graph),Value::I64((n*n) as i64));
++        assert!(work.used()<32);
++        let mut empty=OccurrenceWork1105::new(16);
++        let empty=OrderedOccurrenceGraph1105::build(program,&BTreeMap::from([(left,vec![]),(right,vec![])]),&registry,&mut empty).unwrap().unwrap();
++        assert_eq!(total(&empty),Value::I64(0));
++        println!("CONT1108_COUNT_JOIN,{n},pairs={},bootstrap_units={},edit_units={},bound={},PASS",n*n,initial.used(),work.used(),bound.work);
++    }
++
++    #[test]
+     fn cont1105_group_sum_empty_representative_and_generation() {
+         let (mut ctx,mut reg,text_eq,rel,_)=setup();let eq=SemanticId::new(6500);
+         ctx.environment.pin_module(eq,reg.install_equivalence(EquivalenceModule::F64Bitwise));

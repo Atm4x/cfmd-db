@@ -1,0 +1,999 @@
+--- a/PASS653_START_HERE.md
++++ b/PASS653_START_HERE.md
+@@ -1,3 +1,7 @@
++# CFMD PASS653 — CONT1102: total Bag Query lineage and source-bound durable formation
++
++Main 6/7; B0/1; B00–B12 0/13, B07 FAIL B10 OPEN 11 PARTIAL. No gate promotion. Typed total Bag Scan/Project keeps source occurrence handles/frontier with target birth epoch; live exact causal suffix and independent cold Query admission use the same identity contract. Narrow fixed-width scalar Query positive-credit lease without materializations. Common durable descriptor/lineage formation split from the sole publisher; ordinary finite commit builds against a pinned source outside FIFO and revalidates HEAD, txid, lineage and admission before PREPARE. Other Query classes, general exact/mixed formation, full crash recertification and proven bounded writer pause remain OPEN. Evidence: docs/status/pass653/evidence/cont1102/. Deferred consuming batch preserved.
++
+ # CFMD PASS653 — CONT1101: native B1 rank/select and finite issuer formation
+ 
+ Main 6/7; B0/1; B00–B12 0/13, B07 FAIL B10 OPEN 11 PARTIAL. No gate promotion. Direct cardinality-augmented B1 handle tree replaces slot-page directory and rank-prefix cache. Exact finite issuer forms against a pinned root outside FIFO/birth locks; stale completion rejected. Oversized finite effect lower-bound admission parks before candidate reissuance; exact record charging unchanged. Retired migration owners released after FIFO/lease. Arbitrary Query identity/order, mixed lease, remaining bounded formation and whole-chain crash recertification OPEN. Evidence: docs/status/pass653/evidence/cont1101/. Deferred consuming batch preserved.
+--- a/crates/kernel-plan/src/direct_relation_root.rs
++++ b/crates/kernel-plan/src/direct_relation_root.rs
+@@ -70,7 +70,7 @@
+ 
+     /// Net positional reference-index edit from the same admitted Physical/B1
+     /// prefix. RowLocal and Passthrough preserve numerical handles and append
+-    /// fresh births. Query slices have no such certificate.
++    /// fresh births. Total Bag Query projections carry the same occurrence-order certificate.
+     pub(crate) fn semantic_delta_from_prior1089(
+         &self, prior: &Self, suffix: &[Arc<kernel_durability::DurableRevisionEffectRecord>],
+     ) -> Result<Option<Vec<MigrationSemanticDelta1089, cfmd_allocator::NativeAllocation>>, PhysicalExecutionError> {
+@@ -120,7 +120,10 @@
+             let original = match self.transport.relation_slice(relation).ok_or_else(invalid)? {
+                 kernel_transport::MigrationRelationSlice::Passthrough { relation } => relation,
+                 kernel_transport::MigrationRelationSlice::RowLocal { source_relation, .. } => source_relation,
+-                kernel_transport::MigrationRelationSlice::Query { .. } => return Ok(None),
++                kernel_transport::MigrationRelationSlice::Query { .. } => match self.transport.total_bag_query1102(relation) {
++                    Some(plan) => plan.source_relation(),
++                    None => return Ok(None),
++                },
+             };
+             let before = prior.target.relation(relation).ok_or_else(invalid)?;
+             let after = self.target.relation(relation).ok_or_else(invalid)?;
+@@ -255,7 +258,7 @@
+ 
+     /// Advance the admitted target Physical/B1 owner using the exact source causal prefix.
+     /// Numeric handles and frontier survive RowLocal; semantic identity is epoch-scoped.
+-    fn catch_up_row_local1087(
++    fn catch_up_total_occurrences1102(
+         &self, source: &DirectRelationSetRoot, source_relation: SemanticId, relation: SemanticId,
+         transport: &kernel_transport::SchemaMigrationTransport,
+         suffix: &[Arc<kernel_durability::DurableRevisionEffectRecord>], registry: &SemanticRegistry,
+@@ -268,9 +271,14 @@
+         if old.occurrence.occurrence_count() != target.occurrence.occurrence_count()
+             || old.occurrence.next_occurrence_slot() != target.occurrence.next_occurrence_slot() { return Err(invalid()); }
+         let mut cursor = self.source.revision();
++        let query = transport.total_bag_query1102(relation);
++        if query.as_ref().is_some_and(|plan| plan.source_relation() != source_relation) { return Err(invalid()); }
+         let project = |carrier: &kernel_model::Carrier| {
+-            transport.transform_row_local_slice(relation, carrier.relation_row().ok_or_else(invalid)?)
+-                .map_err(PhysicalExecutionError::MigrationTransport)
++            let row = carrier.relation_row().ok_or_else(invalid)?;
++            match &query {
++                Some(plan) => plan.project(row).map_err(PhysicalExecutionError::Query),
++                None => transport.transform_row_local_slice(relation, row).map_err(PhysicalExecutionError::MigrationTransport),
++            }
+         };
+         for record in suffix {
+             if record.source_revision != cursor || record.target_revision <= cursor
+@@ -3099,7 +3107,7 @@
+             let original = match &slice {
+                 MigrationRelationSlice::Passthrough { relation } => Some(*relation),
+                 MigrationRelationSlice::RowLocal { source_relation, .. } => Some(*source_relation),
+-                MigrationRelationSlice::Query { .. } => None,
++                MigrationRelationSlice::Query { .. } => transport.total_bag_query1102(relation).map(|plan| plan.source_relation()),
+             };
+             let unchanged = previous.and_then(|prior| {
+                 let original = original?;
+@@ -3138,7 +3146,7 @@
+                     MigrationRelationSlice::RowLocal { source_relation, .. } => {
+                         if let Some(prior) = previous {
+                             let records = suffix.ok_or(PhysicalExecutionError::InvalidRevisionTransition)?;
+-                            prior.catch_up_row_local1087(source, source_relation, relation, transport, records, registry)?
++                            prior.catch_up_total_occurrences1102(source, source_relation, relation, transport, records, registry)?
+                         } else {
+                             let pinned = source.pin_relation_epoch307(source_relation)?;
+                             let old = pinned.source();
+@@ -3156,15 +3164,37 @@
+                         }
+                     }
+                     MigrationRelationSlice::Query { .. } => {
+-                        let reader = crate::runtime_impl::PinnedDirectRelationRead::bind(source.as_ref(), source.revision())
+-                            .map_err(|_| PhysicalExecutionError::InvalidRevisionTransition)?;
+-                        let rows = transport.evaluate_query_slice_from_source(relation, &reader, registry)
+-                            .map_err(PhysicalExecutionError::MigrationTransport)?
+-                            .ok_or(PhysicalExecutionError::InvalidRevisionTransition)?.into_rows();
+-                        let occurrence = RelationBaseWitness::build_from_borrowed_rows_with_schema_binding(
+-                            target_revision, relation, rows.iter(), |slot| Some(StableRowHandle { slot, generation: 0 }),
+-                            rel_type.clone(), target, registry, Some(&binding))?;
+-                        Self::install_migration_leaf1097(relation, layout, kind, rel_type.columns.len(), rows, occurrence)?
++                        if let Some(plan) = transport.total_bag_query1102(relation) {
++                            let original = plan.source_relation();
++                            if let Some(prior) = previous {
++                                let records = suffix.ok_or(PhysicalExecutionError::InvalidRevisionTransition)?;
++                                prior.catch_up_total_occurrences1102(source, original, relation, transport, records, registry)?
++                            } else {
++                                let pinned = source.pin_relation_epoch307(original)?;
++                                let old = pinned.source();
++                                let mut rows = Vec::with_capacity(old.occurrence().occurrence_count());
++                                old.visit_logical_rows(&mut |row| {
++                                    rows.push(plan.project(row)?);
++                                    Ok(())
++                                })?;
++                                let mut handles = old.occurrence().iter_occurrence_handles_in_logical_order();
++                                let occurrence = RelationBaseWitness::build_from_borrowed_rows_with_schema_binding(
++                                    target_revision, relation, rows.iter(), |_| handles.next(), rel_type.clone(),
++                                    target, registry, Some(&binding))?
++                                    .restore_checkpoint_frontier1048(old.occurrence().next_occurrence_slot())?;
++                                Self::install_migration_leaf1097(relation, layout, kind, rel_type.columns.len(), rows, occurrence)?
++                            }
++                        } else {
++                            let reader = crate::runtime_impl::PinnedDirectRelationRead::bind(source.as_ref(), source.revision())
++                                .map_err(|_| PhysicalExecutionError::InvalidRevisionTransition)?;
++                            let rows = transport.evaluate_query_slice_from_source(relation, &reader, registry)
++                                .map_err(PhysicalExecutionError::MigrationTransport)?
++                                .ok_or(PhysicalExecutionError::InvalidRevisionTransition)?.into_rows();
++                            let occurrence = RelationBaseWitness::build_from_borrowed_rows_with_schema_binding(
++                                target_revision, relation, rows.iter(), |slot| Some(StableRowHandle { slot, generation: 0 }),
++                                rel_type.clone(), target, registry, Some(&binding))?;
++                            Self::install_migration_leaf1097(relation, layout, kind, rel_type.columns.len(), rows, occurrence)?
++                        }
+                     }
+                 }
+             };
+@@ -3519,7 +3549,12 @@
+                 | kernel_transport::MigrationRelationSlice::RowLocal { source_relation: original, .. } => source
+                     .relation(*original).ok_or(PhysicalExecutionError::MissingRuntimeRelationBinding(*original))?
+                     .occurrence().next_occurrence_slot(),
+-                _ => ordered.len(),
++                kernel_transport::MigrationRelationSlice::Query { .. } => match transport.total_bag_query1102(relation) {
++                    Some(plan) => source.relation(plan.source_relation()).ok_or(
++                        PhysicalExecutionError::MissingRuntimeRelationBinding(plan.source_relation()))?
++                        .occurrence().next_occurrence_slot(),
++                    None => ordered.len(),
++                },
+             };
+             if u64::try_from(expected_frontier).ok() != Some(image.next_occurrence_slot) {
+                 return Err(PhysicalExecutionError::LogicalPhysicalStateMismatch(relation));
+@@ -3545,12 +3580,13 @@
+                             relation,
+                         ));
+                     }
+-                    (0..ordered.len())
+-                        .map(|slot| StableRowHandle {
+-                            slot,
+-                            generation: 0,
+-                        })
+-                        .collect()
++                    if let Some(plan) = transport.total_bag_query1102(relation) {
++                        source.relation(plan.source_relation()).ok_or(
++                            PhysicalExecutionError::MissingRuntimeRelationBinding(plan.source_relation()))?
++                            .occurrence().occurrence_handles_in_logical_order()
++                    } else {
++                        (0..ordered.len()).map(|slot| StableRowHandle { slot, generation: 0 }).collect()
++                    }
+                 }
+                 kernel_transport::MigrationRelationSlice::Passthrough {
+                     relation: source_relation,
+--- a/crates/kernel-plan/src/runtime_impl/bundle/rowless_durable370.rs
++++ b/crates/kernel-plan/src/runtime_impl/bundle/rowless_durable370.rs
+@@ -1,3 +1,18 @@
++struct PreparedNativeDurablePublication1102 {
++    prepared: PreparedRowlessVolatilePublication369,
++    descriptor: DurableRevisionDescriptor,
++    expected_intent: DurableTransactionIntent,
++    expected_change: kernel_durability::DurableRevisionChange,
++    source_births: Option<CheckpointCarrierOrigins382>,
++    next_births: Option<CheckpointCarrierOrigins382>,
++    relational_capsules: Vec<(u32, RelCausalCapsule)>,
++}
++
++struct PreparedFiniteCommit1102 {
++    publication: PreparedNativeDurablePublication1102,
++    deltas: Vec<(SemanticId, RelationDelta)>,
++}
++
+ 
+ #[derive(Default)]
+ struct SourceIssuedFiniteRows655 {
+@@ -547,39 +562,63 @@
+         births: &mut CheckpointCarrierOrigins382,
+         inverse_of: Option<kernel_durability::ClientIntentGuardDigest>,
+     ) -> Result<DurableRuntimeCommitReceipt, DurableRuntimeCommitError> {
+-        let source = self.snapshot()?;
+-        if source.revision_id() != effect.source_revision() {
++        let candidate = Self::prepare_finite_commit1102(
++            self.snapshot()?.root, births, transaction_id, effect, registry, inverse_of,
++        )?;
++        self.publish_finite_commit1102(candidate, registry, durability, births)
++    }
++
++    fn prepare_finite_commit1102(
++        source: Arc<RuntimeRevisionBundle<kernel_revision::RowlessRevisionCandidate>>,
++        births: &CheckpointCarrierOrigins382,
++        transaction_id: ClientTransactionId,
++        effect: &kernel_semantics::CarrierCommitEffect,
++        registry: &kernel_semantics::SemanticRegistry,
++        inverse_of: Option<kernel_durability::ClientIntentGuardDigest>,
++    ) -> Result<PreparedFiniteCommit1102, DurableRuntimeCommitError> {
++        let _phase = cfmd_allocator::AllocationPhase::start("finite1102_durable_candidate");
++        if source.revision.id() != effect.source_revision()
++            || !Arc::ptr_eq(&source.physical, &births.head) {
+             return Err(PhysicalExecutionError::StalePreparedTransition.into());
+         }
+         let groups = source_issued_finite_rows655(effect)?;
+         let edits = source_finite_views655(&groups);
+-        let deltas = source_finite_deltas655(
+-            &groups, source.root().revision.semantic_context(), registry,
+-        )?;
++        let deltas = source_finite_deltas655(&groups, source.revision.semantic_context(), registry)?;
+         let mutations = deltas.iter().map(|(relation, delta)| RevisionRelationMutation {
+             relation: *relation, delta,
+             object_field_writes: &[],
+             authorization: kernel_durability::DurableRelationAuthorization::default(),
+         }).collect::<Vec<_>>();
+-        let prepared = self.prepare_source_issued_mixed_volatile653(
+-            births, effect.target_revision(), &edits, registry, None,
++        let prepared = Self::prepare_source_issued_mixed_from_root1101(
++            source, births, effect.target_revision(), &edits, registry, None,
+         )?;
+-        let issued = prepared.candidate.historical
+-            .carrier_effect_at(effect.target_revision())
++        let issued = prepared.candidate.historical.carrier_effect_at(effect.target_revision())
+             .ok_or(PhysicalExecutionError::InvalidRevisionTransition)?;
+-        if issued != effect {
+-            return Err(PhysicalExecutionError::InvalidRevisionTransition.into());
+-        }
++        if issued != effect { return Err(PhysicalExecutionError::InvalidRevisionTransition.into()); }
+         let guard_digest = inverse_of.unwrap_or_else(|| kernel_durability::native_finite_ordinary_guard851(
+             effect.source_revision(), effect.target_revision(),
+         ));
+         let causal = SourceIssuedCausalAuthority432 {
+             guard_digest: Some(guard_digest), guard: None, relational: &[], formation: None,
+         };
+-        self.commit_prepared_source_native650(
+-            prepared, transaction_id, &mutations, effect.target_revision(),
+-            registry, None, durability, Some(births), None, None, Some(causal), None, None, true, None,
+-        )
++        let publication = Self::prepare_native_durable_publication1102(
++            prepared, transaction_id, &mutations, effect.target_revision(), registry,
++            None, Some(births), None, None, Some(causal), None, None, true, None,
++        )?;
++        Ok(PreparedFiniteCommit1102 { publication, deltas })
++    }
++
++    fn publish_finite_commit1102<D: RevisionDurability>(
++        &self, candidate: PreparedFiniteCommit1102, registry: &kernel_semantics::SemanticRegistry,
++        durability: &mut D, births: &mut CheckpointCarrierOrigins382,
++    ) -> Result<DurableRuntimeCommitReceipt, DurableRuntimeCommitError> {
++        let PreparedFiniteCommit1102 { publication, deltas } = candidate;
++        let mutations = deltas.iter().map(|(relation, delta)| RevisionRelationMutation {
++            relation: *relation, delta,
++            object_field_writes: &[],
++            authorization: kernel_durability::DurableRelationAuthorization::default(),
++        }).collect::<Vec<_>>();
++        self.publish_native_durable1102(publication, &mutations, registry, None, durability, Some(births))
+     }
+ 
+     /// One source-issued P09 Carrier successor and one model complement,
+@@ -641,7 +680,7 @@
+     #[allow(clippy::too_many_arguments)]
+     fn commit_prepared_source_native650<D: RevisionDurability>(
+         &self,
+-        mut prepared: PreparedRowlessVolatilePublication369,
++        prepared: PreparedRowlessVolatilePublication369,
+         transaction_id: ClientTransactionId,
+         mutations: &[RevisionRelationMutation<'_>],
+         target_revision: RevisionId,
+@@ -657,8 +696,32 @@
+         source_issued_finite656: bool,
+         retention807: Option<kernel_durability::RelationDataRetention805>,
+     ) -> Result<DurableRuntimeCommitReceipt, DurableRuntimeCommitError> {
+-        let mut births = births;
+-        if let Some(lineage) = births.as_deref() {
++        let publication = Self::prepare_native_durable_publication1102(
++            prepared, transaction_id, mutations, target_revision, registry, model_transition,
++            births.as_deref(), issued, original_client_mutations, causal, cascade,
++            remote_adoption569, source_issued_finite656, retention807,
++        )?;
++        self.publish_native_durable1102(publication, mutations, registry, model_transition, durability, births)
++    }
++
++    #[allow(clippy::too_many_arguments)]
++    fn prepare_native_durable_publication1102(
++        mut prepared: PreparedRowlessVolatilePublication369,
++        transaction_id: ClientTransactionId,
++        mutations: &[RevisionRelationMutation<'_>],
++        target_revision: RevisionId,
++        registry: &kernel_semantics::SemanticRegistry,
++        model_transition: Option<(&DurableModelDelta, &DurableModelDelta)>,
++        births: Option<&CheckpointCarrierOrigins382>,
++        issued: Option<&SourceIssuedSchemaReceipts410>,
++        original_client_mutations: Option<&[RevisionRelationMutation<'_>]>,
++        causal: Option<SourceIssuedCausalAuthority432<'_>>,
++        cascade: Option<(&kernel_durability::DurableCascadeOrigin, &DurableModelDelta)>,
++        remote_adoption569: Option<kernel_durability::DurableRemoteAdoption566>,
++        source_issued_finite656: bool,
++        retention807: Option<kernel_durability::RelationDataRetention805>,
++    ) -> Result<PreparedNativeDurablePublication1102, DurableRuntimeCommitError> {
++        if let Some(lineage) = births {
+             prepared.certify_previous_births383(lineage)?;
+         }
+         let mut descriptor = prepared.durable_descriptor370(
+@@ -1011,7 +1074,7 @@
+         // Pre-admit both old origins and new occurrence uniqueness before WAL.
+         // The exact origin overlay shares immutable pages; staging a private
+         // successor never clones the accumulated WAL tail or checkpoint basis.
+-        let mut next_births = births.as_deref().cloned();
++        let mut next_births = births.cloned();
+         if let Some(next) = next_births.as_mut() {
+             let target = Arc::clone(&prepared.candidate.physical);
+             let result = match certified_effect.as_ref() {
+@@ -1025,19 +1088,46 @@
+             })?;
+         }
+         descriptor.remote_adoption566 = remote_adoption569;
++        Ok(PreparedNativeDurablePublication1102 {
++            expected_intent: descriptor.intent.clone(), expected_change: descriptor.change.clone(),
++            descriptor, prepared, source_births: births.cloned(), next_births, relational_capsules,
++        })
++    }
++
++    fn publish_native_durable1102<D: RevisionDurability>(
++        &self, publication: PreparedNativeDurablePublication1102,
++        mutations: &[RevisionRelationMutation<'_>], registry: &kernel_semantics::SemanticRegistry,
++        model_transition: Option<(&DurableModelDelta, &DurableModelDelta)>,
++        durability: &mut D, births: Option<&mut CheckpointCarrierOrigins382>,
++    ) -> Result<DurableRuntimeCommitReceipt, DurableRuntimeCommitError> {
++        let PreparedNativeDurablePublication1102 { mut prepared, descriptor, expected_intent,
++            expected_change, source_births, next_births, relational_capsules } = publication;
++        let current = self.snapshot()?.root;
++        if !Arc::ptr_eq(&current, &prepared.source)
++            || !match (source_births.as_ref(), births.as_deref()) {
++                (Some(source), Some(live)) => source.same_authority1086(live),
++                (None, None) => true,
++                _ => false,
++            } {
++            return Err(PhysicalExecutionError::StalePreparedTransition.into());
++        }
++        let transaction_id = descriptor.transaction_id;
++        let source_revision = descriptor.source_revision;
++        let target_revision = descriptor.target_revision;
++        let transaction_epoch = descriptor.idempotency_epoch;
+         let durable_prepare = durability
+-            .prepare_deferred_owned(descriptor.clone())
++            .prepare_deferred_owned(descriptor)
+             .map_err(DurableRuntimeCommitError::PrepareDurability)?;
+         let receipt = if let Some(receipt) = durability
+             .prepared_causal_receipt(durable_prepare)
+             .map_err(DurableRuntimeCommitError::PrepareDurability)?
+         {
+-            if receipt.intent != descriptor.intent
+-                || receipt.change != descriptor.change
++            if receipt.intent != expected_intent
++                || receipt.change != expected_change
+                 || receipt.id != durable_prepare.revision_effect_id()
+                 || receipt.transaction_id != transaction_id
+-                || receipt.source_revision != descriptor.source_revision
+-                || receipt.target_revision != descriptor.target_revision
++                || receipt.source_revision != source_revision
++                || receipt.target_revision != target_revision
+                 || receipt.validate_identity().is_err()
+             {
+                 return Err(PhysicalExecutionError::InvalidRevisionTransition.into());
+@@ -1047,12 +1137,12 @@
+             Arc::new(DurableRevisionEffectRecord {
+                 id: durable_prepare.revision_effect_id(),
+                 prerequisites: BTreeSet::new(),
+-                transaction_epoch: descriptor.idempotency_epoch,
+-                transaction_id: descriptor.transaction_id,
+-                intent: descriptor.intent,
+-                change: descriptor.change,
+-                source_revision: descriptor.source_revision,
+-                target_revision: descriptor.target_revision,
++                transaction_epoch,
++                transaction_id,
++                intent: expected_intent,
++                change: expected_change,
++                source_revision,
++                target_revision,
+             })
+         };
+         if receipt.id != durable_prepare.revision_effect_id()
+--- a/crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs
++++ b/crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs
+@@ -789,8 +789,10 @@
+         if effect.is_empty() {
+             return Err(PhysicalExecutionError::InvalidRevisionTransition.into());
+         }
+-        let admitted = inverse_of.is_none() && source_fence.is_none() && received_fence.is_none();
+-        let mut store = self.durability.lock_mode1098(admitted).map_err(|_| {
++        if inverse_of.is_none() && source_fence.is_none() && received_fence.is_none() {
++            return self.commit_finite_prepared_observed1102(transaction_id, effect, || {});
++        }
++        let mut store = self.durability.lock_mode1098(false).map_err(|_| {
+             DurableRuntimeCommitError::PrepareDurability(DurabilityError::Poisoned)
+         })?;
+         let expected_guard851 = inverse_of.unwrap_or_else(|| kernel_durability::native_finite_ordinary_guard851(
+@@ -827,6 +829,32 @@
+                 return Err(PhysicalExecutionError::StalePreparedTransition.into());
+             }
+         }
++        if let Some(outcome) = Self::check_finite_head1102(&store, transaction_id, effect, expected_guard851)? {
++            return Ok(outcome);
++        }
++        let mut births = self.rowless_births.lock().map_err(|_| {
++            DurableRuntimeCommitError::PrepareDurability(DurabilityError::Poisoned)
++        })?;
++        let lineage = births.as_mut().ok_or(
++            PhysicalExecutionError::InvalidRevisionTransition,
++        )?;
++        let result = self.cell.commit_source_issued_finite_with_guard851(
++            transaction_id, effect, &self.registry, &mut store, lineage, inverse_of,
++        );
++        drop(births);
++        if result.as_ref().is_err_and(admission_exhausted1098) {
++            store.park1098();
++            return Err(PhysicalExecutionError::StalePreparedTransition.into());
++        }
++        let receipt = result?;
++        self.notify_finite_commit1102(effect);
++        Ok(DurableRuntimeCommitOutcome::Committed(receipt))
++    }
++
++    fn check_finite_head1102(
++        store: &kernel_durability::DurableRevisionStore, transaction_id: ClientTransactionId,
++        effect: &kernel_semantics::CarrierCommitEffect, expected_guard851: kernel_durability::ClientIntentGuardDigest,
++    ) -> Result<Option<DurableRuntimeCommitOutcome>, DurableRuntimeCommitError> {
+         if let Some(committed) = store.transaction_intent(transaction_id) {
+             let same = store.revision_effect_frontier(committed.target_revision())
+                 .is_some_and(|frontier| frontier.iter().any(|id| {
+@@ -844,9 +872,9 @@
+                     })
+                 }));
+             return if same {
+-                Ok(DurableRuntimeCommitOutcome::AlreadyCommitted {
++                Ok(Some(DurableRuntimeCommitOutcome::AlreadyCommitted {
+                     target_revision: committed.target_revision(),
+-                })
++                }))
+             } else {
+                 Err(DurableRuntimeCommitError::TransactionIdConflict {
+                     transaction_id,
+@@ -858,25 +886,67 @@
+         if store.requires_recovery() || store.durable_head() != effect.source_revision() {
+             return Err(PhysicalExecutionError::StalePreparedTransition.into());
+         }
+-        if admitted && !store.preflight_finite_effect1101(effect.mutations().len()) {
++        Ok(None)
++    }
++
++    pub(crate) fn commit_finite_prepared_observed1102(
++        &self, transaction_id: ClientTransactionId, effect: &kernel_semantics::CarrierCommitEffect,
++        after_candidate: impl FnOnce(),
++    ) -> Result<DurableRuntimeCommitOutcome, DurableRuntimeCommitError> {
++        if effect.is_empty() { return Err(PhysicalExecutionError::InvalidRevisionTransition.into()); }
++        let guard = kernel_durability::native_finite_ordinary_guard851(effect.source_revision(), effect.target_revision());
++        let lock_error = |_| DurableRuntimeCommitError::PrepareDurability(DurabilityError::Poisoned);
++        let (source, lineage) = {
++            let mut store = self.durability.lock_supported1098().map_err(lock_error)?;
++            if let Some(outcome) = Self::check_finite_head1102(&store, transaction_id, effect, guard)? {
++                return Ok(outcome);
++            }
++            if !store.preflight_finite_effect1101(effect.mutations().len()) {
++                store.park1098();
++                return Err(PhysicalExecutionError::StalePreparedTransition.into());
++            }
++            let births = self.rowless_births.lock().map_err(|_| {
++                DurableRuntimeCommitError::PrepareDurability(DurabilityError::Poisoned)
++            })?;
++            let lineage = births.as_ref().ok_or(PhysicalExecutionError::InvalidRevisionTransition)?;
++            let source = self.cell.snapshot()?.root;
++            if source.revision.id() != effect.source_revision() || !Arc::ptr_eq(&source.physical, &lineage.head) {
++                return Err(PhysicalExecutionError::StalePreparedTransition.into());
++            }
++            (source, lineage.clone())
++        };
++        let candidate = RuntimeRevisionCell::prepare_finite_commit1102(
++            Arc::clone(&source), &lineage, transaction_id, effect, &self.registry, None,
++        );
++        after_candidate();
++        // Candidate and source pins outlive this guard, including stale/park exits.
++        let mut store = self.durability.lock_supported1098().map_err(lock_error)?;
++        if let Some(outcome) = Self::check_finite_head1102(&store, transaction_id, effect, guard)? {
++            return Ok(outcome);
++        }
++        if !store.preflight_finite_effect1101(effect.mutations().len()) {
+             store.park1098();
+             return Err(PhysicalExecutionError::StalePreparedTransition.into());
+         }
+         let mut births = self.rowless_births.lock().map_err(|_| {
+             DurableRuntimeCommitError::PrepareDurability(DurabilityError::Poisoned)
+         })?;
+-        let lineage = births.as_mut().ok_or(
+-            PhysicalExecutionError::InvalidRevisionTransition,
+-        )?;
+-        let result = self.cell.commit_source_issued_finite_with_guard851(
+-            transaction_id, effect, &self.registry, &mut store, lineage, inverse_of,
+-        );
++        let live = births.as_mut().ok_or(PhysicalExecutionError::InvalidRevisionTransition)?;
++        if !Arc::ptr_eq(&self.cell.snapshot()?.root, &source) || !live.same_authority1086(&lineage) {
++            return Err(PhysicalExecutionError::StalePreparedTransition.into());
++        }
++        let result = self.cell.publish_finite_commit1102(candidate?, &self.registry, &mut store, live);
+         drop(births);
+         if result.as_ref().is_err_and(admission_exhausted1098) {
+             store.park1098();
+             return Err(PhysicalExecutionError::StalePreparedTransition.into());
+         }
+         let receipt = result?;
++        self.notify_finite_commit1102(effect);
++        Ok(DurableRuntimeCommitOutcome::Committed(receipt))
++    }
++
++    fn notify_finite_commit1102(&self, effect: &kernel_semantics::CarrierCommitEffect) {
+         let relations = effect.mutations().iter().filter_map(|mutation| {
+             match mutation.owner() {
+                 kernel_model::CarrierOwner::Relation(relation) => Some(relation),
+@@ -884,7 +954,6 @@
+             }
+         }).collect::<BTreeSet<_>>().into_iter().collect::<Vec<_>>();
+         self.revision_publication.notify_relations_published(&relations);
+-        Ok(DurableRuntimeCommitOutcome::Committed(receipt))
+     }
+ }
+ 
+@@ -3520,9 +3589,7 @@
+         if !(source.root().durable_physical_artifact_specs().iter().all(|a| matches!(a, DurablePhysicalArtifactSpec::RelationLayout { .. }))
+             && scalar(&source.source_semantic_context460().schema)
+             && scalar(&program.target().schema)
+-            && program.field_rewrites().is_empty()
+-            && program.relation_rewrites().iter().all(|rewrite|
+-                matches!(rewrite, kernel_transport::MigrationRelationRewrite::Rows(_)))) { return false; }
++            && program.field_rewrites().is_empty()) { return false; }
+         let Ok(transport) = program.verify(source.source_semantic_context460(), registry) else { return false; };
+         // Only the existing source-bound I64 AntiJoin/Count pair has a
+         // factorized output owner and an exact target-support retry. Generic
+@@ -3563,6 +3630,8 @@
+                     .zip(registry.compile_equivalence(transport.target(), *id).ok()).is_some_and(|(a,b)| a == b))
+             }
+             Some(kernel_transport::MigrationRelationSlice::RowLocal { .. }) => true,
++            Some(kernel_transport::MigrationRelationSlice::Query { .. }) =>
++                source.root().materializations().is_empty() && transport.total_bag_query1102(definition.id).is_some(),
+             _ => false,
+         })
+     }
+--- a/crates/kernel-plan/src/test_parts/segment_07.rs
++++ b/crates/kernel-plan/src/test_parts/segment_07.rs
+@@ -13190,7 +13190,7 @@
+             } else { RevisionId::new(base + 3) };
+             assert_eq!(issued.birth619(target_relation, handle), Some(expected_birth));
+             assert_eq!(issued.coordinates619(target_relation, handle), Some(&[][..]));
+-            if mode <= 1 { assert_eq!(handle, current_handles[rank]); }
++            assert_eq!(handle, current_handles[rank]);
+         }
+         assert_eq!(native.snapshot().unwrap().revision_id(), RevisionId::new(base + 2));
+         drop(issued);
+@@ -13326,7 +13326,7 @@
+             } else { RevisionId::new(base + 3) };
+             assert_eq!(issued.birth619(target_relation, handle), Some(expected_birth));
+             assert_eq!(issued.coordinates619(target_relation, handle), Some(&[][..]));
+-            if mode <= 1 { assert_eq!(handle, current_handles[rank]); }
++            assert_eq!(handle, current_handles[rank]);
+         }
+         assert_eq!(native.snapshot().unwrap().revision_id(), RevisionId::new(base + 2));
+         drop(issued);
+@@ -18780,8 +18780,11 @@
+             authorization: kernel_durability::DurableRelationAuthorization::default(),
+         }], &DurableModelDelta::default(), None, None, &[],
+     ).unwrap();
+-    assert_eq!(native.snapshot().unwrap().physical_direct_root().relation(source_relation)
+-        .unwrap().occurrence().next_occurrence_slot(), 3);
++    let before = native.snapshot().unwrap();
++    let before_leaf = before.physical_direct_root().relation(source_relation).unwrap();
++    assert_eq!(before_leaf.occurrence().next_occurrence_slot(), 3);
++    let expected_handles = before_leaf.occurrence().occurrence_handles_in_logical_order();
++    assert_eq!(expected_handles.iter().map(|h| h.slot).collect::<Vec<_>>(), vec![0,2]);
+     let program = kernel_transport::SchemaMigrationProgram::new(target_context.clone(), vec![],
+         vec![kernel_transport::MigrationRelationRewrite::Query(
+             kernel_transport::RelationRewrite {
+@@ -18803,8 +18806,11 @@
+         &program, &complement,
+     ).unwrap();
+     assert_eq!(native.source_head_occurrence_values713(&BTreeSet::from([target_relation]))
+-        .unwrap()[&target_relation].logical_order().iter()
+-        .map(|h| h.slot).collect::<Vec<_>>(), vec![0, 1]);
++        .unwrap()[&target_relation].logical_order(), expected_handles.as_slice());
++    let after = native.snapshot().unwrap();
++    let after_leaf = after.physical_direct_root().relation(target_relation).unwrap();
++    assert_eq!(after_leaf.occurrence().next_occurrence_slot(), 3);
++    assert!(after_leaf.row(kernel_types::StableRowHandle { slot: 1, generation: 0 }).is_none());
+     target_relation
+ }
+ 
+@@ -22369,3 +22375,275 @@
+         }
+     }
+ }
++
++#[test]
++fn cont1102_total_bag_query_two_optimistic_retries() {
++    cont1102_total_bag_query(64, 0, false);
++}
++
++#[test]
++fn cont1102_total_bag_query_positive_credit_all_profiles() {
++    for mode in 0..3 { cont1102_total_bag_query(4096, mode, true); }
++}
++
++#[test]
++#[ignore = "scale oracle"]
++fn cont1102_total_bag_query_positive_credit_scale() {
++    cont1102_total_bag_query(32768, 0, true);
++}
++
++fn cont1102_total_bag_query(n: usize, mode: u64, positive: bool) {
++    use crate::SourceIssuedFiniteRelationEdit657;
++    let base = 1_102_000 + mode * 100;
++    let dir = durable_test_dir(&format!("cont1102-total-bag-{n}-{mode}-{positive}"));
++    let file = if mode == 0 { dir.clone() } else { dir.with_extension("cfmd") };
++    let encryption = if mode == 2 {
++        kernel_durability::StorageEncryption::aes256_gcm_siv(kernel_durability::StorageEncryptionKey::try_new([0x12; 32]).unwrap())
++    } else { kernel_durability::StorageEncryption::None };
++    let (mut context, registry, source_relation) = planning_context();
++    let eq = sid(101);
++    let target_relation = sid(base + 50);
++    let mut schema = Schema::new(context.schema.revision);
++    schema.define_relation(RelationDef { id: source_relation, columns: vec![TypeExpr::Scalar(ScalarType::I64); 2],
++        semantics: RelationSemantics::Bag { column_equivalences: vec![eq; 2] } }).unwrap();
++    context.schema = schema;
++    let mut target_context = context.clone();
++    let mut target_schema = Schema::new(SchemaRevisionId::new(base + 50));
++    target_schema.define_relation(RelationDef { id: target_relation, columns: vec![TypeExpr::Scalar(ScalarType::I64)],
++        semantics: RelationSemantics::Bag { column_equivalences: vec![eq] } }).unwrap();
++    target_context.schema = target_schema;
++    let expr = RelExpr::Project { input: Box::new(RelExpr::Project { input: Box::new(RelExpr::Scan(source_relation)), columns: vec![1,0,1] }), columns: vec![2] };
++    let program = kernel_transport::SchemaMigrationProgram::new(target_context.clone(), vec![], vec![
++        kernel_transport::MigrationRelationRewrite::Query(kernel_transport::RelationRewrite { target_relation, transform: expr.clone() })]);
++    let transport = program.verify(&context, &registry).unwrap();
++    assert!(matches!(transport.relation_slice(target_relation), Some(kernel_transport::MigrationRelationSlice::Query { .. })));
++    assert_eq!(transport.total_bag_query1102(target_relation).unwrap().source_relation(), source_relation);
++    let row = |id: i64| vec![Value::I64(id), Value::I64(id.rem_euclid(5))];
++    let rows = (0..n as i64).map(row).collect::<Vec<_>>();
++    let mut model = kernel_model::FiniteModel::default();
++    model.relations.insert(source_relation, rows.clone());
++    let mut physical = PhysicalStore::default();
++    physical.install(source_relation, LayoutBinding::RECOVERY_ROW_STORE, NativeRelation::row_store(rows.clone())).unwrap();
++    let revision = kernel_revision::Revision::build(RevisionId::new(base), &context, &registry,
++        kernel_model::DatabaseState { model, ..Default::default() }).unwrap();
++    let bundle = RuntimeRevisionBundle::build(revision, physical, BTreeMap::from([(source_relation, LayoutBinding::RECOVERY_ROW_STORE)]), &[], &registry).unwrap();
++    let storage = RuntimeStorageOptions::new(if mode == 0 { RuntimeDurabilityBackend::Directory } else { RuntimeDurabilityBackend::SingleFile }).with_encryption(encryption.clone());
++    let full = DurableRuntime::create_with_storage_options(bundle, &file, &registry, &storage).unwrap();
++    full.checkpoint().unwrap();
++    let native = full.into_rowless_authority().unwrap();
++    let pinned = native.snapshot().unwrap();
++    let handles = pinned.physical_direct_root().relation(source_relation).unwrap().occurrence().occurrence_handles_in_logical_order();
++    let commit = |remove, update, create, txid| {
++        let head = native.snapshot().unwrap().revision_id();
++        let effect = native.issue_source_issued_finite_effect657(head, RevisionId::new(head.raw()+1), &[SourceIssuedFiniteRelationEdit657 {
++            relation: source_relation, removed: remove, updated: update, created: create,
++        }]).unwrap();
++        assert!(matches!(native.commit_source_issued_finite655(ClientTransactionId::new(u128::from(txid)), &effect).unwrap(), DurableRuntimeCommitOutcome::Committed(_)));
++    };
++    // A hole exists before initial construction. The deleted value is re-created
++    // after that construction, with a different stable identity but equal projection.
++    commit(vec![(handles[0], row(0))], vec![], vec![], base+1);
++    let complement = DurableMigrationComplement::from_capsule(kernel_lens::ComplementCapsule {
++        source_schema: context.schema.revision, target_schema: target_context.schema.revision,
++        lens_spec: kernel_lens::LensSpecId(sid(base+51)), semantic_pins: kernel_lens::SemanticManifestId(sid(base+52)),
++        encoding_version: 1, complement: Value::Unit,
++    }, kernel_lens::ComplementRetention::Forever);
++    let mut previous_placement = None;
++    let mut expected = None;
++    let mut attempts = 0;
++    let mut callback = |attempt: usize, candidate: &crate::runtime_impl::SourceNativeMigrationTarget618| {
++        attempts += 1;
++        let old = candidate.source.physical_root_for_test588();
++        let old_leaf = old.relation(source_relation).unwrap();
++        let new = candidate.target.physical_direct_root().relation(target_relation).unwrap();
++        let old_handles = old_leaf.occurrence().occurrence_handles_in_logical_order();
++        assert_eq!(new.occurrence().occurrence_handles_in_logical_order(), old_handles);
++        assert_eq!(new.occurrence().next_occurrence_slot(), old_leaf.occurrence().next_occurrence_slot());
++        assert!(new.row(handles[0]).is_none());
++        let reader = PinnedDirectRelationRead::bind(&old, old.revision()).unwrap();
++        let rows = expr.evaluate(&reader, &context, &registry).unwrap().into_rows();
++        assert_eq!(new.ordered().unwrap().into_iter().map(|(_,row)| row).collect::<Vec<_>>(), rows);
++        let oracle = crate::DirectRelationSetRoot::recover_source_native_migration393(&old, candidate.target.revision_id(), &target_context, &[], &candidate.images, &registry, &transport).unwrap();
++        assert_eq!(oracle.relation(target_relation).unwrap().occurrence(), new.occurrence());
++        if attempt == 0 {
++            let mut corrupted = candidate.images.clone();
++            corrupted[0].next_occurrence_slot -= 1;
++            assert!(crate::DirectRelationSetRoot::recover_source_native_migration393(&old, candidate.target.revision_id(), &target_context, &[], &corrupted, &registry, &transport).is_err());
++        }
++        cont1089_verify_semantic_oracle(&candidate.target, &registry);
++        let placement = new.physical_id(handles[3]).unwrap();
++        if let Some(previous) = previous_placement { assert_eq!(placement, previous, "survivor placement changed by dense reinstall"); }
++        previous_placement = Some(placement);
++        expected = Some((old_handles, rows, new.occurrence().next_occurrence_slot()));
++        if attempt == 0 {
++            let budget = native.test_lease_remaining1098();
++            assert_eq!(budget.is_some(), positive);
++            commit(vec![(handles[1], row(1))], vec![(handles[2], row(2), row(-2))], vec![row(0),row(5)], base+2);
++            if positive {
++                assert_eq!(native.test_lease_remaining1098().unwrap().0, budget.unwrap().0-1);
++                commit(vec![(handles[4],row(4))], vec![], vec![row(10)], base+3);
++                assert_eq!(native.test_lease_remaining1098().unwrap().0, budget.unwrap().0-2);
++            }
++        } else if attempt == 1 && !positive {
++            commit(vec![(handles[4],row(4))], vec![], vec![row(10)], base+3);
++        }
++    };
++    let txid = ClientTransactionId::new(u128::from(base+60));
++    let result = if positive { native.test_migrate_schema_progress1091(txid,&context,&program,&complement,2,&mut callback) }
++        else { native.test_migrate_schema_online1087(txid,&context,&program,&complement,4,&mut callback) }.unwrap();
++    assert!(matches!(result, DurableRuntimeCommitOutcome::Committed(_)));
++    assert_eq!(attempts, if positive {2} else {3});
++    let (expected_handles, expected_rows, expected_frontier) = expected.unwrap();
++    let verify = |runtime: &DurableRuntime<kernel_revision::RowlessRevisionCandidate>| {
++        let snapshot = runtime.snapshot().unwrap();
++        let leaf = snapshot.physical_direct_root().relation(target_relation).unwrap();
++        assert_eq!(leaf.occurrence().occurrence_handles_in_logical_order(), expected_handles);
++        assert_eq!(leaf.occurrence().next_occurrence_slot(), expected_frontier);
++        assert_eq!(leaf.ordered().unwrap().into_iter().map(|(_,r)|r).collect::<Vec<_>>(), expected_rows);
++        assert_eq!(snapshot.revision_id(), RevisionId::new(base+4));
++        for &h in &expected_handles { assert_eq!(runtime.cont408_live_birth_for_test(target_relation,h), Some(RevisionId::new(base+4))); }
++    };
++    verify(&native);
++    assert!(native.test_lease_remaining1098().is_none());
++    assert_eq!(pinned.physical_direct_root().relation(source_relation).unwrap().ordered().unwrap().into_iter().map(|(_,r)|r).collect::<Vec<_>>(),rows);
++    drop(pinned); drop(native);
++    let open = || if mode == 0 { DurableRuntime::open_rowless_authority(&file).unwrap() } else { DurableRuntime::open_single_file_rowless_authority558(&file,&encryption).unwrap() };
++    let cold = open(); verify(&cold);
++    cold.checkpoint_rowless458().unwrap(); cold.compact_obsolete_generations_rowless456().unwrap();
++    drop(cold); let cold = open(); verify(&cold); drop(cold);
++    if mode == 0 { std::fs::remove_dir_all(&file).unwrap(); } else { std::fs::remove_file(&file).unwrap(); }
++    println!("CONT1102_TOTAL_BAG,{n},{mode},{positive},PASS");
++}
++
++#[test]
++fn cont1102_finite_candidate_releases_fifo_and_rechecks_txid() {
++    let base = RevisionId::new(1_102_800);
++    let next = RevisionId::new(base.raw()+1);
++    let target = RevisionId::new(base.raw()+2);
++    let (context, registry, relation, _, source) = scan_runtime_bundle(base.raw(), 1_102_900, &[13]);
++    let directory = durable_test_dir("cont1102-unlocked-finite-candidate");
++    let native = DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::create_rowless_authority(source, &directory, &registry).unwrap();
++    let old = native.snapshot().unwrap();
++    let edits = |v| [crate::SourceIssuedFiniteRelationEdit657 { relation, removed: vec![], updated: vec![], created: vec![vec![Value::I64(v)]] }];
++    let effect = native.issue_source_issued_finite_effect657(base, next, &edits(8)).unwrap();
++    let winner = native.issue_source_issued_finite_effect657(base, next, &edits(7)).unwrap();
++    let stale_tx = ClientTransactionId::new(1_102_801);
++    let result = native.commit_finite_prepared_observed1102(stale_tx, &effect, || {
++        assert!(matches!(native.commit_source_issued_finite655(ClientTransactionId::new(1_102_802), &winner).unwrap(), DurableRuntimeCommitOutcome::Committed(_)));
++    });
++    assert!(matches!(result, Err(DurableRuntimeCommitError::Runtime(PhysicalExecutionError::StalePreparedTransition))), "{result:?}");
++    assert_eq!(old.revision_id(), base);
++    assert_eq!(old.physical_direct_root().relation(relation).unwrap().occurrence().occurrence_count(), 1);
++    let effect = native.issue_source_issued_finite_effect657(next, target, &edits(8)).unwrap();
++    let conflict = native.issue_source_issued_finite_effect657(next, target, &edits(99)).unwrap();
++    let tx = ClientTransactionId::new(1_102_803);
++    let duplicate = native.commit_finite_prepared_observed1102(tx, &effect, || {
++        assert!(matches!(native.commit_source_issued_finite655(tx, &effect).unwrap(), DurableRuntimeCommitOutcome::Committed(_)));
++    }).unwrap();
++    assert!(matches!(duplicate, DurableRuntimeCommitOutcome::AlreadyCommitted { target_revision } if target_revision == target));
++    assert!(matches!(native.commit_source_issued_finite655(tx, &conflict), Err(DurableRuntimeCommitError::TransactionIdConflict { .. })));
++    cont1089_verify_semantic_oracle(native.snapshot().unwrap().root(), &registry);
++    drop(old); drop(native);
++    let cold = DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_rowless_authority(&directory).unwrap();
++    let head = cold.snapshot().unwrap();
++    assert_eq!(head.revision_id(), target);
++    assert_eq!(head.source_semantic_context460(), &context);
++    assert_eq!(head.physical_direct_root().relation(relation).unwrap().ordered().unwrap().into_iter().map(|(_,r)|r).collect::<Vec<_>>(), vec![vec![Value::I64(13)],vec![Value::I64(7)],vec![Value::I64(8)]]);
++    assert!(matches!(cold.commit_source_issued_finite655(tx,&effect).unwrap(), DurableRuntimeCommitOutcome::AlreadyCommitted { .. }));
++    drop(head); drop(cold); std::fs::remove_dir_all(directory).unwrap();
++    println!("CONT1102_FINITE_PREPARED,stale,duplicate,conflict,cold,PASS");
++}
++
++#[test]
++#[cfg(target_os = "linux")]
++fn cont1102_query_lease_crash_worker() {
++    if std::env::var_os("CFMD_QUERY_LEASE_WORKER1102").is_none() { return; }
++    let file = std::path::PathBuf::from(std::env::var_os("CFMD_QUERY_LEASE_FILE1102").unwrap());
++    let mode = std::env::var("CFMD_QUERY_LEASE_MODE1102").unwrap().parse::<u64>().unwrap();
++    let base = std::env::var("CFMD_QUERY_LEASE_BASE1102").unwrap().parse::<u64>().unwrap();
++    let encryption = if mode == 2 { kernel_durability::StorageEncryption::aes256_gcm_siv(kernel_durability::StorageEncryptionKey::try_new([0x22;32]).unwrap()) } else { kernel_durability::StorageEncryption::None };
++    let native = if mode == 0 { DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_rowless_authority(&file).unwrap() } else { DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_single_file_rowless_authority558(&file,&encryption).unwrap() };
++    let old = native.snapshot().unwrap();
++    let context = old.source_semantic_context460().clone();
++    let relation = context.schema.relations().next().unwrap().id;
++    let target_relation = sid(base+50);
++    let def = context.schema.relation(relation).unwrap();
++    let mut target = context.clone();
++    let mut schema = Schema::new(SchemaRevisionId::new(base+50));
++    schema.define_relation(RelationDef { id: target_relation, columns: def.columns.clone(), semantics: def.semantics.clone() }).unwrap();
++    target.schema = schema;
++    let program = kernel_transport::SchemaMigrationProgram::new(target,vec![],vec![kernel_transport::MigrationRelationRewrite::Query(kernel_transport::RelationRewrite { target_relation, transform: RelExpr::Project { input: Box::new(RelExpr::Scan(relation)), columns: vec![0] } })]);
++    let complement = DurableMigrationComplement::from_capsule(kernel_lens::ComplementCapsule {
++        source_schema: context.schema.revision, target_schema: program.target().schema.revision,
++        lens_spec: kernel_lens::LensSpecId(sid(base+20)), semantic_pins: kernel_lens::SemanticManifestId(sid(base+21)), encoding_version: 1, complement: Value::Unit,
++    },kernel_lens::ComplementRetention::Forever);
++    let handle = old.physical_direct_root().relation(relation).unwrap().occurrence().occurrence_handles_in_logical_order()[0];
++    native.test_migrate_schema_progress1091(ClientTransactionId::new(u128::from(base+2)),&context,&program,&complement,2,|attempt,candidate| {
++        if attempt == 0 {
++            let credits = native.test_lease_remaining1098().expect("Query lease");
++            let effect = native.issue_source_issued_finite_effect657(RevisionId::new(base),RevisionId::new(base+1),
++                &[crate::SourceIssuedFiniteRelationEdit657 { relation, removed: vec![(handle,vec![Value::I64(7)])], updated: vec![], created: vec![vec![Value::I64(7)]] }]).unwrap();
++            native.commit_source_issued_finite655(ClientTransactionId::new(u128::from(base+1)),&effect).unwrap();
++            assert_eq!(native.test_lease_remaining1098().unwrap().0,credits.0-1);
++        } else {
++            assert_eq!(attempt,1);
++            assert_eq!(candidate.source.revision_id(),RevisionId::new(base+1));
++            assert!(candidate.target.physical_direct_root().relation(target_relation).unwrap().row(handle).is_none());
++        }
++    }).unwrap();
++    panic!("Query lease worker missed killpoint");
++}
++
++#[test]
++#[cfg(target_os = "linux")]
++fn cont1102_query_lease_staging_wal_crash_all_profiles() {
++    for mode in 0..3_u64 {
++        for (index,point) in ["extent_reserved","extent_partial","extent_staged","before_prepare","after_prepare","after_commit"].into_iter().enumerate() {
++            let base = 1_103_000+mode*1000+100*index as u64;
++            let dir = durable_test_dir(&format!("cont1102-query-lease-crash-{mode}-{point}"));
++            let file = if mode==0 { dir.clone() } else { dir.with_extension("cfmd") };
++            let encryption = if mode==2 { kernel_durability::StorageEncryption::aes256_gcm_siv(kernel_durability::StorageEncryptionKey::try_new([0x22;32]).unwrap()) } else { kernel_durability::StorageEncryption::None };
++            let (context,registry,relation) = planning_context();
++            let rows = vec![vec![Value::I64(7)];4096];
++            let mut model = kernel_model::FiniteModel::default(); model.relations.insert(relation,rows.clone());
++            let mut physical = PhysicalStore::default(); physical.install(relation,LayoutBinding::RECOVERY_ROW_STORE,NativeRelation::row_store(rows.clone())).unwrap();
++            let revision = kernel_revision::Revision::build(RevisionId::new(base),&context,&registry,kernel_model::DatabaseState { model,..Default::default() }).unwrap();
++            let bundle=RuntimeRevisionBundle::build(revision,physical,BTreeMap::from([(relation,LayoutBinding::RECOVERY_ROW_STORE)]),&[],&registry).unwrap();
++            let storage=RuntimeStorageOptions::new(if mode==0 { RuntimeDurabilityBackend::Directory } else { RuntimeDurabilityBackend::SingleFile }).with_encryption(encryption.clone());
++            let full=DurableRuntime::create_with_storage_options(bundle,&file,&registry,&storage).unwrap();full.checkpoint().unwrap();
++            let initial=full.snapshot().unwrap().physical_direct_root().relation(relation).unwrap().occurrence().occurrence_handles_in_logical_order();
++            drop(full);
++            let marker=dir.with_extension("marker1102");
++            let mut child=Command::new(std::env::current_exe().unwrap()).arg("--exact").arg("tests::cont1102_query_lease_crash_worker").arg("--nocapture")
++                .env("CFMD_QUERY_LEASE_WORKER1102","1").env("CFMD_QUERY_LEASE_FILE1102",&file)
++                .env("CFMD_QUERY_LEASE_MODE1102",mode.to_string()).env("CFMD_QUERY_LEASE_BASE1102",base.to_string())
++                .env("CFMD_NATIVE_MIGRATION_FAULT630",point).env("CFMD_NATIVE_MIGRATION_MARKER630",&marker).spawn().unwrap();
++            let deadline=std::time::Instant::now()+std::time::Duration::from_secs(40);
++            while !marker.is_file() {
++                if let Some(status)=child.try_wait().unwrap() { panic!("Query lease worker exited before {mode}/{point}: {status}"); }
++                if std::time::Instant::now()>=deadline { child.kill().unwrap();child.wait().unwrap();panic!("Query lease boundary timeout {mode}/{point}"); }
++                std::thread::sleep(std::time::Duration::from_millis(5));
++            }
++            child.kill().unwrap();child.wait().unwrap();std::fs::remove_file(marker).unwrap();
++            let committed=point=="after_commit";
++            let cold=if mode==0 { DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_rowless_authority(&file).unwrap() }
++                else { DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_single_file_rowless_authority558(&file,&encryption).unwrap() };
++            let head=cold.snapshot().unwrap();
++            assert_eq!(head.revision_id(),RevisionId::new(base+1+u64::from(committed)),"{mode}/{point}");
++            assert_eq!(head.source_semantic_context460().schema.revision,if committed {SchemaRevisionId::new(base+50)} else {context.schema.revision});
++            let leaf=head.physical_direct_root().relation(if committed {sid(base+50)} else {relation}).unwrap();
++            let handles=leaf.occurrence().occurrence_handles_in_logical_order();
++            assert_eq!(handles.len(),initial.len());
++            assert_eq!(&handles[..handles.len()-1],&initial[1..]);
++            assert!(!initial.contains(handles.last().unwrap()));
++            assert!(leaf.row(initial[0]).is_none());
++            assert_eq!(leaf.occurrence().next_occurrence_slot(),initial.len()+1);
++            assert_eq!(leaf.ordered().unwrap().into_iter().map(|(_,r)|r).collect::<Vec<_>>(),rows);
++            cont1089_verify_semantic_oracle(head.root(),&registry);
++            assert!(cold.test_lease_remaining1098().is_none());
++            drop(head);drop(cold);
++            if mode==0 {std::fs::remove_dir_all(&file).unwrap();} else {std::fs::remove_file(&file).unwrap();}
++            println!("CONT1102_QUERY_LEASE_CRASH,{mode},{point},PASS");
++        }
++    }
++}
+--- a/crates/kernel-transport/src/tests.rs
++++ b/crates/kernel-transport/src/tests.rs
+@@ -2627,3 +2627,40 @@
+     assert_eq!(two_fields.len(), 2);
+     assert_eq!(two_fields[0].0, stable_field.min(renamed_field));
+ }
++
++#[test]
++fn cont1102_total_bag_historical_transport_preserves_sparse_occurrences() {
++    use kernel_types::{RevisionId, StableRowHandle};
++    use kernel_model::{Carrier, Value};
++    use std::sync::Arc;
++    let mut registry = SemanticRegistry::default();
++    let eq = SemanticId::new(1_102_001);
++    let mut environment = SemanticEnvironment::new(SemanticEnvId::new(1_102_001));
++    environment.pin_module(eq, registry.install_equivalence(EquivalenceModule::I64Exact));
++    let source_relation = SemanticId::new(1_102_002);
++    let target_relation = SemanticId::new(1_102_003);
++    let context = |relation, rev| {
++        let mut schema = Schema::new(SchemaRevisionId::new(rev));
++        schema.define_relation(kernel_schema::RelationDef {
++            id: relation, columns: vec![TypeExpr::Scalar(ScalarType::I64)],
++            semantics: kernel_schema::RelationSemantics::Bag { column_equivalences: vec![eq] },
++        }).unwrap();
++        SemanticContext { schema, environment: environment.clone() }
++    };
++    let source = context(source_relation, 1_102_001);
++    let target = context(target_relation, 1_102_002);
++    let handles = [StableRowHandle { slot: 2, generation: 1 }, StableRowHandle { slot: 17, generation: 3 }];
++    let mut state = DatabaseState::default();
++    assert!(state.model.relations.insert_carriers(source_relation, handles.iter().map(|&h| Arc::new(Carrier::new_relation_occurrence(source_relation, Arc::new(vec![Value::I64(7)]), RevisionId::new(1), h, Arc::from([])))).collect()));
++    let revision = kernel_revision::Revision::build(RevisionId::new(2), &source, &registry, state).unwrap();
++    let program = SchemaMigrationProgram::new(target.clone(), vec![], vec![MigrationRelationRewrite::Query(RelationRewrite { target_relation, transform: RelExpr::Project { input: Box::new(RelExpr::Scan(source_relation)), columns: vec![0] } })]);
++    let transport = program.verify(&source, &registry).unwrap();
++    let successor = transport.transport_revision(&revision, RevisionId::new(3), &registry).unwrap();
++    let rows = successor.state().model.relations.get(&target_relation).unwrap();
++    assert_eq!(rows.len(), handles.len());
++    for (rank, &handle) in handles.iter().enumerate() {
++        let carrier = rows.carrier_at(rank).unwrap();
++        assert_eq!(carrier.occurrence(), handle);
++        assert_eq!(carrier.source_revision(), RevisionId::new(3));
++    }
++}
+--- a/crates/kernel-transport/src/typed.rs
++++ b/crates/kernel-transport/src/typed.rs
+@@ -435,6 +435,19 @@
+         target_relation: kernel_types::SemanticId,
+         columns: Vec<PreparedMigrationColumnRewrite>,
+     },
++}
++
++/// Verified total occurrence projection, derived from a typed Query.
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub struct TotalBagQuery1102 {
++    source_relation: kernel_types::SemanticId,
++    columns: Vec<usize>,
++}
++impl TotalBagQuery1102 {
++    pub fn source_relation(&self) -> kernel_types::SemanticId { self.source_relation }
++    pub fn project(&self, row: &[Value]) -> Result<kernel_query::Row, RelQueryError> {
++        self.columns.iter().map(|i| row.get(*i).cloned().ok_or(RelQueryError::ColumnOutOfBounds)).collect()
++    }
+ }
+ 
+ /// One independently materializable target-relation slice of a verified
+@@ -2201,6 +2214,31 @@
+         }
+     }
+ 
++    /// Total Bag Scan/Project preserves one occurrence per source row and source order.
++    pub fn total_bag_query1102(&self, target_relation: kernel_types::SemanticId) -> Option<TotalBagQuery1102> {
++        fn compile(expr: &RelExpr, context: &SemanticContext) -> Option<TotalBagQuery1102> {
++            match expr {
++                RelExpr::Scan(source) => {
++                    let def = context.schema.relation(*source)?;
++                    if !matches!(def.semantics, kernel_schema::RelationSemantics::Bag { .. }) { return None; }
++                    Some(TotalBagQuery1102 { source_relation: *source, columns: (0..def.columns.len()).collect() })
++                }
++                RelExpr::Project { input, columns } => {
++                    let prior = compile(input, context)?;
++                    Some(TotalBagQuery1102 { source_relation: prior.source_relation,
++                        columns: columns.iter().map(|i| prior.columns.get(*i).copied()).collect::<Option<Vec<_>>>()? })
++                }
++                _ => None,
++            }
++        }
++        self.relation_rewrites.iter().find_map(|item| {
++            let PreparedMigrationRelationRewrite::Query { rewrite, .. } = item else { return None; };
++            if rewrite.target_relation != target_relation || !matches!(rewrite.transform.result_type().semantics,
++                kernel_schema::RelationSemantics::Bag { .. }) { return None; }
++            compile(rewrite.transform.expression(), &self.source)
++        })
++    }
++
+     /// Evaluate a verified relational rewrite directly against a pinned
+     /// source-epoch physical reader. No source FiniteModel is reconstructed.
+     /// Only the current target relation's query result is transiently owned.
+@@ -2586,19 +2624,25 @@
+             return Err(TransportError::SourceRevisionMismatch);
+         }
+         let mut state = self.transport_state(source.state(), registry)?;
+-        // A pointwise rewrite preserves occurrence coordinates, not the old epoch birth.
++        // Total occurrence rewrites preserve coordinates, not the old epoch birth.
+         for rewrite in &self.relation_rewrites {
+-            let PreparedMigrationRelationRewrite::Rows { source_relation, target_relation, .. } = rewrite else { continue; };
+-            let Some(rows) = source.state().model.relations.get(source_relation) else { continue; };
++            let (source_relation, target_relation) = match rewrite {
++                PreparedMigrationRelationRewrite::Rows { source_relation, target_relation, .. } => (*source_relation, *target_relation),
++                PreparedMigrationRelationRewrite::Query { rewrite, .. } => {
++                    let Some(total) = self.total_bag_query1102(rewrite.target_relation) else { continue; };
++                    (total.source_relation(), rewrite.target_relation)
++                }
++            };
++            let Some(rows) = source.state().model.relations.get(&source_relation) else { continue; };
+             if !rows.is_carrier_owned() { continue; }
+-            let projected = state.model.relations.materialize_owned(target_relation).unwrap_or_default();
++            let projected = state.model.relations.materialize_owned(&target_relation).unwrap_or_default();
+             let carriers = projected.into_iter().enumerate().map(|(rank, row)| {
+                 let old = rows.carrier_at(rank).ok_or(TransportError::SourceRevisionMismatch)?;
+                 Ok(std::sync::Arc::new(kernel_model::Carrier::new_relation_occurrence(
+-                    *target_relation, std::sync::Arc::new(row), target_id, old.occurrence(), std::sync::Arc::from([]),
++                    target_relation, std::sync::Arc::new(row), target_id, old.occurrence(), std::sync::Arc::from([]),
+                 )))
+             }).collect::<Result<Vec<_>, TransportError>>()?;
+-            if carriers.len() != rows.len() || !state.model.relations.insert_carriers(*target_relation, carriers) {
++            if carriers.len() != rows.len() || !state.model.relations.insert_carriers(target_relation, carriers) {
+                 return Err(TransportError::SourceRevisionMismatch);
+             }
+         }

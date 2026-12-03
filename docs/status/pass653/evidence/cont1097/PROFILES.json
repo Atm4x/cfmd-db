@@ -1,0 +1,48 @@
+{
+  "status": "see exits.txt",
+  "files": {
+    "exits.txt": {
+      "sha256": "64f43e61da5090d1d0140839589d1c848ddc61fc3849eba00972cf050322c784",
+      "bytes": 77,
+      "tail": "callgrind exit=0 oracle=1\nheaptrack exit=0 oracle=1\nmemcheck exit=0 oracle=1\n"
+    },
+    "callgrind.out": {
+      "sha256": "d43532b78e4684d03d856881f4a114ed2a141b99c3c2df63d5c0392bc9839bfe",
+      "bytes": 7032168
+    },
+    "binary.sha256": {
+      "sha256": "1acb99efa646f7e4e50db08fa47338306b4444a622e2081ff2755a4250585ab7",
+      "bytes": 159,
+      "tail": "ef915f056c815bd0866ed3913ca873c482d5822ed20ee9e43b4df6063c5219fc  /tmp/cf-target1087/debug/build/kernel-plan/64276263504adec3/out/kernel_plan-64276263504adec3\n"
+    },
+    "migration.zst": {
+      "sha256": "c028c7529d0dd738aeaf326b13e04fde22bcbfa897cc292cff991d4a0a8148d0",
+      "bytes": 241213
+    },
+    "heaptrack.log": {
+      "sha256": "27154541703e9a1b39e373d4f54308e896f19ea2025e33704ede06d59e89f25b",
+      "bytes": 534,
+      "tail": "heaptrack output will be written to \"/tmp/prof1097/migration.zst\"\nstarting application, this might take some time...\n\nrunning 1 test\ntest tests::cont1087_rowlocal_carrier_catchup_two_retries_noninjective_bag ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1070 filtered out; finished in 0.66s\n\nheaptrack stats:\n\tallocations:          \t6233\n\tleaked allocations:   \t4\n\ttemporary allocations:\t999\nHeaptrack finished! Now run the following to investigate the data:\n\n  heaptrack --analyze \"/tmp/prof1097/migration.zst\"\n"
+    },
+    "memcheck.log": {
+      "sha256": "34378324a33934e53ef38478930b75ffbba415eeba87bf4aca3b9d9a04d2f217",
+      "bytes": 1293,
+      "tail": "==94831== Memcheck, a memory error detector\n==94831== Copyright (C) 2002-2024, and GNU GPL'd, by Julian Seward et al.\n==94831== Using Valgrind-3.24.0 and LibVEX; rerun with -h for copyright info\n==94831== Command: /tmp/cf-target1087/debug/build/kernel-plan/64276263504adec3/out/kernel_plan-64276263504adec3 --exact tests::cont1087_rowlocal_carrier_catchup_two_retries_noninjective_bag --test-threads=1\n==94831== \n\nrunning 1 test\ntest tests::cont1087_rowlocal_carrier_catchup_two_retries_noninjective_bag ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1070 filtered out; finished in 6.71s\n\n==94831== \n==94831== HEAP SUMMARY:\n==94831==     in use at exit: 612 bytes in 3 blocks\n==94831==   total heap usage: 6,232 allocs, 6,229 frees, 5,874,320 bytes allocated\n==94831== \n==94831== LEAK SUMMARY:\n==94831==    definitely lost: 0 bytes in 0 blocks\n==94831==    indirectly lost: 0 bytes in 0 blocks\n==94831==      possibly lost: 64 bytes in 1 blocks\n==94831==    still reachable: 548 bytes in 2 blocks\n==94831==         suppressed: 0 bytes in 0 blocks\n==94831== Rerun with --leak-check=full to see details of leaked memory\n==94831== \n==94831== For lists of detected and suppressed errors, rerun with: -s\n==94831== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)\n"
+    },
+    "callgrind.report": {
+      "sha256": "c2702c7b5c6b49861af74c7f4ffd8d19e5afdd4831d5e1ea1d57f5c12eb7c461",
+      "bytes": 32254,
+      "tail": "adec3/out/kernel_plan-64276263504adec3]\n  8,136,794 ( 5.36%)  ???:kernel_plan::runtime_impl::replay_native_relation_wal_inner381 [/tmp/cf-target1087/debug/build/kernel-plan/64276263504adec3/out/kernel_plan-64276263504adec3]\n  8,136,667 ( 5.36%)  ???:kernel_plan::runtime_impl::replay_native_relation_wal_observed794 [/tmp/cf-target1087/debug/build/kernel-plan/64276263504adec3/out/kernel_plan-64276263504adec3]\n  7,906,306 ( 5.21%)  ???:kernel_durability::native_causal_journal::migration_graph1096::read_pack1094::<alloc::io::buffered::bufreader::BufReader<kernel_durability::native_causal_journal::extent1092::RegionReader1092<std::fs::File>>> [/tmp/cf-target1087/debug/build/kernel-plan/64276263504adec3/out/kernel_plan-64276263504adec3]\n  7,844,190 ( 5.17%)  ???:<kernel_plan::runtime_impl::DurableRuntime<kernel_revision::RowlessRevisionCandidate>>::prepare_source_native_migration_lineage_at1086 [/tmp/cf-target1087/debug/build/kernel-plan/64276263504adec3/out/kernel_plan-64276263504adec3]\n  7,841,214 ( 5.17%)  ???:<kernel_plan::runtime_impl::DurableRuntime<kernel_revision::RowlessRevisionCandidate>>::prepare_source_native_migration_target_at1086 [/tmp/cf-target1087/debug/build/kernel-plan/64276263504adec3/out/kernel_plan-64276263504adec3]\n  7,571,197 ( 4.99%)  ???:<kernel_plan::direct_relation_root::DirectRelationSetRoot>::recover_source_native_migration393 [/tmp/cf-target1087/debug/build/kernel-plan/64276263504adec3/out/kernel_plan-64276263504adec3]\n\n--------------------------------------------------------------------------------\nThe following files chosen for auto-annotation could not be found:\n--------------------------------------------------------------------------------\n  ./nptl/./nptl/pthread_create.c\n  ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S\n\n"
+    },
+    "callgrind.log": {
+      "sha256": "0301cdf8d164d966713a838e2d55832e661e7057f13bb849d356b16b3f4301b1",
+      "bytes": 810,
+      "tail": "==94740== Callgrind, a call-graph generating cache profiler\n==94740== Copyright (C) 2002-2017, and GNU GPL'd, by Josef Weidendorfer et al.\n==94740== Using Valgrind-3.24.0 and LibVEX; rerun with -h for copyright info\n==94740== Command: /tmp/cf-target1087/debug/build/kernel-plan/64276263504adec3/out/kernel_plan-64276263504adec3 --exact tests::cont1087_rowlocal_carrier_catchup_two_retries_noninjective_bag --test-threads=1\n==94740== \n==94740== For interactive control, run 'callgrind_control -h'.\n\nrunning 1 test\ntest tests::cont1087_rowlocal_carrier_catchup_two_retries_noninjective_bag ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1070 filtered out; finished in 5.73s\n\n==94740== \n==94740== Events    : Ir\n==94740== Collected : 151814325\n==94740== \n==94740== I   refs:      151,814,325\n"
+    },
+    "heaptrack.report": {
+      "sha256": "fb10f01ab04bdc9b501e2212bb681e578e05378e7007250e078aebcadc35b965",
+      "bytes": 922405,
+      "tail": "DbyoeHEPo_11kernel_plan5tests62cont1087_rowlocal_carrier_catchup_two_retries_noninjective_bag0INtNtNtCs8uuN1nrGffB_4core3ops8function6FnOnceuE9call_onceB8_\n      in /tmp/cf-target1087/debug/build/kernel-plan/64276263504adec3/out/kernel_plan-64276263504adec3\n    _RINvCsdURlg89m2KM_4test28___rust_begin_short_backtraceINtNtCs8uuN1nrGffB_4core6result6ResultuNtNtCs3BN1jqgSbDf_5alloc6string6StringEFEBQ_EB2_\n      in /tmp/cf-target1087/debug/build/kernel-plan/64276263504adec3/out/kernel_plan-64276263504adec3\n    _RNCNvCsdURlg89m2KM_4test8run_test0B3_\n      in /tmp/cf-target1087/debug/build/kernel-plan/64276263504adec3/out/kernel_plan-64276263504adec3\n    _RINvNtNtCsh0g7Hz38UNf_3std3sys9backtrace28___rust_begin_short_backtraceNCNvCsdURlg89m2KM_4test8run_tests_0uEB1b_\n      in /tmp/cf-target1087/debug/build/kernel-plan/64276263504adec3/out/kernel_plan-64276263504adec3\n    _RNSNvYNCINvNtNtCsh0g7Hz38UNf_3std6thread9lifecycle15spawn_uncheckedNCNvCsdURlg89m2KM_4test8run_tests_0uEs_0INtNtNtCs8uuN1nrGffB_4core3ops8function6FnOnceuE9call_once6vtableB17_\n      in /tmp/cf-target1087/debug/build/kernel-plan/64276263504adec3/out/kernel_plan-64276263504adec3\n    _RNvNvMs0_NtNtNtCsh0g7Hz38UNf_3std3sys6thread4unixNtB7_6Thread3new12thread_start\n      in /tmp/cf-target1087/debug/build/kernel-plan/64276263504adec3/out/kernel_plan-64276263504adec3\n    start_thread\n      at ./nptl/pthread_create.c:448\n      in /lib/x86_64-linux-gnu/libc.so.6\n    __clone3\n      at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78\n      in /lib/x86_64-linux-gnu/libc.so.6\n  and 0B from 12 other places\n\n\ntotal runtime: 0.66s.\ncalls to allocation functions: 6233 (9429/s)\ntemporary memory allocations: 1030 (1558/s)\npeak heap memory consumption: 1.23M\npeak RSS (including heaptrack overhead): 66.90M\ntotal memory leaked: 964B\n"
+    }
+  }
+}

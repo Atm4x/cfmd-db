@@ -1,0 +1,9 @@
+test concurrent_writers_are_not_lost_at_online_migration_boundary ... ok
+test cont1091_competing_public_exact_writers_report_retryable_stale ... ok
+test cont1098_competing_online_migrations_share_one_publication_lane ... ok
+test migratable_watch_keeps_exact_rows_and_live_permissions_across_neutral_cutovers ... ok
+test migratable_watch_rejects_value_changes_even_with_same_schema_definitions ... ok
+test online_stale_prepared_rebases_exact_head_and_observes_durable_cutover ... ok
+test row_local_online_transport_covers_exact_latest_bag_and_competing_writes ... ok
+test unsupported_volatile_cutover_rejects_before_prepare_and_keeps_serving ... ok
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.15s

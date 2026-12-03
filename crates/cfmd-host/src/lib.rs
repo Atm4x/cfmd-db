@@ -19,7 +19,7 @@ use cfmd_protocol::{
     HostedSession, ProtocolError, ProtocolErrorCode, ProtocolLimits,
     wire::{WireHostedSession, WireLimits},
 };
-use cfmd_runtime::{Database, PermissionSet, PrincipalId, Session};
+use cfmd_runtime::{PermissionSet, PrincipalId, Session, native::Database};
 
 pub type Result<T> = std::result::Result<T, HostError>;
 
@@ -214,6 +214,7 @@ impl ServerLifecycle {
 struct ServerState {
     lifecycle: AtomicU8,
     active_connections: AtomicUsize,
+    request_admission1023: AtomicUsize,
     next_connection_id: AtomicU64,
     connections: Mutex<BTreeMap<u64, Weak<HostedConnection>>>,
 }
@@ -223,6 +224,7 @@ impl ServerState {
         Self {
             lifecycle: AtomicU8::new(ServerLifecycle::Running as u8),
             active_connections: AtomicUsize::new(0),
+            request_admission1023: AtomicUsize::new(0),
             next_connection_id: AtomicU64::new(1),
             connections: Mutex::new(BTreeMap::new()),
         }
@@ -309,6 +311,16 @@ where
     A: Authenticator<Evidence>,
     Z: Authorizer,
 {
+    /// Trusted strict deployment entrypoint. Existing hosted protocol/session
+    /// operations run on the admitted native target, not a second database.
+    #[cfg(target_os="linux")]
+    pub fn from_strict_custody1023(service: cfmd_runtime::native::StrictNativeCustodyService1022,
+        authenticator: A, authorizer: Z, limits: ServerLimits) -> Result<Self> {
+        let database = Database::from_strict_custody1023(service).map_err(|_|
+            HostError::new(HostErrorCode::AccessDenied, "strict native serving admission denied"))?;
+        Ok(Self::with_limits(database, authenticator, authorizer, limits))
+    }
+
     #[must_use]
     pub fn new(database: Database, authenticator: A, authorizer: Z) -> Self {
         Self::with_limits(database, authenticator, authorizer, ServerLimits::default())
@@ -348,12 +360,24 @@ where
 
     #[must_use]
     pub fn is_drained(&self) -> bool {
-        self.is_draining() && self.active_connections() == 0
+        self.is_draining() && self.active_connections() == 0 && self.active_requests1023() == 0
     }
 
     #[must_use]
     pub fn active_connections(&self) -> usize {
         self.state.active_connections.load(Ordering::Acquire)
+    }
+
+    #[must_use]
+    pub fn active_requests1023(&self) -> usize {
+        self.state.request_admission1023.load(Ordering::Acquire) & !SEALED_REQUESTS1023
+    }
+
+    /// Local host shutdown barrier, not a distributed resource activation proof.
+    #[must_use]
+    pub fn is_cutover_quiescent1023(&self) -> bool {
+        self.is_closed() && self.active_connections() == 0
+            && self.state.request_admission1023.load(Ordering::Acquire) == SEALED_REQUESTS1023
     }
 
     pub fn connect(&self, evidence: &Evidence) -> Result<Arc<HostedConnection>> {
@@ -547,6 +571,7 @@ where
     }
 
     pub fn close(&self) {
+        self.state.request_admission1023.fetch_or(SEALED_REQUESTS1023, Ordering::AcqRel);
         let previous = self
             .state
             .lifecycle
@@ -617,6 +642,8 @@ impl HostedConnection {
         if self.closed.load(Ordering::Acquire) != 0 {
             return Err(session_closed());
         }
+        let server = self.server.upgrade().ok_or_else(session_closed)?;
+        let _server_permit = ServerRequestPermit1023::acquire(&server.request_admission1023)?;
         let _permit = InFlightPermit::acquire(&self.in_flight, self.max_in_flight)?;
         let response = self.wire.handle_frame(frame);
         if self.wire.is_closed().unwrap_or(true) {
@@ -659,6 +686,41 @@ impl Drop for HostedConnection {
     fn drop(&mut self) {
         self.close();
     }
+}
+
+const SEALED_REQUESTS1023: usize = 1 << (usize::BITS - 1);
+
+struct ServerRequestPermit1023<'a>(&'a AtomicUsize);
+
+impl<'a> ServerRequestPermit1023<'a> {
+    fn acquire(counter: &'a AtomicUsize) -> cfmd_protocol::Result<Self> {
+        counter.fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
+            (current < SEALED_REQUESTS1023 - 1).then_some(current + 1)
+        }).map_err(|_| session_closed())?;
+        Ok(Self(counter))
+    }
+}
+
+impl Drop for ServerRequestPermit1023<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn cont1023_sealed_host_admission_counts_preexisting_requests() {
+    let state = ServerState::new();
+    let first = ServerRequestPermit1023::acquire(&state.request_admission1023).unwrap();
+    let second = ServerRequestPermit1023::acquire(&state.request_admission1023).unwrap();
+    state.request_admission1023.fetch_or(SEALED_REQUESTS1023, Ordering::AcqRel);
+    assert!(ServerRequestPermit1023::acquire(&state.request_admission1023).is_err());
+    assert_eq!(state.request_admission1023.load(Ordering::Acquire), SEALED_REQUESTS1023 + 2);
+    drop(first);
+    assert_eq!(state.request_admission1023.load(Ordering::Acquire), SEALED_REQUESTS1023 + 1);
+    drop(second);
+    assert_eq!(state.request_admission1023.load(Ordering::Acquire), SEALED_REQUESTS1023);
+    assert!(ServerRequestPermit1023::acquire(&state.request_admission1023).is_err());
 }
 
 struct InFlightPermit<'a> {

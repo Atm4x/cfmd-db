@@ -1,0 +1,4 @@
+test rnd_cont62_chunk_authority::cont1087_certified_native_frame_reuse_matches_cold ... ok
+test tests::cont1087_rowlocal_carrier_catchup_two_retries_noninjective_bag ... ok
+test tests::cont1087_rowlocal_multi_record_tail_and_overflow_fail_closed ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 1074 filtered out; finished in 1.87s

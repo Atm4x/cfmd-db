@@ -1,0 +1,4 @@
+test tests::cont1098_positive_credit_oversize_parks_before_prepare_all_profiles ... CONT1098_OVERSIZE,0,PASS
+CONT1098_OVERSIZE,1,PASS
+CONT1098_OVERSIZE,2,PASS
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1070 filtered out; finished in 0.62s

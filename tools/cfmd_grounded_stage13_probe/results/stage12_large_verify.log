@@ -1,0 +1,1 @@
+STAGE12_VERIFY_LARGE PASS states=28 far_apart_pages=90 invalid_update_atomicity=4 cow_snapshots=28 full_solve_oracle=PASS

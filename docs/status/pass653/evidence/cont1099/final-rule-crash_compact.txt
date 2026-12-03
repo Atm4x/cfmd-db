@@ -1,0 +1,10 @@
+CONT1099_RULE_LEASE_CRASH,0,before_prepare,PASS
+CONT1099_RULE_LEASE_CRASH,0,after_prepare,PASS
+CONT1099_RULE_LEASE_CRASH,0,after_commit,PASS
+CONT1099_RULE_LEASE_CRASH,1,before_prepare,PASS
+CONT1099_RULE_LEASE_CRASH,1,after_prepare,PASS
+CONT1099_RULE_LEASE_CRASH,1,after_commit,PASS
+CONT1099_RULE_LEASE_CRASH,2,before_prepare,PASS
+CONT1099_RULE_LEASE_CRASH,2,after_prepare,PASS
+CONT1099_RULE_LEASE_CRASH,2,after_commit,PASS
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1078 filtered out; finished in 0.37s

@@ -27,6 +27,7 @@ pub enum SemanticError {
     CyclicStructuralOrdering(SemanticId),
     FreeStructuralRecursion(SemanticId),
     UnguardedStructuralRecursion(SemanticId),
+    CanonicalWorkBudgetExceeded1261,
     ImplementationContractMismatch,
     OrderingCompatibilityViolation,
 }

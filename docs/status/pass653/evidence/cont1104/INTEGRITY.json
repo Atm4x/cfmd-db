@@ -1,0 +1,22 @@
+{
+  "input_sha256": "eef15a14e7146f4f1baaa6c3ff5e9461ef17840670fcfc5bc1e47236064acfb7",
+  "input_manifest_entries": 4655,
+  "input_manifest_all_match": true,
+  "input_crc": "PASS (independently verified)",
+  "modified": [
+    "PASS653_START_HERE.md",
+    "crates/kernel-plan/src/direct_relation_root.rs",
+    "crates/kernel-plan/src/native_storage/chunk_authority_cont62_rnd.rs",
+    "crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs",
+    "crates/kernel-plan/src/test_parts/segment_07.rs",
+    "crates/kernel-query/src/linear_island.rs",
+    "crates/kernel-query/src/relation_state.rs",
+    "crates/kernel-transport/src/typed.rs"
+  ],
+  "deleted": [],
+  "legacy_obsolete_modified": false,
+  "forward_patch": "PASS",
+  "reverse_patch": "PASS",
+  "normative_gates_and_work_items_unchanged": true,
+  "source_only": true
+}

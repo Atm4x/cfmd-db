@@ -1,0 +1,485 @@
+--- a/crates/kernel-grounded-closure/src/lib.rs
++++ b/crates/kernel-grounded-closure/src/lib.rs
+@@ -274,55 +274,64 @@
+     Rule(GroundedRuleId),
+ }
+ 
++#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
++enum GroundedProof {
++    #[default]
++    Dead,
++    Orphan { rank: usize },
++    Seed { rank: usize },
++    Rule { rule_id: GroundedRuleId, rank: usize },
++}
++
++impl GroundedProof {
++    const fn is_live(self) -> bool { !matches!(self, Self::Dead) }
++    const fn rank(self) -> Option<usize> {
++        match self {
++            Self::Dead => None,
++            Self::Orphan { rank } | Self::Seed { rank } | Self::Rule { rank, .. } => Some(rank),
++        }
++    }
++    const fn witness(self) -> Option<GroundedWitness> {
++        match self {
++            Self::Dead | Self::Orphan { .. } => None,
++            Self::Seed { .. } => Some(GroundedWitness::Seed),
++            Self::Rule { rule_id, .. } => Some(GroundedWitness::Rule(rule_id)),
++        }
++    }
++}
++
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ pub struct GroundedCertificate {
+-    live: PersistentVec<bool>,
+-    rank: PersistentVec<Option<usize>>,
+-    witness: PersistentVec<Option<GroundedWitness>>,
++    proof: PersistentVec<GroundedProof>,
+ }
+ 
+ impl GroundedCertificate {
+     #[must_use]
+     pub fn is_live(&self, atom: GroundedAtomId) -> bool {
+-        self.live.get(atom.index()).copied().unwrap_or(false)
++        self.proof.get(atom.index()).is_some_and(|p| p.is_live())
+     }
+ 
+     #[must_use]
+     pub fn rank(&self, atom: GroundedAtomId) -> Option<usize> {
+-        self.rank.get(atom.index()).copied().flatten()
++        self.proof.get(atom.index()).and_then(|p| p.rank())
+     }
+ 
+     #[must_use]
+     pub fn witness(&self, atom: GroundedAtomId) -> Option<GroundedWitness> {
+-        self.witness.get(atom.index()).copied().flatten()
++        self.proof.get(atom.index()).and_then(|p| p.witness())
+     }
+ 
+     pub fn live_atoms(&self) -> impl Iterator<Item = GroundedAtomId> + '_ {
+-        self.live
+-            .iter()
+-            .enumerate()
+-            .filter_map(|(index, &live)| live.then_some(GroundedAtomId::new(index)))
++        self.proof.iter().enumerate().filter_map(|(index, p)| {
++            p.is_live().then_some(GroundedAtomId::new(index))
++        })
+     }
+ 
+-    /// Approximate retained bytes owned by this reconstructible certificate.
+     #[must_use]
+     pub fn estimated_retained_bytes(&self) -> usize {
+-        std::mem::size_of::<Self>()
+-            .saturating_add(
+-                self.live
+-                    .capacity()
+-                    .saturating_mul(std::mem::size_of::<bool>()),
+-            )
+-            .saturating_add(
+-                self.rank
+-                    .capacity()
+-                    .saturating_mul(std::mem::size_of::<Option<usize>>()),
+-            )
+-            .saturating_add(
+-                self.witness
+-                    .capacity()
+-                    .saturating_mul(std::mem::size_of::<Option<GroundedWitness>>()),
+-            )
++        std::mem::size_of::<Self>().saturating_add(
++            self.proof.capacity().saturating_mul(std::mem::size_of::<GroundedProof>())
++        )
+     }
+ }
+ 
+@@ -426,7 +435,7 @@
+             let rules = rng.usize(50);
+             let program = random_program(&mut rng, atoms, rules);
+             let (certificate, _) = solve(&program);
+-            assert_eq!(certificate.live.as_slice(), naive_live(&program).as_slice());
++            assert_eq!(certificate.proof.iter().map(|p| p.is_live()).collect::<Vec<_>>().as_slice(), naive_live(&program).as_slice());
+             assert_eq!(check(&program, &certificate), Ok(()));
+         }
+     }
+@@ -773,6 +782,38 @@
+     }
+ 
+     #[test]
++    fn stage19_bipolar_alternate_witness_does_not_report_support_change() {
++        let program = BipolarSupportProgram::new(
++            3,
++            [atom(0), atom(1)],
++            vec![
++                BipolarSupportRequirement::new(atom(2), [atom(0)]),
++                BipolarSupportRequirement::new(atom(2), [atom(1)]),
++            ],
++        ).unwrap();
++        let mut maintained = BipolarSupportMaintenance::new(&program).unwrap();
++        let snapshot = maintained.clone();
++        assert!(!maintained.certificate().is_supported(atom(2)));
++        let outcome = maintained.apply_structural_patch_tracked(
++            BipolarSupportStructuralPatch {
++                disable_requirements: vec![GroundedRuleId::new(0)],
++                ..Default::default()
++            }
++        ).unwrap();
++        assert!(outcome.changed_atoms.is_empty());
++        assert!(!maintained.certificate().is_supported(atom(2)));
++        assert!(!snapshot.certificate().is_supported(atom(2)));
++    }
++
++    #[test]
++    fn stage19_compact_proof_is_smaller_than_parallel_fields() {
++        assert!(std::mem::size_of::<GroundedProof>() <
++            std::mem::size_of::<bool>()
++                + std::mem::size_of::<Option<usize>>()
++                + std::mem::size_of::<Option<GroundedWitness>>());
++    }
++
++    #[test]
+     fn bipolar_maintenance_small_replacement_keeps_large_universe_in_place() {
+         let program = BipolarSupportProgram::new(
+             100_000,
+@@ -786,8 +827,8 @@
+             maintenance
+                 .certificate
+                 .death
+-                .live
+-                .shares_storage_with(&snapshot.certificate.death.live)
++                .proof
++                .shares_storage_with(&snapshot.certificate.death.proof)
+         );
+         assert!(
+             maintenance
+@@ -822,22 +863,22 @@
+             maintenance
+                 .certificate
+                 .death
+-                .live
+-                .shares_page_with(&snapshot.certificate.death.live, 99_999)
++                .proof
++                .shares_page_with(&snapshot.certificate.death.proof, 99_999)
+         );
+         assert!(
+             maintenance
+                 .certificate
+                 .death
+-                .rank
+-                .shares_page_with(&snapshot.certificate.death.rank, 99_999)
++                .proof
++                .shares_page_with(&snapshot.certificate.death.proof, 99_999)
+         );
+         assert!(
+             maintenance
+                 .certificate
+                 .death
+-                .witness
+-                .shares_page_with(&snapshot.certificate.death.witness, 99_999)
++                .proof
++                .shares_page_with(&snapshot.certificate.death.proof, 99_999)
+         );
+         assert!(
+             maintenance
+--- a/crates/kernel-grounded-closure/src/solver.rs
++++ b/crates/kernel-grounded-closure/src/solver.rs
+@@ -2,7 +2,7 @@
+ 
+ use super::{
+     GroundedAtomId, GroundedCertificate, GroundedClosureError, GroundedProgram, GroundedRuleId,
+-    GroundedWitness, GroundedWorkStats, PersistentVec,
++    GroundedWitness, GroundedWorkStats, PersistentVec, GroundedProof,
+ };
+ use crate::index::{GroundedIncidenceIndex, PackedGroundedIncidenceIndex};
+ 
+@@ -108,9 +108,17 @@
+ 
+     (
+         GroundedCertificate {
+-            live: PersistentVec::from_vec(state.live),
+-            rank: PersistentVec::from_vec(state.rank),
+-            witness: PersistentVec::from_vec(state.witness),
++            proof: PersistentVec::from_vec(
++                state.live.into_iter().zip(state.rank).zip(state.witness)
++                    .map(|((live, rank), witness)| match (live, rank, witness) {
++                        (false, _, _) => GroundedProof::Dead,
++                        (true, Some(rank), Some(GroundedWitness::Seed)) => GroundedProof::Seed { rank },
++                        (true, Some(rank), Some(GroundedWitness::Rule(rule_id))) => GroundedProof::Rule { rule_id, rank },
++                        (true, Some(rank), None) => GroundedProof::Orphan { rank },
++                        _ => unreachable!("solver only creates complete live proofs"),
++                    })
++                    .collect(),
++            ),
+         },
+         state.stats,
+     )
+@@ -120,25 +128,23 @@
+     program: &GroundedProgram,
+     certificate: &GroundedCertificate,
+ ) -> Result<(), GroundedClosureError> {
+-    if certificate.live.len() != program.atom_count
+-        || certificate.rank.len() != program.atom_count
+-        || certificate.witness.len() != program.atom_count
++    if certificate.proof.len() != program.atom_count
+     {
+         return Err(GroundedClosureError::CertificateShapeMismatch);
+     }
+ 
+     for index in 0..program.atom_count {
+         let atom = GroundedAtomId::new(index);
+-        if !certificate.live[index] {
+-            if certificate.rank[index].is_some() || certificate.witness[index].is_some() {
++        if !certificate.proof[index].is_live() {
++            if certificate.proof[index].rank().is_some() || certificate.proof[index].witness().is_some() {
+                 return Err(GroundedClosureError::DeadAtomHasProofState(atom));
+             }
+             continue;
+         }
+         let rank =
+-            certificate.rank[index].ok_or(GroundedClosureError::LiveAtomMissingRank(atom))?;
++            certificate.proof[index].rank().ok_or(GroundedClosureError::LiveAtomMissingRank(atom))?;
+         let witness =
+-            certificate.witness[index].ok_or(GroundedClosureError::LiveAtomMissingWitness(atom))?;
++            certificate.proof[index].witness().ok_or(GroundedClosureError::LiveAtomMissingWitness(atom))?;
+         match witness {
+             GroundedWitness::Seed => {
+                 if !program.seeds.contains(atom) {
+@@ -163,10 +169,10 @@
+                     });
+                 }
+                 for &premise in &rule.body {
+-                    if !certificate.live[premise.index()] {
++                    if !certificate.proof[premise.index()].is_live() {
+                         return Err(GroundedClosureError::WitnessPremiseDead { atom, premise });
+                     }
+-                    let premise_rank = certificate.rank[premise.index()]
++                    let premise_rank = certificate.proof[premise.index()].rank()
+                         .ok_or(GroundedClosureError::LiveAtomMissingRank(premise))?;
+                     if premise_rank >= rank {
+                         return Err(GroundedClosureError::WitnessRankNotStrictlySmaller {
+@@ -180,14 +186,14 @@
+     }
+ 
+     for seed in program.seeds.iter() {
+-        if !certificate.live[seed.index()] {
++        if !certificate.proof[seed.index()].is_live() {
+             return Err(GroundedClosureError::MissingSeed(seed));
+         }
+     }
+     for (index, rule) in program.rules.iter().enumerate() {
+         if rule.enabled
+-            && rule.body.iter().all(|atom| certificate.live[atom.index()])
+-            && !certificate.live[rule.head.index()]
++            && rule.body.iter().all(|atom| certificate.proof[atom.index()].is_live())
++            && !certificate.proof[rule.head.index()].is_live()
+         {
+             return Err(GroundedClosureError::NotClosedUnderRule(
+                 GroundedRuleId::new(index),
+@@ -251,12 +257,10 @@
+         let prepared = PreparedGroundedClosure::new(&program);
+         let (mut certificate, _) = prepared.solve();
+         assert_eq!(prepared.check(&certificate), Ok(()));
+-        certificate
+-            .witness
+-            .set(2, Some(GroundedWitness::Rule(GroundedRuleId::new(1))));
++        certificate.proof[2] = GroundedProof::Rule { rule_id: GroundedRuleId::new(1), rank: certificate.rank(GroundedAtomId::new(2)).unwrap() };
+         assert_eq!(prepared.check(&certificate), Ok(()));
+         assert_eq!(check(&program, &certificate), Ok(()));
+-        certificate.rank.set(2, Some(0));
++        certificate.proof[2] = GroundedProof::Rule { rule_id: GroundedRuleId::new(1), rank: 0 };
+         assert!(matches!(
+             prepared.check(&certificate),
+             Err(GroundedClosureError::WitnessRankNotStrictlySmaller { .. })
+--- a/crates/kernel-grounded-closure/src/maintenance.rs
++++ b/crates/kernel-grounded-closure/src/maintenance.rs
+@@ -1,6 +1,6 @@
+ use super::{
+     BTreeMap, BTreeSet, GroundedAtomId, GroundedCertificate, GroundedClosureError, GroundedProgram,
+-    GroundedRule, GroundedRuleId, GroundedWitness, GroundedWorkStats, VecDeque, check,
++    GroundedRule, GroundedRuleId, GroundedWitness, GroundedWorkStats, VecDeque, GroundedProof, check,
+     solve_indexed,
+ };
+ use crate::index::{GroundedIncidenceIndex, GroundedWitnessIndex};
+@@ -304,9 +304,7 @@
+     index.resize_atoms(new_atom_count);
+ 
+     let mut certificate = old.clone();
+-    certificate.live.resize(new_atom_count, false);
+-    certificate.rank.resize(new_atom_count, None);
+-    certificate.witness.resize(new_atom_count, None);
++    certificate.proof.resize(new_atom_count, GroundedProof::default());
+ 
+     let mut appended_rule_ids = Vec::with_capacity(patch.append_rules.len());
+     let mut appended_enabled = Vec::new();
+@@ -396,9 +394,7 @@
+     program.seeds.resize_atoms(new_atom_count);
+     index.resize_atoms(new_atom_count);
+     witness_index.resize_atoms(new_atom_count);
+-    certificate.live.resize(new_atom_count, false);
+-    certificate.rank.resize(new_atom_count, None);
+-    certificate.witness.resize(new_atom_count, None);
++    certificate.proof.resize(new_atom_count, GroundedProof::default());
+ 
+     let mut appended_rule_ids = Vec::with_capacity(patch.append_rules.len());
+     let mut appended_enabled = Vec::new();
+@@ -545,9 +541,7 @@
+     let (old_to_new_rule, matched_new_rule) = correlate_rules(old_program, new_program);
+ 
+     let mut remapped = old.clone();
+-    remapped.live.resize(new_program.atom_count, false);
+-    remapped.rank.resize(new_program.atom_count, None);
+-    remapped.witness.resize(new_program.atom_count, None);
++    remapped.proof.resize(new_program.atom_count, GroundedProof::default());
+     let mut direct = BTreeSet::new();
+     for atom_index in 0..old_program.atom_count {
+         let atom = GroundedAtomId::new(atom_index);
+@@ -558,15 +552,15 @@
+             Some(GroundedWitness::Seed) => {
+                 if !new_program.seeds.contains(atom) {
+                     direct.insert(atom);
+-                    remapped.witness[atom_index] = None;
++                    remapped.proof[atom_index] = GroundedProof::Orphan { rank: old.rank(atom).unwrap() };
+                 }
+             }
+             Some(GroundedWitness::Rule(old_rule)) => {
+                 if let Some(new_rule) = old_to_new_rule[old_rule.index()] {
+-                    remapped.witness[atom_index] = Some(GroundedWitness::Rule(new_rule));
++                    remapped.proof[atom_index] = GroundedProof::Rule { rule_id: new_rule, rank: old.rank(atom).unwrap() };
+                 } else {
+                     direct.insert(atom);
+-                    remapped.witness[atom_index] = None;
++                    remapped.proof[atom_index] = GroundedProof::Orphan { rank: old.rank(atom).unwrap() };
+                 }
+             }
+             None => return Err(GroundedClosureError::LiveAtomMissingWitness(atom)),
+@@ -678,9 +672,7 @@
+     let mut queue = VecDeque::new();
+     for &seed in &update.add_seeds {
+         if !certificate.is_live(seed) {
+-            certificate.live[seed.index()] = true;
+-            certificate.rank[seed.index()] = Some(0);
+-            certificate.witness[seed.index()] = Some(GroundedWitness::Seed);
++            certificate.proof[seed.index()] = GroundedProof::Seed { rank: 0 };
+             queue.push_back(seed);
+         }
+     }
+@@ -743,9 +735,7 @@
+         .iter()
+         .filter_map(|atom| certificate.rank(*atom))
+         .max();
+-    certificate.live[rule.head.index()] = true;
+-    certificate.rank[rule.head.index()] = Some(max_rank.map_or(0, |rank| rank.saturating_add(1)));
+-    certificate.witness[rule.head.index()] = Some(GroundedWitness::Rule(rule_id));
++    certificate.proof[rule.head.index()] = GroundedProof::Rule { rule_id, rank: max_rank.map_or(0, |rank| rank.saturating_add(1)) };
+     witness_index.install_from_certificate(program, certificate, rule.head);
+     queue.push_back(rule.head);
+ }
+@@ -952,15 +942,11 @@
+         witness_index.remove_from_certificate(program, certificate, atom);
+     }
+     for &atom in &affected {
+-        certificate.live[atom.index()] = false;
+-        certificate.rank[atom.index()] = None;
+-        certificate.witness[atom.index()] = None;
++        certificate.proof[atom.index()] = GroundedProof::default();
+     }
+     for seed in program.seeds.iter() {
+         if affected.binary_search(&seed).is_ok() {
+-            certificate.live[seed.index()] = true;
+-            certificate.rank[seed.index()] = Some(0);
+-            certificate.witness[seed.index()] = Some(GroundedWitness::Seed);
++            certificate.proof[seed.index()] = GroundedProof::Seed { rank: 0 };
+         }
+     }
+ 
+@@ -1201,7 +1187,7 @@
+             };
+             maintenance.apply_update(&update).unwrap();
+             let (full, _) = super::super::solve(maintenance.program());
+-            assert_eq!(maintenance.certificate().live, full.live);
++            assert_eq!(maintenance.certificate().proof, full.proof);
+             assert_eq!(
+                 check(maintenance.program(), maintenance.certificate()),
+                 Ok(())
+@@ -1389,7 +1375,7 @@
+         }).unwrap();
+         assert_eq!(check(maintained.program(), maintained.certificate()), Ok(()));
+         let full = crate::solve(maintained.program()).0;
+-        assert_eq!(maintained.certificate.live, full.live);
++        assert_eq!(maintained.certificate.proof, full.proof);
+     }
+ 
+     #[test]
+@@ -1412,7 +1398,7 @@
+             };
+             maintenance.apply_update(&update).unwrap();
+             let full = crate::solve(maintenance.program()).0;
+-            assert_eq!(maintenance.certificate.live, full.live);
++            assert_eq!(maintenance.certificate.proof, full.proof);
+             assert_eq!(check(maintenance.program(), maintenance.certificate()), Ok(()));
+         }
+         assert!(maintenance.scratch.seen_epoch.is_empty());
+@@ -1558,6 +1544,6 @@
+             Ok(())
+         );
+         let (full, _) = super::super::solve(maintained.program());
+-        assert_eq!(full.live, maintained.certificate().live);
++        assert_eq!(full.proof, maintained.certificate().proof);
+     }
+ }
+--- a/crates/kernel-grounded-closure/src/bipolar.rs
++++ b/crates/kernel-grounded-closure/src/bipolar.rs
+@@ -116,7 +116,7 @@
+ impl BipolarSupportCertificate {
+     #[must_use]
+     pub fn is_supported(&self, atom: GroundedAtomId) -> bool {
+-        self.death.live.get(atom.index()).is_some_and(|dead| !*dead)
++        !self.death.is_live(atom)
+     }
+ 
+     #[must_use]
+@@ -125,11 +125,8 @@
+     }
+ 
+     pub fn supported_atoms(&self) -> impl Iterator<Item = GroundedAtomId> + '_ {
+-        self.death
+-            .live
+-            .iter()
+-            .enumerate()
+-            .filter_map(|(index, &dead)| (!dead).then_some(GroundedAtomId::new(index)))
++        self.death.proof.iter().enumerate()
++            .filter_map(|(index, p)| (!p.is_live()).then_some(GroundedAtomId::new(index)))
+     }
+ 
+     /// Approximate retained bytes owned by the support/death certificate.
+@@ -251,7 +248,7 @@
+         &mut self,
+         patch: BipolarSupportStructuralPatch,
+     ) -> Result<BipolarSupportPatchOutcome, GroundedClosureError> {
+-        let old_live = self.certificate.death.live.clone();
++        let old_proof = self.certificate.death.proof.clone();
+         let grounded = GroundedStructuralPatch {
+             append_atoms: patch.append_atoms,
+             append_rules: patch
+@@ -271,9 +268,11 @@
+             &mut self.witness_index,
+             grounded,
+         )?;
+-        let changed_atoms = old_live
+-            .changed_indices(&self.certificate.death.live)
++        let changed_atoms = old_proof
++            .changed_indices(&self.certificate.death.proof)
+             .into_iter()
++            .filter(|&index| old_proof.get(index).is_some_and(|p| p.is_live())
++                != self.certificate.death.proof.get(index).is_some_and(|p| p.is_live()))
+             .map(GroundedAtomId::new)
+             .collect();
+         Ok(BipolarSupportPatchOutcome {
+@@ -297,7 +296,7 @@
+     death_program: &GroundedProgram,
+     certificate: &BipolarSupportCertificate,
+ ) -> Result<(), GroundedClosureError> {
+-    if certificate.death.live.len() != program.atom_count
++    if certificate.death.proof.len() != program.atom_count
+         || death_program.atom_count() != program.atom_count
+     {
+         return Err(GroundedClosureError::CertificateShapeMismatch);

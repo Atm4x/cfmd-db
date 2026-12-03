@@ -993,7 +993,7 @@ mod tests {
         state
             .lifecycle
             .keeps_alive
-            .insert(id(1), BTreeSet::from([id(2)]));
+            .insert(id(1), [id(2)].into_iter().collect());
 
         let mut store = MemoryStore::with_semantic_registry(registry.clone());
         let base = store.bootstrap(context, state).unwrap();
@@ -1032,7 +1032,7 @@ mod tests {
 
     fn assert_fine_delta_law() {
         let query = ExactQuery::new(Expr::SeqLength(Box::new(Expr::Input)));
-        let old = Value::Seq(vec![Value::I64(1), Value::I64(2)]);
+        let old = Value::Seq(vec![Value::I64(1), Value::I64(2)].into());
         let splice = SeqSplice {
             start: 1,
             delete_count: 0,
@@ -1044,7 +1044,7 @@ mod tests {
         let Value::Seq(old_values) = &old else {
             unreachable!();
         };
-        let next = Value::Seq(splice.apply(old_values).unwrap());
+        let next = Value::Seq(splice.apply(old_values).unwrap().into());
         assert!(check_derivative_law(
             &query,
             &old,

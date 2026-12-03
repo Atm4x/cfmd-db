@@ -1,0 +1,1014 @@
+--- a/PASS653_START_HERE.md
++++ b/PASS653_START_HERE.md
+@@ -1,3 +1,7 @@
++# CFMD PASS653 — CONT1117: stable reverse-reference identity
++
++Main 6/7; B0/1; B00–B12 unchanged (B07 FAIL, B10 OPEN). Native reverse postings use StableRowHandle and share the immutable B1-content. Finite position tokens remain independent oracle only. Live-reference Query migration uses exact source-issued handle deltas, including middle reappearance and reorder; lifecycle during positive lease remains excluded. See actual test and profiler statuses in docs/status/pass653/evidence/cont1117/. No general arbitrary Query or bounded-pause closure.
++
+ # CFMD PASS653 — CONT1113: synchronized native prefix and bounded residual encoder
+ 
+ Main 6/7; B0/1; B00–B12 0/13 B07 FAIL B10 OPEN. No gate promotion. Only successful synced staging may advance the private target. Final fenced native encode requires same owner/generation synced prefix and bounded selected encoder work; not a full pause bound. Runtime indexed historical relation transition shares immutable RelType via allocator-owned PayloadBox. External heaptrack/strace/Callgrind verified and used; separate profiler evidence, no raw profiles in source ZIP. Rolling-refund crash matrix, stage-failure and regression status in evidence/cont1113/. Deferred consuming batch preserved.
+--- a/crates/kernel-model/src/lib.rs
++++ b/crates/kernel-model/src/lib.rs
+@@ -5,7 +5,7 @@
+ mod value;
+ 
+ pub use carrier::{Carrier, CarrierOwner, CarrierPayload, CarrierSemanticCoordinate};
+-pub use live_refs::{LiveRefConsumers, LiveRefSensitivityIndex};
++pub use live_refs::{LiveRefConsumers, LiveRefSensitivityIndex, NativeRelationOrder1117, PinnedRelationOrder1117};
+ pub use state::{
+     DatabaseState, FiniteModel, ModelError, ModelNonRelationMut, ModelNonRelationState, ModelNonRelationView,
+     NormalizedDatabaseState,
+--- a/crates/kernel-model/src/live_refs.rs
++++ b/crates/kernel-model/src/live_refs.rs
+@@ -6,7 +6,7 @@
+ use cfmd_allocator::{AllocationPhase, MetadataAllocation, PersistentAllocation};
+ use kernel_identity::{DenseEntityIds, LocalEntityId};
+ use kernel_persistent::{PersistentOrdMap, PersistentOrdSet};
+-use kernel_types::{EntityId, SemanticId};
++use kernel_types::{EntityId, SemanticId, StableRowHandle};
+ 
+ use crate::{FiniteModel, Value};
+ 
+@@ -44,21 +44,35 @@
+ 
+ #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+ pub(super) enum RelationRowToken {
++    Stable(StableRowHandle),
+     Base(usize),
+     Tail(u64),
+ }
+ 
++/// The native B1 order root supplies identity membership and rank without a second catalog.
++pub trait NativeRelationOrder1117: std::fmt::Debug + Send + Sync {
++    fn len(&self) -> usize;
++    fn handle_at(&self, rank: usize) -> Option<StableRowHandle>;
++    fn rank_of(&self, handle: StableRowHandle) -> Option<usize>;
++}
++
++#[derive(Debug, Clone)]
++pub struct PinnedRelationOrder1117(pub Arc<dyn NativeRelationOrder1117>);
++impl PartialEq for PinnedRelationOrder1117 {
++    fn eq(&self, other: &Self) -> bool { Arc::ptr_eq(&self.0, &other.0) }
++}
++impl Eq for PinnedRelationOrder1117 {}
++
+ /// Compact reconstructible reverse-reference authority for one relation.
+ ///
+-/// Initial rows keep immutable `Base(position)` identity. Exact relation
+-/// transitions only remove base positions and append tail tokens, matching the
+-/// persistent relation-root law. Metadata therefore scales with live-reference
+-/// rows plus accumulated delta, never with unrelated non-reference rows.
++/// Native rows use stable B1 handles and the shared immutable order authority.
++/// Base/Tail belongs only to the independent finite model.
+ #[derive(Debug, Clone, PartialEq, Eq, Default)]
+ pub(super) struct RelationLiveRefSensitivity {
+     pub(super) by_target: PersistentOrdMap<LocalEntityId, PersistentOrdSet<RelationRowToken>>,
+     pub(super) unresolved: PersistentOrdMap<EntityId, PersistentOrdSet<RelationRowToken>>,
+     row_targets: PersistentOrdMap<RelationRowToken, Arc<Vec<RelationRefTarget, PersistentAllocation>>>,
++    native_order: Option<PinnedRelationOrder1117>,
+     base_len: usize,
+     removed_base_positions: PersistentOrdSet<usize>,
+     active_tail: PersistentOrdSet<u64>,
+@@ -146,6 +160,7 @@
+     }
+ 
+     fn len(&self) -> usize {
++        if let Some(order) = &self.native_order { return order.0.len(); }
+         self.base_len
+             .saturating_sub(self.removed_base_positions.len())
+             .saturating_add(self.active_tail.len())
+@@ -175,6 +190,7 @@
+     }
+ 
+     fn token_at_rank(&self, rank: usize) -> Option<RelationRowToken> {
++        if let Some(order) = &self.native_order { return order.0.handle_at(rank).map(RelationRowToken::Stable); }
+         let base_survivors = self
+             .base_len
+             .saturating_sub(self.removed_base_positions.len());
+@@ -191,6 +207,7 @@
+ 
+     fn current_rank(&self, token: RelationRowToken) -> Option<usize> {
+         match token {
++            RelationRowToken::Stable(handle) => self.native_order.as_ref()?.0.rank_of(handle),
+             RelationRowToken::Base(position) => (position < self.base_len
+                 && !self.removed_base_positions.contains(&position))
+             .then(|| position.saturating_sub(self.removed_base_positions.rank_before(&position))),
+@@ -206,6 +223,7 @@
+     fn remove_row_at(&mut self, position: usize) -> Option<()> {
+         let token = self.token_at_rank(position)?;
+         match token {
++            RelationRowToken::Stable(_) => return None,
+             RelationRowToken::Base(position) => {
+                 self.removed_base_positions.insert(position);
+             }
+@@ -248,6 +266,7 @@
+         replacements: &[(usize, usize)], ids: &DenseEntityIds,
+     ) -> Option<Self> {
+         let _phase = AllocationPhase::start("refs1059_relation_delta");
++        if self.native_order.is_some() { return None; }
+         if removed.windows(2).any(|p| p[0] >= p[1])
+             || removed.last().is_some_and(|p| *p >= self.len()) { return None; }
+         let mut position_scratch = Vec::new_in(MetadataAllocation);
+@@ -303,6 +322,7 @@
+             } else {
+                 update(token, None);
+                 match token {
++                    RelationRowToken::Stable(_) => return None,
+                     RelationRowToken::Base(p) => base_removals.push((p, true)),
+                     RelationRowToken::Tail(t) => tail_removals.push(t),
+                 }
+@@ -322,7 +342,12 @@
+         next.next_tail = end;
+         // The candidate owns a private COW root. Grouping by target touches the
+         // outer map once per changed support, without rebuilding scattered pages.
+-        fn patch<K: Ord+Clone>(
++        Self::patch(&mut next.by_target, &mut dense)?;
++        Self::patch(&mut next.unresolved, &mut unresolved)?;
++        Some(next)
++    }
++
++    fn patch<K: Ord+Clone>(
+             map: &mut PersistentOrdMap<K, PersistentOrdSet<RelationRowToken>>,
+             edits: &mut [(K, RelationRowToken, bool)],
+         ) -> Option<()> {
+@@ -340,8 +365,65 @@
+             }
+             Some(())
+         }
+-        patch(&mut next.by_target, &mut dense)?;
+-        patch(&mut next.unresolved, &mut unresolved)?;
++    fn apply_native_delta1117(
++        &self, removed: &[usize], inserted: &[Vec<Value>], handles: &[StableRowHandle],
++        replacements: &[(usize, usize)], target: PinnedRelationOrder1117, ids: &DenseEntityIds,
++    ) -> Option<Self> {
++        let _phase = AllocationPhase::start("refs1117_native_delta");
++        let source = &self.native_order.as_ref()?.0;
++        if inserted.len() != handles.len() || removed.windows(2).any(|p| p[0] >= p[1])
++            || source.len().checked_sub(removed.len())?.checked_add(inserted.len())? != target.0.len() { return None; }
++        let mut old = Vec::with_capacity_in(removed.len(), MetadataAllocation);
++        for &rank in removed { old.push((source.handle_at(rank)?, rank)); }
++        old.sort_unstable();
++        let mut incoming = Vec::with_capacity_in(handles.len(), MetadataAllocation);
++        incoming.extend(handles.iter().copied().enumerate().map(|(i,h)| (h,i)));
++        incoming.sort_unstable();
++        if incoming.windows(2).any(|p| p[0].0 == p[1].0) { return None; }
++        let mut actual_replacements = Vec::new_in(MetadataAllocation);
++        for &(handle, rank) in &old {
++            let replacement = incoming.binary_search_by_key(&handle, |p| p.0).ok();
++            if target.0.rank_of(handle).is_some() != replacement.is_some() { return None; }
++            if let Some(i) = replacement { actual_replacements.push((rank, incoming[i].1)); }
++        }
++        actual_replacements.sort_unstable();
++        let mut claimed = Vec::new_in(MetadataAllocation);
++        claimed.extend_from_slice(replacements); claimed.sort_unstable();
++        if claimed != actual_replacements { return None; }
++        for &(handle, _) in &incoming {
++            if target.0.rank_of(handle).is_none() || (source.rank_of(handle).is_some()
++                != old.binary_search_by_key(&handle, |p| p.0).is_ok()) { return None; }
++        }
++        let mut next = self.clone();
++        next.native_order = Some(target);
++        let mut dense = Vec::new_in(MetadataAllocation);
++        let mut unresolved = Vec::new_in(MetadataAllocation);
++        let mut targets = Vec::new_in(MetadataAllocation);
++        let mut emit = |target, token, present| match target {
++            RelationRefTarget::Dense(key) => dense.push((key,token,present)),
++            RelationRefTarget::Unresolved(key) => unresolved.push((key,token,present)),
++        };
++        let mut update = |handle, row: Option<&[Value]>| {
++            let token = RelationRowToken::Stable(handle);
++            targets.clear();
++            if let Some(row) = row { Self::collect_targets(row, ids, &mut targets); }
++            let old = self.row_targets.get(&token).map_or(&[][..], |t| t.as_slice());
++            if old == targets.as_slice() { return; }
++            for &t in old { if targets.binary_search(&t).is_err() { emit(t,token,false); } }
++            for &t in &targets { if old.binary_search(&t).is_err() { emit(t,token,true); } }
++            if targets.is_empty() { next.row_targets.remove(&token); }
++            else {
++                let mut v = Vec::with_capacity_in(targets.len(), PersistentAllocation);
++                v.extend_from_slice(&targets);
++                next.row_targets.insert(token, Arc::new(v));
++            }
++        };
++        for &(handle, _) in &old {
++            if incoming.binary_search_by_key(&handle, |p| p.0).is_err() { update(handle,None); }
++        }
++        for (&handle, row) in handles.iter().zip(inserted) { update(handle,Some(row)); }
++        Self::patch(&mut next.by_target, &mut dense)?;
++        Self::patch(&mut next.unresolved, &mut unresolved)?;
+         Some(next)
+     }
+ 
+@@ -464,27 +546,42 @@
+         view: crate::ModelNonRelationView<'_>,
+         ids: &DenseEntityIds,
+         relations: impl IntoIterator<Item = SemanticId>,
++        mut order: impl FnMut(SemanticId) -> Option<PinnedRelationOrder1117>,
+         mut visit: impl FnMut(
+             SemanticId,
+             &mut dyn FnMut(&[Value]),
+         ) -> Result<(), E>,
+-    ) -> Result<Self, E> {
++    ) -> Result<Option<Self>, E> {
+         let _phase = AllocationPhase::start("refs1059_cold_compile");
+         let mut scratch = Vec::new_in(MetadataAllocation);
+         let mut refs = Self::default().with_field_delta(
+             &crate::ModelFields::default(), view.fields, ids,
+         );
+         for relation in relations {
+-            let mut support = RelationLiveRefSensitivity::default();
++            let mut support = RelationLiveRefSensitivity { native_order: order(relation), ..Default::default() };
+             let mut count = 0usize;
++            let mut valid = true;
+             visit(relation, &mut |row| {
+-                support.install_targets_with_scratch1059(RelationRowToken::Base(count), row, ids, &mut scratch);
++                RelationLiveRefSensitivity::collect_targets(row, ids, &mut scratch);
++                if !scratch.is_empty() {
++                    let token = match &support.native_order {
++                        Some(order) => order.0.handle_at(count).map(RelationRowToken::Stable),
++                        None => Some(RelationRowToken::Base(count)),
++                    };
++                    if let Some(token) = token {
++                        support.insert_reverse(token, &scratch);
++                        let mut retained = Vec::with_capacity_in(scratch.len(), PersistentAllocation);
++                        retained.extend_from_slice(&scratch);
++                        support.row_targets.insert(token, Arc::new(retained));
++                    } else { valid = false; }
++                }
+                 count += 1;
+             })?;
+-            support.base_len = count;
++            if !valid || support.native_order.as_ref().is_some_and(|o| o.0.len() != count) { return Ok(None); }
++            if support.native_order.is_none() { support.base_len = count; }
+             refs.relations.insert(relation, Arc::new(support));
+         }
+-        Ok(refs)
++        Ok(Some(refs))
+     }
+ 
+     /// Reuses validated immutable source relation witnesses when dense IDs
+@@ -660,6 +757,58 @@
+         Some(())
+     }
+ 
++    pub fn visit_relation_consumer_handles1117(
++        &self, target: LocalEntityId, mut visit: impl FnMut(SemanticId, StableRowHandle),
++    ) -> Option<()> {
++        for (&relation, sensitivity) in &self.relations {
++            if let Some(tokens) = sensitivity.by_target.get(&target) {
++                for &token in tokens {
++                    let RelationRowToken::Stable(handle) = token else { return None; };
++                    visit(relation, handle);
++                }
++            }
++        }
++        Some(())
++    }
++
++    /// Bind the already certified finite oracle to the admitted native order once.
++    /// Only referencing occurrences are translated; no row catalog is rebuilt.
++    pub fn bind_native_orders1117(&mut self, mut pin: impl FnMut(SemanticId) -> Option<PinnedRelationOrder1117>) -> Option<()> {
++        for (&relation, support) in &mut self.relations {
++            let order = pin(relation)?;
++            if support.native_order.as_ref() == Some(&order) { continue; }
++            if support.len() != order.0.len() { return None; }
++            if support.native_order.is_some() {
++                // Artifact-only rebinding may preserve order with a new B1 content Arc.
++                for (&token, _) in &support.row_targets {
++                    let RelationRowToken::Stable(handle) = token else { return None; };
++                    if Some(support.current_rank(token)?) != order.0.rank_of(handle) { return None; }
++                }
++                Arc::make_mut(support).native_order = Some(order);
++                continue;
++            }
++            let mut next = RelationLiveRefSensitivity { native_order: Some(order), ..Default::default() };
++            for (&token, targets) in &support.row_targets {
++                let handle = next.native_order.as_ref()?.0.handle_at(support.current_rank(token)?)?;
++                let token = RelationRowToken::Stable(handle);
++                next.insert_reverse(token, targets);
++                next.row_targets.insert(token, Arc::clone(targets));
++            }
++            *support = Arc::new(next);
++        }
++        Some(())
++    }
++
++    pub fn with_native_relation_delta1117(
++        &self, relation: SemanticId, removed: &[usize], inserted: &[Vec<Value>], handles: &[StableRowHandle],
++        replacements: &[(usize, usize)], target: PinnedRelationOrder1117, ids: &DenseEntityIds,
++    ) -> Option<Self> {
++        let updated = self.relations.get(&relation)?.apply_native_delta1117(removed, inserted, handles, replacements, target, ids)?;
++        let mut next = self.clone();
++        next.relations.insert(relation, Arc::new(updated));
++        Some(next)
++    }
++
+     #[must_use]
+     pub fn consumers(&self, target: LocalEntityId) -> Option<LiveRefConsumers> {
+         let mut consumers = LiveRefConsumers::default();
+--- a/crates/kernel-plan/src/direct_relation_root.rs
++++ b/crates/kernel-plan/src/direct_relation_root.rs
+@@ -279,20 +279,10 @@
+     }
+ }
+ 
+-pub(crate) fn source_derived_type1112(ty:&kernel_schema::TypeExpr)->bool {
+-    use kernel_schema::{ScalarType,TypeExpr};
+-    fn no_live_refs(ty:&TypeExpr)->bool {
+-        match ty {
+-            TypeExpr::Scalar(ScalarType::LiveEntityRef(_))=>false,
+-            TypeExpr::Scalar(_)|TypeExpr::Var(_)=>true,
+-            TypeExpr::Product(fields)|TypeExpr::Sum(fields)=>fields.values().all(no_live_refs),
+-            TypeExpr::Option(inner)|TypeExpr::Seq(inner)|TypeExpr::Set{element:inner,..}|TypeExpr::Bag{element:inner,..}|TypeExpr::Mu{body:inner,..}=>no_live_refs(inner),
+-            TypeExpr::Map{key,value,..}=>no_live_refs(key)&&no_live_refs(value),
+-        }
+-    }
+-    // Only closed, guarded type syntax and finite encoded values. The existing
+-    // semantic/codec checks and exact payload credits remain authoritative.
+-    no_live_refs(ty) && ty.validate().is_ok()
++pub(crate) fn source_derived_type1112(ty: &kernel_schema::TypeExpr) -> bool {
++    // The frozen nonrelation authority, typed source-derived payload,
++    // canonical codec and exact B1 handles cover finite compound refs too.
++    ty.validate().is_ok()
+ }
+ 
+ fn ordered_query_record_effect1107(record: &kernel_durability::DurableRevisionEffectRecord,
+@@ -346,6 +336,7 @@
+     pub(crate) relation: SemanticId,
+     pub(crate) removed: Vec<usize, cfmd_allocator::NativeAllocation>,
+     pub(crate) inserted: Vec<Row, cfmd_allocator::NativeAllocation>,
++    pub(crate) inserted_handles: Vec<StableRowHandle, cfmd_allocator::NativeAllocation>,
+     pub(crate) replacements: Vec<(usize, usize), cfmd_allocator::NativeAllocation>,
+     pub(crate) touched: Vec<StableRowHandle, cfmd_allocator::NativeAllocation>,
+ }
+@@ -455,6 +446,7 @@
+                         if let Some(handles) = self.query_touched1105.get(&relation) {
+                             let mut removed = Vec::new_in(cfmd_allocator::NativeAllocation);
+                             let mut inserted = Vec::new_in(cfmd_allocator::NativeAllocation);
++                            let mut inserted_handles = Vec::new_in(cfmd_allocator::NativeAllocation);
+                             let mut replacements = Vec::new_in(cfmd_allocator::NativeAllocation);
+                             let mut live_touched = Vec::new_in(cfmd_allocator::NativeAllocation);
+                             let mut births=Vec::new_in(cfmd_allocator::NativeAllocation);
+@@ -463,7 +455,7 @@
+                                 let new=after.occurrence().logical_position_of_handle(handle);
+                                 if old.is_some()||new.is_some(){live_touched.push(handle);}
+                                 match (old,new){
+-                                    (Some(rank),Some(_))=>{removed.push(rank);replacements.push((rank,inserted.len()));inserted.push(after.row(handle).ok_or_else(invalid)?);},
++                                    (Some(rank),Some(_))=>{removed.push(rank);replacements.push((rank,inserted.len()));inserted.push(after.row(handle).ok_or_else(invalid)?);inserted_handles.push(handle);},
+                                     (Some(rank),None)=>removed.push(rank),
+                                     (None,Some(rank))=>births.push((rank,handle)),
+                                     (None,None)=>{},
+@@ -471,11 +463,10 @@
+                             }
+                             removed.sort_unstable();births.sort_unstable_by_key(|(rank,_)|*rank);
+                             if before.occurrence().occurrence_count().checked_sub(removed.len()-replacements.len()).and_then(|n|n.checked_add(births.len()))!=Some(after.occurrence().occurrence_count()){return Err(invalid());}
+-                            for (_,h) in births{inserted.push(after.row(h).ok_or_else(invalid)?);}
+-                            // All admitted graph outputs are scalar without reference
+-                            // coordinates. Rule witnesses receive exact value edits;
+-                            // only B1/Physical owns the potentially nonmonotone order.
+-                            if !removed.is_empty()||!inserted.is_empty(){changes.push(MigrationSemanticDelta1089{relation,removed,inserted,replacements,touched:live_touched});}
++                            for (_,h) in births{inserted.push(after.row(h).ok_or_else(invalid)?);inserted_handles.push(h);}
++                            // B1/Physical owns the potentially nonmonotone order;
++                            // semantic reverse postings receive the exact handles.
++                            if !removed.is_empty()||!inserted.is_empty(){changes.push(MigrationSemanticDelta1089{relation,removed,inserted,inserted_handles,replacements,touched:live_touched});}
+                         } else if touched.iter().any(|(source,_)| source_relations.contains(source))
+                             || (!Arc::ptr_eq(before,after) && !after.certifies_unchanged_epoch_lift_from(
+                                 before, after.revision(), self.transport.target())) { return Ok(None); }
+@@ -487,6 +478,7 @@
+             let after = self.target.relation(relation).ok_or_else(invalid)?;
+             let mut removed = Vec::new_in(cfmd_allocator::NativeAllocation);
+             let mut inserted = Vec::new_in(cfmd_allocator::NativeAllocation);
++            let mut inserted_handles = Vec::new_in(cfmd_allocator::NativeAllocation);
+             let mut replacements = Vec::new_in(cfmd_allocator::NativeAllocation);
+             let mut appended = Vec::new_in(cfmd_allocator::NativeAllocation);
+             let mut live_touched = Vec::new_in(cfmd_allocator::NativeAllocation);
+@@ -501,7 +493,7 @@
+                         (Some(position), Some(_)) => {
+                             removed.push(position);
+                             replacements.push((position, inserted.len()));
+-                            inserted.push(after.row(handle).ok_or_else(invalid)?);
++                            inserted.push(after.row(handle).ok_or_else(invalid)?);inserted_handles.push(handle);
+                         }
+                         (Some(position), None) => removed.push(position),
+                         (None, Some(position)) => appended.push((position, handle)),
+@@ -514,12 +506,12 @@
+             let survivors = before.occurrence().occurrence_count().checked_sub(removed.len() - replacements.len()).ok_or_else(invalid)?;
+             if survivors.checked_add(appended.len()) != Some(after.occurrence().occurrence_count()) { return Err(invalid()); }
+             for (index, (position, handle)) in appended.into_iter().enumerate() {
+-                // Partial scalar Bag projections have no rank-sensitive live reference consumers.
++                // Partial Bag projections may restore a handle at its original rank.
+                 if !partial && survivors.checked_add(index) != Some(position) { return Err(invalid()); }
+-                inserted.push(after.row(handle).ok_or_else(invalid)?);
++                inserted.push(after.row(handle).ok_or_else(invalid)?);inserted_handles.push(handle);
+             }
+             if !removed.is_empty() || !inserted.is_empty() {
+-                changes.push(MigrationSemanticDelta1089 { relation, removed, inserted, replacements, touched: live_touched });
++                changes.push(MigrationSemanticDelta1089 { relation, removed, inserted, inserted_handles, replacements, touched: live_touched });
+             }
+         }
+         Ok(Some(changes))
+@@ -6666,6 +6658,10 @@
+         Ok(self.leaf.as_ref())
+     }
+ 
++    pub(crate) fn pin_native_order1117(&self) -> kernel_model::PinnedRelationOrder1117 {
++        self.leaf.occurrence().pin_native_order1117()
++    }
++
+     pub(crate) fn occurrence_handles_in_logical_order(&self) -> Vec<StableRowHandle> {
+         self.leaf.occurrence().occurrence_handles_in_logical_order()
+     }
+--- a/crates/kernel-plan/src/runtime_impl/bundle/revision_build.rs
++++ b/crates/kernel-plan/src/runtime_impl/bundle/revision_build.rs
+@@ -647,6 +647,8 @@
+         {
+             return Err(PhysicalExecutionError::InvalidRevisionTransition);
+         }
++        let reader = PinnedDirectRelationRead::bind(physical.as_ref(), semantic.id())?;
++        semantic.bind_native_reference_orders1117(&reader).map_err(|_| PhysicalExecutionError::InvalidRevisionTransition)?;
+         if let Some(leaf) = physical.relation_roots().values().next() {
+             semantic.bind_equal_schema1076(leaf.occurrence().schema_binding(), registry)
+                 .map_err(|_| PhysicalExecutionError::InvalidRevisionTransition)?;
+--- a/crates/kernel-plan/src/runtime_impl/bundle/revision_observe.rs
++++ b/crates/kernel-plan/src/runtime_impl/bundle/revision_observe.rs
+@@ -69,10 +69,13 @@
+             materialization_dependencies,
+             materializations_by_relation,
+         } = self;
++        let mut revision = revision.into_rowless_candidate();
++        let reader = PinnedDirectRelationRead::bind(physical.as_ref(), revision.id())?;
++        revision.bind_native_reference_orders1117(&reader).map_err(|_| PhysicalExecutionError::InvalidRevisionTransition)?;
+         Ok(RuntimeRevisionBundle {
+             root_identity,
+             gamma_build_policy,
+-            revision: revision.into_rowless_candidate(),
++            revision,
+             violation_state,
+             source_epoch_token403: SourceEpochRootToken403::issue(&(physical)),
+             physical,
+--- a/crates/kernel-plan/src/runtime_impl/bundle/revision_prepare.rs
++++ b/crates/kernel-plan/src/runtime_impl/bundle/revision_prepare.rs
+@@ -2816,6 +2816,7 @@
+                     PhysicalExecutionError::LogicalPhysicalStateMismatch(mutation.relation),
+                 )?.removed_positions(),
+                 inserted: mutation.delta.inserted.as_slice(),
++                inserted_handles: edge.source_advances405.get(&mutation.relation).ok_or(PhysicalExecutionError::LogicalPhysicalStateMismatch(mutation.relation))?.inserted_handles(),
+                 replacements: &[],
+                 footprint: kernel_validation::RelationMutationFootprint::full(),
+             })
+@@ -3254,6 +3255,7 @@
+                     PhysicalExecutionError::LogicalPhysicalStateMismatch(mutation.relation),
+                 )?.removed_positions(),
+                 inserted: mutation.delta.inserted.as_slice(),
++                inserted_handles: edge.source_advances405.get(&mutation.relation).ok_or(PhysicalExecutionError::LogicalPhysicalStateMismatch(mutation.relation))?.inserted_handles(),
+                 replacements: &[],
+                 footprint: kernel_validation::RelationMutationFootprint::full(),
+             })
+@@ -3459,10 +3461,10 @@
+             let replacements = delta.inserted_handles().iter().enumerate().filter_map(|(insertion,handle)| {
+                 source_positions.get(handle).map(|&position| (position, insertion))
+             }).collect::<Vec<_>>();
+-            changes_owned.push((relation, positions, delta.delta().inserted.as_slice(), replacements));
+-        }
+-        let changes = changes_owned.iter().map(|(relation, positions, inserted, replacements)| kernel_revision::RowlessRelationChange1052 {
+-            relation: *relation, removed_positions: positions.as_slice(), inserted,
++            changes_owned.push((relation, positions, delta.delta().inserted.as_slice(), delta.inserted_handles(), replacements));
++        }
++        let changes = changes_owned.iter().map(|(relation, positions, inserted, inserted_handles, replacements)| kernel_revision::RowlessRelationChange1052 {
++            relation: *relation, removed_positions: positions.as_slice(), inserted, inserted_handles,
+             replacements: replacements.as_slice(), footprint: kernel_validation::RelationMutationFootprint::full(),
+         }).collect::<Vec<_>>();
+         let phase1060 = cfmd_allocator::AllocationPhase::start("prepare1060_finite_semantic");
+--- a/crates/kernel-plan/src/runtime_impl/bundle/snapshot.rs
++++ b/crates/kernel-plan/src/runtime_impl/bundle/snapshot.rs
+@@ -430,6 +430,10 @@
+ // relation cursor used by Factor, Γ and relational observations. The trait
+ // sits in kernel-validation (below kernel-revision): no plan -> revision cycle.
+ impl kernel_validation::RelationRuleSource for PinnedDirectRelationRead<'_> {
++    fn pin_native_order1117(&self, relation: SemanticId) -> Option<kernel_model::PinnedRelationOrder1117> {
++        Some(self.relation(relation).ok()?.pin_native_order1117())
++    }
++
+     fn visit_rule_rows(
+         &self,
+         relation: SemanticId,
+--- a/crates/kernel-plan/src/runtime_impl/durable/admission1090.rs
++++ b/crates/kernel-plan/src/runtime_impl/durable/admission1090.rs
+@@ -59,6 +59,7 @@
+ struct PointwiseAdmission1116 {
+     transport: kernel_transport::SchemaMigrationTransport,
+     targets: BTreeMap<SemanticId, Vec<SemanticId>>,
++    query_plans: BTreeMap<SemanticId, kernel_transport::BagOccurrenceQuery1104>,
+ }
+ impl PointwiseAdmission1116 {
+     fn preview(&self, effect: &kernel_semantics::CarrierCommitEffect,
+@@ -83,7 +84,7 @@
+                             &projected
+                         }
+                         kernel_transport::MigrationRelationSlice::Query { .. } => {
+-                            let plan = self.transport.bag_occurrence_query1104(target)?;
++                            let plan = self.query_plans.get(&target)?;
+                             if plan.source_relation() != source { return None; }
+                             let Some(result) = plan.project(row, self.transport.source(), registry).ok()? else { continue; };
+                             projected = result;
+--- a/crates/kernel-plan/src/runtime_impl/durable/historical_query1043.rs
++++ b/crates/kernel-plan/src/runtime_impl/durable/historical_query1043.rs
+@@ -290,16 +290,16 @@
+             let ids = head.dense_entity_ids();
+             for entity in losses {
+                 let local = ids.local(entity).ok_or_else(invalid)?;
+-                head.live_ref_sensitivity().visit_relation_consumer_positions1055(local, |relation, rank| {
+-                    affected.push((relation, rank));
++                head.live_ref_sensitivity().visit_relation_consumer_handles1117(local, |relation, handle| {
++                    affected.push((relation, handle));
+                 }).ok_or_else(invalid)?;
+             }
+             affected.sort_unstable();
+             affected.dedup();
+             let mut scratch = Vec::new_in(cfmd_allocator::NativeAllocation);
+-            for (relation, rank) in affected {
++            for (relation, handle) in affected {
+                 let (leaf, overlay) = self.relation(relation).map_err(PhysicalExecutionError::from)?;
+-                let handle = leaf.occurrence().occurrence_handle_at_position(rank).ok_or_else(invalid)?;
++                let rank = leaf.occurrence().logical_position_of_handle(handle).ok_or_else(invalid)?;
+                 if overlay.edits.binary_search_by_key(&handle, |(h,_)| *h).is_ok() { continue; }
+                 overlay.admitted.visit_handle(handle, &mut scratch, |row| {
+                     validate(relation, rank, row).map_err(PhysicalExecutionError::from)
+--- a/crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs
++++ b/crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs
+@@ -3694,6 +3694,7 @@
+         let mut plans = Vec::new();
+         let mut counts = BTreeMap::new();
+         let mut pointwise_targets = BTreeMap::<SemanticId, Vec<SemanticId>>::new();
++        let mut pointwise_query_plans = BTreeMap::new();
+         for definition in transport.target().schema.relations() {
+             match transport.relation_slice(definition.id)? {
+                 kernel_transport::MigrationRelationSlice::Passthrough { relation } => {
+@@ -3712,15 +3713,12 @@
+                 },
+                 kernel_transport::MigrationRelationSlice::Query { source_relations, .. } => {
+                     if let Some(plan) = transport.bag_occurrence_query1104(definition.id) {
+-                        // Total pointwise transport preserves survivor ranks and appends
+-                        // births. Partial output may reinsert an old handle in the middle;
+-                        // the current positional reference delta cannot certify that.
+-                        if !plan.is_total() && !definition.columns.iter().all(crate::direct_relation_root::source_derived_type1112) { return None; }
+-                        if variable { pointwise_targets.entry(plan.source_relation()).or_default().push(definition.id); }
++                        // B1 supplies the order of reappearing private handles.
++                        if variable { pointwise_targets.entry(plan.source_relation()).or_default().push(definition.id); pointwise_query_plans.insert(definition.id, plan); }
+                         continue;
+                     }
+-                    // Nonlinear placement and its sparse semantic delta do not yet
+-                    // carry rank-sensitive live references. Keep that class fenced.
++                    // The frozen nonrelation contract above and exact B1 handle
++                    // edits certify the source-derived live-reference coordinates.
+                     if !definition.columns.iter().all(crate::direct_relation_root::source_derived_type1112)
+                         || !source_relations.iter().all(|dep| transport.source().schema.relation(*dep)
+                             .is_some_and(|def| def.columns.iter().all(crate::direct_relation_root::source_derived_type1112))) { return None; }
+@@ -3748,7 +3746,7 @@
+             }
+         }
+         let pointwise1116 = (!pointwise_targets.is_empty()).then(|| Arc::new(PointwiseAdmission1116 {
+-            transport, targets: pointwise_targets,
++            transport, targets: pointwise_targets, query_plans: pointwise_query_plans,
+         }));
+         Some(if plans.is_empty() && pointwise1116.is_none() { None } else { Some(NonlinearAdmission1107 {
+             revision: source.revision_id(), counts, plans: Arc::new(plans), pointwise1116, graph_work_left: 65_536,
+@@ -4420,7 +4418,7 @@
+             let mut changes = Vec::new_in(cfmd_allocator::NativeAllocation);
+             changes.extend(delta.iter().map(|edit| kernel_revision::RowlessRelationChange1052 {
+                 relation: edit.relation, removed_positions: &edit.removed,
+-                inserted: &edit.inserted, replacements: &edit.replacements,
++                inserted: &edit.inserted, inserted_handles: &edit.inserted_handles, replacements: &edit.replacements,
+                 footprint: kernel_validation::RelationMutationFootprint::full(),
+             }));
+             let semantic = prior.target.revision.derive_source_issued_relation_successor(
+--- a/crates/kernel-plan/src/test_parts/segment_07.rs
++++ b/crates/kernel-plan/src/test_parts/segment_07.rs
+@@ -24595,3 +24595,230 @@
+         if mode==0{std::fs::remove_dir_all(&file).unwrap()}else{std::fs::remove_file(&file).unwrap()};println!("CONT1116_INDEPENDENT_GAMMA mode={mode} pointwise_nonlinear cold PASS");
+     }
+ }
++
++#[test]
++fn cont1117_live_reference_query_order_and_cold_recovery() {
++    for mode in 0..3_u64 {
++        for kind in 0..12_u64 {
++            cont1117_live_reference_query_case(mode, kind, None);
++        }
++    }
++}
++
++fn cont1117_live_reference_query_case(mode: u64, kind: u64, file_override:Option<&std::path::Path>) {
++    use crate::SourceIssuedFiniteRelationEdit657;
++    let base = 1_217_000_u64 + mode*10_000 + kind*100;
++    let shape=kind%6;let nested=kind>=6;
++    let (left, right, output, entity_kind, eq, eq_ref, ordering) =
++        (sid(base+1), sid(base+2), sid(base+3), sid(base+4), sid(base+5), sid(base+6), sid(base+7));
++    let mut registry = SemanticRegistry::default();
++    let mut environment = SemanticEnvironment::new(SemanticEnvId::new(base));
++    environment.pin_module(eq, registry.install_equivalence(EquivalenceModule::I64Exact));
++    environment.pin_module(eq_ref, registry.install_equivalence(EquivalenceModule::LiveEntityIdExact(entity_kind)));
++    environment.pin_module(ordering, registry.install_ordering(kernel_semantics::OrderingModule::I64Ascending));
++    let mut schema = Schema::new(SchemaRevisionId::new(base));
++    let ref_type=TypeExpr::Scalar(ScalarType::LiveEntityRef(entity_kind));
++    let seq_eq=sid(base+8);
++    if nested {schema.define_structural_equivalence(seq_eq,kernel_schema::StructuralEquivalenceDef::Seq{element:eq_ref}).unwrap();}
++    let ref_column=if nested {TypeExpr::Seq(Box::new(ref_type))}else{ref_type};
++    let ref_equivalence=if nested {seq_eq}else{eq_ref};
++    for id in [left, right] {
++        schema.define_relation(RelationDef { id, columns: vec![TypeExpr::Scalar(ScalarType::I64), TypeExpr::Scalar(ScalarType::I64), ref_column.clone()],
++            semantics: RelationSemantics::Bag { column_equivalences: vec![eq,eq,ref_equivalence] } }).unwrap();
++    }
++    let context = SemanticContext { schema, environment };
++    let union = || RelExpr::Union { left: Box::new(RelExpr::Scan(left)), right: Box::new(RelExpr::Scan(right)) };
++    let expr = match shape {
++        0 => RelExpr::Project { input: Box::new(RelExpr::FilterEqConst { input: Box::new(RelExpr::Scan(left)), column: 0, value: Value::I64(1), equivalence: eq }), columns: vec![1,2,2] },
++        1 => union(),
++        2 => RelExpr::JoinEq { left: Box::new(RelExpr::Scan(left)), right: Box::new(RelExpr::Scan(right)), left_column: 0, right_column: 0, equivalence: eq },
++        3 => RelExpr::TopKWithTies { input: Box::new(union()), column: 1, ordering, direction: kernel_query::OrderDirection::Descending, k: 4 },
++        4 => RelExpr::Distinct { input: Box::new(union()), column_equivalences: vec![eq,eq,ref_equivalence] },
++        5 => RelExpr::AntiJoin { left: Box::new(RelExpr::Scan(left)), right: Box::new(RelExpr::Scan(right)), left_column: 1, right_column: 1, equivalence: eq },
++        _ => unreachable!(),
++    };
++    let mut target = context.clone();
++    target.schema = Schema::new(SchemaRevisionId::new(base+1));
++    target.environment.revision = SemanticEnvId::new(base+1);
++    if nested {target.schema.define_structural_equivalence(seq_eq,kernel_schema::StructuralEquivalenceDef::Seq{element:eq_ref}).unwrap();}
++    let ty = expr.typecheck(&context, &registry).unwrap();
++    target.schema.define_relation(RelationDef { id: output, columns: ty.columns, semantics: ty.semantics }).unwrap();
++    let program = kernel_transport::SchemaMigrationProgram::new(target.clone(), vec![], vec![kernel_transport::MigrationRelationRewrite::Query(kernel_transport::RelationRewrite { target_relation: output, transform: expr.clone() })]);
++    let transport = program.verify(&context, &registry).unwrap();
++    assert_eq!(transport.bag_occurrence_query1104(output).is_some(), shape==0);
++    let entities = [EntityId::new(u128::from(base+10)), EntityId::new(u128::from(base+11)), EntityId::new(u128::from(base+12))];
++    let reference=|i:usize| Value::LiveEntityRef{entity_type:entity_kind,id:entities[i]};
++    let cell=|i:usize| if nested {Value::Seq(vec![reference(i),reference((i+1)%3),reference(i)].into())}else{reference(i)};
++    let row = |key, score, i: usize| vec![Value::I64(key), Value::I64(score), cell(i)];
++    let left_rows = vec![row(1,10,0),row(0,11,1),row(1,12,2)];
++    let right_rows = vec![if shape==4||shape==5{row(0,11,1)}else{row(1,20,1)},row(1,21,2),row(0,22,0)];
++    let mut state = kernel_model::DatabaseState::default();
++    for entity in entities {
++        state.lifecycle.entities.insert(entity); state.lifecycle.roots.insert(entity);
++        state.model.carriers.entry(entity_kind).or_default().insert(entity);
++    }
++    let mut physical = PhysicalStore::default(); let mut layouts = BTreeMap::new();
++    for (relation, rows) in [(left,left_rows.clone()),(right,right_rows.clone())] {
++        state.model.relations.insert(relation, rows.clone());
++        physical.install(relation, LayoutBinding::RECOVERY_ROW_STORE, NativeRelation::row_store(rows)).unwrap();
++        layouts.insert(relation, LayoutBinding::RECOVERY_ROW_STORE);
++    }
++    let revision = kernel_revision::Revision::build(RevisionId::new(base), &context, &registry, state).unwrap();
++    let bundle = RuntimeRevisionBundle::build(revision,physical,layouts,&[],&registry).unwrap();
++    let dir = durable_test_dir(&format!("cont1117-live-{mode}-{kind}")); let file=file_override.map(std::path::Path::to_path_buf).unwrap_or_else(||if mode==0{dir.clone()}else{dir.with_extension("cfmd")});
++    let storage = RuntimeStorageOptions::new(if mode==0{RuntimeDurabilityBackend::Directory}else{RuntimeDurabilityBackend::SingleFile}).with_encryption(cont1115_bootstrap_encryption(mode));
++    let full = DurableRuntime::create_with_storage_options(bundle,&file,&registry,&storage).unwrap(); full.checkpoint().unwrap();
++    let native=full.into_rowless_authority().unwrap(); let pinned=native.snapshot().unwrap();
++    let source_handles=pinned.physical_direct_root().relation(left).unwrap().occurrence().occurrence_handles_in_logical_order();
++    let complement=DurableMigrationComplement::from_capsule(kernel_lens::ComplementCapsule{source_schema:context.schema.revision,target_schema:target.schema.revision,lens_spec:kernel_lens::LensSpecId(sid(base+25)),semantic_pins:kernel_lens::SemanticManifestId(sid(base+26)),encoding_version:1,complement:Value::Unit},kernel_lens::ComplementRetention::Forever);
++    let verify=|bundle:&RuntimeRevisionBundle<kernel_revision::RowlessRevisionCandidate>, rows:&[Vec<Value>]| {
++        let leaf=bundle.physical_direct_root().relation(output).unwrap();
++        let handles=leaf.occurrence().occurrence_handles_in_logical_order();
++        assert_eq!(leaf.ordered().unwrap().into_iter().map(|(_,r)|r).collect::<Vec<_>>(),rows);
++        let sem=bundle.rowless_revision();let ids=sem.dense_entity_ids();let refs=sem.live_ref_sensitivity();
++        // Independent finite oracle retains positional consumers, not B1 tokens.
++        let mut finite=kernel_model::FiniteModel::default();finite.relations.insert(output,rows.to_vec());
++        let oracle=kernel_model::LiveRefSensitivityIndex::compile(&finite, &ids);
++        assert!(refs.observationally_equivalent832(&oracle,&ids));
++        for entity in entities {
++            let local=ids.local(entity).unwrap();let mut actual=BTreeSet::new();
++            refs.visit_relation_consumer_handles1117(local,|relation,h| {assert_eq!(relation,output);assert!(actual.insert(h));}).unwrap();
++            let expected=rows.iter().zip(&handles).filter_map(|(row,h)| {
++                let mut found=false;for value in row {value.visit_entity_reference_ids(&mut |id|found|=id==entity);}
++                found.then_some(*h)
++            }).collect::<BTreeSet<_>>();
++            assert_eq!(actual,expected);
++        }
++        if ids.len()==sem.non_relation_view().lifecycle.entities.len() {
++            cont1089_verify_semantic_oracle(bundle,&registry);
++        } else {
++            let reader=PinnedDirectRelationRead::bind(bundle.physical_direct_root(),sem.id()).unwrap();
++            let rebuilt=kernel_revision::RowlessRevisionCandidate::build_checkpoint_from_admitted_source(sem.id(),sem.semantic_context(),&registry,sem.clone_non_relation_state(),&reader).unwrap();
++            assert!(sem.dense_type_extents().equivalent_memberships1052(rebuilt.dense_type_extents()));
++            assert_eq!(sem.model_rule_witnesses(),rebuilt.model_rule_witnesses());
++            for index in 0..ids.len() {
++                let entity=ids.external_at(index).unwrap();
++                assert_eq!(ids.local(entity).and_then(|id|refs.consumers(id)),rebuilt.dense_entity_ids().local(entity).and_then(|id|rebuilt.live_ref_sensitivity().consumers(id)));
++            }
++            assert!(!refs.has_unresolved_targets());assert!(bundle.violation_state().is_zero());
++        }
++    };
++    let mut expected=Vec::new();let mut handles=Vec::new();let mut attempts=0;
++    native.test_migrate_schema_progress1091(ClientTransactionId::new(u128::from(base+40)),&context,&program,&complement,4,|attempt,candidate| {
++        attempts+=1;
++        let source=candidate.source.physical_root_for_test588();let reader=PinnedDirectRelationRead::bind(&source,source.revision()).unwrap();
++        expected=expr.evaluate(&reader,&context,&registry).unwrap().into_rows();
++        verify(&candidate.target,&expected);
++        handles=candidate.target.physical_direct_root().relation(output).unwrap().occurrence().occurrence_handles_in_logical_order();
++        if shape==0 {
++            let wanted=match attempt {0|2=>vec![source_handles[0],source_handles[2]],1|3=>source_handles.clone(),_=>unreachable!()};
++            assert_eq!(handles,wanted);
++        }
++        if attempt>=3{return;}
++        let (old,new)=match attempt {0=>(row(0,11,1),row(1,50,0)),1=>(row(1,50,0),row(0,5,2)),2=>(row(0,5,2),row(1,60,1)),_=>unreachable!()};
++        let head=native.snapshot().unwrap().revision_id();let before=native.test_lease_remaining1098().unwrap();
++        let effect=native.issue_source_issued_finite_effect657(head,RevisionId::new(head.raw()+1),&[SourceIssuedFiniteRelationEdit657{relation:left,removed:vec![],updated:vec![(source_handles[1],old,new)],created:vec![]}]).unwrap();
++        let tx=ClientTransactionId::new(u128::from(base+50+attempt as u64));
++        assert!(matches!(native.commit_source_issued_finite655(tx,&effect).unwrap(),DurableRuntimeCommitOutcome::Committed(_)));
++        let after=native.test_lease_remaining1098().unwrap();assert_eq!(after.0,before.0-1);assert!(after.2<before.2);
++        assert!(matches!(native.commit_source_issued_finite655(tx,&effect).unwrap(),DurableRuntimeCommitOutcome::AlreadyCommitted{..}));assert_eq!(native.test_lease_remaining1098(),Some(after));
++    }).unwrap();
++    assert_eq!(attempts,4);assert_eq!(pinned.revision_id(),RevisionId::new(base));
++    let live=native.snapshot().unwrap();verify(live.root(),&expected);drop(live);drop(pinned);drop(native);
++    let cold=cont1115_bootstrap_open(&file,mode);let head=cold.snapshot().unwrap();verify(head.root(),&expected);
++    assert_eq!(head.physical_direct_root().relation(output).unwrap().occurrence().occurrence_handles_in_logical_order(),handles);
++    // A post-cutover update must use the actual output handle, not a rank.
++    let handle=handles[1];let old=expected[1].clone();let mut new=old.clone();
++    for value in &mut new {if value.contains_live_ref(){*value=cell(2);}}
++    let rev=head.revision_id();drop(head);
++    let effect=cold.issue_source_issued_finite_effect657(rev,RevisionId::new(rev.raw()+1),&[SourceIssuedFiniteRelationEdit657{relation:output,removed:vec![],updated:vec![(handle,old,new.clone())],created:vec![]}]).unwrap();
++    cold.commit_source_issued_finite655(ClientTransactionId::new(u128::from(base+60)),&effect).unwrap();expected[1]=new;
++    verify(cold.snapshot().unwrap().root(),&expected);cold.checkpoint_rowless458().unwrap();cold.compact_obsolete_generations_rowless456().unwrap();drop(cold);
++    let cold=cont1115_bootstrap_open(&file,mode);verify(cold.snapshot().unwrap().root(),&expected);
++    if kind==0 {
++        let fresh=EntityId::new(u128::from(base+99));
++        let head=cold.snapshot().unwrap();let rev=head.revision_id();
++        let mut next=head.rowless_revision().clone_non_relation_state();
++        {
++            let view=next.non_relation_mut();
++            view.lifecycle.entities.insert(fresh);view.lifecycle.roots.insert(fresh);
++            view.carriers.get_mut(&entity_kind).unwrap().insert(fresh);
++        }
++        let add=DurableModelDelta::between_nonrelation(head.rowless_revision().non_relation_view(),next.view());
++        let undo=add.complement_from_nonrelation(head.rowless_revision().non_relation_view());
++        let fresh_ref=Value::LiveEntityRef{entity_type:entity_kind,id:fresh};
++        let fresh_row=vec![Value::I64(777),fresh_ref.clone(),fresh_ref];
++        let edits=[SourceIssuedFiniteRelationEdit657{relation:output,removed:vec![],updated:vec![],created:vec![fresh_row.clone()]}];
++        assert!(cold.issue_source_issued_finite_effect657(rev,RevisionId::new(rev.raw()+1),&edits).is_err());
++        let effect=cold.issue_source_issued_finite_effect_with_model675(rev,RevisionId::new(rev.raw()+1),&edits,Some((&add,&undo))).unwrap();
++        drop(head);
++        cold.commit_source_issued_finite_model673(ClientTransactionId::new(u128::from(base+61)),&effect,&add).unwrap();
++        let head=cold.snapshot().unwrap();let rev=head.revision_id();
++        cont1089_verify_semantic_oracle(head.root(),&registry);
++        let leaf=head.physical_direct_root().relation(output).unwrap();
++        let fresh_handle=*leaf.occurrence().occurrence_handles_in_logical_order().last().unwrap();
++        let ids=head.rowless_revision().dense_entity_ids();let mut postings=Vec::new();
++        head.rowless_revision().live_ref_sensitivity().visit_relation_consumer_handles1117(ids.local(fresh).unwrap(),|r,h|postings.push((r,h))).unwrap();
++        assert_eq!(postings,vec![(output,fresh_handle)]);
++        let mut removed_state=head.rowless_revision().clone_non_relation_state();
++        {let view=removed_state.non_relation_mut();view.lifecycle.entities.remove(&fresh);view.lifecycle.roots.remove(&fresh);view.carriers.get_mut(&entity_kind).unwrap().remove(&fresh);}
++        let remove=DurableModelDelta::between_nonrelation(head.rowless_revision().non_relation_view(),removed_state.view());
++        let inverse=remove.complement_from_nonrelation(head.rowless_revision().non_relation_view());
++        let other=leaf.occurrence().occurrence_handles_in_logical_order()[0];let old=leaf.row(other).unwrap();let mut changed=old.clone();changed[0]=Value::I64(999);
++        let retained=[SourceIssuedFiniteRelationEdit657{relation:output,removed:vec![],updated:vec![(other,old,changed)],created:vec![]}];
++        assert!(cold.issue_source_issued_finite_effect_with_model675(rev,RevisionId::new(rev.raw()+1),&retained,Some((&remove,&inverse))).is_err());
++        assert_eq!(cold.snapshot().unwrap().revision_id(),rev);
++        let deleted=[SourceIssuedFiniteRelationEdit657{relation:output,removed:vec![(fresh_handle,fresh_row)],updated:vec![],created:vec![]}];
++        let effect=cold.issue_source_issued_finite_effect_with_model675(rev,RevisionId::new(rev.raw()+1),&deleted,Some((&remove,&inverse))).unwrap();drop(head);
++        cold.commit_source_issued_finite_model673(ClientTransactionId::new(u128::from(base+62)),&effect,&remove).unwrap();
++        let head=cold.snapshot().unwrap();assert!(!head.rowless_revision().non_relation_view().lifecycle.entities.contains(&fresh));
++        verify(head.root(),&expected);drop(head);drop(cold);
++        let cold=cont1115_bootstrap_open(&file,mode);verify(cold.snapshot().unwrap().root(),&expected);drop(cold);
++        println!("CONT1117_POST_CUTOVER_LIFECYCLE mode={mode} create/delete/reject/cold PASS");
++    } else {drop(cold);}
++    if mode==0{std::fs::remove_dir_all(&file).unwrap()}else{std::fs::remove_file(&file).unwrap()};
++    println!("CONT1117_LIVE_QUERY mode={mode} kind={kind} stable_postings cold PASS");
++}
++
++#[test]
++#[cfg(target_os="linux")]
++fn cont1117_live_reference_crash_worker(){
++    if std::env::var_os("CFMD_LIVE_WORKER1117").is_none(){return;}
++    let mode=std::env::var("CFMD_LIVE_MODE1117").unwrap().parse().unwrap();
++    let kind=std::env::var("CFMD_LIVE_KIND1117").unwrap().parse().unwrap();
++    let file=std::path::PathBuf::from(std::env::var_os("CFMD_LIVE_FILE1117").unwrap());
++    cont1117_live_reference_query_case(mode,kind,Some(&file));
++    panic!("live-ref migration missed crash boundary");
++}
++
++#[test]
++#[cfg(target_os="linux")]
++fn cont1117_live_reference_migration_crash(){
++    for mode in 0..3_u64 {for kind in [0_u64,9] {for point in ["extent_reserved","extent_staged","before_prepare","after_prepare","after_commit"]{
++        let base=1_217_000+mode*10_000+kind*100;
++        let (left,right,output,entity_kind)=(sid(base+1),sid(base+2),sid(base+3),sid(base+4));
++        let dir=durable_test_dir(&format!("cont1117-crash-{mode}-{kind}-{point}"));let file=if mode==0{dir.clone()}else{dir.with_extension("cfmd")};let marker=dir.with_extension("marker1117");
++        let mut child=std::process::Command::new(std::env::current_exe().unwrap()).arg("--exact").arg("tests::cont1117_live_reference_crash_worker").arg("--nocapture")
++            .env("CFMD_LIVE_WORKER1117","1").env("CFMD_LIVE_FILE1117",&file).env("CFMD_LIVE_MODE1117",mode.to_string()).env("CFMD_LIVE_KIND1117",kind.to_string())
++            .env("CFMD_NATIVE_MIGRATION_FAULT630",point).env("CFMD_NATIVE_MIGRATION_FAULT_ATTEMPT1107","3").env("CFMD_NATIVE_MIGRATION_MARKER630",&marker).spawn().unwrap();
++        let until=std::time::Instant::now()+std::time::Duration::from_secs(30);
++        while !marker.is_file(){if let Some(status)=child.try_wait().unwrap(){panic!("live-ref child exited before {mode}/{kind}/{point}: {status}");}if std::time::Instant::now()>=until{child.kill().unwrap();child.wait().unwrap();panic!("live-ref killpoint timeout {mode}/{kind}/{point}");}std::thread::sleep(std::time::Duration::from_millis(5));}
++        child.kill().unwrap();child.wait().unwrap();std::fs::remove_file(marker).unwrap();
++        let committed=point=="after_commit";let cold=cont1115_bootstrap_open(&file,mode);let head=cold.snapshot().unwrap();
++        assert_eq!(head.revision_id(),RevisionId::new(base+3+u64::from(committed)));
++        assert_eq!(head.source_semantic_context460().schema.revision,SchemaRevisionId::new(base+u64::from(committed)));
++        let cell=|i:u64| {let reference=|j:u64|Value::LiveEntityRef{entity_type:entity_kind,id:EntityId::new(u128::from(base+10+j))};if kind==0{reference(i)}else{Value::Seq(vec![reference(i),reference((i+1)%3),reference(i)].into())}};
++        let row=|key,score,i|vec![Value::I64(key),Value::I64(score),cell(i)];
++        let left_rows=vec![row(1,10,0),row(1,60,1),row(1,12,2)];let right_rows=vec![row(1,20,1),row(1,21,2),row(0,22,0)];
++        let expected=if committed {if kind==0 {vec![vec![Value::I64(10),cell(0),cell(0)],vec![Value::I64(60),cell(1),cell(1)],vec![Value::I64(12),cell(2),cell(2)]]}else{vec![row(1,60,1),row(0,22,0),row(1,21,2),row(1,20,1)]}}else{left_rows.clone()};
++        let leaf=head.physical_direct_root().relation(if committed{output}else{left}).unwrap();
++        assert_eq!(leaf.ordered().unwrap().into_iter().map(|(_,r)|r).collect::<Vec<_>>(),expected);
++        if !committed{assert_eq!(head.physical_direct_root().relation(right).unwrap().ordered().unwrap().into_iter().map(|(_,r)|r).collect::<Vec<_>>(),right_rows);}
++        let sem=head.rowless_revision();let ids=sem.dense_entity_ids();let refs=sem.live_ref_sensitivity();let mut model=kernel_model::FiniteModel::default();
++        if committed{model.relations.insert(output,expected);}else{model.relations.insert(left,left_rows);model.relations.insert(right,right_rows);}
++        assert!(refs.observationally_equivalent832(&kernel_model::LiveRefSensitivityIndex::compile(&model,&ids),&ids));
++        cont1089_verify_semantic_oracle(head.root(),cold.semantic_registry());drop(head);drop(cold);
++        if mode==0{std::fs::remove_dir_all(&file).unwrap()}else{std::fs::remove_file(&file).unwrap()};
++        println!("CONT1117_LIVE_CRASH mode={mode} kind={kind} point={point} PASS");
++    }}}
++}
+--- a/crates/kernel-query/src/relation_state.rs
++++ b/crates/kernel-query/src/relation_state.rs
+@@ -1405,6 +1405,18 @@
+     next_occurrence_slot: usize,
+ }
+ 
++impl kernel_model::NativeRelationOrder1117 for RelationBaseContent {
++    fn len(&self) -> usize { self.ordered_occurrences.len() }
++    fn handle_at(&self, rank: usize) -> Option<kernel_types::StableRowHandle> { self.ordered_occurrences.handle_at_rank(rank) }
++    fn rank_of(&self, handle: kernel_types::StableRowHandle) -> Option<usize> { self.ordered_occurrences.rank_of(&handle) }
++}
++
++impl RelationBaseWitness {
++    pub fn pin_native_order1117(&self) -> kernel_model::PinnedRelationOrder1117 {
++        kernel_model::PinnedRelationOrder1117(self.content.clone())
++    }
++}
++
+ impl std::ops::Deref for RelationBaseWitness {
+     type Target = RelationBaseContent;
+ 
+--- a/crates/kernel-revision/src/lib.rs
++++ b/crates/kernel-revision/src/lib.rs
+@@ -575,6 +575,7 @@
+     pub relation: kernel_types::SemanticId,
+     pub removed_positions: &'a [usize],
+     pub inserted: &'a [Vec<kernel_model::Value>],
++    pub inserted_handles: &'a [kernel_types::StableRowHandle],
+     pub replacements: &'a [(usize, usize)],
+     pub footprint: RelationMutationFootprint,
+ }
+@@ -669,6 +670,7 @@
+             view,
+             &dense_entities,
+             relation_ids.iter().copied(),
++            |relation| source.pin_native_order1117(relation),
+             |relation, visitor| {
+                 let mut validation_error = None;
+                 let mut ordinal = 0usize;
+@@ -688,7 +690,7 @@
+                 }
+                 visited.map_err(|_| RevisionError::InvalidRelationOnlyTransition)
+             },
+-        )?;
++        )?.ok_or(RevisionError::InvalidRelationOnlyTransition)?;
+         if live_refs.has_unresolved_targets() {
+             return Err(RevisionError::InvalidRelationOnlyTransition);
+         }
+@@ -737,7 +739,7 @@
+             return Err(RevisionError::InvalidRelationOnlyTransition);
+         }
+         let (refs, footprints) = self.advance_rowless_relation_refs1052(
+-            registry, &self.dense_basis.type_extents, &self.dense_basis.entities, changes,
++            registry, &self.dense_basis.type_extents, &self.dense_basis.entities, changes, target,
+         )?;
+         let witnesses = self.advance_rowless_rule_witnesses1099(registry, changes, source)?;
+         if std::env::var_os("CFMD_B1051_AUDIT_VMF").is_some() {
+@@ -788,7 +790,7 @@
+ 
+     fn advance_rowless_relation_refs1052(
+         &self, registry: &SemanticRegistry, extents: &DenseTypeExtents,
+-        ids: &DenseEntityIds, changes: &[RowlessRelationChange1052<'_>],
++        ids: &DenseEntityIds, changes: &[RowlessRelationChange1052<'_>], target: &impl RelationRuleSource,
+     ) -> Result<(LiveRefSensitivityIndex, BTreeMap<kernel_types::SemanticId, RelationMutationFootprint>), RevisionError> {
+         let mut refs = self.live_ref_sensitivity.clone();
+         let mut footprints = BTreeMap::new();
+@@ -799,9 +801,13 @@
+             validate_relation_delta_insertions_rowless_with_extents(
+                 &self.schema_binding, registry, extents, change.relation, change.inserted,
+             ).map_err(RevisionError::InvalidTypedModel)?;
+-            refs = refs.with_relation_finite_delta1052(change.relation, change.removed_positions,
+-                change.inserted, change.replacements, ids)
+-                .ok_or(RevisionError::InvalidRelationOnlyTransition)?;
++            refs = if let Some(order) = target.pin_native_order1117(change.relation) {
++                refs.with_native_relation_delta1117(change.relation, change.removed_positions,
++                    change.inserted, change.inserted_handles, change.replacements, order, ids)
++            } else {
++                refs.with_relation_finite_delta1052(change.relation, change.removed_positions,
++                    change.inserted, change.replacements, ids)
++            }.ok_or(RevisionError::InvalidRelationOnlyTransition)?;
+         }
+         Ok((refs, footprints))
+     }
+@@ -901,7 +907,7 @@
+         ).ok_or_else(|| invalid.clone())?;
+         drop(lifecycle_phase);
+         let refs_phase = cfmd_allocator::AllocationPhase::start("membership1059_refs");
+-        let (refs, _) = self.advance_rowless_relation_refs1052(registry, &extents, &ids, changes)?;
++        let (refs, _) = self.advance_rowless_relation_refs1052(registry, &extents, &ids, changes, target)?;
+         let refs = if source.fields.shares_storage_with(view.fields) {
+             refs
+         } else {
+@@ -1039,6 +1045,11 @@
+     #[must_use]
+     pub fn clone_non_relation_state(&self) -> kernel_model::ModelNonRelationState {
+         self.non_relation_state.clone()
++    }
++
++    pub fn bind_native_reference_orders1117(&mut self, source: &impl RelationRuleSource) -> Result<(), RevisionError> {
++        self.live_ref_sensitivity.bind_native_orders1117(|relation| source.pin_native_order1117(relation))
++            .ok_or(RevisionError::InvalidRelationOnlyTransition)
+     }
+ 
+     /// Exact row-free semantic equality to the original decoded checkpoint.
+@@ -4281,7 +4292,7 @@
+             &target.clone_non_relation_state(), &[], &target).is_err());
+         target.model.relations.insert(relation, vec![row(b)]);
+         let next = source.derive_flat_mixed_successor1052(RevisionId::new(2), &registry,
+-            &target.clone_non_relation_state(), &[RowlessRelationChange1052 { relation, removed_positions: &[0,2], inserted: &[], replacements: &[], footprint: RelationMutationFootprint::full() }], &target)
++            &target.clone_non_relation_state(), &[RowlessRelationChange1052 { relation, removed_positions: &[0,2], inserted: &[], inserted_handles: &[], replacements: &[], footprint: RelationMutationFootprint::full() }], &target)
+             .unwrap().unwrap();
+         assert_eq!(next.dense_entity_ids().local(a), Some(old_a));
+         assert_eq!(next.dense_entity_ids().local(b), Some(old_b));
+@@ -4300,7 +4311,7 @@
+         let inserted = vec![row(a),row(c),row(a)];
+         target.model.relations.insert(relation, vec![row(b),row(a),row(c),row(a)]);
+         let restored = next.derive_flat_mixed_successor1052(RevisionId::new(3), &registry,
+-            &target.clone_non_relation_state(), &[RowlessRelationChange1052 { relation, removed_positions: &[], inserted: &inserted, replacements: &[], footprint: RelationMutationFootprint::full() }], &target)
++            &target.clone_non_relation_state(), &[RowlessRelationChange1052 { relation, removed_positions: &[], inserted: &inserted, inserted_handles: &[], replacements: &[], footprint: RelationMutationFootprint::full() }], &target)
+             .unwrap().unwrap();
+         assert_eq!(restored.dense_entity_ids().local(a), Some(old_a));
+         assert_eq!(restored.dense_entity_ids().local(b), Some(old_b));
+@@ -4320,7 +4331,7 @@
+         let updates = vec![row(c)];
+         let replaced = restored.derive_flat_mixed_successor1052(RevisionId::new(4), &registry,
+             &replacement_target.clone_non_relation_state(), &[RowlessRelationChange1052 {
+-                relation, removed_positions: &[0], inserted: &updates, replacements: &[(0,0)],
++                relation, removed_positions: &[0], inserted: &updates, inserted_handles: &[], replacements: &[(0,0)],
+                 footprint: RelationMutationFootprint::full(),
+             }], &replacement_target).unwrap().unwrap();
+         let local_c = replaced.dense_entity_ids().local(c).unwrap();
+@@ -4332,7 +4343,7 @@
+         replacement_target.model.relations.insert(relation, vec![row(a),row(a)]);
+         let removed = replaced.derive_flat_mixed_successor1052(RevisionId::new(5), &registry,
+             &replacement_target.clone_non_relation_state(), &[RowlessRelationChange1052 {
+-                relation, removed_positions: &[0,2], inserted: &[], replacements: &[],
++                relation, removed_positions: &[0,2], inserted: &[], inserted_handles: &[], replacements: &[],
+                 footprint: RelationMutationFootprint::full(),
+             }], &replacement_target).unwrap().unwrap();
+         assert!(removed.live_ref_sensitivity().consumers(local_c).is_none());
+@@ -4560,11 +4571,11 @@
+         ).unwrap();
+         let mut target = state(2, left);
+         target.model.relations.insert(relation, vec![row(left,a)]);
+-        let change = RowlessRelationChange1052 { relation, removed_positions: &[0], inserted: &[], replacements: &[], footprint: RelationMutationFootprint::full() };
++        let change = RowlessRelationChange1052 { relation, removed_positions: &[0], inserted: &[], inserted_handles: &[], replacements: &[], footprint: RelationMutationFootprint::full() };
+         assert!(source.derive_flat_mixed_successor1052(RevisionId::new(2), &registry,
+             &target.clone_non_relation_state(), &[change], &target).is_err());
+         target.model.relations.insert(relation, vec![row(parent,b)]);
+-        let change = RowlessRelationChange1052 { relation, removed_positions: &[1], inserted: &[], replacements: &[], footprint: RelationMutationFootprint::full() };
++        let change = RowlessRelationChange1052 { relation, removed_positions: &[1], inserted: &[], inserted_handles: &[], replacements: &[], footprint: RelationMutationFootprint::full() };
+         assert!(source.derive_flat_mixed_successor1052(RevisionId::new(2), &registry,
+             &target.clone_non_relation_state(), &[change], &target).unwrap().is_some());
+     }
+--- a/crates/kernel-transport/src/typed.rs
++++ b/crates/kernel-transport/src/typed.rs
+@@ -2217,9 +2217,8 @@
+         }
+     }
+ 
+-    /// Source-ordered Scan/Filter/Project over a Bag. Partial pipelines are
+-    /// restricted to non-reference scalar rows until rank-based reference
+-    /// consumers support middle insertion. A total projection keeps its prior scope.
++    /// Source-ordered Scan/Filter/Project over a Bag. The typed pipeline
++    /// preserves occurrence identity, including reappearance in the middle.
+     pub fn bag_occurrence_query1104(&self, target_relation: kernel_types::SemanticId) -> Option<BagOccurrenceQuery1104> {
+         self.relation_rewrites.iter().find_map(|item| {
+             let PreparedMigrationRelationRewrite::Query { rewrite, .. } = item else { return None; };
+@@ -2227,13 +2226,8 @@
+                 kernel_schema::RelationSemantics::Bag { .. }) { return None; }
+             let (source_relation, program) = kernel_query::LinearIslandNormalForm::compile_bag_occurrence1104(
+                 rewrite.transform.expression(), &self.source)?;
+-            if !program.predicates().is_empty() {
+-                use kernel_schema::{TypeExpr, ScalarType};
+-                let scalar = |ty: &TypeExpr| matches!(ty, TypeExpr::Scalar(ScalarType::Unit | ScalarType::Bool |
+-                    ScalarType::I64 | ScalarType::F64 | ScalarType::Text));
+-                if !self.source.schema.relation(source_relation)?.columns.iter().all(scalar)
+-                    || !self.target.schema.relation(target_relation)?.columns.iter().all(scalar) { return None; }
+-            }
++            if !self.source.schema.relation(source_relation)?.columns.iter().all(|ty| ty.validate().is_ok())
++                || !self.target.schema.relation(target_relation)?.columns.iter().all(|ty| ty.validate().is_ok()) { return None; }
+             Some(BagOccurrenceQuery1104 { source_relation, program })
+         })
+     }
+--- a/crates/kernel-validation/src/rules.rs
++++ b/crates/kernel-validation/src/rules.rs
+@@ -28,6 +28,9 @@
+ /// epoch by its issuer; this visitor does not establish trust on its own.
+ /// A failing physical read is never treated as an empty relation.
+ pub trait RelationRuleSource {
++    /// Native sources return the shared B1 order, finite oracles have no native identity.
++    fn pin_native_order1117(&self, _relation: SemanticId) -> Option<kernel_model::PinnedRelationOrder1117> { None }
++
+     fn visit_rule_rows(
+         &self,
+         relation: SemanticId,

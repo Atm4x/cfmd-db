@@ -1,0 +1,1 @@
+Supplied Rust 1.100.0, offline locked. Scripts in raw evidence. Run cargo test -p kernel-query --lib; kernel-plan --lib --features allocation-probe --no-run, run cont1120 and prior filters. Release example cont1051_scalar_effect_probe, cont1061_gamma_bag_probe; C controls same repo. Exact paired scripts and command arguments in run1120final.sh.

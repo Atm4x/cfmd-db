@@ -1,0 +1,20 @@
+CONT1055_ALLOC_DOMAIN phase=cont1105_fixed_join_suffix domain=persistent elapsed_ns=392069 alloc=13 grow=0 shrink=0 free=6 requested=432 adopted=0 live_before=826288 live_after=826536 peak_absolute=827416 failures=0
+CONT1055_ALLOC_DOMAIN phase=cont1105_fixed_join_suffix domain=native elapsed_ns=392069 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=0 failures=0
+CONT1055_ALLOC_DOMAIN phase=cont1105_fixed_join_suffix domain=physical elapsed_ns=392069 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=0 failures=0
+CONT1055_ALLOC_DOMAIN phase=cont1105_fixed_join_suffix domain=metadata elapsed_ns=392069 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=0 failures=0
+CONT1055_ALLOC_DOMAIN phase=cont1105_fixed_join_suffix domain=history elapsed_ns=392069 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=0 failures=0
+CONT1055_ALLOC_DOMAIN phase=cont1105_fixed_join_suffix domain=history_scratch elapsed_ns=392069 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=0 failures=0
+CONT1055_ALLOC_DOMAIN phase=cont1105_fixed_join_suffix domain=journal elapsed_ns=392069 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=0 failures=0
+CONT1055_ALLOC_DOMAIN phase=cont1105_fixed_join_suffix domain=codec elapsed_ns=392069 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=0 failures=0
+CONT1055_ALLOC_DOMAIN phase=cont1105_fixed_join_suffix domain=value elapsed_ns=392069 alloc=4 grow=0 shrink=0 free=3 requested=320 adopted=0 live_before=240 live_after=320 peak_absolute=400 failures=0
+CONT1105_FANOUT,4096,fixed_work=7,oversized_rejected,PASS
+CONT1055_ALLOC_DOMAIN phase=cont1105_fixed_join_suffix domain=persistent elapsed_ns=189760 alloc=13 grow=0 shrink=0 free=6 requested=432 adopted=0 live_before=6625816 live_after=6626064 peak_absolute=6627192 failures=0
+CONT1055_ALLOC_DOMAIN phase=cont1105_fixed_join_suffix domain=native elapsed_ns=189760 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=0 failures=0
+CONT1055_ALLOC_DOMAIN phase=cont1105_fixed_join_suffix domain=physical elapsed_ns=189760 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=0 failures=0
+CONT1055_ALLOC_DOMAIN phase=cont1105_fixed_join_suffix domain=metadata elapsed_ns=189760 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=0 failures=0
+CONT1055_ALLOC_DOMAIN phase=cont1105_fixed_join_suffix domain=history elapsed_ns=189760 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=0 failures=0
+CONT1055_ALLOC_DOMAIN phase=cont1105_fixed_join_suffix domain=history_scratch elapsed_ns=189760 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=0 failures=0
+CONT1055_ALLOC_DOMAIN phase=cont1105_fixed_join_suffix domain=journal elapsed_ns=189760 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=0 failures=0
+CONT1055_ALLOC_DOMAIN phase=cont1105_fixed_join_suffix domain=codec elapsed_ns=189760 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=0 live_after=0 peak_absolute=0 failures=0
+CONT1055_ALLOC_DOMAIN phase=cont1105_fixed_join_suffix domain=value elapsed_ns=189760 alloc=4 grow=0 shrink=0 free=3 requested=320 adopted=0 live_before=240 live_after=320 peak_absolute=480 failures=0
+CONT1105_FANOUT,32768,fixed_work=7,oversized_rejected,PASS

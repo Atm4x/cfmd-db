@@ -62,7 +62,8 @@ impl PhysicalStore {
             .ok_or(PhysicalExecutionError::TransitionEpochExhausted)?;
         self.advisor_managed_artifacts_mut()
             .remove(&UnifiedArtifactId::I64Index(index));
-        self.i64_indexes_mut_internal().insert(index, Arc::new(state));
+        self.i64_indexes_mut_internal()
+            .insert(index, Arc::new(state));
         self.transition_epoch = next_epoch;
         self.state_identity = Arc::new(());
         Ok(())
@@ -112,7 +113,8 @@ impl PhysicalStore {
             report.evicted.push(binding);
         }
         for (binding, state) in prepared_states {
-            self.i64_indexes_mut_internal().insert(binding, Arc::new(state));
+            self.i64_indexes_mut_internal()
+                .insert(binding, Arc::new(state));
             self.advisor_managed_artifacts_mut()
                 .insert(UnifiedArtifactId::I64Index(binding));
             report.created.push(binding);
@@ -196,5 +198,4 @@ impl PhysicalStore {
         }
         Ok(Some(state.snapshot()))
     }
-
 }

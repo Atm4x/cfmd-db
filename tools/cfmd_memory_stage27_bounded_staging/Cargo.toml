@@ -1,0 +1,12 @@
+[package]
+name = "cfmd-memory-stage27-bounded-staging"
+version = "0.1.0"
+edition = "2024"
+
+[workspace]
+
+[dependencies]
+cfmd-memory-stage23-admission = { path = "../cfmd_memory_stage23_admission" }
+cfmd-memory-stage24-arena = { path = "../cfmd_memory_stage24_arena" }
+cfmd-memory-stage26-multilevel-arena = { path = "../cfmd_memory_stage26_multilevel_arena" }
+cfmd-memory-stage25-radix-arena = { path = "../cfmd_memory_stage25_radix_arena" }

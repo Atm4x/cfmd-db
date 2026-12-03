@@ -1,0 +1,762 @@
+[
+  {
+    "campaign": "alltargets1115",
+    "exit": 0,
+    "summary": null,
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "b1115-cont1098",
+    "exit": 0,
+    "summary": [
+      2,
+      0,
+      0
+    ],
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "b1115-cont1099_rule_lease_crash",
+    "exit": 0,
+    "summary": [
+      2,
+      0,
+      0
+    ],
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "b1115-cont1100_gamma_lease_staging_wal_crash",
+    "exit": 101,
+    "summary": [
+      0,
+      1,
+      0
+    ],
+    "markers": [],
+    "failures": [
+      "thread 'tests::cont1100_gamma_lease_staging_wal_crash_all_profiles' (41554) panicked at crates/kernel-plan/src/test_parts/segment_07.rs:22364:17:"
+    ]
+  },
+  {
+    "campaign": "b1115-cont1107",
+    "exit": 0,
+    "summary": [
+      6,
+      0,
+      0
+    ],
+    "markers": [
+      "CONT1107_RESIDUAL_CRASH,0,extent_reserved,parked=false,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,extent_partial,parked=false,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,extent_staged,parked=false,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,before_prepare,parked=false,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,after_prepare,parked=false,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,after_commit,parked=false,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,extent_reserved,parked=false,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,extent_partial,parked=false,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,extent_staged,parked=false,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,before_prepare,parked=false,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,after_prepare,parked=false,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,after_commit,parked=false,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,extent_reserved,parked=false,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,extent_partial,parked=false,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,extent_staged,parked=false,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,before_prepare,parked=false,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,after_prepare,parked=false,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,after_commit,parked=false,rolling=false,PASS"
+    ],
+    "failures": []
+  },
+  {
+    "campaign": "b1115-cont1108",
+    "exit": 0,
+    "summary": [
+      4,
+      0,
+      0
+    ],
+    "markers": [
+      "CONT1107_RESIDUAL_CRASH,0,extent_reserved,parked=true,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,extent_partial,parked=true,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,extent_staged,parked=true,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,before_prepare,parked=true,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,after_prepare,parked=true,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,after_commit,parked=true,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,extent_reserved,parked=true,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,extent_partial,parked=true,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,extent_staged,parked=true,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,before_prepare,parked=true,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,after_prepare,parked=true,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,after_commit,parked=true,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,extent_reserved,parked=true,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,extent_partial,parked=true,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,extent_staged,parked=true,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,before_prepare,parked=true,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,after_prepare,parked=true,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,after_commit,parked=true,rolling=false,PASS"
+    ],
+    "failures": [
+      "thread 'tests::cont1108_exact_ingress_rolling_certified_prefixes' (40559) panicked at crates/kernel-plan/src/test_parts/segment_07.rs:23443:25:",
+      "thread 'tests::cont1108_exact_ingress_rolling_certified_prefixes' (40559) panicked at crates/kernel-plan/src/test_parts/segment_07.rs:23467:25:",
+      "thread 'tests::cont1108_exact_ingress_rolling_certified_prefixes' (40559) panicked at crates/kernel-plan/src/test_parts/segment_07.rs:23443:25:",
+      "thread 'tests::cont1108_exact_ingress_rolling_certified_prefixes' (40559) panicked at crates/kernel-plan/src/test_parts/segment_07.rs:23467:25:",
+      "thread 'tests::cont1108_exact_ingress_rolling_certified_prefixes' (40559) panicked at crates/kernel-plan/src/test_parts/segment_07.rs:23443:25:",
+      "thread 'tests::cont1108_exact_ingress_rolling_certified_prefixes' (40559) panicked at crates/kernel-plan/src/test_parts/segment_07.rs:23467:25:"
+    ]
+  },
+  {
+    "campaign": "b1115-cont1111",
+    "exit": 0,
+    "summary": [
+      3,
+      0,
+      0
+    ],
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "b1115-cont1112",
+    "exit": 0,
+    "summary": [
+      2,
+      0,
+      0
+    ],
+    "markers": [
+      "CONT1112_ROLLING_GROUP mode=0 commits=360 cold_compact=PASS",
+      "CONT1112_ROLLING_GROUP mode=1 commits=360 cold_compact=PASS",
+      "CONT1112_ROLLING_GROUP mode=2 commits=360 cold_compact=PASS",
+      "CONT1112_TYPED_COMPOUND mode=0 exact_bytes=13289 cold_historical=PASS",
+      "CONT1112_TYPED_COMPOUND mode=1 exact_bytes=13289 cold_historical=PASS",
+      "CONT1112_TYPED_COMPOUND mode=2 exact_bytes=13289 cold_historical=PASS"
+    ],
+    "failures": []
+  },
+  {
+    "campaign": "b1115-cont1113",
+    "exit": 0,
+    "summary": [
+      2,
+      0,
+      0
+    ],
+    "markers": [
+      "CONT1113_FAILED_STAGE_RETRY,0,source=2,attempts=2,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,stage_failure,parked=false,rolling=true,PASS",
+      "CONT1113_FAILED_STAGE_RETRY,1,source=2,attempts=2,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,stage_failure,parked=false,rolling=true,PASS",
+      "CONT1113_FAILED_STAGE_RETRY,2,source=2,attempts=2,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,stage_failure,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,extent_staged,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,before_credit_refund,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,after_credit_refund,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,before_prepare,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,after_prepare,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,after_commit,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,extent_staged,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,before_credit_refund,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,after_credit_refund,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,before_prepare,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,after_prepare,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,after_commit,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,extent_staged,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,before_credit_refund,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,after_credit_refund,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,before_prepare,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,after_prepare,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,after_commit,parked=false,rolling=true,PASS"
+    ],
+    "failures": []
+  },
+  {
+    "campaign": "b1115-cont1115_bootstrap_revocation_at_actual_boundaries",
+    "exit": 0,
+    "summary": [
+      1,
+      0,
+      0
+    ],
+    "markers": [
+      "CONT1115_BOOTSTRAP_BOUNDARY mode=0 point=before_build source_committed_before_owner_resumed ns=1309975399 PASS",
+      "CONT1115_BOOTSTRAP_RESTART mode=0 point=before_build cold_compact PASS",
+      "CONT1115_BOOTSTRAP_BOUNDARY mode=0 point=extent_reserved source_committed_before_owner_resumed ns=273640330 PASS",
+      "CONT1115_BOOTSTRAP_RESTART mode=0 point=extent_reserved cold_compact PASS",
+      "CONT1115_BOOTSTRAP_BOUNDARY mode=0 point=extent_partial source_committed_before_owner_resumed ns=228925491 PASS",
+      "CONT1115_BOOTSTRAP_RESTART mode=0 point=extent_partial cold_compact PASS",
+      "CONT1115_BOOTSTRAP_BOUNDARY mode=1 point=before_build source_committed_before_owner_resumed ns=133744553 PASS",
+      "CONT1115_BOOTSTRAP_RESTART mode=1 point=before_build cold_compact PASS",
+      "CONT1115_BOOTSTRAP_BOUNDARY mode=1 point=extent_reserved source_committed_before_owner_resumed ns=196526808 PASS",
+      "CONT1115_BOOTSTRAP_RESTART mode=1 point=extent_reserved cold_compact PASS",
+      "CONT1115_BOOTSTRAP_BOUNDARY mode=1 point=extent_partial source_committed_before_owner_resumed ns=228463285 PASS",
+      "CONT1115_BOOTSTRAP_RESTART mode=1 point=extent_partial cold_compact PASS",
+      "CONT1115_BOOTSTRAP_BOUNDARY mode=2 point=before_build source_committed_before_owner_resumed ns=204745357 PASS",
+      "CONT1115_BOOTSTRAP_RESTART mode=2 point=before_build cold_compact PASS",
+      "CONT1115_BOOTSTRAP_BOUNDARY mode=2 point=extent_reserved source_committed_before_owner_resumed ns=300027348 PASS",
+      "CONT1115_BOOTSTRAP_RESTART mode=2 point=extent_reserved cold_compact PASS",
+      "CONT1115_BOOTSTRAP_BOUNDARY mode=2 point=extent_partial source_committed_before_owner_resumed ns=238559535 PASS",
+      "CONT1115_BOOTSTRAP_RESTART mode=2 point=extent_partial cold_compact PASS"
+    ],
+    "failures": []
+  },
+  {
+    "campaign": "b1115-cont1115_revoked_extent_source_commit_sigkill",
+    "exit": 0,
+    "summary": [
+      1,
+      0,
+      0
+    ],
+    "markers": [
+      "CONT1115_BOOTSTRAP_BOUNDARY mode=0 point=extent_reserved source_committed_before_owner_resumed ns=244097969 PASS",
+      "CONT1115_BOOTSTRAP_SIGKILL mode=0 point=extent_reserved cold_exact_restart PASS",
+      "CONT1115_BOOTSTRAP_BOUNDARY mode=0 point=extent_partial source_committed_before_owner_resumed ns=199317254 PASS",
+      "CONT1115_BOOTSTRAP_SIGKILL mode=0 point=extent_partial cold_exact_restart PASS",
+      "CONT1115_BOOTSTRAP_BOUNDARY mode=1 point=extent_reserved source_committed_before_owner_resumed ns=323537144 PASS",
+      "CONT1115_BOOTSTRAP_SIGKILL mode=1 point=extent_reserved cold_exact_restart PASS",
+      "CONT1115_BOOTSTRAP_BOUNDARY mode=1 point=extent_partial source_committed_before_owner_resumed ns=312072529 PASS",
+      "CONT1115_BOOTSTRAP_SIGKILL mode=1 point=extent_partial cold_exact_restart PASS",
+      "CONT1115_BOOTSTRAP_BOUNDARY mode=2 point=extent_reserved source_committed_before_owner_resumed ns=265676649 PASS",
+      "CONT1115_BOOTSTRAP_SIGKILL mode=2 point=extent_reserved cold_exact_restart PASS",
+      "CONT1115_BOOTSTRAP_BOUNDARY mode=2 point=extent_partial source_committed_before_owner_resumed ns=260517374 PASS",
+      "CONT1115_BOOTSTRAP_SIGKILL mode=2 point=extent_partial cold_exact_restart PASS"
+    ],
+    "failures": []
+  },
+  {
+    "campaign": "b1115-cont1115_revoked_lease_cannot_capture_replacement",
+    "exit": 0,
+    "summary": [
+      1,
+      0,
+      0
+    ],
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "build1115",
+    "exit": 0,
+    "summary": null,
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "build1115b",
+    "exit": 0,
+    "summary": null,
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "build1115c",
+    "exit": 0,
+    "summary": null,
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "build1115d-pre",
+    "exit": 0,
+    "summary": null,
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "build1115d",
+    "exit": 0,
+    "summary": null,
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "c1115-checkpoint_compaction",
+    "exit": 0,
+    "summary": [
+      7,
+      0,
+      0
+    ],
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "c1115-cont1109",
+    "exit": 0,
+    "summary": [
+      1,
+      0,
+      0
+    ],
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "c1115-cont1110",
+    "exit": 0,
+    "summary": [
+      1,
+      0,
+      0
+    ],
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "c1115-cont1111",
+    "exit": 0,
+    "summary": [
+      3,
+      0,
+      0
+    ],
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "c1115-cont1112",
+    "exit": 0,
+    "summary": [
+      2,
+      0,
+      0
+    ],
+    "markers": [
+      "CONT1112_ROLLING_GROUP mode=0 commits=360 cold_compact=PASS",
+      "CONT1112_ROLLING_GROUP mode=1 commits=360 cold_compact=PASS",
+      "CONT1112_ROLLING_GROUP mode=2 commits=360 cold_compact=PASS",
+      "CONT1112_TYPED_COMPOUND mode=0 exact_bytes=13289 cold_historical=PASS",
+      "CONT1112_TYPED_COMPOUND mode=1 exact_bytes=13289 cold_historical=PASS",
+      "CONT1112_TYPED_COMPOUND mode=2 exact_bytes=13289 cold_historical=PASS"
+    ],
+    "failures": []
+  },
+  {
+    "campaign": "c1115-cont1114_physical_only_budget_parks",
+    "exit": 0,
+    "summary": [
+      1,
+      0,
+      0
+    ],
+    "markers": [
+      "CONT1114_PHYSICAL_ONLY_PARK mode=1 chunk_bytes=9524874 exact=true staged PASS",
+      "CONT1114_PHYSICAL_ONLY_PARK mode=2 chunk_bytes=9524874 exact=false staged PASS"
+    ],
+    "failures": []
+  },
+  {
+    "campaign": "c1115-cont1115",
+    "exit": 0,
+    "summary": [
+      6,
+      0,
+      0
+    ],
+    "markers": [
+      "CONT1115_BOOTSTRAP_PHYSICAL mode=0 chunk_bytes=9524874 exact=false writer_completed_before_stage ns=307975425 PASS",
+      "CONT1115_BOOTSTRAP_PHYSICAL mode=0 cold_source_and_same_txid_restart PASS",
+      "CONT1115_BOOTSTRAP_PHYSICAL mode=1 chunk_bytes=9524874 exact=true writer_completed_before_stage ns=211871508 PASS",
+      "CONT1115_BOOTSTRAP_PHYSICAL mode=1 cold_source_and_same_txid_restart PASS",
+      "CONT1115_BOOTSTRAP_PHYSICAL mode=2 chunk_bytes=9524874 exact=false writer_completed_before_stage ns=185878898 PASS",
+      "CONT1115_BOOTSTRAP_PHYSICAL mode=2 cold_source_and_same_txid_restart PASS",
+      "CONT1115_BOOTSTRAP_BOUNDARY mode=0 point=before_build source_committed_before_owner_resumed ns=205270378 PASS",
+      "CONT1115_BOOTSTRAP_RESTART mode=0 point=before_build cold_compact PASS",
+      "CONT1115_BOOTSTRAP_BOUNDARY mode=0 point=extent_reserved source_committed_before_owner_resumed ns=298165650 PASS",
+      "CONT1115_BOOTSTRAP_RESTART mode=0 point=extent_reserved cold_compact PASS",
+      "CONT1115_BOOTSTRAP_BOUNDARY mode=0 point=extent_partial source_committed_before_owner_resumed ns=185740742 PASS",
+      "CONT1115_BOOTSTRAP_RESTART mode=0 point=extent_partial cold_compact PASS",
+      "CONT1115_BOOTSTRAP_BOUNDARY mode=1 point=before_build source_committed_before_owner_resumed ns=159166612 PASS",
+      "CONT1115_BOOTSTRAP_RESTART mode=1 point=before_build cold_compact PASS",
+      "CONT1115_BOOTSTRAP_BOUNDARY mode=1 point=extent_reserved source_committed_before_owner_resumed ns=256536648 PASS",
+      "CONT1115_BOOTSTRAP_RESTART mode=1 point=extent_reserved cold_compact PASS",
+      "CONT1115_BOOTSTRAP_BOUNDARY mode=1 point=extent_partial source_committed_before_owner_resumed ns=327139187 PASS",
+      "CONT1115_BOOTSTRAP_RESTART mode=1 point=extent_partial cold_compact PASS",
+      "CONT1115_BOOTSTRAP_BOUNDARY mode=2 point=before_build source_committed_before_owner_resumed ns=198377826 PASS",
+      "CONT1115_BOOTSTRAP_RESTART mode=2 point=before_build cold_compact PASS",
+      "CONT1115_BOOTSTRAP_BOUNDARY mode=2 point=extent_reserved source_committed_before_owner_resumed ns=237401085 PASS",
+      "CONT1115_BOOTSTRAP_RESTART mode=2 point=extent_reserved cold_compact PASS",
+      "CONT1115_BOOTSTRAP_BOUNDARY mode=2 point=extent_partial source_committed_before_owner_resumed ns=419285001 PASS",
+      "CONT1115_BOOTSTRAP_RESTART mode=2 point=extent_partial cold_compact PASS",
+      "CONT1115_RECURSIVE_QUERY mode=0 guarded_list_distinct_union finite_exact cold_history PASS",
+      "CONT1115_RECURSIVE_QUERY mode=1 guarded_list_distinct_union finite_exact cold_history PASS",
+      "CONT1115_RECURSIVE_QUERY mode=2 guarded_list_distinct_union finite_exact cold_history PASS",
+      "CONT1115_BOOTSTRAP_BOUNDARY mode=0 point=extent_reserved source_committed_before_owner_resumed ns=229149886 PASS",
+      "CONT1115_BOOTSTRAP_SIGKILL mode=0 point=extent_reserved cold_exact_restart PASS",
+      "CONT1115_BOOTSTRAP_BOUNDARY mode=0 point=extent_partial source_committed_before_owner_resumed ns=300036147 PASS",
+      "CONT1115_BOOTSTRAP_SIGKILL mode=0 point=extent_partial cold_exact_restart PASS",
+      "CONT1115_BOOTSTRAP_BOUNDARY mode=1 point=extent_reserved source_committed_before_owner_resumed ns=186977953 PASS",
+      "CONT1115_BOOTSTRAP_SIGKILL mode=1 point=extent_reserved cold_exact_restart PASS",
+      "CONT1115_BOOTSTRAP_BOUNDARY mode=1 point=extent_partial source_committed_before_owner_resumed ns=216841729 PASS",
+      "CONT1115_BOOTSTRAP_SIGKILL mode=1 point=extent_partial cold_exact_restart PASS",
+      "CONT1115_BOOTSTRAP_BOUNDARY mode=2 point=extent_reserved source_committed_before_owner_resumed ns=362703936 PASS",
+      "CONT1115_BOOTSTRAP_SIGKILL mode=2 point=extent_reserved cold_exact_restart PASS",
+      "CONT1115_BOOTSTRAP_BOUNDARY mode=2 point=extent_partial source_committed_before_owner_resumed ns=231791035 PASS",
+      "CONT1115_BOOTSTRAP_SIGKILL mode=2 point=extent_partial cold_exact_restart PASS"
+    ],
+    "failures": []
+  },
+  {
+    "campaign": "c1115-inverse",
+    "exit": 0,
+    "summary": [
+      36,
+      0,
+      0
+    ],
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "c1115-migration",
+    "exit": 0,
+    "summary": [
+      25,
+      0,
+      0
+    ],
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "c1115-recursive",
+    "exit": 0,
+    "summary": [
+      1,
+      0,
+      0
+    ],
+    "markers": [
+      "test tests::cont1115_guarded_recursive_query_lease ... CONT1115_RECURSIVE_QUERY mode=0 guarded_list_distinct_union finite_exact cold_history PASS",
+      "CONT1115_RECURSIVE_QUERY mode=1 guarded_list_distinct_union finite_exact cold_history PASS",
+      "CONT1115_RECURSIVE_QUERY mode=2 guarded_list_distinct_union finite_exact cold_history PASS"
+    ],
+    "failures": []
+  },
+  {
+    "campaign": "c1115-retention",
+    "exit": 0,
+    "summary": [
+      15,
+      0,
+      2
+    ],
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "check1115",
+    "exit": 0,
+    "summary": null,
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "d1115-alltargets",
+    "exit": 0,
+    "summary": null,
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "d1115-cont1098",
+    "exit": 0,
+    "summary": [
+      2,
+      0,
+      0
+    ],
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "d1115-cont1112",
+    "exit": 0,
+    "summary": [
+      2,
+      0,
+      0
+    ],
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "d1115-cont1115_guarded_recursive_query_lease",
+    "exit": 0,
+    "summary": [
+      1,
+      0,
+      0
+    ],
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "d1115-cont1115_revoked_lease_cannot_capture_replacement",
+    "exit": 0,
+    "summary": [
+      1,
+      0,
+      0
+    ],
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "d1115-gamma-final",
+    "exit": 143,
+    "summary": null,
+    "markers": [
+      "CONT1100_GAMMA_LEASE_CRASH,0,extent_reserved,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,extent_partial,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,extent_staged,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,before_prepare,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,after_prepare,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,after_commit,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,extent_reserved,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,extent_partial,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,extent_staged,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,before_prepare,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,after_prepare,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,after_commit,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,extent_reserved,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,extent_partial,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,extent_staged,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,before_prepare,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,after_prepare,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,after_commit,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,extent_reserved,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,extent_partial,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,extent_staged,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,before_prepare,parked=true,PASS"
+    ],
+    "failures": []
+  },
+  {
+    "campaign": "d1115-public",
+    "exit": 0,
+    "summary": [
+      9,
+      0,
+      0
+    ],
+    "markers": [
+      "CONT1110_PUBLIC_HISTORY,0,1,accepted_before=4,deleted=4,restarted=false,PASS",
+      "CONT1110_PUBLIC_HISTORY,0,4,accepted_before=16,deleted=4,restarted=false,PASS",
+      "CONT1110_PUBLIC_HISTORY,0,16,accepted_before=64,deleted=7,restarted=false,PASS",
+      "CONT1110_PUBLIC_HISTORY,1,1,accepted_before=4,deleted=4,restarted=false,PASS",
+      "CONT1110_PUBLIC_HISTORY,1,4,accepted_before=16,deleted=4,restarted=false,PASS",
+      "CONT1110_PUBLIC_HISTORY,1,16,accepted_before=64,deleted=7,restarted=false,PASS",
+      "CONT1110_PUBLIC_HISTORY,2,1,accepted_before=4,deleted=4,restarted=false,PASS",
+      "CONT1110_PUBLIC_HISTORY,2,4,accepted_before=16,deleted=4,restarted=false,PASS",
+      "CONT1110_PUBLIC_HISTORY,2,16,accepted_before=64,deleted=7,restarted=false,PASS"
+    ],
+    "failures": []
+  },
+  {
+    "campaign": "first1115-cont1098_lease_handoff",
+    "exit": 0,
+    "summary": [
+      1,
+      0,
+      0
+    ],
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "first1115-cont1098_positive_credit_oversize",
+    "exit": 0,
+    "summary": [
+      1,
+      0,
+      0
+    ],
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "first1115-cont1114_physical_only_budget_parks",
+    "exit": 0,
+    "summary": [
+      1,
+      0,
+      0
+    ],
+    "markers": [
+      "CONT1114_PHYSICAL_ONLY_PARK mode=1 chunk_bytes=9524874 exact=true staged PASS",
+      "CONT1114_PHYSICAL_ONLY_PARK mode=2 chunk_bytes=9524874 exact=false staged PASS"
+    ],
+    "failures": []
+  },
+  {
+    "campaign": "first1115-cont1115_bootstrap_physical_budget_revokes",
+    "exit": 0,
+    "summary": [
+      1,
+      0,
+      0
+    ],
+    "markers": [
+      "CONT1115_BOOTSTRAP_PHYSICAL mode=0 chunk_bytes=9524874 exact=false writer_completed_before_stage ns=194147382 PASS",
+      "CONT1115_BOOTSTRAP_PHYSICAL mode=0 cold_source_and_same_txid_restart PASS",
+      "CONT1115_BOOTSTRAP_PHYSICAL mode=1 chunk_bytes=9524874 exact=true writer_completed_before_stage ns=117817302 PASS",
+      "CONT1115_BOOTSTRAP_PHYSICAL mode=1 cold_source_and_same_txid_restart PASS",
+      "CONT1115_BOOTSTRAP_PHYSICAL mode=2 chunk_bytes=9524874 exact=false writer_completed_before_stage ns=106617166 PASS",
+      "CONT1115_BOOTSTRAP_PHYSICAL mode=2 cold_source_and_same_txid_restart PASS"
+    ],
+    "failures": []
+  },
+  {
+    "campaign": "final-typed.callgrind",
+    "exit": 0,
+    "summary": [
+      1,
+      0,
+      0
+    ],
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "final.flame",
+    "exit": 0,
+    "summary": null,
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "final.heap",
+    "exit": 0,
+    "summary": [
+      1,
+      0,
+      0
+    ],
+    "markers": [
+      "CONT1112_ROLLING_GROUP mode=0 commits=360 cold_compact=PASS",
+      "CONT1112_ROLLING_GROUP mode=1 commits=360 cold_compact=PASS",
+      "CONT1112_ROLLING_GROUP mode=2 commits=360 cold_compact=PASS"
+    ],
+    "failures": []
+  },
+  {
+    "campaign": "final.strace",
+    "exit": 0,
+    "summary": [
+      1,
+      0,
+      0
+    ],
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "public1115",
+    "exit": 101,
+    "summary": [
+      8,
+      1,
+      0
+    ],
+    "markers": [
+      "CONT1110_PUBLIC_HISTORY,0,1,accepted_before=4,deleted=4,PASS"
+    ],
+    "failures": [
+      "thread 'cont1107_public_nonlinear_query_concurrent_cutover' (41050) panicked at crates/cfmd/tests/cont1086_online_migration.rs:336:331:",
+      "error: test failed, to rerun pass `-p cfmd --test cont1086_online_migration`"
+    ]
+  },
+  {
+    "campaign": "reg1115-checkpoint_compaction",
+    "exit": 0,
+    "summary": [
+      7,
+      0,
+      0
+    ],
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "reg1115-cont1109",
+    "exit": 0,
+    "summary": [
+      1,
+      0,
+      0
+    ],
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "reg1115-cont1110",
+    "exit": 0,
+    "summary": [
+      1,
+      0,
+      0
+    ],
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "reg1115-inverse",
+    "exit": 0,
+    "summary": [
+      36,
+      0,
+      0
+    ],
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "reg1115-kernel-query",
+    "exit": 0,
+    "summary": [
+      376,
+      0,
+      21
+    ],
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "reg1115-migration",
+    "exit": 0,
+    "summary": [
+      25,
+      0,
+      0
+    ],
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "reg1115-retention",
+    "exit": 0,
+    "summary": [
+      15,
+      0,
+      2
+    ],
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "reg1115-rowlocal",
+    "exit": 0,
+    "summary": [
+      15,
+      0,
+      0
+    ],
+    "markers": [],
+    "failures": []
+  }
+]

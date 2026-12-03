@@ -1,0 +1,345 @@
+[
+  {
+    "campaign": "check1107",
+    "exit": 101,
+    "result": null,
+    "markers": [],
+    "registered_pass_lines": 0
+  },
+  {
+    "campaign": "check1107b",
+    "exit": 0,
+    "result": null,
+    "markers": [],
+    "registered_pass_lines": 0
+  },
+  {
+    "campaign": "check1107c",
+    "exit": 0,
+    "result": null,
+    "markers": [],
+    "registered_pass_lines": 0
+  },
+  {
+    "campaign": "query1107",
+    "exit": 0,
+    "result": {
+      "pass": 1,
+      "fail": 0,
+      "ignored": 0
+    },
+    "markers": [
+      "CONT1105_ORDERED_GRAPH,18 expressions,70 two-source transitions,PASS"
+    ],
+    "registered_pass_lines": 0
+  },
+  {
+    "campaign": "native1107",
+    "exit": 0,
+    "result": {
+      "pass": 1,
+      "fail": 0,
+      "ignored": 0
+    },
+    "markers": [
+      "CONT1106_DURABLE,0,kind=0,positive=true,middle_delete_post_cutover,PASS",
+      "CONT1106_DURABLE,0,kind=1,positive=true,middle_delete_post_cutover,PASS",
+      "CONT1106_DURABLE,0,kind=2,positive=true,middle_delete_post_cutover,PASS",
+      "CONT1106_DURABLE,1,kind=0,positive=true,middle_delete_post_cutover,PASS",
+      "CONT1106_DURABLE,1,kind=1,positive=true,middle_delete_post_cutover,PASS",
+      "CONT1106_DURABLE,1,kind=2,positive=true,middle_delete_post_cutover,PASS",
+      "CONT1106_DURABLE,2,kind=0,positive=true,middle_delete_post_cutover,PASS",
+      "CONT1106_DURABLE,2,kind=1,positive=true,middle_delete_post_cutover,PASS",
+      "CONT1106_DURABLE,2,kind=2,positive=true,middle_delete_post_cutover,PASS"
+    ],
+    "registered_pass_lines": 0
+  },
+  {
+    "campaign": "final1107",
+    "exit": 0,
+    "result": {
+      "pass": 5,
+      "fail": 0,
+      "ignored": 0
+    },
+    "markers": [
+      "CONT1107_FANOUT,0,accepted=1,parked_output=1025,PASS",
+      "CONT1107_FANOUT,1,accepted=1,parked_output=1025,PASS",
+      "CONT1107_FANOUT,2,accepted=1,parked_output=1025,PASS",
+      "CONT1106_DURABLE,0,kind=0,positive=true,middle_delete_post_cutover,PASS",
+      "CONT1106_DURABLE,0,kind=1,positive=true,middle_delete_post_cutover,PASS",
+      "CONT1106_DURABLE,0,kind=2,positive=true,middle_delete_post_cutover,PASS",
+      "CONT1106_DURABLE,1,kind=0,positive=true,middle_delete_post_cutover,PASS",
+      "CONT1106_DURABLE,1,kind=1,positive=true,middle_delete_post_cutover,PASS",
+      "CONT1106_DURABLE,1,kind=2,positive=true,middle_delete_post_cutover,PASS",
+      "CONT1106_DURABLE,2,kind=0,positive=true,middle_delete_post_cutover,PASS",
+      "CONT1106_DURABLE,2,kind=1,positive=true,middle_delete_post_cutover,PASS",
+      "CONT1106_DURABLE,2,kind=2,positive=true,middle_delete_post_cutover,PASS",
+      "CONT1107_MULTI_QUERY,0,1,PASS",
+      "CONT1107_MULTI_QUERY,0,4,PASS",
+      "CONT1107_MULTI_QUERY,0,16,PASS",
+      "CONT1107_MULTI_QUERY,1,1,PASS",
+      "CONT1107_MULTI_QUERY,1,4,PASS",
+      "CONT1107_MULTI_QUERY,1,16,PASS",
+      "CONT1107_MULTI_QUERY,2,1,PASS",
+      "CONT1107_MULTI_QUERY,2,4,PASS",
+      "CONT1107_MULTI_QUERY,2,16,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,extent_reserved,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,extent_partial,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,extent_staged,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,before_prepare,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,after_prepare,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,after_commit,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,extent_reserved,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,extent_partial,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,extent_staged,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,before_prepare,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,after_prepare,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,after_commit,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,extent_reserved,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,extent_partial,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,extent_staged,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,before_prepare,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,after_prepare,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,after_commit,PASS"
+    ],
+    "registered_pass_lines": 1
+  },
+  {
+    "campaign": "sparse1107",
+    "exit": 0,
+    "result": {
+      "pass": 1,
+      "fail": 0,
+      "ignored": 0
+    },
+    "markers": [
+      "CONT1107_SPARSE_JOIN,4096,work=6,PASS"
+    ],
+    "registered_pass_lines": 0
+  },
+  {
+    "campaign": "outside1107",
+    "exit": 0,
+    "result": {
+      "pass": 6,
+      "fail": 0,
+      "ignored": 0
+    },
+    "markers": [
+      "CONT1107_FANOUT,0,accepted=1,parked_output=1025,PASS",
+      "CONT1107_FANOUT,1,accepted=1,parked_output=1025,PASS",
+      "CONT1107_FANOUT,2,accepted=1,parked_output=1025,PASS",
+      "CONT1106_DURABLE,0,kind=0,positive=true,middle_delete_post_cutover,PASS",
+      "CONT1106_DURABLE,0,kind=1,positive=true,middle_delete_post_cutover,PASS",
+      "CONT1106_DURABLE,0,kind=2,positive=true,middle_delete_post_cutover,PASS",
+      "CONT1106_DURABLE,1,kind=0,positive=true,middle_delete_post_cutover,PASS",
+      "CONT1106_DURABLE,1,kind=1,positive=true,middle_delete_post_cutover,PASS",
+      "CONT1106_DURABLE,1,kind=2,positive=true,middle_delete_post_cutover,PASS",
+      "CONT1106_DURABLE,2,kind=0,positive=true,middle_delete_post_cutover,PASS",
+      "CONT1106_DURABLE,2,kind=1,positive=true,middle_delete_post_cutover,PASS",
+      "CONT1106_DURABLE,2,kind=2,positive=true,middle_delete_post_cutover,PASS",
+      "CONT1107_MULTI_QUERY,0,1,PASS",
+      "CONT1107_MULTI_QUERY,0,4,PASS",
+      "CONT1107_MULTI_QUERY,0,16,PASS",
+      "CONT1107_MULTI_QUERY,1,1,PASS",
+      "CONT1107_MULTI_QUERY,1,4,PASS",
+      "CONT1107_MULTI_QUERY,1,16,PASS",
+      "CONT1107_MULTI_QUERY,2,1,PASS",
+      "CONT1107_MULTI_QUERY,2,4,PASS",
+      "CONT1107_MULTI_QUERY,2,16,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,extent_reserved,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,extent_partial,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,extent_staged,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,before_prepare,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,after_prepare,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,after_commit,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,extent_reserved,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,extent_partial,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,extent_staged,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,before_prepare,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,after_prepare,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,after_commit,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,extent_reserved,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,extent_partial,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,extent_staged,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,before_prepare,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,after_prepare,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,after_commit,PASS",
+      "CONT1107_SPARSE_JOIN,4096,work=6,PASS"
+    ],
+    "registered_pass_lines": 1
+  },
+  {
+    "campaign": "public1107",
+    "exit": 0,
+    "result": {
+      "pass": 9,
+      "fail": 0,
+      "ignored": 0
+    },
+    "markers": [
+      "CONT1107_PUBLIC,0,1,accepted_before=4,PASS",
+      "CONT1107_PUBLIC,0,4,accepted_before=16,PASS",
+      "CONT1107_PUBLIC,0,16,accepted_before=30,PASS",
+      "CONT1107_PUBLIC,1,1,accepted_before=4,PASS",
+      "CONT1107_PUBLIC,1,4,accepted_before=16,PASS",
+      "CONT1107_PUBLIC,1,16,accepted_before=30,PASS",
+      "CONT1107_PUBLIC,2,1,accepted_before=4,PASS",
+      "CONT1107_PUBLIC,2,4,accepted_before=16,PASS",
+      "CONT1107_PUBLIC,2,16,accepted_before=30,PASS"
+    ],
+    "registered_pass_lines": 8
+  },
+  {
+    "campaign": "alltargets1107",
+    "exit": 0,
+    "result": null,
+    "markers": [],
+    "registered_pass_lines": 0
+  },
+  {
+    "campaign": "reg1107-checkpoint_compaction",
+    "exit": 0,
+    "result": {
+      "pass": 7,
+      "fail": 0,
+      "ignored": 0
+    },
+    "markers": [],
+    "registered_pass_lines": 7
+  },
+  {
+    "campaign": "reg1107-cont1102",
+    "exit": 0,
+    "result": {
+      "pass": 5,
+      "fail": 0,
+      "ignored": 1
+    },
+    "markers": [],
+    "registered_pass_lines": 4
+  },
+  {
+    "campaign": "reg1107-cont1105_ordered_query_changed_dependencies",
+    "exit": 0,
+    "result": {
+      "pass": 1,
+      "fail": 0,
+      "ignored": 0
+    },
+    "markers": [],
+    "registered_pass_lines": 1
+  },
+  {
+    "campaign": "reg1107-cont1105_union_optimistic_staging_wal_crash",
+    "exit": 0,
+    "result": {
+      "pass": 1,
+      "fail": 0,
+      "ignored": 0
+    },
+    "markers": [],
+    "registered_pass_lines": 0
+  },
+  {
+    "campaign": "reg1107-cont1106_nonlinear_middle_delete_reorder_durable",
+    "exit": 0,
+    "result": {
+      "pass": 1,
+      "fail": 0,
+      "ignored": 0
+    },
+    "markers": [],
+    "registered_pass_lines": 1
+  },
+  {
+    "campaign": "reg1107-gamma",
+    "exit": 0,
+    "result": {
+      "pass": 86,
+      "fail": 0,
+      "ignored": 9
+    },
+    "markers": [],
+    "registered_pass_lines": 84
+  },
+  {
+    "campaign": "reg1107-inverse",
+    "exit": 0,
+    "result": {
+      "pass": 36,
+      "fail": 0,
+      "ignored": 0
+    },
+    "markers": [],
+    "registered_pass_lines": 36
+  },
+  {
+    "campaign": "reg1107-migration",
+    "exit": 0,
+    "result": {
+      "pass": 25,
+      "fail": 0,
+      "ignored": 0
+    },
+    "markers": [],
+    "registered_pass_lines": 24
+  },
+  {
+    "campaign": "reg1107-public-finite",
+    "exit": 0,
+    "result": {
+      "pass": 7,
+      "fail": 0,
+      "ignored": 0
+    },
+    "markers": [],
+    "registered_pass_lines": 7
+  },
+  {
+    "campaign": "reg1107-query",
+    "exit": 0,
+    "result": {
+      "pass": 371,
+      "fail": 0,
+      "ignored": 21
+    },
+    "markers": [],
+    "registered_pass_lines": 371
+  },
+  {
+    "campaign": "reg1107-retention",
+    "exit": 0,
+    "result": {
+      "pass": 15,
+      "fail": 0,
+      "ignored": 2
+    },
+    "markers": [],
+    "registered_pass_lines": 15
+  },
+  {
+    "campaign": "reg1107-rowlocal",
+    "exit": 0,
+    "result": {
+      "pass": 14,
+      "fail": 0,
+      "ignored": 0
+    },
+    "markers": [],
+    "registered_pass_lines": 13
+  },
+  {
+    "campaign": "profile1107",
+    "exit": 0,
+    "result": {
+      "pass": 1,
+      "fail": 0,
+      "ignored": 0
+    },
+    "markers": [
+      "CONT1107_SPARSE_JOIN,4096,work=6,PASS"
+    ]
+  }
+]

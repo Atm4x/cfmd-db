@@ -1,0 +1,90 @@
+{
+  "crates/kernel-durability/src/binary_codec.rs": {
+    "before": "6322c931858e3d422195a8e8b629dab7c94a335c1f4e23d1f496c131a722b562",
+    "after": "ec17e99df9e9bcd1a18194e9ff407c80f2a22e20185ab2b6b93b93a1033df68e"
+  },
+  "crates/kernel-durability/src/descriptor.rs": {
+    "before": "21ece46fee6a3dbea8a995a8ce64541dc1bc5bedf1ed912c51471e4781bb19bb",
+    "after": "0b2cac52ece3679d19633e820d9c3e344c154cdc983865587b15b950a6c11771"
+  },
+  "crates/kernel-durability/src/descriptor/physical_image1032.rs": {
+    "before": "c7da244c6f5d4dc018841ad227f255d71b23fe8dd764c6258e621bb2d3d560b8",
+    "after": "33e62ecd7eed347cd76bd5df49fa80fdad0a203a6520060ef143a12cab5a3038"
+  },
+  "crates/kernel-durability/src/lib.rs": {
+    "before": "40df61c46eeaa06f48c8f30d1c947a41eb846a94d6cf427bd754f2b9e42b449a",
+    "after": "0d8b530f03b1a8817552f214fe5e66f9927c0d6f1706d0e8ed770fcf6a8c590c"
+  },
+  "crates/kernel-durability/src/metadata/aggregate.rs": {
+    "before": "59ae06859c9fb561c99b4bef15f21c2f193f91a3e1be73de4b7edcfc5536c463",
+    "after": "793d9aa9564bc2015976c1f49afbffb2fc7ccf12cf890fced78b202844962f3a"
+  },
+  "crates/kernel-durability/src/metadata/tests.rs": {
+    "before": "d373e5dfc6c9bc1022d740af5b8bcf8e9d71410ea592c30b39dcc1b5565e2b07",
+    "after": "0aac6a49d1479dce8afac721da4d14512c6bcf6c756c261b89816f3ac87d9885"
+  },
+  "crates/kernel-durability/src/native_causal_journal.rs": {
+    "before": "ace3233ffb85bee81acc89fbad76394ed8fc3edc8f818a6a84ac0f1be0ff4178",
+    "after": "e58459985792d7f4a852a7435fb02c1e9023bfef3b4459c5f484cf0234e873a7"
+  },
+  "crates/kernel-durability/src/native_causal_journal/migration_graph1096.rs": {
+    "before": "9cb41bc401f671dfb27021ce530dc64254db578361f509a7bb17f8bfd4341d88",
+    "after": "29554d1bdc0d3a2dcf24def9a820c68b518309b1cf63844f82dfcd4b80e14508"
+  },
+  "crates/kernel-durability/src/store/metadata_storage.rs": {
+    "before": "37ae51e79f1122d9276ecd0018f37e13efa378cb9bfb3940067af21260164cba",
+    "after": "66cc587b77db0e8dca62de7372f1c4a39faddf631587bc209a19c63d13fedbdb"
+  },
+  "crates/kernel-durability/src/store/retention_cut748.rs": {
+    "before": "998a1f0da5f299ee157cfce580463df4b734d401da59941b24308c8e597c8ae9",
+    "after": "5f48d2d094c3a73a67d82724369e2e5da3cea37ac10f31926fb1f1b31626c8f5"
+  },
+  "crates/kernel-durability/src/store/tests.rs": {
+    "before": "87e7e015185898649abbca3db369f9064a0bb4e6aae85ed034b91fc4a42aaddd",
+    "after": "b1782ee6ff66b61b2d20d71e300deac04d4643e9f782a796dbfb78398ba52aeb"
+  },
+  "crates/kernel-durability/src/wal_payload.rs": {
+    "before": "9ffe5c61fe11251edfd1a41a3f5714585fc8cfdaba22bba63dd1238f8d79eb0e",
+    "after": "39a72b487d7e49e00e09fb77b9ef1368ccbe7723e419d2538de3a898e5ada93f"
+  },
+  "crates/kernel-plan/src/direct_relation_root.rs": {
+    "before": "9d7bc676452a4e7f24dc09c10ea2565a4be30368c43b136d04e54e228db4d920",
+    "after": "ea80d2fd96cf7919de2fd4aa71c81095bc8f5434e394b85fc6650dcfba5b370d"
+  },
+  "crates/kernel-plan/src/native_storage/chunk_authority_cont62_rnd.rs": {
+    "before": "061c50358efe5b905d1ce04a96f211487ff82f70921ce8c8fd85103af85fdd68",
+    "after": "2ec3c4aba9d52b5537a9f35cbbecc47ba9b438db72af5a314bd6ee41d5fa403b"
+  },
+  "crates/kernel-plan/src/native_storage/direct_physical_checkpoint_codec177.rs": {
+    "before": "45504b38e1db9ebaaf11b5054541015160833491cc783b7e0b4bc3b04ba40893",
+    "after": "0ea87109a6b512ed491099e0c02d9342190e15034a54be7940f02dc0ff7ba931"
+  },
+  "crates/kernel-plan/src/recovery.rs": {
+    "before": "a46ae901e0c1a5a50663db83d0c64e003b92d8de8ed5eb0487cdba771ce563a1",
+    "after": "f050671819ce8f5120541c9d7e5ac74bccbd6ce5d9eeb09d6f87c0fca8ad974f"
+  },
+  "crates/kernel-plan/src/test_parts/segment_02.rs": {
+    "before": "829ad5c728095ea01f837a44bfc7e43dba3be4f44992f12c0d1a935c198a1d22",
+    "after": "75fbf81eea69515506da98458a6dc45fd1535f6b484a9183f47d9ae6ab75caae"
+  },
+  "crates/kernel-plan/src/test_parts/segment_06.rs": {
+    "before": "8ce42412a8ec418d9537cf6a5fe6227102cc573c8e5f02a20f6d72ea68d570f0",
+    "after": "c04535bbb5b0e049a61f64ba35a5b7e7fbb18cc72e87689a8ccb3056026e2a17"
+  },
+  "crates/kernel-plan/src/test_parts/segment_07.rs": {
+    "before": "ef0373a6446faf5dad11b424dbc2b2332578ac0f8e89ca4dfa0a71d95047b68e",
+    "after": "d735adcf4e8d1039585b63d7efa8f965478bc1b7f112a10466bd09ca00f5e743"
+  },
+  "crates/kernel-plan/tests/cont737_retained_suffix.rs": {
+    "before": "d1ec1af87460101b3a145b06c3ec8f81a62a46662cdb46a51d9c42a194501337",
+    "after": "4d006e24664a3626ebaec9a1edd8aec5fc20e33ffc96a8da982d59a9386b57fe"
+  },
+  "crates/kernel-plan/tests/cont748_selective_publication.rs": {
+    "before": "e375f6713795d353d12cc8d30bbb7926a1d9b2b777389cee88cb4f8938605017",
+    "after": "3500021f74007afa863e37814a6778c76374e7dda2de1481e36631c586a02639"
+  },
+  "crates/kernel-query/src/relation_state.rs": {
+    "before": "32e69b1337f57238cf89d179936671b0b9154f5e4395a4716c09da6cf423b033",
+    "after": "077cd884c3153a820fbfe774b411ab914e92a3b9858bd48b15fe3b1f3fe49dfb"
+  }
+}

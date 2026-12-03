@@ -1,0 +1,695 @@
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -543,6 +543,7 @@
+  "kernel-auth",
+  "kernel-change",
+  "kernel-durability",
++ "kernel-exact",
+  "kernel-fixpoint",
+  "kernel-grounded-closure",
+  "kernel-identity",
+--- a/crates/kernel-plan/Cargo.toml
++++ b/crates/kernel-plan/Cargo.toml
+@@ -37,6 +37,7 @@
+ ed25519-dalek = { version = "=3.0.0", default-features = false, features = ["zeroize"] }
+ 
+ [dev-dependencies]
++kernel-exact = { path = "../kernel-exact" }
+ kernel-durability = { path = "../kernel-durability", features = ["test-crash697", "legacy-testkit"] }
+ kernel-lens = { path = "../kernel-lens" }
+ 
+--- a/crates/kernel-plan/src/direct_relation_root.rs
++++ b/crates/kernel-plan/src/direct_relation_root.rs
+@@ -4209,6 +4209,22 @@
+             if u64::try_from(expected_frontier).ok() != Some(image.next_occurrence_slot) {
+                 return Err(PhysicalExecutionError::LogicalPhysicalStateMismatch(relation));
+             }
++            // A same-relation passthrough must retain the source-issued B1 order.
++            // Use the independently decoded physical image commitment, not row equality,
++            // to reissue the immutable root and preserve historical consumer anchors.
++            if matches!(&slice, kernel_transport::MigrationRelationSlice::Passthrough { relation: original } if *original == relation) {
++                let old = source.relation(relation).ok_or(PhysicalExecutionError::MissingRuntimeRelationBinding(relation))?;
++                if old.layout == layout && old.durable_layout_kind == kind
++                    && old.physical.page_root_digest121() == physical.page_root_digest121()
++                    && old.physical.encode_checkpoint_frames1032()? == image.bytes {
++                    let rel_type = RelExpr::Scan(relation).typecheck(target, registry)?;
++                    if let Some(occurrence) = old.occurrence.reissue_passthrough_migration1097(target_revision, relation, &rel_type, &binding, registry)? {
++                        roots.push(Arc::new(DirectRelationRoot { relation, layout, durable_layout_kind: kind,
++                            physical: old.physical.clone(), occurrence, locations: old.locations.clone() }));
++                        continue;
++                    }
++                }
++            }
+             let handles: Vec<StableRowHandle> = match &slice {
+                 kernel_transport::MigrationRelationSlice::Query { .. } => {
+                     let reader = crate::runtime_impl::PinnedDirectRelationRead::bind(
+--- a/crates/kernel-plan/src/preparation/ordered_view.rs
++++ b/crates/kernel-plan/src/preparation/ordered_view.rs
+@@ -127,61 +127,71 @@
+         Ok((order_class, row_key))
+     }
+ 
+-    pub(super) fn advance_with_delta(
++    pub(super) fn advance_with_publication(
+         &self,
+         target_revision: RevisionId,
+-        delta: Option<&RelationDelta>,
++        delta: &crate::MaterializationOutputDeltaMap,
++        materialization: kernel_types::MaterializationId,
+         registry: &kernel_semantics::SemanticRegistry,
+     ) -> Result<Self, OrderedViewError> {
+-        let Some(delta) = delta else {
++        let Some(result_type) = delta.result_type(materialization) else {
+             let mut next = self.clone();
+             next.revision = target_revision;
+             return Ok(next);
+         };
+-        if delta.result_type != self.result_type {
++        if result_type != &self.result_type {
+             return Err(OrderedViewError::SnapshotDeltaTypeMismatch);
+         }
+         let mut runs = self.runs.clone();
+-        for row in &delta.removed {
+-            let (order_class, row_key) = self.run_key_for_row(row, registry)?;
+-            let remove_group = {
+-                let group = runs
+-                    .get_mut(&order_class)
+-                    .ok_or(OrderedViewError::SnapshotMultiplicityUnderflow)?;
+-                let remove_run = {
+-                    let run = group
+-                        .get_mut(&row_key)
++        let mut error = None;
++        delta.visit_weighted_rows(materialization, true, |mass, row| {
++            if error.is_some() { return; }
++            error = (|| -> Result<(), OrderedViewError> {
++                let (order_class, row_key) = self.run_key_for_row(row, registry)?;
++                let remove_group = {
++                    let group = runs
++                        .get_mut(&order_class)
+                         .ok_or(OrderedViewError::SnapshotMultiplicityUnderflow)?;
+-                    if run.count == 0 {
+-                        return Err(OrderedViewError::SnapshotMultiplicityUnderflow);
++                    let remove_run = {
++                        let run = group
++                            .get_mut(&row_key)
++                            .ok_or(OrderedViewError::SnapshotMultiplicityUnderflow)?;
++                        run.count = run.count.checked_sub(mass)
++                            .ok_or(OrderedViewError::SnapshotMultiplicityUnderflow)?;
++                        run.count == 0
++                    };
++                    if remove_run {
++                        group.remove(&row_key);
+                     }
+-                    run.count -= 1;
+-                    run.count == 0
++                    group.is_empty()
+                 };
+-                if remove_run {
+-                    group.remove(&row_key);
++                if remove_group {
++                    runs.remove(&order_class);
+                 }
+-                group.is_empty()
+-            };
+-            if remove_group {
+-                runs.remove(&order_class);
+-            }
+-        }
+-        for row in &delta.inserted {
+-            let (order_class, row_key) = self.run_key_for_row(row, registry)?;
+-            let run = runs
+-                .entry(order_class)
+-                .or_default()
+-                .entry(row_key)
+-                .or_insert_with(|| OrderedViewRun {
+-                    row: row.clone(),
+-                    count: 0,
+-                });
+-            run.count = run
+-                .count
+-                .checked_add(1)
+-                .ok_or(RelQueryError::DerivedIdentityExhausted)?;
+-        }
++                Ok(())
++            })().err();
++        });
++        if let Some(error) = error { return Err(error); }
++        delta.visit_weighted_rows(materialization, false, |mass, row| {
++            if error.is_some() { return; }
++            error = (|| -> Result<(), OrderedViewError> {
++                let (order_class, row_key) = self.run_key_for_row(row, registry)?;
++                let run = runs
++                    .entry(order_class)
++                    .or_default()
++                    .entry(row_key)
++                    .or_insert_with(|| OrderedViewRun {
++                        row: row.clone(),
++                        count: 0,
++                    });
++                run.count = run
++                    .count
++                    .checked_add(mass)
++                    .ok_or(RelQueryError::DerivedIdentityExhausted)?;
++                Ok(())
++            })().err();
++        });
++        if let Some(error) = error { return Err(error); }
+         let mut next = self.clone();
+         next.revision = target_revision;
+         next.runs = runs;
+--- a/crates/kernel-plan/src/runtime_impl/bundle/revision_build.rs
++++ b/crates/kernel-plan/src/runtime_impl/bundle/revision_build.rs
+@@ -711,6 +711,9 @@
+                         if let Some(successor) = view.rebind_migration1118(&source.physical, &physical,
+                             transport, semantic.schema_binding(), registry)? {
+                             materializations.insert(id, RuntimeMaterializationState::DeferredPhysicalObservation(Arc::new(successor)));
++                        } else if view.preserves_causal_passthrough1124(transport) {
++                            // A fresh producer would erase published chronology. Fail closed.
++                            return Err(PhysicalExecutionError::InvalidRevisionTransition);
+                         }
+                     }
+                 }
+--- a/crates/kernel-plan/src/runtime_impl/bundle/revision_prepare.rs
++++ b/crates/kernel-plan/src/runtime_impl/bundle/revision_prepare.rs
+@@ -3069,7 +3069,7 @@
+                         carrier_effect, self.revision.semantic_context(), registry,
+                     )?;
+                     candidate_materializations.insert(id, candidate_state);
+-                    output_deltas.insert(id, output_delta);
++                    output_deltas.insert_effect(id, output_delta);
+                 }
+                 RuntimeMaterializationState::CarrierSelected(_) => {
+                     let (candidate_state, output_delta) = source_state.advance_carrier_selected(
+--- a/crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs
++++ b/crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs
+@@ -3682,7 +3682,11 @@
+                 if let RuntimeMaterializationState::DeferredPhysicalObservation(view) = state {
+                     let causal_transport = view.observation_plan.certifies_lazy_bag1123(&view.static_owner.query, transport.target())
+                         && view.static_owner.query.scan_relations().into_iter().any(|relation| !matches!(transport.relation_slice(relation), Some(kernel_transport::MigrationRelationSlice::Passthrough { relation: original }) if original == relation));
+-                    if (view.causal_order.is_some() && !causal_transport) || view.static_owner.semantic_context.context() != transport.source()
++                    let causal_passthrough = view.preserves_causal_passthrough1124(&transport)
++                        && transport.source().schema.migration_base_equivalent(&transport.target().schema)
++                        && transport.source().environment.definitionally_equivalent(&transport.target().environment)
++                        && view.static_owner.query.scan_relations().into_iter().all(|id| transport.source().schema.relation(id) == transport.target().schema.relation(id));
++                    if (view.causal_order.is_some() && !causal_transport && !causal_passthrough) || view.static_owner.semantic_context.context() != transport.source()
+                         || !matches!(view.observation_plan.certifies_migration_derivative1119(&view.static_owner.query,
+                             transport.target(), registry), Ok(true)) {
+                         return None;
+@@ -10963,8 +10967,9 @@
+                     query: spec.query,
+                 })
+                 .collect::<Vec<_>>();
+-            let mut next = RuntimeRevisionBundle::<kernel_revision::RowlessRevisionCandidate>::build_native_checkpoint380(
+-                semantic, Arc::clone(&physical), &desired, registry,
++            let mut next = RuntimeRevisionBundle::<kernel_revision::RowlessRevisionCandidate>::build_native_checkpoint_impl407(
++                semantic, Arc::clone(&physical), &desired, registry, None, None, None,
++                Some((source.root(), &transport)),
+             )?;
+             next.historical = source.root.historical.clone();
+             next.historical.seal_schema_epoch(
+--- a/crates/kernel-plan/src/runtime_impl/durable/transition.rs
++++ b/crates/kernel-plan/src/runtime_impl/durable/transition.rs
+@@ -222,9 +222,9 @@
+         if maintained.query() != &snapshot.logical {
+             return Err(OrderedViewError::MaterializationQueryMismatch);
+         }
+-        snapshot.advance_with_delta(
++        snapshot.advance_with_publication(
+             self.target_revision(),
+-            self.output_deltas.row_delta(materialization).as_deref(),
++            &self.output_deltas, materialization,
+             registry,
+         )
+     }
+--- a/crates/kernel-plan/src/runtime_impl/owner_types.rs
++++ b/crates/kernel-plan/src/runtime_impl/owner_types.rs
+@@ -2103,12 +2103,20 @@
+     pub(crate) fn test_causal_runs1122(&self) -> Option<(usize, usize, bool)> { self.causal_order.as_ref().map(|order| (order.ordered.len(), order.logical_mass1122().unwrap(), order.baseline.is_some())) }
+     #[cfg(test)]
+     pub(crate) fn test_static_owner_identity1119(&self) -> usize { Arc::as_ptr(&self.static_owner) as usize }
++    fn preserves_causal_passthrough1124(&self, transport: &kernel_transport::SchemaMigrationTransport) -> bool {
++        self.causal_order.is_some()
++            && self.observation_plan.certifies_lazy_bag1123(&self.static_owner.query, transport.source())
++            && self.observation_plan.certifies_lazy_bag1123(&self.static_owner.query, transport.target())
++            && self.static_owner.query.scan_relations().into_iter().all(|relation|
++                matches!(transport.relation_slice(relation), Some(kernel_transport::MigrationRelationSlice::Passthrough { relation: original }) if original == relation))
++    }
++
+     fn rebind_migration1118(&self,
+         source: &crate::DirectRelationSetRoot, target: &crate::DirectRelationSetRoot,
+         transport: &kernel_transport::SchemaMigrationTransport,
+         binding: &kernel_semantics::SchemaBinding, registry: &kernel_semantics::SemanticRegistry,
+     ) -> Result<Option<Self>, PhysicalExecutionError> {
+-        if self.causal_order.is_some() || self.static_owner.semantic_context.context() != transport.source()
++        if (self.causal_order.is_some() && !self.preserves_causal_passthrough1124(transport)) || self.static_owner.semantic_context.context() != transport.source()
+             || source.semantic_context() != transport.source() || target.semantic_context() != transport.target()
+             || binding.context() != transport.target() || self.observation_plan.bound_revision() != Some(self.revision)
+             || self.revision > source.revision() { return Ok(None); }
+@@ -2126,7 +2134,7 @@
+         Ok(Some(Self { static_owner: Arc::new(CarrierSelectedMaterializationStatic {
+             query: self.static_owner.query.clone(), semantic_context: binding.clone(),
+             exact_successor_capability: observation_plan.supports_exact_successor(),
+-        }), sources, observation_plan, causal_order: None, revision: target.revision(),
++        }), sources, observation_plan, causal_order: self.causal_order.clone(), revision: target.revision(),
+             transition_epoch: self.transition_epoch.checked_add(1).ok_or(PhysicalExecutionError::InvalidRevisionTransition)? }))
+     }
+ 
+@@ -2195,7 +2203,7 @@
+         carrier_effect: &kernel_semantics::CarrierCommitEffect,
+         context: &kernel_schema::SemanticContext,
+         registry: &kernel_semantics::SemanticRegistry,
+-    ) -> Result<(RuntimeMaterializationState, RelationDelta), kernel_query::RelQueryError> {
++    ) -> Result<(RuntimeMaterializationState, MaterializationOutputDelta), kernel_query::RelQueryError> {
+         if self.static_owner.semantic_context.context() != context
+             || self.revision == target_revision
+         {
+@@ -2208,24 +2216,22 @@
+         let (delta, causal_order) = if let Some(witness) = &self.causal_order {
+             if let Some(weighted) = observation_plan.observe_blocker_weighted1122(carrier_effect, context, registry)? {
+                 let order = witness.successor_weighted1122(&self.static_owner.query, &sources, &weighted, context, registry)?;
+-                // The externally delivered RelationDelta is still occurrence-sized.
+-                // Do not expand the weighted producer effect to maintain order.
+-                (observation_plan.materialize_weighted_output1122(&weighted)?, Some(order))
++                (MaterializationOutputDelta::checked_exact(weighted, observation_plan.result_type().clone())?, Some(order))
+             } else if matches!(&self.static_owner.query, RelExpr::Union { .. }) && observation_plan.certifies_lazy_bag1123(&self.static_owner.query, context) {
+                 let effect = observation_plan.observe(carrier_effect, context, registry)?;
+                 let order = witness.successor_direct_union1123(&sources, &effect, context, registry)?;
+                 let delta = effect.into_relation_delta().ok_or(kernel_query::RelQueryError::InconsistentIncrementalDelta)?;
+-                (delta, Some(order))
++                (MaterializationOutputDelta::Rows(cfmd_allocator::PayloadBox::new(delta)), Some(order))
+             } else {
+                 let delta = observation_plan.observe(carrier_effect, context, registry)?
+                     .into_relation_delta().ok_or(kernel_query::RelQueryError::InconsistentIncrementalDelta)?;
+                 let order = witness.successor(&self.static_owner.query, &sources, &delta, context, registry)?;
+-                (delta, Some(order))
++                (MaterializationOutputDelta::Rows(cfmd_allocator::PayloadBox::new(delta)), Some(order))
+             }
+         } else {
+             let delta = observation_plan.observe(carrier_effect, context, registry)?
+                 .into_relation_delta().ok_or(kernel_query::RelQueryError::InconsistentIncrementalDelta)?;
+-            (delta, None)
++            (MaterializationOutputDelta::Rows(cfmd_allocator::PayloadBox::new(delta)), None)
+         };
+         let successor = Self {
+             static_owner: Arc::clone(&self.static_owner),
+--- a/crates/kernel-plan/src/runtime_impl/types.rs
++++ b/crates/kernel-plan/src/runtime_impl/types.rs
+@@ -2014,6 +2014,10 @@
+ #[derive(Debug, Clone)]
+ enum MaterializationOutputDelta {
+     Rows(cfmd_allocator::PayloadBox<RelationDelta>),
++    Exact {
++        effect: cfmd_allocator::PayloadBox<kernel_query::ExactDelta<kernel_query::Row>>,
++        result_type: kernel_query::RelType,
++    },
+     GammaAnti {
+         effect: cfmd_allocator::PayloadBox<kernel_query::gamma_primary_cfmd::GammaPrimaryCarrierEffect>,
+         result_type: kernel_query::RelType,
+@@ -2021,16 +2025,76 @@
+ }
+ 
+ impl MaterializationOutputDelta {
++    fn checked_exact(effect: kernel_query::ExactDelta<kernel_query::Row>, result_type: kernel_query::RelType)
++        -> Result<Self, kernel_query::RelQueryError> {
++        use kernel_query::ExactDeltaView;
++        let mut totals = [0usize; 2];
++        let mut valid = true;
++        effect.visit_exact(|weight, _| {
++            let i = usize::from(weight.is_negative());
++            let Some(total) = weight.magnitude().to_u64().and_then(|n| usize::try_from(n).ok())
++                .and_then(|n| totals[i].checked_add(n)) else { valid = false; return; };
++            // Preserve the existing explicit Vec output domain, including its byte limit.
++            if total > (isize::MAX as usize) / std::mem::size_of::<kernel_query::Row>() { valid = false; }
++            totals[i] = total;
++        });
++        if !valid { return Err(kernel_query::RelQueryError::DerivedIdentityExhausted); }
++        Ok(Self::Exact { effect: cfmd_allocator::PayloadBox::new(effect), result_type })
++    }
++    fn result_type(&self) -> &kernel_query::RelType {
++        match self {
++            Self::Rows(delta) => &delta.result_type,
++            Self::Exact { result_type, .. } | Self::GammaAnti { result_type, .. } => result_type,
++        }
++    }
++    fn visit_weighted(&self, negative: bool, mut visit: impl FnMut(u64, &kernel_query::Row)) {
++        use kernel_query::ExactDeltaView;
++        match self {
++            Self::Rows(delta) => {
++                let rows = if negative { &delta.removed } else { &delta.inserted };
++                for row in rows { visit(1, row); }
++            }
++            Self::Exact { effect, .. } => effect.visit_exact(|weight, row| {
++                if !weight.is_zero() && weight.is_negative() == negative {
++                    visit(weight.magnitude().to_u64().expect("checked exact output"), row);
++                }
++            }),
++            Self::GammaAnti { effect, .. } => {
++                if negative { effect.visit_anti_rows(|_| {}, |row| visit(1, row)); }
++                else { effect.visit_anti_rows(|row| visit(1, row), |_| {}); }
++            }
++        }
++    }
++    fn equal_rows(&self, other: &Self) -> bool {
++        if self.result_type() != other.result_type() { return false; }
++        fn runs(delta: &MaterializationOutputDelta, negative: bool) -> Vec<(u64, kernel_query::Row)> {
++            let mut out: Vec<(u64, kernel_query::Row)> = Vec::new();
++            delta.visit_weighted(negative, |mass, row| {
++                if let Some((count, previous)) = out.last_mut()
++                    && previous == row && let Some(total) = count.checked_add(mass) {
++                    *count = total;
++                } else { out.push((mass, row.clone())); }
++            });
++            out
++        }
++        [true, false].into_iter().all(|negative| runs(self, negative) == runs(other, negative))
++    }
+     fn materialize(&self) -> RelationDelta {
+         match self {
+-            Self::Rows(delta) => delta.as_ref().clone(),
+-            Self::GammaAnti { effect, result_type } => effect.project_anti_delta(result_type.clone()),
++            Self::Rows(delta) => return delta.as_ref().clone(),
++            Self::GammaAnti { effect, result_type } => return effect.project_anti_delta(result_type.clone()),
++            Self::Exact { .. } => {}
+         }
++        let mut removed = Vec::new();
++        let mut inserted = Vec::new();
++        self.visit_weighted(true, |mass, row| removed.extend(std::iter::repeat_n(row.clone(), mass as usize)));
++        self.visit_weighted(false, |mass, row| inserted.extend(std::iter::repeat_n(row.clone(), mass as usize)));
++        RelationDelta { removed, inserted, result_type: self.result_type().clone() }
+     }
+ }
+ 
+-/// Exact publication output. Gamma AntiJoin keeps the certified support transition,
+-/// not an independently allocated array of all changed output rows.
++/// Exact publication output. Native Γ and weighted Blocker effects retain their
++/// certified support transition, not an array of all changed output rows.
+ #[derive(Debug, Clone, Default)]
+ pub struct MaterializationOutputDeltaMap(PersistentOrdMap<kernel_types::MaterializationId, MaterializationOutputDelta>);
+ 
+@@ -2039,6 +2103,16 @@
+     fn insert(&mut self, id: kernel_types::MaterializationId, delta: RelationDelta) {
+         self.0.insert(id, MaterializationOutputDelta::Rows(cfmd_allocator::PayloadBox::new(delta)));
+     }
++    #[cfg(test)]
++    pub(crate) fn test_insert_exact1124(&mut self, id: kernel_types::MaterializationId,
++        effect: kernel_query::ExactDelta<kernel_query::Row>, result_type: kernel_query::RelType)
++        -> Result<(), kernel_query::RelQueryError> {
++        self.insert_effect(id, MaterializationOutputDelta::checked_exact(effect, result_type)?);
++        Ok(())
++    }
++    fn insert_effect(&mut self, id: kernel_types::MaterializationId, effect: MaterializationOutputDelta) {
++        self.0.insert(id, effect);
++    }
+     fn insert_gamma_anti(&mut self, id: kernel_types::MaterializationId,
+         effect: kernel_query::gamma_primary_cfmd::GammaPrimaryCarrierEffect,
+         result_type: kernel_query::RelType) {
+@@ -2050,15 +2124,20 @@
+     pub fn is_empty(&self) -> bool { self.0.is_empty() }
+     #[must_use]
+     pub fn contains_key(&self, id: &kernel_types::MaterializationId) -> bool { self.0.contains_key(id) }
+-    fn row_delta(&self, id: kernel_types::MaterializationId) -> Option<std::borrow::Cow<'_, RelationDelta>> {
+-        self.0.get(&id).map(|delta| match delta {
+-            MaterializationOutputDelta::Rows(delta) => std::borrow::Cow::Borrowed(delta.as_ref()),
+-            _ => std::borrow::Cow::Owned(delta.materialize()),
+-        })
++    pub(crate) fn result_type(&self, id: kernel_types::MaterializationId) -> Option<&kernel_query::RelType> {
++        self.0.get(&id).map(MaterializationOutputDelta::result_type)
+     }
+     #[must_use]
+     pub fn is_factorized(&self, id: kernel_types::MaterializationId) -> bool {
+-        matches!(self.0.get(&id), Some(MaterializationOutputDelta::GammaAnti { .. }))
++        matches!(self.0.get(&id), Some(MaterializationOutputDelta::GammaAnti { .. } | MaterializationOutputDelta::Exact { .. }))
++    }
++    /// One visit per exact signed support entry (or unit for row/Γ sources).
++    /// Negative and positive sections are separately ordered; removals precede births.
++    pub fn visit_weighted_rows(&self, id: kernel_types::MaterializationId, negative: bool,
++        visit: impl FnMut(u64, &kernel_query::Row)) -> bool {
++        let Some(delta) = self.0.get(&id) else { return false; };
++        delta.visit_weighted(negative, visit);
++        true
+     }
+     /// Streams exact output rows against the pinned endpoints, without building an output array.
+     pub fn visit_rows(&self, id: kernel_types::MaterializationId,
+@@ -2069,13 +2148,19 @@
+                 delta.removed.iter().for_each(&mut removed);
+             }
+             Some(MaterializationOutputDelta::GammaAnti { effect, .. }) => effect.visit_anti_rows(inserted, removed),
++            Some(delta @ MaterializationOutputDelta::Exact { .. }) => {
++                // Match the explicit Rows callback contract; ordered consumers
++                // use the separate signed sections, removals before births.
++                delta.visit_weighted(false, |mass, row| { for _ in 0..mass { inserted(row); } });
++                delta.visit_weighted(true, |mass, row| { for _ in 0..mass { removed(row); } });
++            }
+             None => return false,
+         }
+         true
+     }
+     #[must_use]
+     pub fn materialize_one(&self, id: kernel_types::MaterializationId) -> Option<RelationDelta> {
+-        self.row_delta(id).map(std::borrow::Cow::into_owned)
++        self.0.get(&id).map(MaterializationOutputDelta::materialize)
+     }
+     #[must_use]
+     pub fn materialize(&self) -> BTreeMap<kernel_types::MaterializationId, RelationDelta> {
+@@ -2088,9 +2173,11 @@
+         self.0.len() == other.0.len() && self.0.iter().zip(&other.0).all(|((id, a), (other_id, b))| {
+             id == other_id && match (a, b) {
+                 (MaterializationOutputDelta::Rows(a), MaterializationOutputDelta::Rows(b)) => a == b,
++                (MaterializationOutputDelta::Exact { effect: a, result_type: at },
++                 MaterializationOutputDelta::Exact { effect: b, result_type: bt }) if a == b => at == bt,
+                 (MaterializationOutputDelta::GammaAnti { effect: a, result_type: at },
+                  MaterializationOutputDelta::GammaAnti { effect: b, result_type: bt }) if a.ptr_eq(b) => at == bt,
+-                _ => a.materialize() == b.materialize(),
++                _ => a.equal_rows(b),
+             }
+         })
+     }
+--- a/crates/kernel-plan/src/test_parts/segment_06.rs
++++ b/crates/kernel-plan/src/test_parts/segment_06.rs
+@@ -1403,6 +1403,68 @@
+ }
+ 
+ #[test]
++fn cont1124_ordered_view_consumes_weighted_publication() {
++    use kernel_query::{ExactDelta, ExactDeltaSink};
++    use kernel_exact::{ExactInteger, ExactNatural};
++    let (context, registry, relation, binding, query, ordering, runtime) = ordered_materialization_fixture();
++    let result_type = query.typecheck(&context, &registry).unwrap();
++    let mut catalog = PhysicalCatalog::default();
++    catalog.bind_relation(relation, binding);
++    let prepared = prepare_with_catalog(query, &context, &registry, &catalog).unwrap();
++    let view = prepared.ordered_view(OrderedViewSpec { column: 0, ordering, direction: OrderDirection::Ascending }, &registry).unwrap();
++    let id = test_materialization_id();
++    let snapshot = view.snapshot_materialized_pinned(&runtime, id, &registry).unwrap();
++    let target = RevisionId::new(9_995_103);
++    let row = |n| vec![Value::I64(n)];
++    let mut exact = ExactDelta::default();
++    exact.push_exact(ExactInteger::from_i64(8192), row(0));
++    exact.push_exact(ExactInteger::from_i64(-2), row(2));
++    exact.push_exact(ExactInteger::from_i64(3), row(4));
++    let mut map = MaterializationOutputDeltaMap::default();
++    map.test_insert_exact1124(id, exact, result_type.clone()).unwrap();
++    assert!(map.is_factorized(id));
++    let mut support = Vec::new();
++    assert!(map.visit_weighted_rows(id, true, |n, r| support.push((n, r.clone()))));
++    assert_eq!(support, vec![(2, row(2))]);
++    support.clear();
++    assert!(map.visit_weighted_rows(id, false, |n, r| support.push((n, r.clone()))));
++    assert_eq!(support, vec![(8192, row(0)), (3, row(4))]);
++    let advanced = snapshot.advance_with_publication(target, &map, id, &registry).unwrap();
++    assert_eq!(advanced.page(None, 4).unwrap().rows, vec![row(0); 4]);
++    assert_eq!(snapshot.page(None, 8).unwrap().rows, vec![row(1), row(2), row(2), row(3)]);
++    let expanded = map.materialize_one(id).unwrap();
++    assert_eq!(expanded.removed, vec![row(2); 2]);
++    assert_eq!(expanded.inserted, [vec![row(0); 8192], vec![row(4); 3]].concat());
++    let mut inserted = Vec::new(); let mut removed = Vec::new();
++    assert!(map.visit_rows(id, |r| inserted.push(r.clone()), |r| removed.push(r.clone())));
++    assert_eq!(inserted, expanded.inserted); assert_eq!(removed, expanded.removed);
++    let visits = std::cell::RefCell::new(Vec::new());
++    assert!(map.visit_rows(id, |_| visits.borrow_mut().push(false), |_| visits.borrow_mut().push(true)));
++    assert_eq!(visits.into_inner(), [vec![false;8195],vec![true;2]].concat());
++    let mut split = ExactDelta::default();
++    split.push_exact(ExactInteger::from_i64(4096), row(0));
++    split.push_exact(ExactInteger::from_i64(-1), row(2));
++    split.push_exact(ExactInteger::from_i64(4096), row(0));
++    split.push_exact(ExactInteger::from_i64(-1), row(2));
++    split.push_exact(ExactInteger::from_i64(3), row(4));
++    let mut other = MaterializationOutputDeltaMap::default();
++    other.test_insert_exact1124(id, split, result_type.clone()).unwrap();
++    assert_eq!(map, other);
++    let mut underflow = ExactDelta::default();
++    underflow.push_exact(ExactInteger::from_i64(-3), row(2));
++    other.test_insert_exact1124(id, underflow, result_type.clone()).unwrap();
++    assert_eq!(snapshot.advance_with_publication(target, &other, id, &registry), Err(OrderedViewError::SnapshotMultiplicityUnderflow));
++    let mut huge = ExactDelta::default();
++    huge.push_exact(ExactInteger::from_parts(false, ExactNatural::from_shifted_u64(1, 80)), row(0));
++    assert_eq!(other.test_insert_exact1124(id, huge, result_type.clone()), Err(RelQueryError::DerivedIdentityExhausted));
++    let mut huge_total = ExactDelta::default();
++    let limit = (isize::MAX as usize / std::mem::size_of::<kernel_query::Row>()) as u64;
++    huge_total.push_exact(ExactInteger::from_parts(false, ExactNatural::from_u64(limit)), row(0));
++    huge_total.push_exact(ExactInteger::from_i64(1), row(1));
++    assert_eq!(other.test_insert_exact1124(id, huge_total, result_type), Err(RelQueryError::DerivedIdentityExhausted));
++}
++
++#[test]
+ fn typed_i64_columnar_rejects_non_i64_schema() {
+     let relation = sid(200);
+     let equivalence = sid(201);
+--- a/crates/kernel-plan/src/test_parts/segment_07.rs
++++ b/crates/kernel-plan/src/test_parts/segment_07.rs
+@@ -25533,7 +25533,27 @@
+             3=>{expected.remove(expected.iter().position(|r|*r==row(7)).unwrap());SourceIssuedFiniteRelationEdit657{relation:left,removed:vec![(get(snap.root(),left,7),row(7))],updated:vec![],created:vec![]}},
+             _=>{expected.push(row(9));SourceIssuedFiniteRelationEdit657{relation:left,removed:vec![],updated:vec![],created:vec![row(9)]}},
+         };
+-        let effect=cold.issue_source_issued_finite_effect657(rev,RevisionId::new(rev.raw()+1),&[edit]).unwrap();drop(snap);cold.commit_source_issued_finite655(ClientTransactionId::new(u128::from(base+20+step)),&effect).unwrap();
++        let effect=cold.issue_source_issued_finite_effect657(rev,RevisionId::new(rev.raw()+1),&[edit]).unwrap();drop(snap);
++        let DurableRuntimeCommitOutcome::Committed(receipt) = cold.commit_source_issued_finite655(ClientTransactionId::new(u128::from(base+20+step)),&effect).unwrap() else {panic!("missing commit receipt")};
++        let RuntimePublicationEffect::Incremental(delivery) = receipt.publication else {panic!("unexpected rebuild")};
++        assert!(delivery.is_factorized(id), "Blocker receipt must retain weighted effect");
++        let mut inserted = Vec::new(); let mut removed = Vec::new();
++        assert!(delivery.visit_weighted_rows(id, false, |mass, row| inserted.push((mass, row.clone()))));
++        assert!(delivery.visit_weighted_rows(id, true, |mass, row| removed.push((mass, row.clone()))));
++        let (expected_inserted, expected_removed) = match step {
++            0 => (vec![(2,row(8))], vec![]),
++            1 => (vec![], vec![(2*(n as u64+1),row(7))]),
++            2 => (vec![(2*(n as u64+1),row(7))], vec![]),
++            3 => (vec![], vec![(1,row(7))]),
++            _ => (vec![(1,row(9))], vec![]),
++        };
++        assert_eq!(inserted, expected_inserted); assert_eq!(removed, expected_removed);
++        if n < 128 {
++            let delta = delivery.materialize_one(id).unwrap();
++            assert_eq!(delta.inserted, inserted.iter().flat_map(|(mass,row)|std::iter::repeat_n(row.clone(),*mass as usize)).collect::<Vec<_>>());
++            assert_eq!(delta.removed, removed.iter().flat_map(|(mass,row)|std::iter::repeat_n(row.clone(),*mass as usize)).collect::<Vec<_>>());
++        }
++        println!("CONT1124_WEIGHTED_DELIVERY mode={mode} n={n} step={step} support={} mass={}",inserted.len()+removed.len(),inserted.iter().chain(&removed).map(|(mass,_)|mass).sum::<u64>());
+         let snap=cold.snapshot().unwrap();let view=snap.root().materialization(id).unwrap();assert_eq!(view.output_value(&target,&registry).unwrap().rows(),expected,"step {step}");
+         if step==3 {let RuntimeMaterializationState::DeferredPhysicalObservation(v)=view else{panic!()};let (runs,mass,_)=v.test_causal_runs1122().unwrap();assert!(runs<=3,"{runs} runs for {mass} events");assert!(mass>=2*n+1);println!("CONT1122_WEIGHTED_LIVE mode={mode} n={n} runs={runs} mass={mass}");}
+     }
+@@ -25744,3 +25764,69 @@
+         if mode==0{std::fs::remove_dir_all(&file).unwrap()}else{std::fs::remove_file(&file).unwrap()};println!("CONT1123_BAG_CRASH law={law} mode={mode} point={point} PASS");
+     }}}
+ }
++
++#[test]
++fn cont1124_passthrough_preserves_published_bag_chronology() {
++    use crate::SourceIssuedFiniteRelationEdit657;
++    for mode in 0..3_u64 { for staged in [false,true] {
++        let base=1_624_000 + mode*1000 + u64::from(staged)*100;
++        let (mut context,registry,left,right,eq)=two_relation_context();
++        let unrelated=sid(base+1);let target_relation=sid(base+2);
++        let def=|id|RelationDef{id,columns:vec![TypeExpr::Scalar(ScalarType::I64)],semantics:RelationSemantics::Bag{column_equivalences:vec![eq]}};
++        context.schema.define_relation(def(unrelated)).unwrap();
++        let mut target=context.clone();target.schema.revision=SchemaRevisionId::new(base+3);target.schema.define_relation(def(target_relation)).unwrap();
++        let union=|l,r|RelExpr::Union{left:Box::new(RelExpr::Scan(l)),right:Box::new(RelExpr::Scan(r))};
++        let queries=[RelExpr::AntiJoin{left:Box::new(RelExpr::Scan(left)),right:Box::new(RelExpr::Scan(right)),left_column:0,right_column:0,equivalence:eq},RelExpr::Difference{left:Box::new(RelExpr::Scan(left)),right:Box::new(RelExpr::Scan(right))},union(left,right),union(left,left)];
++        let ids=[0,1,2,3].map(|i|MaterializationId::new(u128::from(base+4+i)));
++        let specs=ids.iter().zip(&queries).map(|(&id,query)|RuntimeMaterializationSpec{id,query:query.clone()}).collect::<Vec<_>>();
++        let program=kernel_transport::SchemaMigrationProgram::new(target.clone(),vec![],vec![kernel_transport::MigrationRelationRewrite::Query(kernel_transport::RelationRewrite{target_relation,transform:union(unrelated,unrelated)})]);
++        let row=|n|vec![Value::I64(n)];let mut model=kernel_model::FiniteModel::default();let mut physical=PhysicalStore::default();let mut layouts=BTreeMap::new();
++        for (id,rows) in [(left,vec![row(7),row(8),row(7),row(9)]),(right,vec![row(7),row(10)]),(unrelated,vec![row(100)])] {model.relations.insert(id,rows.clone());physical.install(id,LayoutBinding::RECOVERY_ROW_STORE,NativeRelation::row_store(rows)).unwrap();layouts.insert(id,LayoutBinding::RECOVERY_ROW_STORE);}
++        let revision=kernel_revision::Revision::build(RevisionId::new(base),&context,&registry,kernel_model::DatabaseState{model,..Default::default()}).unwrap();
++        let bundle=RuntimeRevisionBundle::build(revision,physical,layouts,&specs,&registry).unwrap();
++        let dir=durable_test_dir(&format!("cont1124-chronology-{mode}-{staged}"));let file=if mode==0{dir}else{dir.with_extension("cfmd")};
++        let storage=RuntimeStorageOptions::new(if mode==0{RuntimeDurabilityBackend::Directory}else{RuntimeDurabilityBackend::SingleFile}).with_encryption(cont1115_bootstrap_encryption(mode));
++        let full=DurableRuntime::create_with_storage_options(bundle,&file,&registry,&storage).unwrap();full.checkpoint().unwrap();let native=full.into_rowless_authority().unwrap();
++        let commit=|relation:SemanticId,remove:Option<i64>,insert:Option<i64>,txid:u64|{
++            let head=native.snapshot().unwrap();let rev=head.revision_id();let leaf=head.physical_direct_root().relation(relation).unwrap();
++            let removed=remove.map(|key|{let h=leaf.occurrence().iter_occurrence_handles_in_logical_order().find(|h|leaf.row(*h)==Some(row(key))).unwrap();(h,row(key))}).into_iter().collect();
++            let effect=native.issue_source_issued_finite_effect657(rev,RevisionId::new(rev.raw()+1),&[SourceIssuedFiniteRelationEdit657{relation,removed,updated:vec![],created:insert.map(row).into_iter().collect()}]).unwrap();drop(head);
++            native.commit_source_issued_finite655(ClientTransactionId::new(u128::from(txid)),&effect).unwrap();
++        };
++        commit(right,Some(7),None,base+20);commit(left,None,Some(11),base+21);
++        let old=native.snapshot().unwrap();
++        let old_values=ids.map(|id|old.materialization(id).unwrap().output_value(&context,&registry).unwrap());
++        assert_eq!(old_values[0].rows(), &[row(8),row(9),row(7),row(7),row(11)]);
++        assert_eq!(old_values[1].rows(), &[row(8),row(7),row(9),row(7),row(11)]);
++        assert_eq!(old_values[2].rows(), &[row(8),row(7),row(9),row(7),row(10),row(11)]);
++        let direct=PinnedDirectRelationRead::bind(old.physical_direct_root(),old.revision_id()).unwrap();
++        for i in 0..4 { assert_ne!(queries[i].evaluate(&direct,&context,&registry).unwrap(),old_values[i]); }
++        let complement=DurableMigrationComplement::from_capsule(kernel_lens::ComplementCapsule{source_schema:context.schema.revision,target_schema:target.schema.revision,lens_spec:kernel_lens::LensSpecId(sid(base+8)),semantic_pins:kernel_lens::SemanticManifestId(sid(base+9)),encoding_version:1,complement:Value::Unit},kernel_lens::ComplementRetention::Forever);
++        let mut attempts=0;let mut expected=None;
++        native.test_migrate_schema_progress_mode1115(ClientTransactionId::new(u128::from(base+30)),&context,&program,&complement,4,staged,|attempt,candidate|{
++            attempts+=1;assert!(native.test_nonlinear_lease1107().unwrap().2);
++            let source_values=ids.map(|id|candidate.source.materialization(id).unwrap().output_value(&context,&registry).unwrap());
++            let target_values=ids.map(|id|candidate.target.materialization(id).unwrap().output_value(&target,&registry).unwrap());
++            assert_eq!(source_values,target_values);
++            expected=Some(target_values);
++            if attempt==0{commit(left,Some(8),Some(12),base+31);}else if attempt==1{commit(unrelated,None,Some(101),base+32);}
++        }).unwrap();assert_eq!(attempts,3);
++        assert_eq!(ids.map(|id|old.materialization(id).unwrap().output_value(&context,&registry).unwrap()),old_values);drop(old);
++        let expected=expected.unwrap();
++        let verify=|native:&DurableRuntime<kernel_revision::RowlessRevisionCandidate>|{let head=native.snapshot().unwrap();assert_eq!(head.source_semantic_context460(),&target);assert_eq!(ids.map(|id|head.materialization(id).unwrap().output_value(&target,&registry).unwrap()),expected);};
++        verify(&native);drop(native);
++        let cold=cont1115_bootstrap_open(&file,mode);verify(&cold);
++        // Replay must preserve not just the read image but the live FIFO successor.
++        let head=cold.snapshot().unwrap();let rev=head.revision_id();
++        let effect=cold.issue_source_issued_finite_effect657(rev,RevisionId::new(rev.raw()+1),&[SourceIssuedFiniteRelationEdit657{relation:right,removed:vec![],updated:vec![],created:vec![row(7)]}]).unwrap();drop(head);
++        cold.commit_source_issued_finite655(ClientTransactionId::new(u128::from(base+40)),&effect).unwrap();
++        let mut after=expected.map(|v|v.into_rows());
++        for _ in 0..2 {let i=after[0].iter().position(|r|*r==row(7)).unwrap();after[0].remove(i);}
++        let i=after[1].iter().position(|r|*r==row(7)).unwrap();after[1].remove(i);after[2].push(row(7));
++        let verify_after=|rt:&DurableRuntime<kernel_revision::RowlessRevisionCandidate>| {let head=rt.snapshot().unwrap();for (id,rows) in ids.into_iter().zip(&after){assert_eq!(head.materialization(id).unwrap().output_value(&target,&registry).unwrap().rows(),rows);}};
++        verify_after(&cold);cold.checkpoint_rowless458().unwrap();cold.compact_obsolete_generations_rowless456().unwrap();drop(cold);
++        let cold=cont1115_bootstrap_open(&file,mode);verify_after(&cold);drop(cold);
++        if mode==0{std::fs::remove_dir_all(&file).unwrap()}else{std::fs::remove_file(&file).unwrap()};
++        println!("CONT1124_CAUSAL_PASSTHROUGH mode={mode} staged={staged} retry=2 cold=2 PASS");
++    }}
++}
+--- a/crates/kernel-query/src/carrier_observation.rs
++++ b/crates/kernel-query/src/carrier_observation.rs
+@@ -753,12 +753,17 @@
+             || !source.schema.migration_base_equivalent(&target.schema)
+             || !source.environment.definitionally_equivalent(&target.environment)
+             || !expression.scan_relations().into_iter().all(|id| source.schema.relation(id) == target.schema.relation(id))
+-            || !self.certifies_deferred_output_order413(expression, target, registry)?
++            || (!self.certifies_deferred_output_order413(expression, target, registry)?
++                && !(self.certifies_lazy_bag1123(expression, source) && self.certifies_lazy_bag1123(expression, target)))
+             || expression.typecheck(target, registry)? != self.result_type {
+             return Ok(None);
+         }
+         if !self.matches_migration_producer1119(expression) { return Ok(None); }
+         let mut successor = self.clone();
++        if let WorkloadSelectedObservationProducer::Blocker(blocker) = &mut successor.producer {
++            if !self.certifies_lazy_bag1123(expression, source) || !self.certifies_lazy_bag1123(expression, target) { return Ok(None); }
++            blocker.state.rebind_exact_passthrough1124(source, target, registry)?;
++        }
+         successor.semantic_revision = target.revision();
+         successor.bound_revision = Some(target_revision);
+         Ok(Some(successor))
+@@ -822,10 +827,6 @@
+         Ok(Some(planned.effect))
+     }
+ 
+-    pub fn materialize_weighted_output1122(&self, delta: &ExactDelta<Row>) -> Result<crate::RelationDelta, RelQueryError> {
+-        materialize_exact_delta_view(delta, self.result_type.clone())
+-    }
+-
+     pub fn observe(
+         &mut self,
+         commit: &CarrierCommitEffect,
+--- a/crates/kernel-query/src/factor_program/blocker.rs
++++ b/crates/kernel-query/src/factor_program/blocker.rs
+@@ -868,6 +868,22 @@
+         &self.result_type
+     }
+ 
++    /// Rebind the retained exact class state after the direct producer has
++    /// certified identical scan definitions and canonicalizers in both epochs.
++    pub(crate) fn rebind_exact_passthrough1124(&mut self,
++        source: &kernel_schema::SemanticContext, target: &kernel_schema::SemanticContext,
++        registry: &kernel_semantics::SemanticRegistry,
++    ) -> Result<(), RelQueryError> {
++        if self.semantic_context.context() != source
++            || !source.schema.migration_base_equivalent(&target.schema)
++            || !source.environment.definitionally_equivalent(&target.environment) {
++            return Err(RelQueryError::SemanticRevisionMismatch);
++        }
++        self.semantic_context = kernel_semantics::SchemaBinding::certify_source_or_new(
++            Some(&self.semantic_context), target, registry)?;
++        Ok(())
++    }
++
+     pub(crate) fn build(
+         left: &RelationValue,
+         right: &RelationValue,

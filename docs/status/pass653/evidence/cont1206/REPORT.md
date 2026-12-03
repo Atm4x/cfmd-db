@@ -1,0 +1,290 @@
+# CONT1206 — incremental direct Bag Difference
+
+Canonical input CONT1205 B; output B. First observed UTC 2026-12-01T08:11:53+00:00, evidence cutoff 2026-12-01T08:32:28.798782+00:00, elapsed 0:20:35.798782. Excludes final packaging. Rust 1.100.0 offline locked; jobs 2 check, jobs 1 test; test debug 0, codegen-units 256, incremental off. Input SHA256 manifest verified (5180 entries). PASS653 6/7; ZDM 13/17; I strict 2/10; H scoped 5/10. No gate promotion.
+
+## Active architecture
+
+`DifferenceSupport1206` replaces the direct structural Bag Difference producer (left exact physical Scan). It retains one persistent demanded left-key directory with ordered source labels and clipped FIFO debt, right role-local weighted class tables grouped by transitive equality bindings, and partial-projection reverse demand postings. Complete projected bindings resolve directly; unbound axes visit demanded keys, not a materialized Cartesian product of potential right output keys. Right gate and within-role equality consistency are applied before support admission. `StructuralProbe1135::geometry1135` is shared with the existing probe and checks role ranges. The old full structural producer is test-only, not an active fallback.
+
+Each demanded debt is a bounded weighted equality contraction: clipping to usize::MAX preserves the exact comparison with every physically representable left occurrence rank, including right mass 2^66. It is not a new unbounded exact right cardinality API. Direct left edits change only affected ordered postings; right class-weight events coalesce the affected demand keys. Compare the old/new last blocked labels; enumerate only the crossing interval in the corresponding surviving endpoint plus directly changed labels. All old left-fiber membership retractions precede installations; derived output is then patched per affected label. Preserve stable source labels, B1 provenance and optional neutral ordering. A suppressed left edit must update the persistent support even with unchanged visible output. Independent cold history reconstruction builds the derived support; equality-only sharing must not restore stale debt or incompatible source labels. No source/disk compatibility, SQL route, extra physical row owner or raised factor limit.
+
+Changed sources: `crates/kernel-plan/src/runtime_impl/causal_difference1206.rs` (new), `causal_structural_product1134.rs`, `causal_payload_product1130.rs`, `crates/kernel-plan/src/test_parts/anti_product1135.rs`. Verified against all input hashes; no deleted input files and no Legacy/vendor change. No durable byte format change.
+
+## Exact build evidence
+
+- `check1206a` exit 0 — 47.05s, dev check with tests.
+- `build1206a` exit 0 — 2m40s, test profile.
+- `test1206a` exit 0 — 3 passed, 2.13s (local finite, sparse and FIFO boundary).
+- `build1206b` exit 0 — 1m44s, test profile. B adds exact probe-role range validation, saturated debt oracle and physical rolling fixture. A results are not silently promoted to B.
+
+## Completed filter ledger
+
+{'A': {'success': 3, 'failed': 0, 'empty': 0, 'passed': 3, 'ignored': 0, 'pending': 0}, 'B': {'success': 32, 'failed': 0, 'empty': 0, 'passed': 66, 'ignored': 2, 'pending': 0}}
+
+- `A-cont1135_difference_large_runtime` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1720 filtered out; finished in 2.61s | WALL=2.61 CPU=2.52 RSS=95572
+- `A-cont1135_difference_passthrough` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1720 filtered out; finished in 2.42s | WALL=2.42 CPU=2.21 RSS=79740
+- `A-cont1135_difference_transformed` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1720 filtered out; finished in 2.10s | WALL=2.11 CPU=1.90 RSS=78924
+- `B-cont1135_difference_crash_matrix` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1724 filtered out; finished in 2.15s | WALL=2.15 CPU=1.72 RSS=78496
+- `B-cont1135_difference_exact_prefix_and_saturation` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1724 filtered out; finished in 0.00s | WALL=0.01 CPU=0.00 RSS=41820
+- `B-cont1135_difference_large_runtime` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1724 filtered out; finished in 3.39s | WALL=3.40 CPU=3.27 RSS=95584
+- `B-cont1135_difference_passthrough` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1724 filtered out; finished in 2.81s | WALL=2.81 CPU=2.50 RSS=80176
+- `B-cont1135_difference_transformed` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1724 filtered out; finished in 2.54s | WALL=2.54 CPU=2.30 RSS=80056
+- `B-cont1136_rank_crash_matrix` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1724 filtered out; finished in 29.66s | WALL=29.66 CPU=23.33 RSS=80212
+- `B-cont1136_rank_dyadic_cover` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1724 filtered out; finished in 4.79s | WALL=4.79 CPU=3.97 RSS=14164
+- `B-cont1136_rank_large_runtime` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1724 filtered out; finished in 3.33s | WALL=3.33 CPU=3.25 RSS=101304
+- `B-cont1136_rank_passthrough` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1724 filtered out; finished in 16.46s | WALL=16.46 CPU=14.30 RSS=80680
+- `B-cont1136_rank_transformed` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1724 filtered out; finished in 25.65s | WALL=25.65 CPU=20.41 RSS=81024
+- `B-cont1145_aligned_rank_arithmetic_oracle` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1724 filtered out; finished in 0.08s | WALL=0.07 CPU=0.05 RSS=15132
+- `B-cont1170_hidden_witness_migration_matrix` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1724 filtered out; finished in 8.79s | WALL=8.79 CPU=8.60 RSS=87808
+- `B-cont1171_reduction_migration_matrix` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1724 filtered out; finished in 91.40s | WALL=91.41 CPU=78.02 RSS=94496
+- `B-cont1171_reduction_runtime_n4096` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1724 filtered out; finished in 4.84s | WALL=4.84 CPU=4.30 RSS=105508
+- `B-cont1177_physical_set_migration_matrix` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1724 filtered out; finished in 3.47s | WALL=3.47 CPU=3.32 RSS=84204
+- `B-cont1178_top_k_migration_matrix` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1724 filtered out; finished in 5.05s | WALL=5.06 CPU=4.90 RSS=81636
+- `B-cont1179_shared_rank_runtime_n4096` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1724 filtered out; finished in 9.75s | WALL=9.75 CPU=9.62 RSS=120048
+- `B-cont1185_order_predicate_runtime_n4096` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1724 filtered out; finished in 4.17s | WALL=4.17 CPU=4.03 RSS=103444
+- `B-cont1187_order_crash_encrypted` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1724 filtered out; finished in 167.85s | WALL=167.85 CPU=155.34 RSS=85932
+- `B-cont1187_order_crash_single_file` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1724 filtered out; finished in 166.79s | WALL=166.79 CPU=154.23 RSS=86236
+- `B-cont1188_zero_column_crash_directory` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1724 filtered out; finished in 4.31s | WALL=4.31 CPU=3.40 RSS=78652
+- `B-cont1188_zero_column_crash_encrypted` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1724 filtered out; finished in 3.43s | WALL=3.43 CPU=3.26 RSS=79112
+- `B-cont1188_zero_column_crash_single_file` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1724 filtered out; finished in 3.22s | WALL=3.22 CPU=3.05 RSS=78736
+- `B-cont1206_difference_fifo_boundary_n4096` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1724 filtered out; finished in 0.03s | WALL=0.03 CPU=0.01 RSS=44604
+- `B-cont1206_difference_finite_oracle` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1724 filtered out; finished in 1.20s | WALL=1.22 CPU=1.17 RSS=46320
+- `B-cont1206_difference_rolling_n4096_directory` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1724 filtered out; finished in 24.58s | WALL=24.59 CPU=23.68 RSS=131324
+- `B-cont1206_difference_rolling_n4096_encrypted` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1724 filtered out; finished in 21.53s | WALL=21.54 CPU=20.77 RSS=134816
+- `B-cont1206_difference_rolling_n4096_single_file` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1724 filtered out; finished in 16.39s | WALL=16.39 CPU=15.64 RSS=132276
+- `B-cont1206_difference_saturated_debt` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1724 filtered out; finished in 0.00s | WALL=0.00 CPU=0.00 RSS=42940
+- `B-cont1206_difference_sparse_n4096` exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1724 filtered out; finished in 1.21s | WALL=1.22 CPU=1.19 RSS=52284
+- `B-ingress_i0019` exit 0 — test result: ok. 8 passed; 0 failed; 2 ignored; 0 measured; 1715 filtered out; finished in 35.21s | WALL=35.23 CPU=26.33 RSS=83132
+- `B-parallel_history_` exit 0 — test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 1697 filtered out; finished in 51.36s | WALL=51.36 CPU=31.82 RSS=81168
+
+## Work, allocation and crash evidence (B)
+
+- `CONT1135_NEGATIVE_CRASH difference=true mode=0 point=extent_reserved PASS`
+- `CONT1135_NEGATIVE_CRASH difference=true mode=0 point=extent_staged PASS`
+- `CONT1135_NEGATIVE_CRASH difference=true mode=0 point=before_prepare PASS`
+- `CONT1135_NEGATIVE_CRASH difference=true mode=0 point=after_prepare PASS`
+- `CONT1135_NEGATIVE_CRASH difference=true mode=0 point=after_commit PASS`
+- `CONT1135_NEGATIVE_CRASH difference=true mode=1 point=extent_reserved PASS`
+- `CONT1135_NEGATIVE_CRASH difference=true mode=1 point=extent_staged PASS`
+- `CONT1135_NEGATIVE_CRASH difference=true mode=1 point=before_prepare PASS`
+- `CONT1135_NEGATIVE_CRASH difference=true mode=1 point=after_prepare PASS`
+- `CONT1135_NEGATIVE_CRASH difference=true mode=1 point=after_commit PASS`
+- `CONT1135_NEGATIVE_CRASH difference=true mode=2 point=extent_reserved PASS`
+- `CONT1135_NEGATIVE_CRASH difference=true mode=2 point=extent_staged PASS`
+- `CONT1135_NEGATIVE_CRASH difference=true mode=2 point=before_prepare PASS`
+- `CONT1135_NEGATIVE_CRASH difference=true mode=2 point=after_prepare PASS`
+- `CONT1135_NEGATIVE_CRASH difference=true mode=2 point=after_commit PASS`
+- `CONT1137_RANK_CRASH kind=0 mode=0 point=extent_reserved PASS`
+- `CONT1137_RANK_CRASH kind=0 mode=0 point=extent_staged PASS`
+- `CONT1137_RANK_CRASH kind=0 mode=0 point=before_prepare PASS`
+- `CONT1137_RANK_CRASH kind=0 mode=0 point=after_prepare PASS`
+- `CONT1137_RANK_CRASH kind=0 mode=0 point=after_commit PASS`
+- `CONT1137_RANK_CRASH kind=0 mode=1 point=extent_reserved PASS`
+- `CONT1137_RANK_CRASH kind=0 mode=1 point=extent_staged PASS`
+- `CONT1137_RANK_CRASH kind=0 mode=1 point=before_prepare PASS`
+- `CONT1137_RANK_CRASH kind=0 mode=1 point=after_prepare PASS`
+- `CONT1137_RANK_CRASH kind=0 mode=1 point=after_commit PASS`
+- `CONT1137_RANK_CRASH kind=0 mode=2 point=extent_reserved PASS`
+- `CONT1137_RANK_CRASH kind=0 mode=2 point=extent_staged PASS`
+- `CONT1137_RANK_CRASH kind=0 mode=2 point=before_prepare PASS`
+- `CONT1137_RANK_CRASH kind=0 mode=2 point=after_prepare PASS`
+- `CONT1137_RANK_CRASH kind=0 mode=2 point=after_commit PASS`
+- `test tests::cont1171_reduction_runtime_n4096 ... CONT1171_REDUCTION_N4096 mass=68719476736 groups=64 build_ms=646.298 commit_ms=11.898 native_requested=10203376 PASS`
+- `CONT1179_SHARED_RANK_N4096 input_mass=68719476736 projected_classes=4096 intersection=16 selected=68585259008->68585324544 build_ms=875.125 commit_ms=1371.038 native_requested=25397032 before=(35781, 68585259008, 1442968, 68585259008) after=(71561, 68585324544, 1443152, 68585324544) PASS`
+- `test tests::cont1185_order_predicate_runtime_n4096 ... CONT1185_ORDER_N4096 filter=true input_mass=68719476736 selected=34359738368->34376515584 build_ms=537.798 commit_ms=10.178 native_requested=11528584 before=(10240, 34359738368, 491748, 34359738368) after=(20481, 34376515584, 491877, 34376515584) PASS`
+- `CONT1178_TOP_K_CRASH mode=2 extended_order=true point=extent_reserved PASS`
+- `CONT1178_TOP_K_CRASH mode=2 extended_order=true point=extent_staged PASS`
+- `CONT1178_TOP_K_CRASH mode=2 extended_order=true point=before_prepare PASS`
+- `CONT1178_TOP_K_CRASH mode=2 extended_order=true point=after_prepare PASS`
+- `CONT1178_TOP_K_CRASH mode=2 extended_order=true point=after_commit PASS`
+- `CONT1178_TOP_K_CRASH mode=1 extended_order=true point=extent_reserved PASS`
+- `CONT1178_TOP_K_CRASH mode=1 extended_order=true point=extent_staged PASS`
+- `CONT1178_TOP_K_CRASH mode=1 extended_order=true point=before_prepare PASS`
+- `CONT1178_TOP_K_CRASH mode=1 extended_order=true point=after_prepare PASS`
+- `CONT1178_TOP_K_CRASH mode=1 extended_order=true point=after_commit PASS`
+- `CONT1188_ZERO_COLUMN_CRASH mode=0 point=extent_reserved PASS`
+- `CONT1188_ZERO_COLUMN_CRASH mode=0 point=extent_staged PASS`
+- `CONT1188_ZERO_COLUMN_CRASH mode=0 point=before_prepare PASS`
+- `CONT1188_ZERO_COLUMN_CRASH mode=0 point=after_prepare PASS`
+- `CONT1188_ZERO_COLUMN_CRASH mode=0 point=after_commit PASS`
+- `CONT1188_ZERO_COLUMN_CRASH mode=2 point=extent_reserved PASS`
+- `CONT1188_ZERO_COLUMN_CRASH mode=2 point=extent_staged PASS`
+- `CONT1188_ZERO_COLUMN_CRASH mode=2 point=before_prepare PASS`
+- `CONT1188_ZERO_COLUMN_CRASH mode=2 point=after_prepare PASS`
+- `CONT1188_ZERO_COLUMN_CRASH mode=2 point=after_commit PASS`
+- `CONT1188_ZERO_COLUMN_CRASH mode=1 point=extent_reserved PASS`
+- `CONT1188_ZERO_COLUMN_CRASH mode=1 point=extent_staged PASS`
+- `CONT1188_ZERO_COLUMN_CRASH mode=1 point=before_prepare PASS`
+- `CONT1188_ZERO_COLUMN_CRASH mode=1 point=after_prepare PASS`
+- `CONT1188_ZERO_COLUMN_CRASH mode=1 point=after_commit PASS`
+- `test runtime_impl::cont1206_difference_fifo_boundary_n4096 ... CONT1206_DIFFERENCE_FIFO_N4096 n=4096 left=DifferenceWork1206 { builds: 0, patches: 1, left_events: 1, right_events: 0, demand_visits: 0, counts: 0, count_classes: 0, boundary_labels: 1, row_changes: 1 } right=DifferenceWork1206 { builds: 0, patches: 1, left_events: 0, right_events: 1, demand_visits: 1, counts: 1, count_classes: 1, boundary_labels: 1, row_changes: 1 } PASS`
+- `test runtime_impl::cont1206_difference_finite_oracle ... CONT1206_DIFFERENCE_FINITE checks=2400 PASS`
+- `test tests::cont1206_difference_rolling_n4096_directory ... CONT1206_DIFFERENCE_EDIT mode=0 tx=2606020 ms=246.595 work=DifferenceWork1206 { builds: 0, patches: 2, left_events: 0, right_events: 4, demand_visits: 4, counts: 4, count_classes: 8, boundary_labels: 4, row_changes: 4 }`
+- `CONT1206_DIFFERENCE_CAPTURE mode=0 attempt=0 ms=605.709 scan_rows=10241 work=DifferenceWork1206 { builds: 1, patches: 0, left_events: 0, right_events: 0, demand_visits: 0, counts: 2049, count_classes: 4098, boundary_labels: 0, row_changes: 0 } persistent_requested=52613920 metadata_requested=1411448 native_requested=5988296`
+- `CONT1206_DIFFERENCE_EDIT mode=0 tx=2606031 ms=503.928 work=DifferenceWork1206 { builds: 0, patches: 2, left_events: 0, right_events: 4, demand_visits: 4, counts: 2, count_classes: 4, boundary_labels: 4, row_changes: 4 }`
+- `CONT1206_DIFFERENCE_CAPTURE mode=0 attempt=1 ms=19.221 scan_rows=2 work=DifferenceWork1206 { builds: 0, patches: 1, left_events: 0, right_events: 2, demand_visits: 2, counts: 1, count_classes: 2, boundary_labels: 2, row_changes: 2 } persistent_requested=204208 metadata_requested=672 native_requested=172200`
+- `CONT1206_DIFFERENCE_EDIT mode=0 tx=2606032 ms=473.503 work=DifferenceWork1206 { builds: 0, patches: 2, left_events: 2, right_events: 0, demand_visits: 0, counts: 0, count_classes: 0, boundary_labels: 0, row_changes: 0 }`
+- `CONT1206_DIFFERENCE_CAPTURE mode=0 attempt=2 ms=21.193 scan_rows=1 work=DifferenceWork1206 { builds: 0, patches: 1, left_events: 1, right_events: 0, demand_visits: 0, counts: 0, count_classes: 0, boundary_labels: 0, row_changes: 0 } persistent_requested=193808 metadata_requested=296 native_requested=168536`
+- `CONT1206_DIFFERENCE_EDIT mode=0 tx=2606033 ms=221.696 work=DifferenceWork1206 { builds: 0, patches: 2, left_events: 0, right_events: 2, demand_visits: 0, counts: 0, count_classes: 0, boundary_labels: 0, row_changes: 0 }`
+- `CONT1206_DIFFERENCE_ROLLING_N4096 mode=0 n=4096 attempts=3 initial=DifferenceWork1206 { builds: 1, patches: 0, left_events: 0, right_events: 0, demand_visits: 0, counts: 2048, count_classes: 4097, boundary_labels: 0, row_changes: 0 } PASS`
+- `test tests::cont1206_difference_rolling_n4096_encrypted ... CONT1206_DIFFERENCE_EDIT mode=2 tx=2608020 ms=408.242 work=DifferenceWork1206 { builds: 0, patches: 2, left_events: 0, right_events: 4, demand_visits: 4, counts: 4, count_classes: 8, boundary_labels: 4, row_changes: 4 }`
+- `CONT1206_DIFFERENCE_CAPTURE mode=2 attempt=0 ms=895.543 scan_rows=10241 work=DifferenceWork1206 { builds: 1, patches: 0, left_events: 0, right_events: 0, demand_visits: 0, counts: 2049, count_classes: 4098, boundary_labels: 0, row_changes: 0 } persistent_requested=52613920 metadata_requested=1411448 native_requested=5988296`
+- `CONT1206_DIFFERENCE_EDIT mode=2 tx=2608031 ms=449.802 work=DifferenceWork1206 { builds: 0, patches: 2, left_events: 0, right_events: 4, demand_visits: 4, counts: 2, count_classes: 4, boundary_labels: 4, row_changes: 4 }`
+- `CONT1206_DIFFERENCE_CAPTURE mode=2 attempt=1 ms=22.219 scan_rows=2 work=DifferenceWork1206 { builds: 0, patches: 1, left_events: 0, right_events: 2, demand_visits: 2, counts: 1, count_classes: 2, boundary_labels: 2, row_changes: 2 } persistent_requested=204208 metadata_requested=672 native_requested=172200`
+- `CONT1206_DIFFERENCE_EDIT mode=2 tx=2608032 ms=492.672 work=DifferenceWork1206 { builds: 0, patches: 2, left_events: 2, right_events: 0, demand_visits: 0, counts: 0, count_classes: 0, boundary_labels: 0, row_changes: 0 }`
+- `CONT1206_DIFFERENCE_CAPTURE mode=2 attempt=2 ms=23.604 scan_rows=1 work=DifferenceWork1206 { builds: 0, patches: 1, left_events: 1, right_events: 0, demand_visits: 0, counts: 0, count_classes: 0, boundary_labels: 0, row_changes: 0 } persistent_requested=193808 metadata_requested=296 native_requested=168536`
+- `CONT1206_DIFFERENCE_EDIT mode=2 tx=2608033 ms=208.216 work=DifferenceWork1206 { builds: 0, patches: 2, left_events: 0, right_events: 2, demand_visits: 0, counts: 0, count_classes: 0, boundary_labels: 0, row_changes: 0 }`
+- `CONT1206_DIFFERENCE_ROLLING_N4096 mode=2 n=4096 attempts=3 initial=DifferenceWork1206 { builds: 1, patches: 0, left_events: 0, right_events: 0, demand_visits: 0, counts: 2048, count_classes: 4097, boundary_labels: 0, row_changes: 0 } PASS`
+- `test tests::cont1206_difference_rolling_n4096_single_file ... CONT1206_DIFFERENCE_EDIT mode=1 tx=2607020 ms=237.740 work=DifferenceWork1206 { builds: 0, patches: 2, left_events: 0, right_events: 4, demand_visits: 4, counts: 4, count_classes: 8, boundary_labels: 4, row_changes: 4 }`
+- `CONT1206_DIFFERENCE_CAPTURE mode=1 attempt=0 ms=537.620 scan_rows=10241 work=DifferenceWork1206 { builds: 1, patches: 0, left_events: 0, right_events: 0, demand_visits: 0, counts: 2049, count_classes: 4098, boundary_labels: 0, row_changes: 0 } persistent_requested=52613920 metadata_requested=1411448 native_requested=5988296`
+- `CONT1206_DIFFERENCE_EDIT mode=1 tx=2607031 ms=451.807 work=DifferenceWork1206 { builds: 0, patches: 2, left_events: 0, right_events: 4, demand_visits: 4, counts: 2, count_classes: 4, boundary_labels: 4, row_changes: 4 }`
+- `CONT1206_DIFFERENCE_CAPTURE mode=1 attempt=1 ms=18.153 scan_rows=2 work=DifferenceWork1206 { builds: 0, patches: 1, left_events: 0, right_events: 2, demand_visits: 2, counts: 1, count_classes: 2, boundary_labels: 2, row_changes: 2 } persistent_requested=204208 metadata_requested=672 native_requested=172200`
+- `CONT1206_DIFFERENCE_EDIT mode=1 tx=2607032 ms=492.020 work=DifferenceWork1206 { builds: 0, patches: 2, left_events: 2, right_events: 0, demand_visits: 0, counts: 0, count_classes: 0, boundary_labels: 0, row_changes: 0 }`
+- `CONT1206_DIFFERENCE_CAPTURE mode=1 attempt=2 ms=20.150 scan_rows=1 work=DifferenceWork1206 { builds: 0, patches: 1, left_events: 1, right_events: 0, demand_visits: 0, counts: 0, count_classes: 0, boundary_labels: 0, row_changes: 0 } persistent_requested=193808 metadata_requested=296 native_requested=168536`
+- `CONT1206_DIFFERENCE_EDIT mode=1 tx=2607033 ms=292.999 work=DifferenceWork1206 { builds: 0, patches: 2, left_events: 0, right_events: 2, demand_visits: 0, counts: 0, count_classes: 0, boundary_labels: 0, row_changes: 0 }`
+- `CONT1206_DIFFERENCE_ROLLING_N4096 mode=1 n=4096 attempts=3 initial=DifferenceWork1206 { builds: 1, patches: 0, left_events: 0, right_events: 0, demand_visits: 0, counts: 2048, count_classes: 4097, boundary_labels: 0, row_changes: 0 } PASS`
+- `test runtime_impl::cont1206_difference_saturated_debt ... CONT1206_DIFFERENCE_SATURATED 2^66 PASS`
+- `test runtime_impl::cont1206_difference_sparse_n4096 ... CONT1206_DIFFERENCE_N4096 n=4096 shared=(373, 377) persistent_requested=4328 metadata_requested=568 native_requested=32 work=DifferenceWork1206 { builds: 0, patches: 1, left_events: 0, right_events: 1, demand_visits: 1, counts: 1, count_classes: 2, boundary_labels: 1, row_changes: 1 } PASS`
+- `H0002_CUT_CRASH archived=false compact=false profile=0 point=0 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=false compact=false profile=0 point=1 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=false compact=false profile=0 point=2 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=false compact=false profile=0 point=3 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=false compact=false profile=0 point=4 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=false compact=false profile=0 point=5 recovered_published=true PASS`
+- `H0002_CUT_CRASH archived=false compact=false profile=0 point=6 recovered_published=true PASS`
+- `H0002_CUT_CRASH archived=false compact=false profile=1 point=0 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=false compact=false profile=1 point=1 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=false compact=false profile=1 point=2 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=false compact=false profile=1 point=3 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=false compact=false profile=1 point=4 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=false compact=false profile=1 point=5 recovered_published=true PASS`
+- `H0002_CUT_CRASH archived=false compact=false profile=1 point=6 recovered_published=true PASS`
+- `H0002_CUT_CRASH archived=false compact=false profile=2 point=0 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=false compact=false profile=2 point=1 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=false compact=false profile=2 point=2 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=false compact=false profile=2 point=3 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=false compact=false profile=2 point=4 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=false compact=false profile=2 point=5 recovered_published=true PASS`
+- `H0002_CUT_CRASH archived=false compact=false profile=2 point=6 recovered_published=true PASS`
+- `H0002_CUT_CRASH archived=true compact=false profile=0 point=0 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=true compact=false profile=0 point=1 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=true compact=false profile=0 point=2 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=true compact=false profile=0 point=3 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=true compact=false profile=0 point=4 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=true compact=false profile=0 point=5 recovered_published=true PASS`
+- `H0002_CUT_CRASH archived=true compact=false profile=0 point=6 recovered_published=true PASS`
+- `H0002_CUT_CRASH archived=true compact=false profile=1 point=0 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=true compact=false profile=1 point=1 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=true compact=false profile=1 point=2 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=true compact=false profile=1 point=3 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=true compact=false profile=1 point=4 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=true compact=false profile=1 point=5 recovered_published=true PASS`
+- `H0002_CUT_CRASH archived=true compact=false profile=1 point=6 recovered_published=true PASS`
+- `H0002_CUT_CRASH archived=true compact=false profile=2 point=0 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=true compact=false profile=2 point=1 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=true compact=false profile=2 point=2 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=true compact=false profile=2 point=3 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=true compact=false profile=2 point=4 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=true compact=false profile=2 point=5 recovered_published=true PASS`
+- `H0002_CUT_CRASH archived=true compact=false profile=2 point=6 recovered_published=true PASS`
+- `H0002_CUT_CRASH archived=true compact=true profile=0 point=7 recovered_published=true PASS`
+- `H0002_CUT_CRASH archived=true compact=true profile=0 point=8 recovered_published=true PASS`
+- `H0002_CUT_CRASH archived=true compact=true profile=0 point=9 recovered_published=true PASS`
+- `H0002_CUT_CRASH archived=true compact=true profile=1 point=10 recovered_published=true PASS`
+- `H0002_CUT_CRASH archived=true compact=true profile=1 point=11 recovered_published=true PASS`
+- `H0002_CUT_CRASH archived=true compact=true profile=1 point=12 recovered_published=true PASS`
+- `H0002_CUT_CRASH archived=true compact=true profile=1 point=13 recovered_published=true PASS`
+- `H0002_CUT_CRASH archived=true compact=true profile=1 point=14 recovered_published=true PASS`
+- `H0002_CUT_CRASH archived=true compact=true profile=1 point=15 recovered_published=true PASS`
+- `H0002_CUT_CRASH archived=true compact=true profile=1 point=16 recovered_published=true PASS`
+- `H0002_CUT_CRASH archived=true compact=true profile=1 point=17 recovered_published=true PASS`
+- `H0002_CUT_CRASH archived=true compact=true profile=1 point=18 recovered_published=true PASS`
+- `H0002_CUT_CRASH archived=true compact=true profile=1 point=19 recovered_published=true PASS`
+- `H0002_CUT_CRASH archived=true compact=true profile=1 point=20 recovered_published=true PASS`
+- `H0002_CUT_CRASH archived=true compact=true profile=2 point=10 recovered_published=true PASS`
+- `H0002_CUT_CRASH archived=true compact=true profile=2 point=11 recovered_published=true PASS`
+- `H0002_CUT_CRASH archived=true compact=true profile=2 point=12 recovered_published=true PASS`
+- `H0002_CUT_CRASH archived=true compact=true profile=2 point=13 recovered_published=true PASS`
+- `H0002_CUT_CRASH archived=true compact=true profile=2 point=14 recovered_published=true PASS`
+- `H0002_CUT_CRASH archived=true compact=true profile=2 point=15 recovered_published=true PASS`
+- `H0002_CUT_CRASH archived=true compact=true profile=2 point=16 recovered_published=true PASS`
+- `H0002_CUT_CRASH archived=true compact=true profile=2 point=17 recovered_published=true PASS`
+- `H0002_CUT_CRASH archived=true compact=true profile=2 point=18 recovered_published=true PASS`
+- `H0002_CUT_CRASH archived=true compact=true profile=2 point=19 recovered_published=true PASS`
+- `H0002_CUT_CRASH archived=true compact=true profile=2 point=20 recovered_published=true PASS`
+- `H0002_CUT_CRASH archived=false compact=false profile=1 point=21 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=false compact=false profile=1 point=22 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=false compact=false profile=1 point=23 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=false compact=false profile=1 point=24 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=false compact=false profile=1 point=25 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=false compact=false profile=1 point=26 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=false compact=false profile=1 point=27 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=false compact=false profile=2 point=21 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=false compact=false profile=2 point=22 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=false compact=false profile=2 point=23 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=false compact=false profile=2 point=24 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=false compact=false profile=2 point=25 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=false compact=false profile=2 point=26 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=false compact=false profile=2 point=27 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=true compact=false profile=1 point=21 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=true compact=false profile=1 point=22 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=true compact=false profile=1 point=23 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=true compact=false profile=1 point=24 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=true compact=false profile=1 point=25 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=true compact=false profile=1 point=26 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=true compact=false profile=1 point=27 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=true compact=false profile=2 point=21 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=true compact=false profile=2 point=22 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=true compact=false profile=2 point=23 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=true compact=false profile=2 point=24 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=true compact=false profile=2 point=25 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=true compact=false profile=2 point=26 recovered_published=false PASS`
+- `H0002_CUT_CRASH archived=true compact=false profile=2 point=27 recovered_published=false PASS`
+- `H0017_PARTIAL_CRASH profile=0 archived=true point=0 published=false PASS`
+- `H0017_PARTIAL_CRASH profile=0 archived=true point=1 published=false PASS`
+- `H0017_PARTIAL_CRASH profile=0 archived=true point=2 published=false PASS`
+- `H0017_PARTIAL_CRASH profile=0 archived=true point=3 published=false PASS`
+- `H0017_PARTIAL_CRASH profile=0 archived=true point=4 published=false PASS`
+- `H0017_PARTIAL_CRASH profile=0 archived=true point=5 published=true PASS`
+- `H0017_PARTIAL_CRASH profile=0 archived=true point=6 published=true PASS`
+- `H0017_PARTIAL_CRASH profile=1 archived=true point=0 published=false PASS`
+- `H0017_PARTIAL_CRASH profile=1 archived=true point=1 published=false PASS`
+- `H0017_PARTIAL_CRASH profile=1 archived=true point=2 published=false PASS`
+- `H0017_PARTIAL_CRASH profile=1 archived=true point=3 published=false PASS`
+- `H0017_PARTIAL_CRASH profile=1 archived=true point=4 published=false PASS`
+- `H0017_PARTIAL_CRASH profile=1 archived=true point=5 published=true PASS`
+- `H0017_PARTIAL_CRASH profile=1 archived=true point=6 published=true PASS`
+- `H0017_PARTIAL_CRASH profile=2 archived=true point=0 published=false PASS`
+- `H0017_PARTIAL_CRASH profile=2 archived=true point=1 published=false PASS`
+- `H0017_PARTIAL_CRASH profile=2 archived=true point=2 published=false PASS`
+- `H0017_PARTIAL_CRASH profile=2 archived=true point=3 published=false PASS`
+- `H0017_PARTIAL_CRASH profile=2 archived=true point=4 published=false PASS`
+- `H0017_PARTIAL_CRASH profile=2 archived=true point=5 published=true PASS`
+- `H0017_PARTIAL_CRASH profile=2 archived=true point=6 published=true PASS`
+- `H0017_PARTIAL_CRASH profile=0 archived=false point=0 published=false PASS`
+- `H0017_PARTIAL_CRASH profile=0 archived=false point=1 published=false PASS`
+- `H0017_PARTIAL_CRASH profile=0 archived=false point=2 published=false PASS`
+- `H0017_PARTIAL_CRASH profile=0 archived=false point=3 published=false PASS`
+- `H0017_PARTIAL_CRASH profile=0 archived=false point=4 published=false PASS`
+- `H0017_PARTIAL_CRASH profile=0 archived=false point=5 published=true PASS`
+- `H0017_PARTIAL_CRASH profile=0 archived=false point=6 published=true PASS`
+- `H0017_PARTIAL_CRASH profile=1 archived=false point=0 published=false PASS`
+- `H0017_PARTIAL_CRASH profile=1 archived=false point=1 published=false PASS`
+- `H0017_PARTIAL_CRASH profile=1 archived=false point=2 published=false PASS`
+- `H0017_PARTIAL_CRASH profile=1 archived=false point=3 published=false PASS`
+- `H0017_PARTIAL_CRASH profile=1 archived=false point=4 published=false PASS`
+- `H0017_PARTIAL_CRASH profile=1 archived=false point=5 published=true PASS`
+- `H0017_PARTIAL_CRASH profile=1 archived=false point=6 published=true PASS`
+- `H0017_PARTIAL_CRASH profile=2 archived=false point=0 published=false PASS`
+- `H0017_PARTIAL_CRASH profile=2 archived=false point=1 published=false PASS`
+- `H0017_PARTIAL_CRASH profile=2 archived=false point=2 published=false PASS`
+- `H0017_PARTIAL_CRASH profile=2 archived=false point=3 published=false PASS`
+- `H0017_PARTIAL_CRASH profile=2 archived=false point=4 published=false PASS`
+- `H0017_PARTIAL_CRASH profile=2 archived=false point=5 published=true PASS`
+- `H0017_PARTIAL_CRASH profile=2 archived=false point=6 published=true PASS`
+
+## Interpretation and outstanding work
+
+Finite oracle 2400 comparisons checks explicit occurrence-product enumeration and the prior full producer, plus independent rebuilt successor and pinned old state. Sparse N4096: one changed right class, one demanded key, two conditioned classes, one changed FIFO boundary and output row, 373/377 shared left-directory pages, cumulative persistent/metadata/native requests 4328/568/32 bytes. Dense FIFO N4096: deletion in suppressed prefix changes one boundary and one surviving output without a debt count; decrement of right support changes one boundary and output, one conditioned class. Saturated 2^66 right debt: all left rows suppressed, empty right role clears debt, restoring support suppresses again. Rolling fixtures exercise projected right Join and changed multiplicity, two migration retries, signed coordinate sets, pinned state, cold recovery, compaction and deletion of a suppressed left row followed by removal of its blocker. The actual capture timings are phase measurements with concurrent tests, not whole migration or controlled ABBA.
+
+Three prior N4096 HEAD workloads preserve native allocation 10203376/25397032/11528584 bytes (Reduction/shared rank/typed ordering). No controlled time comparison, no new process heap probe, no full workspace suite, no SQLite comparison. Partial/unrecorded exits are not passes. Only direct structural Difference is cut over; nonstructural path and composite Rank Difference/bilateral geometry remain. Partial-projection or unbound right events may touch many demanded keys, and each debt count still contracts the matching fiber; no universal touched-work bound. The new grouping uses existing capped count, but resource-admission equivalence of restricted schedules is not proved. O(r*K) demand membership and grouped class references are not an aggregate scratch proof. Label rebalance, arbitrary crossings, dictionary/history pruning, graph mass, Witness/TopK and bounded writer pause remain. No broad gate promotion.

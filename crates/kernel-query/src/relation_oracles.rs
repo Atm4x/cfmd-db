@@ -201,6 +201,71 @@ pub(super) fn unmatched_semantic_rows(
     Ok(unmatched)
 }
 
+/// Computes both directed quotient differences from one canonical encoding of
+/// each occurrence. Class positions preserve the *first-used* matching rule:
+/// when an equivalence class has surplus occurrences, its last occurrences
+/// in the original relation order remain unmatched.
+pub(super) fn bidirectional_unmatched_semantic_rows<'a>(
+    old: impl Iterator<Item = &'a Row> + Clone,
+    next: impl Iterator<Item = &'a Row> + Clone,
+    column_equivalences: &[kernel_types::SemanticId],
+    context: &kernel_schema::SemanticContext,
+    registry: &kernel_semantics::SemanticRegistry,
+) -> Result<(Vec<Row>, Vec<Row>), RelQueryError> {
+    let mut class_by_key = BTreeMap::<CanonicalRowKey, usize>::new();
+    let mut occurrences = Vec::<[usize; 2]>::new();
+    let mut old_classes = Vec::with_capacity(old.size_hint().0);
+    let mut next_classes = Vec::with_capacity(next.size_hint().0);
+    let mut record = |row: &Row, side: usize, indices: &mut Vec<usize>| {
+        let key = canonical_row_key(row, column_equivalences, context, registry)?;
+        let class = match class_by_key.entry(key) {
+            std::collections::btree_map::Entry::Occupied(entry) => *entry.get(),
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                let index = occurrences.len();
+                occurrences.push([0, 0]);
+                entry.insert(index);
+                index
+            }
+        };
+        occurrences[class][side] += 1;
+        indices.push(class);
+        Ok::<(), RelQueryError>(())
+    };
+    for row in old.clone() {
+        record(row, 0, &mut old_classes)?;
+    }
+    for row in next.clone() {
+        record(row, 1, &mut next_classes)?;
+    }
+
+    let mut old_matches = occurrences
+        .iter()
+        .map(|counts| counts[1])
+        .collect::<Vec<_>>();
+    let mut next_matches = occurrences
+        .iter()
+        .map(|counts| counts[0])
+        .collect::<Vec<_>>();
+    let mut removed = Vec::new();
+    let mut inserted = Vec::new();
+
+    for (row, class) in old.zip(old_classes) {
+        if old_matches[class] == 0 {
+            removed.push(row.clone());
+        } else {
+            old_matches[class] -= 1;
+        }
+    }
+    for (row, class) in next.zip(next_classes) {
+        if next_matches[class] == 0 {
+            inserted.push(row.clone());
+        } else {
+            next_matches[class] -= 1;
+        }
+    }
+    Ok((inserted, removed))
+}
+
 #[cfg(test)]
 pub(super) fn unmatched_semantic_rows_by_matching(
     source: &[Row],
@@ -285,7 +350,7 @@ mod tests {
     #[test]
     fn logical_errors_are_deterministic_values_of_query_semantics() {
         let query = ExactQuery::new(Expr::SeqSumI64(Box::new(Expr::Input)));
-        let bad = Value::Seq(vec![Value::Text("not an integer".into())]);
+        let bad = Value::Seq(vec![Value::Text("not an integer".into())].into());
         assert_eq!(query.evaluate(&bad), Err(QueryError::TypeMismatch));
     }
 
@@ -304,7 +369,7 @@ mod tests {
         let Value::Seq(old_values) = &old else {
             unreachable!();
         };
-        let next = Value::Seq(splice.apply(old_values).unwrap());
+        let next = Value::Seq(splice.apply(old_values).unwrap().into());
         let universal = derivative_by_recompute(&query, &old, &Change::Replace(next.clone()));
         assert_eq!(fine, universal);
         assert!(check_derivative_law(

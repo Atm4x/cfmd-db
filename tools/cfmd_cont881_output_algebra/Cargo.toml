@@ -1,0 +1,6 @@
+[package]
+name = "cfmd-cont881-output-algebra"
+version = "0.1.0"
+edition = "2024"
+
+[workspace]

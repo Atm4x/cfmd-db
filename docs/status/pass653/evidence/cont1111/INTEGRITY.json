@@ -1,0 +1,34 @@
+{
+  "input_sha256": "e1794746eda2b2496dab364340aee0c69b86a5f73576416bc33d5329f83100ff",
+  "input_manifest_count": 4718,
+  "input_crc": "PASS",
+  "input_manifest": "PASS",
+  "modified": [
+    "PASS653_START_HERE.md",
+    "crates/cfmd/tests/cont1086_online_migration.rs",
+    "crates/kernel-plan/src/direct_relation_root.rs",
+    "crates/kernel-plan/src/runtime_impl/durable/admission1090.rs",
+    "crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs",
+    "crates/kernel-plan/src/test_parts/segment_07.rs",
+    "crates/kernel-query/src/differential_program/ordered_occurrence1105.rs",
+    "crates/kernel-query/src/parts/relational_tests.rs",
+    "crates/kernel-query/src/rel_eval.rs"
+  ],
+  "added": [
+    "docs/status/pass653/evidence/cont1111/COMMANDS.json",
+    "docs/status/pass653/evidence/cont1111/CONT1111_REPORT.md",
+    "docs/status/pass653/evidence/cont1111/CUTOVER_SOURCE_HASHES.json",
+    "docs/status/pass653/evidence/cont1111/INTEGRITY.json",
+    "docs/status/pass653/evidence/cont1111/NEXT_DESIGN.md",
+    "docs/status/pass653/evidence/cont1111/PROFILE.txt",
+    "docs/status/pass653/evidence/cont1111/REPRO.md",
+    "docs/status/pass653/evidence/cont1111/SOURCE_STATUS.patch",
+    "docs/status/pass653/evidence/cont1111/SQLITE_N4096.md",
+    "docs/status/pass653/evidence/cont1111/ZERO_DOWNTIME.md"
+  ],
+  "removed": [],
+  "unchanged_original_entries": 4709,
+  "patch_forward": "PASS",
+  "patch_reverse": "PASS",
+  "source_only": true
+}

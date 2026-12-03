@@ -3,8 +3,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-# Project root should stay project-facing, not pass-artifact-facing.
-if find . -maxdepth 1 -type f \( -name 'PASS*' -o -name 'IMPLEMENTATION_REPORT_pass*' -o -name 'HISTORICAL_PROBLEMS_LEDGER_PASS*' \) | grep -q .; then
+# Allow the imported source snapshot index. Keep other pass artifacts out of the root.
+if find . -maxdepth 1 -type f \( \( -name 'PASS*' ! -name 'PASS653_START_HERE.md' \) -o -name 'IMPLEMENTATION_REPORT_pass*' -o -name 'HISTORICAL_PROBLEMS_LEDGER_PASS*' \) | grep -q .; then
   echo 'historical pass artifact leaked back into repository root' >&2
   exit 1
 fi

@@ -23,6 +23,75 @@ pub enum RuleEvaluationError {
     Semantic,
 }
 
+/// Exact, ordered, borrowed source of relation rows for compiled model-rule
+/// evaluation. An implementation must be bound to the expected schema/source
+/// epoch by its issuer; this visitor does not establish trust on its own.
+/// A failing physical read is never treated as an empty relation.
+pub trait RelationRuleSource {
+    /// Native sources return the shared B1 order, finite oracles have no native identity.
+    fn pin_native_order1117(&self, _relation: SemanticId) -> Option<kernel_model::PinnedRelationOrder1117> { None }
+
+    fn visit_rule_rows(
+        &self,
+        relation: SemanticId,
+        visitor: &mut dyn FnMut(&[Value]) -> Result<(), RuleEvaluationError>,
+    ) -> Result<(), RuleEvaluationError>;
+
+    /// Exact logical ranks in strictly increasing order. Sources without a
+    /// direct rank projection use the same verified ordered stream; missing or
+    /// duplicate ranks fail closed. The iterator is operation-local.
+    fn visit_rule_ranks1058(
+        &self, relation: SemanticId, ranks: &mut dyn Iterator<Item = usize>,
+        visitor: &mut dyn FnMut(usize, &[Value]) -> Result<(), RuleEvaluationError>,
+    ) -> Result<(), RuleEvaluationError> {
+        let mut next = ranks.next();
+        let mut rank = 0usize;
+        self.visit_rule_rows(relation, &mut |row| {
+            if next == Some(rank) {
+                visitor(rank, row)?;
+                next = ranks.next();
+                if next.is_some_and(|wanted| wanted <= rank) { return Err(RuleEvaluationError::TypeMismatch); }
+            }
+            rank = rank.checked_add(1).ok_or(RuleEvaluationError::TypeMismatch)?;
+            Ok(())
+        })?;
+        if next.is_some() { return Err(RuleEvaluationError::MissingValue); }
+        Ok(())
+    }
+
+}
+
+impl RelationRuleSource for kernel_model::DatabaseState {
+    fn visit_rule_rows(
+        &self,
+        relation: SemanticId,
+        visitor: &mut dyn FnMut(&[Value]) -> Result<(), RuleEvaluationError>,
+    ) -> Result<(), RuleEvaluationError> {
+        if let Some(rows) = self.model.relations.get_shared(&relation) {
+            for row in rows {
+                visitor(row)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn visit_rule_ranks1058(
+        &self, relation: SemanticId, ranks: &mut dyn Iterator<Item = usize>,
+        visitor: &mut dyn FnMut(usize, &[Value]) -> Result<(), RuleEvaluationError>,
+    ) -> Result<(), RuleEvaluationError> {
+        let rows = self.model.relations.get_shared(&relation);
+        let mut previous = None;
+        for rank in ranks {
+            if previous.is_some_and(|p| p >= rank) { return Err(RuleEvaluationError::TypeMismatch); }
+            let row = rows.and_then(|r| r.get(rank)).ok_or(RuleEvaluationError::MissingValue)?;
+            visitor(rank, row)?;
+            previous = Some(rank);
+        }
+        Ok(())
+    }
+
+}
+
 #[derive(Debug)]
 pub enum CompiledSemanticRuleExpr {
     True,
@@ -155,7 +224,7 @@ impl CompiledSemanticRuleExpr {
                 else {
                     return Err(RuleEvaluationError::TypeMismatch);
                 };
-                Ok(allowed.contains(value))
+                Ok(allowed.contains(value.as_str()))
             }
             Self::TextMatches { value, pattern } => {
                 let Value::Text(value) = resolve(value).ok_or(RuleEvaluationError::MissingValue)?
@@ -359,7 +428,7 @@ pub struct GroupedExactMeasureBucket {
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct GroupedExactMeasureWitness {
-    groups: BTreeMap<CanonicalGroupKey, GroupedExactMeasureBucket>,
+    groups: kernel_persistent::PersistentOrdMap<CanonicalGroupKey, GroupedExactMeasureBucket>,
     violation_mass: u64,
 }
 
@@ -372,7 +441,7 @@ pub struct GroupedExactMeasureProductBucket {
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct GroupedExactMeasureProductWitness {
-    groups: BTreeMap<CanonicalGroupKey, GroupedExactMeasureProductBucket>,
+    groups: kernel_persistent::PersistentOrdMap<CanonicalGroupKey, GroupedExactMeasureProductBucket>,
     violation_mass: u64,
 }
 
@@ -573,7 +642,7 @@ impl CompiledExactAggregateMeasure {
         &self,
         context: &SemanticContext,
         registry: &kernel_semantics::SemanticRegistry,
-        state: &kernel_model::DatabaseState,
+        state: &dyn RelationRuleSource,
     ) -> Result<ExactAggregateWitness, RuleEvaluationError> {
         match self {
             Self::Count {
@@ -610,25 +679,24 @@ impl CompiledExactAggregateMeasure {
                 selector,
             } => {
                 let mut values = kernel_aggregate::ExactOrderedMultiset::default();
-                if let Some(rows) = state.model.relations.get(&dependency.relation) {
-                    for row in rows {
-                        if !CompiledModelRule::aggregate_row_selected_semantic(
-                            predicate.as_ref(),
-                            row,
-                            context,
-                            registry,
-                        )? {
-                            continue;
-                        }
-                        let value = row
-                            .get(*column_ordinal)
-                            .ok_or(RuleEvaluationError::MissingValue)?;
-                        let key = registry
-                            .canonical_order_key(context, *ordering, value)
-                            .map_err(|_| RuleEvaluationError::Semantic)?;
-                        values.add_one(key);
+                state.visit_rule_rows(dependency.relation, &mut |row| {
+                    if !CompiledModelRule::aggregate_row_selected_semantic(
+                        predicate.as_ref(),
+                        row,
+                        context,
+                        registry,
+                    )? {
+                        return Ok(());
                     }
-                }
+                    let value = row
+                        .get(*column_ordinal)
+                        .ok_or(RuleEvaluationError::MissingValue)?;
+                    let key = registry
+                        .canonical_order_key(context, *ordering, value)
+                        .map_err(|_| RuleEvaluationError::Semantic)?;
+                    values.add_one(key);
+                    Ok(())
+                })?;
                 Ok(ExactAggregateWitness::OrderedStatistic {
                     values,
                     selector: *selector,
@@ -955,10 +1023,27 @@ pub struct ModelRuleWitnessState {
 }
 
 impl ModelRuleWitnessState {
+    pub fn build_projected(
+        projection: &kernel_semantics::SchemaProjection<'_>,
+        state: &kernel_model::DatabaseState,
+    ) -> Result<Self, RuleEvaluationError> {
+        Self::build_from_source(projection.context(), projection.registry(), state)
+    }
+
     pub fn build(
         context: &SemanticContext,
         registry: &kernel_semantics::SemanticRegistry,
         state: &kernel_model::DatabaseState,
+    ) -> Result<Self, RuleEvaluationError> {
+        Self::build_from_source(context, registry, state)
+    }
+
+    /// Builds all registered compiled relation model-rule witnesses directly
+    /// from a source-pinned row cursor; no eager FiniteModel relation copy.
+    pub fn build_from_source(
+        context: &SemanticContext,
+        registry: &kernel_semantics::SemanticRegistry,
+        state: &dyn RelationRuleSource,
     ) -> Result<Self, RuleEvaluationError> {
         let plan = CompiledRulePlan::compile(context);
         let witnesses = plan
@@ -1023,6 +1108,29 @@ impl ModelRuleWitnessState {
             )?;
         }
         Ok(next)
+    }
+
+    /// Advance from exact source ranks; no target-wide rule scan.
+    pub fn apply_source_relation_delta1099(
+        mut self, context: &SemanticContext, registry: &kernel_semantics::SemanticRegistry,
+        plan: &CompiledRulePlan, source: &dyn RelationRuleSource, relation: SemanticId,
+        footprint: &RelationMutationFootprint, removed_positions: &[usize], inserted: &[Vec<Value>],
+    ) -> Result<Self, RuleEvaluationError> {
+        if plan.model_rules().len() != self.witnesses.len() { return Err(RuleEvaluationError::TypeMismatch); }
+        if plan.model_rules_for_mutation(relation, footprint).next().is_none() { return Ok(self); }
+        let _phase = cfmd_allocator::AllocationPhase::start("rules1099_exact_delta");
+        let mut removed = Vec::with_capacity_in(removed_positions.len(), cfmd_allocator::NativeAllocation);
+        let mut expected = removed_positions.iter().copied();
+        source.visit_rule_ranks1058(relation, &mut removed_positions.iter().copied(), &mut |rank, row| {
+            if expected.next() != Some(rank) { return Err(RuleEvaluationError::TypeMismatch); }
+            removed.push(row.to_vec());
+            Ok(())
+        })?;
+        if expected.next().is_some() { return Err(RuleEvaluationError::MissingValue); }
+        for (index, rule) in plan.model_rules_for_mutation(relation, footprint) {
+            rule.apply_delta_semantic(context, registry, relation, &mut self.witnesses[index], &removed, inserted)?;
+        }
+        Ok(self)
     }
 
     pub fn violation_mass(
@@ -1525,7 +1633,7 @@ impl CompiledModelRule {
     fn build_ordered_statistic_range_witness(
         context: &SemanticContext,
         registry: &kernel_semantics::SemanticRegistry,
-        state: &kernel_model::DatabaseState,
+        state: &dyn RelationRuleSource,
         measure: &CompiledExactAggregateMeasure,
         min: Option<&OrderedStatisticBound>,
         max: Option<&OrderedStatisticBound>,
@@ -1547,7 +1655,7 @@ impl CompiledModelRule {
         &self,
         context: &SemanticContext,
         registry: &kernel_semantics::SemanticRegistry,
-        state: &kernel_model::DatabaseState,
+        state: &dyn RelationRuleSource,
     ) -> Result<ModelRuleWitness, RuleEvaluationError> {
         match self {
             Self::RelationGroupedExactCountRange {
@@ -1638,7 +1746,7 @@ impl CompiledModelRule {
     fn build_grouped_ordered_statistic_rule_witness(
         context: &SemanticContext,
         registry: &kernel_semantics::SemanticRegistry,
-        state: &kernel_model::DatabaseState,
+        state: &dyn RelationRuleSource,
         relation: SemanticId,
         group_column_ordinals: &[usize],
         group_equivalences: &[SemanticId],
@@ -1675,7 +1783,7 @@ impl CompiledModelRule {
         &self,
         context: &SemanticContext,
         registry: &kernel_semantics::SemanticRegistry,
-        state: &kernel_model::DatabaseState,
+        state: &dyn RelationRuleSource,
     ) -> Result<ModelRuleWitness, RuleEvaluationError> {
         match self {
             Self::RelationExactCountRange {
@@ -2328,14 +2436,14 @@ impl CompiledModelRule {
             group_equivalences,
         )?;
         let selected = Self::aggregate_row_selected_semantic(predicate, row, context, registry)?;
-        let bucket =
-            witness
-                .groups
-                .entry(key.clone())
-                .or_insert_with(|| GroupedExactMeasureBucket {
+        if !witness.groups.contains_key(&key) {
+            if !insert { return Err(RuleEvaluationError::MissingValue); }
+            witness.groups.insert(key.clone(), GroupedExactMeasureBucket {
                     members: kernel_aggregate::ExactCount::default(),
                     selected: ExactAggregateWitness::Count(kernel_aggregate::ExactCount::default()),
                 });
+        }
+        let bucket = witness.groups.get_mut(&key).ok_or(RuleEvaluationError::MissingValue)?;
         let old_violation = Self::grouped_count_bucket_violation_mass(bucket, min, max)?;
         witness.violation_mass = witness
             .violation_mass
@@ -2381,7 +2489,7 @@ impl CompiledModelRule {
     fn build_grouped_exact_count_witness(
         context: &SemanticContext,
         registry: &kernel_semantics::SemanticRegistry,
-        state: &kernel_model::DatabaseState,
+        state: &dyn RelationRuleSource,
         relation: SemanticId,
         group_column_ordinals: &[usize],
         group_equivalences: &[SemanticId],
@@ -2390,22 +2498,21 @@ impl CompiledModelRule {
         max: Option<u64>,
     ) -> Result<GroupedExactMeasureWitness, RuleEvaluationError> {
         let mut witness = GroupedExactMeasureWitness::default();
-        if let Some(rows) = state.model.relations.get_shared(&relation) {
-            for row in rows {
-                Self::update_grouped_exact_count_row(
-                    context,
-                    registry,
-                    &mut witness,
-                    group_column_ordinals,
-                    group_equivalences,
-                    predicate,
-                    min,
-                    max,
-                    row,
-                    true,
-                )?;
-            }
-        }
+        state.visit_rule_rows(relation, &mut |row| {
+            Self::update_grouped_exact_count_row(
+                context,
+                registry,
+                &mut witness,
+                group_column_ordinals,
+                group_equivalences,
+                predicate,
+                min,
+                max,
+                row,
+                true,
+            )?;
+            Ok(())
+        })?;
         Ok(witness)
     }
 
@@ -2439,16 +2546,16 @@ impl CompiledModelRule {
         } else {
             None
         };
-        let bucket =
-            witness
-                .groups
-                .entry(key.clone())
-                .or_insert_with(|| GroupedExactMeasureBucket {
+        if !witness.groups.contains_key(&key) {
+            if !insert { return Err(RuleEvaluationError::MissingValue); }
+            witness.groups.insert(key.clone(), GroupedExactMeasureBucket {
                     members: kernel_aggregate::ExactCount::default(),
                     selected: ExactAggregateWitness::F64Sum(
                         kernel_aggregate::ExactF64Sum::default(),
                     ),
                 });
+        }
+        let bucket = witness.groups.get_mut(&key).ok_or(RuleEvaluationError::MissingValue)?;
         let old_violation = Self::grouped_f64_sum_bucket_violation_mass(bucket, min, max)?;
         witness.violation_mass = witness
             .violation_mass
@@ -2492,7 +2599,7 @@ impl CompiledModelRule {
     fn build_grouped_exact_f64_sum_witness(
         context: &SemanticContext,
         registry: &kernel_semantics::SemanticRegistry,
-        state: &kernel_model::DatabaseState,
+        state: &dyn RelationRuleSource,
         relation: SemanticId,
         group_column_ordinals: &[usize],
         group_equivalences: &[SemanticId],
@@ -2502,23 +2609,22 @@ impl CompiledModelRule {
         max: Option<FiniteF64>,
     ) -> Result<GroupedExactMeasureWitness, RuleEvaluationError> {
         let mut witness = GroupedExactMeasureWitness::default();
-        if let Some(rows) = state.model.relations.get_shared(&relation) {
-            for row in rows {
-                Self::update_grouped_exact_f64_sum_row(
-                    context,
-                    registry,
-                    &mut witness,
-                    group_column_ordinals,
-                    group_equivalences,
-                    column_ordinal,
-                    predicate,
-                    min,
-                    max,
-                    row,
-                    true,
-                )?;
-            }
-        }
+        state.visit_rule_rows(relation, &mut |row| {
+            Self::update_grouped_exact_f64_sum_row(
+                context,
+                registry,
+                &mut witness,
+                group_column_ordinals,
+                group_equivalences,
+                column_ordinal,
+                predicate,
+                min,
+                max,
+                row,
+                true,
+            )?;
+            Ok(())
+        })?;
         Ok(witness)
     }
 
@@ -2553,14 +2659,14 @@ impl CompiledModelRule {
             group_column_ordinals,
             group_equivalences,
         )?;
-        let bucket =
-            witness
-                .groups
-                .entry(key.clone())
-                .or_insert_with(|| GroupedExactMeasureBucket {
+        if !witness.groups.contains_key(&key) {
+            if !insert { return Err(RuleEvaluationError::MissingValue); }
+            witness.groups.insert(key.clone(), GroupedExactMeasureBucket {
                     members: kernel_aggregate::ExactCount::default(),
                     selected: measure.zero_witness(),
                 });
+        }
+        let bucket = witness.groups.get_mut(&key).ok_or(RuleEvaluationError::MissingValue)?;
         let old_violation =
             Self::grouped_ordered_statistic_bucket_violation_mass(bucket, min, max)?;
         witness.violation_mass = witness
@@ -2595,7 +2701,7 @@ impl CompiledModelRule {
     fn build_grouped_exact_ordered_statistic_witness(
         context: &SemanticContext,
         registry: &kernel_semantics::SemanticRegistry,
-        state: &kernel_model::DatabaseState,
+        state: &dyn RelationRuleSource,
         relation: SemanticId,
         group_column_ordinals: &[usize],
         group_equivalences: &[SemanticId],
@@ -2604,22 +2710,21 @@ impl CompiledModelRule {
         max: Option<&kernel_semantics::CanonicalOrderKey>,
     ) -> Result<GroupedExactMeasureWitness, RuleEvaluationError> {
         let mut witness = GroupedExactMeasureWitness::default();
-        if let Some(rows) = state.model.relations.get_shared(&relation) {
-            for row in rows {
-                Self::update_grouped_exact_ordered_statistic_row(
-                    context,
-                    registry,
-                    &mut witness,
-                    group_column_ordinals,
-                    group_equivalences,
-                    measure,
-                    min,
-                    max,
-                    row,
-                    true,
-                )?;
-            }
-        }
+        state.visit_rule_rows(relation, &mut |row| {
+            Self::update_grouped_exact_ordered_statistic_row(
+                context,
+                registry,
+                &mut witness,
+                group_column_ordinals,
+                group_equivalences,
+                measure,
+                min,
+                max,
+                row,
+                true,
+            )?;
+            Ok(())
+        })?;
         Ok(witness)
     }
 
@@ -2703,15 +2808,15 @@ impl CompiledModelRule {
             group_column_ordinals,
             group_equivalences,
         )?;
-        let bucket =
-            witness
-                .groups
-                .entry(key.clone())
-                .or_insert_with(|| GroupedExactMeasureProductBucket {
+        if !witness.groups.contains_key(&key) {
+            if !insert { return Err(RuleEvaluationError::MissingValue); }
+            witness.groups.insert(key.clone(), GroupedExactMeasureProductBucket {
                     members: kernel_aggregate::ExactCount::default(),
                     left: left.zero_witness(),
                     right: right.zero_witness(),
                 });
+        }
+        let bucket = witness.groups.get_mut(&key).ok_or(RuleEvaluationError::MissingValue)?;
         let old_violation =
             Self::grouped_aggregate_compare_bucket_violation_mass(bucket, comparison)?;
         witness.violation_mass = witness
@@ -2749,7 +2854,7 @@ impl CompiledModelRule {
     fn build_grouped_exact_aggregate_compare_witness(
         context: &SemanticContext,
         registry: &kernel_semantics::SemanticRegistry,
-        state: &kernel_model::DatabaseState,
+        state: &dyn RelationRuleSource,
         relation: SemanticId,
         group_column_ordinals: &[usize],
         group_equivalences: &[SemanticId],
@@ -2758,23 +2863,22 @@ impl CompiledModelRule {
         comparison: RuleOrderComparison,
     ) -> Result<GroupedExactMeasureProductWitness, RuleEvaluationError> {
         let mut witness = GroupedExactMeasureProductWitness::default();
-        if let Some(rows) = state.model.relations.get_shared(&relation) {
-            for row in rows {
-                Self::update_grouped_exact_aggregate_compare_row(
-                    context,
-                    registry,
-                    relation,
-                    &mut witness,
-                    group_column_ordinals,
-                    group_equivalences,
-                    left,
-                    right,
-                    comparison,
-                    row,
-                    true,
-                )?;
-            }
-        }
+        state.visit_rule_rows(relation, &mut |row| {
+            Self::update_grouped_exact_aggregate_compare_row(
+                context,
+                registry,
+                relation,
+                &mut witness,
+                group_column_ordinals,
+                group_equivalences,
+                left,
+                right,
+                comparison,
+                row,
+                true,
+            )?;
+            Ok(())
+        })?;
         Ok(witness)
     }
 
@@ -2849,7 +2953,7 @@ impl CompiledModelRule {
             OrderedStatisticBound::Bool(value) => Value::Bool(*value),
             OrderedStatisticBound::I64(value) => Value::I64(*value),
             OrderedStatisticBound::F64Bits(value) => Value::F64Bits(*value),
-            OrderedStatisticBound::Text(value) => Value::Text(value.clone()),
+            OrderedStatisticBound::Text(value) => Value::Text(value.clone().into()),
             OrderedStatisticBound::LiveEntityId { entity_type, id } => Value::LiveEntityRef {
                 entity_type: *entity_type,
                 id: *id,
@@ -3057,18 +3161,17 @@ impl CompiledModelRule {
     fn exact_count_semantic(
         context: &SemanticContext,
         registry: &kernel_semantics::SemanticRegistry,
-        state: &kernel_model::DatabaseState,
+        state: &dyn RelationRuleSource,
         relation: SemanticId,
         predicate: Option<&CompiledRelationPredicate>,
     ) -> Result<kernel_aggregate::ExactCount, RuleEvaluationError> {
         let mut count = kernel_aggregate::ExactCount::default();
-        if let Some(rows) = state.model.relations.get_shared(&relation) {
-            for row in rows {
-                if Self::aggregate_row_selected_semantic(predicate, row, context, registry)? {
-                    count.add_one();
-                }
+        state.visit_rule_rows(relation, &mut |row| {
+            if Self::aggregate_row_selected_semantic(predicate, row, context, registry)? {
+                count.add_one();
             }
-        }
+            Ok(())
+        })?;
         Ok(count)
     }
 
@@ -3097,24 +3200,23 @@ impl CompiledModelRule {
     fn exact_f64_sum_semantic(
         context: &SemanticContext,
         registry: &kernel_semantics::SemanticRegistry,
-        state: &kernel_model::DatabaseState,
+        state: &dyn RelationRuleSource,
         relation: SemanticId,
         column_ordinal: usize,
         predicate: Option<&CompiledRelationPredicate>,
     ) -> Result<kernel_aggregate::ExactF64Sum, RuleEvaluationError> {
         let mut sum = kernel_aggregate::ExactF64Sum::default();
-        if let Some(rows) = state.model.relations.get_shared(&relation) {
-            for row in rows {
-                if !Self::aggregate_row_selected_semantic(predicate, row, context, registry)? {
-                    continue;
-                }
-                let Some(Value::F64Bits(bits)) = row.get(column_ordinal) else {
-                    return Err(RuleEvaluationError::TypeMismatch);
-                };
-                sum.add(f64::from_bits(*bits))
-                    .map_err(|_| RuleEvaluationError::TypeMismatch)?;
+        state.visit_rule_rows(relation, &mut |row| {
+            if !Self::aggregate_row_selected_semantic(predicate, row, context, registry)? {
+                return Ok(());
             }
-        }
+            let Some(Value::F64Bits(bits)) = row.get(column_ordinal) else {
+                return Err(RuleEvaluationError::TypeMismatch);
+            };
+            sum.add(f64::from_bits(*bits))
+                .map_err(|_| RuleEvaluationError::TypeMismatch)?;
+            Ok(())
+        })?;
         Ok(sum)
     }
 
@@ -3729,5 +3831,29 @@ mod tests {
             semantic_rule_matches(&rule, &Value::Text("xx42".into())),
             Ok(false)
         );
+    }
+}
+
+#[cfg(test)]
+mod cont1058_rank_source_tests {
+    use super::*;
+    struct Stream;
+    impl RelationRuleSource for Stream {
+        fn visit_rule_rows(&self, _: SemanticId, visitor: &mut dyn FnMut(&[Value])->Result<(),RuleEvaluationError>) -> Result<(),RuleEvaluationError> {
+            for i in 0..5 { visitor(&[Value::I64(i)])?; }
+            Ok(())
+        }
+    }
+    #[test]
+    fn fallback_stream_checks_exact_rank_coverage_and_order() {
+        let source = Stream;
+        let relation = SemanticId::new(1);
+        let mut observed = Vec::new();
+        source.visit_rule_ranks1058(relation,&mut [0,2,4].into_iter(),&mut |rank,row| { observed.push((rank,row[0].clone())); Ok(()) }).unwrap();
+        assert_eq!(observed, vec![(0,Value::I64(0)),(2,Value::I64(2)),(4,Value::I64(4))]);
+        for ranks in [vec![0,0],vec![3,2],vec![5]] {
+            assert!(source.visit_rule_ranks1058(relation,&mut ranks.into_iter(),&mut |_,_| Ok(())).is_err());
+        }
+        assert_eq!(source.visit_rule_ranks1058(relation,&mut [1].into_iter(),&mut |_,_| Err(RuleEvaluationError::Semantic)),Err(RuleEvaluationError::Semantic));
     }
 }

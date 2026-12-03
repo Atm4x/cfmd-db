@@ -1,0 +1,538 @@
+[
+  {
+    "campaign": "initial-workspace-alltargets",
+    "exit": 0,
+    "status": "finished",
+    "summaries": [],
+    "tail": [
+      "   |",
+      "   = note: `cargo::unused_dependencies` is set to `warn` by default",
+      "help: consider removing the dependency on `kernel-semantic-index`",
+      "warning: `kernel-query` (manifest) generated 1 warning",
+      "    Finished `dev` profile [unoptimized + debuginfo] target(s) in 54.84s"
+    ],
+    "log_mtime_utc": "2026-11-28T00:08:39.976751+00:00",
+    "errors": [],
+    "observed_test_lines": {
+      "ok": 0,
+      "FAILED": 0,
+      "ignored": 0
+    }
+  },
+  {
+    "campaign": "initial-persistent",
+    "exit": 0,
+    "status": "finished",
+    "summaries": [
+      {
+        "status": "ok",
+        "passed": 73,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0,
+        "seconds": 18.51
+      }
+    ],
+    "tail": [
+      "test vector::source_bound_push_tests::append_across_radix_growth_does_not_mutate_pinned_prefix ... ok",
+      "test vector::source_bound_push_tests::unique_append_preserves_leaf_identity_and_shared_append_copies_only_touched_leaf ... ok",
+      "",
+      "test result: ok. 73 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 18.51s",
+      ""
+    ],
+    "log_mtime_utc": "2026-11-28T00:10:43.763824+00:00",
+    "errors": []
+  },
+  {
+    "campaign": "initial-query",
+    "exit": 0,
+    "status": "finished",
+    "summaries": [
+      {
+        "status": "ok",
+        "passed": 368,
+        "failed": 0,
+        "ignored": 21,
+        "measured": 0,
+        "filtered": 0,
+        "seconds": 18.11
+      }
+    ],
+    "tail": [
+      "test support_transition_law709::tests::cont709_nonmonotone_history_is_not_output_state_injective ... ok",
+      "test support_transition_law709::tests::cont709_nonmonotone_support_action_exhaustive_small_masses ... ok",
+      "",
+      "test result: ok. 368 passed; 0 failed; 21 ignored; 0 measured; 0 filtered out; finished in 18.11s",
+      ""
+    ],
+    "log_mtime_utc": "2026-11-28T00:11:01.887099+00:00",
+    "errors": []
+  },
+  {
+    "campaign": "initial-hot",
+    "exit": 0,
+    "status": "finished",
+    "summaries": [
+      {
+        "status": "ok",
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 388,
+        "seconds": 3.7
+      }
+    ],
+    "tail": [
+      "CONT1103_CANCEL,32768,6,192386,1368,PASS",
+      "ok",
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 388 filtered out; finished in 3.70s",
+      ""
+    ],
+    "log_mtime_utc": "2026-11-28T00:10:28.960419+00:00",
+    "errors": []
+  },
+  {
+    "campaign": "baseline-query-build",
+    "exit": 0,
+    "status": "finished",
+    "summaries": [],
+    "tail": [
+      "    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default",
+      "",
+      "warning: `kernel-query` (lib test) generated 1 warning",
+      "    Finished `test` profile [unoptimized] target(s) in 36.14s",
+      "  Executable unittests src/lib.rs (target/debug/build/kernel-query/f64d81b139ed4dc5/out/kernel_query-f64d81b139ed4dc5)"
+    ],
+    "log_mtime_utc": "2026-11-28T00:10:54.943376+00:00",
+    "errors": [],
+    "observed_test_lines": {
+      "ok": 0,
+      "FAILED": 0,
+      "ignored": 0
+    }
+  },
+  {
+    "campaign": "initial-test-build",
+    "exit": 101,
+    "status": "finished",
+    "summaries": [],
+    "tail": [
+      "   Compiling kernel-grounded-closure v0.1.0 (/tmp/cf1103/crates/kernel-grounded-closure)",
+      "For more information about this error, try `rustc --explain E0689`.",
+      "warning: `kernel-persistent` (lib test) generated 11 warnings (11 duplicates)",
+      "error: could not compile `kernel-persistent` (lib test) due to 1 previous error; 11 warnings emitted",
+      "warning: build failed, waiting for other jobs to finish..."
+    ],
+    "log_mtime_utc": "2026-11-28T00:09:16.687288+00:00",
+    "errors": [
+      "error[E0689]: can't call method `saturating_sub` on ambiguous numeric type `{integer}`",
+      "error: could not compile `kernel-persistent` (lib test) due to 1 previous error; 11 warnings emitted"
+    ],
+    "observed_test_lines": {
+      "ok": 0,
+      "FAILED": 0,
+      "ignored": 0
+    }
+  },
+  {
+    "campaign": "second-test-build",
+    "exit": 0,
+    "status": "finished",
+    "summaries": [],
+    "tail": [
+      "warning: `kernel-semantics` (lib) generated 4 warnings (run `cargo fix --lib -p kernel-semantics` to apply 4 suggestions)",
+      "   Compiling kernel-query v0.1.0 (/tmp/cf1103/crates/kernel-query)",
+      "    Finished `test` profile [unoptimized] target(s) in 25.85s",
+      "  Executable unittests src/lib.rs (target/debug/build/kernel-persistent/95b3762bff4ea4fc/out/kernel_persistent-95b3762bff4ea4fc)",
+      "  Executable unittests src/lib.rs (target/debug/build/kernel-query/f64d81b139ed4dc5/out/kernel_query-f64d81b139ed4dc5)"
+    ],
+    "log_mtime_utc": "2026-11-28T00:10:18.596830+00:00",
+    "errors": [],
+    "observed_test_lines": {
+      "ok": 0,
+      "FAILED": 0,
+      "ignored": 0
+    }
+  },
+  {
+    "campaign": "final-persistent-query",
+    "exit": 0,
+    "status": "finished",
+    "summaries": [
+      {
+        "status": "ok",
+        "passed": 73,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0,
+        "seconds": 5.96
+      },
+      {
+        "status": "ok",
+        "passed": 368,
+        "failed": 0,
+        "ignored": 21,
+        "measured": 0,
+        "filtered": 0,
+        "seconds": 6.77
+      }
+    ],
+    "tail": [
+      "test snapshot_topk::tests::exhaustive_stream_preserves_stable_boundary_and_reuses_only_evicted_rows ... ok",
+      "test relation_state::cont45_first_brick::cont46_second_brick::cont48_delta_normal::cont49_composed::cont51_flat::tests::cont51_96_transitions_bag_set_exact_b1_parity ... ok",
+      "",
+      "test result: ok. 368 passed; 0 failed; 21 ignored; 0 measured; 0 filtered out; finished in 6.77s",
+      ""
+    ],
+    "log_mtime_utc": "2026-11-28T00:12:37.339288+00:00",
+    "errors": []
+  },
+  {
+    "campaign": "final-kernel-plan-build",
+    "exit": 0,
+    "status": "finished",
+    "summaries": [],
+    "tail": [
+      "      |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^",
+      "",
+      "warning: `kernel-plan` (lib test) generated 83 warnings (run `cargo fix --lib -p kernel-plan --tests` to apply 36 suggestions)",
+      "    Finished `test` profile [unoptimized] target(s) in 2m 36s",
+      "  Executable unittests src/lib.rs (target/debug/build/kernel-plan/6c366342e18caa2e/out/kernel_plan-6c366342e18caa2e)"
+    ],
+    "log_mtime_utc": "2026-11-28T00:15:14.181024+00:00",
+    "errors": [],
+    "observed_test_lines": {
+      "ok": 0,
+      "FAILED": 0,
+      "ignored": 0
+    }
+  },
+  {
+    "campaign": "broad-kernel",
+    "exit": 143,
+    "status": "interrupted (not completed)",
+    "summaries": [],
+    "tail": [
+      "test tests::cont561_worker_single_file_native_commit_without_ack ... ok",
+      "test tests::cont562_native_single_file_replication_membership_retains_one_durable_authority ... ok",
+      "test tests::cont563_native_single_file_authenticated_membership_votes_survive_cold_reopen ... ok",
+      "test tests::cont564_native_single_file_replication_effect_branch_quorum_survives_cold_reopen ... ok",
+      "test tests::cont569_single_file_rowless_published_remote_relation_data_commits_once ... "
+    ],
+    "log_mtime_utc": "2026-11-28T00:24:16.663880+00:00",
+    "errors": [],
+    "observed_test_lines": {
+      "ok": 523,
+      "FAILED": 0,
+      "ignored": 59
+    }
+  },
+  {
+    "campaign": "final-release",
+    "exit": 143,
+    "status": "interrupted (not completed)",
+    "summaries": [],
+    "tail": [
+      "    --> crates/kernel-plan/src/recovery.rs:2704:4",
+      "     |",
+      "2704 | fn recovered_native_relation(",
+      "     |    ^^^^^^^^^^^^^^^^^^^^^^^^^",
+      ""
+    ],
+    "log_mtime_utc": "2026-11-28T00:22:34.679926+00:00",
+    "errors": [],
+    "observed_test_lines": {
+      "ok": 0,
+      "FAILED": 0,
+      "ignored": 0
+    }
+  },
+  {
+    "campaign": "final-alltargets",
+    "exit": 143,
+    "status": "interrupted (not completed)",
+    "summaries": [],
+    "tail": [
+      "   --> crates/kernel-durability/src/checkpoint/tests.rs:997:39",
+      "    |",
+      "997 |     use crate::binary_codec::{Cursor, BinarySource};",
+      "    |                                       ^^^^^^^^^^^^",
+      ""
+    ],
+    "log_mtime_utc": "2026-11-28T00:24:38.035045+00:00",
+    "errors": [],
+    "observed_test_lines": {
+      "ok": 0,
+      "FAILED": 0,
+      "ignored": 0
+    }
+  },
+  {
+    "campaign": "sqlite-scalar",
+    "exit": null,
+    "status": "NOT RUN",
+    "summaries": [],
+    "tail": []
+  },
+  {
+    "campaign": "sqlite-gamma",
+    "exit": null,
+    "status": "NOT RUN",
+    "summaries": [],
+    "tail": []
+  },
+  {
+    "campaign": "phases4096",
+    "exit": 0,
+    "status": "finished",
+    "summaries": [
+      {
+        "status": "ok",
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 1090,
+        "seconds": 21.06
+      }
+    ],
+    "tail": [
+      "CONT1102_TOTAL_BAG,4096,2,true,PASS",
+      "ok",
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1090 filtered out; finished in 21.06s",
+      ""
+    ],
+    "log_mtime_utc": "2026-11-28T00:18:27.645300+00:00",
+    "errors": []
+  },
+  {
+    "campaign": "phases32768",
+    "exit": 0,
+    "status": "finished",
+    "summaries": [
+      {
+        "status": "ok",
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 1090,
+        "seconds": 71.6
+      }
+    ],
+    "tail": [
+      "CONT1102_TOTAL_BAG,32768,0,true,PASS",
+      "ok",
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1090 filtered out; finished in 71.60s",
+      ""
+    ],
+    "log_mtime_utc": "2026-11-28T00:19:39.258696+00:00",
+    "errors": []
+  },
+  {
+    "campaign": "final-kernel-migration",
+    "exit": 0,
+    "status": "finished",
+    "summaries": [
+      {
+        "status": "ok",
+        "passed": 25,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 1066,
+        "seconds": 2.99
+      }
+    ],
+    "tail": [
+      "test tests::durable_schema_migration_publishes_target_and_complement_atomically ... ok",
+      "test tests::p479_formation_world_seal_rejects_guard_change_before_migration_boundary ... ok",
+      "",
+      "test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 1066 filtered out; finished in 2.99s",
+      ""
+    ],
+    "log_mtime_utc": "2026-11-28T00:15:17.926135+00:00",
+    "errors": []
+  },
+  {
+    "campaign": "final-kernel-rowlocal",
+    "exit": 0,
+    "status": "finished",
+    "summaries": [
+      {
+        "status": "ok",
+        "passed": 14,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 1077,
+        "seconds": 26.26
+      }
+    ],
+    "tail": [
+      "test tests::cont877_original_archived_bag_history_uses_canonical_rowlocal_wal ... ok",
+      "test tests::cont881_recursive_unary_bag_operators_cold_open_and_affected_rowlocal ... ok",
+      "",
+      "test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 1077 filtered out; finished in 26.26s",
+      ""
+    ],
+    "log_mtime_utc": "2026-11-28T00:15:44.195825+00:00",
+    "errors": []
+  },
+  {
+    "campaign": "final-kernel-gamma",
+    "exit": 0,
+    "status": "finished",
+    "summaries": [
+      {
+        "status": "ok",
+        "passed": 86,
+        "failed": 0,
+        "ignored": 9,
+        "measured": 0,
+        "filtered": 996,
+        "seconds": 94.55
+      }
+    ],
+    "tail": [
+      "test tests::semantic_statistics_are_invalidated_by_gamma_change ... ok",
+      "test tests::structural_gamma_quotient_factors_are_materialized_and_delta_maintained ... ok",
+      "",
+      "test result: ok. 86 passed; 0 failed; 9 ignored; 0 measured; 996 filtered out; finished in 94.55s",
+      ""
+    ],
+    "log_mtime_utc": "2026-11-28T00:17:18.764048+00:00",
+    "errors": []
+  },
+  {
+    "campaign": "final-kernel-inverse",
+    "exit": 0,
+    "status": "finished",
+    "summaries": [
+      {
+        "status": "ok",
+        "passed": 36,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 1055,
+        "seconds": 6.5
+      }
+    ],
+    "tail": [
+      "test tests::cont869_original_mixed_wal_derives_rowlocal_physical_inverse_without_publishing ... ok",
+      "test tests::cont869_row_local_bag_twins_keep_independent_physical_inverse_handles ... ok",
+      "",
+      "test result: ok. 36 passed; 0 failed; 0 ignored; 0 measured; 1055 filtered out; finished in 6.50s",
+      ""
+    ],
+    "log_mtime_utc": "2026-11-28T00:17:25.292110+00:00",
+    "errors": []
+  },
+  {
+    "campaign": "final-kernel-retention",
+    "exit": 0,
+    "status": "finished",
+    "summaries": [
+      {
+        "status": "ok",
+        "passed": 15,
+        "failed": 0,
+        "ignored": 2,
+        "measured": 0,
+        "filtered": 1074,
+        "seconds": 0.28
+      }
+    ],
+    "tail": [
+      "test tests::cont722_query_expiring_retention_remains_fail_closed_for_checkpoint ... ok",
+      "test tests::volatile_historical_release_removes_durable_and_runtime_retention_together ... ok",
+      "",
+      "test result: ok. 15 passed; 0 failed; 2 ignored; 0 measured; 1074 filtered out; finished in 0.28s",
+      ""
+    ],
+    "log_mtime_utc": "2026-11-28T00:17:25.579776+00:00",
+    "errors": []
+  },
+  {
+    "campaign": "final-kernel-checkpoint_compaction",
+    "exit": 0,
+    "status": "finished",
+    "summaries": [
+      {
+        "status": "ok",
+        "passed": 7,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 1084,
+        "seconds": 6.98
+      }
+    ],
+    "tail": [
+      "test tests::cont732_two_independent_forest_cohorts_native_checkpoint_compaction_cold_open ... ok",
+      "test tests::exact_derived_transaction_intent_survives_later_heads_checkpoint_compaction_and_reopen ... ok",
+      "",
+      "test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 1084 filtered out; finished in 6.98s",
+      ""
+    ],
+    "log_mtime_utc": "2026-11-28T00:17:32.574986+00:00",
+    "errors": []
+  },
+  {
+    "campaign": "final-kernel-cont1102",
+    "exit": 0,
+    "status": "finished",
+    "summaries": [
+      {
+        "status": "ok",
+        "passed": 5,
+        "failed": 0,
+        "ignored": 1,
+        "measured": 0,
+        "filtered": 1085,
+        "seconds": 33.9
+      }
+    ],
+    "tail": [
+      "test tests::cont1102_total_bag_query_positive_credit_scale ... ignored, scale oracle",
+      "test tests::cont1102_total_bag_query_two_optimistic_retries ... ok",
+      "",
+      "test result: ok. 5 passed; 0 failed; 1 ignored; 0 measured; 1085 filtered out; finished in 33.90s",
+      ""
+    ],
+    "log_mtime_utc": "2026-11-28T00:18:06.490143+00:00",
+    "errors": []
+  },
+  {
+    "campaign": "final-kernel-cont1101",
+    "exit": 0,
+    "status": "finished",
+    "summaries": [
+      {
+        "status": "ok",
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 1090,
+        "seconds": 0.04
+      }
+    ],
+    "tail": [
+      "running 1 test",
+      "test tests::cont1101_finite_issuer_releases_fifo_and_rejects_changed_head ... ok",
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1090 filtered out; finished in 0.04s",
+      ""
+    ],
+    "log_mtime_utc": "2026-11-28T00:18:06.574139+00:00",
+    "errors": []
+  }
+]

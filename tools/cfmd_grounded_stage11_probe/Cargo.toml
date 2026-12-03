@@ -1,0 +1,12 @@
+[package]
+name = "cfmd-grounded-stage11-probe"
+version = "0.1.0"
+edition = "2024"
+publish = false
+[workspace]
+[dependencies]
+kernel-grounded-closure = { path = "../../crates/kernel-grounded-closure" }
+cfmd-grounded-stage10-baseline = { path = "../cfmd_grounded_stage10_baseline" }
+
+[features]
+raw = []

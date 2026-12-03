@@ -1,0 +1,40 @@
+{
+  "input_sha256": "83a8d405f5147f64c67b341c1ca7f31d00dea49c6667ac0d302838890fdcc836",
+  "input_manifest_count": 4708,
+  "input_crc": "PASS",
+  "input_manifest": "PASS",
+  "modified": [
+    "Cargo.lock",
+    "PASS653_START_HERE.md",
+    "crates/cfmd/tests/cont1086_online_migration.rs",
+    "crates/kernel-durability/src/metadata/revision_change_codec.rs",
+    "crates/kernel-plan/src/recovery.rs",
+    "crates/kernel-plan/src/runtime_impl/bundle/rowless_durable370.rs",
+    "crates/kernel-plan/src/runtime_impl/durable/historical_query1043.rs",
+    "crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs",
+    "crates/kernel-plan/src/runtime_impl/durable/source_finite_model673.rs",
+    "crates/kernel-plan/src/test_parts/segment_07.rs",
+    "crates/kernel-query/src/lib.rs",
+    "crates/kernel-query/src/maintained_plan.rs",
+    "crates/kernel-query/src/maintained_plan/source_carrier_endpoint1053.rs",
+    "crates/kernel-semantics/Cargo.toml",
+    "crates/kernel-semantics/src/carrier_effect.rs"
+  ],
+  "added": [
+    "docs/status/pass653/evidence/cont1110/COMMANDS.json",
+    "docs/status/pass653/evidence/cont1110/CONT1110_REPORT.md",
+    "docs/status/pass653/evidence/cont1110/CUTOVER_SOURCE_HASHES.json",
+    "docs/status/pass653/evidence/cont1110/INTEGRITY.json",
+    "docs/status/pass653/evidence/cont1110/NEXT_DESIGN.md",
+    "docs/status/pass653/evidence/cont1110/PROFILE.txt",
+    "docs/status/pass653/evidence/cont1110/REPRO.md",
+    "docs/status/pass653/evidence/cont1110/SOURCE_STATUS.patch",
+    "docs/status/pass653/evidence/cont1110/SQLITE_N4096.md",
+    "docs/status/pass653/evidence/cont1110/ZERO_DOWNTIME.md"
+  ],
+  "removed": [],
+  "unchanged_original_entries": 4693,
+  "patch_forward": "PASS",
+  "patch_reverse": "PASS",
+  "source_only": true
+}

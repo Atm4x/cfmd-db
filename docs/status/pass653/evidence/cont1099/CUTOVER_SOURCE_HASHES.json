@@ -1,0 +1,62 @@
+{
+  "Cargo.lock": {
+    "before": "d0437e4140cc80a0369f06341369b4a427c1f659192cfb8799fc3641857ae14f",
+    "after": "a035258aa92346600ea2f0c174b66cfce014098f4a00c78d7a808dcc850fdad8"
+  },
+  "PASS653_START_HERE.md": {
+    "before": "9972b5f8fef8203ab16d3c445a15f688e65edcd50e6d4aee9a496b31fa0abae3",
+    "after": "df9c8c52316b2da15909325de6bb535472ad4181f585949d72a613d9641c45b2"
+  },
+  "crates/cfmd-allocator/src/payload.rs": {
+    "before": "94df835f5a9a0cde26c1d05bf0be33d170ec5c48ded04be59e6e6aa5ef3bdced",
+    "after": "46f54b8ea59aea8fff02b734beb343e5b1346e6d1122c8e9fb8910192c4a7053"
+  },
+  "crates/kernel-aggregate/Cargo.toml": {
+    "before": "f91edfb7c961f95cb13ad511053d6541c940e4396b06eda40e62a45d2ec81a6f",
+    "after": "1dcef5b057ca58197a4708e1957e3ea6b890b60efba672822625d653b36eee30"
+  },
+  "crates/kernel-aggregate/src/lib.rs": {
+    "before": "6b9ca279d7a9cba73cb6114e8a86251f1532501aabe9fcff0fa38cb89a13b9ff",
+    "after": "b7ef23ce61c802ed76f8aea572032c18463d2a80b923651bc510010bf9d2b0bd"
+  },
+  "crates/kernel-plan/src/direct_relation_root.rs": {
+    "before": "5efb8632ce56ab2f0ad1006cbfa1b900409ca66f1ae59108d54ccc48c7b5161b",
+    "after": "b4d5568afc7d16ac22967d138e85afb29fd7950061fe0a9447ef38868c7a38f6"
+  },
+  "crates/kernel-plan/src/runtime_impl/bundle/revision_build.rs": {
+    "before": "c6171eb42eca812d1164f2bc95dde6aedf82ae7aa08116aaeb76339097332089",
+    "after": "c6660f04e612919fe96a54b05613de8f57eb812bcc6ba4e2d72af359f385190d"
+  },
+  "crates/kernel-plan/src/runtime_impl/bundle/revision_prepare.rs": {
+    "before": "918977621fc999625ff4b95ea8197e488bb15f32ff6d998ed8d622af406f11d4",
+    "after": "0f113e6638f6a357a3f22dee40bebec3ffc936efaa9a29d5b574215ecee35d06"
+  },
+  "crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs": {
+    "before": "347187555b4d05c4b07a5747077b7b9f2d314964fed63d26857872739697287f",
+    "after": "fd90512f3cf1e5027dee1bf30c1c710e3ecc5be094f660897a9c658db3ba9efe"
+  },
+  "crates/kernel-plan/src/test_parts/segment_07.rs": {
+    "before": "601f429a757586ee1ce98299d2d96bdc33ba31dec35e033befff058040836fbc",
+    "after": "5138b793a0d0983e15a9140b696c28dac96731089de4c9244e85e4009a3b6da8"
+  },
+  "crates/kernel-query/src/gamma_primary_cfmd.rs": {
+    "before": "26e6730fda793934154514829e912f0dbfcae305c3b92b20b3759e96c3485292",
+    "after": "e400482f183fbe8c68d56e614daadf4252c0d6fee605edafc69859d4b01e10b6"
+  },
+  "crates/kernel-revision/src/lib.rs": {
+    "before": "b12eb3cd12de0215d86be5c3734f49a3d9c09f54e0f12c755dc5f406ec81630d",
+    "after": "27fdba52ad0db07043cbf5ce30ec94866f48618e1ce3968e277c5c6b83ab0fe7"
+  },
+  "crates/kernel-validation/Cargo.toml": {
+    "before": "b4253fe33a217f4c3a025ec4c68d13edb6b1dd2cc7907147d30203562ee47f3e",
+    "after": "8c8b6afb60a054496c68d95168cab40a3f228465adf6a57f7d2171c2592c64b1"
+  },
+  "crates/kernel-validation/src/lib.rs": {
+    "before": "e8a8276e626731de91c4a1e31cc6836c0276fd3910355684ba66c316b70278c0",
+    "after": "41574411c823f45afb76ff18c4b0ac39230c0c16f270855d3f287ba2cf7f3abc"
+  },
+  "crates/kernel-validation/src/rules.rs": {
+    "before": "e548465fed76634c07517d40a3eda326f06a9e6d07f34e4214da5a5268148e48",
+    "after": "34a2cb9912a0bb3196ebbcdaf7adaed6f5507a04700394bbc67f13d5ffab678d"
+  }
+}

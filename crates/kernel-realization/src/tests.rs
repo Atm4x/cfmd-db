@@ -14,7 +14,9 @@ fn sample_state() -> (DatabaseState, SemanticId, EntityId, SemanticId) {
     lifecycle.roots.insert(entity);
 
     let mut model = FiniteModel::default();
-    model.carriers.insert(entity_type, BTreeSet::from([entity]));
+    model
+        .carriers
+        .insert(entity_type, [entity].into_iter().collect());
     model.fields.insert((age, entity), Value::I64(42));
     model.relations.insert(relation, vec![vec![Value::I64(42)]]);
 
@@ -243,7 +245,7 @@ fn migration_field_fixture() -> (
     state
         .model
         .carriers
-        .insert(entity_type, BTreeSet::from([entity]));
+        .insert(entity_type, [entity].into_iter().collect());
     state.model.fields.insert((old_left, entity), Value::I64(4));
     state
         .model
@@ -3222,19 +3224,19 @@ fn packed_sum_column_uses_layout_local_tags_and_dense_payload_carriers() {
         .map(|index| match index % 4 {
             0 => Value::Variant {
                 tag: idle,
-                value: Box::new(Value::Unit),
+                value: kernel_model::PayloadBox::new(Value::Unit),
             },
             1 => Value::Variant {
                 tag: running,
-                value: Box::new(Value::I64(index)),
+                value: kernel_model::PayloadBox::new(Value::I64(index)),
             },
             2 => Value::Variant {
                 tag: failed,
-                value: Box::new(Value::Text(format!("e{index}"))),
+                value: kernel_model::PayloadBox::new(Value::Text(format!("e{index}").into())),
             },
             _ => Value::Variant {
                 tag: done,
-                value: Box::new(Value::Unit),
+                value: kernel_model::PayloadBox::new(Value::Unit),
             },
         })
         .collect::<Vec<_>>();
@@ -3257,7 +3259,7 @@ fn fieldless_sum_has_no_per_row_payload_ordinal_stream() {
     let values = (0..8_192)
         .map(|index| Value::Variant {
             tag: if index % 2 == 0 { a } else { b },
-            value: Box::new(Value::Unit),
+            value: kernel_model::PayloadBox::new(Value::Unit),
         })
         .collect::<Vec<_>>();
     let packed = PackedSumColumn::new(values).unwrap();
@@ -3305,12 +3307,12 @@ fn factorized_sum_field_materializes_as_packed_native_atom_without_semantic_rewr
         let value = if index % 2 == 0 {
             Value::Variant {
                 tag: idle,
-                value: Box::new(Value::Unit),
+                value: kernel_model::PayloadBox::new(Value::Unit),
             }
         } else {
             Value::Variant {
                 tag: running,
-                value: Box::new(Value::I64(
+                value: kernel_model::PayloadBox::new(Value::I64(
                     i64::try_from(index).expect("fixture index fits i64"),
                 )),
             }

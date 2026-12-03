@@ -1,0 +1,414 @@
+[
+  {
+    "campaign": "check1109",
+    "revision": "initial",
+    "exit": 0,
+    "completed_utc": "2026-11-28T03:45:38.200467+00:00",
+    "summary": null,
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "test1109",
+    "revision": "initial",
+    "exit": 101,
+    "completed_utc": "2026-11-28T03:47:07.393974+00:00",
+    "summary": [
+      0,
+      1,
+      0
+    ],
+    "markers": [],
+    "failures": [
+      "test tests::cont1109_chained_nonmonotone_unary_and_rowlocal ... FAILED"
+    ]
+  },
+  {
+    "campaign": "test1109b",
+    "revision": "intermediate",
+    "exit": 101,
+    "completed_utc": "2026-11-28T03:48:15.068316+00:00",
+    "summary": [
+      0,
+      1,
+      0
+    ],
+    "markers": [],
+    "failures": [
+      "test tests::cont1109_chained_nonmonotone_unary_and_rowlocal ... FAILED"
+    ]
+  },
+  {
+    "campaign": "test1109c",
+    "revision": "intermediate trace",
+    "exit": 101,
+    "completed_utc": "2026-11-28T03:49:10.816883+00:00",
+    "summary": null,
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "test1109d",
+    "revision": "intermediate",
+    "exit": 101,
+    "completed_utc": "2026-11-28T03:50:01.165748+00:00",
+    "summary": [
+      0,
+      1,
+      0
+    ],
+    "markers": [],
+    "failures": [
+      "test tests::cont1109_chained_nonmonotone_unary_and_rowlocal ... FAILED"
+    ]
+  },
+  {
+    "campaign": "test1109e",
+    "revision": "intermediate",
+    "exit": 101,
+    "completed_utc": "2026-11-28T03:52:21.123832+00:00",
+    "summary": [
+      0,
+      1,
+      0
+    ],
+    "markers": [],
+    "failures": [
+      "test tests::cont1109_chained_nonmonotone_unary_and_rowlocal ... FAILED"
+    ]
+  },
+  {
+    "campaign": "test1109f",
+    "revision": "intermediate",
+    "exit": 101,
+    "completed_utc": "2026-11-28T03:53:17.483975+00:00",
+    "summary": [
+      0,
+      1,
+      0
+    ],
+    "markers": [],
+    "failures": [
+      "test tests::cont1109_chained_nonmonotone_unary_and_rowlocal ... FAILED"
+    ]
+  },
+  {
+    "campaign": "test1109g",
+    "revision": "intermediate",
+    "exit": 0,
+    "completed_utc": "2026-11-28T03:55:10.576776+00:00",
+    "summary": [
+      1,
+      0,
+      0
+    ],
+    "markers": [
+      "CONT1109_CHAIN,base=1116000,PASS",
+      "CONT1109_CHAIN,base=1116100,PASS",
+      "CONT1109_CHAIN,base=1116200,PASS"
+    ],
+    "failures": []
+  },
+  {
+    "campaign": "test1109h",
+    "revision": "intermediate",
+    "exit": 0,
+    "completed_utc": "2026-11-28T03:56:46.982870+00:00",
+    "summary": [
+      1,
+      0,
+      0
+    ],
+    "markers": [
+      "CONT1109_CHAIN,base=1116000,PASS",
+      "CONT1109_CHAIN,base=1116100,PASS",
+      "CONT1109_CHAIN,base=1116200,PASS"
+    ],
+    "failures": []
+  },
+  {
+    "campaign": "test1109i",
+    "revision": "final",
+    "exit": 0,
+    "completed_utc": "2026-11-28T03:58:37.213297+00:00",
+    "summary": [
+      1,
+      0,
+      0
+    ],
+    "markers": [
+      "CONT1109_CHAIN,base=1116000,PASS",
+      "CONT1109_CHAIN,base=1116100,PASS",
+      "CONT1109_CHAIN,base=1116200,PASS"
+    ],
+    "failures": []
+  },
+  {
+    "campaign": "all1109",
+    "revision": "intermediate",
+    "exit": 0,
+    "completed_utc": "2026-11-28T03:57:37.544222+00:00",
+    "summary": null,
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "reg1109-checkpoint_compaction",
+    "revision": "intermediate h",
+    "exit": 0,
+    "completed_utc": "2026-11-28T03:58:16.873262+00:00",
+    "summary": [
+      7,
+      0,
+      0
+    ],
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "reg1109-cont1102",
+    "revision": "intermediate h",
+    "exit": 0,
+    "completed_utc": "2026-11-28T03:58:09.665071+00:00",
+    "summary": [
+      5,
+      0,
+      1
+    ],
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "reg1109-cont1107",
+    "revision": "intermediate h",
+    "exit": 0,
+    "completed_utc": "2026-11-28T03:57:14.459612+00:00",
+    "summary": [
+      6,
+      0,
+      0
+    ],
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "reg1109-cont1108",
+    "revision": "intermediate h",
+    "exit": 0,
+    "completed_utc": "2026-11-28T03:57:45.792440+00:00",
+    "summary": [
+      4,
+      0,
+      0
+    ],
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "reg1109-gamma",
+    "revision": "intermediate h",
+    "exit": 101,
+    "completed_utc": "2026-11-28T03:59:01.310444+00:00",
+    "summary": [
+      84,
+      2,
+      9
+    ],
+    "markers": [],
+    "failures": [
+      "test tests::cont1100_gamma_lease_staging_wal_crash_all_profiles ... FAILED",
+      "test tests::cont821_native_gamma_selective_42_real_sigkill_cuts ... FAILED"
+    ]
+  },
+  {
+    "campaign": "reg1109-historical",
+    "revision": "intermediate h",
+    "exit": 0,
+    "completed_utc": "2026-11-28T03:59:04.127893+00:00",
+    "summary": [
+      45,
+      0,
+      0
+    ],
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "reg1109-inverse",
+    "revision": "intermediate h",
+    "exit": 0,
+    "completed_utc": "2026-11-28T03:58:21.709391+00:00",
+    "summary": [
+      36,
+      0,
+      0
+    ],
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "reg1109-migration",
+    "revision": "intermediate h",
+    "exit": 0,
+    "completed_utc": "2026-11-28T03:58:11.497120+00:00",
+    "summary": [
+      25,
+      0,
+      0
+    ],
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "reg1109-row_local",
+    "revision": "intermediate h",
+    "exit": 0,
+    "completed_utc": "2026-11-28T03:58:11.905131+00:00",
+    "summary": [
+      6,
+      0,
+      0
+    ],
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "final1109-all",
+    "revision": "final i",
+    "exit": 0,
+    "completed_utc": "2026-11-28T03:59:04.928548+00:00",
+    "summary": null,
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "final1109-checkpoint_compaction",
+    "revision": "final i",
+    "exit": 0,
+    "completed_utc": "2026-11-28T03:58:50.874166+00:00",
+    "summary": [
+      7,
+      0,
+      0
+    ],
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "final1109-cont1102",
+    "revision": "final i",
+    "exit": null,
+    "completed_utc": null,
+    "summary": null,
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "final1109-cont1107",
+    "revision": "final i",
+    "exit": 0,
+    "completed_utc": "2026-11-28T04:00:14.484378+00:00",
+    "summary": [
+      6,
+      0,
+      0
+    ],
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "final1109-cont1108",
+    "revision": "final i",
+    "exit": 0,
+    "completed_utc": "2026-11-28T04:00:45.253199+00:00",
+    "summary": [
+      4,
+      0,
+      0
+    ],
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "final1109-gamma",
+    "revision": "final i",
+    "exit": 0,
+    "completed_utc": "2026-11-28T04:00:01.528034+00:00",
+    "summary": [
+      86,
+      0,
+      9
+    ],
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "final1109-inverse",
+    "revision": "final i",
+    "exit": 0,
+    "completed_utc": "2026-11-28T03:58:58.662373+00:00",
+    "summary": [
+      36,
+      0,
+      0
+    ],
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "final1109-migration",
+    "revision": "final i",
+    "exit": 0,
+    "completed_utc": "2026-11-28T03:58:44.257162+00:00",
+    "summary": [
+      25,
+      0,
+      0
+    ],
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "final1109-profile",
+    "revision": "final i",
+    "exit": 0,
+    "completed_utc": "2026-11-28T03:58:47.329681+00:00",
+    "summary": [
+      1,
+      0,
+      0
+    ],
+    "markers": [
+      "CONT1109_CHAIN,base=1116000,PASS",
+      "CONT1109_CHAIN,base=1116100,PASS",
+      "CONT1109_CHAIN,base=1116200,PASS"
+    ],
+    "failures": []
+  },
+  {
+    "campaign": "final1109-public",
+    "revision": "final i",
+    "exit": 0,
+    "completed_utc": "2026-11-28T04:00:49.736439+00:00",
+    "summary": [
+      9,
+      0,
+      0
+    ],
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "final1109-row_local",
+    "revision": "final i",
+    "exit": 0,
+    "completed_utc": "2026-11-28T03:58:45.070012+00:00",
+    "summary": [
+      6,
+      0,
+      0
+    ],
+    "markers": [],
+    "failures": []
+  }
+]

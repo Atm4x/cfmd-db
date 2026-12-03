@@ -1,0 +1,246 @@
+--- Stage15/crates/kernel-grounded-closure/src/maintenance.rs
++++ Stage16/crates/kernel-grounded-closure/src/maintenance.rs
+@@ -372,7 +372,8 @@
+     update: &GroundedUpdate,
+     scratch: &mut GroundedRecomputeScratch,
+ ) -> GroundedWorkStats {
+-    let direct = invalidate_update_sources(program, certificate, update);
++    let mut direct = std::mem::take(&mut scratch.direct);
++    invalidate_update_sources(program, certificate, update, &mut direct);
+     let mut stats = if direct.is_empty() {
+         GroundedWorkStats::default()
+     } else {
+@@ -381,10 +382,11 @@
+             index,
+             certificate,
+             witness_index,
+-            &direct,
++            direct.iter().copied(),
+             scratch,
+         )
+     };
++    scratch.direct = direct;
+     for &seed in &update.add_seeds {
+         program.seeds.insert(seed);
+     }
+@@ -406,11 +408,12 @@
+     program: &mut GroundedProgram,
+     certificate: &GroundedCertificate,
+     update: &GroundedUpdate,
+-) -> BTreeSet<GroundedAtomId> {
+-    let mut direct = BTreeSet::new();
++    direct: &mut Vec<GroundedAtomId>,
++) {
++    direct.clear();
+     for &seed in &update.remove_seeds {
+         if certificate.is_live(seed) && certificate.witness(seed) == Some(GroundedWitness::Seed) {
+-            direct.insert(seed);
++            direct.push(seed);
+         }
+         program.seeds.remove(seed);
+     }
+@@ -420,11 +423,12 @@
+             && certificate.is_live(rule.head)
+             && certificate.witness(rule.head) == Some(GroundedWitness::Rule(rule_id))
+         {
+-            direct.insert(rule.head);
++            direct.push(rule.head);
+         }
+         program.rules[rule_id.index()].enabled = false;
+     }
+-    direct
++    direct.sort_unstable();
++    direct.dedup();
+ }
+ 
+ /// Reconcile an exact grounded certificate after a structural program change.
+@@ -492,7 +496,7 @@
+             &index,
+             &mut certificate,
+             &mut witness_index,
+-            &direct,
++            direct.iter().copied(),
+             &mut GroundedRecomputeScratch::default(),
+         )
+     };
+@@ -671,6 +675,8 @@
+     local: LocalRecomputeScratch,
+     cone_affected: Vec<GroundedAtomId>,
+     cone_seen: HashSet<GroundedAtomId>,
++    direct: Vec<GroundedAtomId>,
++    tiny_cones_after_peak: u8,
+ }
+ 
+ /// Per-recompute compact slot space. Candidate rules retain head traversal order,
+@@ -799,6 +805,23 @@
+ }
+ 
+ impl GroundedRecomputeScratch {
++    fn trim_oversized_cone_cache(&mut self) {
++        let capacity = self.cone_seen.capacity();
++        if capacity > 4096
++            && self.cone_affected.len().saturating_mul(16) < capacity
++            && self.cone_affected.len() <= 512
++        {
++            self.tiny_cones_after_peak = self.tiny_cones_after_peak.saturating_add(1);
++            if self.tiny_cones_after_peak >= 4 {
++                self.cone_seen = HashSet::new();
++                self.cone_affected = Vec::new();
++                self.tiny_cones_after_peak = 0;
++            }
++        } else {
++            self.tiny_cones_after_peak = 0;
++        }
++    }
++
+     fn begin(&mut self, rule_count: usize, atom_count: usize) {
+         if self.generation == u32::MAX {
+             self.seen_epoch.fill(0);
+@@ -822,7 +845,7 @@
+     index: &GroundedIncidenceIndex,
+     certificate: &mut GroundedCertificate,
+     witness_index: &mut GroundedWitnessIndex,
+-    direct: &BTreeSet<GroundedAtomId>,
++    direct: impl IntoIterator<Item = GroundedAtomId>,
+     scratch: &mut GroundedRecomputeScratch,
+ ) -> GroundedWorkStats {
+     let mut stats = GroundedWorkStats::default();
+@@ -872,6 +895,7 @@
+             &mut stats,
+         );
+         scratch.cone_affected = affected;
++        scratch.trim_oversized_cone_cache();
+         return stats;
+     }
+ 
+@@ -956,20 +980,21 @@
+         }
+     }
+     scratch.cone_affected = affected;
++    scratch.trim_oversized_cone_cache();
+     stats
+ }
+ 
+ fn collect_sparse_witness_cone(
+     certificate: &GroundedCertificate,
+     witness_index: &GroundedWitnessIndex,
+-    direct: &BTreeSet<GroundedAtomId>,
++    direct: impl IntoIterator<Item = GroundedAtomId>,
+     stats: &mut GroundedWorkStats,
+     affected: &mut Vec<GroundedAtomId>,
+     seen: &mut HashSet<GroundedAtomId>,
+ ) {
+     affected.clear();
+     seen.clear();
+-    for &atom in direct {
++    for atom in direct {
+         if certificate.is_live(atom) && seen.insert(atom) {
+             affected.push(atom);
+         }
+@@ -1012,7 +1037,7 @@
+         index,
+         &mut certificate,
+         &mut witness_index,
+-        direct,
++        direct.iter().copied(),
+         &mut GroundedRecomputeScratch::default(),
+     );
+     (certificate, stats)
+@@ -1165,38 +1190,91 @@
+         let maintained = GroundedMaintenance::new(program).unwrap();
+         let mut scratch = GroundedRecomputeScratch::default();
+         let mut stats = GroundedWorkStats::default();
+-        let first = [atom(0)].into_iter().collect();
++        let first = vec![atom(0)];
+         collect_sparse_witness_cone(
+             &maintained.certificate,
+             &maintained.witness_index,
+-            &first,
++            first.iter().copied(),
+             &mut stats,
+             &mut scratch.cone_affected,
+             &mut scratch.cone_seen,
+         );
+         assert_eq!(scratch.cone_affected, [atom(0), atom(1), atom(2), atom(3), atom(4)]);
+         let capacity = scratch.cone_affected.capacity();
+-        let second = [atom(6)].into_iter().collect();
++        let second = vec![atom(6)];
+         collect_sparse_witness_cone(
+             &maintained.certificate,
+             &maintained.witness_index,
+-            &second,
++            second.iter().copied(),
+             &mut stats,
+             &mut scratch.cone_affected,
+             &mut scratch.cone_seen,
+         );
+         assert_eq!(scratch.cone_affected, [atom(6), atom(7)]);
+         assert!(scratch.cone_affected.capacity() >= capacity);
+-        let none = [atom(5)].into_iter().collect();
++        let none = vec![atom(5)];
+         collect_sparse_witness_cone(
+             &maintained.certificate,
+             &maintained.witness_index,
+-            &none,
++            none.iter().copied(),
+             &mut stats,
+             &mut scratch.cone_affected,
+             &mut scratch.cone_seen,
+         );
+         assert!(scratch.cone_affected.is_empty());
++    }
++
++    #[test]
++    fn stage16_direct_sources_reuse_storage_and_deduplicate() {
++        let atom = GroundedAtomId::new;
++        let rule = GroundedRuleId::new;
++        let program = GroundedProgram::new(
++            3,
++            [atom(0)],
++            vec![GroundedRule::new([atom(0)], atom(1))],
++        ).unwrap();
++        let mut maintenance = GroundedMaintenance::new(program).unwrap();
++        let update = GroundedUpdate {
++            remove_seeds: vec![atom(0), atom(0)],
++            disable_rules: vec![rule(0), rule(0)],
++            ..Default::default()
++        };
++        maintenance.apply_update(&update).unwrap();
++        assert_eq!(maintenance.scratch.direct, [atom(0), atom(1)]);
++        let capacity = maintenance.scratch.direct.capacity();
++        maintenance.apply_update(&update).unwrap();
++        assert!(maintenance.scratch.direct.is_empty());
++        assert_eq!(maintenance.scratch.direct.capacity(), capacity);
++        assert_eq!(check(maintenance.program(), maintenance.certificate()), Ok(()));
++    }
++
++    #[test]
++    fn stage16_cone_retention_releases_single_peak_after_four_small_cones() {
++        let atom = GroundedAtomId::new;
++        let mut scratch = GroundedRecomputeScratch::default();
++        for i in 0..8192 {
++            scratch.cone_seen.insert(atom(i));
++            scratch.cone_affected.push(atom(i));
++        }
++        let peak_capacity = scratch.cone_seen.capacity();
++        assert!(peak_capacity > 4096);
++        scratch.trim_oversized_cone_cache();
++        assert_eq!(scratch.tiny_cones_after_peak, 0);
++        for turn in 0..4 {
++            scratch.cone_seen.clear();
++            scratch.cone_seen.insert(atom(1));
++            scratch.cone_affected.clear();
++            scratch.cone_affected.push(atom(1));
++            scratch.trim_oversized_cone_cache();
++            if turn < 3 {
++                assert_eq!(scratch.cone_seen.capacity(), peak_capacity);
++            }
++        }
++        assert_eq!(scratch.cone_seen.capacity(), 0);
++        assert_eq!(scratch.cone_affected.capacity(), 0);
++        assert_eq!(scratch.tiny_cones_after_peak, 0);
++        scratch.cone_seen.insert(atom(23));
++        assert!(scratch.cone_seen.contains(&atom(23)));
+     }
+ 
+     #[test]

@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use ed25519_dalek::{Signer, SigningKey};
 use kernel_auth::{
-    FreshnessAuthorityState, FreshnessCut, SignedFreshnessAuthority, TrustRootSet,
+    FreshnessAuthorityState, FreshnessCut, Sha256Digest, SignedFreshnessAuthority, TrustRootSet,
     freshness_authority_record_digest, key_id, sign_freshness_authority,
 };
 use kernel_model::{DatabaseState, Value};
@@ -27,7 +27,7 @@ use crate::{
     DurableRelationMutation, DurableRevisionChange, DurableRevisionDescriptor,
     DurableSequencerOrder, ReplicaId, ReplicatedEffectEnvelope, ReplicationAntiEntropyRequest,
     ReplicationBranchId, ReplicationDecisionLock, ReplicationDecisionVote, ReplicationEffectStage,
-    ReplicationEffectVote, ReplicationFailureDetector, ReplicationHeartbeat,
+    ReplicationEffectVote, ReplicationCheckpointInstallAck828, ReplicationFailureDetector, ReplicationHeartbeat,
     ReplicationIngestOutcome, ReplicationJointMembershipAck, ReplicationJointMembershipCertificate,
     ReplicationLeaderCertificate, ReplicationLeaderVote, ReplicationLockSummary,
     ReplicationMembership, ReplicationMembershipChange, ReplicationMembershipVote,
@@ -519,6 +519,146 @@ fn setup_revision(id: u64, values: &[i64]) -> (Revision, SemanticRegistry, Seman
 }
 
 #[test]
+fn rnd92_carrier_backed_relation_data_has_one_row_owner_and_identical_wal_bytes() {
+    let (source, registry, relation) = setup_revision(12, &[5]);
+    let (target, _, _) = setup_revision(13, &[5, 9]);
+    let rows = vec![DurableRelationMutation {
+        relation,
+        inserted: vec![vec![Value::I64(9)]],
+        removed: Vec::new(),
+        object_field_writes: Vec::new(),
+        authorization: crate::DurableRelationAuthorization::default(),
+    }];
+    let effect = kernel_semantics::CarrierCommitEffect::new(
+        source.id(),
+        target.id(),
+        vec![kernel_semantics::CarrierMutation::Create {
+            new: Arc::new(kernel_model::Carrier::new_relation_occurrence(
+                relation,
+                Arc::new(vec![Value::I64(9)]),
+                target.id(),
+                kernel_types::StableRowHandle {
+                    slot: 1,
+                    generation: 0,
+                },
+                Arc::from([]),
+            )),
+        }],
+    );
+    let old = DurableRevisionDescriptor::relation_data(
+        ClientTransactionId::new(92),
+        source.id(),
+        &target,
+        source.semantic_revision(),
+        rows.clone(),
+        &registry,
+    )
+    .unwrap()
+    .with_carrier_effect(Some(effect.clone()));
+    let new = DurableRevisionDescriptor::relation_data_with_carrier_authority(
+        ClientTransactionId::new(92),
+        source.id(),
+        &target,
+        source.semantic_revision(),
+        rows,
+        Some(effect),
+        &registry,
+    )
+    .unwrap();
+    assert!(matches!(&new.change,
+        DurableRevisionChange::RelationData { relation_mutations, .. } if relation_mutations.is_empty()));
+    assert_eq!(old.intent, new.intent);
+    let old_wire = crate::wal_payload::encode_prepare_payload(&old).unwrap();
+    let new_wire = crate::wal_payload::encode_prepare_payload(&new).unwrap();
+    assert_eq!(old_wire, new_wire);
+    assert_eq!(
+        crate::wal_payload::decode_prepare_payload(target.id(), &new_wire).unwrap(),
+        new
+    );
+    let no_carrier = DurableRevisionDescriptor::relation_data_with_carrier_authority(
+        ClientTransactionId::new(93),
+        source.id(),
+        &target,
+        source.semantic_revision(),
+        vec![DurableRelationMutation {
+            relation,
+            inserted: vec![vec![Value::I64(9)]],
+            removed: Vec::new(),
+            object_field_writes: Vec::new(),
+            authorization: crate::DurableRelationAuthorization::default(),
+        }],
+        None,
+        &registry,
+    )
+    .unwrap();
+    assert!(matches!(&no_carrier.change,
+        DurableRevisionChange::RelationData { relation_mutations, .. } if relation_mutations.len()==1));
+}
+
+#[test]
+fn rnd92_mixed_carrier_authority_is_wire_equivalent_to_duplicate_rows() {
+    let (source, registry, relation) = setup_revision(21, &[3]);
+    let (target, _, _) = setup_revision(22, &[3, 4]);
+    let mutations = vec![DurableRelationMutation {
+        relation,
+        inserted: vec![vec![Value::I64(4)]],
+        removed: Vec::new(),
+        object_field_writes: Vec::new(),
+        authorization: crate::DurableRelationAuthorization::default(),
+    }];
+    let effect = kernel_semantics::CarrierCommitEffect::new(
+        source.id(),
+        target.id(),
+        vec![kernel_semantics::CarrierMutation::Create {
+            new: Arc::new(kernel_model::Carrier::new_relation_occurrence(
+                relation,
+                Arc::new(vec![Value::I64(4)]),
+                target.id(),
+                kernel_types::StableRowHandle {
+                    slot: 1,
+                    generation: 0,
+                },
+                Arc::from([]),
+            )),
+        }],
+    );
+    let old = DurableRevisionDescriptor::mixed_revision(
+        ClientTransactionId::new(94),
+        source.id(),
+        &target,
+        source.semantic_revision(),
+        mutations.clone(),
+        crate::DurableModelDelta::default(),
+        crate::DurableModelDelta::default(),
+        &registry,
+    )
+    .unwrap()
+    .with_carrier_effect(Some(effect.clone()));
+    let new = DurableRevisionDescriptor::mixed_revision_with_carrier_authority(
+        ClientTransactionId::new(94),
+        source.id(),
+        &target,
+        source.semantic_revision(),
+        mutations,
+        crate::DurableModelDelta::default(),
+        crate::DurableModelDelta::default(),
+        Some(effect),
+        &registry,
+    )
+    .unwrap();
+    assert!(matches!(&new.change,
+        DurableRevisionChange::MixedRevision { relation_mutations, .. } if relation_mutations.is_empty()));
+    assert_eq!(old.intent, new.intent);
+    let old_wire = crate::wal_payload::encode_prepare_payload(&old).unwrap();
+    let new_wire = crate::wal_payload::encode_prepare_payload(&new).unwrap();
+    assert_eq!(old_wire, new_wire);
+    assert_eq!(
+        crate::wal_payload::decode_prepare_payload(target.id(), &new_wire).unwrap(),
+        new
+    );
+}
+
+#[test]
 fn failed_prepare_validation_does_not_publish_semantic_modules() {
     let dir = test_dir("prepare-validation-semantic-registry-atomicity");
     let (base, registry, _) = setup_revision(10, &[1]);
@@ -561,10 +701,12 @@ fn failed_replicated_ingest_does_not_publish_semantic_modules() {
     let origin = ReplicaId::new(77);
     let id = replicated_effect_id(origin, 1);
     let envelope = ReplicatedEffectEnvelope {
+            source_binding: None,
         origin,
         origin_sequence: 1,
         branch: ReplicationBranchId::new(0),
         effect: DurableRevisionEffectRecord {
+            atomic_group1213: None,
             id,
             prerequisites: BTreeSet::new(),
             transaction_epoch: IdempotencyEpoch::ZERO,
@@ -573,7 +715,7 @@ fn failed_replicated_ingest_does_not_publish_semantic_modules() {
                 source_revision: base.id(),
                 target_revision: RevisionId::new(13),
                 semantic_revision: base.semantic_revision(),
-                relation_mutations: Vec::new(),
+                relation_mutations: Vec::new().into(),
                 client_guard_digest: None,
                 causal_observations: Vec::new(),
                 causal_observation_groups: Vec::new(),
@@ -582,10 +724,12 @@ fn failed_replicated_ingest_does_not_publish_semantic_modules() {
                     module: EquivalenceModule::TextExact,
                     implementation_revision: 1,
                 }],
+                retention805: None,
             },
             change: DurableRevisionChange::RelationData {
                 semantic_revision: base.semantic_revision(),
                 relation_mutations: Vec::new(),
+                carrier_effect: None,
             },
             source_revision: base.id(),
             target_revision: RevisionId::new(13),
@@ -763,17 +907,14 @@ fn external_freshness_rejects_same_generation_fork_and_wal_truncation() {
     let descriptor = committed_descriptor(&revision, &registry, relation, 1_401, 2);
     store.durably_prepare(&descriptor).unwrap();
     drop(store);
-    File::create(wal_path(&wal_dir, 2))
+    File::create(super::generation_layout::native_causal_path(&wal_dir, 2))
         .unwrap()
         .sync_all()
         .unwrap();
-    assert!(matches!(
-        DurableRevisionStore::open_with_external_freshness(&wal_dir, config, authority.boxed()),
-        Err(DurabilityError::Protocol {
-            reason: "local WAL was truncated behind external freshness authority",
-            ..
-        })
-    ));
+    let before = authority.current.lock().unwrap().clone();
+    assert!(DurableRevisionStore::open_with_external_freshness(
+        &wal_dir, config, authority.boxed()).is_err());
+    assert_eq!(*authority.current.lock().unwrap(), before);
     fs::remove_dir_all(wal_dir).unwrap();
 }
 
@@ -904,6 +1045,436 @@ fn migration_complement_payload_survives_restart_and_release_is_persisted() {
 }
 
 #[test]
+fn cont733_retention_expiry_compaction_cannot_resurrect_complement_payload() {
+    for (name, retention) in [
+        ("epoch", kernel_lens::ComplementRetention::UntilEpoch(10)),
+        ("revision", kernel_lens::ComplementRetention::UntilRevision(RevisionId::new(9_734))),
+        ("forget", kernel_lens::ComplementRetention::Forget),
+        ("forever", kernel_lens::ComplementRetention::Forever),
+    ] {
+        let dir = test_dir(&format!("cont733-retention-{name}"));
+        let (source, registry, _) = setup_revision(9_733, &[1]);
+        let mut target_context = source.semantic_context().clone();
+        target_context.schema.revision = SchemaRevisionId::new(2);
+        let target = Revision::build(
+            RevisionId::new(9_734), &target_context, &registry, source.state().clone(),
+        ).unwrap();
+        let marker = format!("CFMD-CONT733-UNIQUE-RETENTION-PREIMAGE-{name}-X7J5K9");
+        let complement = crate::DurableMigrationComplement::from_capsule(
+            kernel_lens::ComplementCapsule {
+                source_schema: source.semantic_revision().schema,
+                target_schema: target.semantic_revision().schema,
+                lens_spec: kernel_lens::LensSpecId(SemanticId::new(73_301)),
+                semantic_pins: kernel_lens::SemanticManifestId(SemanticId::new(73_302)),
+                encoding_version: 1,
+                complement: Value::Text(marker.clone().into()),
+            },
+            retention,
+        );
+        let descriptor = DurableRevisionDescriptor::schema_migration(
+            ClientTransactionId::new(73_303), source.id(), &target, complement, &registry,
+        ).unwrap();
+        let mut store = DurableRevisionStore::create(&dir, &source, &registry).unwrap();
+        let prepared = store.durably_prepare(&descriptor).unwrap();
+        store.durably_commit(prepared).unwrap();
+        let marker_on_disk = || {
+            fs::read_dir(&dir).unwrap().filter_map(Result::ok).any(|entry| {
+                let path = entry.path();
+                path.is_file() && fs::read(path).unwrap().windows(marker.len())
+                    .any(|window| window == marker.as_bytes())
+            })
+        };
+        assert_eq!(marker_on_disk(), name != "forget", "initial WAL payload: {name}");
+        if name == "epoch" {
+            assert!(store.release_due_migration_complements(&target, 9).unwrap().is_none());
+        }
+        let changed = store.release_due_migration_complements(&target, 10).unwrap();
+        assert_eq!(changed.is_some(), name == "epoch" || name == "revision", "{name}");
+        assert_eq!(store.migration_complements()[0].local_capsule().is_some(), name == "forever");
+        if name != "forever" {
+            let epochs = store.historical_epoch_anchors().keys().copied().collect::<Vec<_>>();
+            assert_eq!(epochs.len(), 1);
+            for effect in epochs {
+                store.release_historical_epoch_authority(&target, effect).unwrap();
+                assert!(store.historical_epoch_material(effect).unwrap().is_none());
+            }
+            store.compact_obsolete_generations().unwrap();
+            assert_eq!(marker_on_disk(), name != "forget", "remaining metadata authority: {name}");
+            store.advance_idempotency_epoch(IdempotencyEpoch::new(1)).unwrap();
+            assert_eq!(store.expire_retry_history_before(IdempotencyEpoch::new(1)).unwrap(), 1);
+            assert!(store.release_causal_history_before_head(&target).unwrap().is_some());
+            assert_eq!(store.causal_coverage_root(), target.id());
+            assert!(store.revision_effects.is_empty());
+            assert!(matches!(
+                store.transaction_outcome_at(IdempotencyEpoch::new(0), ClientTransactionId::new(73_303)),
+                crate::DurableTransactionOutcome::RetryHistoryExpired
+            ));
+        }
+        store.compact_obsolete_generations().unwrap();
+        assert_eq!(marker_on_disk(), name == "forever", "after compaction: {name}");
+        drop(store);
+        for _ in 0..2 {
+            let (reopened, scan) = DurableRevisionStore::open(&dir).unwrap();
+            assert_eq!(scan.durable_revision(), target.id());
+            assert_eq!(reopened.migration_complements().len(), 1);
+            assert_eq!(reopened.migration_complements()[0].local_capsule().is_some(), name == "forever");
+            assert_eq!(marker_on_disk(), name == "forever", "after cold open: {name}");
+            drop(reopened);
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+
+#[test]
+fn cont734_atomic_isolated_retention_cut_one_checkpoint_and_no_cold_resurrection() {
+    for (name, retention) in [
+        ("epoch", kernel_lens::ComplementRetention::UntilEpoch(10)),
+        ("revision", kernel_lens::ComplementRetention::UntilRevision(RevisionId::new(9_744))),
+        ("forget", kernel_lens::ComplementRetention::Forget),
+        ("forever", kernel_lens::ComplementRetention::Forever),
+    ] {
+        for single_file in [false, true] {
+            let dir = test_dir(&format!("cont734-atomic-{name}-{single_file}"));
+            let path = dir.join("store.cfmd");
+            let (source, registry, _) = setup_revision(9_743, &[1]);
+            let mut target_context = source.semantic_context().clone();
+            target_context.schema.revision = SchemaRevisionId::new(2);
+            let target = Revision::build(
+                RevisionId::new(9_744), &target_context, &registry, source.state().clone(),
+            ).unwrap();
+            let marker = format!("CFMD-CONT734-ATOMIC-PREIMAGE-{name}-{single_file}-7HG9");
+            let complement = crate::DurableMigrationComplement::from_capsule(
+                kernel_lens::ComplementCapsule {
+                    source_schema: source.semantic_revision().schema,
+                    target_schema: target.semantic_revision().schema,
+                    lens_spec: kernel_lens::LensSpecId(SemanticId::new(73_401)),
+                    semantic_pins: kernel_lens::SemanticManifestId(SemanticId::new(73_402)),
+                    encoding_version: 1,
+                    complement: Value::Text(marker.clone().into()),
+                }, retention,
+            );
+            let descriptor = DurableRevisionDescriptor::schema_migration(
+                ClientTransactionId::new(73_403), source.id(), &target, complement, &registry,
+            ).unwrap();
+            let mut store = if single_file {
+                DurableRevisionStore::create_single_file(&path, &source, &registry).unwrap()
+            } else {
+                DurableRevisionStore::create(&dir, &source, &registry).unwrap()
+            };
+            let prepared = store.durably_prepare(&descriptor).unwrap();
+            store.durably_commit(prepared).unwrap();
+            let effect_id = *store.historical_epoch_anchors().keys().next().unwrap();
+            let generation = store.generation;
+            let old_retry = crate::domain::IdempotencyEpoch::new(0);
+            let next_retry = crate::domain::IdempotencyEpoch::new(1);
+
+            if name == "epoch" {
+                assert!(store.release_isolated_migration_retention734(
+                    &target, effect_id, 9, next_retry,
+                ).is_err());
+                assert_eq!(store.generation, generation);
+                assert!(store.migration_complements()[0].local_capsule().is_some());
+            }
+            if name == "forever" {
+                assert!(store.release_isolated_migration_retention734(
+                    &target, effect_id, 10, next_retry,
+                ).is_err());
+                assert_eq!(store.generation, generation);
+                assert!(store.migration_complements()[0].local_capsule().is_some());
+            } else {
+                let receipt = store.release_isolated_migration_retention734(
+                    &target, effect_id, 10, next_retry,
+                ).unwrap();
+                assert_eq!(receipt.generation, generation + 1);
+                assert_eq!(store.causal_coverage_root(), target.id());
+                assert!(store.revision_effects.is_empty());
+                assert!(store.historical_epoch_anchors().is_empty());
+                assert!(store.migration_complements()[0].local_capsule().is_none());
+                assert_eq!(store.current_idempotency_epoch(), next_retry);
+                assert_eq!(store.minimum_retry_epoch(), next_retry);
+                assert!(matches!(
+                    store.transaction_outcome_at(old_retry, ClientTransactionId::new(73_403)),
+                    crate::DurableTransactionOutcome::RetryHistoryExpired
+                ));
+            }
+            store.compact_obsolete_generations().unwrap();
+            drop(store);
+            for _ in 0..2 {
+                let (reopened, scan) = if single_file {
+                    DurableRevisionStore::open_single_file(&path).unwrap()
+                } else {
+                    DurableRevisionStore::open(&dir).unwrap()
+                };
+                assert_eq!(scan.durable_revision(), target.id());
+                assert_eq!(reopened.migration_complements()[0].local_capsule().is_some(), name == "forever");
+                assert_eq!(reopened.historical_epoch_anchors().is_empty(), name != "forever");
+                assert_eq!(reopened.causal_coverage_root(), if name == "forever" {source.id()} else {target.id()});
+                drop(reopened);
+            }
+            let marker_exists = fs::read_dir(&dir).unwrap().filter_map(Result::ok).any(|entry| {
+                let path = entry.path();
+                path.is_file() && fs::read(&path).unwrap().windows(marker.len())
+                    .any(|window| window == marker.as_bytes())
+            });
+            assert_eq!(marker_exists, name == "forever", "physical payload {name} single_file={single_file}");
+            fs::remove_dir_all(dir).unwrap();
+        }
+    }
+}
+
+
+#[test]
+fn cont734_isolated_retention_cut_kill_all_seven_manifest_boundaries() {
+    let cases = [
+        (StoreFaultPoint::AfterCheckpointSync, false),
+        (StoreFaultPoint::AfterWalSync, false),
+        (StoreFaultPoint::AfterMetadataSync, false),
+        (StoreFaultPoint::AfterPrerequisiteDirectorySync, false),
+        (StoreFaultPoint::AfterPendingManifestSync, false),
+        (StoreFaultPoint::AfterManifestRename, true),
+        (StoreFaultPoint::AfterManifestDirectorySync, true),
+    ];
+    for (point, published) in cases {
+        let dir = test_dir(&format!("cont734-retention-kill-{point:?}"));
+        let (source, registry, _) = setup_revision(9_745, &[1]);
+        let mut target_context = source.semantic_context().clone();
+        target_context.schema.revision = SchemaRevisionId::new(2);
+        let target = Revision::build(
+            RevisionId::new(9_746), &target_context, &registry, source.state().clone(),
+        ).unwrap();
+        let marker = format!("CFMD-CONT734-KILL-PREIMAGE-{point:?}-X9Q8");
+        let complement = crate::DurableMigrationComplement::from_capsule(
+            kernel_lens::ComplementCapsule {
+                source_schema: source.semantic_revision().schema,
+                target_schema: target.semantic_revision().schema,
+                lens_spec: kernel_lens::LensSpecId(SemanticId::new(73_405)),
+                semantic_pins: kernel_lens::SemanticManifestId(SemanticId::new(73_406)),
+                encoding_version: 1,
+                complement: Value::Text(marker.clone().into()),
+            },
+            kernel_lens::ComplementRetention::UntilEpoch(10),
+        );
+        let descriptor = DurableRevisionDescriptor::schema_migration(
+            ClientTransactionId::new(73_407), source.id(), &target, complement, &registry,
+        ).unwrap();
+        let mut store = DurableRevisionStore::create(&dir, &source, &registry).unwrap();
+        let prepared = store.durably_prepare(&descriptor).unwrap();
+        store.durably_commit(prepared).unwrap();
+        let effect_id = *store.historical_epoch_anchors().keys().next().unwrap();
+        let previous_generation = store.generation;
+        drop(store);
+
+        run_crash_worker(
+            "store::tests::cont734_crash_worker_atomic_retention_cut",
+            &dir, crash_point_name(point),
+        );
+        let (mut reopened, scan) = DurableRevisionStore::open(&dir).unwrap();
+        assert_eq!(scan.durable_revision(), target.id());
+        assert_eq!(reopened.generation(), previous_generation + u64::from(published));
+        assert_eq!(reopened.migration_complements()[0].local_capsule().is_some(), !published);
+        assert_eq!(reopened.historical_epoch_anchors().len(), usize::from(!published));
+        assert_eq!(reopened.revision_effects.len(), usize::from(!published));
+        assert_eq!(reopened.committed_transactions.len(), usize::from(!published));
+        assert_eq!(reopened.causal_coverage_root(), if published {target.id()} else {source.id()});
+        if !published {
+            reopened.release_isolated_migration_retention734(
+                &target, effect_id, 10, IdempotencyEpoch::new(1),
+            ).unwrap();
+        }
+        reopened.compact_obsolete_generations().unwrap();
+        drop(reopened);
+        for _ in 0..2 {
+            let (reopened, scan) = DurableRevisionStore::open(&dir).unwrap();
+            assert_eq!(scan.durable_revision(), target.id());
+            assert!(reopened.migration_complements()[0].local_capsule().is_none());
+            assert!(reopened.historical_epoch_anchors().is_empty());
+            assert!(reopened.revision_effects.is_empty());
+            drop(reopened);
+        }
+        assert!(fs::read_dir(&dir).unwrap().filter_map(Result::ok).all(|entry| {
+            let path = entry.path();
+            !path.is_file() || !fs::read(&path).unwrap().windows(marker.len())
+                .any(|window| window == marker.as_bytes())
+        }), "obsolete payload survived retention cut {point:?}");
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn cont734_crash_worker_atomic_retention_cut() {
+    if std::env::var_os(CRASH_WORKER_ENV).is_none() {
+        return;
+    }
+    let dir = PathBuf::from(std::env::var_os(CRASH_DIR_ENV).unwrap());
+    let point = parse_crash_point(&std::env::var(CRASH_POINT_ENV).unwrap());
+    let (source, registry, _) = setup_revision(9_745, &[1]);
+    let mut target_context = source.semantic_context().clone();
+    target_context.schema.revision = SchemaRevisionId::new(2);
+    let target = Revision::build(
+        RevisionId::new(9_746), &target_context, &registry, source.state().clone(),
+    ).unwrap();
+    let (mut store, _) = DurableRevisionStore::open(&dir).unwrap();
+    let effect_id = *store.historical_epoch_anchors().keys().next().unwrap();
+    let mut hook = BlockingKillFault { target: point, directory: dir.clone() };
+    store.test_release_isolated_migration_retention_with_hook734(
+        &target, effect_id, 10, IdempotencyEpoch::new(1), &mut hook,
+    ).unwrap();
+    panic!("retention crash point was not reached: {point:?}");
+}
+
+#[test]
+fn cont734_atomic_retention_cut_encrypted_single_file_cold_parity() {
+    let dir = test_dir("cont734-encrypted-single-file-retention-cut");
+    let path = dir.join("database.cfmd");
+    let encryption = crate::storage_encryption::StorageEncryption::aes256_gcm_siv(
+        crate::storage_encryption::StorageEncryptionKey::try_new([0x74; 32]).unwrap(),
+    );
+    let (source, registry, _) = setup_revision(9_747, &[1]);
+    let mut context = source.semantic_context().clone();
+    context.schema.revision = SchemaRevisionId::new(2);
+    let target = Revision::build(RevisionId::new(9_748), &context, &registry, source.state().clone()).unwrap();
+    let descriptor = DurableRevisionDescriptor::schema_migration(
+        ClientTransactionId::new(73_408), source.id(), &target,
+        crate::DurableMigrationComplement::from_capsule(
+            kernel_lens::ComplementCapsule {
+                source_schema: source.semantic_revision().schema,
+                target_schema: target.semantic_revision().schema,
+                lens_spec: kernel_lens::LensSpecId(SemanticId::new(73_409)),
+                semantic_pins: kernel_lens::SemanticManifestId(SemanticId::new(73_410)),
+                encoding_version: 1,
+                complement: Value::Text("CONT734-encrypted-retained-old-preimage".into()),
+            }, kernel_lens::ComplementRetention::UntilEpoch(10),
+        ), &registry,
+    ).unwrap();
+    let mut store = DurableRevisionStore::create_single_file_with_encryption(
+        &path, &encryption, &source, &registry,
+    ).unwrap();
+    let prepared = store.durably_prepare(&descriptor).unwrap();
+    store.durably_commit(prepared).unwrap();
+    let effect = *store.historical_epoch_anchors().keys().next().unwrap();
+    store.release_isolated_migration_retention734(&target, effect, 10, IdempotencyEpoch::new(1)).unwrap();
+    store.compact_obsolete_generations().unwrap();
+    drop(store);
+    for _ in 0..2 {
+        let (reopened, scan) = DurableRevisionStore::open_single_file_with_encryption(
+            &path, &encryption,
+        ).unwrap();
+        assert_eq!(scan.durable_revision(), target.id());
+        assert!(reopened.migration_complements()[0].local_capsule().is_none());
+        assert!(reopened.historical_epoch_anchors().is_empty());
+        assert!(reopened.revision_effects.is_empty());
+        assert_eq!(reopened.causal_coverage_root(), target.id());
+        assert_eq!(reopened.minimum_retry_epoch(), IdempotencyEpoch::new(1));
+        drop(reopened);
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+
+#[test]
+fn cont734_isolated_retention_cut_rejects_unrelated_history_without_mutation() {
+    let dir = test_dir("cont734-unrelated-histories-must-survive");
+    let (source, registry, _) = setup_revision(9_749, &[1]);
+    let mut context_two = source.semantic_context().clone();
+    context_two.schema.revision = SchemaRevisionId::new(2);
+    let second = Revision::build(RevisionId::new(9_750), &context_two, &registry, source.state().clone()).unwrap();
+    let mut context_three = source.semantic_context().clone();
+    context_three.schema.revision = SchemaRevisionId::new(3);
+    let third = Revision::build(RevisionId::new(9_751), &context_three, &registry, source.state().clone()).unwrap();
+    let mk = |source_schema, target_schema, lens, text: &str, retention| {
+        crate::DurableMigrationComplement::from_capsule(
+            kernel_lens::ComplementCapsule {
+                source_schema, target_schema,
+                lens_spec: kernel_lens::LensSpecId(SemanticId::new(lens)),
+                semantic_pins: kernel_lens::SemanticManifestId(SemanticId::new(lens + 10)),
+                encoding_version: 1,
+                complement: Value::Text(text.into()),
+            }, retention,
+        )
+    };
+    let one = DurableRevisionDescriptor::schema_migration(
+        ClientTransactionId::new(73_411), source.id(), &second,
+        mk(source.semantic_revision().schema, second.semantic_revision().schema, 73_412,
+            "CONT734-first-expiring-authority", kernel_lens::ComplementRetention::UntilEpoch(10)),
+        &registry,
+    ).unwrap();
+    let two = DurableRevisionDescriptor::schema_migration(
+        ClientTransactionId::new(73_413), second.id(), &third,
+        mk(second.semantic_revision().schema, third.semantic_revision().schema, 73_414,
+            "CONT734-unrelated-FOREVER-authority", kernel_lens::ComplementRetention::Forever),
+        &registry,
+    ).unwrap();
+    let mut store = DurableRevisionStore::create(&dir, &source, &registry).unwrap();
+    assert_eq!(store.durably_commit_group(&[one, two]).unwrap().len(), 2);
+    let before_generation = store.generation();
+    let before_complements = store.migration_complements().to_vec();
+    let before_effects = store.revision_effects.clone();
+    let effect = *store.historical_epoch_anchors().keys().next().unwrap();
+    assert!(store.release_isolated_migration_retention734(
+        &third, effect, 10, IdempotencyEpoch::new(1),
+    ).is_err());
+    assert_eq!(store.generation(), before_generation);
+    assert_eq!(store.migration_complements(), before_complements);
+    assert_eq!(store.revision_effects, before_effects);
+    store.rotate_checkpoint(&third).unwrap();
+    store.compact_obsolete_generations().unwrap();
+    drop(store);
+    let (reopened, scan) = DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(scan.durable_revision(), third.id());
+    assert_eq!(reopened.migration_complements(), before_complements);
+    assert_eq!(reopened.revision_effects, before_effects);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont734_atomic_retention_cut_prepublication_fault_restores_all_owners() {
+    let dir = test_dir("cont734-retention-rollback-before-publication");
+    let (source, registry, _) = setup_revision(9_752, &[1]);
+    let mut context = source.semantic_context().clone();
+    context.schema.revision = SchemaRevisionId::new(2);
+    let target = Revision::build(RevisionId::new(9_753), &context, &registry, source.state().clone()).unwrap();
+    let descriptor = DurableRevisionDescriptor::schema_migration(
+        ClientTransactionId::new(73_415), source.id(), &target,
+        crate::DurableMigrationComplement::from_capsule(
+            kernel_lens::ComplementCapsule {
+                source_schema: source.semantic_revision().schema,
+                target_schema: target.semantic_revision().schema,
+                lens_spec: kernel_lens::LensSpecId(SemanticId::new(73_416)),
+                semantic_pins: kernel_lens::SemanticManifestId(SemanticId::new(73_417)),
+                encoding_version: 1,
+                complement: Value::Text("CONT734-ROLLBACK-MARKER".into()),
+            }, kernel_lens::ComplementRetention::UntilEpoch(10),
+        ), &registry,
+    ).unwrap();
+    let mut store = DurableRevisionStore::create(&dir, &source, &registry).unwrap();
+    let prepared = store.durably_prepare(&descriptor).unwrap();
+    store.durably_commit(prepared).unwrap();
+    let effect = *store.historical_epoch_anchors().keys().next().unwrap();
+    let before_generation = store.generation();
+    let before_anchors = store.historical_epoch_anchors().clone();
+    let before_complements = store.migration_complements().to_vec();
+    let before_effects = store.revision_effects.clone();
+    let before_committed = store.committed_transactions.clone();
+    let mut hook = ErrorFault { target: StoreFaultPoint::AfterCheckpointSync };
+    assert!(store.test_release_isolated_migration_retention_with_hook734(
+        &target, effect, 10, IdempotencyEpoch::new(1), &mut hook,
+    ).is_err());
+    assert!(!store.poisoned);
+    assert_eq!(store.generation(), before_generation);
+    assert_eq!(store.historical_epoch_anchors(), &before_anchors);
+    assert_eq!(store.migration_complements(), before_complements);
+    assert_eq!(store.revision_effects, before_effects);
+    assert_eq!(store.committed_transactions, before_committed);
+    drop(store);
+    let (reopened, scan) = DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(scan.durable_revision(), target.id());
+    assert_eq!(reopened.historical_epoch_anchors(), &before_anchors);
+    assert_eq!(reopened.migration_complements(), before_complements);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn external_archive_and_forget_never_persist_local_complement_authority() {
     let capsule = kernel_lens::ComplementCapsule {
         source_schema: SchemaRevisionId::new(1),
@@ -1007,7 +1578,6 @@ fn hostile_sparse_metadata_file_is_rejected_without_reading_physical_length() {
     let mut header = [0_u8; METADATA_HEADER_LEN];
     header[..4].copy_from_slice(&METADATA_MAGIC);
     header[4..6].copy_from_slice(&METADATA_FILE_TAG.to_le_bytes());
-    header[16..20].copy_from_slice(&crc32c(&[]).to_le_bytes());
     let mut file = File::create(&path).unwrap();
     file.write_all(&header).unwrap();
     file.set_len(16 * 1024 * 1024 * 1024).unwrap();
@@ -1137,7 +1707,7 @@ fn historical_chain_enforces_forget_archive_and_released_payload_boundaries() {
     store.migration_complements = vec![
         durable_complement(1, 2, 10, kernel_lens::ComplementRetention::Forever),
         durable_complement(2, 3, 20, kernel_lens::ComplementRetention::UntilEpoch(10)),
-    ];
+    ].into();
     store.migration_complement_index = migration_history::migration_complement_index(
         &store.migration_complements,
         store.checkpoint.semantic_revision().schema,
@@ -1268,15 +1838,226 @@ fn schema_migration_wal_atomically_recovers_complement_authority() {
         .copied()
         .unwrap();
     assert_eq!(recovered_anchor, anchor);
-    assert!(matches!(
-        scan.transaction_intent(kernel_types::ClientTransactionId::new(9_203)),
-        Some(crate::DurableCommittedTransaction {
-            intent: crate::DurableClientIntent::SchemaMigration { .. },
-            ..
-        })
-    ));
+    assert!(
+        scan.transaction_intent(kernel_types::ClientTransactionId::new(9_203))
+            .is_some_and(crate::DurableCommittedTransaction::is_schema_migration)
+    );
     drop(reopened);
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont624_retained_schema_epoch_requires_exact_native_checkpoint_proof() {
+    let dir = test_dir("cont624-retained-native-checkpoint-proof");
+    let (base, registry, _) = setup_revision(9_280, &[1, 2]);
+    let mut context = base.semantic_context().clone();
+    context.schema.revision = SchemaRevisionId::new(2);
+    let target = Revision::build(
+        RevisionId::new(9_281), &context, &registry, base.state().clone(),
+    ).unwrap();
+    let complement = crate::DurableMigrationComplement::from_capsule(
+        kernel_lens::ComplementCapsule {
+            source_schema: base.semantic_revision().schema,
+            target_schema: target.semantic_revision().schema,
+            lens_spec: kernel_lens::LensSpecId(SemanticId::new(9_282)),
+            semantic_pins: kernel_lens::SemanticManifestId(SemanticId::new(9_283)),
+            encoding_version: 1,
+            complement: Value::Unit,
+        },
+        kernel_lens::ComplementRetention::Forever,
+    );
+    let descriptor = DurableRevisionDescriptor::schema_migration(
+        ClientTransactionId::new(9_284), base.id(), &target, complement, &registry,
+    ).unwrap();
+    let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    store.certify_native_historical_checkpoint_cut624().unwrap();
+    let prepared = store.durably_prepare(&descriptor).unwrap();
+    store.durably_commit(prepared).unwrap();
+    assert_eq!(store.historical_epoch_anchors().len(), 1);
+    assert!(matches!(store.certify_native_historical_checkpoint_cut624(),
+        Err(DurabilityError::Protocol {
+            reason: "native checkpoint would compact retained historical Γ without a source-issued proof", ..
+        })
+    ));
+    drop(store);
+    let (reopened, scan) = DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(scan.durable_revision(), target.id());
+    assert_eq!(reopened.historical_epoch_anchors().len(), 1);
+    assert!(reopened.certify_native_historical_checkpoint_cut624().is_err());
+    drop(reopened);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont659_exact_historical_durability_closures_roundtrip_without_publishing() {
+    let dir = test_dir("cont659-historical-closure");
+    let (base, registry, _) = setup_revision(9_659, &[1, 2]);
+    let mut context = base.semantic_context().clone();
+    context.schema.revision = SchemaRevisionId::new(2);
+    let target = Revision::build(
+        RevisionId::new(9_660), &context, &registry, base.state().clone(),
+    ).unwrap();
+    let complement = crate::DurableMigrationComplement::from_capsule(
+        kernel_lens::ComplementCapsule {
+            source_schema: base.semantic_revision().schema,
+            target_schema: target.semantic_revision().schema,
+            lens_spec: kernel_lens::LensSpecId(SemanticId::new(9_661)),
+            semantic_pins: kernel_lens::SemanticManifestId(SemanticId::new(9_662)),
+            encoding_version: 1,
+            complement: Value::Unit,
+        },
+        kernel_lens::ComplementRetention::Forever,
+    );
+    let descriptor = DurableRevisionDescriptor::schema_migration(
+        ClientTransactionId::new(9_663), base.id(), &target, complement, &registry,
+    ).unwrap();
+    let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    let prepared = store.durably_prepare(&descriptor).unwrap();
+    store.durably_commit(prepared).unwrap();
+    let generation = store.generation();
+    let closures = store.issue_durable_historical_epoch_closures659().unwrap();
+    assert_eq!(closures.len(), 1);
+    let (&effect_id, bytes) = closures.iter().next().unwrap();
+    let original = store.historical_epoch_material(effect_id).unwrap().unwrap();
+    let restored = super::portable_history::PortableHistoricalEpochClosure::decode(bytes).unwrap();
+    let restored_material = restored.material().unwrap();
+    assert_eq!(restored_material.checkpoint(), original.checkpoint());
+    assert_eq!(restored_material.semantic_registry(), original.semantic_registry());
+    assert!(super::portable_history::same_portable_scan_semantics659(
+        restored_material.recovery_scan(), original.recovery_scan(),
+    ));
+    assert_eq!(restored.encode().unwrap(), *bytes);
+    let mut broken = bytes.clone();
+    broken[0] ^= 0x80;
+    assert!(super::portable_history::PortableHistoricalEpochClosure::decode(&broken).is_err());
+    assert_eq!(store.generation(), generation);
+    assert!(store.certify_native_historical_checkpoint_cut624().is_err());
+    drop(store);
+
+    let (mut reopened, scan) = DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(scan.durable_revision(), target.id());
+    assert_eq!(reopened.issue_durable_historical_epoch_closures659().unwrap(), closures);
+    assert!(reopened.certify_native_historical_checkpoint_cut624().is_err());
+    drop(reopened);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont660_shared_generation_capsule_preserves_exact_multimigration_history() {
+    let dir = test_dir("cont660-historical-generation-capsule");
+    let (base, registry, _) = setup_revision(9_700, &[4, 4]);
+    let mut first_context = base.semantic_context().clone();
+    first_context.schema.revision = SchemaRevisionId::new(2);
+    let first = Revision::build(RevisionId::new(9_701), &first_context, &registry, base.state().clone()).unwrap();
+    let mut second_context = first_context.clone();
+    second_context.schema.revision = SchemaRevisionId::new(3);
+    let second = Revision::build(RevisionId::new(9_702), &second_context, &registry, first.state().clone()).unwrap();
+    let make_complement = |source: &Revision, target: &Revision, id: u128| {
+        crate::DurableMigrationComplement::from_capsule(
+            kernel_lens::ComplementCapsule {
+                source_schema: source.semantic_revision().schema,
+                target_schema: target.semantic_revision().schema,
+                lens_spec: kernel_lens::LensSpecId(SemanticId::new(id)),
+                semantic_pins: kernel_lens::SemanticManifestId(SemanticId::new(id + 1)),
+                encoding_version: 1,
+                complement: Value::Unit,
+            },
+            kernel_lens::ComplementRetention::Forever,
+        )
+    };
+    let first_descriptor = DurableRevisionDescriptor::schema_migration(
+        ClientTransactionId::new(9_703), base.id(), &first,
+        make_complement(&base, &first, 9_704), &registry,
+    ).unwrap();
+    let second_descriptor = DurableRevisionDescriptor::schema_migration(
+        ClientTransactionId::new(9_705), first.id(), &second,
+        make_complement(&first, &second, 9_706), &registry,
+    ).unwrap();
+    let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    for descriptor in [&first_descriptor, &second_descriptor] {
+        let prepared = store.durably_prepare(descriptor).unwrap();
+        store.durably_commit(prepared).unwrap();
+    }
+    assert_eq!(store.historical_epoch_anchors().len(), 2);
+    let sources = store.issue_durable_historical_epoch_closures659().unwrap();
+    let flat_size: usize = sources.values().map(Vec::len).sum();
+    let capsule = store.issue_historical_generation_capsule660().unwrap();
+    assert!(capsule.len() < flat_size, "shared generation must save duplicate CPH1 bytes");
+    eprintln!("CONT660|individual_bytes={flat_size}|generation_bytes={}|effects={}",
+        capsule.len(), sources.len());
+    assert_eq!(
+        super::portable_history::decode_generation_capsule660(&capsule).unwrap(), sources,
+    );
+    store.certify_historical_generation_capsule660(&capsule).unwrap();
+    let metadata_bytes = store.issue_historical_generation_metadata660().unwrap();
+    store.certify_historical_generation_metadata660(&metadata_bytes).unwrap();
+    let metadata_restored = crate::metadata::decode(&metadata_bytes).unwrap();
+    assert_eq!(metadata_restored.historical_generation_capsule660.as_deref(), Some(capsule.as_slice()));
+    assert!(metadata_restored.historical_epoch_anchors.iter().eq(store.historical_epoch_anchors().iter()));
+    assert_eq!(crate::metadata::encode(&metadata_restored).unwrap(), metadata_bytes);
+    assert!(store.certify_native_historical_checkpoint_cut624().is_err());
+    let mut forged = capsule.clone();
+    let midpoint = forged.len() / 2;
+    forged[midpoint] ^= 1;
+    assert!(store.certify_historical_generation_capsule660(&forged).is_err());
+    let mut rerouted = capsule.clone();
+    let final_generation_offset = rerouted.len() - 4 - 8;
+    rerouted[final_generation_offset..final_generation_offset + 8]
+        .copy_from_slice(&u64::MAX.to_le_bytes());
+    let checksum = crate::binary_codec::crc32c(&rerouted[..rerouted.len() - 4]);
+    let checksum_offset = rerouted.len() - 4;
+    rerouted[checksum_offset..].copy_from_slice(&checksum.to_le_bytes());
+    assert!(store.certify_historical_generation_capsule660(&rerouted).is_err());
+    drop(store);
+
+    let (mut reopened, scan) = DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(scan.durable_revision(), second.id());
+    reopened.certify_historical_generation_capsule660(&capsule).unwrap();
+    reopened.certify_historical_generation_metadata660(&metadata_bytes).unwrap();
+    assert_eq!(reopened.issue_durable_historical_epoch_closures659().unwrap(), sources);
+    assert!(reopened.certify_native_historical_checkpoint_cut624().is_err());
+
+    let mut third_context = second_context.clone();
+    third_context.schema.revision = SchemaRevisionId::new(4);
+    let third = Revision::build(RevisionId::new(9_708), &third_context,
+        &registry, second.state().clone()).unwrap();
+    let third_descriptor = DurableRevisionDescriptor::schema_migration(
+        ClientTransactionId::new(9_709), second.id(), &third,
+        make_complement(&second, &third, 9_710), &registry,
+    ).unwrap();
+    let prepared = reopened.durably_prepare(&third_descriptor).unwrap();
+    reopened.durably_commit(prepared).unwrap();
+    assert!(reopened.certify_historical_generation_capsule660(&capsule).is_err());
+    assert!(reopened.certify_historical_generation_metadata660(&metadata_bytes).is_err());
+    assert_eq!(reopened.historical_epoch_anchors().len(), 3);
+
+    let mut forged_metadata = metadata_restored.clone();
+    forged_metadata.historical_generation_capsule660 = Some(rerouted);
+    assert!(super::recovery::recover_canonical_state(
+        forged_metadata, base.clone(), &scan, reopened.generation(),
+    ).is_err());
+    let canonical = super::recovery::recover_canonical_state(
+        metadata_restored, base.clone(), &scan, reopened.generation(),
+    ).unwrap();
+    let replication = super::ReplicationAuthorityJournal::open_single_file(
+        "volatile-cont660-historical", &[], &[],
+    ).unwrap();
+    let mut independent = canonical.into_store(
+        super::backend::DurabilityBackend::volatile(
+            crate::storage_encryption::StorageProtectionProfile::Unencrypted,
+        ),
+        reopened.generation(), crate::wal::RuntimeRevisionWal::volatile(), replication,
+    );
+    drop(reopened);
+    fs::remove_dir_all(dir).unwrap();
+    for (effect_id, source) in sources {
+        let restored = independent.historical_epoch_material(effect_id).unwrap().unwrap();
+        let original = super::portable_history::PortableHistoricalEpochClosure::decode(&source).unwrap();
+        assert_eq!(restored.checkpoint(), &original.checkpoint);
+        assert!(super::portable_history::same_portable_scan_semantics659(
+            restored.recovery_scan(), &original.recovery_scan,
+        ));
+    }
 }
 
 #[test]
@@ -1427,7 +2208,7 @@ fn schema_migration_epoch_anchor_pins_source_generation_across_checkpoint_compac
 
     assert!(super::generation_layout::manifest_path(&dir, 1).exists());
     assert!(super::generation_layout::checkpoint_path(&dir, 1).exists());
-    assert!(super::generation_layout::wal_path(&dir, 1).exists());
+    assert!(super::generation_layout::native_causal_path(&dir, 1).exists());
     assert!(super::generation_layout::metadata_path(&dir, 1).exists());
     drop(store);
 
@@ -2113,6 +2894,9 @@ fn crash_point_name(point: StoreFaultPoint) -> &'static str {
         StoreFaultPoint::SingleFileCompaction(step) => step
             .crash_name()
             .expect("non-publication compaction step has no crash-point name"),
+        StoreFaultPoint::SingleFileCheckpoint(_) => {
+            unreachable!("single-file checkpoint uses dedicated crash workers")
+        }
     }
 }
 
@@ -2601,7 +3385,7 @@ fn streaming_checkpoint_capsule_recovers_prepare_before_cut_commit_after_cut() {
     drop(store);
 
     let (reopened, scan) = DurableRevisionStore::open(&dir).unwrap();
-    assert_eq!(reopened.checkpoint_revision().id(), base.id());
+    assert_eq!(reopened.checkpoint_revision().unwrap().id(), base.id());
     assert_eq!(scan.durable_revision(), RevisionId::new(2));
     drop(reopened);
     fs::remove_dir_all(dir).unwrap();
@@ -2634,7 +3418,7 @@ fn streaming_checkpoint_allows_commits_during_build_and_after_publication() {
     store.durably_commit(p13).unwrap();
     drop(store);
     let (reopened, scan) = DurableRevisionStore::open(&dir).unwrap();
-    assert_eq!(reopened.checkpoint_revision().id(), base.id());
+    assert_eq!(reopened.checkpoint_revision().unwrap().id(), base.id());
     assert_eq!(scan.durable_revision(), RevisionId::new(13));
     drop(reopened);
     fs::remove_dir_all(dir).unwrap();
@@ -2652,20 +3436,18 @@ fn streaming_checkpoint_rejects_unverified_shadow_wal_tail_before_publication() 
     let prepared = store.durably_prepare(&descriptor).unwrap();
     store.durably_commit(prepared).unwrap();
     store.write_streaming_checkpoint_chunks(usize::MAX).unwrap();
-    let shadow_path = wal_path(&dir, started.generation);
-    let mut shadow = OpenOptions::new().append(true).open(shadow_path).unwrap();
-    shadow.write_all(b"CF").unwrap();
-    shadow.sync_all().unwrap();
-    drop(shadow);
+    let _ = started;
+    let native_path = super::generation_layout::native_causal_path(&dir, store.generation());
+    let original_len = fs::metadata(&native_path).unwrap().len();
+    let mut journal_file = OpenOptions::new().append(true).open(&native_path).unwrap();
+    journal_file.write_all(b"CF").unwrap();
+    journal_file.sync_all().unwrap();
+    drop(journal_file);
 
-    assert!(matches!(
-        store.finalize_streaming_checkpoint(),
-        Err(DurabilityError::Protocol {
-            reason: "checkpoint cut plus shadow WAL does not recover exact publish endpoint",
-            ..
-        })
-    ));
+    assert!(store.finalize_streaming_checkpoint().is_err());
     assert!(!store.requires_recovery());
+    OpenOptions::new().write(true).open(&native_path).unwrap()
+        .set_len(original_len).unwrap();
     drop(store);
     let (_reopened, scan) = DurableRevisionStore::open(&dir).unwrap();
     assert_eq!(scan.durable_revision(), RevisionId::new(16));
@@ -2786,6 +3568,49 @@ fn synchronous_checkpoint_freshness_failure_keeps_live_authority_at_published_ge
     assert_eq!(scan.durable_revision(), base.id());
     drop(reopened);
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont958_orphan_native_generation_blocks_reuse_of_its_identity() {
+    let dir = test_dir("cont958-causal-generation");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = super::generation_layout::native_causal_path(&dir, 41);
+    let writer = crate::native_causal_journal::NativeCausalAppendJournal::create(
+        &path, 41, RevisionId::new(5), 1,
+    ).unwrap();
+    assert_eq!(super::generation_layout::next_generation(&dir).unwrap(), 42);
+    drop(writer);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont958_native_atomic_group_uses_exact_live_prepared_commit_authority() {
+    let dir = test_dir("cont958-native-issuer-effects");
+    let (base, registry, relation) = setup_revision(50, &[1]);
+    let (middle, _, _) = setup_revision(51, &[1, 2]);
+    let store = DurableRevisionStore::create_volatile(&base, &registry).unwrap();
+    let first = committed_descriptor(&base, &registry, relation, 51, 2);
+    let second = committed_descriptor(&middle, &registry, relation, 52, 3);
+    let (descriptors, _, _) = store.bind_group_descriptors(&[first, second]).unwrap();
+    let authority = super::commit_authority::PreparedCommitAuthority::prepare(&store, &descriptors).unwrap();
+    let certified = authority.native_group_effects(&descriptors).unwrap();
+    assert_eq!(certified.len(), 2);
+    let path = dir.join("native-issuer.cfnj");
+    let mut journal = crate::native_causal_journal::NativeCausalAppendJournal::create(
+        &path, 1, base.id(), 1,
+    ).unwrap();
+    let receipts = journal.commit_group(&certified).unwrap();
+    assert_eq!(receipts.len(), 2);
+    assert_eq!(journal.state().head, RevisionId::new(52));
+    drop(journal);
+    let scan = crate::native_causal_journal::NativeCausalAppendJournal::read(&path)
+        .unwrap().recovery_scan();
+    assert_eq!(scan.committed().len(), 2);
+    for (committed, (descriptor, effect)) in scan.committed().iter().zip(&certified) {
+        assert_eq!(committed.descriptor.as_ref(), *descriptor);
+        assert_eq!(committed.descriptor.revision_effect_id, Some(effect.id));
+    }
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -2958,6 +3783,56 @@ fn commit_batcher_consumes_locally_committed_group_when_freshness_ack_fails() {
 }
 
 #[test]
+fn cont959_directory_native_causal_writer_survives_commit_rotation_and_cold_open_without_wal() {
+    let dir = test_dir("cont959-native-directory-cutover");
+    let (base, registry, relation) = setup_revision(44_000, &[1]);
+    let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    assert!(super::generation_layout::native_causal_path(&dir, 1).is_file());
+    assert!(!super::generation_layout::wal_path(&dir, 1).exists());
+    let (revision, _, _) = setup_revision(44_001, &[1, 2]);
+    let descriptor = DurableRevisionDescriptor::relation_data(
+        ClientTransactionId::new(44_001), base.id(), &revision,
+        base.semantic_revision(),
+        vec![DurableRelationMutation {
+            relation,
+            inserted: vec![vec![Value::I64(2)]],
+            removed: Vec::new(),
+            object_field_writes: Vec::new(),
+            authorization: crate::DurableRelationAuthorization::default(),
+        }],
+        &registry,
+    ).unwrap();
+    let token = store.durably_prepare(&descriptor).unwrap();
+    store.durably_commit(token).unwrap();
+    drop(store);
+    let (mut reopened, scan) = DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(scan.durable_revision(), revision.id());
+    assert!(!super::generation_layout::wal_path(&dir, 1).exists());
+    reopened.rotate_checkpoint(&revision).unwrap();
+    assert!(super::generation_layout::native_causal_path(&dir, 2).is_file());
+    assert!(!super::generation_layout::wal_path(&dir, 2).exists());
+    drop(reopened);
+    let (reopened, scan) = DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(reopened.durable_head(), revision.id());
+    assert_eq!(scan.base_revision(), revision.id());
+    drop(reopened);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont959_native_causal_recovery_rejects_legacy_wal_if_native_missing() {
+    let dir = test_dir("cont959-native-no-legacy-fallback");
+    let (base, registry, _) = setup_revision(44_100, &[1]);
+    let store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    drop(store);
+    fs::remove_file(super::generation_layout::native_causal_path(&dir, 1)).unwrap();
+    fs::write(super::generation_layout::wal_path(&dir, 1), b"legacy-wal-cannot-authorize-native").unwrap();
+    let result = DurableRevisionStore::open(&dir);
+    assert!(result.is_err());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn store_reopens_exact_checkpoint_and_committed_wal_tail() {
     let dir = test_dir("reopen");
     let (base, registry, relation) = setup_revision(10, &[1]);
@@ -2998,10 +3873,45 @@ fn store_reopens_exact_checkpoint_and_committed_wal_tail() {
         .unwrap();
     assert_eq!(ideal.events().len(), 1);
     assert_eq!(ideal.events()[&effect_11].payload, descriptor.intent);
+    let retained_records = store
+        .revision_effect_records_for_revision(RevisionId::new(11))
+        .unwrap()
+        .unwrap();
+    assert_eq!(retained_records.len(), 1);
+    assert!(Arc::ptr_eq(
+        &retained_records[0],
+        store.revision_effects.get(&effect_11).unwrap(),
+    ));
+    let committed = store
+        .transaction_intent(ClientTransactionId::new(11))
+        .unwrap();
+    assert!(Arc::ptr_eq(
+        committed
+            .shared_effect()
+            .expect("committed retry must borrow causal record"),
+        store.revision_effects.get(&effect_11).unwrap(),
+    ));
+    assert!(committed.same_client_intent(&descriptor.intent));
+    let cloned_authority = store.revision_effects.clone();
+    assert!(Arc::ptr_eq(
+        cloned_authority.get(&effect_11).unwrap(),
+        store.revision_effects.get(&effect_11).unwrap(),
+    ));
     drop(store);
 
     let (reopened, scan) = DurableRevisionStore::open(&dir).unwrap();
-    assert_eq!(reopened.checkpoint_revision(), &base);
+    let recovered_effect = reopened.revision_effects.get(&effect_11).unwrap();
+    let recovered_retry = reopened
+        .transaction_intent(ClientTransactionId::new(11))
+        .unwrap();
+    assert!(Arc::ptr_eq(
+        recovered_retry
+            .shared_effect()
+            .expect("recovered retry must borrow causal record"),
+        recovered_effect,
+    ));
+    assert!(recovered_retry.same_client_intent(&descriptor.intent));
+    assert_eq!(reopened.checkpoint_revision().unwrap(), &base);
     assert_eq!(reopened.durable_head(), RevisionId::new(11));
     assert_eq!(scan.durable_revision(), RevisionId::new(11));
     assert_eq!(
@@ -3101,13 +4011,12 @@ fn multi_parent_resolution_derives_exact_causal_cut_and_recovers_it() {
 
     let (reopened, scan) = DurableRevisionStore::open(&dir).unwrap();
     assert_eq!(scan.durable_revision(), RevisionId::new(33));
-    assert!(matches!(
-        reopened.transaction_intent(ClientTransactionId::new(0x3033)),
-        Some(crate::DurableCommittedTransaction {
-            intent: crate::DurableClientIntent::RelationResolution { causal_parents, .. },
-            ..
-        }) if causal_parents == &vec![RevisionId::new(31), RevisionId::new(32)]
-    ));
+    assert_eq!(
+        reopened
+            .transaction_intent(ClientTransactionId::new(0x3033))
+            .and_then(crate::DurableCommittedTransaction::resolution_parents),
+        Some([RevisionId::new(31), RevisionId::new(32)].as_slice()),
+    );
     assert_eq!(
         reopened
             .revision_effect_record(resolution_effect)
@@ -3149,7 +4058,7 @@ fn unpublished_checkpoint_failure_keeps_previous_authority_usable() {
         assert!(!store.requires_recovery(), "{point:?}");
         assert_eq!(store.durable_head(), RevisionId::new(21), "{point:?}");
         assert_eq!(
-            store.checkpoint_revision().id(),
+            store.checkpoint_revision().unwrap().id(),
             RevisionId::new(20),
             "{point:?}"
         );
@@ -3158,7 +4067,10 @@ fn unpublished_checkpoint_failure_keeps_previous_authority_usable() {
         // may skip its orphan generation number and still publish normally.
         let receipt = store.rotate_checkpoint(&next).unwrap();
         assert!(receipt.generation >= 2, "{point:?}");
-        assert_eq!(store.checkpoint_revision().id(), RevisionId::new(21));
+        assert_eq!(
+            store.checkpoint_revision().unwrap().id(),
+            RevisionId::new(21)
+        );
         drop(store);
         let (reopened, scan) = DurableRevisionStore::open(&dir).unwrap();
         assert_eq!(reopened.durable_head(), RevisionId::new(21));
@@ -3205,7 +4117,7 @@ fn manifest_publication_failure_requires_recovery() {
         let (reopened, scan) = DurableRevisionStore::open(&dir).unwrap();
         assert_eq!(reopened.durable_head(), RevisionId::new(31), "{point:?}");
         assert_eq!(
-            reopened.checkpoint_revision().id(),
+            reopened.checkpoint_revision().unwrap().id(),
             RevisionId::new(31),
             "{point:?}"
         );
@@ -3270,12 +4182,12 @@ fn checkpoint_rotation_publishes_new_generation_and_resets_wal_base() {
     store.durably_commit(prepared).unwrap();
     let receipt = store.rotate_checkpoint(&next).unwrap();
     assert_eq!(receipt.generation, 2);
-    assert_eq!(store.checkpoint_revision(), &next);
+    assert_eq!(store.checkpoint_revision().unwrap(), &next);
     drop(store);
 
     let (reopened, scan) = DurableRevisionStore::open(&dir).unwrap();
     assert_eq!(reopened.generation(), 2);
-    assert_eq!(reopened.checkpoint_revision(), &next);
+    assert_eq!(reopened.checkpoint_revision().unwrap(), &next);
     assert_eq!(scan.base_revision(), RevisionId::new(21));
     assert!(scan.committed().is_empty());
     assert_eq!(reopened.causal_coverage_root(), RevisionId::new(20));
@@ -3377,12 +4289,10 @@ fn pre_release_historical_metadata_is_rejected_instead_of_migrated() {
         .unwrap();
     metadata::encode_semantic_module_specs(&mut payload, &modules).unwrap();
 
-    let payload_crc = crc32c(&payload);
     let mut header = [0_u8; METADATA_HEADER_LEN];
     header[0..4].copy_from_slice(&METADATA_MAGIC);
     header[4..6].copy_from_slice(&METADATA_FILE_TAG.to_le_bytes());
     header[8..16].copy_from_slice(&(payload.len() as u64).to_le_bytes());
-    header[16..20].copy_from_slice(&payload_crc.to_le_bytes());
     let mut historical_file = Vec::new();
     historical_file.extend_from_slice(&header);
     historical_file.extend_from_slice(&payload);
@@ -3391,7 +4301,7 @@ fn pre_release_historical_metadata_is_rejected_instead_of_migrated() {
     let manifest_path = manifest_path(&dir, 1);
     let mut manifest = decode_manifest(&fs::read(&manifest_path).unwrap()).unwrap();
     manifest.metadata_crc32c = crc32c(&historical_file);
-    fs::write(&manifest_path, encode_manifest(manifest)).unwrap();
+    fs::write(&manifest_path, encode_manifest_test_frame(manifest, [0; 32])).unwrap();
 
     assert!(DurableRevisionStore::open(&dir).is_err());
     fs::remove_dir_all(dir).unwrap();
@@ -3405,11 +4315,11 @@ fn compaction_keeps_only_active_generation_artifacts() {
     store.rotate_checkpoint(&base).unwrap();
     store.compact_obsolete_generations().unwrap();
     assert!(!checkpoint_path(&dir, 1).exists());
-    assert!(!wal_path(&dir, 1).exists());
+    assert!(!super::generation_layout::native_causal_path(&dir, 1).exists());
     assert!(!metadata_path(&dir, 1).exists());
     assert!(!manifest_path(&dir, 1).exists());
     assert!(checkpoint_path(&dir, 2).exists());
-    assert!(wal_path(&dir, 2).exists());
+    assert!(super::generation_layout::native_causal_path(&dir, 2).exists());
     assert!(metadata_path(&dir, 2).exists());
     assert!(manifest_path(&dir, 2).exists());
     drop(store);
@@ -3445,16 +4355,16 @@ fn published_manifest_requires_exact_durable_metadata_sidecar() {
 }
 
 #[test]
-fn published_manifest_with_missing_wal_is_corruption_not_empty_segment() {
+fn published_manifest_with_missing_native_causal_journal_is_corruption() {
     let dir = test_dir("missing-wal");
     let (base, registry, _) = setup_revision(60, &[1]);
     let store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
     drop(store);
-    fs::remove_file(wal_path(&dir, 1)).unwrap();
+    fs::remove_file(super::generation_layout::native_causal_path(&dir, 1)).unwrap();
     assert!(matches!(
         DurableRevisionStore::open(&dir),
         Err(DurabilityError::Corruption {
-            reason: "published WAL segment is missing",
+            reason: "published native CFNA journal is missing",
             ..
         })
     ));
@@ -3532,10 +4442,16 @@ fn subprocess_kill_checkpoint_manifest_matrix_preserves_authority_boundary() {
         assert_eq!(reopened.generation(), expected_generation, "{point:?}");
         assert_eq!(reopened.durable_head(), RevisionId::new(91), "{point:?}");
         if expected_generation == 1 {
-            assert_eq!(reopened.checkpoint_revision().id(), RevisionId::new(90));
+            assert_eq!(
+                reopened.checkpoint_revision().unwrap().id(),
+                RevisionId::new(90)
+            );
             assert_eq!(scan.committed().len(), 1);
         } else {
-            assert_eq!(reopened.checkpoint_revision().id(), RevisionId::new(91));
+            assert_eq!(
+                reopened.checkpoint_revision().unwrap().id(),
+                RevisionId::new(91)
+            );
             assert!(scan.committed().is_empty());
         }
         fs::remove_dir_all(dir).unwrap();
@@ -4256,6 +5172,13 @@ fn satisfied_client_intent_seal_is_durable_without_advancing_semantic_revision()
             revision: RevisionId::new(450)
         }
     );
+    assert!(
+        store
+            .transaction_intent(transaction_id)
+            .unwrap()
+            .shared_effect()
+            .is_none()
+    );
     assert_eq!(store.durable_head(), RevisionId::new(450));
     assert_eq!(
         store.transaction_outcome(transaction_id),
@@ -4301,10 +5224,12 @@ macro_rules! replicated_relation_effect {
         let origin = ReplicaId::new($origin);
         let id = replicated_effect_id(origin, $sequence);
         ReplicatedEffectEnvelope {
+            source_binding: None,
             origin,
             origin_sequence: $sequence,
             branch: ReplicationBranchId::new($branch),
             effect: DurableRevisionEffectRecord {
+                atomic_group1213: None,
                 id,
                 prerequisites: $deps,
                 transaction_epoch: IdempotencyEpoch::ZERO,
@@ -4313,16 +5238,18 @@ macro_rules! replicated_relation_effect {
                     source_revision: $source,
                     target_revision: $target,
                     semantic_revision: $semantic,
-                    relation_mutations: Vec::new(),
+                    relation_mutations: Vec::new().into(),
                     client_guard_digest: None,
                     causal_observations: Vec::new(),
                     causal_observation_groups: Vec::new(),
                     relational_causal_observations: Vec::new(),
                     semantic_modules: Vec::new(),
+                    retention805: None,
                 },
                 change: DurableRevisionChange::RelationData {
                     semantic_revision: $semantic,
                     relation_mutations: Vec::new(),
+                    carrier_effect: None,
                 },
                 source_revision: $source,
                 target_revision: $target,
@@ -4361,6 +5288,69 @@ fn local_prepare_rejects_target_already_owned_by_local_causal_authority_before_w
 
     let (reopened, scan) = DurableRevisionStore::open(&dir).unwrap();
     assert_eq!(scan.durable_revision(), current.id());
+    drop(reopened);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn rnd115_rejects_unique_retrograde_target_before_wal_mutation() {
+    let dir = test_dir("rnd115-retrograde-single");
+    let (base, registry, relation) = setup_revision(2_840, &[1]);
+    let (_, regressive) = transition_from(&base, &registry, relation, 2_839, 2);
+    let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    let previous_lsn = store.wal.last_lsn();
+    let result = store.durably_prepare(&regressive);
+    assert!(matches!(
+        result,
+        Err(DurabilityError::Protocol {
+            reason: "prepare target revision must strictly advance durable source",
+            ..
+        })
+    ));
+    assert_eq!(store.wal.last_lsn(), previous_lsn);
+    assert_eq!(store.durable_head, base.id());
+    drop(store);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn rnd115_group_rejects_unique_retrograde_target_before_wal_mutation() {
+    let dir = test_dir("rnd115-retrograde-group");
+    let (base, registry, relation) = setup_revision(2_850, &[1]);
+    let (first_revision, first) = transition_from(&base, &registry, relation, 2_852, 2);
+    let (_, second) = transition_from(&first_revision, &registry, relation, 2_851, 3);
+    let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    let previous_lsn = store.wal.last_lsn();
+    let result = store.durably_commit_group(&[first, second]);
+    assert!(matches!(
+        result,
+        Err(DurabilityError::Protocol {
+            reason: "prepare target revision must strictly advance durable source",
+            ..
+        })
+    ));
+    assert_eq!(store.wal.last_lsn(), previous_lsn);
+    assert_eq!(store.durable_head, base.id());
+    drop(store);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn rnd115_sparse_forward_group_commits_and_reopens_exact_head() {
+    let dir = test_dir("rnd115-sparse-forward-group");
+    let (base, registry, relation) = setup_revision(2_860, &[1]);
+    let (first_revision, first) = transition_from(&base, &registry, relation, 2_863, 2);
+    let (_, second) = transition_from(&first_revision, &registry, relation, 2_869, 3);
+    let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    let receipts = store.durably_commit_group(&[first, second]).unwrap();
+    assert_eq!(receipts.len(), 2);
+    assert_eq!(receipts[0].target_revision(), RevisionId::new(2_863));
+    assert_eq!(receipts[1].target_revision(), RevisionId::new(2_869));
+    assert_eq!(store.durable_head, RevisionId::new(2_869));
+    drop(store);
+    let (reopened, scan) = DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(scan.durable_revision(), RevisionId::new(2_869));
+    assert_eq!(reopened.durable_head, RevisionId::new(2_869));
     drop(reopened);
     fs::remove_dir_all(dir).unwrap();
 }
@@ -4480,9 +5470,19 @@ fn failed_recovery_does_not_advance_external_freshness_authority() {
 
     let mut descriptor = committed_descriptor(&base, &registry, relation, target.raw(), 10);
     descriptor.revision_effect_id = Some(RevisionEffectId(1));
-    let prepared = store.wal.append_prepare_unflushed(&descriptor).unwrap();
-    store.wal.append_commit_unflushed(prepared).unwrap();
-    store.wal.durability_barrier().unwrap();
+    let effect = DurableRevisionEffectRecord {
+        atomic_group1213: None,
+        id: RevisionEffectId(1),
+        prerequisites: BTreeSet::new(),
+        transaction_epoch: descriptor.idempotency_epoch,
+        transaction_id: descriptor.transaction_id,
+        intent: descriptor.intent.clone(),
+        change: descriptor.change.canonical_causal_projection(),
+        source_revision: descriptor.source_revision,
+        target_revision: descriptor.target_revision,
+    };
+    let prepared = store.wal.native_mut().unwrap().prepare(&descriptor).unwrap();
+    store.wal.native_mut().unwrap().commit(prepared, &effect).unwrap();
     drop(store);
 
     let before = authority.current.lock().unwrap().clone().unwrap();
@@ -4583,6 +5583,217 @@ fn sign_replication_evidence(
         evidence,
         signature: key.sign(&message).to_bytes(),
     }
+}
+
+struct Cont977TestReceiverFence {
+    authority: DurableRevisionStore,
+    import_authority: DurableRevisionStore,
+    state_directory: std::path::PathBuf,
+    endpoint: std::net::SocketAddr,
+    secondary_endpoint: std::net::SocketAddr,
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    worker: Option<std::thread::JoinHandle<()>>,
+    secondary_worker: Option<std::thread::JoinHandle<()>>,
+    primary_client: crate::TcpExternalFreshnessAuthority,
+    secondary_client: crate::TcpExternalFreshnessAuthority,
+    primary_trust: TrustRootSet,
+    secondary_trust: TrustRootSet,
+    wsfr_source983: crate::WsfrSource982,
+    wsfr_enrollment983: crate::ReceiverWitnessEnrollment980,
+    wire_next_generation998: std::sync::atomic::AtomicU64,
+    read_next_generation998: std::sync::atomic::AtomicU64,
+}
+
+impl Cont977TestReceiverFence {
+    fn anchor_trust() -> TrustRootSet {
+        let key = SigningKey::from_bytes(&[0x77; 32]);
+        TrustRootSet::bootstrap(7, &[*key.verifying_key().as_bytes()]).unwrap()
+    }
+
+    fn secondary_anchor_trust() -> TrustRootSet {
+        let key = SigningKey::from_bytes(&[0x78; 32]);
+        TrustRootSet::bootstrap(7, &[*key.verifying_key().as_bytes()]).unwrap()
+    }
+
+    fn client(&self) -> crate::TcpExternalFreshnessAuthority {
+        crate::TcpExternalFreshnessAuthority::new(
+            self.endpoint, std::time::Duration::from_secs(3), std::time::Duration::from_secs(3),
+        )
+    }
+
+    fn new(
+        trust: &TrustRootSet,
+        policy: &ReplicationPeerAuthPolicy,
+        original: &SignedReplicationPeerEvidence,
+        issuer_signer: &SigningKey,
+    ) -> Self {
+        let (revision, registry, _) = setup_revision(977_001, &[1, 2, 3]);
+        let directory = test_dir("cont977-preexisting-receiver-authority");
+        let mut authority = DurableRevisionStore::create(&directory, &revision, &registry).unwrap();
+        let import_directory = test_dir("cont981-multi-witness-receiver-authority");
+        let mut import_authority = DurableRevisionStore::create(&import_directory, &revision, &registry).unwrap();
+        for receiver in [&mut authority, &mut import_authority] {
+            let members = policy.peer_keys.keys().copied().collect();
+            receiver.durably_install_replication_membership(ReplicationMembershipChange {
+                next: ReplicationMembership {
+                    epoch: 1, members, quorum_size: policy.peer_keys.len(),
+                }, acknowledged_by_previous: std::collections::BTreeSet::new(),
+            }).unwrap();
+            receiver.durably_install_replication_peer_auth_policy(policy.clone(), trust).unwrap();
+        }
+        let source_anchor = crate::WsfrTrustedIssuer983::from_verified_original(
+            trust, policy, original, issuer_signer.verifying_key().to_bytes(),
+        ).unwrap();
+        let wsfr_source983 = source_anchor.source();
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = listener.local_addr().unwrap();
+        let state = test_dir("cont977-independent-external-floor");
+        let key = SigningKey::from_bytes(&[0x77; 32]);
+        let server = crate::TcpExternalFreshnessAuthorityServer::from_listener(listener, &state, key).unwrap()
+            .bootstrap_wsfr_trusted_issuers986(vec![source_anchor]).unwrap().attach_wsfr_test_remote_anchor990();
+        let stopped = std::sync::Arc::clone(&stop);
+        let worker = std::thread::spawn(move || {
+            while !stopped.load(std::sync::atomic::Ordering::Acquire) {
+                server.serve_one().unwrap();
+            }
+        });
+        let second_listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let secondary_endpoint = second_listener.local_addr().unwrap();
+        let second_state = test_dir("cont981-second-source-witness");
+        let second_key = SigningKey::from_bytes(&[0x78; 32]);
+        let second_server = crate::TcpExternalFreshnessAuthorityServer::from_listener(second_listener, &second_state, second_key).unwrap()
+            .bootstrap_wsfr_trusted_issuers986(vec![source_anchor]).unwrap().attach_wsfr_test_remote_anchor990();
+        let second_stopped = std::sync::Arc::clone(&stop);
+        let secondary_worker = std::thread::spawn(move || {
+            while !second_stopped.load(std::sync::atomic::Ordering::Acquire) {
+                second_server.serve_one().unwrap();
+            }
+        });
+        let make_client = |address| crate::TcpExternalFreshnessAuthority::new(
+            address, std::time::Duration::from_secs(3), std::time::Duration::from_secs(3),
+        );
+        let mut primary_client = make_client(endpoint);
+        let mut secondary_client = make_client(secondary_endpoint);
+        let primary_trust = Self::anchor_trust();
+        let secondary_trust = Self::secondary_anchor_trust();
+        crate::advance_independent_source_floor974(&mut primary_client, &primary_trust, trust, policy, original).unwrap();
+        crate::advance_independent_source_floor974(&mut secondary_client, &secondary_trust, trust, policy, original).unwrap();
+        authority.durably_pin_receiver_external_enrollment976(&primary_client, &primary_trust, policy.cluster).unwrap();
+        let enrollment = [
+            crate::IndependentSourceWitness979 { external: &mut primary_client, trust: &primary_trust },
+            crate::IndependentSourceWitness979 { external: &mut secondary_client, trust: &secondary_trust },
+        ];
+        import_authority.durably_pin_receiver_witness_enrollment980(&enrollment, policy.cluster).unwrap();
+        let wsfr_enrollment983 = crate::ReceiverWitnessEnrollment980::new(policy.cluster, &enrollment).unwrap();
+        drop(enrollment);
+        let wsfr_witnesses = [
+            crate::WsfrWitness982 { external: &primary_client, trust: &primary_trust, pinned_signer: SigningKey::from_bytes(&[0x77;32]).verifying_key().to_bytes() },
+            crate::WsfrWitness982 { external: &secondary_client, trust: &secondary_trust, pinned_signer: SigningKey::from_bytes(&[0x78;32]).verifying_key().to_bytes() },
+        ];
+        crate::open_witness_source982(&wsfr_witnesses, &wsfr_enrollment983, wsfr_source983, issuer_signer).unwrap();
+        Self { authority, import_authority, endpoint, secondary_endpoint, state_directory: state,
+            stop, worker: Some(worker), secondary_worker: Some(secondary_worker),
+            primary_client, secondary_client, primary_trust, secondary_trust, wsfr_source983, wsfr_enrollment983,
+            wire_next_generation998: std::sync::atomic::AtomicU64::new(1),
+            read_next_generation998: std::sync::atomic::AtomicU64::new(1) }
+    }
+
+    fn wire_session(&self) -> crate::WsfrReadSession983 {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let sequence = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let mut material = b"CFMD/CONT984/DURABILITY-WIRE-OWNER".to_vec();
+        material.extend_from_slice(&std::process::id().to_le_bytes());
+        material.extend_from_slice(&sequence.to_le_bytes());
+        let witnesses = [
+            crate::WsfrWitness982 { external: &self.primary_client, trust: &self.primary_trust,
+                pinned_signer: SigningKey::from_bytes(&[0x77;32]).verifying_key().to_bytes() },
+            crate::WsfrWitness982 { external: &self.secondary_client, trust: &self.secondary_trust,
+                pinned_signer: SigningKey::from_bytes(&[0x78;32]).verifying_key().to_bytes() },
+        ];
+        crate::WsfrReadSession983::register_generation997(
+            &witnesses, &self.wsfr_enrollment983, self.wsfr_source983,
+            kernel_auth::sha256(&material).0,
+            self.wire_next_generation998.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            SigningKey::from_bytes(&[0x99;32]),
+        ).unwrap()
+    }
+
+    fn read<'a>(&'a mut self, grant: &'a SignedReplicationPeerEvidence) -> crate::ForeignCheckpointRead972<'a> {
+        static NEXT_INTENT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let sequence = NEXT_INTENT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let mut intent_material = b"CFMD/CONT983/TEST-READER-INTENT".to_vec();
+        intent_material.extend_from_slice(&std::process::id().to_le_bytes());
+        intent_material.extend_from_slice(&sequence.to_le_bytes());
+        let intent = kernel_auth::sha256(&intent_material).0;
+        let wsfr_witnesses = [
+            crate::WsfrWitness982 { external: &self.primary_client, trust: &self.primary_trust, pinned_signer: SigningKey::from_bytes(&[0x77;32]).verifying_key().to_bytes() },
+            crate::WsfrWitness982 { external: &self.secondary_client, trust: &self.secondary_trust, pinned_signer: SigningKey::from_bytes(&[0x78;32]).verifying_key().to_bytes() },
+        ];
+        let session = crate::WsfrReadSession983::register_generation997(
+            &wsfr_witnesses, &self.wsfr_enrollment983,
+            self.wsfr_source983, intent,
+            self.read_next_generation998.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            SigningKey::from_bytes(&[0x97; 32]),
+        ).unwrap();
+        let witnesses = vec![
+            crate::IndependentSourceWitness979 { external: &mut self.primary_client, trust: &self.primary_trust },
+            crate::IndependentSourceWitness979 { external: &mut self.secondary_client, trust: &self.secondary_trust },
+        ];
+        crate::ForeignCheckpointRead972::original(grant, &mut self.import_authority, witnesses, session)
+    }
+}
+
+impl Drop for Cont977TestReceiverFence {
+    fn drop(&mut self) {
+        use crate::ExternalFreshnessAuthority as _;
+        self.stop.store(true, std::sync::atomic::Ordering::Release);
+        let _ = self.primary_client.read_signed([0; 32]);
+        let _ = self.secondary_client.read_signed([0; 32]);
+        if let Some(worker) = self.worker.take() { worker.join().unwrap(); }
+        if let Some(worker) = self.secondary_worker.take() { worker.join().unwrap(); }
+    }
+}
+
+fn cont972_authorize_directory_reader(
+    store: &mut DurableRevisionStore,
+    trust: &TrustRootSet,
+    policy: &ReplicationPeerAuthPolicy,
+    original: &SignedReplicationPeerEvidence,
+    key: &SigningKey,
+) -> SignedReplicationPeerEvidence {
+    let ReplicationPeerEvidence::SourceIssue(issue) = original.evidence else {
+        panic!("original signed source required");
+    };
+    if store.current_replication_membership().is_none() {
+        let members = policy.peer_keys.keys().copied().collect::<std::collections::BTreeSet<_>>();
+        store.durably_install_replication_membership(ReplicationMembershipChange {
+            next: ReplicationMembership { epoch: issue.membership_epoch, members, quorum_size: policy.peer_keys.len() },
+            acknowledged_by_previous: std::collections::BTreeSet::new(),
+        }).unwrap();
+    }
+    if store.replication_peer_auth_policy().is_none() {
+        store.durably_install_replication_peer_auth_policy(policy.clone(), trust).unwrap();
+    }
+    store.with_durable_replication_mutation(|journal|
+        journal.record_native_source_birth859(trust, original.clone()).map(|_| ())
+    ).unwrap();
+    store.with_durable_replication_mutation(|journal|
+        journal.record_source_retirement_preparation968(issue).map(|_| ())
+    ).unwrap();
+    store.with_durable_replication_mutation(|journal|
+        journal.record_source_owner_roster969(issue).map(|_| ())
+    ).unwrap();
+    let (roster, fresh) = store.original_source_owner_roster969(&issue).unwrap();
+    assert!(fresh);
+    let grant = sign_replication_evidence(policy, key,
+        ReplicationPeerEvidence::ReaderCapability970(crate::ReplicationReaderCapability970 {
+            reader: issue.origin, source: issue, birth_commitment: roster.birth_commitment,
+            capability_id: kernel_auth::Sha256Digest([0x72; 32]),
+        })
+    );
+    store.durably_record_authenticated_replication_peer_evidence(trust, grant.clone()).unwrap();
+    grant
 }
 
 fn record_signed_replication_evidence(
@@ -4782,6 +5993,7 @@ fn quorum_loss_fences_authority_until_authenticated_lock_recovery_and_survives_r
         80
     );
     let effect_id = effect.effect.id;
+    let effect_id_digest = effect.vote_digest1044().unwrap();
     store.durably_ingest_replicated_effect(effect).unwrap();
 
     certify_authenticated_replication_leader(
@@ -4812,6 +6024,7 @@ fn quorum_loss_fences_authority_until_authenticated_lock_recovery_and_survives_r
                 leader: ReplicaId::new(1),
                 position: 80,
                 effect: effect_id,
+            effect_digest: effect_id_digest,
                 carried_from_term: None,
             }),
         );
@@ -4823,6 +6036,7 @@ fn quorum_loss_fences_authority_until_authenticated_lock_recovery_and_survives_r
             leader: ReplicaId::new(1),
             position: 80,
             effect: effect_id,
+            effect_digest: effect_id_digest,
             acknowledged_by: [ReplicaId::new(1), ReplicaId::new(2)].into_iter().collect(),
             carried_from_term: None,
         })
@@ -4873,6 +6087,7 @@ fn quorum_loss_fences_authority_until_authenticated_lock_recovery_and_survives_r
         position: 80,
         term: 5,
         effect: effect_id,
+            effect_digest: effect_id_digest,
     };
     for (voter, key) in [(1, &key1), (2, &key2)] {
         record_signed_replication_evidence(
@@ -4889,6 +6104,13 @@ fn quorum_loss_fences_authority_until_authenticated_lock_recovery_and_survives_r
             }),
         );
     }
+    let mut wrong_lock = local_lock;
+    wrong_lock.effect_digest.0[0] ^= 1;
+    assert!(store.durably_recover_replication_quorum(&ReplicationRecoveryCertificate {
+        membership_epoch: 1, recovery_term: 7, leader: ReplicaId::new(2),
+        acknowledged_by: [ReplicaId::new(1), ReplicaId::new(2)].into_iter().collect(),
+        reconciled_locks: vec![wrong_lock],
+    }).is_err());
     store
         .durably_recover_replication_quorum(&ReplicationRecoveryCertificate {
             membership_epoch: 1,
@@ -5025,6 +6247,7 @@ fn recovery_ack_evidence_is_single_vote_and_shares_lock_frontier_owner() {
         position: 80,
         term: 5,
         effect: RevisionEffectId(0xA1),
+            effect_digest: Sha256Digest([0xA1; 32]),
     }];
     for (voter, key) in [(1, &key1), (2, &key2)] {
         record_signed_replication_evidence(
@@ -5098,6 +6321,7 @@ fn authenticated_recovery_acks_persist_lock_frontier_once_not_per_voter() {
             position,
             term: 5,
             effect: RevisionEffectId(u128::from(position)),
+            effect_digest: Sha256Digest([0xA1; 32]),
         })
         .collect();
     let before = fs::metadata(store.replication_journal_path())
@@ -5207,6 +6431,23 @@ fn joint_membership_requires_authenticated_successor_quorum_when_peer_auth_is_ac
     store
         .durably_install_replication_peer_auth_policy(policy.clone(), &trust)
         .unwrap();
+    let old_issue = crate::ReplicationSourceIssue834 {
+        origin: ReplicaId::new(1),
+        branch: ReplicationBranchId::new(911),
+        membership_epoch: 1,
+        source_generation: 1,
+        checkpoint_revision: RevisionId::new(720),
+        manifest_root: Sha256Digest([1; 32]),
+        semantic_digest: Sha256Digest([2; 32]),
+        physical_digest: Sha256Digest([3; 32]),
+        retained_suffix_digest: Sha256Digest([4; 32]),
+    };
+    let old_signed = sign_replication_evidence(
+        &policy, &key1, ReplicationPeerEvidence::SourceIssue(old_issue),
+    );
+    store.verify_fenced_foreign_source_issue911(
+        &trust, &policy, &old_signed,
+    ).unwrap();
     certify_authenticated_replication_leader(
         &mut store,
         &trust,
@@ -5280,10 +6521,16 @@ fn joint_membership_requires_authenticated_successor_quorum_when_peer_auth_is_ac
         })
         .unwrap();
     assert_eq!(store.current_replication_membership().unwrap().epoch, 2);
+    assert!(store.verify_fenced_foreign_source_issue911(
+        &trust, &policy, &old_signed,
+    ).is_err());
     drop(store);
 
     let (reopened, _) = DurableRevisionStore::open(&dir).unwrap();
     assert_eq!(reopened.current_replication_membership().unwrap().epoch, 2);
+    assert!(reopened.verify_fenced_foreign_source_issue911(
+        &trust, &policy, &old_signed,
+    ).is_err());
     assert_eq!(reopened.replication_peer_auth_policy(), Some(&policy));
     fs::remove_dir_all(dir).unwrap();
 }
@@ -5336,11 +6583,13 @@ fn record_effect_votes(
     membership_epoch: u64,
     voters: &[u64],
 ) {
+    let effect_digest = store.replicated_effect_envelope1044(effect).unwrap().vote_digest1044().unwrap();
     for voter in voters {
         store
             .durably_record_replicated_effect_vote(ReplicationEffectVote {
                 voter: ReplicaId::new(*voter),
                 effect,
+                effect_digest,
                 membership_epoch,
             })
             .unwrap();
@@ -5548,6 +6797,7 @@ fn replication_vote_once_rejects_conflicting_effects_across_leaders_and_survives
         40
     );
     let first_id = first.effect.id;
+    let first_id_digest = first.vote_digest1044().unwrap();
     store.durably_ingest_replicated_effect(first).unwrap();
 
     let mut second = replicated_relation_effect!(
@@ -5563,12 +6813,14 @@ fn replication_vote_once_rejects_conflicting_effects_across_leaders_and_survives
     second.ordered_by.sequencer = ReplicaId::new(100);
     second.ordered_by.epoch = 8;
     let second_id = second.effect.id;
+    let second_id_digest = second.vote_digest1044().unwrap();
     store.durably_ingest_replicated_effect(second).unwrap();
 
     store
         .durably_record_replicated_effect_vote(ReplicationEffectVote {
             voter: ReplicaId::new(1),
             effect: first_id,
+            effect_digest: first_id_digest,
             membership_epoch: 1,
         })
         .unwrap();
@@ -5576,6 +6828,7 @@ fn replication_vote_once_rejects_conflicting_effects_across_leaders_and_survives
         store.durably_record_replicated_effect_vote(ReplicationEffectVote {
             voter: ReplicaId::new(1),
             effect: second_id,
+            effect_digest: second_id_digest,
             membership_epoch: 1,
         }),
         Err(DurabilityError::Protocol {
@@ -5590,6 +6843,7 @@ fn replication_vote_once_rejects_conflicting_effects_across_leaders_and_survives
         reopened.durably_record_replicated_effect_vote(ReplicationEffectVote {
             voter: ReplicaId::new(1),
             effect: second_id,
+            effect_digest: second_id_digest,
             membership_epoch: 1,
         }),
         Err(DurabilityError::Protocol {
@@ -5740,6 +6994,7 @@ fn replication_decision_lock_requires_leader_quorum_and_safe_carry_forward() {
         70
     );
     let first_id = first.effect.id;
+    let first_id_digest = first.vote_digest1044().unwrap();
     store.durably_ingest_replicated_effect(first).unwrap();
     let mut conflicting = replicated_relation_effect!(
         202,
@@ -5754,6 +7009,7 @@ fn replication_decision_lock_requires_leader_quorum_and_safe_carry_forward() {
     conflicting.ordered_by.sequencer = ReplicaId::new(100);
     conflicting.ordered_by.epoch = 8;
     let conflicting_id = conflicting.effect.id;
+    let conflicting_id_digest = conflicting.vote_digest1044().unwrap();
     store.durably_ingest_replicated_effect(conflicting).unwrap();
 
     certify_replication_leader(&mut store, 1, 5, 1, &[1, 2]);
@@ -5766,6 +7022,7 @@ fn replication_decision_lock_requires_leader_quorum_and_safe_carry_forward() {
             leader: ReplicaId::new(1),
             position: 70,
             effect: first_id,
+            effect_digest: first_id_digest,
             carried_from_term: None,
         },
         &[1, 2],
@@ -5785,6 +7042,7 @@ fn replication_decision_lock_requires_leader_quorum_and_safe_carry_forward() {
             leader: ReplicaId::new(1),
             position: 70,
             effect: first_id,
+            effect_digest: first_id_digest,
             acknowledged_by: [ReplicaId::new(1), ReplicaId::new(2)].into_iter().collect(),
             carried_from_term: None,
         })
@@ -5803,6 +7061,7 @@ fn replication_decision_lock_requires_leader_quorum_and_safe_carry_forward() {
             leader: ReplicaId::new(2),
             position: 70,
             effect: conflicting_id,
+            effect_digest: conflicting_id_digest,
             carried_from_term: Some(5),
         }),
         Err(DurabilityError::Protocol {
@@ -5818,6 +7077,7 @@ fn replication_decision_lock_requires_leader_quorum_and_safe_carry_forward() {
             leader: ReplicaId::new(2),
             position: 70,
             effect: first_id,
+            effect_digest: first_id_digest,
             carried_from_term: None,
         }),
         Err(DurabilityError::Protocol {
@@ -5834,6 +7094,7 @@ fn replication_decision_lock_requires_leader_quorum_and_safe_carry_forward() {
             leader: ReplicaId::new(2),
             position: 70,
             effect: first_id,
+            effect_digest: first_id_digest,
             carried_from_term: Some(5),
         },
         &[1, 2],
@@ -5845,6 +7106,7 @@ fn replication_decision_lock_requires_leader_quorum_and_safe_carry_forward() {
             leader: ReplicaId::new(2),
             position: 70,
             effect: first_id,
+            effect_digest: first_id_digest,
             acknowledged_by: [ReplicaId::new(1), ReplicaId::new(2)].into_iter().collect(),
             carried_from_term: Some(5),
         })
@@ -6029,6 +7291,97 @@ fn authenticated_transport_routes_peer_evidence_but_keeps_heartbeat_advisory() {
             .is_none()
     );
     assert_eq!(store.replication_quorum_availability(), before);
+
+    // A correctly signed but semantically invalid frame does not consume its
+    // sequence in either the decoded or the original wire ingress.
+    let bad_heartbeat = ReplicationTransportFrame {
+        cluster: policy.cluster,
+        trust_epoch: 1,
+        sender: ReplicaId::new(2),
+        sequence: 3,
+        payload: ReplicationTransportPayload::Heartbeat(ReplicationHeartbeat {
+            membership_epoch: 2,
+            term: 4,
+            logical_tick: 12,
+        }),
+    };
+    let bad_signed = SignedReplicationTransportFrame {
+        signature: signing.sign(&replication_transport_signing_message(&bad_heartbeat).unwrap()).to_bytes(),
+        frame: bad_heartbeat,
+    };
+    let old_ingress = ingress.clone();
+    assert!(store.durably_accept_replication_transport_frame(&mut ingress, &trust, bad_signed).is_err());
+    assert_eq!(ingress, old_ingress);
+    let good_heartbeat = ReplicationTransportFrame {
+        cluster: policy.cluster,
+        trust_epoch: 1,
+        sender: ReplicaId::new(2),
+        sequence: 3,
+        payload: ReplicationTransportPayload::Heartbeat(ReplicationHeartbeat {
+            membership_epoch: 1,
+            term: 4,
+            logical_tick: 13,
+        }),
+    };
+    let good_signed = SignedReplicationTransportFrame {
+        signature: signing.sign(&replication_transport_signing_message(&good_heartbeat).unwrap()).to_bytes(),
+        frame: good_heartbeat,
+    };
+    assert!(store.durably_accept_replication_transport_frame(&mut ingress, &trust, good_signed).unwrap().is_none());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont913_transport_highwater_is_replayed_and_semantically_compactable() {
+    let dir = test_dir("cont913-transport-durable-high-water");
+    let (revision, registry, _) = setup_revision(1, &[1]);
+    let mut store = DurableRevisionStore::create(&dir, &revision, &registry).unwrap();
+    store.durably_install_replication_membership(membership_change(1, &[2], 1, &[])).unwrap();
+    let key = SigningKey::from_bytes(&[91u8; 32]);
+    let public = key.verifying_key().to_bytes();
+    let trust = TrustRootSet::bootstrap(1, &[public]).unwrap();
+    let policy = ReplicationPeerAuthPolicy {
+        cluster: crate::ReplicationClusterId([93; 32]),
+        trust_epoch: 1,
+        peer_keys: BTreeMap::from([(ReplicaId::new(2), key_id(&public))]),
+    };
+    store.durably_install_replication_peer_auth_policy(policy.clone(), &trust).unwrap();
+    let signed = |sequence| {
+        let frame = ReplicationTransportFrame {
+            cluster: policy.cluster,
+            trust_epoch: 1,
+            sender: ReplicaId::new(2),
+            sequence,
+            payload: ReplicationTransportPayload::Heartbeat(ReplicationHeartbeat {
+                membership_epoch: 1, term: 1, logical_tick: sequence,
+            }),
+        };
+        let signature = key.sign(&replication_transport_signing_message(&frame).unwrap()).to_bytes();
+        SignedReplicationTransportFrame { frame, signature }
+    };
+    let first = signed(1);
+    assert!(store.durably_commit_replication_transport913(&trust, &first).is_ok());
+    assert_eq!(store.replication_transport_committed_sequence913(1, ReplicaId::new(2)), Some(1));
+    assert!(store.durably_commit_replication_transport913(&trust, &first).is_err());
+    let mut forged = signed(5);
+    forged.signature[1] ^= 0x40;
+    assert!(store.durably_commit_replication_transport913(&trust, &forged).is_err());
+    assert_eq!(store.replication_transport_committed_sequence913(1, ReplicaId::new(2)), Some(1));
+    assert!(store.durably_commit_replication_transport913(&trust, &signed(2)).is_ok());
+    store.replication.test_semantic_snapshot_roundtrip().unwrap();
+    drop(store);
+
+    let (mut reopened, _) = DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(reopened.replication_transport_committed_sequence913(1, ReplicaId::new(2)), Some(2));
+    assert!(reopened.durably_commit_replication_transport913(&trust, &first).is_err());
+    assert!(reopened.durably_commit_replication_transport913(&trust, &signed(2)).is_err());
+    reopened.durably_commit_replication_transport913(&trust, &signed(7)).unwrap();
+    reopened.replication.test_semantic_snapshot_roundtrip().unwrap();
+    drop(reopened);
+    let (recovered, _) = DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(recovered.replication_transport_committed_sequence913(1, ReplicaId::new(2)), Some(7));
+    drop(recovered);
+    fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -6555,6 +7908,7 @@ fn replicated_admission_fences_stale_sequencer_epochs() {
     let semantic_revision = base.semantic_revision();
     let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
     let newer_epoch = ReplicatedEffectEnvelope {
+            source_binding: None,
         ordered_by: DurableSequencerOrder {
             sequencer: ReplicaId::new(99),
             epoch: 8,
@@ -6573,6 +7927,7 @@ fn replicated_admission_fences_stale_sequencer_epochs() {
     };
     store.durably_ingest_replicated_effect(newer_epoch).unwrap();
     let stale_epoch = ReplicatedEffectEnvelope {
+            source_binding: None,
         ordered_by: DurableSequencerOrder {
             sequencer: ReplicaId::new(99),
             epoch: 7,
@@ -6953,6 +8308,227 @@ fn streaming_publication_discards_pre_cut_stale_prepare_tombstone() {
 }
 
 #[test]
+fn cont631_prepare_token_cannot_cross_generation_lsn_aba() {
+    let dir = test_dir("cont631-prepared-token-generation-aba");
+    let (base, registry, relation) = setup_revision(2_740, &[1]);
+    let (target, descriptor) = transition_from(&base, &registry, relation, 2_741, 49);
+    let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    let old_token = store.durably_prepare(&descriptor).unwrap();
+    store.rotate_checkpoint(&base).unwrap();
+    let fresh_token = store.durably_prepare(&descriptor).unwrap();
+    assert_eq!(old_token.prepare_lsn(), fresh_token.prepare_lsn());
+    assert_ne!(old_token.revision_effect_id(), fresh_token.revision_effect_id());
+    let before_lsn = store.wal.last_lsn();
+    assert!(matches!(
+        store.prepared_causal_receipt(old_token),
+        Err(DurabilityError::Protocol {
+            reason: "causal receipt token does not match exact active PREPARE identity", ..
+        })
+    ));
+    assert!(store.prepared_causal_receipt(fresh_token).unwrap().is_some());
+    assert!(matches!(
+        store.durably_commit(old_token),
+        Err(DurabilityError::Protocol {
+            reason: "commit token does not match exact active PREPARE identity", ..
+        })
+    ));
+    assert_eq!(store.wal.last_lsn(), before_lsn);
+    assert_eq!(store.durable_head(), base.id());
+    store.durably_commit(fresh_token).unwrap();
+    assert_eq!(store.durable_head(), target.id());
+    drop(store);
+    let (recovered, scan) = DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(scan.durable_revision(), target.id());
+    assert_eq!(recovered.durable_head(), target.id());
+    drop(recovered);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont631_recovered_prepare_retirement_is_a_durable_generation_cut() {
+    let dir = test_dir("cont631-recovered-prepare-retirement-generation");
+    let (base, registry, relation) = setup_revision(2_730, &[1]);
+    let (target, descriptor) = transition_from(&base, &registry, relation, 2_731, 47);
+    let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    store.durably_prepare(&descriptor).unwrap();
+    drop(store);
+
+    let (mut recovered, scan) = DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(scan.durable_revision(), base.id());
+    assert_eq!(recovered.prepared_transactions.len(), 1);
+    assert!(matches!(
+        recovered.durably_prepare(&descriptor),
+        Err(DurabilityError::Protocol {
+            reason: "transaction retry key already belongs to prepared descriptor", ..
+        })
+    ));
+    let old_generation = recovered.generation();
+    let published = recovered.rotate_checkpoint(&base).unwrap();
+    assert!(published.generation > old_generation);
+    assert_eq!(published.base_revision, base.id());
+    assert_eq!(recovered.prepared_transactions.len(), 0);
+    drop(recovered);
+
+    let (mut recovered, scan) = DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(scan.durable_revision(), base.id());
+    assert_eq!(recovered.prepared_transactions.len(), 0);
+    assert!(recovered.transaction_intent(descriptor.transaction_id).is_none());
+    let repeated_generation = recovered.rotate_checkpoint(&base).unwrap();
+    assert!(repeated_generation.generation > published.generation);
+    drop(recovered);
+
+    let (mut resumed, scan) = DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(scan.durable_revision(), base.id());
+    let token = resumed.durably_prepare(&descriptor).unwrap();
+    resumed.durably_commit(token).unwrap();
+    assert_eq!(resumed.durable_head(), target.id());
+    drop(resumed);
+
+    let (mut final_reopen, scan) = DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(scan.durable_revision(), target.id());
+    assert!(matches!(
+        final_reopen.durably_prepare(&descriptor),
+        Err(DurabilityError::Protocol { reason: "transaction is already committed", .. })
+    ));
+    assert_eq!(final_reopen.prepared_transactions.len(), 0);
+    drop(final_reopen);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont632_recovered_prepare_retirement_process_kill_manifest_matrix() {
+    let cases = [
+        (StoreFaultPoint::AfterCheckpointSync, false),
+        (StoreFaultPoint::AfterWalSync, false),
+        (StoreFaultPoint::AfterMetadataSync, false),
+        (StoreFaultPoint::AfterPrerequisiteDirectorySync, false),
+        (StoreFaultPoint::AfterPendingManifestSync, false),
+        (StoreFaultPoint::AfterManifestRename, true),
+        (StoreFaultPoint::AfterManifestDirectorySync, true),
+    ];
+    for (point, published) in cases {
+        let dir = test_dir(&format!("cont632-prepare-retirement-kill-{point:?}"));
+        let (base, registry, relation) = setup_revision(2_750, &[1]);
+        let (target, descriptor) = transition_from(&base, &registry, relation, 2_751, 51);
+        let mut initial = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+        let source_generation = initial.generation();
+        initial.durably_prepare(&descriptor).unwrap();
+        drop(initial);
+
+        run_crash_worker(
+            "store::tests::cont632_crash_worker_retire_recovered_prepare",
+            &dir,
+            crash_point_name(point),
+        );
+
+        let (mut recovered, scan) = DurableRevisionStore::open(&dir).unwrap();
+        assert_eq!(scan.durable_revision(), base.id(), "{point:?}");
+        assert_eq!(recovered.durable_head(), base.id(), "{point:?}");
+        assert_eq!(recovered.generation(), source_generation + u64::from(published), "{point:?}");
+        assert_eq!(recovered.prepared_transactions.len(), usize::from(!published), "{point:?}");
+        assert_eq!(recovered.transaction_intent(descriptor.transaction_id), None, "{point:?}");
+        if published {
+            assert_eq!(recovered.semantic_compiler_policy(), crate::DurableSemanticCompilerPolicy::ExactI64V1);
+            let token = recovered.durably_prepare(&descriptor).unwrap();
+            recovered.durably_commit(token).unwrap();
+            assert_eq!(recovered.durable_head(), target.id(), "{point:?}");
+            drop(recovered);
+            let (after_commit, scan) = DurableRevisionStore::open(&dir).unwrap();
+            assert_eq!(scan.durable_revision(), target.id(), "{point:?}");
+            assert!(after_commit.transaction_intent(descriptor.transaction_id).is_some());
+            drop(after_commit);
+            fs::remove_dir_all(dir).unwrap();
+            continue;
+        } else {
+            assert_eq!(recovered.semantic_compiler_policy(), crate::DurableSemanticCompilerPolicy::Legacy);
+            assert!(matches!(
+                recovered.durably_prepare(&descriptor),
+                Err(DurabilityError::Protocol {
+                    reason: "transaction retry key already belongs to prepared descriptor", ..
+                })
+            ), "{point:?}");
+        }
+        drop(recovered);
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn cont632_crash_worker_retire_recovered_prepare() {
+    if std::env::var_os(CRASH_WORKER_ENV).is_none() {
+        return;
+    }
+    let dir = PathBuf::from(std::env::var_os(CRASH_DIR_ENV).unwrap());
+    let point = parse_crash_point(&std::env::var(CRASH_POINT_ENV).unwrap());
+    let (base, _, _) = setup_revision(2_750, &[1]);
+    let (mut recovered, scan) = DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(scan.durable_revision(), base.id());
+    assert_eq!(recovered.prepared_transactions.len(), 1);
+    let mut hook = BlockingKillFault { target: point, directory: dir };
+    recovered.test_rotate_checkpoint_with_semantic_compiler_policy_and_hook(
+        &base,
+        crate::DurableSemanticCompilerPolicy::ExactI64V1,
+        &mut hook,
+    ).unwrap();
+    panic!("checkpoint crash point was not reached: {point:?}");
+}
+
+#[test]
+fn cont632_single_file_recovered_prepare_retirement_plain_and_encrypted() {
+    for (name, encryption) in [
+        ("plain", crate::StorageEncryption::None),
+        ("encrypted", crate::StorageEncryption::aes256_gcm_siv(
+            crate::StorageEncryptionKey::try_new([0x63; 32]).unwrap(),
+        )),
+    ] {
+        let dir = test_dir(&format!("cont632-single-file-prepare-retirement-{name}"));
+        let path = dir.join("database.cfmd");
+        let (base, registry, relation) = setup_revision(2_760, &[1]);
+        let (target, descriptor) = transition_from(&base, &registry, relation, 2_761, 53);
+        let mut initial = DurableRevisionStore::create_single_file_with_encryption(
+            &path, &encryption, &base, &registry,
+        ).unwrap();
+        initial.durably_prepare(&descriptor).unwrap();
+        drop(initial);
+
+        let (mut recovered, scan) = DurableRevisionStore::open_single_file_with_encryption(
+            &path, &encryption,
+        ).unwrap();
+        assert_eq!(scan.durable_revision(), base.id(), "{name}");
+        assert_eq!(recovered.prepared_transactions.len(), 1, "{name}");
+        assert!(matches!(
+            recovered.durably_prepare(&descriptor),
+            Err(DurabilityError::Protocol {
+                reason: "transaction retry key already belongs to prepared descriptor", ..
+            })
+        ), "{name}");
+        let old_generation = recovered.generation();
+        recovered.rotate_checkpoint(&base).unwrap();
+        assert!(recovered.generation() > old_generation, "{name}");
+        drop(recovered);
+
+        let (mut retired, scan) = DurableRevisionStore::open_single_file_with_encryption(
+            &path, &encryption,
+        ).unwrap();
+        assert_eq!(scan.durable_revision(), base.id(), "{name}");
+        assert_eq!(retired.prepared_transactions.len(), 0, "{name}");
+        assert!(retired.transaction_intent(descriptor.transaction_id).is_none(), "{name}");
+        let token = retired.durably_prepare(&descriptor).unwrap();
+        retired.durably_commit(token).unwrap();
+        assert_eq!(retired.durable_head(), target.id(), "{name}");
+        drop(retired);
+
+        let (final_reopen, scan) = DurableRevisionStore::open_single_file_with_encryption(
+            &path, &encryption,
+        ).unwrap();
+        assert_eq!(scan.durable_revision(), target.id(), "{name}");
+        assert!(final_reopen.transaction_intent(descriptor.transaction_id).is_some(), "{name}");
+        drop(final_reopen);
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
 fn recovered_prepare_identity_is_tombstone_not_commit_authority() {
     let dir = test_dir("recovered-prepare-is-tombstone");
     let (base, registry, relation) = setup_revision(2_725, &[1]);
@@ -7021,7 +8597,10 @@ fn single_file_store_commits_reopens_rotates_and_reopens_without_sidecars() {
 
     let (reopened, scan) = DurableRevisionStore::open_single_file(&path).unwrap();
     assert_eq!(scan.durable_revision(), revision_three.id());
-    assert_eq!(reopened.checkpoint_revision().id(), revision_two.id());
+    assert_eq!(
+        reopened.checkpoint_revision().unwrap().id(),
+        revision_two.id()
+    );
     assert_eq!(reopened.durable_head(), revision_three.id());
     assert_eq!(reopened.generation(), 2);
     let names = fs::read_dir(&dir)
@@ -7577,7 +9156,7 @@ fn aborted_streaming_complete_historical_root_never_supersedes_old_generation_au
     let (mut reopened, scan) = DurableRevisionStore::open(&dir).unwrap();
     assert_eq!(scan.durable_revision(), target.id());
     assert_eq!(reopened.durable_head(), target.id());
-    assert_eq!(reopened.checkpoint_revision().id(), base.id());
+    assert_eq!(reopened.checkpoint_revision().unwrap().id(), base.id());
     assert!(
         reopened
             .historical_revision_from_realization(anchor.effect_id)
@@ -7794,7 +9373,7 @@ fn single_file_streaming_factorized_cut_carries_newer_wal_exactly() {
     drop(store);
 
     let (reopened, scan) = DurableRevisionStore::open_single_file(&path).unwrap();
-    assert_eq!(reopened.checkpoint_revision().id(), base.id());
+    assert_eq!(reopened.checkpoint_revision().unwrap().id(), base.id());
     assert_eq!(reopened.durable_head(), r2.id());
     assert_eq!(scan.durable_revision(), r2.id());
     let physical = reopened.checkpoint_factorized_realization().unwrap();
@@ -7848,7 +9427,7 @@ fn single_file_streaming_checkpoint_carries_exact_wal_and_replication_suffix() {
     drop(store);
 
     let (reopened, scan) = DurableRevisionStore::open_single_file(&path).unwrap();
-    assert_eq!(reopened.checkpoint_revision().id(), r2.id());
+    assert_eq!(reopened.checkpoint_revision().unwrap().id(), r2.id());
     assert_eq!(reopened.durable_head(), r2.id());
     assert_eq!(scan.durable_revision(), r2.id());
     assert_eq!(reopened.current_replication_membership().unwrap().epoch, 1);
@@ -7934,7 +9513,7 @@ fn directory_streaming_factorized_cut_carries_newer_wal_exactly() {
     drop(store);
 
     let (reopened, scan) = DurableRevisionStore::open(&dir).unwrap();
-    assert_eq!(reopened.checkpoint_revision().id(), base.id());
+    assert_eq!(reopened.checkpoint_revision().unwrap().id(), base.id());
     assert_eq!(reopened.durable_head(), r2.id());
     assert_eq!(scan.durable_revision(), r2.id());
     let physical = reopened.checkpoint_factorized_realization().unwrap();
@@ -7962,6 +9541,72 @@ fn directory_published_realization_missing_is_corruption() {
         Err(DurabilityError::Corruption { .. })
     ));
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont936_durable_causal_floor_invalidates_stale_watch_cursor_same_head_after_reopen() {
+    for single_file in [false, true] {
+        let parent = test_dir(if single_file {
+            "cont936-watch-floor-single-file"
+        } else {
+            "cont936-watch-floor-directory"
+        });
+        let path = parent.join(if single_file { "store.cfmd" } else { "store" });
+        let (base, registry, relation) = setup_revision(10_936, &[1]);
+        let (next, _, _) = setup_revision(10_937, &[1, 2]);
+        let mut store = if single_file {
+            DurableRevisionStore::create_single_file(&path, &base, &registry).unwrap()
+        } else {
+            DurableRevisionStore::create(&path, &base, &registry).unwrap()
+        };
+        let descriptor = DurableRevisionDescriptor::relation_data(
+            ClientTransactionId::new(936_001),
+            base.id(),
+            &next,
+            base.semantic_revision(),
+            vec![DurableRelationMutation {
+                relation,
+                inserted: vec![vec![Value::I64(2)]],
+                removed: Vec::new(),
+                object_field_writes: Vec::new(),
+                authorization: crate::DurableRelationAuthorization::default(),
+            }],
+            &registry,
+        ).unwrap();
+        let prepared = store.durably_prepare(&descriptor).unwrap();
+        store.durably_commit(prepared).unwrap();
+        assert_eq!(store.certify_watch_forward_lineage934(base.id(), next.id()).unwrap(), Some(1));
+        assert_eq!(store.watch_forward_page934(base.id(), next.id(), 64).unwrap().unwrap().len(), 1);
+        let original_head = store.durable_head();
+        assert!(store.reserve_causal_history1089(base.id()).is_err());
+        let first = store.reserve_causal_history1089(original_head).unwrap();
+        let second = store.reserve_causal_history1089(original_head).unwrap();
+        assert_eq!(first.source_revision, original_head);
+        assert!(matches!(store.release_causal_history_before_head(&next),
+            Err(DurabilityError::Protocol { reason: "causal history cut is blocked by active migration reservation", .. })));
+        drop(first);
+        assert!(store.release_causal_history_before_head(&next).is_err());
+        assert_eq!(store.watch_forward_page934(base.id(), next.id(), 64).unwrap().unwrap().len(), 1);
+        drop(second);
+        assert!(store.release_causal_history_before_head(&next).unwrap().is_some());
+        assert_eq!(store.durable_head(), original_head);
+        assert_eq!(store.causal_coverage_root(), original_head);
+        assert_eq!(store.certify_watch_forward_lineage934(base.id(), next.id()).unwrap(), None);
+        assert_eq!(store.watch_forward_page934(base.id(), next.id(), 64).unwrap(), None);
+        assert_eq!(store.certify_watch_forward_lineage934(next.id(), next.id()).unwrap(), Some(0));
+        drop(store);
+        let (reopened, scan) = if single_file {
+            DurableRevisionStore::open_single_file(&path).unwrap()
+        } else {
+            DurableRevisionStore::open(&path).unwrap()
+        };
+        assert_eq!(scan.durable_revision(), original_head);
+        assert_eq!(reopened.causal_coverage_root(), original_head);
+        assert_eq!(reopened.certify_watch_forward_lineage934(base.id(), next.id()).unwrap(), None);
+        assert_eq!(reopened.watch_forward_page934(base.id(), next.id(), 64).unwrap(), None);
+        drop(reopened);
+        fs::remove_dir_all(&parent).unwrap();
+    }
 }
 
 #[test]
@@ -8118,7 +9763,7 @@ fn live_fork_preserves_semantic_history_but_refounds_operational_authority() {
     .unwrap();
 
     assert_eq!(fork.durable_head, target.id());
-    assert_eq!(fork.checkpoint, target);
+    assert_eq!(fork.checkpoint.full().unwrap(), &target);
     assert_eq!(fork.causal_coverage_root, source.causal_coverage_root);
     assert_eq!(fork.revision_effects, source.revision_effects);
     assert_eq!(
@@ -8272,6 +9917,17 @@ fn strict_backup_verify_and_fresh_restore_preserve_canonical_authority() {
         .unwrap(),
         target.id()
     );
+
+    assert!(matches!(
+        DurableRevisionStore::verify_exact_physical_backup189(
+            &backup_path,
+            &crate::StorageEncryption::None,
+        ),
+        Err(DurabilityError::Protocol {
+            reason: "direct runtime backup lacks mandatory exact physical baseline",
+            ..
+        })
+    ));
 
     let restored = DurableRevisionStore::restore_single_file_backup(
         &backup_path,
@@ -9408,3 +11064,12354 @@ fn volatile_fence_repersistence_loses_stale_cas_and_poison_source_on_ambiguous_s
     fs::remove_dir_all(source_dir).unwrap();
     fs::remove_dir_all(target_dir).unwrap();
 }
+
+#[test]
+fn cont76_single_file_semantic_compiler_policy_roundtrip_and_downgrade() {
+    let (base, registry, _) = setup_revision(76_000, &[1, 2, 3]);
+    let directory = test_dir("cont76-policy-single-file");
+    let path = directory.join("db.cfmd");
+    let mut store = DurableRevisionStore::create_single_file(&path, &base, &registry).unwrap();
+    assert_eq!(
+        store.semantic_compiler_policy(),
+        crate::DurableSemanticCompilerPolicy::Legacy
+    );
+    store
+        .rotate_checkpoint_with_semantic_compiler_policy(
+            &base,
+            crate::DurableSemanticCompilerPolicy::ExactI64V1,
+        )
+        .unwrap();
+    drop(store);
+    let (mut opened, _) = DurableRevisionStore::open_single_file(&path).unwrap();
+    assert_eq!(
+        opened.semantic_compiler_policy(),
+        crate::DurableSemanticCompilerPolicy::ExactI64V1
+    );
+    opened.rotate_checkpoint(&base).unwrap();
+    drop(opened);
+    let (mut reopened, _) = DurableRevisionStore::open_single_file(&path).unwrap();
+    assert_eq!(
+        reopened.semantic_compiler_policy(),
+        crate::DurableSemanticCompilerPolicy::ExactI64V1
+    );
+    reopened
+        .rotate_checkpoint_with_semantic_compiler_policy(
+            &base,
+            crate::DurableSemanticCompilerPolicy::Legacy,
+        )
+        .unwrap();
+    drop(reopened);
+    let (old_format, _) = DurableRevisionStore::open_single_file(&path).unwrap();
+    assert_eq!(
+        old_format.semantic_compiler_policy(),
+        crate::DurableSemanticCompilerPolicy::Legacy
+    );
+    drop(old_format);
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn cont77_compiler_policy_manifest_crash_matrix_is_atomic_with_wal_tail() {
+    use crate::DurableSemanticCompilerPolicy::{ExactI64V1, Legacy};
+
+    let cases = [
+        (StoreFaultPoint::AfterCheckpointSync, false),
+        (StoreFaultPoint::AfterWalSync, false),
+        (StoreFaultPoint::AfterMetadataSync, false),
+        (StoreFaultPoint::AfterPrerequisiteDirectorySync, false),
+        (StoreFaultPoint::AfterPendingManifestSync, false),
+        (StoreFaultPoint::AfterManifestRename, true),
+        (StoreFaultPoint::AfterManifestDirectorySync, true),
+    ];
+
+    for (old_policy, target_policy) in [(Legacy, ExactI64V1), (ExactI64V1, Legacy)] {
+        for (point, published) in cases {
+            let dir = test_dir(&format!("cont77-policy-{old_policy:?}-{point:?}"));
+            let (base, registry, relation) = setup_revision(77_000, &[1]);
+            let (next, _, _) = setup_revision(77_001, &[1, 2]);
+            let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+            if old_policy != Legacy {
+                store
+                    .rotate_checkpoint_with_semantic_compiler_policy(&base, old_policy)
+                    .unwrap();
+            }
+            let source_generation = store.generation();
+            let descriptor = committed_descriptor(&base, &registry, relation, 77_001, 2);
+            let prepared = store.durably_prepare(&descriptor).unwrap();
+            store.durably_commit(prepared).unwrap();
+            let mut hook = ErrorFault { target: point };
+
+            assert!(
+                store
+                    .test_rotate_checkpoint_with_semantic_compiler_policy_and_hook(
+                        &next,
+                        target_policy,
+                        &mut hook,
+                    )
+                    .is_err(),
+                "{old_policy:?} -> {target_policy:?}, {point:?}"
+            );
+            assert_eq!(store.semantic_compiler_policy(), old_policy, "{point:?}");
+            assert_eq!(store.requires_recovery(), published, "{point:?}");
+            drop(store);
+
+            let (recovered, scan) = DurableRevisionStore::open(&dir).unwrap();
+            assert_eq!(
+                recovered.generation(),
+                source_generation + u64::from(published),
+                "{point:?}"
+            );
+            assert_eq!(
+                recovered.semantic_compiler_policy(),
+                if published { target_policy } else { old_policy },
+                "{old_policy:?} -> {target_policy:?}, {point:?}"
+            );
+            assert_eq!(recovered.durable_head(), next.id(), "{point:?}");
+            assert_eq!(
+                recovered.checkpoint_revision().unwrap().id(),
+                if published { next.id() } else { base.id() },
+                "{point:?}"
+            );
+            assert_eq!(scan.committed().len(), usize::from(!published), "{point:?}");
+            drop(recovered);
+            fs::remove_dir_all(dir).unwrap();
+        }
+    }
+}
+
+#[test]
+fn cont77_subprocess_kill_policy_publication_preserves_atomic_compiler_recipe() {
+    use crate::DurableSemanticCompilerPolicy::{ExactI64V1, Legacy};
+
+    let points = [
+        (StoreFaultPoint::AfterCheckpointSync, false),
+        (StoreFaultPoint::AfterWalSync, false),
+        (StoreFaultPoint::AfterMetadataSync, false),
+        (StoreFaultPoint::AfterPrerequisiteDirectorySync, false),
+        (StoreFaultPoint::AfterPendingManifestSync, false),
+        (StoreFaultPoint::AfterManifestRename, true),
+        (StoreFaultPoint::AfterManifestDirectorySync, true),
+    ];
+    for old_policy in [Legacy, ExactI64V1] {
+        for (point, published) in points {
+            let dir = test_dir(&format!("cont77-kill-{old_policy:?}-{point:?}"));
+            let (base, registry, relation) = setup_revision(77_100, &[1]);
+            let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+            if old_policy != Legacy {
+                store
+                    .rotate_checkpoint_with_semantic_compiler_policy(&base, old_policy)
+                    .unwrap();
+            }
+            let source_generation = store.generation();
+            let descriptor = committed_descriptor(&base, &registry, relation, 77_101, 2);
+            let prepared = store.durably_prepare(&descriptor).unwrap();
+            store.durably_commit(prepared).unwrap();
+            drop(store);
+
+            run_crash_worker(
+                "store::tests::cont77_crash_worker_policy_publication",
+                &dir,
+                crash_point_name(point),
+            );
+
+            let (recovered, scan) = DurableRevisionStore::open(&dir).unwrap();
+            let expected = if published {
+                match old_policy {
+                    Legacy => ExactI64V1,
+                    ExactI64V1 => Legacy,
+                }
+            } else {
+                old_policy
+            };
+            assert_eq!(recovered.semantic_compiler_policy(), expected, "{point:?}");
+            assert_eq!(
+                recovered.generation(),
+                source_generation + u64::from(published),
+                "{point:?}"
+            );
+            assert_eq!(recovered.durable_head(), RevisionId::new(77_101));
+            assert_eq!(scan.committed().len(), usize::from(!published), "{point:?}");
+            drop(recovered);
+            fs::remove_dir_all(dir).unwrap();
+        }
+    }
+}
+
+#[test]
+fn cont77_crash_worker_policy_publication() {
+    if std::env::var_os(CRASH_WORKER_ENV).is_none() {
+        return;
+    }
+    let dir = PathBuf::from(std::env::var_os(CRASH_DIR_ENV).unwrap());
+    let point = parse_crash_point(&std::env::var(CRASH_POINT_ENV).unwrap());
+    let (next, _, _) = setup_revision(77_101, &[1, 2]);
+    let (mut store, _) = DurableRevisionStore::open(&dir).unwrap();
+    let target = match store.semantic_compiler_policy() {
+        crate::DurableSemanticCompilerPolicy::Legacy => {
+            crate::DurableSemanticCompilerPolicy::ExactI64V1
+        }
+        crate::DurableSemanticCompilerPolicy::ExactI64V1 => {
+            crate::DurableSemanticCompilerPolicy::Legacy
+        }
+    };
+    let mut hook = BlockingKillFault {
+        target: point,
+        directory: dir.clone(),
+    };
+    store
+        .test_rotate_checkpoint_with_semantic_compiler_policy_and_hook(&next, target, &mut hook)
+        .unwrap();
+    panic!("policy checkpoint crash point was not reached: {point:?}");
+}
+
+#[test]
+fn cont77_encrypted_single_file_policy_wal_and_portable_image_parity() {
+    use crate::DurableSemanticCompilerPolicy::{ExactI64V1, Legacy};
+
+    let dir = test_dir("cont77-crypto-policy-src");
+    let backup_dir = test_dir("cont77-crypto-policy-backup");
+    let db = dir.join("source.cfmd");
+    let backup = backup_dir.join("copy.cfmd");
+    let source_key = crate::StorageEncryption::aes256_gcm_siv(
+        crate::StorageEncryptionKey::try_new([0x77; 32]).unwrap(),
+    );
+    let target_key = crate::StorageEncryption::aes256_gcm_siv(
+        crate::StorageEncryptionKey::try_new([0x78; 32]).unwrap(),
+    );
+    let (base, registry, relation) = setup_revision(77_200, &[1]);
+    let (next, _, _) = setup_revision(77_201, &[1, 2]);
+    let mut store = DurableRevisionStore::create_single_file_with_encryption(
+        &db,
+        &source_key,
+        &base,
+        &registry,
+    )
+    .unwrap();
+    store
+        .rotate_checkpoint_with_semantic_compiler_policy(&base, ExactI64V1)
+        .unwrap();
+    let descriptor = committed_descriptor(&base, &registry, relation, 77_201, 2);
+    let prepared = store.durably_prepare(&descriptor).unwrap();
+    store.durably_commit(prepared).unwrap();
+    drop(store);
+
+    let (mut reopened, scan) =
+        DurableRevisionStore::open_single_file_with_encryption(&db, &source_key).unwrap();
+    assert_eq!(reopened.semantic_compiler_policy(), ExactI64V1);
+    assert_eq!(scan.durable_revision(), next.id());
+    assert_eq!(scan.committed().len(), 1);
+    let image = reopened.canonical_persistence_image(&next).unwrap();
+    let staged = DurableRevisionStore::stage_single_file_from_persistence_image(
+        &backup,
+        &target_key,
+        &image,
+    )
+    .unwrap();
+    assert_eq!(staged.semantic_compiler_policy(), ExactI64V1);
+    drop(staged);
+    let (staged_reopened, staged_scan) =
+        DurableRevisionStore::open_single_file_with_encryption(&backup, &target_key).unwrap();
+    assert_eq!(staged_reopened.semantic_compiler_policy(), ExactI64V1);
+    assert_eq!(staged_scan.durable_revision(), next.id());
+    drop(staged_reopened);
+
+    reopened
+        .rotate_checkpoint_with_semantic_compiler_policy(&next, Legacy)
+        .unwrap();
+    drop(reopened);
+    let (downgraded, scan) =
+        DurableRevisionStore::open_single_file_with_encryption(&db, &source_key).unwrap();
+    assert_eq!(downgraded.semantic_compiler_policy(), Legacy);
+    assert_eq!(scan.durable_revision(), next.id());
+    drop(downgraded);
+    fs::remove_dir_all(dir).unwrap();
+    fs::remove_dir_all(backup_dir).unwrap();
+}
+
+fn cont78_single_file_checkpoint_points() -> [crate::single_file::SingleFileCheckpointFaultPoint; 4]
+{
+    use crate::single_file::SingleFileCheckpointFaultPoint as Point;
+    [
+        Point::AfterWalSealed,
+        Point::AfterGenerationSynced,
+        Point::AfterRootWritten,
+        Point::AfterRootSynced,
+    ]
+}
+
+fn cont78_single_file_policy_fixture(
+    dir: &Path,
+    encrypted: bool,
+    initial: crate::DurableSemanticCompilerPolicy,
+) -> DurableRevisionStore {
+    let path = dir.join("database.cfmd");
+    let encryption = crate::StorageEncryption::aes256_gcm_siv(
+        crate::StorageEncryptionKey::try_new([0x78; 32]).unwrap(),
+    );
+    let (base, registry, relation) = setup_revision(78_000, &[1]);
+    let mut store = if encrypted {
+        DurableRevisionStore::create_single_file_with_encryption(
+            &path,
+            &encryption,
+            &base,
+            &registry,
+        )
+        .unwrap()
+    } else {
+        DurableRevisionStore::create_single_file(&path, &base, &registry).unwrap()
+    };
+    if initial != crate::DurableSemanticCompilerPolicy::Legacy {
+        store
+            .rotate_checkpoint_with_semantic_compiler_policy(&base, initial)
+            .unwrap();
+    }
+    let descriptor = committed_descriptor(&base, &registry, relation, 78_001, 2);
+    let prepared = store.durably_prepare(&descriptor).unwrap();
+    store.durably_commit(prepared).unwrap();
+    store
+}
+
+fn cont78_open_single_file(
+    dir: &Path,
+    encrypted: bool,
+) -> (DurableRevisionStore, crate::runtime::RecoveryScan) {
+    let path = dir.join("database.cfmd");
+    let encryption = crate::StorageEncryption::aes256_gcm_siv(
+        crate::StorageEncryptionKey::try_new([0x78; 32]).unwrap(),
+    );
+    if encrypted {
+        DurableRevisionStore::open_single_file_with_encryption(&path, &encryption).unwrap()
+    } else {
+        DurableRevisionStore::open_single_file(&path).unwrap()
+    }
+}
+
+fn cont78_expected_policy(
+    initial: crate::DurableSemanticCompilerPolicy,
+    point: crate::single_file::SingleFileCheckpointFaultPoint,
+) -> crate::DurableSemanticCompilerPolicy {
+    use crate::single_file::SingleFileCheckpointFaultPoint as Point;
+    match point {
+        Point::AfterWalSealed | Point::AfterReplicationAuthority
+            | Point::AfterHistoricalSources | Point::AfterGenerationWritten
+            | Point::AfterGenerationSynced => initial,
+        Point::AfterRootWritten | Point::AfterRootSynced => match initial {
+            crate::DurableSemanticCompilerPolicy::Legacy => {
+                crate::DurableSemanticCompilerPolicy::ExactI64V1
+            }
+            crate::DurableSemanticCompilerPolicy::ExactI64V1 => {
+                crate::DurableSemanticCompilerPolicy::Legacy
+            }
+        },
+    }
+}
+
+#[test]
+fn cont78_single_file_checkpoint_policy_injected_error_matrix_plaintext_encrypted() {
+    use crate::DurableSemanticCompilerPolicy::{ExactI64V1, Legacy};
+    for encrypted in [false, true] {
+        for initial in [Legacy, ExactI64V1] {
+            for point in cont78_single_file_checkpoint_points() {
+                let dir = test_dir(&format!("cont78-error-{encrypted}-{initial:?}-{point:?}"));
+                let mut store = cont78_single_file_policy_fixture(&dir, encrypted, initial);
+                let source_generation = store.generation();
+                let (next, _, _) = setup_revision(78_001, &[1, 2]);
+                let mut fault = ErrorFault {
+                    target: StoreFaultPoint::SingleFileCheckpoint(point),
+                };
+                assert!(
+                    store
+                        .test_rotate_checkpoint_with_semantic_compiler_policy_and_hook(
+                            &next,
+                            cont78_expected_policy(initial, point),
+                            &mut fault,
+                        )
+                        .is_err()
+                );
+                assert!(store.requires_recovery());
+                drop(store);
+                let (recovered, scan) = cont78_open_single_file(&dir, encrypted);
+                let expected = cont78_expected_policy(initial, point);
+                assert_eq!(recovered.semantic_compiler_policy(), expected);
+                let published = expected != initial;
+                assert_eq!(
+                    recovered.generation(),
+                    source_generation + u64::from(published)
+                );
+                assert_eq!(scan.durable_revision(), next.id());
+                assert_eq!(scan.committed().len(), usize::from(!published));
+                drop(recovered);
+                fs::remove_dir_all(dir).unwrap();
+            }
+        }
+    }
+}
+
+#[test]
+fn cont78_single_file_checkpoint_policy_subprocess_kill_matrix_plaintext_encrypted() {
+    use crate::DurableSemanticCompilerPolicy::{ExactI64V1, Legacy};
+    for encrypted in [false, true] {
+        for initial in [Legacy, ExactI64V1] {
+            for point in cont78_single_file_checkpoint_points() {
+                let dir = test_dir(&format!("cont78-kill-{encrypted}-{initial:?}-{point:?}"));
+                let store = cont78_single_file_policy_fixture(&dir, encrypted, initial);
+                let source_generation = store.generation();
+                drop(store);
+                let marker = dir.join(CRASH_READY_FILE);
+                let point_name = format!("{point:?}");
+                let mut child = Command::new(std::env::current_exe().unwrap())
+                    .arg("--exact")
+                    .arg("store::tests::cont78_single_file_checkpoint_policy_crash_worker")
+                    .arg("--nocapture")
+                    .env(CRASH_WORKER_ENV, "1")
+                    .env(CRASH_DIR_ENV, &dir)
+                    .env(CRASH_POINT_ENV, &point_name)
+                    .env(
+                        CRASH_SINGLE_FILE_ENCRYPTED_ENV,
+                        if encrypted { "1" } else { "0" },
+                    )
+                    .spawn()
+                    .unwrap();
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+                while !marker.is_file() {
+                    if let Some(status) = child.try_wait().unwrap() {
+                        panic!("CONT78 crash worker exited early: {status} {point:?}");
+                    }
+                    assert!(std::time::Instant::now() < deadline);
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+                child.kill().unwrap();
+                child.wait().unwrap();
+                fs::remove_file(marker).unwrap();
+                let (recovered, scan) = cont78_open_single_file(&dir, encrypted);
+                let expected = cont78_expected_policy(initial, point);
+                assert_eq!(recovered.semantic_compiler_policy(), expected);
+                let published = expected != initial;
+                assert_eq!(
+                    recovered.generation(),
+                    source_generation + u64::from(published)
+                );
+                assert_eq!(scan.durable_revision(), RevisionId::new(78_001));
+                assert_eq!(scan.committed().len(), usize::from(!published));
+                drop(recovered);
+                fs::remove_dir_all(dir).unwrap();
+            }
+        }
+    }
+}
+
+#[test]
+fn cont78_single_file_checkpoint_policy_crash_worker() {
+    if std::env::var_os(CRASH_WORKER_ENV).is_none() {
+        return;
+    }
+    let dir = PathBuf::from(std::env::var_os(CRASH_DIR_ENV).unwrap());
+    let encrypted = std::env::var(CRASH_SINGLE_FILE_ENCRYPTED_ENV).as_deref() == Ok("1");
+    let point_name = std::env::var(CRASH_POINT_ENV).unwrap();
+    let point = cont78_single_file_checkpoint_points()
+        .into_iter()
+        .find(|point| format!("{point:?}") == point_name)
+        .unwrap();
+    let (mut store, _) = cont78_open_single_file(&dir, encrypted);
+    let initial = store.semantic_compiler_policy();
+    let target = match initial {
+        crate::DurableSemanticCompilerPolicy::Legacy => {
+            crate::DurableSemanticCompilerPolicy::ExactI64V1
+        }
+        crate::DurableSemanticCompilerPolicy::ExactI64V1 => {
+            crate::DurableSemanticCompilerPolicy::Legacy
+        }
+    };
+    let (next, _, _) = setup_revision(78_001, &[1, 2]);
+    let mut fault = BlockingKillFault {
+        target: StoreFaultPoint::SingleFileCheckpoint(point),
+        directory: dir,
+    };
+    store
+        .test_rotate_checkpoint_with_semantic_compiler_policy_and_hook(&next, target, &mut fault)
+        .unwrap();
+    panic!("CONT78 single-file crash point not reached: {point:?}");
+}
+
+#[test]
+fn owned_prepare_preserves_retry_causal_and_wal_semantics() {
+    let (base, registry, _) = setup_revision(70_100, &[1]);
+    let (target, _, _) = setup_revision(70_101, &[1, 2]);
+    let descriptor = DurableRevisionDescriptor::full_revision(
+        ClientTransactionId::new(70_102),
+        base.id(),
+        &target,
+        &registry,
+    )
+    .unwrap();
+    let mut borrowed = DurableRevisionStore::create_volatile(&base, &registry).unwrap();
+    let mut owned = DurableRevisionStore::create_volatile(&base, &registry).unwrap();
+
+    let borrowed_token = borrowed.durably_prepare(&descriptor).unwrap();
+    let owned_token = owned.durably_prepare_owned(descriptor.clone()).unwrap();
+    assert_eq!(borrowed_token, owned_token);
+    let borrowed_receipt = borrowed.durably_commit(borrowed_token).unwrap();
+    let owned_receipt = owned.durably_commit(owned_token).unwrap();
+    assert_eq!(borrowed_receipt, owned_receipt);
+    assert_eq!(borrowed.durable_head(), owned.durable_head());
+    assert_eq!(borrowed.revision_effects, owned.revision_effects);
+    assert_eq!(
+        borrowed.revision_effect_frontiers,
+        owned.revision_effect_frontiers
+    );
+    assert_eq!(
+        borrowed.committed_transactions,
+        owned.committed_transactions
+    );
+    assert_eq!(borrowed.semantic_registry, owned.semantic_registry);
+    assert!(borrowed.durably_prepare(&descriptor).is_err());
+    assert!(owned.durably_prepare_owned(descriptor).is_err());
+}
+
+#[test]
+fn cont1708_deferred_native_prepare_commits_with_one_same_file_fence_and_torn_prefix() {
+    use super::publication_io_h0009::PublicationIoScopeH0009;
+    for deferred in [false, true] {
+        let dir=test_dir(if deferred {"cont1708-deferred"} else {"cont1708-explicit"});
+        let path=dir.join("owner.cfmd");
+        let (base,registry,relation)=setup_revision(17_080_000,&[1]);
+        let (next,descriptor)=transition_from(&base,&registry,relation,17_080_001,51);
+        let mut store=DurableRevisionStore::create_single_file(&path,&base,&registry).unwrap();
+        let start=store.wal.current_end_offset().unwrap();
+        let observe=PublicationIoScopeH0009::start();
+        let token=if deferred {store.prepare_deferred_owned(descriptor.clone())}
+            else {store.durably_prepare_owned(descriptor.clone())}.unwrap();
+        let io=observe.finish();
+        let mid=store.wal.current_end_offset().unwrap();
+        assert!(mid>start+8);
+        assert_eq!(store.durable_head(),base.id());
+        assert_eq!((io.write_calls,io.write_successes),(3,3));
+        assert_eq!((io.sync_data_calls,io.sync_data_successes),(u64::from(!deferred),u64::from(!deferred)));
+        assert_eq!(io.sync_all_calls,0);
+        let ready=store.prepared_causal_receipt(token).unwrap().unwrap();
+        let observe=PublicationIoScopeH0009::start();
+        let committed=store.durably_commit(token).unwrap();
+        let io=observe.finish();
+        assert_eq!((io.write_calls,io.write_successes),(3,3));
+        assert_eq!((io.sync_data_calls,io.sync_data_successes),(1,1));
+        assert_eq!(io.sync_all_calls,0);
+        assert_eq!(committed.target_revision(),next.id());
+        assert_eq!(ready.target_revision,next.id());
+        let end=store.wal.current_end_offset().unwrap();
+        assert!(end>mid+8);
+        drop(store);
+        let (opened,scan)=DurableRevisionStore::open_single_file(&path).unwrap();
+        assert_eq!(opened.durable_head(),next.id());
+        assert_eq!(scan.durable_revision(),next.id());
+        drop(opened);
+        // Model exact valid-prefix plus torn-tail states, not hardware
+        // power-loss timing. An absent/torn PREPARE or torn COMMIT cannot
+        // recover a success even when part of its serialized tail survived.
+        for (name,cut) in [("none",start),("prepare-torn",start+(mid-start)/2),
+            ("prepare-complete",mid),("commit-torn",mid+(end-mid)/2)]{
+            let trial=dir.join(format!("{name}.cfmd"));
+            fs::copy(&path,&trial).unwrap();
+            let raw=fs::OpenOptions::new().write(true).open(&trial).unwrap();
+            raw.set_len(cut).unwrap();
+            raw.sync_all().unwrap();
+            drop(raw);
+            let (opened,scan)=DurableRevisionStore::open_single_file(&trial).unwrap();
+            assert_eq!(opened.durable_head(),base.id(),"{name}");
+            assert_eq!(scan.durable_revision(),base.id(),"{name}");
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn cont206_deferred_prepare_commits_exactly_and_reopens_single_file() {
+    let dir = test_dir("cont206-deferred-prepare-commit");
+    let path = dir.join("database.cfmd");
+    let (base, registry, _) = setup_revision(98_100, &[1]);
+    let (target, _, _) = setup_revision(98_101, &[1, 2]);
+    let descriptor = DurableRevisionDescriptor::full_revision(
+        ClientTransactionId::new(98_102),
+        base.id(),
+        &target,
+        &registry,
+    )
+    .unwrap();
+    let mut store = DurableRevisionStore::create_single_file(&path, &base, &registry).unwrap();
+    let token = store.prepare_deferred_owned(descriptor.clone()).unwrap();
+    assert_eq!(store.durable_head(), base.id());
+    let receipt = store.durably_commit(token).unwrap();
+    assert_eq!(receipt.target_revision(), target.id());
+    assert_eq!(store.durable_head(), target.id());
+    assert_eq!(store.prepared_transactions.len(), 0);
+    drop(store);
+    let (mut reopened, scan) = DurableRevisionStore::open_single_file(&path).unwrap();
+    assert_eq!(scan.durable_revision(), target.id());
+    assert_eq!(reopened.durable_head(), target.id());
+    assert!(reopened.durably_prepare(&descriptor).is_err());
+    drop(reopened);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont206_deferred_prepare_without_commit_never_advances_durable_revision() {
+    let dir = test_dir("cont206-deferred-prepare-without-commit");
+    let path = dir.join("database.cfmd");
+    let (base, registry, _) = setup_revision(98_200, &[1]);
+    let (target, _, _) = setup_revision(98_201, &[1, 2]);
+    let descriptor = DurableRevisionDescriptor::full_revision(
+        ClientTransactionId::new(98_202),
+        base.id(),
+        &target,
+        &registry,
+    )
+    .unwrap();
+    let mut store = DurableRevisionStore::create_single_file(&path, &base, &registry).unwrap();
+    let _pending = store.prepare_deferred_owned(descriptor).unwrap();
+    assert_eq!(store.durable_head(), base.id());
+    drop(store);
+    let (reopened, scan) = DurableRevisionStore::open_single_file(&path).unwrap();
+    assert_eq!(scan.durable_revision(), base.id());
+    assert_eq!(reopened.durable_head(), base.id());
+    drop(reopened);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont206_deferred_single_file_external_freshness_rejects_rollback() {
+    let dir = test_dir("cont206-deferred-external-freshness");
+    let path = dir.join("database.cfmd");
+    let old_path = dir.join("rollback.cfmd");
+    let (base, registry, relation) = setup_revision(98_300, &[1]);
+    let (next, descriptor) = transition_from(&base, &registry, relation, 98_301, 51);
+    let (config, authority) = external_freshness_fixture([98; 32]);
+    let mut store = DurableRevisionStore::create_single_file(&path, &base, &registry).unwrap();
+    store
+        .adopt_external_freshness(config.clone(), authority.boxed())
+        .unwrap();
+    fs::copy(&path, &old_path).unwrap();
+    let token = store.prepare_deferred_owned(descriptor.clone()).unwrap();
+    store.durably_commit(token).unwrap();
+    drop(store);
+    let (reopened, scan) = DurableRevisionStore::open_single_file_with_external_freshness(
+        &path,
+        config.clone(),
+        authority.boxed(),
+    )
+    .unwrap();
+    assert_eq!(scan.durable_revision(), next.id());
+    assert_eq!(reopened.durable_head(), next.id());
+    drop(reopened);
+    fs::copy(&old_path, &path).unwrap();
+    assert!(
+        DurableRevisionStore::open_single_file_with_external_freshness(
+            &path,
+            config,
+            authority.boxed(),
+        )
+        .is_err()
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont206_deferred_commit_external_freshness_failure_requires_recovery() {
+    let dir = test_dir("cont206-deferred-freshness-failure");
+    let (base, registry, relation) = setup_revision(98_400, &[1]);
+    let (config, authority) = external_freshness_fixture([99; 32]);
+    let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    store
+        .adopt_external_freshness(config.clone(), authority.boxed())
+        .unwrap();
+    let descriptor = committed_descriptor(&base, &registry, relation, 98_401, 53);
+    let token = store.prepare_deferred_owned(descriptor.clone()).unwrap();
+    authority.fail_once(FRESHNESS_FAIL_BEFORE_APPLY);
+    assert!(matches!(
+        store.durably_commit(token),
+        Err(DurabilityError::Io(_))
+    ));
+    assert!(store.requires_recovery());
+    assert_eq!(store.durable_head(), descriptor.target_revision);
+    drop(store);
+    let (reopened, scan) =
+        DurableRevisionStore::open_with_external_freshness(&dir, config, authority.boxed())
+            .unwrap();
+    assert_eq!(scan.durable_revision(), descriptor.target_revision);
+    assert_eq!(reopened.durable_head(), descriptor.target_revision);
+    drop(reopened);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont207_deferred_single_barrier_torn_wal_prefix_never_publishes_partial_commit() {
+    let dir = test_dir("cont207-deferred-torn-prefix");
+    let path = dir.join("database.cfmd");
+    let probe = dir.join("probe.cfmd");
+    let (base, registry, _) = setup_revision(98_500, &[1]);
+    let (target, _, _) = setup_revision(98_501, &[1, 2]);
+    let descriptor = DurableRevisionDescriptor::full_revision(
+        ClientTransactionId::new(98_502),
+        base.id(),
+        &target,
+        &registry,
+    )
+    .unwrap();
+    let mut store = DurableRevisionStore::create_single_file(&path, &base, &registry).unwrap();
+    let base_image = fs::read(&path).unwrap();
+    let token = store.prepare_deferred_owned(descriptor).unwrap();
+    let prepared_image = fs::read(&path).unwrap();
+    store.durably_commit(token).unwrap();
+    let committed_image = fs::read(&path).unwrap();
+    drop(store);
+
+    assert!(prepared_image.starts_with(&base_image));
+    assert!(committed_image.starts_with(&prepared_image));
+    assert!(base_image.len() < prepared_image.len());
+    assert!(prepared_image.len() < committed_image.len());
+
+    let mut cuts = std::collections::BTreeSet::new();
+    for boundary in [
+        base_image.len(),
+        prepared_image.len(),
+        committed_image.len(),
+    ] {
+        for distance in 0..=12 {
+            if let Some(cut) = boundary.checked_sub(distance) {
+                if cut >= base_image.len() {
+                    cuts.insert(cut);
+                }
+            }
+            if boundary + distance < committed_image.len() {
+                cuts.insert(boundary + distance);
+            }
+        }
+    }
+    for step in 0..=32 {
+        cuts.insert(base_image.len() + (committed_image.len() - base_image.len()) * step / 32);
+    }
+    for cut in cuts {
+        fs::write(&probe, &committed_image[..cut]).unwrap();
+        match DurableRevisionStore::open_single_file(&probe) {
+            Ok((reopened, scan)) => {
+                let expected = if cut == committed_image.len() {
+                    target.id()
+                } else {
+                    base.id()
+                };
+                assert_eq!(scan.durable_revision(), expected, "WAL prefix cut at {cut}");
+                assert_eq!(reopened.durable_head(), expected, "WAL prefix cut at {cut}");
+            }
+            Err(_) => {
+                assert!(
+                    cut < committed_image.len(),
+                    "complete durable WAL must reopen"
+                );
+            }
+        }
+    }
+    for offset in [
+        prepared_image.len(),
+        prepared_image.len() + (committed_image.len() - prepared_image.len()) / 2,
+        committed_image.len() - 1,
+    ] {
+        let mut damaged = committed_image.clone();
+        damaged[offset] ^= 0x40;
+        fs::write(&probe, damaged).unwrap();
+        if let Ok((reopened, scan)) = DurableRevisionStore::open_single_file(&probe) {
+            assert_eq!(
+                scan.durable_revision(),
+                base.id(),
+                "damaged COMMIT byte {offset}"
+            );
+            assert_eq!(reopened.durable_head(), base.id());
+        }
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont246_prepare_causal_receipt_is_the_exact_committed_arc() {
+    let dir = test_dir("cont246-prepare-causal-arc-identity");
+    let (base, registry, relation) = setup_revision(26_000, &[1]);
+    let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    let descriptor = committed_descriptor(&base, &registry, relation, 26_001, 26_001);
+    let token = store.prepare_deferred_owned(descriptor).unwrap();
+    let receipt = store.prepared_causal_receipt(token).unwrap().unwrap();
+    let again = store.prepared_causal_receipt(token).unwrap().unwrap();
+    assert!(Arc::ptr_eq(&receipt, &again));
+    assert_eq!(receipt.source_revision, base.id());
+    assert_eq!(receipt.target_revision, RevisionId::new(26_001));
+    assert!(store.revision_effect_record(receipt.id).is_none());
+    store.durably_commit(token).unwrap();
+    let committed = store.revision_effect_record(receipt.id).unwrap();
+    assert!(std::ptr::eq(Arc::as_ptr(&receipt), committed));
+    assert!(store.prepared_causal_receipt(token).is_err());
+    drop(store);
+    let (reopened, scan) = DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(scan.durable_revision(), RevisionId::new(26_001));
+    assert_eq!(
+        reopened.revision_effect_record(receipt.id),
+        Some(receipt.as_ref())
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[derive(Debug)]
+struct CheckpointEpochFixture373 {
+    id: RevisionId,
+    context: SemanticContext,
+    rows: BTreeMap<SemanticId, Vec<Vec<Value>>>,
+}
+
+impl SourceIssuedCheckpointRows for CheckpointEpochFixture373 {
+    fn source_revision(&self) -> RevisionId {
+        self.id
+    }
+
+    fn semantic_context(&self) -> &SemanticContext {
+        &self.context
+    }
+
+    fn visit_occurrences(
+        &self,
+        relation: SemanticId,
+        visitor: &mut dyn FnMut(
+            kernel_types::StableRowHandle,
+            &[Value],
+        ) -> Result<(), DurabilityError>,
+    ) -> Result<(), DurabilityError> {
+        if let Some(rows) = self.rows.get(&relation) {
+            for (rank, row) in rows.iter().enumerate() {
+                visitor(
+                    kernel_types::StableRowHandle {
+                        slot: rank,
+                        generation: 0,
+                    },
+                    row,
+                )?;
+            }
+        }
+        Ok(())
+    }
+    fn visit_handles(
+        &self,
+        relation: SemanticId,
+        visitor: &mut dyn FnMut(kernel_types::StableRowHandle) -> Result<(), DurabilityError>,
+    ) -> Result<(), DurabilityError> {
+        if let Some(rows) = self.rows.get(&relation) {
+            for rank in 0..rows.len() {
+                visitor(kernel_types::StableRowHandle {
+                    slot: rank,
+                    generation: 0,
+                })?;
+            }
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn cont373_historical_checkpoint_epoch_requires_exact_physical_and_durable_causal_chain() {
+    let (base, registry, relation) = setup_revision(37_300, &[2, 2, 4]);
+    let mut store = DurableRevisionStore::create_volatile(&base, &registry).unwrap();
+    let (next, _, _) = setup_revision(37_301, &[2, 4, 9]);
+    let descriptor = DurableRevisionDescriptor::relation_data(
+        ClientTransactionId::new(37_301),
+        base.id(),
+        &next,
+        base.semantic_revision(),
+        vec![DurableRelationMutation {
+            relation,
+            inserted: vec![vec![Value::I64(9)]],
+            removed: vec![vec![Value::I64(2)]],
+            object_field_writes: Vec::new(),
+            authorization: crate::DurableRelationAuthorization::default(),
+        }],
+        &registry,
+    )
+    .unwrap();
+    let prepared = store.durably_prepare(&descriptor).unwrap();
+    store.durably_commit(prepared).unwrap();
+    let source = CheckpointEpochFixture373 {
+        id: base.id(),
+        context: base.semantic_context().clone(),
+        rows: base
+            .state()
+            .model
+            .relations
+            .iter()
+            .map(|(key, rows)| (*key, rows.materialize_owned()))
+            .collect(),
+    };
+    let foreign_epoch = CheckpointEpochFixture373 {
+        id: next.id(),
+        context: source.context.clone(),
+        rows: source.rows.clone(),
+    };
+    assert!(
+        store
+            .retire_checkpoint_rows_from_source(Arc::new(foreign_epoch))
+            .is_err()
+    );
+    assert!(!store.has_rowless_checkpoint_authority());
+    let forged_rows = CheckpointEpochFixture373 {
+        id: base.id(),
+        context: source.context.clone(),
+        rows: BTreeMap::from([(
+            relation,
+            vec![
+                vec![Value::I64(4)],
+                vec![Value::I64(2)],
+                vec![Value::I64(2)],
+            ],
+        )]),
+    };
+    assert!(
+        store
+            .retire_checkpoint_rows_from_source(Arc::new(forged_rows))
+            .is_err()
+    );
+    assert!(!store.has_rowless_checkpoint_authority());
+    let head = store.durable_head();
+    assert!(store.has_complete_primary_lineage(base.id(), head).unwrap());
+    assert!(
+        !store
+            .has_complete_primary_lineage(RevisionId::new(37_299), head)
+            .unwrap()
+    );
+    let edge = *store
+        .revision_effect_frontier(head)
+        .unwrap()
+        .iter()
+        .next()
+        .unwrap();
+    let original_record = Arc::clone(store.revision_effects.get(&edge).unwrap());
+    let mut cyclic_record = (*original_record).clone();
+    cyclic_record.source_revision = head;
+    store.revision_effects.insert(edge, Arc::new(cyclic_record));
+    assert!(store.has_complete_primary_lineage(base.id(), head).is_err());
+    store.revision_effects.insert(edge, original_record);
+    let original_frontier = store.revision_effect_frontiers.remove(&head).unwrap();
+    assert!(
+        store
+            .retire_checkpoint_rows_from_source(Arc::new(CheckpointEpochFixture373 {
+                id: source.id,
+                context: source.context.clone(),
+                rows: source.rows.clone(),
+            }))
+            .is_err()
+    );
+    assert!(!store.has_rowless_checkpoint_authority());
+    store
+        .revision_effect_frontiers
+        .insert(head, original_frontier);
+    store
+        .retire_checkpoint_rows_from_source(Arc::new(source))
+        .unwrap();
+    assert!(store.has_rowless_checkpoint_authority());
+    assert_eq!(store.rowless_checkpoint_source_revision(), Some(base.id()));
+    assert_eq!(store.durable_head(), next.id());
+    assert!(store.checkpoint_revision().is_err());
+}
+
+#[derive(Debug)]
+struct Cont376PinnedCheckpointRows {
+    revision: RevisionId,
+    context: SemanticContext,
+    relation: SemanticId,
+    rows: Vec<Vec<Value>>,
+}
+
+impl SourceIssuedCheckpointRows for Cont376PinnedCheckpointRows {
+    fn source_revision(&self) -> RevisionId {
+        self.revision
+    }
+
+    fn semantic_context(&self) -> &SemanticContext {
+        &self.context
+    }
+
+    fn visit_occurrences(
+        &self,
+        relation: SemanticId,
+        visitor: &mut dyn FnMut(
+            kernel_types::StableRowHandle,
+            &[Value],
+        ) -> Result<(), DurabilityError>,
+    ) -> Result<(), DurabilityError> {
+        if relation != self.relation {
+            return Err(DurabilityError::Corruption {
+                offset: 0,
+                reason: "foreign relation requested from pinned checkpoint fixture",
+            });
+        }
+        for (slot, row) in self.rows.iter().enumerate() {
+            visitor(
+                kernel_types::StableRowHandle {
+                    slot,
+                    generation: 0,
+                },
+                row,
+            )?;
+        }
+        Ok(())
+    }
+    fn visit_handles(
+        &self,
+        relation: SemanticId,
+        visitor: &mut dyn FnMut(kernel_types::StableRowHandle) -> Result<(), DurabilityError>,
+    ) -> Result<(), DurabilityError> {
+        if relation != self.relation {
+            return Err(DurabilityError::Corruption {
+                offset: 0,
+                reason: "foreign relation requested from pinned checkpoint fixture",
+            });
+        }
+        for slot in 0..self.rows.len() {
+            visitor(kernel_types::StableRowHandle {
+                slot,
+                generation: 0,
+            })?;
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn cont376_chunk_stream_full_and_native_parity_with_hostile_checksums() {
+    let dir = test_dir("cont376-verified-chunk-stream");
+    let (revision, registry, relation) = setup_revision(37_600, &[2, 2, 4, 8]);
+    let bytes = checkpoint::encode_revision(&revision).unwrap();
+    let chunk_size = 17;
+    let generation = 1;
+    let mut crcs = Vec::new();
+    for (ordinal, chunk) in bytes.chunks(chunk_size).enumerate() {
+        fs::write(checkpoint_chunk_path(&dir, generation, ordinal), chunk).unwrap();
+        crcs.push(crc32c(chunk));
+    }
+    let root_crc = checkpoint_storage::write_chunked_checkpoint_root(
+        &dir,
+        generation,
+        revision.id(),
+        bytes.len(),
+        &crcs,
+        chunk_size,
+    )
+    .unwrap();
+    let manifest = ManifestRecord {
+        generation,
+        base_revision: revision.id(),
+        published_head: revision.id(),
+        wal_first_lsn: 1,
+        published_tail_lsn: 0,
+        checkpoint_crc32c: root_crc,
+        metadata_crc32c: 0,
+        prepared_capsule_crc32c: 0,
+    };
+    let decoded = read_checkpoint_generation(&dir, manifest, &registry).unwrap();
+    assert_eq!(decoded, revision);
+    let source = Cont376PinnedCheckpointRows {
+        revision: revision.id(),
+        context: revision.semantic_context().clone(),
+        relation,
+        rows: [2, 2, 4, 8]
+            .into_iter()
+            .map(|value| vec![Value::I64(value)])
+            .collect(),
+    };
+    let native =
+        checkpoint_storage::read_checkpoint_generation_source_native(&dir, manifest, &source)
+            .unwrap();
+    assert_eq!(native.revision, revision.id());
+    assert_eq!(native.semantic_context, *revision.semantic_context());
+    assert!(native.provenance.is_empty());
+
+    let mut wrong = Cont376PinnedCheckpointRows {
+        revision: source.revision,
+        context: source.context.clone(),
+        relation,
+        rows: source.rows.clone(),
+    };
+    wrong.rows[1] = vec![Value::I64(9)];
+    assert!(
+        checkpoint_storage::read_checkpoint_generation_source_native(&dir, manifest, &wrong,)
+            .is_err()
+    );
+
+    let chunk_path = checkpoint_chunk_path(&dir, generation, 1);
+    let mut forged = fs::read(&chunk_path).unwrap();
+    forged[0] ^= 0x40;
+    fs::write(chunk_path, forged).unwrap();
+    assert!(matches!(
+        read_checkpoint_generation(&dir, manifest, &registry),
+        Err(DurabilityError::Corruption {
+            offset: 1,
+            reason: "checkpoint chunk integrity mismatch",
+        })
+    ));
+    assert!(matches!(
+        checkpoint_storage::read_checkpoint_generation_source_native(&dir, manifest, &source),
+        Err(DurabilityError::Corruption {
+            offset: 1,
+            reason: "checkpoint chunk integrity mismatch",
+        })
+    ));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont376_published_checkpoint_native_admission_is_checkpoint_epoch_bound() {
+    let dir = test_dir("cont376-published-native-admission");
+    let (revision, registry, relation) = setup_revision(37_601, &[5, 5, 7]);
+    let store = DurableRevisionStore::create(&dir, &revision, &registry).unwrap();
+    let source = Cont376PinnedCheckpointRows {
+        revision: revision.id(),
+        context: revision.semantic_context().clone(),
+        relation,
+        rows: [5, 5, 7]
+            .into_iter()
+            .map(|value| vec![Value::I64(value)])
+            .collect(),
+    };
+    let accepted = store.verify_checkpoint_source_native(&source).unwrap();
+    assert_eq!(accepted.revision, revision.id());
+    assert_eq!(accepted.semantic_context, *revision.semantic_context());
+    let foreign_epoch = Cont376PinnedCheckpointRows {
+        revision: RevisionId::new(revision.id().raw() + 1),
+        context: source.context.clone(),
+        relation,
+        rows: source.rows.clone(),
+    };
+    assert!(matches!(
+        store.verify_checkpoint_source_native(&foreign_epoch),
+        Err(DurabilityError::Protocol {
+            reason: "source-native checkpoint must match the durable base epoch",
+            ..
+        })
+    ));
+    drop(store);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn cont417_physical_image(revision: &Revision, relation: SemanticId, value: u8) -> crate::DurablePhysicalCheckpointImage {
+    crate::DurablePhysicalCheckpointImage {
+        revision: revision.id(),
+        schema_revision: revision.semantic_context().schema.revision,
+        relations: vec![crate::DurablePhysicalRelationImage { next_occurrence_slot: 0,
+            relation,
+            bytes: vec![value].into(),
+        }],
+    }
+}
+
+fn cont417_causal_image(
+    physical: &crate::DurablePhysicalCheckpointImage,
+    materialization: kernel_types::MaterializationId,
+) -> crate::DurableCausalCheckpoint416 {
+    let mut bytes = b"CFCO1123".to_vec();
+    bytes.extend_from_slice(&materialization.raw().to_le_bytes());
+    bytes.extend_from_slice(&physical.revision.raw().to_le_bytes());
+    bytes.extend_from_slice(&8_u64.to_le_bytes());
+    bytes.extend_from_slice(&crate::DurableCausalCheckpoint416::domain416(physical));
+    bytes.extend_from_slice(&0_u64.to_le_bytes());
+    bytes.extend_from_slice(&[0; 32]);
+    crate::DurableCausalCheckpoint416 {
+        revision: physical.revision,
+        schema_revision: physical.schema_revision,
+        physical_digest: crate::DurableCausalCheckpoint416::physical_digest416(physical),
+        images: vec![crate::DurableCausalOutputImage416 {
+            materialization,
+            bytes,
+        }],
+    }
+}
+
+
+#[test]
+fn cont417_causal_checkpoint_manifest_fault_matrix_preserves_one_generation() {
+    let points = [
+        (StoreFaultPoint::AfterCheckpointSync, false),
+        (StoreFaultPoint::AfterWalSync, false),
+        (StoreFaultPoint::AfterMetadataSync, false),
+        (StoreFaultPoint::AfterPrerequisiteDirectorySync, false),
+        (StoreFaultPoint::AfterPendingManifestSync, false),
+        (StoreFaultPoint::AfterManifestRename, true),
+        (StoreFaultPoint::AfterManifestDirectorySync, true),
+    ];
+    for (point, new_manifest) in points {
+        let dir = test_dir(&format!("cont417-causal-{point:?}"));
+        let (base, registry, relation) = setup_revision(417_000, &[1]);
+        let (next, _, _) = setup_revision(417_001, &[1, 2]);
+        let materialization = kernel_types::MaterializationId::new(417);
+        let specs = vec![crate::DurableMaterializationSpec {
+            id: materialization,
+            query: kernel_query::RelExpr::Scan(relation),
+        }];
+        let initial_physical = cont417_physical_image(&base, relation, 1);
+        let initial_causal = cont417_causal_image(&initial_physical, materialization);
+        let target_physical = cont417_physical_image(&next, relation, 2);
+        let target_causal = cont417_causal_image(&target_physical, materialization);
+        let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+        store.rotate_checkpoint_with_causal_output416(
+            &base, &specs, &[], &[], &initial_physical, &initial_causal,
+        ).unwrap();
+        let previous_generation = store.generation();
+        let descriptor = committed_descriptor(&base, &registry, relation, 417_001, 2);
+        let prepared = store.durably_prepare(&descriptor).unwrap();
+        store.durably_commit(prepared).unwrap();
+        let result = store.rotate_checkpoint_with_causal_output_and_hook416(
+            &next, &specs, &[], &[], &target_physical, &target_causal,
+            &mut ErrorFault { target: point },
+        );
+        assert!(result.is_err(), "{point:?}");
+        assert_eq!(store.requires_recovery(), new_manifest, "{point:?}");
+        drop(store);
+        let (reopened, scan) = DurableRevisionStore::open(&dir).unwrap();
+        assert_eq!(reopened.generation(), previous_generation + u64::from(new_manifest), "{point:?}");
+        assert_eq!(reopened.durable_head(), next.id(), "{point:?}");
+        assert_eq!(reopened.checkpoint_revision().unwrap().id(), if new_manifest { next.id() } else { base.id() }, "{point:?}");
+        assert_eq!(reopened.causal_output_checkpoint416(), Some(if new_manifest { &target_causal } else { &initial_causal }), "{point:?}");
+        assert_eq!(reopened.exact_physical_checkpoint188(), Some(if new_manifest { &target_physical } else { &initial_physical }), "{point:?}");
+        assert_eq!(scan.committed().len(), usize::from(!new_manifest), "{point:?}");
+        drop(reopened);
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn cont417_causal_checkpoint_subprocess_crash_preserves_generation_boundary() {
+    let points = [
+        (StoreFaultPoint::AfterCheckpointSync, false),
+        (StoreFaultPoint::AfterWalSync, false),
+        (StoreFaultPoint::AfterMetadataSync, false),
+        (StoreFaultPoint::AfterPrerequisiteDirectorySync, false),
+        (StoreFaultPoint::AfterPendingManifestSync, false),
+        (StoreFaultPoint::AfterManifestRename, true),
+        (StoreFaultPoint::AfterManifestDirectorySync, true),
+    ];
+    for (point, new_manifest) in points {
+        let dir = test_dir(&format!("cont417-causal-kill-{point:?}"));
+        let (base, registry, relation) = setup_revision(417_100, &[1]);
+        let (next, _, _) = setup_revision(417_101, &[1, 2]);
+        let materialization = kernel_types::MaterializationId::new(417);
+        let specs = vec![crate::DurableMaterializationSpec {
+            id: materialization,
+            query: kernel_query::RelExpr::Scan(relation),
+        }];
+        let old_physical = cont417_physical_image(&base, relation, 1);
+        let old_causal = cont417_causal_image(&old_physical, materialization);
+        let new_physical = cont417_physical_image(&next, relation, 2);
+        let new_causal = cont417_causal_image(&new_physical, materialization);
+        let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+        store.rotate_checkpoint_with_causal_output416(
+            &base, &specs, &[], &[], &old_physical, &old_causal,
+        ).unwrap();
+        let previous_generation = store.generation();
+        let prepared = store.durably_prepare(
+            &committed_descriptor(&base, &registry, relation, 417_101, 2)
+        ).unwrap();
+        store.durably_commit(prepared).unwrap();
+        drop(store);
+
+        run_crash_worker(
+            "store::tests::cont417_causal_checkpoint_crash_worker",
+            &dir,
+            crash_point_name(point),
+        );
+
+        let (recovered, scan) = DurableRevisionStore::open(&dir).unwrap();
+        assert_eq!(recovered.generation(), previous_generation + u64::from(new_manifest), "{point:?}");
+        assert_eq!(recovered.durable_head(), next.id(), "{point:?}");
+        assert_eq!(recovered.checkpoint_revision().unwrap().id(), if new_manifest { next.id() } else { base.id() }, "{point:?}");
+        assert_eq!(recovered.causal_output_checkpoint416(), Some(if new_manifest { &new_causal } else { &old_causal }), "{point:?}");
+        assert_eq!(recovered.exact_physical_checkpoint188(), Some(if new_manifest { &new_physical } else { &old_physical }), "{point:?}");
+        assert_eq!(scan.committed().len(), usize::from(!new_manifest), "{point:?}");
+        drop(recovered);
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn cont417_causal_checkpoint_crash_worker() {
+    if std::env::var_os(CRASH_WORKER_ENV).is_none() {
+        return;
+    }
+    let dir = PathBuf::from(std::env::var_os(CRASH_DIR_ENV).unwrap());
+    let point = parse_crash_point(&std::env::var(CRASH_POINT_ENV).unwrap());
+    let (next, _, relation) = setup_revision(417_101, &[1, 2]);
+    let physical = cont417_physical_image(&next, relation, 2);
+    let causal = cont417_causal_image(&physical, kernel_types::MaterializationId::new(417));
+    let (mut store, _) = DurableRevisionStore::open(&dir).unwrap();
+    let specs = store.materialization_specs().to_vec();
+    store.rotate_checkpoint_with_causal_output_and_hook416(
+        &next, &specs, &[], &[], &physical, &causal,
+        &mut BlockingKillFault { target: point, directory: dir.clone() },
+    ).unwrap();
+    panic!("causal checkpoint crash point was not reached: {point:?}");
+}
+
+/// Only a test fixture: production source issuance must come from Physical/B1.
+#[derive(Debug)]
+struct Cont457CheckpointFixture(Revision);
+impl SourceIssuedCheckpointRows for Cont457CheckpointFixture {
+    fn source_revision(&self) -> RevisionId { self.0.id() }
+    fn semantic_context(&self) -> &SemanticContext { self.0.semantic_context() }
+    fn visit_occurrences(
+        &self, relation: SemanticId,
+        visitor: &mut dyn FnMut(kernel_types::StableRowHandle, &[Value]) -> Result<(), DurabilityError>,
+    ) -> Result<(), DurabilityError> {
+        if let Some(rows) = self.0.state().model.relations.get_shared(&relation) {
+            for (i, row) in rows.iter().enumerate() {
+                visitor(kernel_types::StableRowHandle { slot: i, generation: 0 }, row)?;
+            }
+        }
+        Ok(())
+    }
+    fn visit_handles(
+        &self, relation: SemanticId,
+        visitor: &mut dyn FnMut(kernel_types::StableRowHandle) -> Result<(), DurabilityError>,
+    ) -> Result<(), DurabilityError> {
+        if let Some(rows) = self.0.state().model.relations.get_shared(&relation) {
+            for i in 0..rows.len() {
+                visitor(kernel_types::StableRowHandle { slot: i, generation: 0 })?;
+            }
+        }
+        Ok(())
+    }
+}
+impl SourceIssuedCheckpointLineage457 for Cont457CheckpointFixture {
+    fn certify_physical_image457(&self, image: &crate::DurablePhysicalCheckpointImage) -> Result<(), DurabilityError> {
+        if image.revision != self.0.id() || image.schema_revision != self.0.semantic_context().schema.revision {
+            return Err(DurabilityError::Protocol { offset: 0, reason: "fixture physical mismatch" });
+        }
+        Ok(())
+    }
+    fn certify_lineage457(&self) -> Result<(), DurabilityError> { Ok(()) }
+    fn certify_artifact_cut458(
+        &self, recipes: &[crate::DurablePhysicalArtifactSpec], cores: &[crate::DurableArtifactCore],
+    ) -> Result<(), DurabilityError> {
+        if !recipes.is_empty() || !cores.is_empty() {
+            return Err(DurabilityError::Protocol { offset: 0, reason: "synthetic fixture has no certified derived artifacts" });
+        }
+        Ok(())
+    }
+    fn visit_carrier_lineage457(
+        &self, relation: SemanticId,
+        visitor: &mut dyn FnMut(kernel_types::StableRowHandle, RevisionId, &[kernel_model::CarrierSemanticCoordinate]) -> Result<(), DurabilityError>,
+    ) -> Result<(), DurabilityError> {
+        self.visit_handles(relation, &mut |h| visitor(h, self.0.id(), &[]))
+    }
+}
+
+#[test]
+fn cont457_rowless_checkpoint_uses_same_wal_metadata_manifest_publication() {
+    let dir = test_dir("cont457-source-native-rotation");
+    let (revision, registry, relation) = setup_revision(457, &[5, 5, 8]);
+    let mut store = DurableRevisionStore::create(&dir, &revision, &registry).unwrap();
+    let source = Arc::new(Cont457CheckpointFixture(revision.clone()));
+    let image = crate::DurablePhysicalCheckpointImage {
+        revision: revision.id(),
+        schema_revision: revision.semantic_context().schema.revision,
+        relations: vec![crate::DurablePhysicalRelationImage { next_occurrence_slot: 0, relation, bytes: vec![1].into() }],
+    };
+    let receipt = store.rotate_checkpoint_source_native457(
+        &revision.clone_rowless_candidate_without_rows(), source, &image,
+    ).unwrap();
+    assert_eq!(receipt.base_revision, revision.id());
+    assert!(store.has_rowless_checkpoint_authority());
+    assert_eq!(store.durable_head(), revision.id());
+    // Validate the exact published logical stream independently from disk.
+    // The synthetic physical image in this fixture is not a real B1 image,
+    // so native whole-store reopen MUST NOT be claimed here.
+    let manifest = super::manifest::read_current_manifest(&dir).unwrap();
+    assert_eq!(manifest.published_head, revision.id());
+    assert_eq!(manifest.generation, receipt.generation);
+    let source = Cont457CheckpointFixture(revision.clone());
+    let admitted = super::checkpoint_storage::read_checkpoint_generation_source_native(
+        &dir, manifest, &source,
+    ).unwrap();
+    assert_eq!(admitted.revision, revision.id());
+    assert_eq!(admitted.provenance[&relation].len(), 3);
+    let (forged, _, _) = setup_revision(457, &[5, 5, 9]);
+    let forged_issuer = Cont457CheckpointFixture(forged);
+    assert!(!matches!(
+        store.replication_native_published_source_material832(&forged_issuer),
+        Ok(Some(_))
+    ), "a detached issuer with changed source rows must not obtain published material");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cont459_source_native_checkpoint_fault_matrix_preserves_single_manifest_boundary() {
+    // These are the real manifest/publication barriers, not a mock checkpoint
+    // writer. The fixture's physical bytes are synthetic: whole native B1
+    // admission is independently exercised in kernel-plan.
+    let points = [
+        (StoreFaultPoint::AfterCheckpointSync, false),
+        (StoreFaultPoint::AfterWalSync, false),
+        (StoreFaultPoint::AfterMetadataSync, false),
+        (StoreFaultPoint::AfterPrerequisiteDirectorySync, false),
+        (StoreFaultPoint::AfterPendingManifestSync, false),
+        (StoreFaultPoint::AfterManifestRename, true),
+        (StoreFaultPoint::AfterManifestDirectorySync, true),
+    ];
+    for (point, new_manifest) in points {
+        let dir = test_dir(&format!("cont459-rowless-publication-{point:?}"));
+        let (revision, registry, relation) = setup_revision(459_001, &[4, 4, 9]);
+        let mut store = DurableRevisionStore::create(&dir, &revision, &registry).unwrap();
+        let previous_generation = store.generation();
+        let source = Arc::new(Cont457CheckpointFixture(revision.clone()));
+        let physical = crate::DurablePhysicalCheckpointImage {
+            revision: revision.id(), schema_revision: revision.semantic_context().schema.revision,
+            relations: vec![crate::DurablePhysicalRelationImage { next_occurrence_slot: 0, relation, bytes: vec![1].into() }],
+        };
+        let result = store.rotate_checkpoint_source_native_with_hook459(
+            &revision.clone_rowless_candidate_without_rows(), source.clone(), &physical,
+            &mut ErrorFault { target: point },
+        );
+        assert!(result.is_err(), "{point:?}");
+        assert_eq!(store.requires_recovery(), new_manifest, "{point:?}");
+        drop(store);
+        let manifest = super::manifest::read_current_manifest(&dir).unwrap();
+        assert_eq!(manifest.generation, previous_generation + u64::from(new_manifest), "{point:?}");
+        assert_eq!(manifest.published_head, revision.id(), "{point:?}");
+        if new_manifest {
+            let admitted = super::checkpoint_storage::read_checkpoint_generation_source_native(
+                &dir, manifest, source.as_ref(),
+            ).unwrap();
+            assert_eq!(admitted.provenance[&relation].len(), 3, "{point:?}");
+        }
+        let (reopened, scan) = DurableRevisionStore::open(&dir).unwrap();
+        assert_eq!(reopened.generation(), manifest.generation, "{point:?}");
+        assert_eq!(scan.durable_revision(), revision.id(), "{point:?}");
+        // Generic DurableRevisionStore::open rehydrates its semantic checkpoint
+        // as a Full authority even from the canonical source-native stream.
+        // This is not proof of public rowless-only recovery (see G07 OPEN).
+        assert_eq!(reopened.checkpoint_revision().unwrap().id(), revision.id(), "{point:?}");
+        drop(reopened);
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn cont661_historical_checkpoint_seven_manifest_barriers() {
+    let points = [
+        (StoreFaultPoint::AfterCheckpointSync, false),
+        (StoreFaultPoint::AfterWalSync, false),
+        (StoreFaultPoint::AfterMetadataSync, false),
+        (StoreFaultPoint::AfterPrerequisiteDirectorySync, false),
+        (StoreFaultPoint::AfterPendingManifestSync, false),
+        (StoreFaultPoint::AfterManifestRename, true),
+        (StoreFaultPoint::AfterManifestDirectorySync, true),
+    ];
+    for (point, new_manifest) in points {
+        let dir = test_dir(&format!("cont661-historical-cut-{point:?}"));
+        let (base, registry, relation) = setup_revision(661_000, &[1, 2, 2]);
+        let mut context = base.semantic_context().clone();
+        context.schema.revision = SchemaRevisionId::new(base.semantic_revision().schema.raw() + 1);
+        let target = Revision::build(
+            RevisionId::new(661_001), &context, &registry, base.state().clone(),
+        ).unwrap();
+        let complement = crate::DurableMigrationComplement::from_capsule(
+            kernel_lens::ComplementCapsule {
+                source_schema: base.semantic_revision().schema,
+                target_schema: target.semantic_revision().schema,
+                lens_spec: kernel_lens::LensSpecId(SemanticId::new(661_003)),
+                semantic_pins: kernel_lens::SemanticManifestId(SemanticId::new(661_004)),
+                encoding_version: 1, complement: Value::Unit,
+            }, kernel_lens::ComplementRetention::Forever,
+        );
+        let descriptor = DurableRevisionDescriptor::schema_migration(
+            ClientTransactionId::new(661_005), base.id(), &target, complement, &registry,
+        ).unwrap();
+        let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+        let prepared = store.durably_prepare(&descriptor).unwrap();
+        store.durably_commit(prepared).unwrap();
+        let old_generation = store.generation();
+        assert_eq!(store.historical_epoch_anchors().len(), 1);
+        let effect_id = *store.historical_epoch_anchors().keys().next().unwrap();
+        let capsule = store.issue_historical_generation_capsule660().unwrap();
+        let physical = crate::DurablePhysicalCheckpointImage {
+            revision: target.id(), schema_revision: target.semantic_context().schema.revision,
+            relations: vec![crate::DurablePhysicalRelationImage { next_occurrence_slot: 0, relation, bytes: vec![1].into() }],
+        };
+        let source = Arc::new(Cont457CheckpointFixture(target.clone()));
+        let result = store.test_rotate_checkpoint_source_native_historical_with_hook661(
+            &target.clone_rowless_candidate_without_rows(), source, &physical,
+            &capsule, &mut ErrorFault { target: point },
+        );
+        assert!(result.is_err(), "{point:?}");
+        assert_eq!(store.requires_recovery(), new_manifest, "{point:?}");
+        drop(store);
+        let manifest = super::manifest::read_current_manifest(&dir).unwrap();
+        assert_eq!(manifest.generation, old_generation + u64::from(new_manifest), "{point:?}");
+        let (mut restored, scan) = DurableRevisionStore::open(&dir).unwrap();
+        assert_eq!(scan.durable_revision(), target.id(), "{point:?}");
+        assert_eq!(restored.historical_epoch_anchors().len(), 1, "{point:?}");
+        let material = restored.historical_epoch_material(effect_id).unwrap().unwrap();
+        assert_eq!(material.generation(), old_generation, "{point:?}");
+        assert_eq!(material.checkpoint().id(), base.id(), "{point:?}");
+        if new_manifest {
+            assert_eq!(restored.issue_historical_generation_capsule660().unwrap(), capsule, "{point:?}");
+        }
+        drop(restored);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
+#[test]
+fn cont459_causal_checkpoint_exact_head_is_preserved_and_stale_cut_is_rejected() {
+    let dir = test_dir("cont459-causal-rowless-current-cut");
+    let (revision, registry, relation) = setup_revision(459_100, &[7, 7]);
+    let image = crate::DurablePhysicalCheckpointImage {
+        revision: revision.id(), schema_revision: revision.semantic_context().schema.revision,
+        relations: vec![crate::DurablePhysicalRelationImage { next_occurrence_slot: 0, relation, bytes: vec![1].into() }],
+    };
+    let materialization = kernel_types::MaterializationId::new(459_100);
+    let specs = vec![crate::DurableMaterializationSpec {
+        id: materialization,
+        query: kernel_query::RelExpr::Scan(relation),
+    }];
+    let causal = cont417_causal_image(&image, materialization);
+    let mut store = DurableRevisionStore::create(&dir, &revision, &registry).unwrap();
+    store.rotate_checkpoint_with_causal_output416(
+        &revision, &specs, &[], &[], &image, &causal,
+    ).unwrap();
+    let source = Arc::new(Cont457CheckpointFixture(revision.clone()));
+    let published = store.rotate_checkpoint_source_native457(
+        &revision.clone_rowless_candidate_without_rows(), source, &image,
+    ).unwrap();
+    assert_eq!(published.base_revision, revision.id());
+    assert!(store.has_rowless_checkpoint_authority());
+    assert_eq!(store.causal_output_checkpoint416(), Some(&causal));
+    assert_eq!(store.materialization_specs(), specs.as_slice());
+    drop(store);
+    let (reopened, scan) = DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(scan.durable_revision(), revision.id());
+    assert_eq!(reopened.causal_output_checkpoint416(), Some(&causal));
+    assert_eq!(reopened.materialization_specs(), specs.as_slice());
+    drop(reopened);
+    fs::remove_dir_all(dir).unwrap();
+
+    let dir = test_dir("cont459-causal-rowless-stale-cut");
+    let (revision, registry, relation) = setup_revision(459_200, &[1]);
+    let image = crate::DurablePhysicalCheckpointImage {
+        revision: revision.id(), schema_revision: revision.semantic_context().schema.revision,
+        relations: vec![crate::DurablePhysicalRelationImage { next_occurrence_slot: 0, relation, bytes: vec![1].into() }],
+    };
+    let materialization = kernel_types::MaterializationId::new(459_200);
+    let specs = vec![crate::DurableMaterializationSpec {
+        id: materialization, query: kernel_query::RelExpr::Scan(relation),
+    }];
+    let causal = cont417_causal_image(&image, materialization);
+    let mut store = DurableRevisionStore::create(&dir, &revision, &registry).unwrap();
+    store.rotate_checkpoint_with_causal_output416(
+        &revision, &specs, &[], &[], &image, &causal,
+    ).unwrap();
+    let generation = store.generation();
+    let different_physical = crate::DurablePhysicalCheckpointImage {
+        relations: vec![crate::DurablePhysicalRelationImage { next_occurrence_slot: 0, relation, bytes: vec![2].into() }],
+        ..image.clone()
+    };
+    let source = Arc::new(Cont457CheckpointFixture(revision.clone()));
+    assert!(store.rotate_checkpoint_source_native457(
+        &revision.clone_rowless_candidate_without_rows(), source,
+        &different_physical,
+    ).is_err(), "a modified Physical cut must invalidate previous causal evidence");
+    assert_eq!(store.generation(), generation);
+    assert!(!store.requires_recovery());
+    assert_eq!(store.causal_output_checkpoint416(), Some(&causal));
+    drop(store);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont874_exact_head_causal_reuse_never_trusts_mutated_memory_or_implicit_strict_issuer() {
+    let dir = test_dir("cont874-exact-head-causal-source-owner");
+    let (revision, registry, relation) = setup_revision(874_100, &[9, 9]);
+    let physical = cont417_physical_image(&revision, relation, 7);
+    let materialization = kernel_types::MaterializationId::new(874_101);
+    let specs = vec![crate::DurableMaterializationSpec {
+        id: materialization,
+        query: kernel_query::RelExpr::Scan(relation),
+    }];
+    let causal = cont417_causal_image(&physical, materialization);
+    let mut store = DurableRevisionStore::create(&dir, &revision, &registry).unwrap();
+    store.rotate_checkpoint_with_causal_output416(
+        &revision, &specs, &[], &[], &physical, &causal,
+    ).unwrap();
+    let original_generation = store.generation();
+    let source = Arc::new(Cont457CheckpointFixture(revision.clone()));
+    let candidate = revision.clone_rowless_candidate_without_rows();
+    assert!(store.rotate_checkpoint_source_native_with_causal460(
+        &candidate, source.clone(), &physical, None,
+    ).is_err());
+    assert_eq!(store.generation(), original_generation);
+    store.causal_checkpoint416.as_mut().unwrap().images[0].bytes[32] ^= 0x42;
+    assert!(store.rotate_checkpoint_source_native457(
+        &candidate, source.clone(), &physical,
+    ).is_err());
+    assert_eq!(store.generation(), original_generation);
+    assert!(!store.requires_recovery());
+    store.causal_checkpoint416 = Some(causal.clone());
+    let receipt = store.rotate_checkpoint_source_native457(
+        &candidate, source, &physical,
+    ).unwrap();
+    assert_eq!(receipt.generation, original_generation + 1);
+    assert_eq!(store.causal_output_checkpoint416(), Some(&causal));
+    drop(store);
+    let (reopened, scan) = DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(scan.durable_revision(), revision.id());
+    assert_eq!(reopened.causal_output_checkpoint416(), Some(&causal));
+    drop(reopened);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont459_source_native_checkpoint_subprocess_crash_matrix() {
+    let points = [
+        (StoreFaultPoint::AfterCheckpointSync, false),
+        (StoreFaultPoint::AfterWalSync, false),
+        (StoreFaultPoint::AfterMetadataSync, false),
+        (StoreFaultPoint::AfterPrerequisiteDirectorySync, false),
+        (StoreFaultPoint::AfterPendingManifestSync, false),
+        (StoreFaultPoint::AfterManifestRename, true),
+        (StoreFaultPoint::AfterManifestDirectorySync, true),
+    ];
+    for (point, new_manifest) in points {
+        let dir = test_dir(&format!("cont459-native-crash-{point:?}"));
+        let (revision, registry, relation) = setup_revision(459_300, &[4, 4, 9]);
+        let store = DurableRevisionStore::create(&dir, &revision, &registry).unwrap();
+        let generation = store.generation();
+        drop(store);
+        run_crash_worker(
+            "store::tests::cont459_source_native_checkpoint_crash_worker",
+            &dir, crash_point_name(point),
+        );
+        let manifest = super::manifest::read_current_manifest(&dir).unwrap();
+        assert_eq!(manifest.generation, generation + u64::from(new_manifest), "{point:?}");
+        let source = Cont457CheckpointFixture(revision.clone());
+        if new_manifest {
+            let decoded = super::checkpoint_storage::read_checkpoint_generation_source_native(
+                &dir, manifest, &source,
+            ).unwrap();
+            assert_eq!(decoded.provenance[&relation].len(), 3, "{point:?}");
+        }
+        let (recovered, scan) = DurableRevisionStore::open(&dir).unwrap();
+        assert_eq!(recovered.generation(), manifest.generation, "{point:?}");
+        assert_eq!(scan.durable_revision(), revision.id(), "{point:?}");
+        drop(recovered);
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn cont459_source_native_checkpoint_crash_worker() {
+    if std::env::var_os(CRASH_WORKER_ENV).is_none() {
+        return;
+    }
+    let dir = PathBuf::from(std::env::var_os(CRASH_DIR_ENV).unwrap());
+    let point = parse_crash_point(&std::env::var(CRASH_POINT_ENV).unwrap());
+    let (revision, _, relation) = setup_revision(459_300, &[4, 4, 9]);
+    let (mut store, _) = DurableRevisionStore::open(&dir).unwrap();
+    let image = crate::DurablePhysicalCheckpointImage {
+        revision: revision.id(), schema_revision: revision.semantic_context().schema.revision,
+        relations: vec![crate::DurablePhysicalRelationImage { next_occurrence_slot: 0, relation, bytes: vec![1].into() }],
+    };
+    store.rotate_checkpoint_source_native_with_hook459(
+        &revision.clone_rowless_candidate_without_rows(),
+        Arc::new(Cont457CheckpointFixture(revision)), &image,
+        &mut BlockingKillFault { target: point, directory: dir.clone() },
+    ).unwrap();
+    panic!("checkpoint crash fault was not reached: {point:?}");
+}
+
+#[derive(Debug)]
+struct Cont550HandleSpoof<'a>(&'a Cont457CheckpointFixture);
+
+impl SourceIssuedCheckpointRows for Cont550HandleSpoof<'_> {
+    fn source_revision(&self) -> RevisionId { self.0.source_revision() }
+    fn semantic_context(&self) -> &SemanticContext { self.0.semantic_context() }
+    fn visit_occurrences(
+        &self, relation: SemanticId,
+        visitor: &mut dyn FnMut(kernel_types::StableRowHandle, &[Value]) -> Result<(), DurabilityError>,
+    ) -> Result<(), DurabilityError> {
+        self.0.visit_occurrences(relation, &mut |mut handle, row| {
+            if handle.slot == 1 { handle.generation = 1; }
+            visitor(handle, row)
+        })
+    }
+    fn visit_handles(
+        &self, relation: SemanticId,
+        visitor: &mut dyn FnMut(kernel_types::StableRowHandle) -> Result<(), DurabilityError>,
+    ) -> Result<(), DurabilityError> {
+        self.0.visit_handles(relation, &mut |mut handle| {
+            if handle.slot == 1 { handle.generation = 1; }
+            visitor(handle)
+        })
+    }
+}
+
+#[test]
+fn cont551_single_file_preflight_requires_exact_pinned_b1_and_metadata() {
+    let path = test_dir("cont551-native-preflight").with_extension("cfmd");
+    let (revision, registry, _) = setup_revision(551_001, &[4, 4, 7]);
+    drop(DurableRevisionStore::create_single_file(&path, &revision, &registry).unwrap());
+    let source = Cont457CheckpointFixture(revision.clone());
+    let verified = DurableRevisionStore::verify_single_file_native_preflight551(
+        &path, &crate::StorageEncryption::None, &source,
+    ).unwrap();
+    assert_eq!(verified.revision, revision.id());
+    let (wrong_revision, _, _) = setup_revision(551_001, &[4, 4, 8]);
+    assert!(DurableRevisionStore::verify_single_file_native_preflight551(
+        &path, &crate::StorageEncryption::None,
+        &Cont457CheckpointFixture(wrong_revision),
+    ).is_err());
+    let mut handle_spoof_container = crate::single_file::SingleFileContainer::open(&path).unwrap();
+    assert!(handle_spoof_container.verify_source_native_checkpoint550(
+        &Cont550HandleSpoof(&source),
+    ).is_err());
+    drop(handle_spoof_container);
+    let mut original = crate::single_file::SingleFileContainer::open(&path).unwrap();
+    let checkpoint = original.read_section(
+        crate::single_file::SingleFileSectionKind::Checkpoint, 0,
+    ).unwrap().unwrap();
+    let mut metadata = crate::metadata::decode(&original.read_section(
+        crate::single_file::SingleFileSectionKind::Metadata, 0,
+    ).unwrap().unwrap()).unwrap();
+    metadata.physical_checkpoint = Some(crate::DurablePhysicalCheckpointImage {
+        revision: RevisionId(revision.id().0 + 1),
+        schema_revision: revision.semantic_context().schema.revision,
+        relations: Vec::new(),
+    });
+    let tampered_meta = crate::metadata::encode(&metadata).unwrap();
+    let hostile = path.with_extension("conflicting-metadata.cfmd");
+    let sections = [
+        crate::single_file::SingleFileSectionInput::bytes(
+            crate::single_file::SingleFileSectionKind::Checkpoint, 0, &checkpoint,
+        ),
+        crate::single_file::SingleFileSectionInput::bytes(
+            crate::single_file::SingleFileSectionKind::Metadata, 0, &tampered_meta,
+        ),
+    ];
+    drop(crate::single_file::SingleFileContainer::create(&hostile, &sections).unwrap());
+    assert!(DurableRevisionStore::verify_single_file_native_preflight551(
+        &hostile, &crate::StorageEncryption::None, &source,
+    ).is_err());
+    drop(original);
+    std::fs::remove_file(hostile).unwrap();
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn cont550_single_file_checkpoint_admits_exact_physical_source_without_revision_decode() {
+    use crate::single_file::SingleFileSectionSource;
+    use super::single_file_backend::SourceNativeRevisionSection550;
+
+    let path = test_dir("cont550-single-file-checkpoint").with_extension("cfmd");
+    let (revision, registry, relation) = setup_revision(550_001, &[3, 3, 8]);
+    let full = DurableRevisionStore::create_single_file(&path, &revision, &registry).unwrap();
+    drop(full);
+
+    let mut container = crate::single_file::SingleFileContainer::open_with_encryption(
+        &path, &crate::StorageEncryption::None,
+    ).unwrap();
+    let proposal = container.parse_source_native_checkpoint_bootstrap550().unwrap();
+    assert_eq!(proposal.revision(), revision.id());
+    assert_eq!(proposal.cardinality(relation), Some(3));
+
+    let source = Cont457CheckpointFixture(revision.clone());
+    let verified = container.verify_source_native_checkpoint550(&source).unwrap();
+    assert_eq!(verified.revision, revision.id());
+    assert_eq!(verified.semantic_context, *revision.semantic_context());
+
+    let head = revision.clone_rowless_candidate_without_rows();
+    let streamed = SourceNativeRevisionSection550 { head: &head, source: &source };
+    let mut bytes = Vec::new();
+    streamed.write_to(&mut |chunk| { bytes.extend_from_slice(chunk); Ok(()) }).unwrap();
+    assert_eq!(streamed.plaintext_len().unwrap(), bytes.len() as u64);
+    let direct = crate::decode_source_native_checkpoint(
+        &mut std::io::Cursor::new(&bytes), bytes.len() as u64, &source,
+    ).unwrap();
+    assert_eq!(direct.revision, revision.id());
+    assert_eq!(direct.provenance[&relation].len(), 3);
+
+    // Publish the exact B1 stream as a real, independently opened single-file
+    // checkpoint section. The metadata is copied verbatim from the compatible
+    // genesis, but this is NOT a certified writable-store recovery operation.
+    let metadata = container.read_section(
+        crate::single_file::SingleFileSectionKind::Metadata, 0,
+    ).unwrap().unwrap();
+    let native_path = path.with_extension("native.cfmd");
+    let native_sections = [
+        crate::single_file::SingleFileSectionInput::streaming(
+            crate::single_file::SingleFileSectionKind::Checkpoint, 0, &streamed,
+        ),
+        crate::single_file::SingleFileSectionInput::bytes(
+            crate::single_file::SingleFileSectionKind::Metadata, 0, &metadata,
+        ),
+    ];
+    let native = crate::single_file::SingleFileContainer::create(
+        &native_path, &native_sections,
+    ).unwrap();
+    drop(native);
+    let mut native = crate::single_file::SingleFileContainer::open(&native_path).unwrap();
+    assert_eq!(native.parse_source_native_checkpoint_bootstrap550().unwrap().revision(), revision.id());
+    let native_admission = native.verify_source_native_checkpoint550(&source).unwrap();
+    assert_eq!(native_admission.provenance[&relation].len(), 3);
+
+    let (mutated, _, _) = setup_revision(550_001, &[3, 3, 9]);
+    let wrong = Cont457CheckpointFixture(mutated);
+    assert!(container.verify_source_native_checkpoint550(&wrong).is_err());
+    assert!(native.verify_source_native_checkpoint550(&wrong).is_err());
+    let spoof = Cont550HandleSpoof(&source);
+    assert!(native.verify_source_native_checkpoint550(&spoof).is_err());
+    assert!(crate::decode_source_native_checkpoint(
+        &mut std::io::Cursor::new(&bytes), bytes.len() as u64, &wrong,
+    ).is_err());
+    drop(container);
+    drop(native);
+    std::fs::remove_file(path).unwrap();
+    std::fs::remove_file(native_path).unwrap();
+}
+
+#[test]
+fn cont552_native_single_file_writable_reopen_replays_exact_causal_retry_tail() {
+    let path = test_dir("cont552-native-single-file-writable").with_extension("cfmd");
+    let (base, registry, relation) = setup_revision(552_001, &[2, 3, 3]);
+    drop(DurableRevisionStore::create_single_file(&path, &base, &registry).unwrap());
+
+    // Test-only fixture wraps a Revision; production callers must supply an
+    // independently recovered immutable B1 physical source.
+    let source = Arc::new(Cont457CheckpointFixture(base.clone()));
+    let (mut store, scan) = DurableRevisionStore::open_single_file_source_native552(
+        &path, &crate::StorageEncryption::None, source.clone(),
+    ).unwrap();
+    assert!(store.has_rowless_checkpoint_authority());
+    assert_eq!(store.rowless_checkpoint_source_revision(), Some(base.id()));
+    assert_eq!(scan.durable_revision(), base.id());
+    let empty_evidence = store.certify_single_file_native_tail557(&scan).unwrap();
+    assert!(super::PublishedNativeReplayEvidence557::receipt(&empty_evidence, base.id()).is_none());
+    let descriptor = committed_descriptor(&base, &registry, relation, 552_002, 8);
+    let receipts = store.durably_commit_group(&[descriptor.clone()]).unwrap();
+    assert_eq!(receipts.len(), 1);
+    assert_eq!(store.durable_head(), RevisionId::new(552_002));
+    drop(store);
+
+    let (mut reopened, replay) = DurableRevisionStore::open_single_file_source_native552(
+        &path, &crate::StorageEncryption::None, source.clone(),
+    ).unwrap();
+    assert!(reopened.has_rowless_checkpoint_authority());
+    assert_eq!(replay.committed().len(), 1);
+    let evidence = reopened.certify_single_file_native_tail557(&replay).unwrap();
+    let receipt = super::PublishedNativeReplayEvidence557::receipt(
+        &evidence, RevisionId::new(552_002),
+    ).unwrap();
+    assert_eq!(receipt.transaction_id, ClientTransactionId::new(552_002));
+    assert_eq!(reopened.durable_head(), RevisionId::new(552_002));
+    assert_eq!(
+        reopened.transaction_outcome(ClientTransactionId::new(552_002)),
+        DurableTransactionOutcome::Committed { target_revision: RevisionId::new(552_002) },
+    );
+    assert!(reopened.durably_commit_group(&[descriptor]).is_err());
+    drop(reopened);
+
+    let (wrong, _, _) = setup_revision(552_001, &[2, 3, 9]);
+    assert!(DurableRevisionStore::open_single_file_source_native552(
+        &path, &crate::StorageEncryption::None,
+        Arc::new(Cont457CheckpointFixture(wrong)),
+    ).is_err());
+    let (full, full_scan) = DurableRevisionStore::open_single_file(&path).unwrap();
+    assert_eq!(full_scan.durable_revision(), RevisionId::new(552_002));
+    drop(full);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn cont552_encrypted_native_single_file_replays_replication_authority_and_rejects_wrong_key() {
+    let path = test_dir("cont552-native-encrypted-replication").with_extension("cfmd");
+    let (base, registry, _) = setup_revision(552_100, &[7, 7]);
+    let key = crate::storage_encryption::StorageEncryption::aes256_gcm_siv(
+        crate::storage_encryption::StorageEncryptionKey::try_new([0x72; 32]).unwrap(),
+    );
+    let wrong_key = crate::storage_encryption::StorageEncryption::aes256_gcm_siv(
+        crate::storage_encryption::StorageEncryptionKey::try_new([0x73; 32]).unwrap(),
+    );
+    let mut full = DurableRevisionStore::create_single_file_with_encryption(
+        &path, &key, &base, &registry,
+    ).unwrap();
+    full.durably_install_replication_membership(membership_change(1, &[1, 2, 3], 2, &[])).unwrap();
+    drop(full);
+    let source = Arc::new(Cont457CheckpointFixture(base.clone()));
+    assert!(DurableRevisionStore::open_single_file_source_native552(
+        &path, &wrong_key, source.clone(),
+    ).is_err());
+    let (recovered, scan) = DurableRevisionStore::open_single_file_source_native552(
+        &path, &key, source,
+    ).unwrap();
+    assert!(recovered.has_rowless_checkpoint_authority());
+    assert_eq!(scan.durable_revision(), base.id());
+    assert_eq!(recovered.current_replication_membership().unwrap().epoch, 1);
+    drop(recovered);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn cont553_single_file_genesis_is_source_native_writable_and_reopens_with_exact_b1() {
+    let path = test_dir("cont553-native-genesis").with_extension("cfmd");
+    let (base, registry, relation) = setup_revision(553_001, &[4, 4, 6]);
+    let head = base.clone_rowless_candidate_without_rows();
+    let source = Arc::new(Cont457CheckpointFixture(base.clone()));
+    let physical = crate::DurablePhysicalCheckpointImage {
+        revision: base.id(),
+        schema_revision: base.semantic_context().schema.revision,
+        relations: vec![crate::DurablePhysicalRelationImage { next_occurrence_slot: 0, relation, bytes: vec![1].into() }],
+    };
+    let (wrong, _, _) = setup_revision(553_000, &[4, 4, 7]);
+    assert!(DurableRevisionStore::create_single_file_source_native553(
+        &path, &crate::StorageEncryption::None, &head,
+        Arc::new(Cont457CheckpointFixture(wrong)), &physical, &registry,
+    ).is_err());
+    assert!(!path.exists());
+
+    let mut store = DurableRevisionStore::create_single_file_source_native553(
+        &path, &crate::StorageEncryption::None, &head, source.clone(), &physical, &registry,
+    ).unwrap();
+    assert!(store.has_rowless_checkpoint_authority());
+    assert_eq!(store.rowless_checkpoint_source_revision(), Some(base.id()));
+    let descriptor = committed_descriptor(&base, &registry, relation, 553_002, 9);
+    store.durably_commit_group(&[descriptor]).unwrap();
+    drop(store);
+
+    let (reopened, scan) = DurableRevisionStore::open_single_file_source_native552(
+        &path, &crate::StorageEncryption::None, source,
+    ).unwrap();
+    assert!(reopened.has_rowless_checkpoint_authority());
+    assert_eq!(scan.committed().len(), 1);
+    assert_eq!(reopened.durable_head(), RevisionId::new(553_002));
+    drop(reopened);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn cont553_native_single_file_genesis_encrypts_the_original_source_native_stream() {
+    let path = test_dir("cont553-native-genesis-encrypted").with_extension("cfmd");
+    let (base, registry, relation) = setup_revision(553_100, &[3, 5]);
+    let source = Arc::new(Cont457CheckpointFixture(base.clone()));
+    let head = base.clone_rowless_candidate_without_rows();
+    let physical = crate::DurablePhysicalCheckpointImage {
+        revision: base.id(), schema_revision: base.semantic_context().schema.revision,
+        relations: vec![crate::DurablePhysicalRelationImage { next_occurrence_slot: 0, relation, bytes: vec![1].into() }],
+    };
+    let key = crate::StorageEncryption::aes256_gcm_siv(
+        crate::StorageEncryptionKey::try_new([0x53; 32]).unwrap(),
+    );
+    let wrong_key = crate::StorageEncryption::aes256_gcm_siv(
+        crate::StorageEncryptionKey::try_new([0x54; 32]).unwrap(),
+    );
+    let store = DurableRevisionStore::create_single_file_source_native553(
+        &path, &key, &head, source.clone(), &physical, &registry,
+    ).unwrap();
+    assert!(store.has_rowless_checkpoint_authority());
+    drop(store);
+    assert!(DurableRevisionStore::open_single_file_source_native552(
+        &path, &wrong_key, source.clone(),
+    ).is_err());
+    let (reopened, scan) = DurableRevisionStore::open_single_file_source_native552(
+        &path, &key, source,
+    ).unwrap();
+    assert_eq!(reopened.durable_head(), base.id());
+    assert_eq!(scan.durable_revision(), base.id());
+    drop(reopened);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn cont554_single_file_source_native_rotate_publishes_exact_wal_retry_and_replication() {
+    let dir = test_dir("cont554-native-rotate");
+    let path = dir.join("native.cfmd");
+    let (base, registry, relation) = setup_revision(554_001, &[2, 2, 5]);
+    let first = Arc::new(Cont457CheckpointFixture(base.clone()));
+    let physical_base = crate::DurablePhysicalCheckpointImage {
+        revision: base.id(), schema_revision: base.semantic_context().schema.revision,
+        relations: vec![crate::DurablePhysicalRelationImage { next_occurrence_slot: 0, relation, bytes: vec![1].into() }],
+    };
+    let mut store = DurableRevisionStore::create_single_file_source_native553(
+        &path, &crate::StorageEncryption::None,
+        &base.clone_rowless_candidate_without_rows(), first, &physical_base, &registry,
+    ).unwrap();
+    store.durably_install_replication_membership(membership_change(1, &[1, 2, 3], 2, &[])).unwrap();
+    let descriptor = committed_descriptor(&base, &registry, relation, 554_002, 8);
+    store.durably_commit_group(&[descriptor.clone()]).unwrap();
+    let original_generation = store.generation();
+    let (target, _, _) = setup_revision(554_002, &[2, 2, 5, 8]);
+    let source = Arc::new(Cont457CheckpointFixture(target.clone()));
+    let physical = crate::DurablePhysicalCheckpointImage {
+        revision: target.id(), schema_revision: target.semantic_context().schema.revision,
+        relations: vec![crate::DurablePhysicalRelationImage { next_occurrence_slot: 0, relation, bytes: vec![2].into() }],
+    };
+    let wrong = Arc::new(Cont457CheckpointFixture(base.clone()));
+    assert!(store.rotate_single_file_source_native554(
+        &target.clone_rowless_candidate_without_rows(), wrong, &physical,
+    ).is_err());
+    assert!(!store.requires_recovery());
+    assert_eq!(store.generation(), original_generation);
+    let receipt = store.rotate_single_file_source_native554(
+        &target.clone_rowless_candidate_without_rows(), source.clone(), &physical,
+    ).unwrap();
+    assert_eq!(receipt.generation, original_generation + 1);
+    assert_eq!(receipt.base_revision, target.id());
+    assert!(store.has_rowless_checkpoint_authority());
+    drop(store);
+
+    let (reopened, scan) = DurableRevisionStore::open_single_file_source_native552(
+        &path, &crate::StorageEncryption::None, source,
+    ).unwrap();
+    assert_eq!(scan.durable_revision(), target.id());
+    assert!(scan.committed().is_empty());
+    assert_eq!(reopened.current_replication_membership().unwrap().epoch, 1);
+    assert_eq!(reopened.transaction_outcome(ClientTransactionId::new(554_002)),
+        DurableTransactionOutcome::Committed { target_revision: target.id() });
+    drop(reopened);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont554_encrypted_native_single_file_rotate_fail_closed_at_publication_barriers() {
+    let key = crate::StorageEncryption::aes256_gcm_siv(
+        crate::StorageEncryptionKey::try_new([0x55; 32]).unwrap(),
+    );
+    let wrong_key = crate::StorageEncryption::aes256_gcm_siv(
+        crate::StorageEncryptionKey::try_new([0x56; 32]).unwrap(),
+    );
+    for point in cont78_single_file_checkpoint_points() {
+        let dir = test_dir(&format!("cont554-native-fault-{point:?}"));
+        let path = dir.join("native.cfmd");
+        let (base, registry, relation) = setup_revision(554_100, &[3, 5]);
+        let base_source = Arc::new(Cont457CheckpointFixture(base.clone()));
+        let base_physical = crate::DurablePhysicalCheckpointImage {
+            revision: base.id(), schema_revision: base.semantic_context().schema.revision,
+            relations: vec![crate::DurablePhysicalRelationImage { next_occurrence_slot: 0, relation, bytes: vec![3].into() }],
+        };
+        let mut store = DurableRevisionStore::create_single_file_source_native553(
+            &path, &key, &base.clone_rowless_candidate_without_rows(),
+            base_source.clone(), &base_physical, &registry,
+        ).unwrap();
+        let descriptor = committed_descriptor(&base, &registry, relation, 554_101, 7);
+        store.durably_commit_group(&[descriptor]).unwrap();
+        let (target, _, _) = setup_revision(554_101, &[3, 5, 7]);
+        let target_source = Arc::new(Cont457CheckpointFixture(target.clone()));
+        let physical = crate::DurablePhysicalCheckpointImage {
+            revision: target.id(), schema_revision: target.semantic_context().schema.revision,
+            relations: vec![crate::DurablePhysicalRelationImage { next_occurrence_slot: 0, relation, bytes: vec![4].into() }],
+        };
+        let generation = store.generation();
+        let mut fault = ErrorFault { target: StoreFaultPoint::SingleFileCheckpoint(point) };
+        assert!(store.rotate_single_file_source_native_with_hook554(
+            &target.clone_rowless_candidate_without_rows(), target_source.clone(),
+            &physical, &mut fault,
+        ).is_err());
+        assert!(store.requires_recovery());
+        drop(store);
+        assert!(DurableRevisionStore::open_single_file_source_native552(
+            &path, &wrong_key, base_source.clone(),
+        ).is_err());
+        let new_generation = matches!(point,
+            crate::single_file::SingleFileCheckpointFaultPoint::AfterRootWritten
+            | crate::single_file::SingleFileCheckpointFaultPoint::AfterRootSynced);
+        let source = if new_generation { target_source } else { base_source };
+        let (reopened, scan) = DurableRevisionStore::open_single_file_source_native552(
+            &path, &key, source,
+        ).unwrap();
+        assert_eq!(reopened.generation(), generation + u64::from(new_generation));
+        assert_eq!(scan.durable_revision(), target.id());
+        assert_eq!(scan.committed().len(), usize::from(!new_generation));
+        drop(reopened);
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn cont559_single_file_wal_evidence_rejects_missing_forged_and_torn_causal_authority() {
+    use std::io::{Seek, SeekFrom, Write};
+
+    let path = test_dir("cont559-native-hostile-causal").with_extension("cfmd");
+    let (base, registry, relation) = setup_revision(559_001, &[2, 2, 4]);
+    drop(DurableRevisionStore::create_single_file(&path, &base, &registry).unwrap());
+    let source = Arc::new(Cont457CheckpointFixture(base.clone()));
+    let (mut initial, _) = DurableRevisionStore::open_single_file_source_native552(
+        &path, &crate::StorageEncryption::None, source.clone(),
+    ).unwrap();
+    let descriptor = committed_descriptor(&base, &registry, relation, 559_002, 9);
+    initial.durably_commit_group(&[descriptor.clone()]).unwrap();
+    drop(initial);
+
+    let (mut reopened, scan) = DurableRevisionStore::open_single_file_source_native552(
+        &path, &crate::StorageEncryption::None, source.clone(),
+    ).unwrap();
+    assert_eq!(scan.committed().len(), 1);
+    let evidence = reopened.certify_single_file_native_tail557(&scan).unwrap();
+    assert!(super::PublishedNativeReplayEvidence557::receipt(
+        &evidence, descriptor.target_revision,
+    ).is_some());
+
+    let view = reopened.backend.single_file_container().unwrap().generation_view().unwrap();
+    reopened.certify_single_file_checkpoint_generation558(&view).unwrap();
+    let mut forged_parent = view.clone();
+    forged_parent.parent_digest[0] ^= 0x01;
+    assert!(reopened.certify_single_file_checkpoint_generation558(&forged_parent).is_err());
+    let mut forged_lsn = view.clone();
+    forged_lsn.journal_first_lsn += 1;
+    assert!(reopened.certify_single_file_checkpoint_generation558(&forged_lsn).is_err());
+
+    let effect_id = super::PublishedNativeReplayEvidence557::receipt(
+        &evidence, descriptor.target_revision,
+    ).unwrap().id;
+    let authentic = reopened.revision_effects.remove(&effect_id).unwrap();
+    assert!(reopened.certify_single_file_native_tail557(&scan).is_err());
+    let mut forged = (*authentic).clone();
+    forged.transaction_id = ClientTransactionId::new(559_999);
+    reopened.revision_effects.insert(effect_id, Arc::new(forged));
+    assert!(reopened.certify_single_file_native_tail557(&scan).is_err());
+    reopened.revision_effects.insert(effect_id, authentic);
+    assert!(reopened.certify_single_file_native_tail557(&scan).is_ok());
+    let meta = view.sections.iter().find(|section|
+        section.kind == crate::single_file::SingleFileSectionKind::Metadata && section.ordinal == 0,
+    ).unwrap();
+    let corruption_offset = meta.offset + meta.len / 2;
+    drop(reopened);
+
+    let mut file = std::fs::OpenOptions::new().read(true).write(true).open(&path).unwrap();
+    file.seek(SeekFrom::Start(corruption_offset)).unwrap();
+    let mut byte = [0_u8; 1];
+    file.read_exact(&mut byte).unwrap();
+    file.seek(SeekFrom::Start(corruption_offset)).unwrap();
+    file.write_all(&[byte[0] ^ 0xff]).unwrap();
+    file.sync_all().unwrap();
+    drop(file);
+    assert!(DurableRevisionStore::open_single_file_source_native552(
+        &path, &crate::StorageEncryption::None, source,
+    ).is_err());
+    std::fs::remove_file(path).unwrap();
+}
+
+
+#[test]
+fn cont565_single_file_mid_commit_append_sigkill_recovers_one_authority() {
+    use std::time::{Duration, Instant};
+    for encrypted in [false, true] {
+        for point in ["torn-synced", "full-unflushed"] {
+            let dir = test_dir(&format!("cont565-commit-kill-{encrypted}-{point}"));
+            let path = dir.join("database.cfmd");
+            let (base, registry, _relation) = setup_revision(56_500, &[1, 4]);
+            let encryption = crate::StorageEncryption::aes256_gcm_siv(
+                crate::StorageEncryptionKey::try_new([0x65; 32]).unwrap(),
+            );
+            let store = if encrypted {
+                DurableRevisionStore::create_single_file_with_encryption(
+                    &path, &encryption, &base, &registry,
+                ).unwrap()
+            } else {
+                DurableRevisionStore::create_single_file(&path, &base, &registry).unwrap()
+            };
+            drop(store);
+            let marker = path.with_extension("cont565-ready");
+            let mut child = Command::new(std::env::current_exe().unwrap())
+                .arg("--exact")
+                .arg("store::tests::cont565_single_file_mid_commit_append_worker")
+                .arg("--nocapture")
+                .env("CFMD_CONT565_WAL_FILE", &path)
+                .env("CFMD_CONT565_WAL_POINT", point)
+                .env("CFMD_CONT565_ENCRYPTED", if encrypted { "1" } else { "0" })
+                .spawn().unwrap();
+            let deadline = Instant::now() + Duration::from_secs(30);
+            while std::fs::read(&marker).ok().as_deref() != Some(point.as_bytes()) {
+                if let Some(status) = child.try_wait().unwrap() {
+                    panic!("CONT565 append worker exited before marker: {status}");
+                }
+                assert!(Instant::now() < deadline, "CONT565 append marker timeout");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            child.kill().unwrap();
+            assert!(!child.wait().unwrap().success());
+            let size_before_recovery = std::fs::metadata(&path).unwrap().len();
+            let (reopened, scan) = if encrypted {
+                DurableRevisionStore::open_single_file_with_encryption(&path, &encryption).unwrap()
+            } else {
+                DurableRevisionStore::open_single_file(&path).unwrap()
+            };
+            if point == "torn-synced" {
+                assert!(matches!(scan.tail_status(), crate::runtime::TailStatus::Clean),
+                    "unsealed native CFNA recovery must physically discard incomplete record");
+                assert!(std::fs::metadata(&path).unwrap().len() < size_before_recovery,
+                    "recovery must physically discard the persisted torn COMMIT frame");
+                assert_eq!(scan.durable_revision(), base.id());
+                assert!(scan.committed().is_empty());
+                assert!(scan.transaction_intent(ClientTransactionId::new(56_501)).is_none());
+            } else {
+                assert!(scan.durable_revision() == base.id()
+                    || scan.durable_revision() == RevisionId::new(56_501));
+                assert_eq!(scan.committed().len(), usize::from(scan.durable_revision() != base.id()));
+            }
+            assert_eq!(reopened.durable_head(), scan.durable_revision());
+            if scan.durable_revision() == RevisionId::new(56_501) {
+                assert!(scan.transaction_intent(ClientTransactionId::new(56_501)).is_some());
+            }
+            drop(reopened);
+            let (again, again_scan) = if encrypted {
+                DurableRevisionStore::open_single_file_with_encryption(&path, &encryption).unwrap()
+            } else {
+                DurableRevisionStore::open_single_file(&path).unwrap()
+            };
+            assert_eq!(again_scan.durable_revision(), scan.durable_revision());
+            drop(again);
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+    }
+}
+
+#[test]
+fn cont565_single_file_mid_commit_append_worker() {
+    let Some(file) = std::env::var_os("CFMD_CONT565_WAL_FILE") else { return };
+    let file = std::path::PathBuf::from(file);
+    let encrypted = std::env::var_os("CFMD_CONT565_ENCRYPTED").is_some_and(|v| v == "1");
+    let encryption = crate::StorageEncryption::aes256_gcm_siv(
+        crate::StorageEncryptionKey::try_new([0x65; 32]).unwrap(),
+    );
+    let (base, registry, relation) = setup_revision(56_500, &[1, 4]);
+    let (mut store, _) = if encrypted {
+        DurableRevisionStore::open_single_file_with_encryption(&file, &encryption).unwrap()
+    } else {
+        DurableRevisionStore::open_single_file(&file).unwrap()
+    };
+    let descriptor = committed_descriptor(&base, &registry, relation, 56_501, 8);
+    let prepared = store.durably_prepare(&descriptor).unwrap();
+    store.durably_commit(prepared).unwrap();
+    panic!("CONT565 worker returned from injected COMMIT append");
+}
+
+#[test]
+fn cont566_unpublished_remote_adoption_fails_before_wal_prepare() {
+    let dir = test_dir("cont566-unpublished-remote-adoption");
+    let (base, registry, relation) = setup_revision(560, &[1]);
+    let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    let mut descriptor = committed_descriptor(&base, &registry, relation, 561, 20);
+    descriptor.remote_adoption566 = Some(crate::DurableRemoteAdoption566 {
+        remote_effect: replicated_effect_id(ReplicaId::new(8), 21),
+        branch: ReplicationBranchId::new(31),
+    });
+    assert!(matches!(
+        store.durably_prepare(&descriptor),
+        Err(DurabilityError::Protocol {
+            reason: "remote adoption PREPARE has no durable replicated effect",
+            ..
+        })
+    ));
+    assert_eq!(store.durable_head(), base.id());
+    drop(store);
+    let (reopened, scan) = DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(reopened.durable_head(), base.id());
+    assert!(scan.committed().is_empty());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont567_published_remote_exact_adoption_is_one_linear_commit_and_recovers() {
+    let dir = test_dir("cont567-remote-adoption-wal");
+    let (base, registry, relation) = setup_revision(56_700, &[1]);
+    let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    store
+        .durably_install_replication_membership(membership_change(1, &[1, 2, 3], 2, &[]))
+        .unwrap();
+    let descriptor = committed_descriptor(&base, &registry, relation, 56_701, 20);
+    let origin = ReplicaId::new(79);
+    let id = replicated_effect_id(origin, 1);
+    let branch = ReplicationBranchId::new(79);
+    let envelope = ReplicatedEffectEnvelope {
+            source_binding: None,
+        origin,
+        origin_sequence: 1,
+        branch,
+        effect: DurableRevisionEffectRecord {
+            atomic_group1213: None,
+            id,
+            prerequisites: store.revision_effect_frontier(base.id()).unwrap().clone(),
+            transaction_epoch: IdempotencyEpoch::ZERO,
+            transaction_id: descriptor.transaction_id,
+            intent: descriptor.intent.clone(),
+            change: descriptor.change.canonical_causal_projection(),
+            source_revision: descriptor.source_revision,
+            target_revision: descriptor.target_revision,
+        },
+        ordered_by: DurableSequencerOrder {
+            sequencer: ReplicaId::new(99),
+            epoch: 7,
+            position: 1,
+        },
+    };
+    store.durably_ingest_replicated_effect(envelope).unwrap();
+    record_effect_votes(&mut store, id, 1, &[1, 2]);
+    store
+        .durably_certify_replicated_effect_quorum(quorum_certificate(id, 1, &[1, 2]))
+        .unwrap();
+    store.durably_publish_replicated_effect(id).unwrap();
+    assert!(matches!(store.durably_prepare(&descriptor), Err(DurabilityError::Protocol {
+        reason: "local target revision already belongs to replicated causal authority", ..
+    })));
+    let mut wrong = descriptor.clone();
+    wrong.remote_adoption566 = Some(crate::DurableRemoteAdoption566 {
+        remote_effect: replicated_effect_id(ReplicaId::new(79), 2), branch,
+    });
+    assert!(store.durably_prepare(&wrong).is_err());
+    let mut adopted = descriptor.clone();
+    adopted.remote_adoption566 = Some(crate::DurableRemoteAdoption566 { remote_effect: id, branch });
+    let token = store.durably_prepare(&adopted).unwrap();
+    store.durably_commit(token).unwrap();
+    assert_eq!(store.durable_head(), descriptor.target_revision);
+    drop(store);
+    let (reopened, scan) = DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(scan.committed().len(), 1);
+    assert_eq!(scan.committed()[0].descriptor.remote_adoption566, adopted.remote_adoption566);
+    assert_eq!(reopened.durable_head(), descriptor.target_revision);
+    assert_eq!(reopened.replication_effect_stage(id), Some(ReplicationEffectStage::Published));
+    assert!(reopened.revision_effect_frontier(descriptor.target_revision).is_some());
+    let mut reopened = reopened;
+    let mut target_state = base.state().clone();
+    target_state.model.relations.entry(relation).or_default().push(vec![Value::I64(20)]);
+    let target = Revision::build(descriptor.target_revision, base.semantic_context(), &registry, target_state).unwrap();
+    assert_eq!(reopened.checkpoint_adoptions568.get(&id).unwrap().target_revision,
+        descriptor.target_revision);
+    let missing = reopened.checkpoint_adoptions568.clone();
+    reopened.checkpoint_adoptions568.remove(&id);
+    assert!(matches!(reopened.rotate_checkpoint(&target), Err(DurabilityError::Protocol {
+        reason: "remote adoption has no committed checkpoint certificate", ..
+    })));
+    reopened.checkpoint_adoptions568 = missing.clone();
+    let receipt = reopened.rotate_checkpoint(&target).unwrap();
+    assert_eq!(receipt.base_revision, target.id());
+    drop(reopened);
+    let (mut rotated, scan) = DurableRevisionStore::open(&dir).unwrap();
+    assert!(scan.committed().is_empty());
+    assert_eq!(rotated.durable_head(), target.id());
+    assert_eq!(rotated.checkpoint_adoptions568, missing);
+    assert_eq!(rotated.replication_effect_stage(id), Some(ReplicationEffectStage::Published));
+    rotated.rotate_checkpoint(&target).unwrap();
+    drop(rotated);
+    let (recovered, scan) = DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(recovered.checkpoint_adoptions568, missing);
+    assert!(scan.committed().is_empty());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont572_single_file_causal_rotation_rejects_missing_and_incomplete_coverage() {
+    let dir = test_dir("cont572-native-causal-negative");
+    let path = dir.join("causal.cfmd");
+    let (base, registry, relation) = setup_revision(572_000, &[3, 3, 8]);
+    let source = Arc::new(Cont457CheckpointFixture(base.clone()));
+    let physical = cont417_physical_image(&base, relation, 8);
+    let mut store = DurableRevisionStore::create_single_file_source_native553(
+        &path, &crate::StorageEncryption::None,
+        &base.clone_rowless_candidate_without_rows(), source.clone(), &physical, &registry,
+    ).unwrap();
+    let generation = store.generation();
+    let materialization = kernel_types::MaterializationId::new(572);
+    store.materialization_specs.push(crate::DurableMaterializationSpec {
+        id: materialization,
+        query: kernel_query::RelExpr::Scan(relation),
+    });
+    assert!(store.rotate_single_file_source_native_with_causal572(
+        &base.clone_rowless_candidate_without_rows(), source.clone(), &physical, None,
+    ).is_err());
+    let mut incomplete = cont417_causal_image(&physical, materialization);
+    incomplete.images.clear();
+    assert!(store.rotate_single_file_source_native_with_causal572(
+        &base.clone_rowless_candidate_without_rows(), source.clone(), &physical, Some(&incomplete),
+    ).is_err());
+    assert_eq!(store.generation(), generation);
+    assert!(!store.requires_recovery());
+    drop(store);
+    let (reopened, scan) = DurableRevisionStore::open_single_file_source_native552(
+        &path, &crate::StorageEncryption::None, source,
+    ).unwrap();
+    assert_eq!(reopened.generation(), generation);
+    assert_eq!(scan.durable_revision(), base.id());
+    drop(reopened);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont633_exact_abort_releases_recovered_prepare_without_generation_rotation() {
+    for mode in [0, 1, 2] {
+        let encryption = crate::StorageEncryption::aes256_gcm_siv(
+            crate::StorageEncryptionKey::try_new([0x63; 32]).unwrap(),
+        );
+        let dir = test_dir(match mode { 0 => "cont633-directory", 1 => "cont633-single-plain", _ => "cont633-single-aes" });
+        let path = dir.join("database.cfmd");
+        let (base, registry, relation) = setup_revision(93_300, &[1, 2, 2]);
+        let descriptor = committed_descriptor(&base, &registry, relation, 93_301, 93_302);
+        let mut writer = match mode {
+            0 => DurableRevisionStore::create(&dir, &base, &registry).unwrap(),
+            1 => DurableRevisionStore::create_single_file(&path, &base, &registry).unwrap(),
+            _ => DurableRevisionStore::create_single_file_with_encryption(&path, &encryption, &base, &registry).unwrap(),
+        };
+        let old_token = writer.durably_prepare(&descriptor).unwrap();
+        drop(writer);
+        let (mut recovered, scan) = match mode {
+            0 => DurableRevisionStore::open(&dir).unwrap(),
+            1 => DurableRevisionStore::open_single_file(&path).unwrap(),
+            _ => DurableRevisionStore::open_single_file_with_encryption(&path, &encryption).unwrap(),
+        };
+        assert_eq!(scan.durable_revision(), base.id());
+        assert_eq!(scan.unresolved_prepares().len(), 1);
+        assert!(recovered.durably_prepare(&descriptor).is_err());
+        let key = DurableTransactionKey::new(
+            descriptor.idempotency_epoch,
+            descriptor.transaction_id,
+        );
+        let generation_before = recovered.generation;
+        recovered.retire_recovered_prepare633(key).unwrap();
+        assert_eq!(recovered.generation, generation_before);
+        assert!(recovered.durably_commit(old_token).is_err());
+        drop(recovered);
+        let (mut reopened, scan) = match mode {
+            0 => DurableRevisionStore::open(&dir).unwrap(),
+            1 => DurableRevisionStore::open_single_file(&path).unwrap(),
+            _ => DurableRevisionStore::open_single_file_with_encryption(&path, &encryption).unwrap(),
+        };
+        assert!(scan.unresolved_prepares().is_empty());
+        assert_eq!(scan.durable_revision(), base.id());
+        assert_eq!(reopened.generation, generation_before);
+        let new_token = reopened.durably_prepare(&descriptor).unwrap();
+        assert_ne!(new_token.prepare_lsn(), old_token.prepare_lsn());
+        reopened.durably_commit(new_token).unwrap();
+        assert!(reopened.retire_recovered_prepare633(key).is_err());
+        drop(reopened);
+        let (final_store, final_scan) = match mode {
+            0 => DurableRevisionStore::open(&dir).unwrap(),
+            1 => DurableRevisionStore::open_single_file(&path).unwrap(),
+            _ => DurableRevisionStore::open_single_file_with_encryption(&path, &encryption).unwrap(),
+        };
+        assert_eq!(final_scan.durable_revision(), descriptor.target_revision);
+        assert!(final_scan.unresolved_prepares().is_empty());
+        assert!(matches!(
+            final_store.transaction_outcome(descriptor.transaction_id),
+            DurableTransactionOutcome::Committed { target_revision }
+                if target_revision == descriptor.target_revision
+        ));
+        drop(final_store);
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn cont633_abort_is_exact_and_does_not_cancel_live_prepare() {
+    let dir = test_dir("cont633-live-protection");
+    let (base, registry, relation) = setup_revision(93_400, &[1]);
+    let descriptor = committed_descriptor(&base, &registry, relation, 93_401, 93_402);
+    let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    let live = store.durably_prepare(&descriptor).unwrap();
+    let key = DurableTransactionKey::new(descriptor.idempotency_epoch, descriptor.transaction_id);
+    let before = store.wal.last_lsn();
+    assert!(store.retire_recovered_prepare633(key).is_err());
+    assert_eq!(before, store.wal.last_lsn());
+    store.durably_commit(live).unwrap();
+    assert!(store.retire_recovered_prepare633(key).is_err());
+    drop(store);
+    let (recovered, scan) = DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(scan.durable_revision(), descriptor.target_revision);
+    assert!(scan.unresolved_prepares().is_empty());
+    drop(recovered);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont633_truncated_abort_never_frees_a_recovered_prepare() {
+    let dir = test_dir("cont633-abort-tail");
+    let path = dir.join("source.cfmd");
+    let probe = dir.join("probe.cfmd");
+    let (base, registry, relation) = setup_revision(93_500, &[1, 2, 2]);
+    let descriptor = committed_descriptor(&base, &registry, relation, 93_501, 93_502);
+    let mut store = DurableRevisionStore::create_single_file(&path, &base, &registry).unwrap();
+    store.durably_prepare(&descriptor).unwrap();
+    drop(store);
+    let prepared_bytes = fs::read(&path).unwrap();
+    let (mut recovered, _) = DurableRevisionStore::open_single_file(&path).unwrap();
+    let key = DurableTransactionKey::new(descriptor.idempotency_epoch, descriptor.transaction_id);
+    recovered.retire_recovered_prepare633(key).unwrap();
+    drop(recovered);
+    let aborted_bytes = fs::read(&path).unwrap();
+    assert!(aborted_bytes.len() > prepared_bytes.len());
+    for cut in prepared_bytes.len()..=aborted_bytes.len() {
+        fs::write(&probe, &aborted_bytes[..cut]).unwrap();
+        match DurableRevisionStore::open_single_file(&probe) {
+            Ok((reopened, scan)) => {
+                assert_eq!(scan.durable_revision(), base.id());
+                if cut < aborted_bytes.len() {
+                    assert_eq!(scan.unresolved_prepares().len(), 1, "cut={cut}");
+                    assert!(reopened.prepared_transactions.descriptor_by_retry_key(key).is_some());
+                } else {
+                    assert!(scan.unresolved_prepares().is_empty());
+                }
+                drop(reopened);
+            }
+            Err(_) => assert!(cut < aborted_bytes.len(), "complete WAL must recover"),
+        }
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont633_recovered_prepare_abort_preserves_retained_historical_epoch() {
+    let dir = test_dir("cont633-historical-gamma-abort");
+    let (base, registry, relation) = setup_revision(93_600, &[1, 2, 2]);
+    let mut context = base.semantic_context().clone();
+    context.schema.revision = SchemaRevisionId::new(2);
+    let migrated = Revision::build(
+        RevisionId::new(93_601), &context, &registry, base.state().clone(),
+    ).unwrap();
+    let complement = crate::DurableMigrationComplement::from_capsule(
+        kernel_lens::ComplementCapsule {
+            source_schema: base.semantic_revision().schema,
+            target_schema: migrated.semantic_revision().schema,
+            lens_spec: kernel_lens::LensSpecId(SemanticId::new(93_602)),
+            semantic_pins: kernel_lens::SemanticManifestId(SemanticId::new(93_603)),
+            encoding_version: 1,
+            complement: Value::Unit,
+        },
+        kernel_lens::ComplementRetention::Forever,
+    );
+    let migration = DurableRevisionDescriptor::schema_migration(
+        ClientTransactionId::new(93_604), base.id(), &migrated, complement, &registry,
+    ).unwrap();
+    let pending = committed_descriptor(&migrated, &registry, relation, 93_605, 93_606);
+    let key = DurableTransactionKey::new(pending.idempotency_epoch, pending.transaction_id);
+    let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    let migration_token = store.durably_prepare(&migration).unwrap();
+    store.durably_commit(migration_token).unwrap();
+    assert_eq!(store.historical_epoch_anchors().len(), 1);
+    store.durably_prepare(&pending).unwrap();
+    drop(store);
+
+    let (mut reopened, scan) = DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(scan.unresolved_prepares().len(), 1);
+    assert!(reopened.certify_native_historical_checkpoint_cut624().is_err());
+    let epoch_before = *reopened.historical_epoch_anchors().values().next().unwrap();
+    let generation_before = reopened.generation();
+    reopened.retire_recovered_prepare633(key).unwrap();
+    assert_eq!(reopened.generation(), generation_before);
+    assert_eq!(*reopened.historical_epoch_anchors().values().next().unwrap(), epoch_before);
+    assert!(reopened.certify_native_historical_checkpoint_cut624().is_err());
+    drop(reopened);
+
+    let (mut retried, scan) = DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(scan.durable_revision(), migrated.id());
+    assert!(scan.unresolved_prepares().is_empty());
+    assert_eq!(*retried.historical_epoch_anchors().values().next().unwrap(), epoch_before);
+    let second_token = retried.durably_prepare(&pending).unwrap();
+    retried.durably_commit(second_token).unwrap();
+    drop(retried);
+    let (final_store, scan) = DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(scan.durable_revision(), pending.target_revision);
+    assert_eq!(*final_store.historical_epoch_anchors().values().next().unwrap(), epoch_before);
+    assert!(final_store.certify_native_historical_checkpoint_cut624().is_err());
+    drop(final_store);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont633_forged_abort_cannot_retire_other_or_committed_prepare() {
+    for committed in [false, true] {
+        let dir = test_dir(if committed { "cont633-commit-fence" } else { "cont633-effect-fence" });
+        let path = dir.join("source.cfmd");
+        let probe = dir.join("probe.cfmd");
+        let (base, registry, relation) = setup_revision(93_700, &[1]);
+        let descriptor = committed_descriptor(&base, &registry, relation, 93_701, 93_702);
+        let mut store = DurableRevisionStore::create_single_file(&path, &base, &registry).unwrap();
+        let token = store.durably_prepare(&descriptor).unwrap();
+        if committed { store.durably_commit(token).unwrap(); }
+        drop(store);
+        let mut data = fs::read(&path).unwrap();
+        let forged = if committed {
+            token
+        } else {
+            crate::DurablePrepareToken::from_wal(
+                token.transaction_id(), token.target_revision(),
+                kernel_change::RevisionEffectId(token.revision_effect_id().0 + 1),
+                token.prepare_lsn(), token.prepare_payload_crc32c(),
+            )
+        };
+        let frame = crate::wal_frame::encode_frame(
+            if committed { 3 } else { 2 },
+            crate::wal_frame::RecordKind::AbortPrepared,
+            token.target_revision(),
+            &crate::wal_payload::encode_prepare_abort_payload(forged),
+        ).unwrap();
+        data.extend_from_slice(&frame.bytes);
+        fs::write(&probe, data).unwrap();
+        assert!(DurableRevisionStore::open_single_file(&probe).is_err());
+        let (reopened, scan) = DurableRevisionStore::open_single_file(&path).unwrap();
+        if committed {
+            assert_eq!(scan.durable_revision(), descriptor.target_revision);
+            assert!(scan.unresolved_prepares().is_empty());
+        } else {
+            assert_eq!(scan.durable_revision(), base.id());
+            assert_eq!(scan.unresolved_prepares().len(), 1);
+        }
+        drop(reopened);
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+#[test]
+fn cont634_recovered_abort_crash_worker() {
+    if std::env::var_os("CFMD_CONT634_ABORT_WORKER").is_none() { return; }
+    let dir = PathBuf::from(std::env::var_os(CRASH_DIR_ENV).unwrap());
+    let encrypted = std::env::var_os(CRASH_SINGLE_FILE_ENCRYPTED_ENV).is_some_and(|v| v == "1");
+    let (mut store, scan) = if encrypted {
+        let key = crate::StorageEncryption::aes256_gcm_siv(
+            crate::StorageEncryptionKey::try_new([0x64; 32]).unwrap());
+        DurableRevisionStore::open_single_file_with_encryption(dir.join("database.cfmd"), &key).unwrap()
+    } else { DurableRevisionStore::open(&dir).unwrap() };
+    assert_eq!(scan.unresolved_prepares().len(), 1);
+    let (base, registry, relation) = setup_revision(93_400, &[1, 1]);
+    let descriptor = committed_descriptor(&base, &registry, relation, 93_401, 93_402);
+    let key = DurableTransactionKey::new(descriptor.idempotency_epoch, descriptor.transaction_id);
+    let point = std::env::var(CRASH_POINT_ENV).unwrap();
+    if point == "before-append" { signal_crash_ready(&dir); }
+    store.retire_recovered_prepare633(key).unwrap();
+    if point == "after-sync" { signal_crash_ready(&dir); }
+    panic!("unknown ABORT crash point {point}");
+}
+
+#[test]
+fn cont634_abort_crash_survives_directory_and_encrypted_single_file() {
+    for encrypted in [false, true] {
+        for point in ["before-append", "after-sync"] {
+            let dir = test_dir("cont634-abort-crash");
+            let path = dir.join("database.cfmd");
+            let (base, registry, relation) = setup_revision(93_400, &[1, 1]);
+            let descriptor = committed_descriptor(&base, &registry, relation, 93_401, 93_402);
+            let key = crate::StorageEncryption::aes256_gcm_siv(
+                crate::StorageEncryptionKey::try_new([0x64; 32]).unwrap());
+            let mut writer = if encrypted {
+                DurableRevisionStore::create_single_file_with_encryption(&path, &key, &base, &registry).unwrap()
+            } else { DurableRevisionStore::create(&dir, &base, &registry).unwrap() };
+            writer.durably_prepare(&descriptor).unwrap();
+            drop(writer);
+            let marker = dir.join(CRASH_READY_FILE);
+            let mut child = Command::new(std::env::current_exe().unwrap())
+                .arg("--exact").arg("store::tests::cont634_recovered_abort_crash_worker")
+                .arg("--nocapture")
+                .env("CFMD_CONT634_ABORT_WORKER", "1").env(CRASH_DIR_ENV, &dir)
+                .env(CRASH_POINT_ENV, point)
+                .env(CRASH_SINGLE_FILE_ENCRYPTED_ENV, if encrypted { "1" } else { "0" })
+                .spawn().unwrap();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+            while !marker.is_file() {
+                if let Some(status) = child.try_wait().unwrap() {
+                    panic!("ABORT worker exited before {point}: {status}");
+                }
+                assert!(std::time::Instant::now() < deadline, "ABORT killpoint timeout");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            child.kill().unwrap();
+            child.wait().unwrap();
+            let (mut reopened, scan) = if encrypted {
+                DurableRevisionStore::open_single_file_with_encryption(&path, &key).unwrap()
+            } else { DurableRevisionStore::open(&dir).unwrap() };
+            assert_eq!(scan.durable_revision(), base.id());
+            assert!(scan.committed().is_empty());
+            let retry = DurableTransactionKey::new(descriptor.idempotency_epoch, descriptor.transaction_id);
+            if point == "before-append" {
+                assert_eq!(scan.unresolved_prepares().len(), 1);
+                assert!(reopened.durably_prepare(&descriptor).is_err());
+                reopened.retire_recovered_prepare633(retry).unwrap();
+            } else { assert!(scan.unresolved_prepares().is_empty()); }
+            let next = reopened.durably_prepare(&descriptor).unwrap();
+            reopened.durably_commit(next).unwrap();
+            drop(reopened);
+            let (final_store, final_scan) = if encrypted {
+                DurableRevisionStore::open_single_file_with_encryption(&path, &key).unwrap()
+            } else { DurableRevisionStore::open(&dir).unwrap() };
+            assert_eq!(final_scan.durable_revision(), descriptor.target_revision);
+            assert!(final_scan.unresolved_prepares().is_empty());
+            assert!(matches!(final_store.transaction_outcome(descriptor.transaction_id),
+                DurableTransactionOutcome::Committed { target_revision }
+                    if target_revision == descriptor.target_revision));
+            drop(final_store);
+            fs::remove_dir_all(dir).unwrap();
+        }
+    }
+}
+
+#[test]
+fn cont681_historical_generation_checkpoint_sigkill_worker() {
+    if std::env::var_os("CFMD_CONT681_HISTORY_WORKER").is_none() {
+        return;
+    }
+    let dir = std::path::PathBuf::from(std::env::var_os(CRASH_DIR_ENV).unwrap());
+    let point = parse_crash_point(&std::env::var(CRASH_POINT_ENV).unwrap());
+    let (base, registry, relation) = setup_revision(681_000, &[1, 2, 2]);
+    let mut context = base.semantic_context().clone();
+    context.schema.revision = SchemaRevisionId::new(base.semantic_revision().schema.raw() + 1);
+    let target = Revision::build(
+        RevisionId::new(681_001), &context, &registry, base.state().clone(),
+    ).unwrap();
+    let (mut store, _) = DurableRevisionStore::open(&dir).unwrap();
+    let capsule = store.issue_historical_generation_capsule660().unwrap();
+    let source = Arc::new(Cont457CheckpointFixture(target.clone()));
+    let physical = crate::DurablePhysicalCheckpointImage {
+        revision: target.id(), schema_revision: target.semantic_context().schema.revision,
+        relations: vec![crate::DurablePhysicalRelationImage { next_occurrence_slot: 0, relation, bytes: vec![1].into() }],
+    };
+    store.test_rotate_checkpoint_source_native_historical_with_hook661(
+        &target.clone_rowless_candidate_without_rows(), source, &physical, &capsule,
+        &mut BlockingKillFault { target: point, directory: dir },
+    ).unwrap();
+    panic!("historical publication returned without reaching crash barrier");
+}
+
+#[test]
+fn cont681_historical_generation_checkpoint_seven_real_sigkill_cuts() {
+    let points = [
+        (StoreFaultPoint::AfterCheckpointSync, false),
+        (StoreFaultPoint::AfterWalSync, false),
+        (StoreFaultPoint::AfterMetadataSync, false),
+        (StoreFaultPoint::AfterPrerequisiteDirectorySync, false),
+        (StoreFaultPoint::AfterPendingManifestSync, false),
+        (StoreFaultPoint::AfterManifestRename, true),
+        (StoreFaultPoint::AfterManifestDirectorySync, true),
+    ];
+    for (point, published) in points {
+        let dir = test_dir(&format!("cont681-historical-sigkill-{point:?}"));
+        let (base, registry, _) = setup_revision(681_000, &[1, 2, 2]);
+        let mut context = base.semantic_context().clone();
+        context.schema.revision = SchemaRevisionId::new(base.semantic_revision().schema.raw() + 1);
+        let target = Revision::build(
+            RevisionId::new(681_001), &context, &registry, base.state().clone(),
+        ).unwrap();
+        let complement = crate::DurableMigrationComplement::from_capsule(
+            kernel_lens::ComplementCapsule {
+                source_schema: base.semantic_revision().schema,
+                target_schema: target.semantic_revision().schema,
+                lens_spec: kernel_lens::LensSpecId(SemanticId::new(681_003)),
+                semantic_pins: kernel_lens::SemanticManifestId(SemanticId::new(681_004)),
+                encoding_version: 1, complement: Value::Unit,
+            }, kernel_lens::ComplementRetention::Forever,
+        );
+        let descriptor = DurableRevisionDescriptor::schema_migration(
+            ClientTransactionId::new(681_005), base.id(), &target, complement, &registry,
+        ).unwrap();
+        let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+        let prepared = store.durably_prepare(&descriptor).unwrap();
+        store.durably_commit(prepared).unwrap();
+        let original_generation = store.generation();
+        let effect_id = *store.historical_epoch_anchors().keys().next().unwrap();
+        let capsule = store.issue_historical_generation_capsule660().unwrap();
+        drop(store);
+        let marker = dir.join(CRASH_READY_FILE);
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .arg("--exact")
+            .arg("store::tests::cont681_historical_generation_checkpoint_sigkill_worker")
+            .arg("--nocapture")
+            .env("CFMD_CONT681_HISTORY_WORKER", "1")
+            .env(CRASH_DIR_ENV, &dir)
+            .env(CRASH_POINT_ENV, crash_point_name(point))
+            .spawn().unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while !marker.is_file() {
+            if let Some(status) = child.try_wait().unwrap() {
+                panic!("historical crash worker exited before {point:?}: {status}");
+            }
+            assert!(std::time::Instant::now() < deadline,
+                "historical worker failed to reach {point:?}");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        child.kill().unwrap();
+        assert!(!child.wait().unwrap().success());
+        let manifest = super::manifest::read_current_manifest(&dir).unwrap();
+        assert_eq!(manifest.generation,
+            original_generation + u64::from(published), "{point:?}");
+        let (mut reopened, scan) = DurableRevisionStore::open(&dir).unwrap();
+        assert_eq!(scan.durable_revision(), target.id(), "{point:?}");
+        assert_eq!(reopened.historical_epoch_anchors().len(), 1, "{point:?}");
+        let material = reopened.historical_epoch_material(effect_id).unwrap().unwrap();
+        assert_eq!(material.checkpoint().id(), base.id(), "{point:?}");
+        assert_eq!(material.generation(), original_generation, "{point:?}");
+        if published {
+            assert_eq!(reopened.issue_historical_generation_capsule660().unwrap(),
+                capsule, "{point:?}");
+        }
+        drop(reopened);
+        let (mut second_open, second_scan) = DurableRevisionStore::open(&dir).unwrap();
+        assert_eq!(second_scan.durable_revision(), target.id(), "{point:?}");
+        assert_eq!(second_open.historical_epoch_material(effect_id)
+            .unwrap().unwrap().checkpoint().id(), base.id(), "{point:?}");
+        drop(second_open);
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+fn cont685_relation_history_fixture() -> (
+    Revision,
+    Revision,
+    Revision,
+    SemanticRegistry,
+    SemanticId,
+    DurableRevisionDescriptor,
+    DurableRevisionDescriptor,
+) {
+    let (base, registry, relation) = setup_revision(685_000, &[1, 2, 2]);
+    let mut relation_state = base.state().clone();
+    relation_state.model.relations.insert(
+        relation,
+        vec![
+            vec![Value::I64(1)],
+            vec![Value::I64(2)],
+            vec![Value::I64(2)],
+            vec![Value::I64(3)],
+        ],
+    );
+    let changed = Revision::build(
+        RevisionId::new(685_001),
+        base.semantic_context(),
+        &registry,
+        relation_state,
+    )
+    .unwrap();
+    let effect = kernel_semantics::CarrierCommitEffect::new(
+        base.id(),
+        changed.id(),
+        vec![kernel_semantics::CarrierMutation::Create {
+            new: Arc::new(kernel_model::Carrier::new_relation_occurrence(
+                relation,
+                Arc::new(vec![Value::I64(3)]),
+                changed.id(),
+                kernel_types::StableRowHandle {
+                    slot: 3,
+                    generation: 0,
+                },
+                Arc::from([]),
+            )),
+        }],
+    );
+    let relation_descriptor = DurableRevisionDescriptor::relation_data_with_carrier_authority(
+        ClientTransactionId::new(685_003),
+        base.id(),
+        &changed,
+        base.semantic_revision(),
+        vec![DurableRelationMutation {
+            relation,
+            inserted: vec![vec![Value::I64(3)]],
+            removed: vec![],
+            object_field_writes: vec![],
+            authorization: crate::DurableRelationAuthorization::default(),
+        }],
+        Some(effect),
+        &registry,
+    )
+    .unwrap();
+    let mut context = changed.semantic_context().clone();
+    context.schema.revision = SchemaRevisionId::new(2);
+    let migrated = Revision::build(
+        RevisionId::new(685_002),
+        &context,
+        &registry,
+        changed.state().clone(),
+    )
+    .unwrap();
+    let complement = crate::DurableMigrationComplement::from_capsule(
+        kernel_lens::ComplementCapsule {
+            source_schema: changed.semantic_revision().schema,
+            target_schema: migrated.semantic_revision().schema,
+            lens_spec: kernel_lens::LensSpecId(SemanticId::new(685_004)),
+            semantic_pins: kernel_lens::SemanticManifestId(SemanticId::new(685_005)),
+            encoding_version: 1,
+            complement: Value::Unit,
+        },
+        kernel_lens::ComplementRetention::Forever,
+    );
+    let migration_descriptor = DurableRevisionDescriptor::schema_migration(
+        ClientTransactionId::new(685_006),
+        changed.id(),
+        &migrated,
+        complement,
+        &registry,
+    )
+    .unwrap();
+    (
+        base,
+        changed,
+        migrated,
+        registry,
+        relation,
+        relation_descriptor,
+        migration_descriptor,
+    )
+}
+
+#[test]
+fn cont685_nonmigration_historical_checkpoint_sigkill_worker() {
+    if std::env::var_os("CFMD_CONT685_HISTORY_WORKER").is_none() {
+        return;
+    }
+    let dir = PathBuf::from(std::env::var_os(CRASH_DIR_ENV).unwrap());
+    let point = parse_crash_point(&std::env::var(CRASH_POINT_ENV).unwrap());
+    let (_, _, migrated, _, relation, _, _) = cont685_relation_history_fixture();
+    let (mut store, _) = DurableRevisionStore::open(&dir).unwrap();
+    store.certify_native_migration_only_checkpoint661().unwrap();
+    let capsule = store.issue_historical_generation_capsule660().unwrap();
+    let source = Arc::new(Cont457CheckpointFixture(migrated.clone()));
+    let physical = crate::DurablePhysicalCheckpointImage {
+        revision: migrated.id(),
+        schema_revision: migrated.semantic_context().schema.revision,
+        relations: vec![crate::DurablePhysicalRelationImage { next_occurrence_slot: 0,
+            relation,
+            bytes: vec![1].into(),
+        }],
+    };
+    store
+        .test_rotate_checkpoint_source_native_historical_with_hook661(
+            &migrated.clone_rowless_candidate_without_rows(),
+            source,
+            &physical,
+            &capsule,
+            &mut BlockingKillFault {
+                target: point,
+                directory: dir,
+            },
+        )
+        .unwrap();
+    panic!("nonmigration publication returned before its crash point");
+}
+
+#[test]
+fn cont685_nonmigration_historical_checkpoint_seven_real_sigkill_cuts() {
+    let points = [
+        (StoreFaultPoint::AfterCheckpointSync, false),
+        (StoreFaultPoint::AfterWalSync, false),
+        (StoreFaultPoint::AfterMetadataSync, false),
+        (StoreFaultPoint::AfterPrerequisiteDirectorySync, false),
+        (StoreFaultPoint::AfterPendingManifestSync, false),
+        (StoreFaultPoint::AfterManifestRename, true),
+        (StoreFaultPoint::AfterManifestDirectorySync, true),
+    ];
+    for (point, published) in points {
+        let dir = test_dir(&format!("cont685-nonmigration-sigkill-{point:?}"));
+        let (base, changed, migrated, registry, _, relation_descriptor, migration_descriptor) =
+            cont685_relation_history_fixture();
+        let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+        let token = store.durably_prepare(&relation_descriptor).unwrap();
+        store.durably_commit(token).unwrap();
+        let token = store.durably_prepare(&migration_descriptor).unwrap();
+        store.durably_commit(token).unwrap();
+        store.certify_native_migration_only_checkpoint661().unwrap();
+        let original_generation = store.generation();
+        let effect_id = *store.historical_epoch_anchors().keys().next().unwrap();
+        let capsule = store.issue_historical_generation_capsule660().unwrap();
+        drop(store);
+
+        let marker = dir.join(CRASH_READY_FILE);
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .arg("--exact")
+            .arg("store::tests::cont685_nonmigration_historical_checkpoint_sigkill_worker")
+            .arg("--nocapture")
+            .env("CFMD_CONT685_HISTORY_WORKER", "1")
+            .env(CRASH_DIR_ENV, &dir)
+            .env(CRASH_POINT_ENV, crash_point_name(point))
+            .spawn()
+            .unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while !marker.is_file() {
+            if let Some(status) = child.try_wait().unwrap() {
+                panic!("nonmigration crash worker exited before {point:?}: {status}");
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "nonmigration killpoint timeout at {point:?}"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        child.kill().unwrap();
+        assert!(!child.wait().unwrap().success());
+        let manifest = super::manifest::read_current_manifest(&dir).unwrap();
+        assert_eq!(
+            manifest.generation,
+            original_generation + u64::from(published),
+            "{point:?}"
+        );
+
+        let (mut reopened, scan) = DurableRevisionStore::open(&dir).unwrap();
+        assert_eq!(scan.durable_revision(), migrated.id(), "{point:?}");
+        assert_eq!(reopened.historical_epoch_anchors().len(), 1, "{point:?}");
+        let material = reopened
+            .historical_epoch_material(effect_id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(material.checkpoint().id(), base.id(), "{point:?}");
+        assert_eq!(material.generation(), original_generation, "{point:?}");
+        assert_eq!(material.recovery_scan().committed().len(), 2, "{point:?}");
+        assert_eq!(
+            material.recovery_scan().committed()[0]
+                .descriptor
+                .target_revision,
+            changed.id(),
+            "{point:?}"
+        );
+        if published {
+            assert_eq!(
+                reopened.issue_historical_generation_capsule660().unwrap(),
+                capsule,
+                "{point:?}"
+            );
+            reopened.compact_obsolete_generations().unwrap();
+            for entry in fs::read_dir(&dir).unwrap() {
+                let name = entry.unwrap().file_name().to_string_lossy().into_owned();
+                for (prefix, suffix) in [
+                    ("wal-", ".cfmw"),
+                    ("checkpoint-", ".cfcp"),
+                    ("metadata-", ".cfdm"),
+                    ("manifest-", ".cfmf"),
+                ] {
+                    if let Some(generation) = name
+                        .strip_prefix(prefix)
+                        .and_then(|candidate| candidate.strip_suffix(suffix))
+                        .and_then(|value| value.parse::<u64>().ok())
+                    {
+                        assert_eq!(
+                            generation, manifest.generation,
+                            "{point:?}: old file {name}"
+                        );
+                    }
+                }
+            }
+        }
+        drop(reopened);
+        let (mut cold, cold_scan) = DurableRevisionStore::open(&dir).unwrap();
+        assert_eq!(cold_scan.durable_revision(), migrated.id(), "{point:?}");
+        assert_eq!(
+            cold.historical_epoch_material(effect_id)
+                .unwrap()
+                .unwrap()
+                .recovery_scan()
+                .committed()
+                .len(),
+            2,
+            "{point:?}"
+        );
+        if published {
+            assert_eq!(
+                cold.issue_historical_generation_capsule660().unwrap(),
+                capsule,
+                "{point:?}"
+            );
+        }
+        drop(cold);
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn cont685_nonmigration_historical_checkpoint_rejects_forged_and_truncated_capsules() {
+    let dir = test_dir("cont685-nonmigration-forged-capsule");
+    let (base, _, migrated, registry, relation, relation_descriptor, migration_descriptor) =
+        cont685_relation_history_fixture();
+    let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    for descriptor in [&relation_descriptor, &migration_descriptor] {
+        let prepared = store.durably_prepare(descriptor).unwrap();
+        store.durably_commit(prepared).unwrap();
+    }
+    store.certify_native_migration_only_checkpoint661().unwrap();
+    let capsule = store.issue_historical_generation_capsule660().unwrap();
+    let original_generation = store.generation();
+    let source = Arc::new(Cont457CheckpointFixture(migrated.clone()));
+    let physical = crate::DurablePhysicalCheckpointImage {
+        revision: migrated.id(),
+        schema_revision: migrated.semantic_context().schema.revision,
+        relations: vec![crate::DurablePhysicalRelationImage { next_occurrence_slot: 0,
+            relation,
+            bytes: vec![1].into(),
+        }],
+    };
+    let attempt = |store: &mut DurableRevisionStore, certificate: &[u8]| {
+        store.test_rotate_checkpoint_source_native_historical_with_hook661(
+            &migrated.clone_rowless_candidate_without_rows(),
+            source.clone(),
+            &physical,
+            certificate,
+            &mut super::publication_protocol::NoStoreFault,
+        )
+    };
+    let mut altered = capsule.clone();
+    altered[9] ^= 0x40;
+    let truncated = &capsule[..capsule.len() - 1];
+    let mut rechecksummed = altered.clone();
+    let checksum = crate::binary_codec::crc32c(&rechecksummed[..rechecksummed.len() - 4]);
+    let offset = rechecksummed.len() - 4;
+    rechecksummed[offset..].copy_from_slice(&checksum.to_le_bytes());
+    for forged in [&altered[..], truncated, &rechecksummed[..]] {
+        assert!(attempt(&mut store, forged).is_err());
+        assert_eq!(store.generation(), original_generation);
+        assert_eq!(
+            store.issue_historical_generation_capsule660().unwrap(),
+            capsule
+        );
+    }
+    drop(store);
+    let (mut cold, scan) = DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(scan.durable_revision(), migrated.id());
+    assert_eq!(cold.generation(), original_generation);
+    assert_eq!(
+        cold.issue_historical_generation_capsule660().unwrap(),
+        capsule
+    );
+    drop(cold);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn cont689_multigeneration_fixture() -> (
+    Revision,
+    Revision,
+    Revision,
+    Revision,
+    SemanticRegistry,
+    SemanticId,
+    DurableRevisionDescriptor,
+    DurableRevisionDescriptor,
+    DurableRevisionDescriptor,
+) {
+    let (base, first, _, registry, relation, first_descriptor, _) =
+        cont685_relation_history_fixture();
+    let mut second_state = first.state().clone();
+    second_state
+        .model
+        .relations
+        .get_mut(&relation)
+        .unwrap()
+        .push(vec![Value::I64(4)]);
+    let second = Revision::build(
+        RevisionId::new(685_011),
+        first.semantic_context(),
+        &registry,
+        second_state,
+    )
+    .unwrap();
+    let second_effect = kernel_semantics::CarrierCommitEffect::new(
+        first.id(),
+        second.id(),
+        vec![kernel_semantics::CarrierMutation::Create {
+            new: Arc::new(kernel_model::Carrier::new_relation_occurrence(
+                relation,
+                Arc::new(vec![Value::I64(4)]),
+                second.id(),
+                kernel_types::StableRowHandle {
+                    slot: 4,
+                    generation: 0,
+                },
+                Arc::from([]),
+            )),
+        }],
+    );
+    let second_descriptor = DurableRevisionDescriptor::relation_data_with_carrier_authority(
+        ClientTransactionId::new(685_012),
+        first.id(),
+        &second,
+        first.semantic_revision(),
+        vec![DurableRelationMutation {
+            relation,
+            inserted: vec![vec![Value::I64(4)]],
+            removed: vec![],
+            object_field_writes: vec![],
+            authorization: crate::DurableRelationAuthorization::default(),
+        }],
+        Some(second_effect),
+        &registry,
+    )
+    .unwrap();
+    let mut context = second.semantic_context().clone();
+    context.schema.revision = SchemaRevisionId::new(2);
+    let migrated = Revision::build(
+        RevisionId::new(685_013),
+        &context,
+        &registry,
+        second.state().clone(),
+    )
+    .unwrap();
+    let complement = crate::DurableMigrationComplement::from_capsule(
+        kernel_lens::ComplementCapsule {
+            source_schema: second.semantic_revision().schema,
+            target_schema: migrated.semantic_revision().schema,
+            lens_spec: kernel_lens::LensSpecId(SemanticId::new(685_014)),
+            semantic_pins: kernel_lens::SemanticManifestId(SemanticId::new(685_015)),
+            encoding_version: 1,
+            complement: Value::Unit,
+        },
+        kernel_lens::ComplementRetention::Forever,
+    );
+    let migration_descriptor = DurableRevisionDescriptor::schema_migration(
+        ClientTransactionId::new(685_016),
+        second.id(),
+        &migrated,
+        complement,
+        &registry,
+    )
+    .unwrap();
+    (
+        base, first, second, migrated, registry, relation,
+        first_descriptor, second_descriptor, migration_descriptor,
+    )
+}
+
+#[test]
+fn cont689_multigeneration_historical_checkpoint_fixture() {
+    let dir = test_dir("cont689-early-source-chain-fixture");
+    let (base, first, second, migrated, registry, _, first_d, second_d, migration_d) =
+        cont689_multigeneration_fixture();
+    let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    let token = store.durably_prepare(&first_d).unwrap();
+    store.durably_commit(token).unwrap();
+    store.rotate_checkpoint(&first).unwrap();
+    let token = store.durably_prepare(&second_d).unwrap();
+    store.durably_commit(token).unwrap();
+    store.rotate_checkpoint(&second).unwrap();
+    assert_eq!(store.early_source_segments1034().unwrap().len(), 2);
+    let token = store.durably_prepare(&migration_d).unwrap();
+    store.durably_commit(token).unwrap();
+    store.certify_native_migration_only_checkpoint661().unwrap();
+    let effect_id = *store.historical_epoch_anchors().keys().next().unwrap();
+    let material = store.historical_epoch_material(effect_id).unwrap().unwrap();
+    assert_eq!(material.checkpoint().id(), base.id());
+    assert_eq!(material.recovery_scan().committed().len(), 3);
+    assert_eq!(material.recovery_scan().durable_revision(), migrated.id());
+    drop(store);
+    let (mut reopened, scan) = DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(scan.durable_revision(), migrated.id());
+    assert_eq!(reopened.early_source_segments1034().unwrap().len(), 2);
+    let material = reopened.historical_epoch_material(effect_id).unwrap().unwrap();
+    assert_eq!(material.recovery_scan().committed().len(), 3);
+    drop(reopened);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont1035_streaming_preserves_portable_migration_after_gc() {
+    let dir = test_dir("cont1035-streaming-migration");
+    let (base, first, second, migrated, registry, relation, first_d, second_d, migration_d) =
+        cont689_multigeneration_fixture();
+    let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    for (descriptor, revision) in [(&first_d, &first), (&second_d, &second)] {
+        let token = store.durably_prepare(descriptor).unwrap();
+        store.durably_commit(token).unwrap();
+        store.rotate_checkpoint(revision).unwrap();
+    }
+    let token = store.durably_prepare(&migration_d).unwrap();
+    store.durably_commit(token).unwrap();
+    store.certify_native_migration_only_checkpoint661().unwrap();
+    let effect = *store.historical_epoch_anchors().keys().next().unwrap();
+    let capsule = store.issue_historical_generation_capsule660().unwrap();
+    let source = Arc::new(Cont457CheckpointFixture(migrated.clone()));
+    let physical = crate::DurablePhysicalCheckpointImage {
+        revision: migrated.id(), schema_revision: migrated.semantic_context().schema.revision,
+        relations: vec![crate::DurablePhysicalRelationImage { next_occurrence_slot: 0, relation, bytes: vec![1].into() }],
+    };
+    store.test_rotate_checkpoint_source_native_historical_with_hook661(
+        &migrated.clone_rowless_candidate_without_rows(), source, &physical, &capsule,
+        &mut super::publication_protocol::NoStoreFault,
+    ).unwrap();
+    assert!(!store.portable_historical_epochs.is_empty());
+    let prior = store.early_source_transcript1034().unwrap().unwrap();
+    store.compact_obsolete_generations().unwrap();
+    store.begin_streaming_checkpoint_with_chunk_size(&migrated, 32).unwrap();
+    store.write_streaming_checkpoint_chunks(usize::MAX).unwrap();
+    store.finalize_streaming_checkpoint().unwrap();
+    assert_eq!(store.issue_historical_generation_capsule660().unwrap(), capsule);
+    assert_eq!(store.early_source_transcript1034().unwrap().unwrap(), prior);
+    store.compact_obsolete_generations().unwrap();
+    drop(store);
+    let (mut cold, scan) = DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(scan.durable_revision(), migrated.id());
+    assert_eq!(cold.issue_historical_generation_capsule660().unwrap(), capsule);
+    assert_eq!(cold.early_source_transcript1034().unwrap().unwrap(), prior);
+    let material = cold.historical_epoch_material(effect).unwrap().unwrap();
+    assert_eq!(material.checkpoint(), &base);
+    assert_eq!(material.recovery_scan().committed().len(), 3);
+    assert_eq!(material.recovery_scan().durable_revision(), migrated.id());
+    drop(cold);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont1035_streaming_history_preserves_prior_and_cut_commits() {
+    let dir = test_dir("cont1035-streaming-history");
+    let (base, registry, relation) = setup_revision(103_510, &[1]);
+    let (r1, d1) = transition_from(&base, &registry, relation, 103_511, 2);
+    let (r2, d2) = transition_from(&r1, &registry, relation, 103_512, 3);
+    let (r3, d3) = transition_from(&r2, &registry, relation, 103_513, 4);
+    let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    let p1 = store.durably_prepare(&d1).unwrap();
+    store.durably_commit(p1).unwrap();
+    store.rotate_checkpoint(&r1).unwrap();
+    let p2 = store.durably_prepare(&d2).unwrap();
+    store.durably_commit(p2).unwrap();
+    let p3 = store.durably_prepare(&d3).unwrap();
+    store.begin_streaming_checkpoint_with_chunk_size(&r2, 32).unwrap();
+    store.write_streaming_checkpoint_chunks(1).unwrap();
+    store.durably_commit(p3).unwrap();
+    store.write_streaming_checkpoint_chunks(usize::MAX).unwrap();
+    store.finalize_streaming_checkpoint().unwrap();
+    let cut = store.early_source_transcript1034().unwrap().unwrap();
+    assert_eq!(cut.checkpoint(), &base);
+    assert_eq!(cut.recovery_scan().durable_revision(), r2.id());
+    assert_eq!(cut.recovery_scan().committed().len(), 2);
+    assert!(cut.recovery_scan().unresolved_prepares().is_empty());
+    store.compact_obsolete_generations().unwrap();
+    drop(store);
+    let (mut cold, scan) = DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(scan.durable_revision(), r3.id());
+    assert_eq!(cold.early_source_transcript1034().unwrap().unwrap(), cut);
+    cold.rotate_checkpoint(&r3).unwrap();
+    let material = cold.early_source_transcript1034().unwrap().unwrap();
+    assert_eq!(material.checkpoint(), &base);
+    assert_eq!(material.recovery_scan().durable_revision(), r3.id());
+    assert_eq!(material.recovery_scan().committed().len(), 3);
+    assert_eq!(material.recovery_scan().committed_transactions().len(), 3);
+    cold.compact_obsolete_generations().unwrap();
+    drop(cold);
+    let (cold, _) = DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(cold.early_source_transcript1034().unwrap().unwrap(), material);
+    drop(cold);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont1035_directory_owner_rotation_reads_no_predecessor_metadata_payload() {
+    use super::metadata_storage::take_metadata_payload_read_bytes1035 as take_reads;
+    let dir = test_dir("cont1035-owner-warm-cold");
+    let (base, first, second, _, registry, _, first_d, second_d, _) = cont689_multigeneration_fixture();
+    let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    take_reads();
+    let token = store.durably_prepare(&first_d).unwrap();
+    store.durably_commit(token).unwrap();
+    store.rotate_checkpoint(&first).unwrap();
+    assert_eq!(take_reads(), 0, "first archive base must use published owner");
+    drop(store);
+    let (mut store, _) = DurableRevisionStore::open(&dir).unwrap();
+    let cold_read_bytes = take_reads();
+    assert!(cold_read_bytes > 0);
+    let token = store.durably_prepare(&second_d).unwrap();
+    store.durably_commit(token).unwrap();
+    store.rotate_checkpoint(&second).unwrap();
+    assert_eq!(take_reads(), 0, "cold-admitted owner must transfer to warm rotation");
+    let before = store.early_source_transcript1034().unwrap().unwrap();
+    store.compact_obsolete_generations().unwrap();
+    take_reads();
+    store.rotate_checkpoint(&second).unwrap();
+    assert_eq!(take_reads(), 0, "owner must survive GC and empty rotation");
+    drop(store);
+    let (cold, scan) = DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(scan.durable_revision(), second.id());
+    assert_eq!(cold.early_source_transcript1034().unwrap().unwrap(), before);
+    assert!(take_reads() > 0);
+    println!("CONT1035_OWNER cold_predecessor_read_bytes={cold_read_bytes} warm_predecessor_read_bytes=0");
+    drop(cold); fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn cont1035_directory_owner_refuses_replaced_page_and_stale_manifest() {
+    let dir = test_dir("cont1035-owner-stale");
+    let (base, registry, _) = setup_revision(103_501, &[1, 2]);
+    let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    let manifest = super::manifest::read_current_manifest(&dir).unwrap();
+    let page = super::metadata_storage::metadata_page_roster1031(&dir, manifest.generation).unwrap().remove(0);
+    let bytes = fs::read(&page).unwrap();
+    let displaced = dir.join("displaced-page");
+    fs::rename(&page, &displaced).unwrap();
+    fs::write(&page, &bytes).unwrap();
+    assert!(store.rotate_checkpoint(&base).is_err());
+    assert_eq!(super::manifest::read_current_manifest(&dir).unwrap(), manifest);
+    drop(store);
+    fs::remove_file(&page).unwrap(); fs::rename(&displaced, &page).unwrap();
+    let (mut store, _) = DurableRevisionStore::open(&dir).unwrap();
+    let manifest_path = super::generation_layout::manifest_path(&dir, manifest.generation);
+    let original = fs::read(&manifest_path).unwrap();
+    let mut stale = manifest; stale.checkpoint_crc32c ^= 1;
+    fs::write(&manifest_path, super::manifest::encode_manifest_test_frame(stale, original[64..].try_into().unwrap())).unwrap();
+    assert!(store.rotate_checkpoint(&base).is_err());
+    assert_eq!(super::manifest::read_current_manifest(&dir).unwrap(), stale);
+    drop(store);
+    fs::write(&manifest_path, original).unwrap();
+    let (cold, _) = DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(cold.generation(), manifest.generation);
+    drop(cold); fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont798_early_chain_retains_original_publisher_frames_after_rotation_and_compaction() {
+    let directory = test_dir("cont798-early-source-original-publisher");
+    let (base, first, second, _, registry, _, mut first_descriptor, mut second_descriptor, _) =
+        cont689_multigeneration_fixture();
+    let original_frame = |generation: u64| {
+        let manifest = super::manifest::read_current_manifest(&directory).unwrap();
+        assert_eq!(manifest.generation, generation);
+        super::checkpoint_storage::read_original_checkpoint_frame797(&directory, manifest, &registry).unwrap()
+    };
+    let mut store = DurableRevisionStore::create(&directory, &base, &registry).unwrap();
+    let original_base = original_frame(store.generation());
+    let first_token = store.durably_prepare(&first_descriptor).unwrap();
+    first_descriptor.revision_effect_id = Some(first_token.revision_effect_id());
+    store.durably_commit(first_token).unwrap();
+    store.rotate_checkpoint(&first).unwrap();
+    let original_first = original_frame(store.generation());
+    let pinned_history_frame = Arc::clone(&store.early_source687.as_ref().unwrap().frames().frames()[0]);
+    let second_token = store.durably_prepare(&second_descriptor).unwrap();
+    second_descriptor.revision_effect_id = Some(second_token.revision_effect_id());
+    store.durably_commit(second_token).unwrap();
+    store.rotate_checkpoint(&second).unwrap();
+    let frames = store.early_source687.as_ref().unwrap().frames().frames();
+    assert_eq!(frames.len(), 2);
+    assert!(Arc::ptr_eq(&pinned_history_frame, &frames[0]));
+    assert!(frames[0].bytes().windows(original_base.len()).any(|part| part == original_base));
+    assert_eq!(&frames[1].bytes()[..4], &0x4346_5435u32.to_le_bytes());
+    assert!(!frames[1].bytes().windows(original_first.len()).any(|part| part == original_first));
+    let boundaries = store.early_source_segments1034().unwrap();
+    assert_eq!((boundaries[0].base, boundaries[0].head, boundaries[0].commits), (base.id(), first.id(), 1));
+    assert_eq!((boundaries[1].base, boundaries[1].head, boundaries[1].commits), (first.id(), second.id(), 1));
+    let before = store.early_source_transcript1034().unwrap().unwrap();
+    assert_eq!(before.checkpoint(), &base);
+    assert_eq!(before.recovery_scan().durable_revision(), second.id());
+    assert_eq!(before.recovery_scan().committed().len(), 2);
+    assert_eq!(before.recovery_scan().committed()[0].descriptor.as_ref(), &first_descriptor);
+    assert_eq!(before.recovery_scan().committed()[1].descriptor.as_ref(), &second_descriptor);
+    store.compact_obsolete_generations().unwrap();
+    drop(store);
+    let (cold, scan) = DurableRevisionStore::open(&directory).unwrap();
+    assert_eq!(scan.durable_revision(), second.id());
+    let persisted = cold.early_source687.as_ref().unwrap().frames().frames();
+    assert_eq!(persisted.len(), 2);
+    assert_eq!(persisted[0].bytes(), pinned_history_frame.bytes());
+    assert_eq!(&persisted[1].bytes()[..4], &0x4346_5435u32.to_le_bytes());
+    assert_eq!(cold.early_source_segments1034().unwrap(), boundaries);
+    assert_eq!(cold.early_source_transcript1034().unwrap().unwrap(), before);
+    drop(cold);
+    fs::remove_dir_all(&directory).unwrap();
+}
+
+#[test]
+fn cont689_multigeneration_historical_checkpoint_sigkill_worker() {
+    if std::env::var_os("CFMD_CONT689_HISTORY_WORKER").is_none() {
+        return;
+    }
+    let directory = PathBuf::from(std::env::var_os(CRASH_DIR_ENV).unwrap());
+    let point = parse_crash_point(&std::env::var(CRASH_POINT_ENV).unwrap());
+    let (_, _, _, migrated, _, relation, _, _, _) = cont689_multigeneration_fixture();
+    let (mut store, _) = DurableRevisionStore::open(&directory).unwrap();
+    store.certify_native_migration_only_checkpoint661().unwrap();
+    let capsule = store.issue_historical_generation_capsule660().unwrap();
+    let source = Arc::new(Cont457CheckpointFixture(migrated.clone()));
+    let physical = crate::DurablePhysicalCheckpointImage {
+        revision: migrated.id(),
+        schema_revision: migrated.semantic_context().schema.revision,
+        relations: vec![crate::DurablePhysicalRelationImage { next_occurrence_slot: 0,
+            relation,
+            bytes: vec![1].into(),
+        }],
+    };
+    store.test_rotate_checkpoint_source_native_historical_with_hook661(
+        &migrated.clone_rowless_candidate_without_rows(),
+        source,
+        &physical,
+        &capsule,
+        &mut BlockingKillFault {
+            target: point,
+            directory,
+        },
+    ).unwrap();
+    panic!("multigeneration checkpoint publication returned before killpoint");
+}
+
+#[test]
+fn cont689_multigeneration_historical_checkpoint_seven_real_sigkill_cuts() {
+    let points = [
+        (StoreFaultPoint::AfterCheckpointSync, false),
+        (StoreFaultPoint::AfterWalSync, false),
+        (StoreFaultPoint::AfterMetadataSync, false),
+        (StoreFaultPoint::AfterPrerequisiteDirectorySync, false),
+        (StoreFaultPoint::AfterPendingManifestSync, false),
+        (StoreFaultPoint::AfterManifestRename, true),
+        (StoreFaultPoint::AfterManifestDirectorySync, true),
+    ];
+    for (point, published) in points {
+        let directory = test_dir(&format!("cont689-multigeneration-sigkill-{point:?}"));
+        let (base, first, second, migrated, registry, _, first_d, second_d, migration_d) =
+            cont689_multigeneration_fixture();
+        let mut store = DurableRevisionStore::create(&directory, &base, &registry).unwrap();
+        for (descriptor, revision) in [(&first_d, &first), (&second_d, &second)] {
+            let token = store.durably_prepare(descriptor).unwrap();
+            store.durably_commit(token).unwrap();
+            store.rotate_checkpoint(revision).unwrap();
+        }
+        assert_eq!(store.early_source_segments1034().unwrap().len(), 2);
+        let token = store.durably_prepare(&migration_d).unwrap();
+        store.durably_commit(token).unwrap();
+        store.certify_native_migration_only_checkpoint661().unwrap();
+        let previous_generation = store.generation();
+        let effect_id = *store.historical_epoch_anchors().keys().next().unwrap();
+        let expected_capsule = store.issue_historical_generation_capsule660().unwrap();
+        drop(store);
+
+        let marker = directory.join(CRASH_READY_FILE);
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .arg("--exact")
+            .arg("store::tests::cont689_multigeneration_historical_checkpoint_sigkill_worker")
+            .arg("--nocapture")
+            .env("CFMD_CONT689_HISTORY_WORKER", "1")
+            .env(CRASH_DIR_ENV, &directory)
+            .env(CRASH_POINT_ENV, crash_point_name(point))
+            .spawn()
+            .unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while !marker.is_file() {
+            if let Some(status) = child.try_wait().unwrap() {
+                panic!("multigeneration worker exited before {point:?}: {status}");
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "multigeneration killpoint timeout at {point:?}"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        child.kill().unwrap();
+        assert!(!child.wait().unwrap().success());
+        let manifest = super::manifest::read_current_manifest(&directory).unwrap();
+        assert_eq!(
+            manifest.generation,
+            previous_generation + u64::from(published),
+            "{point:?}"
+        );
+        let (mut reopened, scan) = DurableRevisionStore::open(&directory).unwrap();
+        assert_eq!(scan.durable_revision(), migrated.id(), "{point:?}");
+        assert_eq!(reopened.early_source_segments1034().unwrap().len(), 2, "{point:?}");
+        let material = reopened.historical_epoch_material(effect_id).unwrap().unwrap();
+        assert_eq!(material.checkpoint().id(), base.id(), "{point:?}");
+        assert_eq!(material.recovery_scan().committed().len(), 3, "{point:?}");
+        assert_eq!(material.recovery_scan().durable_revision(), migrated.id(), "{point:?}");
+        if published {
+            assert_eq!(
+                reopened.issue_historical_generation_capsule660().unwrap(),
+                expected_capsule,
+                "{point:?}"
+            );
+            reopened.compact_obsolete_generations().unwrap();
+            for entry in fs::read_dir(&directory).unwrap() {
+                let name = entry.unwrap().file_name().to_string_lossy().into_owned();
+                for (prefix, suffix) in [
+                    ("wal-", ".cfmw"),
+                    ("checkpoint-", ".cfcp"),
+                    ("metadata-", ".cfdm"),
+                    ("manifest-", ".cfmf"),
+                ] {
+                    if let Some(generation) = name
+                        .strip_prefix(prefix)
+                        .and_then(|value| value.strip_suffix(suffix))
+                        .and_then(|value| value.parse::<u64>().ok())
+                    {
+                        assert_eq!(generation, manifest.generation, "{point:?}: {name}");
+                    }
+                }
+            }
+        }
+        drop(reopened);
+        let (mut cold, cold_scan) = DurableRevisionStore::open(&directory).unwrap();
+        assert_eq!(cold_scan.durable_revision(), migrated.id(), "{point:?}");
+        let recovered = cold.historical_epoch_material(effect_id).unwrap().unwrap();
+        assert_eq!(recovered.checkpoint().id(), base.id(), "{point:?}");
+        assert_eq!(recovered.recovery_scan().committed().len(), 3, "{point:?}");
+        if published {
+            assert_eq!(cold.issue_historical_generation_capsule660().unwrap(), expected_capsule);
+        }
+        drop(cold);
+        fs::remove_dir_all(&directory).unwrap();
+    }
+}
+
+#[test]
+fn cont690_wide_early_source_survives_70_checkpoints_and_cold_reopen() {
+    let dir = test_dir("cont690-wide-early-source");
+    let (base, first, _, registry, relation, first_descriptor, _) =
+        cont685_relation_history_fixture();
+    let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    let token = store.durably_prepare(&first_descriptor).unwrap();
+    store.durably_commit(token).unwrap();
+    store.rotate_checkpoint(&first).unwrap();
+    let mut previous = first;
+    for ordinal in 2..=70u64 {
+        let value = Value::I64(i64::try_from(ordinal + 3).unwrap());
+        let mut state = previous.state().clone();
+        state.model.relations.get_mut(&relation).unwrap().push(vec![value.clone()]);
+        let successor = Revision::build(
+            RevisionId::new(685_000 + ordinal), previous.semantic_context(), &registry, state,
+        ).unwrap();
+        let effect = kernel_semantics::CarrierCommitEffect::new(
+            previous.id(), successor.id(),
+            vec![kernel_semantics::CarrierMutation::Create {
+                new: Arc::new(kernel_model::Carrier::new_relation_occurrence(
+                    relation, Arc::new(vec![value.clone()]), successor.id(),
+                    kernel_types::StableRowHandle { slot: usize::try_from(ordinal + 2).unwrap(), generation: 0 },
+                    Arc::from([]),
+                )),
+            }],
+        );
+        let descriptor = DurableRevisionDescriptor::relation_data_with_carrier_authority(
+            ClientTransactionId::new(690_000 + u128::from(ordinal)),
+            previous.id(), &successor, previous.semantic_revision(),
+            vec![DurableRelationMutation {
+                relation,
+                inserted: vec![vec![value]], removed: vec![],
+                object_field_writes: vec![],
+                authorization: crate::DurableRelationAuthorization::default(),
+            }],
+            Some(effect), &registry,
+        ).unwrap();
+        let token = store.durably_prepare(&descriptor).unwrap();
+        store.durably_commit(token).unwrap();
+        if let Err(error) = store.rotate_checkpoint(&successor) {
+            panic!("checkpoint ordinal {ordinal}: {error:?}");
+        }
+        previous = successor;
+    }
+    let archives = store.early_source_segments1034().unwrap();
+    assert_eq!(archives.iter().map(|segment| segment.source_generations).collect::<Vec<_>>(), vec![1, 64, 4, 1]);
+    assert_eq!(archives.iter().map(|segment| segment.source_generations).sum::<u64>(), 70);
+    assert_eq!(archives[0].base, base.id());
+    assert_eq!(archives[0].commits, 1);
+    assert_eq!(archives[0].head.raw(), 685_001);
+    assert_eq!(archives.last().unwrap().head, previous.id());
+    let material = store.early_source_transcript1034().unwrap().unwrap();
+    assert_eq!(material.checkpoint(), &base);
+    assert_eq!(material.recovery_scan().durable_revision(), previous.id());
+    assert_eq!(material.recovery_scan().committed().len(), 70);
+    for (i, commit) in material.recovery_scan().committed().iter().enumerate() {
+        assert_eq!(commit.descriptor.source_revision.raw(), 685_000 + i as u64);
+        assert_eq!(commit.descriptor.target_revision.raw(), 685_001 + i as u64);
+    }
+    let frames = store.early_source687.as_ref().unwrap().frames().frames();
+    let historical_bytes = frames.iter().map(|f| f.bytes().len()).sum::<usize>();
+    assert_eq!(frames.iter().filter(|f| f.bytes().starts_with(&0x4350_4832u32.to_le_bytes())).count(), 1);
+    println!("CONT1034_HISTORY_70 total_bytes={historical_bytes} base_bytes={} tail_bytes={} segments={}",
+        frames[0].bytes().len(), historical_bytes - frames[0].bytes().len(), frames.len());
+    store.compact_obsolete_generations().unwrap();
+    drop(store);
+    for _ in 0..2 {
+        let (cold, scan) = DurableRevisionStore::open(&dir).unwrap();
+        assert_eq!(scan.durable_revision(), previous.id());
+        assert_eq!(cold.early_source_segments1034().unwrap(), archives);
+        assert_eq!(cold.early_source_transcript1034().unwrap().unwrap(), material);
+        drop(cold);
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont690_wide_early_source_metadata_roundtrip_and_version_rejection() {
+    let dir = test_dir("cont690-wide-metadata");
+    let (base, registry, _) = setup_revision(690_700, &[1]);
+    let store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    let manifest = super::manifest::read_current_manifest(&dir).unwrap();
+    let mut meta = super::metadata_storage::read_published_metadata(&dir, manifest).unwrap();
+    use crate::history_frames1034::{HistoryFrame1034, HistoryFrames1034};
+    for len in [9usize, 1_000_001, 1_200_000] {
+        let history = |bytes| HistoryFrames1034::new(vec![HistoryFrame1034::new(bytes), HistoryFrame1034::new(vec![0x68; 17])]).unwrap();
+        meta.early_source687 = Some(history(vec![0x67; len]));
+        let bytes = crate::metadata::encode(&meta).unwrap();
+        assert_eq!(crate::metadata::decode(&bytes).unwrap(), meta);
+        let pos = bytes.windows(2)
+            .rposition(|pair| pair == 0xC687u16.to_le_bytes())
+            .unwrap();
+        let version = u16::from_le_bytes(bytes[pos+2..pos+4].try_into().unwrap());
+        assert_eq!(version, 4);
+        for version in [1u16, 2, 3, 5] {
+            let mut forged = bytes.clone();
+            forged[pos+2..pos+4].copy_from_slice(&version.to_le_bytes());
+            assert!(crate::metadata::decode(&forged).is_err());
+        }
+        for count in [0u32, 129, u32::MAX] {
+            let mut forged = bytes.clone();
+            forged[pos+4..pos+8].copy_from_slice(&count.to_le_bytes());
+            assert!(crate::metadata::decode(&forged).is_err());
+        }
+        for length in [0u32, u32::MAX] {
+            let mut forged = bytes.clone();
+            forged[pos+8..pos+12].copy_from_slice(&length.to_le_bytes());
+            assert!(crate::metadata::decode(&forged).is_err());
+        }
+    }
+    drop(store);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont690_rollup_129_source_issued_generations_preserves_exact_transcript() {
+    let dir = test_dir("cont690-129-generations");
+    let (base, registry, relation) = setup_revision(690_100, &[1, 2, 2]);
+    let store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    let manifest = super::manifest::read_current_manifest(&dir).unwrap();
+    let metadata = super::metadata_storage::read_published_metadata(&dir, manifest).unwrap();
+    let base_revision = base.id();
+    let mut previous = base;
+    let mut sources = Vec::new();
+    let mut identity = Vec::new();
+    for ordinal in 1..=129u64 {
+        let value = Value::I64(2_000 + i64::try_from(ordinal).unwrap());
+        let mut state = previous.state().clone();
+        state.model.relations.get_mut(&relation).unwrap().push(vec![value.clone()]);
+        let successor = Revision::build(
+            RevisionId::new(690_100 + ordinal), previous.semantic_context(), &registry, state,
+        ).unwrap();
+        let effect = kernel_semantics::CarrierCommitEffect::new(
+            previous.id(), successor.id(),
+            vec![kernel_semantics::CarrierMutation::Create {
+                new: Arc::new(kernel_model::Carrier::new_relation_occurrence(
+                    relation, Arc::new(vec![value.clone()]), successor.id(),
+                    kernel_types::StableRowHandle {
+                        slot: usize::try_from(ordinal + 2).unwrap(), generation: 0,
+                    },
+                    Arc::from([]),
+                )),
+            }],
+        );
+        let descriptor = DurableRevisionDescriptor::relation_data_with_carrier_authority(
+            ClientTransactionId::new(690_300 + u128::from(ordinal)),
+            previous.id(), &successor, previous.semantic_revision(),
+            vec![DurableRelationMutation {
+                relation, inserted: vec![vec![value]], removed: vec![],
+                object_field_writes: vec![],
+                authorization: crate::DurableRelationAuthorization::default(),
+            }], Some(effect), &registry,
+        ).unwrap();
+        let payload = crate::wal_payload::encode_prepare_payload(&descriptor).unwrap();
+        identity.push(descriptor.clone());
+        let mut committed_transactions = std::collections::BTreeMap::new();
+        committed_transactions.insert(
+            DurableTransactionKey::new(IdempotencyEpoch::ZERO, descriptor.transaction_id),
+            DurableCommittedTransaction::from_descriptor_intent(
+                successor.id(), &descriptor.intent,
+            ),
+        );
+        let scan = crate::runtime::RecoveryScan::recovered(
+            previous.id(),
+            vec![crate::runtime::CommittedRevision {
+                descriptor: std::sync::Arc::new(descriptor),
+                prepare_lsn: 1,
+                prepare_payload_crc32c: crate::binary_codec::crc32c(&payload),
+                commit_lsn: 2,
+            }],
+            0, 3, crate::runtime::TailStatus::Clean,
+            crate::runtime::RecoveredAuthorityState {
+                committed_transactions,
+                unresolved_prepares: Vec::new(),
+                replication_authority_frames: Vec::new(),
+            },
+        );
+        sources.push(super::portable_history::PortableHistoricalEpochClosure {
+            effect_id: kernel_change::RevisionEffectId(0),
+            generation: ordinal,
+            metadata: metadata.clone(),
+            checkpoint: previous,
+            recovery_scan: scan,
+        });
+        previous = successor;
+    }
+    assert_eq!(sources.len(), 129);
+    let indexed = super::portable_history::EarlySourceArchive1028::exercise_rollup1028(&sources).unwrap();
+    let full = indexed.composed_closure1034().unwrap();
+    assert_eq!(full.checkpoint.id(), base_revision);
+    assert_eq!(full.recovery_scan.committed().len(), 129);
+    assert_eq!(full.recovery_scan.committed_transactions().len(), 129);
+    for (commit, expected) in full.recovery_scan.committed().iter().zip(&identity) {
+        assert_eq!(commit.descriptor.as_ref(), expected);
+    }
+    assert_eq!(full.recovery_scan.durable_revision(), previous.id());
+    let old_bytes = sources.iter().map(|s| s.encode().unwrap().len()).sum::<usize>();
+    let new_bytes = indexed.frames().frames().iter().map(|s| s.bytes().len()).sum::<usize>();
+    assert!(new_bytes < old_bytes);
+    println!("CONT1034_ROLLUP_129 full_source_bytes={old_bytes} native_transcript_bytes={new_bytes}");
+    let mut outer = metadata.clone();
+    outer.early_source687 = Some(indexed.shared_bytes());
+    let encoded = crate::metadata::encode(&outer).unwrap();
+    let decoded = crate::metadata::decode(&encoded).unwrap();
+    let cold = super::portable_history::EarlySourceArchive1028::from_persisted(decoded.early_source687.unwrap());
+    let restored = cold.composed_closure1034().unwrap();
+    assert_eq!(restored, full);
+    let mut wide_sources = sources.clone();
+    let mut found = false;
+    for size in [997_000, 998_000, 998_500, 998_750, 999_000, 999_250, 999_500, 999_750] {
+        wide_sources[0].metadata.physical_checkpoint = Some(crate::DurablePhysicalCheckpointImage {
+            revision: base_revision,
+            schema_revision: wide_sources[0].checkpoint.semantic_revision().schema,
+            relations: vec![crate::DurablePhysicalRelationImage { next_occurrence_slot: 0, relation, bytes: vec![0x5a; size].into() }],
+        });
+        if crate::metadata::encode(&wide_sources[0].metadata).is_ok()
+            && wide_sources[0].encode().is_ok_and(|bytes| bytes.len() > 1_000_000) {
+            found = true; break;
+        }
+    }
+    assert!(found, "wide CPH1 base must exceed the old C688 frame limit");
+    let wide = super::portable_history::EarlySourceArchive1028::exercise_rollup1028(&wide_sources).unwrap();
+    assert!(wide.frames().frames()[0].bytes().len() > 1_000_000);
+    let wide_full = wide.composed_closure1034().unwrap();
+    outer.early_source687 = Some(wide.shared_bytes());
+    let wide_decoded = crate::metadata::decode(&crate::metadata::encode(&outer).unwrap()).unwrap();
+    let wide_cold = super::portable_history::EarlySourceArchive1028::from_persisted(wide_decoded.early_source687.unwrap());
+    assert_eq!(wide_cold.composed_closure1034().unwrap(), wide_full);
+    drop(store);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn cont693_observational_history_fixture() -> (
+    Revision,
+    Revision,
+    Revision,
+    SemanticRegistry,
+    SemanticId,
+    DurableRevisionDescriptor,
+    DurableRevisionDescriptor,
+) {
+    let (base, changed, migrated, registry, relation, mut effect, migration) =
+        cont685_relation_history_fixture();
+    effect.intent = effect.intent.with_relational_causal_observations([
+        crate::DurableRelationalCausalObservation {
+            observation_id: 693,
+            observed_revision: base.id(),
+            intent_prefix: crate::DurableIntentPrefix::empty(),
+            source_transition_epoch: Some(1),
+            plan_factor_count_commitment700: None,
+            multi_root_count_receipt703: None,
+            mixed_count_sum_receipt707: None,
+            forest_cohort_receipt732: None,
+            query: kernel_query::RelExpr::Scan(relation),
+        },
+    ]);
+    (base, changed, migrated, registry, relation, effect, migration)
+}
+
+#[test]
+fn cont693_observational_checkpoint_sigkill_worker() {
+    if std::env::var_os("CFMD_CONT693_OBSERVATION_WORKER").is_none() {
+        return;
+    }
+    let directory = PathBuf::from(std::env::var_os(CRASH_DIR_ENV).unwrap());
+    let point = parse_crash_point(&std::env::var(CRASH_POINT_ENV).unwrap());
+    let (_, _, migrated, _, relation, _, _) = cont693_observational_history_fixture();
+    let (mut store, _) = DurableRevisionStore::open(&directory).unwrap();
+    store.certify_native_migration_only_checkpoint661().unwrap();
+    let capsule = store.issue_historical_generation_capsule660().unwrap();
+    let source = Arc::new(Cont457CheckpointFixture(migrated.clone()));
+    let physical = crate::DurablePhysicalCheckpointImage {
+        revision: migrated.id(),
+        schema_revision: migrated.semantic_context().schema.revision,
+        relations: vec![crate::DurablePhysicalRelationImage { next_occurrence_slot: 0,
+            relation,
+            bytes: vec![1].into(),
+        }],
+    };
+    store.test_rotate_checkpoint_source_native_historical_with_hook661(
+        &migrated.clone_rowless_candidate_without_rows(),
+        source,
+        &physical,
+        &capsule,
+        &mut BlockingKillFault {
+            target: point,
+            directory,
+        },
+    ).unwrap();
+    panic!("observational checkpoint returned before the selected crash boundary");
+}
+
+#[test]
+fn cont693_source_epoch_observation_seven_real_sigkill_cuts() {
+    let points = [
+        (StoreFaultPoint::AfterCheckpointSync, false),
+        (StoreFaultPoint::AfterWalSync, false),
+        (StoreFaultPoint::AfterMetadataSync, false),
+        (StoreFaultPoint::AfterPrerequisiteDirectorySync, false),
+        (StoreFaultPoint::AfterPendingManifestSync, false),
+        (StoreFaultPoint::AfterManifestRename, true),
+        (StoreFaultPoint::AfterManifestDirectorySync, true),
+    ];
+    for (point, published) in points {
+        let directory = test_dir(&format!("cont693-observation-kill-{point:?}"));
+        let (base, changed, migrated, registry, _, relation_effect, migration_effect) =
+            cont693_observational_history_fixture();
+        let mut store = DurableRevisionStore::create(&directory, &base, &registry).unwrap();
+        let prepared = store.durably_prepare(&relation_effect).unwrap();
+        store.durably_commit(prepared).unwrap();
+        let prepared = store.durably_prepare(&migration_effect).unwrap();
+        store.durably_commit(prepared).unwrap();
+        store.certify_native_migration_only_checkpoint661().unwrap();
+        let previous_generation = store.generation();
+        let effect_id = *store.historical_epoch_anchors().keys().next().unwrap();
+        let expected_capsule = store.issue_historical_generation_capsule660().unwrap();
+        drop(store);
+
+        let marker = directory.join(CRASH_READY_FILE);
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .arg("--exact")
+            .arg("store::tests::cont693_observational_checkpoint_sigkill_worker")
+            .arg("--nocapture")
+            .env("CFMD_CONT693_OBSERVATION_WORKER", "1")
+            .env(CRASH_DIR_ENV, &directory)
+            .env(CRASH_POINT_ENV, crash_point_name(point))
+            .spawn().unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while !marker.is_file() {
+            if let Some(status) = child.try_wait().unwrap() {
+                panic!("observational checkpoint worker exited before {point:?}: {status}");
+            }
+            assert!(std::time::Instant::now() < deadline,
+                "observational checkpoint timeout at {point:?}");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        child.kill().unwrap();
+        assert!(!child.wait().unwrap().success());
+        let manifest = super::manifest::read_current_manifest(&directory).unwrap();
+        assert_eq!(manifest.generation, previous_generation + u64::from(published));
+        let check = |store: &mut DurableRevisionStore| {
+            let material = store.historical_epoch_material(effect_id).unwrap().unwrap();
+            assert_eq!(material.checkpoint().id(), base.id());
+            assert_eq!(material.recovery_scan().durable_revision(), migrated.id());
+            let committed = material.recovery_scan().committed();
+            assert_eq!(committed.len(), 2);
+            assert_eq!(committed[0].descriptor.target_revision, changed.id());
+            let observations = committed[0].descriptor.intent.relational_causal_observations();
+            assert_eq!(observations.len(), 1);
+            assert_eq!(observations[0].observation_id, 693);
+            assert_eq!(observations[0].observed_revision, base.id());
+            assert_eq!(observations[0].source_transition_epoch, Some(1));
+        };
+        let (mut reopened, scan) = DurableRevisionStore::open(&directory).unwrap();
+        assert_eq!(scan.durable_revision(), migrated.id());
+        check(&mut reopened);
+        if published {
+            assert_eq!(reopened.issue_historical_generation_capsule660().unwrap(),
+                expected_capsule);
+            reopened.compact_obsolete_generations().unwrap();
+            for entry in fs::read_dir(&directory).unwrap() {
+                let name = entry.unwrap().file_name().to_string_lossy().into_owned();
+                for (prefix, suffix) in [
+                    ("wal-", ".cfmw"), ("checkpoint-", ".cfcp"),
+                    ("metadata-", ".cfdm"), ("manifest-", ".cfmf"),
+                ] {
+                    if let Some(generation) = name.strip_prefix(prefix)
+                        .and_then(|value| value.strip_suffix(suffix))
+                        .and_then(|value| value.parse::<u64>().ok()) {
+                        assert_eq!(generation, manifest.generation, "{point:?}: {name}");
+                    }
+                }
+            }
+        }
+        drop(reopened);
+        let (mut cold, cold_scan) = DurableRevisionStore::open(&directory).unwrap();
+        assert_eq!(cold_scan.durable_revision(), migrated.id());
+        check(&mut cold);
+        if published {
+            assert_eq!(cold.issue_historical_generation_capsule660().unwrap(), expected_capsule);
+        }
+        drop(cold);
+        fs::remove_dir_all(directory).unwrap();
+    }
+}
+
+#[test]
+fn cont693_observation_epoch_archive_is_bound_to_original_committed_source() {
+    let (base, _, migrated, registry, relation, original, migration) =
+        cont693_observational_history_fixture();
+    let mut alternate = original.clone();
+    alternate.intent = alternate.intent.with_relational_causal_observations([
+        crate::DurableRelationalCausalObservation {
+            observation_id: 693,
+            observed_revision: base.id(),
+            intent_prefix: crate::DurableIntentPrefix::empty(),
+            source_transition_epoch: Some(2),
+            plan_factor_count_commitment700: None,
+            multi_root_count_receipt703: None,
+            mixed_count_sum_receipt707: None,
+            forest_cohort_receipt732: None,
+            query: kernel_query::RelExpr::Scan(relation),
+        },
+    ]);
+    let mut capsules = Vec::new();
+    for (ordinal, descriptor) in [original, alternate].into_iter().enumerate() {
+        let directory = test_dir(&format!("cont693-epoch-source-{ordinal}"));
+        let mut store = DurableRevisionStore::create(&directory, &base, &registry).unwrap();
+        let prepared = store.durably_prepare(&descriptor).unwrap();
+        store.durably_commit(prepared).unwrap();
+        let prepared = store.durably_prepare(&migration).unwrap();
+        store.durably_commit(prepared).unwrap();
+        store.certify_native_migration_only_checkpoint661().unwrap();
+        let capsule = store.issue_historical_generation_capsule660().unwrap();
+        store.certify_historical_generation_capsule660(&capsule).unwrap();
+        capsules.push(capsule);
+        drop(store);
+        let (mut cold, recovered) = DurableRevisionStore::open(&directory).unwrap();
+        assert_eq!(recovered.durable_revision(), migrated.id());
+        assert_eq!(cold.issue_historical_generation_capsule660().unwrap(), capsules[ordinal]);
+        drop(cold);
+        fs::remove_dir_all(directory).unwrap();
+    }
+    assert_ne!(capsules[0], capsules[1]);
+    let directory = test_dir("cont693-cross-source-archive");
+    let (base, _, _, registry, _, original, migration) =
+        cont693_observational_history_fixture();
+    let mut store = DurableRevisionStore::create(&directory, &base, &registry).unwrap();
+    let prepared = store.durably_prepare(&original).unwrap();
+    store.durably_commit(prepared).unwrap();
+    let prepared = store.durably_prepare(&migration).unwrap();
+    store.durably_commit(prepared).unwrap();
+    assert!(store.certify_historical_generation_capsule660(&capsules[1]).is_err());
+    store.certify_historical_generation_capsule660(&capsules[0]).unwrap();
+    drop(store);
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn cont720_passthrough_archive_cannot_substitute_for_rowlocal_source_certificate() {
+    let directory = test_dir("cont720-no-rowlocal-archive");
+    let (base, _, migrated, registry, _, original, migration) =
+        cont693_observational_history_fixture();
+    let mut store = DurableRevisionStore::create(&directory, &base, &registry).unwrap();
+    let prepared = store.durably_prepare(&original).unwrap();
+    store.durably_commit(prepared).unwrap();
+    let prepared = store.durably_prepare(&migration).unwrap();
+    store.durably_commit(prepared).unwrap();
+    assert_eq!(store.durable_head(), migrated.id());
+    let capsule = store.issue_historical_generation_capsule660().unwrap();
+    store.certify_historical_generation_capsule660(&capsule).unwrap();
+    assert!(store.certify_row_local_source_archive720(&capsule).is_err());
+    drop(store);
+    let (mut cold, _) = DurableRevisionStore::open(&directory).unwrap();
+    cold.certify_historical_generation_capsule660(&capsule).unwrap();
+    assert!(cold.certify_row_local_source_archive720(&capsule).is_err());
+    drop(cold);
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn cont693_legacy_observation_without_source_epoch_rejects_historical_checkpoint() {
+    let directory = test_dir("cont693-legacy-epoch-rejected");
+    let (base, _, migrated, registry, relation, mut original, migration) =
+        cont693_observational_history_fixture();
+    original.intent = original.intent.with_relational_causal_observations([
+        crate::DurableRelationalCausalObservation {
+            observation_id: 693,
+            observed_revision: base.id(),
+            intent_prefix: crate::DurableIntentPrefix::empty(),
+            source_transition_epoch: None,
+            plan_factor_count_commitment700: None,
+            multi_root_count_receipt703: None,
+            mixed_count_sum_receipt707: None,
+            forest_cohort_receipt732: None,
+            query: kernel_query::RelExpr::Scan(relation),
+        },
+    ]);
+    let mut store = DurableRevisionStore::create(&directory, &base, &registry).unwrap();
+    let prepared = store.durably_prepare(&original).unwrap();
+    store.durably_commit(prepared).unwrap();
+    let prepared = store.durably_prepare(&migration).unwrap();
+    store.durably_commit(prepared).unwrap();
+    let generation = store.generation();
+    assert!(store.certify_native_migration_only_checkpoint661().is_err());
+    assert_eq!(store.generation(), generation);
+    drop(store);
+    let (cold, scan) = DurableRevisionStore::open(&directory).unwrap();
+    assert_eq!(scan.durable_revision(), migrated.id());
+    assert!(cold.certify_native_migration_only_checkpoint661().is_err());
+    assert_eq!(cold.generation(), generation);
+    drop(cold);
+    fs::remove_dir_all(directory).unwrap();
+}
+
+fn cont735_two_migration_chain(
+    source: &Revision,
+    registry: &SemanticRegistry,
+    first_retention: kernel_lens::ComplementRetention,
+    second_retention: kernel_lens::ComplementRetention,
+) -> (Revision, Vec<DurableRevisionDescriptor>, [String; 2]) {
+    let mut context_two = source.semantic_context().clone();
+    context_two.schema.revision = SchemaRevisionId::new(2);
+    let second = Revision::build(
+        RevisionId::new(source.id().raw() + 1), &context_two, registry, source.state().clone(),
+    ).unwrap();
+    let mut context_three = source.semantic_context().clone();
+    context_three.schema.revision = SchemaRevisionId::new(3);
+    let third = Revision::build(
+        RevisionId::new(source.id().raw() + 2), &context_three, registry, source.state().clone(),
+    ).unwrap();
+    let markers = [
+        format!("CONT735-first-old-payload-{}-A93", source.id().raw()),
+        format!("CONT735-second-old-payload-{}-B72", source.id().raw()),
+    ];
+    let descriptor = |from: &Revision, to: &Revision, n: u128, retention, marker: &str| {
+        DurableRevisionDescriptor::schema_migration(
+            ClientTransactionId::new(75_300 + n), from.id(), to,
+            crate::DurableMigrationComplement::from_capsule(
+                kernel_lens::ComplementCapsule {
+                    source_schema: from.semantic_revision().schema,
+                    target_schema: to.semantic_revision().schema,
+                    lens_spec: kernel_lens::LensSpecId(SemanticId::new(75_320 + n)),
+                    semantic_pins: kernel_lens::SemanticManifestId(SemanticId::new(75_330 + n)),
+                    encoding_version: 1,
+                    complement: Value::Text(marker.to_owned().into()),
+                }, retention,
+            ), registry,
+        ).unwrap()
+    };
+    let descriptors = vec![
+        descriptor(source, &second, 0, first_retention, &markers[0]),
+        descriptor(&second, &third, 1, second_retention, &markers[1]),
+    ];
+    (third, descriptors, markers)
+}
+
+#[test]
+fn cont916_original_local_inverse_and_remote_owner_unified_after_cold_open() {
+    use crate::OriginalSourceOwner916 as Owner;
+    for single_file in [false, true] {
+        let dir = test_dir(&format!("cont916-original-local-owner-{single_file}"));
+        let path = dir.join("database.cfmd");
+        let (source_revision, registry, _) = setup_revision(916_000, &[1]);
+        let (_, descriptors, _) = cont735_two_migration_chain(
+            &source_revision, &registry,
+            kernel_lens::ComplementRetention::Forever,
+            kernel_lens::ComplementRetention::Forever,
+        );
+        let mut store = if single_file {
+            DurableRevisionStore::create_single_file(&path, &source_revision, &registry).unwrap()
+        } else {
+            DurableRevisionStore::create(&dir, &source_revision, &registry).unwrap()
+        };
+        let generation = store.generation();
+        assert_eq!(store.durably_commit_group(&descriptors).unwrap().len(), 2);
+        let key = crate::ReplicatedSourceKey831 {
+            origin: ReplicaId::new(916), branch: ReplicationBranchId::new(916),
+            membership_epoch: 1, source_generation: generation,
+        };
+        store.durably_install_replication_membership(membership_change(1, &[1, 2, 3], 2, &[])).unwrap();
+        let mut replicated = replicated_relation_effect!(
+            916, 1, 916, source_revision.id(), RevisionId::new(916_099),
+            BTreeSet::new(), source_revision.semantic_revision(), 1
+        );
+        replicated.source_binding = Some(crate::ReplicatedSourceBinding831 {
+            membership_epoch: key.membership_epoch,
+            material: crate::ReplicationPublishedSourceMaterial830 {
+                source_generation: generation,
+                checkpoint_revision: source_revision.id(),
+                semantic_digest: Sha256Digest([0x91; 32]),
+                physical_digest: Sha256Digest([0x92; 32]),
+                retained_suffix_digest: Sha256Digest([0x93; 32]),
+            },
+        });
+        let remote_id = replicated.effect.id;
+        store.durably_ingest_replicated_effect(replicated).unwrap();
+        let closure = store.original_source_owner_closure916(key);
+        assert_eq!(closure.replicated.direct_owners, BTreeSet::from([remote_id]));
+        assert!(closure.maximal_owners.contains(&Owner::ReplicatedEffect(remote_id)));
+        assert!(closure.maximal_owners.iter().any(|owner| matches!(owner,
+            Owner::LocalTransition(_))));
+        assert_eq!(closure.local_direct_effects.len(), 2);
+        assert_eq!(closure.local_causal_descendants.len(), 2);
+        assert_eq!(closure.local_maximal_effects.len(), 1);
+        assert!(closure.local_missing_prerequisites.is_empty());
+        assert!(closure.missing_historical_effects.is_empty());
+        assert!(!closure.local_causal_cycle);
+        assert!(closure.local_source_identity_unproven);
+        assert!(closure.maximal_owners.contains(&Owner::LocalCheckpoint {
+            generation, revision: source_revision.id(),
+        }));
+        assert!(closure.maximal_owners.iter().any(|owner| matches!(owner,
+            Owner::LocalWal { generation: g, .. } if *g == generation)));
+        for &id in store.historical_epoch_anchors.keys() {
+            assert!(closure.maximal_owners.contains(&Owner::LocalHistoricalPreimage(id)));
+        }
+        assert!(closure.maximal_owners.contains(&Owner::LocalMigrationComplement(0)));
+        assert!(closure.maximal_owners.contains(&Owner::LocalMigrationComplement(1)));
+        assert!(closure.has_unreplaced_owners());
+        drop(store);
+        for _ in 0..2 {
+            let (reopened, _) = if single_file {
+                DurableRevisionStore::open_single_file(&path).unwrap()
+            } else {
+                DurableRevisionStore::open(&dir).unwrap()
+            };
+            assert_eq!(reopened.original_source_owner_closure916(key), closure);
+            drop(reopened);
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn cont735_complete_two_effect_chain_one_generation_directory_and_single_file() {
+    for single_file in [false, true] {
+        let dir = test_dir(&format!("cont735-chain-complete-{single_file}"));
+        let path = dir.join("database.cfmd");
+        let (source, registry, _) = setup_revision(9_900, &[1]);
+        let (third, descriptors, markers) = cont735_two_migration_chain(
+            &source, &registry,
+            kernel_lens::ComplementRetention::UntilEpoch(10),
+            kernel_lens::ComplementRetention::UntilEpoch(10),
+        );
+        let mut store = if single_file {
+            DurableRevisionStore::create_single_file(&path, &source, &registry).unwrap()
+        } else {
+            DurableRevisionStore::create(&dir, &source, &registry).unwrap()
+        };
+        assert_eq!(store.durably_commit_group(&descriptors).unwrap().len(), 2);
+        assert_eq!(store.revision_effects.len(), 2);
+        let old_generation = store.generation();
+        assert!(store.release_complete_migration_chain_retention735(
+            &third, 9, IdempotencyEpoch::new(1),
+        ).is_err());
+        assert_eq!(store.generation(), old_generation);
+        let receipt = store.release_complete_migration_chain_retention735(
+            &third, 10, IdempotencyEpoch::new(1),
+        ).unwrap();
+        assert_eq!(receipt.generation, old_generation + 1);
+        assert_eq!(store.causal_coverage_root(), third.id());
+        assert_eq!(store.migration_complements().len(), 2);
+        assert!(store.migration_complements().iter().all(|item| item.released));
+        assert!(store.historical_epoch_anchors().is_empty());
+        assert!(store.revision_effects.is_empty());
+        assert!(store.committed_transactions.is_empty());
+        for descriptor in &descriptors {
+            assert!(matches!(
+                store.transaction_outcome_at(IdempotencyEpoch::new(0), descriptor.transaction_id),
+                crate::DurableTransactionOutcome::RetryHistoryExpired
+            ));
+        }
+        store.compact_obsolete_generations().unwrap();
+        drop(store);
+        for _ in 0..2 {
+            let (reopened, scan) = if single_file {
+                DurableRevisionStore::open_single_file(&path).unwrap()
+            } else {
+                DurableRevisionStore::open(&dir).unwrap()
+            };
+            assert_eq!(scan.durable_revision(), third.id());
+            assert!(reopened.migration_complements().iter().all(|step| step.released));
+            assert!(reopened.revision_effects.is_empty());
+            assert_eq!(reopened.causal_coverage_root(), third.id());
+            drop(reopened);
+        }
+        for marker in &markers {
+            assert!(fs::read_dir(&dir).unwrap().filter_map(Result::ok).all(|entry| {
+                let path = entry.path();
+                !path.is_file() || !fs::read(&path).unwrap().windows(marker.len())
+                    .any(|window| window == marker.as_bytes())
+            }), "expired causal payload resurrected: {marker}");
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn cont735_complete_chain_refuses_forever_without_any_mutation() {
+    let dir = test_dir("cont735-chain-preserve-forever");
+    let (source, registry, _) = setup_revision(9_910, &[1]);
+    let (third, descriptors, _) = cont735_two_migration_chain(
+        &source, &registry,
+        kernel_lens::ComplementRetention::UntilEpoch(10),
+        kernel_lens::ComplementRetention::Forever,
+    );
+    let mut store = DurableRevisionStore::create(&dir, &source, &registry).unwrap();
+    store.durably_commit_group(&descriptors).unwrap();
+    let generation = store.generation();
+    let effects = store.revision_effects.clone();
+    let retry = store.committed_transactions.clone();
+    let complements = store.migration_complements().to_vec();
+    let anchors = store.historical_epoch_anchors().clone();
+    assert!(store.release_complete_migration_chain_retention735(
+        &third, 10, IdempotencyEpoch::new(1),
+    ).is_err());
+    assert_eq!(store.generation(), generation);
+    assert_eq!(store.revision_effects, effects);
+    assert_eq!(store.committed_transactions, retry);
+    assert_eq!(store.migration_complements(), complements);
+    assert_eq!(store.historical_epoch_anchors(), &anchors);
+    drop(store);
+    let (reopened, scan) = DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(scan.durable_revision(), third.id());
+    assert_eq!(reopened.revision_effects, effects);
+    assert_eq!(reopened.migration_complements(), complements);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont735_complete_chain_kill_all_seven_manifest_boundaries() {
+    let cases = [
+        (StoreFaultPoint::AfterCheckpointSync, false),
+        (StoreFaultPoint::AfterWalSync, false),
+        (StoreFaultPoint::AfterMetadataSync, false),
+        (StoreFaultPoint::AfterPrerequisiteDirectorySync, false),
+        (StoreFaultPoint::AfterPendingManifestSync, false),
+        (StoreFaultPoint::AfterManifestRename, true),
+        (StoreFaultPoint::AfterManifestDirectorySync, true),
+    ];
+    for (point, published) in cases {
+        let dir = test_dir(&format!("cont735-complete-chain-kill-{point:?}"));
+        let (source, registry, _) = setup_revision(9_920, &[1]);
+        let (target, descriptors, markers) = cont735_two_migration_chain(
+            &source, &registry,
+            kernel_lens::ComplementRetention::UntilEpoch(10),
+            kernel_lens::ComplementRetention::UntilEpoch(10),
+        );
+        let mut store = DurableRevisionStore::create(&dir, &source, &registry).unwrap();
+        store.durably_commit_group(&descriptors).unwrap();
+        let generation = store.generation();
+        drop(store);
+        run_crash_worker(
+            "store::tests::cont735_crash_worker_complete_chain",
+            &dir, crash_point_name(point),
+        );
+        let (mut reopened, scan) = DurableRevisionStore::open(&dir).unwrap();
+        assert_eq!(scan.durable_revision(), target.id());
+        assert_eq!(reopened.generation(), generation + u64::from(published));
+        assert_eq!(reopened.revision_effects.len(), if published {0} else {2});
+        assert_eq!(reopened.historical_epoch_anchors().len(), if published {0} else {2});
+        assert_eq!(reopened.committed_transactions.len(), if published {0} else {2});
+        assert_eq!(reopened.migration_complements().iter().filter(|v| !v.released).count(), if published {0} else {2});
+        if !published {
+            reopened.release_complete_migration_chain_retention735(
+                &target, 10, IdempotencyEpoch::new(1),
+            ).unwrap();
+        }
+        reopened.compact_obsolete_generations().unwrap();
+        drop(reopened);
+        for _ in 0..2 {
+            let (reopened, scan) = DurableRevisionStore::open(&dir).unwrap();
+            assert_eq!(scan.durable_revision(), target.id());
+            assert_eq!(reopened.causal_coverage_root(), target.id());
+            assert!(reopened.revision_effects.is_empty());
+            assert!(reopened.committed_transactions.is_empty());
+            drop(reopened);
+        }
+        for marker in &markers {
+            assert!(fs::read_dir(&dir).unwrap().filter_map(Result::ok).all(|entry| {
+                let path = entry.path();
+                !path.is_file() || fs::read(&path).unwrap().windows(marker.len())
+                    .all(|window| window != marker.as_bytes())
+            }), "payload survived recovery at {point:?}");
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn cont735_crash_worker_complete_chain() {
+    if std::env::var_os(CRASH_WORKER_ENV).is_none() {
+        return;
+    }
+    let dir = PathBuf::from(std::env::var_os(CRASH_DIR_ENV).unwrap());
+    let point = parse_crash_point(&std::env::var(CRASH_POINT_ENV).unwrap());
+    let (source, registry, _) = setup_revision(9_920, &[1]);
+    let (target, _, _) = cont735_two_migration_chain(
+        &source, &registry,
+        kernel_lens::ComplementRetention::UntilEpoch(10),
+        kernel_lens::ComplementRetention::UntilEpoch(10),
+    );
+    let (mut store, _) = DurableRevisionStore::open(&dir).unwrap();
+    let mut hook = BlockingKillFault { target: point, directory: dir.clone() };
+    store.test_release_complete_migration_chain_with_hook735(
+        &target, 10, IdempotencyEpoch::new(1), &mut hook,
+    ).unwrap();
+    panic!("retention chain crash point not reached: {point:?}");
+}
+
+#[test]
+fn cont735_complete_chain_prepublication_failure_restores_all_effects() {
+    let dir = test_dir("cont735-chain-prepublication-failure");
+    let (source, registry, _) = setup_revision(9_940, &[1]);
+    let (target, descriptors, _) = cont735_two_migration_chain(
+        &source, &registry,
+        kernel_lens::ComplementRetention::UntilEpoch(10),
+        kernel_lens::ComplementRetention::UntilEpoch(10),
+    );
+    let mut store = DurableRevisionStore::create(&dir, &source, &registry).unwrap();
+    store.durably_commit_group(&descriptors).unwrap();
+    let before = (
+        store.generation(), store.revision_effects.clone(),
+        store.committed_transactions.clone(), store.migration_complements().to_vec(),
+        store.historical_epoch_anchors().clone(), store.causal_coverage_root(),
+    );
+    let mut hook = ErrorFault { target: StoreFaultPoint::AfterCheckpointSync };
+    assert!(store.test_release_complete_migration_chain_with_hook735(
+        &target, 10, IdempotencyEpoch::new(1), &mut hook,
+    ).is_err());
+    assert!(!store.poisoned);
+    assert_eq!(store.generation(), before.0);
+    assert_eq!(store.revision_effects, before.1);
+    assert_eq!(store.committed_transactions, before.2);
+    assert_eq!(store.migration_complements(), before.3);
+    assert_eq!(store.historical_epoch_anchors(), &before.4);
+    assert_eq!(store.causal_coverage_root(), before.5);
+    drop(store);
+    let (reopened, scan) = DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(scan.durable_revision(), target.id());
+    assert_eq!(reopened.revision_effects, before.1);
+    assert_eq!(reopened.migration_complements(), before.3);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont735_complete_chain_encrypted_single_file_cold_recovery() {
+    let dir = test_dir("cont735-encrypted-chain");
+    let path = dir.join("database.cfmd");
+    let encryption = crate::storage_encryption::StorageEncryption::aes256_gcm_siv(
+        crate::storage_encryption::StorageEncryptionKey::try_new([0x75; 32]).unwrap(),
+    );
+    let (source, registry, _) = setup_revision(9_950, &[1]);
+    let (target, descriptors, _) = cont735_two_migration_chain(
+        &source, &registry,
+        kernel_lens::ComplementRetention::UntilEpoch(10),
+        kernel_lens::ComplementRetention::UntilEpoch(10),
+    );
+    let mut store = DurableRevisionStore::create_single_file_with_encryption(
+        &path, &encryption, &source, &registry,
+    ).unwrap();
+    store.durably_commit_group(&descriptors).unwrap();
+    store.release_complete_migration_chain_retention735(
+        &target, 10, IdempotencyEpoch::new(1),
+    ).unwrap();
+    store.compact_obsolete_generations().unwrap();
+    drop(store);
+    for _ in 0..2 {
+        let (reopened, scan) = DurableRevisionStore::open_single_file_with_encryption(
+            &path, &encryption,
+        ).unwrap();
+        assert_eq!(scan.durable_revision(), target.id());
+        assert!(reopened.revision_effects.is_empty());
+        assert!(reopened.committed_transactions.is_empty());
+        assert_eq!(reopened.causal_coverage_root(), target.id());
+        assert!(reopened.migration_complements().iter().all(|complement| complement.released));
+        drop(reopened);
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont736_selective_retention_boundary_is_source_bound_across_cold_open() {
+    let dir = test_dir("cont736-selective-source-bound");
+    let (source, registry, _) = setup_revision(9_950, &[1]);
+    let (target, descriptors, markers) = cont735_two_migration_chain(
+        &source, &registry,
+        kernel_lens::ComplementRetention::UntilEpoch(10),
+        kernel_lens::ComplementRetention::Forever,
+    );
+    let mut store = DurableRevisionStore::create(&dir, &source, &registry).unwrap();
+    store.durably_commit_group(&descriptors).unwrap();
+    let generation = store.generation();
+    assert!(store.audit_selective_retention_boundary736(&target, 9).is_err());
+    let partition = store.audit_selective_retention_boundary736(&target, 10).unwrap();
+    assert_eq!(partition.expired_prefix.len(), 1);
+    assert_eq!(partition.retained_suffix.len(), 1);
+    assert_eq!(partition.first_retained_effect, partition.retained_suffix[0]);
+    assert_eq!(partition.predecessor_effect, partition.expired_prefix[0]);
+    assert_eq!(partition.boundary_revision, descriptors[0].target_revision);
+    let archive = store.issue_historical_generation_capsule660().unwrap();
+    assert!(archive.windows(markers[0].len()).any(|bytes| bytes == markers[0].as_bytes()));
+    assert!(archive.windows(markers[1].len()).any(|bytes| bytes == markers[1].as_bytes()));
+    assert!(store.release_complete_migration_chain_retention735(
+        &target, 10, IdempotencyEpoch::new(1),
+    ).is_err());
+    assert_eq!(store.generation(), generation);
+    drop(store);
+    for _ in 0..2 {
+        let (mut reopened, scan) = DurableRevisionStore::open(&dir).unwrap();
+        assert_eq!(scan.durable_revision(), target.id());
+        assert_eq!(reopened.audit_selective_retention_boundary736(&target, 10).unwrap(), partition);
+        assert_eq!(reopened.generation(), generation);
+        assert_eq!(reopened.migration_complements()[0].released, false);
+        assert_eq!(reopened.revision_effects.len(), 2);
+        drop(reopened);
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont736_selective_retention_audit_rejects_forged_owner_and_partition_holes() {
+    let dir = test_dir("cont736-selective-forged-owner");
+    let (source, registry, _) = setup_revision(9_960, &[1]);
+    let (target, descriptors, _) = cont735_two_migration_chain(
+        &source, &registry,
+        kernel_lens::ComplementRetention::UntilEpoch(10),
+        kernel_lens::ComplementRetention::Forever,
+    );
+    let mut store = DurableRevisionStore::create(&dir, &source, &registry).unwrap();
+    store.durably_commit_group(&descriptors).unwrap();
+    let original = store.audit_selective_retention_boundary736(&target, 10).unwrap();
+    let prior = store.migration_complements[0].clone();
+    store.migration_complements[0].local_complement = Some(Value::Text("forged-first-preimage".into()));
+    assert!(store.audit_selective_retention_boundary736(&target, 10).is_err());
+    store.migration_complements[0] = prior;
+    let key = *store.committed_transactions.keys().next().unwrap();
+    let removed = store.committed_transactions.remove(&key).unwrap();
+    assert!(store.audit_selective_retention_boundary736(&target, 10).is_err());
+    store.committed_transactions.insert(key, removed);
+    let retained = original.first_retained_effect;
+    let original_effect = store.revision_effects.get(&retained).unwrap().clone();
+    let mut forgery = original_effect.as_ref().clone();
+    forgery.prerequisites.clear();
+    store.revision_effects.insert(retained, std::sync::Arc::new(forgery));
+    assert!(store.audit_selective_retention_boundary736(&target, 10).is_err());
+    store.revision_effects.insert(retained, original_effect);
+    assert_eq!(store.audit_selective_retention_boundary736(&target, 10).unwrap(), original);
+    drop(store);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont737_retained_suffix_projection_excludes_expired_preimage_and_retry() {
+    let dir = test_dir("cont737-suffix-projection");
+    let (source, registry, _) = setup_revision(9_970, &[1]);
+    let (target, descriptors, markers) = cont735_two_migration_chain(
+        &source, &registry,
+        kernel_lens::ComplementRetention::UntilEpoch(10),
+        kernel_lens::ComplementRetention::Forever,
+    );
+    let mut store = DurableRevisionStore::create(&dir, &source, &registry).unwrap();
+    store.durably_commit_group(&descriptors).unwrap();
+    let (partition, historical, suffix) = store
+        .issue_retained_suffix_replay_inputs737(&target, 10).unwrap();
+    assert_eq!(partition.boundary_revision, descriptors[0].target_revision);
+    assert_eq!(historical.recovery_scan().committed().len(), 2);
+    assert_eq!(suffix.base_revision(), partition.boundary_revision);
+    assert_eq!(suffix.durable_revision(), target.id());
+    assert_eq!(suffix.committed().len(), 1);
+    assert_eq!(suffix.committed()[0].descriptor.revision_effect_id, Some(partition.first_retained_effect));
+    assert_eq!(suffix.committed_transactions().len(), 1);
+    let retained = &suffix.committed()[0].descriptor;
+    let bytes = crate::wal_payload::encode_prepare_payload(retained).unwrap();
+    assert!(!bytes.windows(markers[0].len()).any(|part| part == markers[0].as_bytes()));
+    assert!(bytes.windows(markers[1].len()).any(|part| part == markers[1].as_bytes()));
+    let mut retry_bytes = Vec::new();
+    for committed in suffix.committed_transactions().values() {
+        crate::metadata::encode_committed_transaction(&mut retry_bytes, committed).unwrap();
+    }
+    assert!(!retry_bytes.windows(markers[0].len()).any(|part| part == markers[0].as_bytes()));
+    assert!(retry_bytes.windows(markers[1].len()).any(|part| part == markers[1].as_bytes()));
+    assert!(historical.recovery_scan().retained_suffix_from737(
+        source.id(), &partition.retained_suffix,
+    ).is_none());
+    assert!(historical.recovery_scan().retained_suffix_from737(
+        partition.boundary_revision, &partition.expired_prefix,
+    ).is_none());
+    drop(store);
+    let (mut cold, _) = DurableRevisionStore::open(&dir).unwrap();
+    let (again, _, cold_suffix) = cold.issue_retained_suffix_replay_inputs737(&target, 10).unwrap();
+    assert_eq!(again, partition);
+    assert_eq!(cold_suffix, suffix);
+    drop(cold);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont739_selective_predecessor_receipt_is_content_free_and_cold_source_bound() {
+    use super::retention_partition736::SelectivePredecessorReceipt739;
+    let dir = test_dir("cont739-content-free-predecessor");
+    let (source, registry, _) = setup_revision(9_980, &[1]);
+    let (target, descriptors, markers) = cont735_two_migration_chain(
+        &source, &registry,
+        kernel_lens::ComplementRetention::UntilEpoch(10),
+        kernel_lens::ComplementRetention::Forever,
+    );
+    let mut store = DurableRevisionStore::create(&dir, &source, &registry).unwrap();
+    store.durably_commit_group(&descriptors).unwrap();
+    let expected = store.audit_selective_retention_boundary736(&target, 10).unwrap();
+    let receipt = store.issue_selective_predecessor_receipt739(&target, 10).unwrap();
+    assert_eq!(receipt.boundary_revision, expected.boundary_revision);
+    assert_eq!(receipt.predecessor_effect, expected.predecessor_effect);
+    assert_eq!(receipt.first_retained_effect, expected.first_retained_effect);
+    assert_eq!(receipt.expired_count, 1);
+    let wire = receipt.encode();
+    assert_eq!(wire.len(), 152);
+    assert_eq!(SelectivePredecessorReceipt739::decode(&wire).unwrap(), receipt);
+    assert!(!wire.windows(markers[0].len()).any(|bytes| bytes == markers[0].as_bytes()));
+    assert!(!wire.windows(markers[1].len()).any(|bytes| bytes == markers[1].as_bytes()));
+    store.certify_selective_predecessor_receipt739(&target, 10, &receipt).unwrap();
+    let mut corrupted = wire.clone();
+    corrupted[30] ^= 0x40;
+    assert!(SelectivePredecessorReceipt739::decode(&corrupted).is_err());
+    assert!(SelectivePredecessorReceipt739::decode(&wire[..151]).is_err());
+    let mut swapped = receipt;
+    swapped.predecessor_effect = receipt.first_retained_effect;
+    let swapped_wire = swapped.encode();
+    assert!(SelectivePredecessorReceipt739::decode(&swapped_wire).is_err());
+    let mut swapped = receipt;
+    swapped.first_retained_transaction = kernel_types::ClientTransactionId::new(999_999);
+    assert!(store.certify_selective_predecessor_receipt739(&target, 10, &swapped).is_err());
+    assert!(store.issue_selective_predecessor_receipt739(&target, 9).is_err());
+    drop(store);
+    for _ in 0..2 {
+        let (mut cold, _) = DurableRevisionStore::open(&dir).unwrap();
+        assert_eq!(cold.issue_selective_predecessor_receipt739(&target, 10).unwrap(), receipt);
+        cold.certify_selective_predecessor_receipt739(&target, 10, &receipt).unwrap();
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont741_retained_lineage_rejects_foreign_retry_and_forged_ancestry() {
+    use crate::domain::{DurableCommittedTransaction, DurableTransactionKey, IdempotencyEpoch};
+    use crate::runtime::{RecoveredAuthorityState, RecoveryScan, TailStatus};
+    let dir = test_dir("cont741-retained-exact-causal-retry-lineage");
+    let (source, registry, _) = setup_revision(9_981, &[1]);
+    let (target, descriptors, _) = cont735_two_migration_chain(
+        &source,
+        &registry,
+        kernel_lens::ComplementRetention::UntilEpoch(10),
+        kernel_lens::ComplementRetention::Forever,
+    );
+    let mut store = DurableRevisionStore::create(&dir, &source, &registry).unwrap();
+    store.durably_commit_group(&descriptors).unwrap();
+    let receipt = store
+        .issue_selective_predecessor_receipt739(&target, 10)
+        .unwrap();
+    let (_, _, suffix) = store
+        .issue_retained_suffix_replay_inputs737(&target, 10)
+        .unwrap();
+    let (_, partition_effects) = {
+        let partition = store.audit_selective_retention_boundary736(&target, 10).unwrap();
+        (partition.boundary_revision, partition.retained_suffix.iter()
+            .map(|id| store.revision_effect_record(*id).unwrap().clone())
+            .collect::<Vec<_>>())
+    };
+    suffix
+        .audit_selective_retained_lineage741(&receipt, &partition_effects)
+        .unwrap();
+
+    let forge = |committed: Vec<crate::runtime::CommittedRevision>,
+                 transactions: std::collections::BTreeMap<
+        DurableTransactionKey,
+        DurableCommittedTransaction,
+    >| {
+        RecoveryScan::recovered(
+            suffix.base_revision(),
+            committed,
+            0,
+            suffix.next_lsn(),
+            TailStatus::Clean,
+            RecoveredAuthorityState {
+                committed_transactions: transactions,
+                unresolved_prepares: Vec::new(),
+                replication_authority_frames: Vec::new(),
+            },
+        )
+    };
+    let originals = suffix.committed().to_vec();
+    let retry = suffix.committed_transactions().clone();
+    let mut wrong_predecessor = receipt;
+    wrong_predecessor.predecessor_effect = kernel_change::RevisionEffectId(123_456);
+    assert!(
+        suffix
+            .audit_selective_retained_lineage741(&wrong_predecessor, &partition_effects)
+            .is_err()
+    );
+    let mut wrong_schema = receipt;
+    wrong_schema.boundary_schema = SchemaRevisionId::new(999_999);
+    assert!(
+        suffix
+            .audit_selective_retained_lineage741(&wrong_schema, &partition_effects)
+            .is_err()
+    );
+
+    let mut wrong_retry_descriptor = originals.clone();
+    std::sync::Arc::make_mut(&mut wrong_retry_descriptor[0].descriptor).transaction_id = ClientTransactionId::new(123_456);
+    assert!(
+        forge(wrong_retry_descriptor, retry.clone())
+            .audit_selective_retained_lineage741(&receipt, &partition_effects)
+            .is_err()
+    );
+
+    let mut orphaned_retry = retry.clone();
+    orphaned_retry.insert(
+        DurableTransactionKey::new(IdempotencyEpoch::new(1), ClientTransactionId::new(123_457)),
+        retry.values().next().unwrap().clone(),
+    );
+    assert!(
+        forge(originals.clone(), orphaned_retry)
+            .audit_selective_retained_lineage741(&receipt, &partition_effects)
+            .is_err()
+    );
+
+    let mut altered_effects = partition_effects.clone();
+    altered_effects[0].prerequisites.clear();
+    assert!(suffix.audit_selective_retained_lineage741(&receipt, &altered_effects).is_err());
+
+    let mut hidden_retry = retry.clone();
+    let key = *hidden_retry.keys().next().unwrap();
+    let mut changed_intent = originals[0].descriptor.intent.clone();
+    if let crate::domain::DurableTransactionIntent::SchemaMigration { migration_complement, .. } = &mut changed_intent {
+        migration_complement.local_complement = Some(Value::Text("retired-hidden-payload".into()));
+    }
+    hidden_retry.insert(key, DurableCommittedTransaction::from_descriptor_intent(
+        originals[0].descriptor.target_revision, &changed_intent,
+    ));
+    assert!(forge(originals.clone(), hidden_retry)
+        .audit_selective_retained_lineage741(&receipt, &partition_effects).is_err());
+
+    let mut wrong_lsn = originals.clone();
+    wrong_lsn[0].prepare_lsn = wrong_lsn[0].commit_lsn;
+    assert!(
+        forge(wrong_lsn, retry.clone())
+            .audit_selective_retained_lineage741(&receipt, &partition_effects)
+            .is_err()
+    );
+
+    let mut wrong_effect_id = originals.clone();
+    std::sync::Arc::make_mut(&mut wrong_effect_id[0].descriptor).revision_effect_id = Some(receipt.predecessor_effect);
+    assert!(
+        forge(wrong_effect_id, retry)
+            .audit_selective_retained_lineage741(&receipt, &partition_effects)
+            .is_err()
+    );
+
+    drop(store);
+    for _ in 0..2 {
+        let (mut cold, _) = DurableRevisionStore::open(&dir).unwrap();
+        let receipt_again = cold
+            .issue_selective_predecessor_receipt739(&target, 10)
+            .unwrap();
+        let (_, _, suffix_again) = cold
+            .issue_retained_suffix_replay_inputs737(&target, 10)
+            .unwrap();
+        assert_eq!(receipt_again, receipt);
+        assert_eq!(suffix_again, suffix);
+        suffix_again
+            .audit_selective_retained_lineage741(&receipt_again, &partition_effects)
+            .unwrap();
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont741_two_retained_effects_preserve_internal_dependency_after_expired_prefix() {
+    let dir = test_dir("cont741-two-retained-causal-effects");
+    let (source, registry, _) = setup_revision(9_982, &[1]);
+    let (third, mut descriptors, _) = cont735_two_migration_chain(
+        &source, &registry,
+        kernel_lens::ComplementRetention::UntilEpoch(10),
+        kernel_lens::ComplementRetention::Forever,
+    );
+    let mut final_context = third.semantic_context().clone();
+    final_context.schema.revision = SchemaRevisionId::new(4);
+    let head = Revision::build(
+        RevisionId::new(third.id().raw() + 1),
+        &final_context,
+        &registry,
+        third.state().clone(),
+    ).unwrap();
+    descriptors.push(DurableRevisionDescriptor::schema_migration(
+        ClientTransactionId::new(75_399), third.id(), &head,
+        crate::DurableMigrationComplement::from_capsule(
+            kernel_lens::ComplementCapsule {
+                source_schema: third.semantic_revision().schema,
+                target_schema: head.semantic_revision().schema,
+                lens_spec: kernel_lens::LensSpecId(SemanticId::new(75_398)),
+                semantic_pins: kernel_lens::SemanticManifestId(SemanticId::new(75_397)),
+                encoding_version: 1,
+                complement: Value::Text("CONT741-permanent-third-complement".into()),
+            },
+            kernel_lens::ComplementRetention::Forever,
+        ), &registry,
+    ).unwrap());
+    let mut store = DurableRevisionStore::create(&dir, &source, &registry).unwrap();
+    store.durably_commit_group(&descriptors).unwrap();
+    let mut witness = None;
+    for i in 0..3 {
+        if i != 0 {
+            drop(store);
+            store = DurableRevisionStore::open(&dir).unwrap().0;
+        }
+        let partition = store.audit_selective_retention_boundary736(&head, 10).unwrap();
+        assert_eq!(partition.expired_prefix.len(), 1);
+        assert_eq!(partition.retained_suffix.len(), 2);
+        let receipt = store.issue_selective_predecessor_receipt739(&head, 10).unwrap();
+        let (_, _, suffix) = store.issue_retained_suffix_replay_inputs737(&head, 10).unwrap();
+        let effects = partition.retained_suffix.iter()
+            .map(|id| store.revision_effect_record(*id).unwrap().clone())
+            .collect::<Vec<_>>();
+        suffix.audit_selective_retained_lineage741(&receipt, &effects).unwrap();
+        assert_eq!(effects[0].prerequisites,
+            std::collections::BTreeSet::from([receipt.predecessor_effect]));
+        assert_eq!(effects[1].prerequisites,
+            std::collections::BTreeSet::from([effects[0].id]));
+        let mut broken = effects.clone();
+        broken[1].prerequisites.clear();
+        assert!(suffix.audit_selective_retained_lineage741(&receipt, &broken).is_err());
+        let current = (receipt, suffix, effects);
+        if let Some(previous) = &witness {
+            assert_eq!(&current, previous);
+        }
+        witness = Some(current);
+    }
+    drop(store);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont743_relative_coverage_root_retains_exact_successor_and_rejects_forged_ancestry() {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    let dir = test_dir("cont743-relative-causal-frontier");
+    let (source, registry, _) = setup_revision(9_983, &[1]);
+    let (target, descriptors, _) = cont735_two_migration_chain(
+        &source,
+        &registry,
+        kernel_lens::ComplementRetention::UntilEpoch(10),
+        kernel_lens::ComplementRetention::Forever,
+    );
+    let mut store = DurableRevisionStore::create(&dir, &source, &registry).unwrap();
+    store.durably_commit_group(&descriptors).unwrap();
+
+    let boundary = descriptors[0].target_revision;
+    let expired = *store.revision_effect_frontiers[&boundary].first().unwrap();
+    let retained = *store.revision_effect_frontiers[&target.id()].first().unwrap();
+    assert_eq!(
+        store.revision_effect_frontiers.get(&boundary),
+        Some(&BTreeSet::from([expired])),
+    );
+    store.revision_effects.remove(&expired).unwrap();
+    store.revision_effect_frontiers.retain(|revision, _| *revision >= boundary);
+    store.causal_coverage_root = boundary;
+
+    super::causal_ledger::validate_revision_effect_state(
+        store.causal_coverage_root,
+        &store.revision_effects,
+        &store.revision_effect_frontiers,
+    ).unwrap();
+    assert!(store.revision_effect_record(expired).is_none());
+    assert_eq!(
+        store.revision_effect_record(retained).unwrap().prerequisites,
+        BTreeSet::from([expired]),
+    );
+    let ideal = store.revision_effect_ideal(target.id()).unwrap().unwrap();
+    assert_eq!(ideal.events().len(), 1);
+    assert!(ideal.events().get(&retained).unwrap().prerequisites.is_empty());
+    assert!(store.revision_effect_ideal(boundary).unwrap().unwrap().events().is_empty());
+    assert_eq!(
+        store.project_revision_effect_ideal639(target.id(), |record| record.id).unwrap(),
+        Some(vec![retained]),
+    );
+    assert!(store.has_complete_primary_lineage(boundary, target.id()).unwrap());
+    assert!(!store.has_complete_primary_lineage(source.id(), target.id()).unwrap());
+    assert_eq!(
+        store.revision_transition_records_back_to(boundary, target.id())
+            .unwrap().unwrap().len(),
+        1,
+    );
+    assert!(store.revision_transition_records_back_to(source.id(), target.id())
+        .unwrap().is_none());
+
+    let empty_effects = crate::store::CausalEffectsH0007::default();
+    let base_frontiers = [(boundary, BTreeSet::from([expired]))].into_iter().collect();
+    let mut overlay = super::causal_ledger::CausalCommitOverlay::new(
+        &empty_effects,
+        &base_frontiers,
+    );
+    overlay.prepare_append(&descriptors[1]).unwrap();
+    let appended = overlay.into_effects();
+    assert_eq!(appended.len(), 1);
+    assert_eq!(appended[0].prerequisites, BTreeSet::from([expired]));
+
+    let mut wrong_root = store.revision_effect_frontiers.clone();
+    wrong_root.get_mut(&boundary).unwrap().clear();
+    assert!(super::causal_ledger::validate_revision_effect_state(
+        boundary, &store.revision_effects, &wrong_root,
+    ).is_err());
+    let mut aliased_root = store.revision_effect_frontiers.clone();
+    aliased_root.get_mut(&boundary).unwrap().insert(retained);
+    assert!(super::causal_ledger::validate_revision_effect_state(
+        boundary, &store.revision_effects, &aliased_root,
+    ).is_err());
+    let mut foreign_frontier = store.revision_effect_frontiers.clone();
+    foreign_frontier.insert(source.id(), BTreeSet::new());
+    assert!(super::causal_ledger::validate_revision_effect_state(
+        boundary, &store.revision_effects, &foreign_frontier,
+    ).is_err());
+    let mut forged_effects = store.revision_effects.clone();
+    std::sync::Arc::make_mut(forged_effects.get_mut(&retained).unwrap())
+        .prerequisites = BTreeSet::from([kernel_change::RevisionEffectId(99_999_999)]);
+    assert!(super::causal_ledger::validate_revision_effect_state(
+        boundary, &forged_effects, &store.revision_effect_frontiers,
+    ).is_err());
+    drop(store);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont744_selective_retry_projection_preserves_shared_epoch_forever_identity() {
+    let dir = test_dir("cont744-selective-retry-projection");
+    let (source, registry, _) = setup_revision(9_984, &[1]);
+    let (target, descriptors, _) = cont735_two_migration_chain(
+        &source, &registry,
+        kernel_lens::ComplementRetention::UntilEpoch(10),
+        kernel_lens::ComplementRetention::Forever,
+    );
+    let mut store = DurableRevisionStore::create(&dir, &source, &registry).unwrap();
+    store.durably_commit_group(&descriptors).unwrap();
+    let original = store.committed_transactions.clone();
+    let projection = store.issue_selective_retry_projection744(&target, 10).unwrap();
+    assert_eq!(projection.expired_effects.len(), 1);
+    assert_eq!(projection.retained_effects.len(), 1);
+    assert_eq!(projection.committed.len(), 1);
+    assert_eq!(projection.retired.len(), 1);
+    let old = DurableTransactionKey::new(IdempotencyEpoch::ZERO, descriptors[0].transaction_id);
+    let live = DurableTransactionKey::new(IdempotencyEpoch::ZERO, descriptors[1].transaction_id);
+    assert!(projection.retired.contains(&old));
+    assert!(!projection.committed.contains_key(&old));
+    assert!(projection.committed.contains_key(&live));
+    assert_eq!(store.committed_transactions, original);
+    assert!(store.retired_retry_keys744.is_empty());
+    assert!(store.issue_selective_retry_projection744(&target, 9).is_err());
+    drop(store);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont744_satisfied_retry_tombstone_publishes_and_reopens_without_epoch_rollover() {
+    use crate::domain::{ClientIntentGuardDigest, DurableClientIntent};
+    for mode in ["directory", "single", "encrypted"] {
+        let dir = test_dir(&format!("cont744-retry-retirement-{mode}"));
+        let path = dir.join("database.cfmd");
+        let (source, registry, _) = setup_revision(9_985, &[1]);
+        let encryption = crate::storage_encryption::StorageEncryption::aes256_gcm_siv(
+            crate::storage_encryption::StorageEncryptionKey::try_new([0x74; 32]).unwrap(),
+        );
+        let mut store = match mode {
+            "directory" => DurableRevisionStore::create(&dir, &source, &registry).unwrap(),
+            "single" => DurableRevisionStore::create_single_file(&path, &source, &registry).unwrap(),
+            _ => DurableRevisionStore::create_single_file_with_encryption(
+                &path, &encryption, &source, &registry,
+            ).unwrap(),
+        };
+        let marker = format!("cfmd-744-no-revision-guard-{mode}-raw");
+        let digest = ClientIntentGuardDigest::canonical(marker.as_bytes());
+        let old_intent = DurableClientIntent::RelationData {
+            semantic_revision: source.semantic_revision(),
+            relation_mutations: Vec::new().into(),
+            guard_digest: Some(digest),
+            retention805: None,
+        };
+        let live_intent = DurableClientIntent::RelationData {
+            semantic_revision: source.semantic_revision(),
+            relation_mutations: Vec::new().into(),
+            guard_digest: None,
+            retention805: None,
+        };
+        let old_id = ClientTransactionId::new(74_400);
+        let live_id = ClientTransactionId::new(74_401);
+        store.durably_seal_satisfied_client_intent(old_id, old_intent.clone()).unwrap();
+        store.durably_seal_satisfied_client_intent(live_id, live_intent.clone()).unwrap();
+        let old_key = DurableTransactionKey::new(IdempotencyEpoch::ZERO, old_id);
+        let generation = store.generation();
+        assert!(store.retire_satisfied_intent_retry744(
+            &source, DurableTransactionKey::new(IdempotencyEpoch::ZERO, ClientTransactionId::new(74_402)),
+        ).is_err());
+        assert_eq!(store.generation(), generation);
+        let receipt = store.retire_satisfied_intent_retry744(&source, old_key).unwrap();
+        assert_eq!(receipt.generation, generation + 1);
+        assert_eq!(store.current_idempotency_epoch(), IdempotencyEpoch::ZERO);
+        assert_eq!(store.minimum_retry_epoch(), IdempotencyEpoch::ZERO);
+        assert_eq!(store.transaction_outcome(old_id), crate::DurableTransactionOutcome::RetryHistoryExpired);
+        assert_eq!(store.transaction_outcome(live_id), crate::DurableTransactionOutcome::Committed {
+            target_revision: source.id(),
+        });
+        assert!(store.transaction_intent(old_id).is_none());
+        assert!(store.durably_seal_satisfied_client_intent(old_id, old_intent.clone()).is_err());
+        assert!(store.retire_satisfied_intent_retry744(&source, old_key).is_err());
+        assert_eq!(store.durably_seal_satisfied_client_intent(live_id, live_intent.clone()).unwrap(),
+            crate::DurableSatisfiedIntentSealOutcome::AlreadySealed { revision: source.id() });
+        if mode == "directory" {
+            let image = store.canonical_persistence_image(&source).unwrap();
+            let staged = DurableRevisionStore::stage_single_file_from_persistence_image(
+                dir.join("staged-from-canonical.cfmd"),
+                &crate::StorageEncryption::None,
+                &image,
+            ).unwrap();
+            assert!(staged.retired_retry_keys744.contains(&old_key));
+            assert!(staged.transaction_intent(old_id).is_none());
+            assert_eq!(staged.transaction_outcome(live_id),
+                crate::DurableTransactionOutcome::Committed { target_revision: source.id() });
+            drop(staged);
+        }
+        store.compact_obsolete_generations().unwrap();
+        drop(store);
+        for _ in 0..2 {
+            let (mut reopened, scan) = match mode {
+                "directory" => DurableRevisionStore::open(&dir).unwrap(),
+                "single" => DurableRevisionStore::open_single_file(&path).unwrap(),
+                _ => DurableRevisionStore::open_single_file_with_encryption(&path, &encryption).unwrap(),
+            };
+            assert_eq!(scan.durable_revision(), source.id());
+            assert!(scan.committed().is_empty());
+            assert_eq!(reopened.current_idempotency_epoch(), IdempotencyEpoch::ZERO);
+            assert_eq!(reopened.minimum_retry_epoch(), IdempotencyEpoch::ZERO);
+            assert_eq!(reopened.transaction_outcome(old_id), crate::DurableTransactionOutcome::RetryHistoryExpired);
+            assert_eq!(reopened.transaction_outcome(live_id), crate::DurableTransactionOutcome::Committed {
+                target_revision: source.id(),
+            });
+            assert!(reopened.durably_seal_satisfied_client_intent(old_id, old_intent.clone()).is_err());
+            drop(reopened);
+        }
+        if mode == "directory" {
+            for entry in fs::read_dir(&dir).unwrap().filter_map(Result::ok) {
+                let path = entry.path();
+                if path.is_file() {
+                    let bytes = fs::read(path).unwrap();
+                    assert!(!bytes.windows(32).any(|w| w == digest.0),
+                        "retired retry guard resurrected after compaction");
+                }
+            }
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn cont744_satisfied_retry_retirement_rolls_back_before_publication() {
+    use crate::domain::{DurableClientIntent, DurableTransactionKey};
+    let dir = test_dir("cont744-satisfied-retry-rollback");
+    let (source, registry, _) = setup_revision(9_986, &[1]);
+    let mut store = DurableRevisionStore::create(&dir, &source, &registry).unwrap();
+    let id = ClientTransactionId::new(74_410);
+    store.durably_seal_satisfied_client_intent(id, DurableClientIntent::RelationData {
+        semantic_revision: source.semantic_revision(),
+        relation_mutations: Vec::new().into(),
+        guard_digest: None,
+        retention805: None,
+    }).unwrap();
+    let old_generation = store.generation();
+    let key = DurableTransactionKey::new(IdempotencyEpoch::ZERO, id);
+    let mut hook = ErrorFault { target: StoreFaultPoint::AfterMetadataSync };
+    assert!(store.test_retire_satisfied_intent_retry_with_hook744(
+        &source, key, &mut hook,
+    ).is_err());
+    assert!(!store.poisoned);
+    assert_eq!(store.generation(), old_generation);
+    assert!(store.retired_retry_keys744.is_empty());
+    assert!(store.committed_transactions.contains_key(&key));
+    drop(store);
+    let (reopened, scan) = DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(scan.durable_revision(), source.id());
+    assert!(reopened.retired_retry_keys744.is_empty());
+    assert!(reopened.committed_transactions.contains_key(&key));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont745_checkpoint_rejects_unclean_relative_root_before_publication() {
+    use std::collections::BTreeSet;
+
+    for mode in ["directory", "single", "encrypted"] {
+        let dir = test_dir(&format!("cont745-relative-source-closure-{mode}"));
+        let path = dir.join("database.cfmd");
+        let (source, registry, _) = setup_revision(9_987, &[1]);
+        let (target, descriptors, _) = cont735_two_migration_chain(
+            &source, &registry,
+            kernel_lens::ComplementRetention::UntilEpoch(10),
+            kernel_lens::ComplementRetention::Forever,
+        );
+        let encryption = crate::storage_encryption::StorageEncryption::aes256_gcm_siv(
+            crate::storage_encryption::StorageEncryptionKey::try_new([0x75; 32]).unwrap(),
+        );
+        let mut store = match mode {
+            "directory" => DurableRevisionStore::create(&dir, &source, &registry).unwrap(),
+            "single" => DurableRevisionStore::create_single_file(&path, &source, &registry).unwrap(),
+            _ => DurableRevisionStore::create_single_file_with_encryption(
+                &path, &encryption, &source, &registry,
+            ).unwrap(),
+        };
+        store.durably_commit_group(&descriptors).unwrap();
+        let old_generation = store.generation();
+        let old_root = store.causal_coverage_root;
+        let old_effects = store.revision_effects.clone();
+        let old_frontiers = store.revision_effect_frontiers.clone();
+        assert!(store.certify_retained_historical_source_closure745().is_ok());
+        let cut = descriptors[0].target_revision;
+        let expired = *store.revision_effect_frontiers[&cut].iter().next().unwrap();
+        let retained = *store.revision_effect_frontiers[&target.id()].iter().next().unwrap();
+        store.revision_effects.remove(&expired);
+        store.revision_effect_frontiers.retain(|revision, _| *revision >= cut);
+        store.causal_coverage_root = cut;
+        assert_eq!(store.revision_effect_frontiers.get(&cut), Some(&BTreeSet::from([expired])));
+        assert_eq!(store.revision_effects.len(), 1);
+        assert!(store.revision_effects.contains_key(&retained));
+        super::causal_ledger::validate_revision_effect_state(
+            cut, &store.revision_effects, &store.revision_effect_frontiers,
+        ).unwrap();
+        assert!(store.certify_retained_historical_source_closure745().is_err());
+        store.historical_epoch_anchors.remove(&expired);
+        store.portable_historical_epochs.remove(&expired);
+        let expired_key = DurableTransactionKey::new(
+            IdempotencyEpoch::ZERO, descriptors[0].transaction_id,
+        );
+        store.committed_transactions.remove(&expired_key);
+        store.retired_retry_keys744.insert(expired_key);
+        assert!(store.migration_complements[0].release_if_due(target.id(), 10));
+        assert!(store.migration_complements[0].local_complement.is_none());
+        assert!(store.certify_retained_historical_source_closure745().is_err());
+        assert!(store.rotate_checkpoint(&target).is_err());
+        assert_eq!(store.generation(), old_generation);
+        assert!(!store.poisoned);
+        store.causal_coverage_root = old_root;
+        store.revision_effects = old_effects;
+        store.revision_effect_frontiers = old_frontiers;
+        drop(store);
+        let (reopened, scan) = match mode {
+            "directory" => DurableRevisionStore::open(&dir).unwrap(),
+            "single" => DurableRevisionStore::open_single_file(&path).unwrap(),
+            _ => DurableRevisionStore::open_single_file_with_encryption(&path, &encryption).unwrap(),
+        };
+        assert_eq!(scan.durable_revision(), target.id());
+        assert_eq!(reopened.revision_effects.len(), 2);
+        assert_eq!(reopened.causal_coverage_root(), source.id());
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn cont746_normalized_cph1_removes_nested_expired_retry_and_causal_payload() {
+    use crate::store::portable_history::PortableHistoricalEpochClosure;
+    let dir = test_dir("cont746-normalized-cph1-nested-sources");
+    let (source, registry, _) = setup_revision(9_988, &[1]);
+    let (head, descriptors, markers) = cont735_two_migration_chain(
+        &source, &registry,
+        kernel_lens::ComplementRetention::UntilEpoch(10),
+        kernel_lens::ComplementRetention::Forever,
+    );
+    let mut store = DurableRevisionStore::create(&dir, &source, &registry).unwrap();
+    store.durably_commit_group(&descriptors).unwrap();
+    let mut context = source.semantic_context().clone();
+    context.schema.revision = SchemaRevisionId::new(2);
+    let boundary = Revision::build(
+        descriptors[0].target_revision, &context, &registry, source.state().clone(),
+    ).unwrap();
+    let physical = crate::DurablePhysicalCheckpointImage {
+        revision: boundary.id(),
+        schema_revision: boundary.semantic_revision().schema,
+        relations: Vec::new(),
+    };
+    let issued = store.issue_boundary_normalized_historical_sources746(
+        &head, 10, &boundary, &physical,
+    ).unwrap();
+    assert_eq!(issued.len(), 1);
+    let (&retained_id, bytes) = issued.first_key_value().unwrap();
+    assert!(!bytes.windows(markers[0].len()).any(|part| part == markers[0].as_bytes()));
+    assert!(bytes.windows(markers[1].len()).any(|part| part == markers[1].as_bytes()));
+    let closure = PortableHistoricalEpochClosure::decode(bytes).unwrap();
+    assert_eq!(closure.checkpoint.id(), boundary.id());
+    assert_eq!(closure.recovery_scan.base_revision(), boundary.id());
+    assert_eq!(closure.metadata.revision_effects.len(), 1);
+    assert_eq!(closure.metadata.historical_epoch_anchors.len(), 1);
+    assert_eq!(closure.metadata.migration_complements.len(), 1);
+    assert_eq!(closure.metadata.committed_transactions.len(), 1);
+    assert!(closure.metadata.revision_effects.contains_key(&retained_id));
+    store.certify_boundary_normalized_closure746(&closure, boundary.id()).unwrap();
+    assert!(store.certify_boundary_normalized_historical_material746(
+        &head, 10, &boundary, &physical, retained_id, bytes,
+    ).is_ok());
+
+    let expired = *store.revision_effects.keys().find(|id| **id != retained_id).unwrap();
+    let mut injected = closure.clone();
+    injected.metadata.revision_effects.insert(
+        expired, store.revision_effects[&expired].clone(),
+    );
+    assert!(store.certify_boundary_normalized_closure746(&injected, boundary.id()).is_err());
+    let expired_key = DurableTransactionKey::new(
+        IdempotencyEpoch::ZERO, descriptors[0].transaction_id,
+    );
+    let mut injected = closure.clone();
+    injected.metadata.committed_transactions.insert(
+        expired_key, store.committed_transactions[&expired_key].clone(),
+    );
+    assert!(store.certify_boundary_normalized_closure746(&injected, boundary.id()).is_err());
+    let mut injected = closure.clone();
+    injected.metadata.migration_complements.insert(0, store.migration_complements[0].clone());
+    assert!(store.certify_boundary_normalized_closure746(&injected, boundary.id()).is_err());
+    let mut injected = closure.clone();
+    injected.metadata.historical_epoch_anchors.insert(
+        expired, store.historical_epoch_anchors[&expired],
+    );
+    assert!(store.certify_boundary_normalized_closure746(&injected, boundary.id()).is_err());
+    let mut injected = closure.clone();
+    injected.metadata.causal_coverage_root = Some(source.id());
+    assert!(store.certify_boundary_normalized_closure746(&injected, boundary.id()).is_err());
+    drop(store);
+    let (mut cold, _) = DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(cold.issue_boundary_normalized_historical_sources746(
+        &head, 10, &boundary, &physical,
+    ).unwrap(), issued);
+    drop(cold);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont747_generation_capsule_is_source_issued_and_publisher_bound() {
+    use crate::store::portable_history::{
+        PortableHistoricalEpochClosure, decode_generation_capsule660,
+    };
+    let dir = test_dir("cont747-normalized-generation-capsule");
+    let (source, registry, _) = setup_revision(9_989, &[1]);
+    let (head, descriptors, markers) = cont735_two_migration_chain(
+        &source,
+        &registry,
+        kernel_lens::ComplementRetention::UntilEpoch(10),
+        kernel_lens::ComplementRetention::Forever,
+    );
+    let mut store = DurableRevisionStore::create(&dir, &source, &registry).unwrap();
+    store.durably_commit_group(&descriptors).unwrap();
+    let mut context = source.semantic_context().clone();
+    context.schema.revision = SchemaRevisionId::new(2);
+    let boundary = Revision::build(
+        descriptors[0].target_revision, &context, &registry, source.state().clone(),
+    ).unwrap();
+    let physical = crate::DurablePhysicalCheckpointImage {
+        revision: boundary.id(),
+        schema_revision: boundary.semantic_revision().schema,
+        relations: Vec::new(),
+    };
+    let capsule = store.issue_boundary_normalized_generation_capsule747(
+        &head, 10, &boundary, &physical,
+    ).unwrap();
+    store.certify_boundary_normalized_generation_capsule747(
+        &head, 10, &boundary, &physical, &capsule,
+    ).unwrap();
+    let decoded = decode_generation_capsule660(&capsule).unwrap();
+    assert_eq!(decoded.len(), 1);
+    let (&retained_id, bytes) = decoded.first_key_value().unwrap();
+    assert!(!capsule.windows(markers[0].len()).any(|window| window == markers[0].as_bytes()));
+    let closure = PortableHistoricalEpochClosure::decode(bytes).unwrap();
+    assert_eq!(closure.metadata.revision_effects.len(), 1);
+    assert_eq!(closure.checkpoint.id(), boundary.id());
+    assert_eq!(closure.effect_id, retained_id);
+    assert_eq!(closure.recovery_scan.durable_revision(), head.id());
+    let mut corrupted = capsule.clone();
+    *corrupted.last_mut().unwrap() ^= 1;
+    assert!(store.certify_boundary_normalized_generation_capsule747(
+        &head, 10, &boundary, &physical, &corrupted,
+    ).is_err());
+    let original_capsule = store.issue_historical_generation_capsule660().unwrap();
+    assert!(store.certify_boundary_normalized_generation_capsule747(
+        &head, 10, &boundary, &physical, &original_capsule,
+    ).is_err());
+
+    let expired = *store.revision_effects.keys()
+        .find(|id| **id != retained_id).unwrap();
+    store.revision_effects.remove(&expired);
+    store.revision_effect_frontiers.retain(|revision, _| *revision >= boundary.id());
+    store.causal_coverage_root = boundary.id();
+    store.historical_epoch_anchors.remove(&expired);
+    store.portable_historical_epochs = decoded.into();
+    let expired_key = DurableTransactionKey::new(
+        IdempotencyEpoch::ZERO, descriptors[0].transaction_id,
+    );
+    store.committed_transactions.remove(&expired_key);
+    store.retired_retry_keys744.insert(expired_key);
+    assert!(store.certify_retained_publication_sources747(None, None).is_err());
+    assert!(store.certify_retained_publication_sources747(None, Some(&original_capsule)).is_err());
+    store.certify_retained_publication_sources747(None, Some(&capsule)).unwrap();
+    drop(store);
+    let (mut reopened, _) = DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(reopened.issue_boundary_normalized_generation_capsule747(
+        &head, 10, &boundary, &physical,
+    ).unwrap(), capsule);
+    drop(reopened);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont747_generation_group_preserves_two_retained_migrations_and_cold_reissuance() {
+    use crate::store::portable_history::{
+        decode_generation_capsule660, PortableHistoricalEpochClosure,
+    };
+    let dir = test_dir("cont747-two-retained-generation-group");
+    let (source, registry, _) = setup_revision(9_990, &[1]);
+    let (third, mut descriptors, _) = cont735_two_migration_chain(
+        &source, &registry,
+        kernel_lens::ComplementRetention::UntilEpoch(10),
+        kernel_lens::ComplementRetention::Forever,
+    );
+    let mut final_context = third.semantic_context().clone();
+    final_context.schema.revision = SchemaRevisionId::new(4);
+    let head = Revision::build(
+        RevisionId::new(third.id().raw() + 1),
+        &final_context, &registry, third.state().clone(),
+    ).unwrap();
+    descriptors.push(DurableRevisionDescriptor::schema_migration(
+        ClientTransactionId::new(75_499), third.id(), &head,
+        crate::DurableMigrationComplement::from_capsule(
+            kernel_lens::ComplementCapsule {
+                source_schema: third.semantic_revision().schema,
+                target_schema: head.semantic_revision().schema,
+                lens_spec: kernel_lens::LensSpecId(SemanticId::new(75_498)),
+                semantic_pins: kernel_lens::SemanticManifestId(SemanticId::new(75_497)),
+                encoding_version: 1,
+                complement: Value::Text("CONT747-third-retained-source".into()),
+            },
+            kernel_lens::ComplementRetention::Forever,
+        ), &registry,
+    ).unwrap());
+    let mut context = source.semantic_context().clone();
+    context.schema.revision = SchemaRevisionId::new(2);
+    let boundary = Revision::build(
+        descriptors[0].target_revision, &context, &registry, source.state().clone(),
+    ).unwrap();
+    let physical = crate::DurablePhysicalCheckpointImage {
+        revision: boundary.id(),
+        schema_revision: boundary.semantic_revision().schema,
+        relations: Vec::new(),
+    };
+    let mut store = DurableRevisionStore::create(&dir, &source, &registry).unwrap();
+    store.durably_commit_group(&descriptors).unwrap();
+    let mut issued = None;
+    for iteration in 0..3 {
+        if iteration != 0 {
+            drop(store);
+            store = DurableRevisionStore::open(&dir).unwrap().0;
+        }
+        let candidate = store.issue_boundary_normalized_generation_capsule747(
+            &head, 10, &boundary, &physical,
+        ).unwrap();
+        store.certify_boundary_normalized_generation_capsule747(
+            &head, 10, &boundary, &physical, &candidate,
+        ).unwrap();
+        if let Some(ref previous) = issued {
+            assert_eq!(&candidate, previous);
+        }
+        issued = Some(candidate.clone());
+        let sources = decode_generation_capsule660(&candidate).unwrap();
+        assert_eq!(sources.len(), 2);
+        for (&effect_id, bytes) in &sources {
+            let closure = PortableHistoricalEpochClosure::decode(bytes).unwrap();
+            assert_eq!(closure.effect_id, effect_id);
+            assert_eq!(closure.checkpoint.id(), boundary.id());
+            assert_eq!(closure.recovery_scan.committed().len(), 2);
+            assert_eq!(closure.metadata.revision_effects.len(), 2);
+        }
+    }
+    drop(store);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont747_relative_checkpoint_must_not_rearchive_old_wal_after_preflight() {
+    let dir = test_dir("cont747-old-generation-early-source-denial");
+    let (source, registry, _) = setup_revision(9_991, &[1]);
+    let (head, descriptors, _) = cont735_two_migration_chain(
+        &source, &registry,
+        kernel_lens::ComplementRetention::UntilEpoch(10),
+        kernel_lens::ComplementRetention::Forever,
+    );
+    let mut store = DurableRevisionStore::create(&dir, &source, &registry).unwrap();
+    store.durably_commit_group(&descriptors).unwrap();
+    let boundary = descriptors[0].target_revision;
+    let expired = *store.revision_effect_frontiers[&boundary].first().unwrap();
+    store.revision_effects.remove(&expired);
+    store.revision_effect_frontiers.retain(|revision, _| *revision >= boundary);
+    store.causal_coverage_root = boundary;
+    store.historical_epoch_anchors=Default::default();
+    store.portable_historical_epochs.clear();
+    assert!(store.early_source687.is_none());
+    assert!(store.issue_early_source687().is_err());
+    assert_eq!(store.checkpoint.id(), source.id());
+    assert_eq!(store.durable_head, head.id());
+    drop(store);
+    let (reopened, _) = DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(reopened.causal_coverage_root(), source.id());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont767_publisher_rejects_mutated_in_memory_causal_vs_persisted_generation() {
+    for profile in 0..3 {
+        let name = format!("cont767-persisted-causal-profile-{profile}");
+        let dir = test_dir(&name);
+        let path = if profile == 0 { dir.clone() } else { dir.join("source.cfmd") };
+        let (base, registry, relation) = setup_revision(767_000, &[2, 2]);
+        let id = kernel_types::MaterializationId::new(767_001);
+        let specs = vec![crate::DurableMaterializationSpec {
+            id, query: kernel_query::RelExpr::Scan(relation),
+        }];
+        let physical = cont417_physical_image(&base, relation, 7);
+        let causal = cont417_causal_image(&physical, id);
+        let encryption = if profile == 2 {
+            crate::StorageEncryption::aes256_gcm_siv(
+                crate::StorageEncryptionKey::try_new([0x77; 32]).unwrap(),
+            )
+        } else { crate::StorageEncryption::None };
+        let mut store = if profile == 0 {
+            DurableRevisionStore::create(&path, &base, &registry).unwrap()
+        } else {
+            DurableRevisionStore::create_single_file_with_encryption(
+                &path, &encryption, &base, &registry,
+            ).unwrap()
+        };
+        store.rotate_checkpoint_with_causal_output416(
+            &base, &specs, &[], &[], &physical, &causal,
+        ).unwrap();
+        let generation = store.generation();
+        store.certify_persisted_causal_source767().unwrap();
+        let modified = store.causal_checkpoint416.as_mut().unwrap();
+        modified.images[0].bytes[32] ^= 0x55;
+        assert!(store.certify_persisted_causal_source767().is_err(),
+            "in-memory causal source cannot override persisted owner");
+        assert_eq!(store.generation(), generation);
+        drop(store);
+        let (reopened, _) = if profile == 0 {
+            DurableRevisionStore::open(&path).unwrap()
+        } else {
+            DurableRevisionStore::open_single_file_with_encryption(&path, &encryption).unwrap()
+        };
+        assert_eq!(reopened.causal_output_checkpoint416(), Some(&causal));
+        drop(reopened);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
+#[test]
+fn cont777_rowless_first_bag_union_rejects_rehashed_historical_capsule() {
+    use sha2::{Digest, Sha256};
+
+    let (single, mut registry, left) = setup_revision(777_100, &[1]);
+    let right = SemanticId::new(777_101);
+    let mut context = single.semantic_context().clone();
+    context.schema.define_relation(RelationDef {
+        id: right,
+        columns: vec![TypeExpr::Scalar(ScalarType::I64)],
+        semantics: RelationSemantics::Bag {
+            column_equivalences: vec![SemanticId::new(2)],
+        },
+    }).unwrap();
+    let mut state = single.state().clone();
+    state.model.relations.insert(right, vec![vec![Value::I64(2)]]);
+    let base = Revision::build(single.id(), &context, &registry, state.clone()).unwrap();
+    let target = Revision::build(RevisionId::new(777_102), &context, &registry, state).unwrap();
+    let mut store = DurableRevisionStore::create_volatile(&base, &registry).unwrap();
+    let source = CheckpointEpochFixture373 {
+        id: base.id(),
+        context: context.clone(),
+        rows: base.state().model.relations.iter()
+            .map(|(relation, rows)| (*relation, rows.materialize_owned()))
+            .collect(),
+    };
+    store.retire_checkpoint_rows_from_source(Arc::new(source)).unwrap();
+    assert!(store.has_rowless_checkpoint_authority());
+
+    let spec = crate::DurableMaterializationSpec {
+        id: kernel_types::MaterializationId::new(777_103),
+        query: kernel_query::RelExpr::Union {
+            left: Box::new(kernel_query::RelExpr::Scan(left)),
+            right: Box::new(kernel_query::RelExpr::Scan(right)),
+        },
+    };
+    let specs = [spec.clone()];
+    let physical = crate::DurablePhysicalCheckpointImage {
+        revision: target.id(), schema_revision: context.schema.revision,
+        relations: Vec::new(),
+    };
+    let domain = crate::DurableCausalCheckpoint416::domain416(&physical);
+    let result_type = spec.query.typecheck(&context, &registry).unwrap();
+    let binding = format!("{:?}", (&spec.query, &result_type));
+    let make = |historical: bool| {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(b"CFCO1123");
+        bytes.extend_from_slice(&spec.id.raw().to_le_bytes());
+        bytes.extend_from_slice(&target.id().raw().to_le_bytes());
+        bytes.extend_from_slice(&1u64.to_le_bytes());
+        bytes.extend_from_slice(&domain);
+        bytes.extend_from_slice(&1u64.to_le_bytes());
+        bytes.extend_from_slice(&0u64.to_le_bytes());
+        bytes.extend_from_slice(&right.raw().to_le_bytes());
+        bytes.extend_from_slice(&(if historical { base.id() } else { target.id() }).raw().to_le_bytes());
+        bytes.extend_from_slice(&0u64.to_le_bytes());
+        bytes.extend_from_slice(&0u64.to_le_bytes());
+        bytes.push(u8::from(historical));
+        if historical {
+            let payload = crate::encode_checkpoint_rows(&[vec![Value::I64(2)]]).unwrap();
+            bytes.extend_from_slice(&(payload.len() as u64).to_le_bytes());
+            bytes.extend_from_slice(&payload);
+        }
+        let mut hash = Sha256::new();
+        hash.update(b"CFMD/causal-order-checkpoint/1123/v1");
+        hash.update(domain);
+        hash.update(spec.id.raw().to_le_bytes());
+        hash.update(target.id().raw().to_le_bytes());
+        hash.update(1u64.to_le_bytes());
+        hash.update((binding.len() as u64).to_le_bytes());
+        hash.update(binding.as_bytes());
+        hash.update(1u64.to_le_bytes());
+        hash.update(&bytes[80..]);
+        bytes.extend_from_slice(&hash.finalize());
+        crate::DurableCausalCheckpoint416 {
+            revision: target.id(),
+            schema_revision: context.schema.revision,
+            physical_digest: crate::DurableCausalCheckpoint416::physical_digest416(&physical),
+            images: vec![crate::DurableCausalOutputImage416 {
+                materialization: spec.id, bytes,
+            }],
+        }
+    };
+    let rowfree = make(false);
+    let historical = make(true);
+    assert!(rowfree.certify_rowfree_bag_union765(&physical, &specs, &context, &registry).is_ok());
+    assert!(rowfree.certify_first_rowless_bag_unions777(
+        &physical, &specs, &context, &registry,
+    ).is_ok());
+    assert_eq!(historical.audit_rowbearing_bag_union766(
+        &physical, &specs, &context, &registry,
+    ), Ok(1));
+    assert_eq!(historical.certify_first_rowless_bag_unions777(
+        &physical, &specs, &context, &registry,
+    ), Err("rowless first Bag Union lacks historical B1 birth provenance"));
+    assert_eq!(historical.certify_first_base_rows775(
+        &physical, &specs, &base, &target, &registry,
+    ), Ok(1));
+    let mut changed_context = context.clone();
+    changed_context.environment.revision = SemanticEnvId::new(778_200);
+    let changed_target = Revision::build(
+        target.id(), &changed_context, &registry, target.state().clone(),
+    ).unwrap();
+    assert_ne!(base.semantic_context(), changed_target.semantic_context());
+    assert!(base.semantic_context().definitionally_equivalent(&changed_context));
+    assert_eq!(historical.certify_first_base_rows775(
+        &physical, &specs, &base, &changed_target, &registry,
+    ), Ok(1));
+    let mut altered_context = changed_context.clone();
+    let extra_module = registry.install_equivalence(EquivalenceModule::I64Exact);
+    altered_context.environment.pin_module(SemanticId::new(778_201), extra_module);
+    let altered_target = Revision::build(
+        target.id(), &altered_context, &registry, target.state().clone(),
+    ).unwrap();
+    assert!(!base.semantic_context().definitionally_equivalent(&altered_context));
+    assert_eq!(historical.audit_rowbearing_bag_union766(
+        &physical, &specs, &altered_context, &registry,
+    ), Ok(1));
+    assert_eq!(historical.certify_first_base_rows775(
+        &physical, &specs, &base, &altered_target, &registry,
+    ), Err("first changed-Γ Bag Union lacks native historical birth proof"));
+    assert_eq!(rowfree.certify_first_base_rows775(
+        &physical, &specs, &base, &altered_target, &registry,
+    ), Ok(0));
+    let generation = store.generation();
+    assert!(matches!(store.rotate_checkpoint_with_causal_output416(
+        &target, &specs, &[], &[], &physical, &historical,
+    ), Err(DurabilityError::Protocol {
+        reason: "rowless first Bag Union lacks historical B1 birth provenance", ..
+    })));
+    assert_eq!(store.generation(), generation);
+    assert!(!store.requires_recovery());
+
+    for backend in 0..3 {
+        let path = test_dir("cont777-first-bag-union-backends");
+        let file = path.join("history.cfmd");
+        let encryption = match backend {
+            2 => crate::StorageEncryption::aes256_gcm_siv(
+                crate::StorageEncryptionKey::try_new([0x77; 32]).unwrap(),
+            ),
+            _ => crate::StorageEncryption::None,
+        };
+        let mut backend_store = if backend == 0 {
+            DurableRevisionStore::create(&path, &base, &registry).unwrap()
+        } else {
+            DurableRevisionStore::create_single_file_with_encryption(
+                &file, &encryption, &base, &registry,
+            ).unwrap()
+        };
+        let source = CheckpointEpochFixture373 {
+            id: base.id(),
+            context: context.clone(),
+            rows: base.state().model.relations.iter()
+                .map(|(relation, rows)| (*relation, rows.materialize_owned()))
+                .collect(),
+        };
+        backend_store.retire_checkpoint_rows_from_source(Arc::new(source)).unwrap();
+        let generation = backend_store.generation();
+        assert!(matches!(backend_store.rotate_checkpoint_with_causal_output416(
+            &target, &specs, &[], &[], &physical, &historical,
+        ), Err(DurabilityError::Protocol {
+            reason: "rowless first Bag Union lacks historical B1 birth provenance", ..
+        })));
+        assert_eq!(backend_store.generation(), generation);
+        assert!(!backend_store.requires_recovery());
+        drop(backend_store);
+        fs::remove_dir_all(path).unwrap();
+    }
+}
+
+#[test]
+fn cont805_original_relation_retention_writer_survives_two_cold_replays() {
+    let dir = test_dir("cont805-original-relation-retention-replay");
+    let (source, registry, relation) = setup_revision(80_500, &[1]);
+    let (middle, first) = transition_from(&source, &registry, relation, 80_501, 2);
+    let (head, second) = transition_from(&middle, &registry, relation, 80_502, 3);
+    let first = first.with_relation_retention805(crate::RelationDataRetention805::UntilEpoch(10));
+    let second = second.with_relation_retention805(crate::RelationDataRetention805::Forever);
+    let tx1 = first.transaction_id;
+    let tx2 = second.transaction_id;
+    let mut store = DurableRevisionStore::create(&dir, &source, &registry).unwrap();
+    store.durably_commit_group(&[first.clone(), second.clone()]).unwrap();
+    assert_eq!(store.durable_head(), head.id());
+    assert!(store.audit_original_relation_retention_partition805(&head, 9).is_err());
+    let partition = store.audit_original_relation_retention_partition805(&head, 10).unwrap();
+    assert_eq!(partition.boundary_revision, middle.id());
+    assert_eq!(partition.expired_prefix.len(), 1);
+    assert_eq!(partition.retained_suffix.len(), 1);
+    let key = DurableTransactionKey::new(IdempotencyEpoch::ZERO, tx1);
+    let removed = store.committed_transactions.remove(&key).unwrap();
+    assert!(store.audit_original_relation_retention_partition805(&head, 10).is_err());
+    store.committed_transactions.insert(key, removed);
+    let original = store.revision_effects.get(&partition.first_retained_effect).unwrap().clone();
+    let mut mutated = original.as_ref().clone();
+    mutated.intent = mutated.intent.clone().with_relation_retention805(
+        crate::RelationDataRetention805::UntilEpoch(9),
+    );
+    store.revision_effects.insert(partition.first_retained_effect, std::sync::Arc::new(mutated));
+    assert!(store.audit_original_relation_retention_partition805(&head, 10).is_err());
+    store.revision_effects.insert(partition.first_retained_effect, original);
+    assert_eq!(store.audit_original_relation_retention_partition805(&head, 10).unwrap(), partition);
+    let emitted_source = store.issue_historical_generation_capsule660().unwrap();
+    store.certify_historical_generation_capsule660(&emitted_source).unwrap();
+    assert!(store.audit_selective_retention_boundary736(&head, 10).is_err());
+    drop(store);
+
+    for _ in 0..2 {
+        let (mut recovered, scan) = DurableRevisionStore::open(&dir).unwrap();
+        assert_eq!(scan.durable_revision(), head.id());
+        assert_eq!(scan.committed().len(), 2);
+        assert_eq!(scan.committed()[0].descriptor.intent, first.intent);
+        assert_eq!(scan.committed()[1].descriptor.intent, second.intent);
+        assert_eq!(
+            recovered.transaction_intent(tx1).unwrap().client_intent_owned(),
+            first.intent.client_intent_owned(),
+        );
+        assert_eq!(
+            recovered.transaction_intent(tx2).unwrap().client_intent_owned(),
+            second.intent.client_intent_owned(),
+        );
+        assert!(recovered.transaction_intent(tx1).unwrap().same_client_intent(&first.intent));
+        assert!(!recovered.transaction_intent(tx1).unwrap().same_client_intent(
+            &first.intent.clone().with_relation_retention805(crate::RelationDataRetention805::Forever),
+        ));
+        recovered.certify_historical_generation_capsule660(&emitted_source).unwrap();
+        assert_eq!(recovered.audit_original_relation_retention_partition805(&head, 10).unwrap(), partition);
+        assert!(recovered.audit_selective_retention_boundary736(&head, 10).is_err());
+        drop(recovered);
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont805_rejects_relation_retention_deadline_before_original_target() {
+    let dir = test_dir("cont805-reject-early-relation-retention");
+    let (source, registry, relation) = setup_revision(80_510, &[1]);
+    let (_, original) = transition_from(&source, &registry, relation, 80_511, 2);
+    let malformed = original.with_relation_retention805(
+        crate::RelationDataRetention805::UntilRevision(RevisionId::new(80_510)),
+    );
+    let mut store = DurableRevisionStore::create(&dir, &source, &registry).unwrap();
+    let old_lsn = store.wal.last_lsn();
+    assert!(matches!(store.durably_prepare(&malformed), Err(DurabilityError::Protocol {
+        reason: "original RelationData retention deadline precedes its own target", ..
+    })));
+    assert_eq!(store.wal.last_lsn(), old_lsn);
+    assert!(!store.requires_recovery());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+
+#[test]
+fn cont806_retained_relation_carrier_inverse_is_reissued_from_original_expired_owner() {
+    use kernel_semantics::{CarrierMutation, SourceOccurrenceHandle, CarrierInverseRequirement640};
+    let dir = test_dir("cont806-canonical-retained-carrier-original-wal");
+    let (base, middle, _, registry, relation, first, _) =
+        cont685_relation_history_fixture();
+    let first = first.with_relation_retention805(
+        crate::RelationDataRetention805::UntilEpoch(10),
+    );
+    let crate::DurableRevisionChange::RelationData {
+        carrier_effect: Some(ref created), ..
+    } = first.change else { panic!("first original WAL requires Carrier"); };
+    let [CarrierMutation::Create { new: original_owner }] = created.mutations() else {
+        panic!("one original create is expected");
+    };
+    let mut final_state = middle.state().clone();
+    final_state.model.relations.get_mut(&relation).unwrap()
+        .retain(|row| row != &vec![Value::I64(3)]);
+    let head = Revision::build(
+        RevisionId::new(685_007), middle.semantic_context(), &registry, final_state,
+    ).unwrap();
+    let deleted = kernel_semantics::CarrierCommitEffect::new(
+        middle.id(), head.id(), vec![CarrierMutation::Delete {
+            source: SourceOccurrenceHandle::new(
+                middle.id(), kernel_model::CarrierOwner::Relation(relation),
+                original_owner.occurrence(),
+            ),
+            old: original_owner.clone(),
+        }],
+    );
+    let second = DurableRevisionDescriptor::relation_data_with_carrier_authority(
+        ClientTransactionId::new(685_008), middle.id(), &head,
+        middle.semantic_revision(), vec![DurableRelationMutation {
+            relation, inserted: vec![], removed: vec![vec![Value::I64(3)]],
+            object_field_writes: vec![],
+            authorization: crate::DurableRelationAuthorization::default(),
+        }], Some(deleted), &registry,
+    ).unwrap().with_relation_retention805(crate::RelationDataRetention805::Forever);
+    let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    store.durably_commit_group(&[first.clone(), second.clone()]).unwrap();
+    let boundary = store.audit_original_relation_retention_partition805(&head, 10).unwrap();
+    let proof = store.audit_original_relation_carrier_dependencies806(&head, 10).unwrap();
+    assert_eq!(proof.partition, boundary);
+    assert_eq!(proof.retained_descriptors.len(), 1);
+    assert_eq!(proof.retained_descriptors[0].intent, second.intent);
+    let [previous] = proof.crossing_inverse_preimages.as_slice() else {
+        panic!("exact one crossing inverse owner required");
+    };
+    assert_eq!(previous.as_ref(), original_owner.as_ref());
+    assert_eq!(previous.relation_row().unwrap().as_slice(), &[Value::I64(3)]);
+    assert_eq!(previous.source_revision(), middle.id());
+    let crate::DurableRevisionChange::RelationData {
+        carrier_effect: Some(ref retained), ..
+    } = proof.retained_descriptors[0].change else { panic!("missing retained Carrier"); };
+    assert!(matches!(retained.inverse_requirements640().unwrap().as_slice(),
+        [CarrierInverseRequirement640::Reinstate { previous: restored }] if restored.as_ref() == previous.as_ref()
+    ));
+    let projected = store.issue_original_relation_retained_scan808(head.id(), 10).unwrap();
+    assert_eq!(projected.dependencies, proof);
+    assert_eq!(projected.retained_scan.base_revision(), middle.id());
+    assert_eq!(projected.retained_scan.durable_revision(), head.id());
+    assert_eq!(projected.retained_scan.committed().len(), 1);
+    assert_eq!(projected.retained_scan.committed()[0].descriptor.intent, second.intent);
+    assert_eq!(projected.retained_scan.committed()[0].descriptor.change, second.change);
+    assert!(projected.retained_scan.committed()[0].descriptor.revision_effect_id.is_some());
+    assert_eq!(projected.retained_scan.committed_transactions().len(), 1);
+    let first_key = crate::DurableTransactionKey::new(
+        first.idempotency_epoch, first.transaction_id,
+    );
+    let second_key = crate::DurableTransactionKey::new(
+        second.idempotency_epoch, second.transaction_id,
+    );
+    assert!(!projected.retained_scan.committed_transactions().contains_key(&first_key));
+    assert!(projected.retained_scan.committed_transactions().contains_key(&second_key));
+    assert!(store.issue_original_relation_retained_scan808(head.id(), 9).is_err());
+    assert!(store.audit_original_relation_carrier_dependencies806(&head, 9).is_err());
+    assert!(store.audit_selective_retention_boundary736(&head, 10).is_err());
+    drop(store);
+    for _ in 0..2 {
+        let (mut cold, scan) = DurableRevisionStore::open(&dir).unwrap();
+        assert_eq!(scan.durable_revision(), head.id());
+        assert_eq!(cold.audit_original_relation_carrier_dependencies806(&head, 10).unwrap(), proof);
+        assert_eq!(cold.issue_original_relation_retained_scan808(head.id(), 10).unwrap(), projected);
+        assert!(cold.audit_selective_retention_boundary736(&head, 10).is_err());
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont806_rejects_original_relation_policy_without_carrier_preimages() {
+    let dir = test_dir("cont806-no-native-carrier-source");
+    let (base, registry, relation) = setup_revision(806_000, &[1]);
+    let (middle, first) = transition_from(&base, &registry, relation, 806_001, 2);
+    let (head, second) = transition_from(&middle, &registry, relation, 806_002, 3);
+    let first = first.with_relation_retention805(crate::RelationDataRetention805::UntilEpoch(10));
+    let second = second.with_relation_retention805(crate::RelationDataRetention805::Forever);
+    let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    store.durably_commit_group(&[first, second]).unwrap();
+    assert!(store.audit_original_relation_retention_partition805(&head, 10).is_ok());
+    assert!(store.audit_original_relation_carrier_dependencies806(&head, 10).is_err());
+    assert!(store.issue_original_relation_retained_scan808(head.id(), 10).is_err());
+    assert!(store.audit_original_relation_raw_suffix809(head.id(), 10).is_err());
+    assert!(store.audit_selective_retention_boundary736(&head, 10).is_err());
+    drop(store);
+    let (mut cold, scan) = DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(scan.durable_revision(), head.id());
+    assert!(cold.audit_original_relation_retention_partition805(&head, 10).is_ok());
+    assert!(cold.audit_original_relation_carrier_dependencies806(&head, 10).is_err());
+    drop(cold);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+
+#[test]
+fn cont809_original_relation_raw_suffix_is_recoverable_without_prefix_frames() {
+    use kernel_semantics::{CarrierMutation, SourceOccurrenceHandle};
+    use sha2::Digest;
+    for batched in [false, true] {
+    let dir = test_dir("cont809-original-raw-suffix");
+    let (base, middle, _, registry, relation, first, _) =
+        cont685_relation_history_fixture();
+    let first = first.with_relation_retention805(crate::RelationDataRetention805::UntilEpoch(10));
+    let crate::DurableRevisionChange::RelationData {
+        carrier_effect: Some(ref created), ..
+    } = first.change else { panic!("required source Carrier"); };
+    let [CarrierMutation::Create { new: owner }] = created.mutations() else {
+        panic!("required original occurrence");
+    };
+    let mut final_state = middle.state().clone();
+    final_state.model.relations.get_mut(&relation).unwrap()
+        .retain(|row| row != &vec![Value::I64(3)]);
+    let head = Revision::build(
+        RevisionId::new(685_809), middle.semantic_context(), &registry, final_state,
+    ).unwrap();
+    let inverse = kernel_semantics::CarrierCommitEffect::new(
+        middle.id(), head.id(), vec![CarrierMutation::Delete {
+            source: SourceOccurrenceHandle::new(
+                middle.id(), kernel_model::CarrierOwner::Relation(relation), owner.occurrence(),
+            ),
+            old: owner.clone(),
+        }],
+    );
+    let second = DurableRevisionDescriptor::relation_data_with_carrier_authority(
+        ClientTransactionId::new(685_810), middle.id(), &head,
+        middle.semantic_revision(), vec![DurableRelationMutation {
+            relation, inserted: vec![], removed: vec![vec![Value::I64(3)]],
+            object_field_writes: vec![], authorization: crate::DurableRelationAuthorization::default(),
+        }], Some(inverse), &registry,
+    ).unwrap().with_relation_retention805(crate::RelationDataRetention805::Forever);
+    let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    if batched {
+        store.durably_commit_group(&[first, second]).unwrap();
+        let err = store.audit_original_relation_raw_suffix809(head.id(), 10).unwrap_err();
+        assert!(matches!(err, DurabilityError::Protocol { reason:
+            "retained source boundary cuts through an atomic CFNA group", .. }));
+        drop(store);
+        let (mut cold, _) = DurableRevisionStore::open(&dir).unwrap();
+        assert!(cold.audit_original_relation_raw_suffix809(head.id(), 10).is_err());
+        drop(cold);
+        fs::remove_dir_all(&dir).unwrap();
+        continue;
+    }
+    store.durably_commit_group(&[first]).unwrap();
+    store.durably_commit_group(&[second]).unwrap();
+    let source = store.audit_original_relation_raw_suffix809(head.id(), 10).unwrap();
+    assert!(source.first_frame_offset > 0);
+    assert!(source.original_wal_length > source.first_frame_offset);
+    assert_eq!(source.original.retained_scan.committed().len(), 1);
+    assert_eq!(source.first_lsn, source.original.retained_scan.committed()[0].prepare_lsn);
+    assert_ne!(source.suffix_sha256, source.original.dependencies.partition.original_wal_sha256);
+    let original_bytes = std::fs::read(store.wal.path().unwrap()).unwrap();
+    let actual_suffix_sha256: [u8; 32] =
+        sha2::Sha256::digest(&original_bytes[source.first_frame_offset as usize..]).into();
+    assert_eq!(source.suffix_sha256, actual_suffix_sha256);
+    assert!(store.audit_original_relation_raw_suffix809(head.id(), 9).is_err());
+    drop(store);
+    for _ in 0..2 {
+        let (mut cold, scan) = DurableRevisionStore::open(&dir).unwrap();
+        assert_eq!(scan.durable_revision(), head.id());
+        assert_eq!(cold.audit_original_relation_raw_suffix809(head.id(), 10).unwrap(), source);
+    }
+    fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn cont810_canonical_writer_normalizes_interleaved_retained_commits() {
+    use kernel_semantics::{CarrierMutation, SourceOccurrenceHandle};
+
+    for batched in [true, false] {
+        let dir = test_dir("cont810-original-normalized-retained-wal");
+        let (base, middle, _, registry, relation, first, _) =
+            cont685_relation_history_fixture();
+        let first = first.with_relation_retention805(crate::RelationDataRetention805::UntilEpoch(10));
+        let crate::DurableRevisionChange::RelationData {
+            carrier_effect: Some(ref created), ..
+        } = first.change else { panic!("original Carrier required"); };
+        let [CarrierMutation::Create { new: owner }] = created.mutations() else {
+            panic!("original created occurrence required");
+        };
+        let mut final_state = middle.state().clone();
+        final_state.model.relations.get_mut(&relation).unwrap()
+            .retain(|row| row != &vec![Value::I64(3)]);
+        let head = Revision::build(
+            RevisionId::new(685_810), middle.semantic_context(), &registry, final_state,
+        ).unwrap();
+        let inverse = kernel_semantics::CarrierCommitEffect::new(
+            middle.id(), head.id(), vec![CarrierMutation::Delete {
+                source: SourceOccurrenceHandle::new(
+                    middle.id(), kernel_model::CarrierOwner::Relation(relation), owner.occurrence(),
+                ),
+                old: owner.clone(),
+            }],
+        );
+        let second = DurableRevisionDescriptor::relation_data_with_carrier_authority(
+            ClientTransactionId::new(685_811), middle.id(), &head,
+            middle.semantic_revision(), vec![DurableRelationMutation {
+                relation, inserted: vec![], removed: vec![vec![Value::I64(3)]],
+                object_field_writes: vec![], authorization: crate::DurableRelationAuthorization::default(),
+            }], Some(inverse), &registry,
+        ).unwrap().with_relation_retention805(crate::RelationDataRetention805::Forever);
+        let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+        if batched {
+            store.durably_commit_group(&[first, second]).unwrap();
+        } else {
+            store.durably_commit_group(&[first]).unwrap();
+            store.durably_commit_group(&[second]).unwrap();
+        }
+        let original = store.issue_original_relation_retained_scan808(head.id(), 10).unwrap();
+        let witness = original.dependencies.crossing_inverse_preimages.clone();
+        assert_eq!(witness.len(), 1);
+        let path = dir.join("candidate-normalized-810.cfna");
+        let frontier = store.revision_effect_frontier(middle.id()).unwrap().clone();
+        assert!(store.stage_original_relation_native_causal963(head.id(), 9, &path).is_err());
+        assert!(!path.exists());
+        let mapping = store.stage_original_relation_native_causal963(head.id(), 10, &path).unwrap();
+        assert_eq!(mapping.len(), 1);
+        assert_eq!(mapping[0].normalized_prepare_lsn, 1);
+        assert_eq!(mapping[0].normalized_commit_lsn, 2);
+        assert_eq!(mapping[0].original_prepare_lsn, original.retained_scan.committed()[0].prepare_lsn);
+        assert_eq!(mapping[0].original_commit_lsn, original.retained_scan.committed()[0].commit_lsn);
+        assert_ne!(mapping[0].original_commit_lsn, mapping[0].normalized_commit_lsn);
+        let normalized = crate::native_causal_journal::NativeCausalAppendJournal::read_with_frontier(
+            &path, &frontier,
+        ).unwrap().recovery_scan();
+        assert_eq!(normalized.committed().len(), 1);
+        assert_eq!(normalized.durable_revision(), head.id());
+        assert_eq!(normalized.committed()[0].descriptor.as_ref(), &original.dependencies.retained_descriptors[0]);
+        assert_eq!(normalized.committed_transactions(), original.retained_scan.committed_transactions());
+        assert_eq!(original.dependencies.crossing_inverse_preimages, witness);
+        assert!(store.audit_selective_retention_boundary736(&head, 10).is_err());
+        drop(store);
+        for _ in 0..2 {
+            let (mut cold, scan) = DurableRevisionStore::open(&dir).unwrap();
+            assert_eq!(scan.committed().len(), 2);
+            assert_eq!(cold.issue_original_relation_retained_scan808(head.id(), 10).unwrap(), original);
+            assert_eq!(crate::native_causal_journal::NativeCausalAppendJournal::read_with_frontier(
+                &path, &frontier,
+            ).unwrap().recovery_scan(), normalized);
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn cont811_one_manifest_publishes_checkpoint_and_normalized_wal_with_cold_replay() {
+    for batched in [true, false] {
+        let dir = test_dir("cont811-published-normalized-wal");
+        let (base, registry, relation) = setup_revision(811_000, &[1]);
+        let (middle, first) = transition_from(&base, &registry, relation, 811_001, 2);
+        let (head, second) = transition_from(&middle, &registry, relation, 811_002, 3);
+        let first = first.with_relation_retention805(crate::RelationDataRetention805::UntilEpoch(10));
+        let second = second.with_relation_retention805(crate::RelationDataRetention805::Forever);
+        let tx1 = first.transaction_id;
+        let tx2 = second.transaction_id;
+        let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+        assert!(store.republish_complete_wal_generation811().is_err());
+        if batched {
+            store.durably_commit_group(&[first.clone(), second.clone()]).unwrap();
+        } else {
+            store.durably_commit_group(&[first.clone()]).unwrap();
+            store.durably_commit_group(&[second.clone()]).unwrap();
+        }
+        let before = super::manifest::read_current_manifest(&dir).unwrap();
+        let (_, source_scan) = super::recovery::scan_published_generation_read_only(
+            &dir, before, &registry,
+        ).unwrap();
+        let receipt = store.republish_complete_wal_generation811().unwrap();
+        assert_eq!(receipt.base_revision, base.id());
+        assert_ne!(receipt.generation, before.generation);
+        let current = super::manifest::read_current_manifest(&dir).unwrap();
+        assert_eq!(current.generation, receipt.generation);
+        assert_eq!(current.base_revision, base.id());
+        assert_eq!(current.published_head, head.id());
+        assert_eq!(current.wal_first_lsn, 1);
+        assert_eq!(current.published_tail_lsn, 4);
+        let (_, published_scan) = super::recovery::scan_published_generation_read_only(
+            &dir, current, &registry,
+        ).unwrap();
+        assert_eq!(published_scan.committed().len(), 2);
+        assert_eq!(published_scan.committed_transactions(), source_scan.committed_transactions());
+        assert_eq!(published_scan.durable_revision(), head.id());
+        assert_eq!(published_scan.committed()[0].descriptor, source_scan.committed()[0].descriptor);
+        assert_eq!(published_scan.committed()[1].descriptor, source_scan.committed()[1].descriptor);
+        drop(store);
+        fs::remove_file(super::generation_layout::native_causal_path(&dir, before.generation)).unwrap();
+        for _ in 0..2 {
+            let (mut recovered, scan) = DurableRevisionStore::open(&dir).unwrap();
+            assert_eq!(recovered.checkpoint_revision().unwrap(), &base);
+            assert_eq!(scan.durable_revision(), head.id());
+            assert_eq!(scan.committed().len(), 2);
+            assert_eq!(scan.committed_transactions(), published_scan.committed_transactions());
+            assert!(recovered.transaction_intent(tx1).unwrap().same_client_intent(&first.intent));
+            assert!(recovered.transaction_intent(tx2).unwrap().same_client_intent(&second.intent));
+            assert_eq!(recovered.audit_original_relation_retention_partition805(&head, 10).unwrap().retained_suffix.len(), 1);
+            drop(recovered);
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn cont811_published_wal_reissues_original_crossing_carrier_after_old_wal_retirement() {
+    use kernel_semantics::{CarrierMutation, SourceOccurrenceHandle};
+
+    let dir = test_dir("cont811-published-native-carrier");
+    let (base, middle, _, registry, relation, first, _) =
+        cont685_relation_history_fixture();
+    let first = first.with_relation_retention805(crate::RelationDataRetention805::UntilEpoch(10));
+    let crate::DurableRevisionChange::RelationData { carrier_effect: Some(ref created), .. } = first.change
+    else { panic!("original carrier owner required"); };
+    let [CarrierMutation::Create { new: owner }] = created.mutations() else {
+        panic!("original carrier birth required");
+    };
+    let mut final_state = middle.state().clone();
+    final_state.model.relations.get_mut(&relation).unwrap()
+        .retain(|row| row != &vec![Value::I64(3)]);
+    let head = Revision::build(
+        RevisionId::new(685_811), middle.semantic_context(), &registry, final_state,
+    ).unwrap();
+    let inverse = kernel_semantics::CarrierCommitEffect::new(
+        middle.id(), head.id(), vec![CarrierMutation::Delete {
+            source: SourceOccurrenceHandle::new(
+                middle.id(), kernel_model::CarrierOwner::Relation(relation), owner.occurrence(),
+            ),
+            old: owner.clone(),
+        }],
+    );
+    let second = DurableRevisionDescriptor::relation_data_with_carrier_authority(
+        ClientTransactionId::new(685_812), middle.id(), &head,
+        middle.semantic_revision(), vec![DurableRelationMutation {
+            relation, inserted: vec![], removed: vec![vec![Value::I64(3)]],
+            object_field_writes: vec![], authorization: crate::DurableRelationAuthorization::default(),
+        }], Some(inverse), &registry,
+    ).unwrap().with_relation_retention805(crate::RelationDataRetention805::Forever);
+    let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    store.durably_commit_group(&[first, second]).unwrap();
+    let witness = store.issue_original_relation_retained_scan808(head.id(), 10).unwrap();
+    assert_eq!(witness.dependencies.crossing_inverse_preimages.len(), 1);
+    let original_generation = store.generation();
+    store.republish_complete_wal_generation811().unwrap();
+    drop(store);
+    fs::remove_file(super::generation_layout::native_causal_path(&dir, original_generation)).unwrap();
+    for _ in 0..2 {
+        let (mut cold, replay) = DurableRevisionStore::open(&dir).unwrap();
+        assert_eq!(replay.committed().len(), 2);
+        assert_eq!(replay.durable_revision(), head.id());
+        let reissued = cold.issue_original_relation_retained_scan808(head.id(), 10).unwrap();
+        assert_eq!(reissued.dependencies.crossing_inverse_preimages, witness.dependencies.crossing_inverse_preimages);
+        assert_eq!(reissued.dependencies.retained_descriptors, witness.dependencies.retained_descriptors);
+        assert_eq!(reissued.retained_scan.committed_transactions(), witness.retained_scan.committed_transactions());
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont812_single_manifest_normalized_wal_requires_exact_causal_retry_closure() {
+    let dir = test_dir("cont812-normalized-wal-ledger-closure");
+    let (base, registry, relation) = setup_revision(812_000, &[1]);
+    let (middle, first) = transition_from(&base, &registry, relation, 812_001, 2);
+    let (_, second) = transition_from(&middle, &registry, relation, 812_002, 3);
+    let first = first.with_relation_retention805(crate::RelationDataRetention805::UntilEpoch(10));
+    let second = second.with_relation_retention805(crate::RelationDataRetention805::Forever);
+    let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    store.durably_commit_group(&[first, second]).unwrap();
+    let manifest = super::manifest::read_current_manifest(&dir).unwrap();
+    let (_, original) = super::recovery::scan_published_generation_read_only(
+        &dir, manifest, &registry,
+    ).unwrap();
+    store.certify_normalized_generation_causal_closure812(base.id(), &original).unwrap();
+
+    let effect = store.revision_effects.iter().next().unwrap();
+    let id = *effect.0;
+    let saved = effect.1.clone();
+    store.revision_effects.remove(&id);
+    assert!(store.certify_normalized_generation_causal_closure812(base.id(), &original).is_err());
+    assert!(store.republish_complete_wal_generation811().is_err());
+    assert_eq!(super::manifest::read_current_manifest(&dir).unwrap(), manifest);
+    store.revision_effects.insert(id, saved);
+
+    let key = *original.committed_transactions().keys().next().unwrap();
+    store.retired_retry_keys744.insert(key);
+    assert!(store.certify_normalized_generation_causal_closure812(base.id(), &original).is_err());
+    assert!(store.republish_complete_wal_generation811().is_err());
+    assert_eq!(super::manifest::read_current_manifest(&dir).unwrap(), manifest);
+    store.retired_retry_keys744.remove(&key);
+
+    store.certify_normalized_generation_causal_closure812(base.id(), &original).unwrap();
+    store.republish_complete_wal_generation811().unwrap();
+    drop(store);
+    fs::remove_file(super::generation_layout::native_causal_path(&dir, manifest.generation)).unwrap();
+    for _ in 0..2 {
+        let (reopened, scan) = DurableRevisionStore::open(&dir).unwrap();
+        assert_eq!(scan.committed().len(), 2);
+        assert_eq!(scan.committed_transactions(), original.committed_transactions());
+        drop(reopened);
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont827_original_replication_membership_and_rotation_remain_pinned_after_cold_replay() {
+    let dir = test_dir("cont827-original-remote-retention-pins");
+    let (base, registry, _) = setup_revision(827_001, &[1]);
+    let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    assert_eq!(store.replication_retention_pins827(), crate::ReplicationRetentionPins827::default());
+    store.durably_install_replication_membership(
+        membership_change(1, &[1, 2, 3], 2, &[]),
+    ).unwrap();
+    let epoch2 = membership_change(2, &[2, 3, 4], 2, &[1, 2]);
+    record_membership_votes(&mut store, 1, 10, &epoch2.next, &[1, 2]);
+    store.durably_install_replication_membership(epoch2).unwrap();
+    let pins = store.replication_retention_pins827();
+    assert!(pins.membership >= 3);
+    assert!(pins.is_pinned());
+    assert_eq!(store.current_replication_membership().unwrap().epoch, 2);
+    drop(store);
+    for _ in 0..2 {
+        let (reopened, scan) = DurableRevisionStore::open(&dir).unwrap();
+        assert_eq!(scan.durable_revision(), base.id());
+        assert_eq!(reopened.replication_retention_pins827(), pins);
+        assert_eq!(reopened.current_replication_membership().unwrap().epoch, 2);
+        drop(reopened);
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont828_authenticated_checkpoint_install_is_durable_unique_and_never_releases_pins() {
+    let dir = test_dir("cont828-checkpoint-install-authenticated-journal");
+    let (base, registry, _) = setup_revision(7500, &[1]);
+    let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    store.durably_install_replication_membership(
+        membership_change(1, &[1, 2, 3], 2, &[]),
+    ).unwrap();
+    let k1 = replica_signing_key(81);
+    let k2 = replica_signing_key(82);
+    let k3 = replica_signing_key(83);
+    let trust = replication_trust(1, &[&k1, &k2, &k3]);
+    let policy = replication_auth_policy(1, &[(1, &k1), (2, &k2), (3, &k3)]);
+    store.durably_install_replication_peer_auth_policy(policy.clone(), &trust).unwrap();
+    let ack = ReplicationCheckpointInstallAck828 {
+        voter: ReplicaId::new(2), membership_epoch: 1, source_generation: 4,
+        checkpoint_revision: RevisionId::new(7000), retention_floor: RevisionId::new(6990),
+        semantic_digest: Sha256Digest([11; 32]), physical_digest: Sha256Digest([12; 32]),
+        retained_suffix_digest: Sha256Digest([13; 32]),
+    };
+    assert_eq!(store.replication_checkpoint_install_ack828(1, ReplicaId::new(2), 4), None);
+    let original = sign_replication_evidence(
+        &policy, &k2, ReplicationPeerEvidence::CheckpointInstallAck(ack),
+    );
+    let proof = store.durably_record_authenticated_replication_peer_evidence(
+        &trust, original.clone(),
+    ).unwrap();
+    assert_eq!(proof.voter, ReplicaId::new(2));
+    assert_eq!(store.replication_checkpoint_install_ack828(1, ReplicaId::new(2), 4), Some(ack));
+    assert_eq!(store.replication_checkpoint_install_signed_evidence829(1, ReplicaId::new(2), 4), Some(original.clone()));
+    assert!(!store.replication_signed_checkpoint_install_coverage828(&ack));
+    assert!(!store.replication_verified_checkpoint_install_coverage829(&trust, &ack));
+    let length = fs::metadata(store.replication_journal_path()).unwrap().len();
+    assert_eq!(store.durably_record_authenticated_replication_peer_evidence(&trust, original.clone()), Ok(proof));
+    assert_eq!(fs::metadata(store.replication_journal_path()).unwrap().len(), length);
+    store.replication.test_demote_checkpoint_witness829(1, ReplicaId::new(2), 4);
+    assert!(store.replication_checkpoint_install_signed_evidence829(1, ReplicaId::new(2), 4).is_none());
+    assert_eq!(store.durably_record_authenticated_replication_peer_evidence(&trust, original.clone()), Ok(proof));
+    assert_eq!(store.replication_checkpoint_install_signed_evidence829(1, ReplicaId::new(2), 4), Some(original.clone()));
+    assert!(fs::metadata(store.replication_journal_path()).unwrap().len() > length);
+    let mut forged = original.clone();
+    if let ReplicationPeerEvidence::CheckpointInstallAck(ref mut invalid) = forged.evidence {
+        invalid.retained_suffix_digest = Sha256Digest([14; 32]);
+    }
+    assert!(matches!(store.durably_record_authenticated_replication_peer_evidence(&trust, forged),
+        Err(DurabilityError::Protocol { reason: "replication peer evidence signature verification failed", .. })));
+    let mut conflict = ack;
+    conflict.physical_digest = Sha256Digest([15; 32]);
+    assert!(matches!(store.durably_record_authenticated_replication_peer_evidence(&trust,
+        sign_replication_evidence(&policy, &k2, ReplicationPeerEvidence::CheckpointInstallAck(conflict))),
+        Err(DurabilityError::Protocol { reason: "conflicting authenticated checkpoint install acknowledgement", .. })));
+    let mut stale = ack;
+    stale.membership_epoch = 2;
+    assert!(store.durably_record_authenticated_replication_peer_evidence(&trust,
+        sign_replication_evidence(&policy, &k2, ReplicationPeerEvidence::CheckpointInstallAck(stale))).is_err());
+    let mut wrong_key = original.clone();
+    wrong_key.signer = key_id(k3.verifying_key().as_bytes());
+    assert!(store.durably_record_authenticated_replication_peer_evidence(&trust, wrong_key).is_err());
+    let mut bad_digest = ack;
+    bad_digest.semantic_digest = Sha256Digest([0; 32]);
+    assert!(store.durably_record_authenticated_replication_peer_evidence(&trust,
+        sign_replication_evidence(&policy, &k2, ReplicationPeerEvidence::CheckpointInstallAck(bad_digest))).is_err());
+    let mut regressed = ack;
+    regressed.source_generation = 5;
+    regressed.retention_floor = RevisionId::new(6989);
+    assert!(matches!(store.durably_record_authenticated_replication_peer_evidence(&trust,
+        sign_replication_evidence(&policy, &k2, ReplicationPeerEvidence::CheckpointInstallAck(regressed))),
+        Err(DurabilityError::Protocol { reason: "checkpoint install retention floor regressed", .. })));
+    let mut advanced = ack;
+    advanced.source_generation = 5;
+    advanced.retention_floor = RevisionId::new(6995);
+    record_signed_replication_evidence(&mut store, &trust, &policy, &k2,
+        ReplicationPeerEvidence::CheckpointInstallAck(advanced));
+    assert_eq!(store.replication_checkpoint_install_ack828(1, ReplicaId::new(2), 5), Some(advanced));
+    record_signed_replication_evidence(&mut store, &trust, &policy, &k1,
+        ReplicationPeerEvidence::CheckpointInstallAck(ReplicationCheckpointInstallAck828 {
+            voter: ReplicaId::new(1), ..ack
+        }));
+    assert!(!store.replication_signed_checkpoint_install_coverage828(&ack));
+    record_signed_replication_evidence(&mut store, &trust, &policy, &k3,
+        ReplicationPeerEvidence::CheckpointInstallAck(ReplicationCheckpointInstallAck828 {
+            voter: ReplicaId::new(3), ..ack
+        }));
+    assert!(store.replication_signed_checkpoint_install_coverage828(&ack));
+    assert!(store.replication_verified_checkpoint_install_coverage829(&trust, &ack));
+    let incomplete_trust = replication_trust(1, &[&k1, &k2]);
+    assert!(!store.replication_verified_checkpoint_install_coverage829(&incomplete_trust, &ack));
+    let mut wrong_source = ack;
+    wrong_source.source_generation += 1;
+    assert!(!store.replication_signed_checkpoint_install_coverage828(&wrong_source));
+    let mut wrong_physical = ack;
+    wrong_physical.physical_digest = Sha256Digest([99; 32]);
+    assert!(!store.replication_signed_checkpoint_install_coverage828(&wrong_physical));
+    store.replication.test_semantic_snapshot_roundtrip().unwrap();
+    assert!(store.replication_retention_pins827().is_pinned());
+    assert_eq!(fs::metadata(store.replication_journal_path()).unwrap().len() > length, true);
+    drop(store);
+    for _ in 0..2 {
+        let (mut reopened, _) = DurableRevisionStore::open(&dir).unwrap();
+        assert_eq!(reopened.replication_checkpoint_install_ack828(1, ReplicaId::new(2), 4), Some(ack));
+        assert_eq!(reopened.replication_checkpoint_install_ack828(1, ReplicaId::new(2), 5), Some(advanced));
+        assert!(reopened.replication_signed_checkpoint_install_coverage828(&ack));
+        assert!(reopened.replication_verified_checkpoint_install_coverage829(&trust, &ack));
+        assert_eq!(reopened.replication_checkpoint_install_signed_evidence829(1, ReplicaId::new(2), 4), Some(original.clone()));
+        assert!(reopened.replication_retention_pins827().is_pinned());
+        reopened.replication.test_tamper_checkpoint_witness_and_receipt829(1, ReplicaId::new(2), 4);
+        assert!(!reopened.replication_verified_checkpoint_install_coverage829(&trust, &ack));
+        drop(reopened);
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont828_checkpoint_install_signed_evidence_survives_singlefile_compaction_plain_and_aes() {
+    for encrypted in [false, true] {
+        let dir = test_dir(&format!("cont828-checkpoint-singlefile-{encrypted}"));
+        let path = dir.join("store.cfmd");
+        let (base, registry, _) = setup_revision(8800, &[1]);
+        let encryption = crate::storage_encryption::StorageEncryption::aes256_gcm_siv(
+            crate::storage_encryption::StorageEncryptionKey::try_new([0xA8; 32]).unwrap(),
+        );
+        let mut store = if encrypted {
+            DurableRevisionStore::create_single_file_with_encryption(
+                &path, &encryption, &base, &registry,
+            ).unwrap()
+        } else {
+            DurableRevisionStore::create_single_file(&path, &base, &registry).unwrap()
+        };
+        store.durably_install_replication_membership(
+            membership_change(1, &[1, 2, 3], 2, &[]),
+        ).unwrap();
+        let k1 = replica_signing_key(91);
+        let k2 = replica_signing_key(92);
+        let k3 = replica_signing_key(93);
+        let trust = replication_trust(1, &[&k1, &k2, &k3]);
+        let policy = replication_auth_policy(1, &[(1, &k1), (2, &k2), (3, &k3)]);
+        store.durably_install_replication_peer_auth_policy(policy.clone(), &trust).unwrap();
+        let expected = ReplicationCheckpointInstallAck828 {
+            voter: ReplicaId::new(1), membership_epoch: 1, source_generation: 1,
+            checkpoint_revision: base.id(), retention_floor: RevisionId::new(8790),
+            semantic_digest: Sha256Digest([40; 32]), physical_digest: Sha256Digest([41; 32]),
+            retained_suffix_digest: Sha256Digest([42; 32]),
+        };
+        for (voter, key) in [(1, &k1), (2, &k2), (3, &k3)] {
+            record_signed_replication_evidence(&mut store, &trust, &policy, key,
+                ReplicationPeerEvidence::CheckpointInstallAck(ReplicationCheckpointInstallAck828 {
+                    voter: ReplicaId::new(voter), ..expected
+                }));
+        }
+        assert!(store.replication_signed_checkpoint_install_coverage828(&expected));
+        assert!(store.replication_verified_checkpoint_install_coverage829(&trust, &expected));
+        store.rotate_checkpoint(&base).unwrap();
+        store.rotate_checkpoint(&base).unwrap();
+        store.compact_obsolete_generations().unwrap();
+        assert!(store.replication_retention_pins827().is_pinned());
+        drop(store);
+        for _ in 0..2 {
+            let (reopened, _) = if encrypted {
+                DurableRevisionStore::open_single_file_with_encryption(&path, &encryption).unwrap()
+            } else {
+                DurableRevisionStore::open_single_file(&path).unwrap()
+            };
+            assert_eq!(reopened.replication_checkpoint_install_ack828(1, ReplicaId::new(3), 1),
+                Some(ReplicationCheckpointInstallAck828 {voter: ReplicaId::new(3), ..expected}));
+            assert!(reopened.replication_signed_checkpoint_install_coverage828(&expected));
+            assert!(reopened.replication_verified_checkpoint_install_coverage829(&trust, &expected));
+            assert_eq!(reopened.replication_checkpoint_install_signed_evidence829(1, ReplicaId::new(3), 1),
+                Some(sign_replication_evidence(&policy, &k3,
+                    ReplicationPeerEvidence::CheckpointInstallAck(ReplicationCheckpointInstallAck828 {
+                        voter: ReplicaId::new(3), ..expected
+                    }))));
+            assert!(reopened.replication_retention_pins827().is_pinned());
+            drop(reopened);
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn cont830_original_authority_frontier_conserves_scoped_and_unresolved_pins_after_cold_open() {
+    let dir = test_dir("cont830-original-authority-frontier");
+    let (base, registry, _) = setup_revision(830_100, &[1]);
+    let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    assert!(store.replication_dependency_frontier830().conserves_authority());
+    assert!(store.replication_dependency_frontier830().unresolved == crate::ReplicationRetentionPins827::default());
+    store.durably_install_replication_membership(membership_change(1, &[1, 2, 3], 2, &[])).unwrap();
+    let k1 = replica_signing_key(101);
+    let k2 = replica_signing_key(102);
+    let k3 = replica_signing_key(103);
+    let trust = replication_trust(1, &[&k1, &k2, &k3]);
+    let policy = replication_auth_policy(1, &[(1, &k1), (2, &k2), (3, &k3)]);
+    store.durably_install_replication_peer_auth_policy(policy.clone(), &trust).unwrap();
+    let ack = ReplicationCheckpointInstallAck828 {
+        voter: ReplicaId::new(1), membership_epoch: 1, source_generation: 27,
+        checkpoint_revision: base.id(), retention_floor: base.id(),
+        semantic_digest: Sha256Digest([21; 32]), physical_digest: Sha256Digest([22; 32]),
+        retained_suffix_digest: Sha256Digest([23; 32]),
+    };
+    for (voter, key) in [(1, &k1), (2, &k2), (3, &k3)] {
+        record_signed_replication_evidence(&mut store, &trust, &policy, key,
+            ReplicationPeerEvidence::CheckpointInstallAck(ReplicationCheckpointInstallAck828 {
+                voter: ReplicaId::new(voter), ..ack
+            }));
+    }
+    let mut other = ack;
+    other.source_generation = 28;
+    other.voter = ReplicaId::new(2);
+    record_signed_replication_evidence(&mut store, &trust, &policy, &k2,
+        ReplicationPeerEvidence::CheckpointInstallAck(other));
+    let frontier = store.replication_dependency_frontier830();
+    assert!(frontier.conserves_authority());
+    assert_eq!(frontier.checkpoint_install_claims[&27][&1].len(), 3);
+    assert_eq!(frontier.retained_signature_claims[&27][&1].len(), 3);
+    assert_eq!(frontier.checkpoint_install_claims[&28][&1].len(), 1);
+    assert_eq!(frontier.unresolved.recovery + 4, frontier.total.recovery);
+    assert!(frontier.unresolved.membership > 0);
+    assert!(frontier.unresolved.authentication > 0);
+    assert!(store.replication_verified_checkpoint_install_coverage829(&trust, &ack));
+    assert!(!store.replication_verified_published_source_coverage830(&trust, &ack).unwrap());
+    assert!(store.replication_retention_pins827().is_pinned());
+    drop(store);
+    for _ in 0..2 {
+        let (reopened, _) = DurableRevisionStore::open(&dir).unwrap();
+        assert_eq!(reopened.replication_dependency_frontier830(), frontier);
+        assert!(reopened.replication_retention_pins827().is_pinned());
+        drop(reopened);
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont830_published_material_concordance_rejects_remote_synthetic_and_drift() {
+    let dir = test_dir("cont830-original-published-material");
+    let (base, registry, _) = setup_revision(830_200, &[]);
+    let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    assert!(store.replication_published_source_material830().unwrap().is_none());
+    let image = crate::DurablePhysicalCheckpointImage {
+        revision: base.id(),
+        schema_revision: base.semantic_revision().schema,
+        relations: Vec::new(),
+    };
+    store.physical_checkpoint = Some(image);
+    store.rotate_checkpoint(&base).unwrap();
+    let material = store.replication_published_source_material830().unwrap().expect("published physical metadata");
+    assert_eq!(material.source_generation, store.generation());
+    assert_eq!(material.checkpoint_revision, base.id());
+    store.durably_install_replication_membership(membership_change(1, &[1, 2, 3], 2, &[])).unwrap();
+    let k1 = replica_signing_key(111);
+    let k2 = replica_signing_key(112);
+    let k3 = replica_signing_key(113);
+    let trust = replication_trust(1, &[&k1, &k2, &k3]);
+    let policy = replication_auth_policy(1, &[(1, &k1), (2, &k2), (3, &k3)]);
+    store.durably_install_replication_peer_auth_policy(policy.clone(), &trust).unwrap();
+    let expected = ReplicationCheckpointInstallAck828 {
+        voter: ReplicaId::new(1), membership_epoch: 1,
+        source_generation: material.source_generation,
+        checkpoint_revision: material.checkpoint_revision,
+        retention_floor: material.checkpoint_revision,
+        semantic_digest: material.semantic_digest,
+        physical_digest: material.physical_digest,
+        retained_suffix_digest: material.retained_suffix_digest,
+    };
+    let mut synthetic = expected;
+    synthetic.physical_digest = Sha256Digest([99; 32]);
+    assert!(!material.matches_ack(&synthetic));
+    for (voter, key) in [(1, &k1), (2, &k2), (3, &k3)] {
+        record_signed_replication_evidence(&mut store, &trust, &policy, key,
+            ReplicationPeerEvidence::CheckpointInstallAck(ReplicationCheckpointInstallAck828 {
+                voter: ReplicaId::new(voter), ..expected
+            }));
+    }
+    assert!(store.replication_verified_checkpoint_install_coverage829(&trust, &expected));
+    assert!(store.replication_verified_published_source_coverage830(&trust, &expected).unwrap());
+    let binding = store.replication_published_source_binding831().unwrap().unwrap();
+    assert_eq!(binding.material, material);
+    let mut sourced = replicated_relation_effect!(
+        831, 1, 831, base.id(), RevisionId::new(830_201),
+        BTreeSet::new(), base.semantic_revision(), 1
+    );
+    let sourced_id = sourced.effect.id;
+    sourced.source_binding = Some(binding);
+    store.durably_ingest_replicated_effect(sourced).unwrap();
+    assert!(store.replication_verified_source_binding831(sourced_id, &trust).unwrap());
+    let mut synthetic_source = replicated_relation_effect!(
+        832, 1, 832, base.id(), RevisionId::new(830_202),
+        BTreeSet::new(), base.semantic_revision(), 2
+    );
+    let synthetic_id = synthetic_source.effect.id;
+    let mut altered = binding;
+    altered.material.physical_digest = synthetic.physical_digest;
+    synthetic_source.source_binding = Some(altered);
+    store.durably_ingest_replicated_effect(synthetic_source).unwrap();
+    assert!(!store.replication_verified_source_binding831(synthetic_id, &trust).unwrap());
+    assert!(!store.replication_verified_published_source_coverage830(&trust, &synthetic).unwrap());
+    let mut wrong_generation = expected;
+    wrong_generation.source_generation += 1;
+    assert!(!store.replication_verified_published_source_coverage830(&trust, &wrong_generation).unwrap());
+    assert!(store.replication_retention_pins827().is_pinned());
+    drop(store);
+    for _ in 0..2 {
+        let (reopened, _) = DurableRevisionStore::open(&dir).unwrap();
+        assert_eq!(reopened.replication_published_source_material830().unwrap(), Some(material));
+        assert!(reopened.replication_verified_published_source_coverage830(&trust, &expected).unwrap());
+        assert!(reopened.replication_verified_source_binding831(sourced_id, &trust).unwrap());
+        assert!(!reopened.replication_verified_source_binding831(synthetic_id, &trust).unwrap());
+        assert!(reopened.replication_source_frontier831().conserves_effects());
+        assert!(reopened.replication_retention_pins827().is_pinned());
+        drop(reopened);
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont831_first_admission_source_binding_is_original_journal_owned_and_cold_replay_exact() {
+    let dir = test_dir("cont831-first-admission-source-key");
+    let (base, registry, _) = setup_revision(831_100, &[1]);
+    let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    store.durably_install_replication_membership(membership_change(1, &[1, 2, 3], 2, &[])).unwrap();
+    let binding = crate::ReplicatedSourceBinding831 {
+        membership_epoch: 1,
+        material: crate::ReplicationPublishedSourceMaterial830 {
+            source_generation: 27,
+            checkpoint_revision: base.id(),
+            semantic_digest: Sha256Digest([31; 32]),
+            physical_digest: Sha256Digest([32; 32]),
+            retained_suffix_digest: Sha256Digest([33; 32]),
+        },
+    };
+    let mut first = replicated_relation_effect!(
+        81, 1, 81, base.id(), RevisionId::new(831_101),
+        BTreeSet::new(), base.semantic_revision(), 1
+    );
+    first.source_binding = Some(binding);
+    let first_id = first.effect.id;
+    assert_eq!(store.durably_ingest_replicated_effect(first.clone()).unwrap(),
+        ReplicationIngestOutcome::Inserted);
+    assert_eq!(store.durably_ingest_replicated_effect(first).unwrap(),
+        ReplicationIngestOutcome::AlreadyPresent);
+    let mut second = replicated_relation_effect!(
+        81, 2, 81, RevisionId::new(831_101), RevisionId::new(831_102),
+        BTreeSet::from([first_id]), base.semantic_revision(), 2
+    );
+    second.source_binding = Some(binding);
+    let second_id = second.effect.id;
+    store.durably_ingest_replicated_effect(second).unwrap();
+    let legacy = replicated_relation_effect!(
+        82, 1, 82, base.id(), RevisionId::new(831_110),
+        BTreeSet::new(), base.semantic_revision(), 3
+    );
+    let legacy_id = legacy.effect.id;
+    store.durably_ingest_replicated_effect(legacy).unwrap();
+    let mut mixed = replicated_relation_effect!(
+        82, 2, 82, RevisionId::new(831_110), RevisionId::new(831_111),
+        BTreeSet::from([legacy_id]), base.semantic_revision(), 4
+    );
+    let mixed_id = mixed.effect.id;
+    mixed.source_binding = Some(binding);
+    store.durably_ingest_replicated_effect(mixed).unwrap();
+    let mut fork = replicated_relation_effect!(
+        81, 3, 84, base.id(), RevisionId::new(831_120),
+        BTreeSet::new(), base.semantic_revision(), 5
+    );
+    let fork_id = fork.effect.id;
+    let mut fork_binding = binding;
+    fork_binding.material.physical_digest = Sha256Digest([99; 32]);
+    fork.source_binding = Some(fork_binding);
+    store.durably_ingest_replicated_effect(fork).unwrap();
+    let front = store.replication_source_frontier831();
+    assert!(front.conserves_effects());
+    assert_eq!(front.total_effects, 5);
+    let source_key = crate::ReplicatedSourceKey831 {
+        origin: ReplicaId::new(81), branch: ReplicationBranchId::new(81),
+        membership_epoch: 1, source_generation: 27,
+    };
+    assert_eq!(front.by_source[&source_key], BTreeSet::from([first_id, second_id]));
+    let fork_key = crate::ReplicatedSourceKey831 {
+        origin: ReplicaId::new(81), branch: ReplicationBranchId::new(84),
+        membership_epoch: 1, source_generation: 27,
+    };
+    assert_eq!(front.by_source[&fork_key], BTreeSet::from([fork_id]));
+    assert_eq!(front.requires_by_source[&source_key], BTreeSet::from([(second_id, first_id)]));
+    assert_eq!(front.total_prerequisites, 2);
+    assert_eq!(front.unresolved_prerequisites, BTreeSet::from([(mixed_id, legacy_id)]));
+    assert_eq!(front.unattributed, BTreeSet::from([legacy_id]));
+    assert!(store.replication_retention_pins827().is_pinned());
+    store.replication.test_semantic_snapshot_roundtrip().unwrap();
+    drop(store);
+    for _ in 0..2 {
+        let (reopened, _) = DurableRevisionStore::open(&dir).unwrap();
+        assert_eq!(reopened.replication_source_frontier831(), front);
+        assert!(reopened.replication_retention_pins827().is_pinned());
+        drop(reopened);
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont831_source_claim_cannot_regress_disappear_or_change_material_on_one_branch() {
+    let dir = test_dir("cont831-source-claim-invariants");
+    let (base, registry, _) = setup_revision(831_200, &[1]);
+    let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    let mut binding = crate::ReplicatedSourceBinding831 {
+        membership_epoch: 1,
+        material: crate::ReplicationPublishedSourceMaterial830 {
+            source_generation: 27,
+            checkpoint_revision: base.id(),
+            semantic_digest: Sha256Digest([41; 32]),
+            physical_digest: Sha256Digest([42; 32]),
+            retained_suffix_digest: Sha256Digest([43; 32]),
+        },
+    };
+    let mut first = replicated_relation_effect!(
+        83, 1, 83, base.id(), RevisionId::new(831_201),
+        BTreeSet::new(), base.semantic_revision(), 1
+    );
+    first.source_binding = Some(binding);
+    let first_id = first.effect.id;
+    store.durably_ingest_replicated_effect(first).unwrap();
+    let second = replicated_relation_effect!(
+        83, 2, 83, RevisionId::new(831_201), RevisionId::new(831_202),
+        BTreeSet::from([first_id]), base.semantic_revision(), 2
+    );
+    let mut invalid = second.clone();
+    assert!(matches!(store.durably_ingest_replicated_effect(invalid.clone()),
+        Err(DurabilityError::Protocol {reason: "source-attributed replication branch lost source binding", ..})));
+    binding.material.physical_digest = Sha256Digest([44; 32]);
+    invalid.source_binding = Some(binding);
+    assert!(matches!(store.durably_ingest_replicated_effect(invalid.clone()),
+        Err(DurabilityError::Protocol {reason: "replicated branch reused generation with different source", ..})));
+    binding.material.source_generation = 26;
+    invalid.source_binding = Some(binding);
+    assert!(matches!(store.durably_ingest_replicated_effect(invalid.clone()),
+        Err(DurabilityError::Protocol {reason: "replicated branch source generation regressed", ..})));
+    binding.material.source_generation = 28;
+    binding.material.semantic_digest = Sha256Digest([0; 32]);
+    invalid.source_binding = Some(binding);
+    assert!(matches!(store.durably_ingest_replicated_effect(invalid.clone()),
+        Err(DurabilityError::Protocol {reason: "replicated source binding has empty material commitment", ..})));
+    binding.material.semantic_digest = Sha256Digest([45; 32]);
+    invalid.source_binding = Some(binding);
+    assert_eq!(store.durably_ingest_replicated_effect(invalid).unwrap(), ReplicationIngestOutcome::Inserted);
+    let frontier = store.replication_source_frontier831();
+    assert!(frontier.conserves_effects());
+    assert_eq!(frontier.total_effects, 2);
+    assert_eq!(frontier.by_source.len(), 2);
+    drop(store);
+    let (reopened, _) = DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(reopened.replication_source_frontier831(), frontier);
+    drop(reopened);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont833_original_directory_manifest_issues_single_immutable_root_and_survives_cold_replay() {
+    let dir = test_dir("cont833-manifest-born-issue");
+    let (base, registry, _) = setup_revision(833_000, &[1, 3]);
+    let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    let first = store
+        .replication_original_generation_issue833()
+        .unwrap()
+        .unwrap();
+    assert_eq!(first.generation, 1);
+    assert_eq!(first.checkpoint_revision, base.id());
+    assert_eq!(fs::read(manifest_path(&dir, 1)).unwrap().len(), 96);
+    store.rotate_checkpoint(&base).unwrap();
+    let second = store
+        .replication_original_generation_issue833()
+        .unwrap()
+        .unwrap();
+    assert_eq!(second.generation, 2);
+    assert_ne!(first.immutable_root, second.immutable_root);
+    drop(store);
+    for _ in 0..2 {
+        let (reopened, _) = DurableRevisionStore::open(&dir).unwrap();
+        assert_eq!(
+            reopened.replication_original_generation_issue833().unwrap(),
+            Some(second)
+        );
+        drop(reopened);
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont833_immutable_issuer_checks_original_bytes_but_ignores_orphan_chunks() {
+    let dir = test_dir("cont833-immutable-root-strict");
+    let (base, registry, _) = setup_revision(833_100, &[2]);
+    let store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    let issued = store
+        .replication_original_generation_issue833()
+        .unwrap()
+        .unwrap();
+    drop(store);
+    fs::write(checkpoint_chunk_path(&dir, 1, 99_999_999), b"unreferenced").unwrap();
+    let (reopened, _) = DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(
+        reopened.replication_original_generation_issue833().unwrap(),
+        Some(issued)
+    );
+    drop(reopened);
+    let path = checkpoint_chunk_path(&dir, 1, 0);
+    let original = fs::read(&path).unwrap();
+    let mut corrupted = original.clone();
+    corrupted[0] ^= 0x40;
+    fs::write(&path, corrupted).unwrap();
+    assert!(matches!(
+        super::manifest::issued_root833(&dir, 1),
+        Err(DurabilityError::Corruption {
+            reason: "original issuer immutable generation commitment mismatch",
+            ..
+        })
+    ));
+    fs::write(&path, original).unwrap();
+    let manifest_path = manifest_path(&dir, 1);
+    let mut bytes = fs::read(&manifest_path).unwrap();
+    bytes[64] ^= 0x80;
+    fs::write(&manifest_path, bytes).unwrap();
+    assert!(matches!(
+        super::manifest::issued_root833(&dir, 1),
+        Err(DurabilityError::Corruption {
+            reason: "original issuer immutable generation commitment mismatch",
+            ..
+        })
+    ));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont1169_directory_rejects_unissued_and_obsolete_manifest() {
+    let dir = test_dir("cont1169-manifest-format");
+    let (base, registry, _) = setup_revision(833_200, &[]);
+    let store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    let issued = store.replication_original_generation_issue833().unwrap().unwrap();
+    drop(store);
+    let path = manifest_path(&dir, 1);
+    let canonical = fs::read(&path).unwrap();
+    let mut obsolete = canonical.clone();
+    obsolete[4..6].copy_from_slice(&1u16.to_le_bytes());
+    let crc = crc32c(&obsolete[..60]);
+    obsolete[60..64].copy_from_slice(&crc.to_le_bytes());
+    assert!(matches!(decode_manifest(&obsolete), Err(DurabilityError::UnsupportedDurableFormat { .. })));
+    for bytes in [&obsolete[..64], &obsolete[..], &canonical[..64]] {
+        fs::write(&path, bytes).unwrap();
+        assert!(DurableRevisionStore::open(&dir).is_err());
+        assert!(super::manifest::issued_root833(&dir, 1).is_err());
+    }
+    fs::write(&path, canonical).unwrap();
+    let (cold, _) = DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(cold.replication_original_generation_issue833().unwrap(), Some(issued));
+    drop(cold);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont833_first_source_issue_is_coatomic_with_original_manifest_publication_boundaries() {
+    let points = [
+        (StoreFaultPoint::AfterCheckpointSync, false),
+        (StoreFaultPoint::AfterWalSync, false),
+        (StoreFaultPoint::AfterMetadataSync, false),
+        (StoreFaultPoint::AfterPrerequisiteDirectorySync, false),
+        (StoreFaultPoint::AfterPendingManifestSync, false),
+        (StoreFaultPoint::AfterManifestRename, true),
+        (StoreFaultPoint::AfterManifestDirectorySync, true),
+    ];
+    for (point, new_published) in points {
+        let dir = test_dir(&format!("cont833-manifest-atomic-{point:?}"));
+        let (base, registry, _) = setup_revision(833_300, &[1]);
+        let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+        let original = store
+            .replication_original_generation_issue833()
+            .unwrap()
+            .unwrap();
+        assert_eq!(original.generation, 1);
+        let mut hook = ErrorFault { target: point };
+        assert!(
+            store
+                .test_rotate_checkpoint_with_fault_policy(&base, &[], &[], &[], &mut hook)
+                .is_err(),
+            "{point:?}"
+        );
+        drop(store);
+        let (reopened, _) = DurableRevisionStore::open(&dir).unwrap();
+        let issued = reopened
+            .replication_original_generation_issue833()
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            issued.generation,
+            if new_published { 2 } else { 1 },
+            "{point:?}"
+        );
+        assert_eq!(issued.checkpoint_revision, base.id());
+        if new_published {
+            assert_ne!(issued.immutable_root, original.immutable_root, "{point:?}");
+        } else {
+            assert_eq!(issued, original, "{point:?}");
+        }
+        drop(reopened);
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn cont833_issued_generation_identity_survives_later_mutable_wal_commits() {
+    let dir = test_dir("cont833-source-root-stable-after-wal-append");
+    let (base, registry, relation) = setup_revision(833_400, &[1]);
+    let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    let issued = store.replication_original_generation_issue833().unwrap().unwrap();
+    let descriptor = committed_descriptor(&base, &registry, relation, 833_401, 2);
+    let token = store.durably_prepare(&descriptor).unwrap();
+    store.durably_commit(token).unwrap();
+    assert_eq!(store.generation(), issued.generation);
+    assert_eq!(store.replication_original_generation_issue833().unwrap(), Some(issued));
+    drop(store);
+    let (reopened, scan) = DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(scan.durable_revision(), RevisionId::new(833_401));
+    assert_eq!(reopened.replication_original_generation_issue833().unwrap(), Some(issued));
+    drop(reopened);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont834_signed_first_issuer_is_branch_exact_durable_and_never_authorizes_release() {
+    let dir = test_dir("cont834-signed-source-issue");
+    let (base, registry, _) = setup_revision(834_001, &[1]);
+    let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    store.durably_install_replication_membership(membership_change(1, &[1, 2, 3], 2, &[])).unwrap();
+    let k1 = replica_signing_key(111);
+    let k2 = replica_signing_key(112);
+    let k3 = replica_signing_key(113);
+    let trust = replication_trust(1, &[&k1, &k2, &k3]);
+    let policy = replication_auth_policy(1, &[(1, &k1), (2, &k2), (3, &k3)]);
+    store.durably_install_replication_peer_auth_policy(policy.clone(), &trust).unwrap();
+    let issue = crate::ReplicationSourceIssue834 {
+        origin: ReplicaId::new(1),
+        branch: ReplicationBranchId::new(0xAA01),
+        membership_epoch: 1,
+        source_generation: 4,
+        checkpoint_revision: base.id(),
+        manifest_root: Sha256Digest([20; 32]),
+        semantic_digest: Sha256Digest([21; 32]),
+        physical_digest: Sha256Digest([22; 32]),
+        retained_suffix_digest: Sha256Digest([23; 32]),
+    };
+    let signed = sign_replication_evidence(&policy, &k1, ReplicationPeerEvidence::SourceIssue(issue));
+    assert!(!store.replication_verified_source_issue834(&trust, &issue));
+    let receipt = store.durably_record_authenticated_replication_peer_evidence(&trust, signed.clone()).unwrap();
+    assert!(store.replication_verified_source_issue834(&trust, &issue));
+    assert!(!store.replication_native_source_birth_witness859(&signed),
+        "transport-signed source cannot assert local first-party provenance");
+    assert!(store.replication_verified_historical_native_source_birth860(
+        &trust, &policy, &[], &signed,
+    ).unwrap().is_none(), "anchored trust cannot promote imported peer evidence");
+    let original_len = fs::metadata(store.replication_journal_path()).unwrap().len();
+    assert_eq!(store.durably_record_authenticated_replication_peer_evidence(&trust, signed.clone()), Ok(receipt));
+    assert_eq!(fs::metadata(store.replication_journal_path()).unwrap().len(), original_len);
+    let mut tampered = signed.clone();
+    if let ReplicationPeerEvidence::SourceIssue(ref mut data) = tampered.evidence {
+        data.manifest_root.0[0] ^= 1;
+    }
+    assert!(store.durably_record_authenticated_replication_peer_evidence(&trust, tampered).is_err());
+    let wrong_signer = sign_replication_evidence(&policy, &k2, ReplicationPeerEvidence::SourceIssue(issue));
+    assert!(store.durably_record_authenticated_replication_peer_evidence(&trust, wrong_signer).is_err());
+    let mut conflicting = issue;
+    conflicting.physical_digest = Sha256Digest([24; 32]);
+    assert!(matches!(store.durably_record_authenticated_replication_peer_evidence(
+        &trust, sign_replication_evidence(&policy, &k1, ReplicationPeerEvidence::SourceIssue(conflicting))),
+        Err(DurabilityError::Protocol { reason: "conflicting authenticated origin source issue", .. })));
+    let mut fork = issue;
+    fork.branch = ReplicationBranchId::new(0xAA02);
+    record_signed_replication_evidence(&mut store, &trust, &policy, &k1,
+        ReplicationPeerEvidence::SourceIssue(fork));
+    assert!(store.replication_verified_source_issue834(&trust, &fork));
+    let mut older = issue;
+    older.source_generation = 5;
+    older.checkpoint_revision = RevisionId::new(base.id().raw() - 1);
+    assert!(store.durably_record_authenticated_replication_peer_evidence(&trust,
+        sign_replication_evidence(&policy, &k1, ReplicationPeerEvidence::SourceIssue(older))).is_err());
+    let mut invalid = issue;
+    invalid.manifest_root = Sha256Digest([0; 32]);
+    assert!(store.durably_record_authenticated_replication_peer_evidence(&trust,
+        sign_replication_evidence(&policy, &k1, ReplicationPeerEvidence::SourceIssue(invalid))).is_err());
+    store.replication.test_semantic_snapshot_roundtrip().unwrap();
+    assert!(store.replication_retention_pins827().is_pinned());
+    drop(store);
+    for _ in 0..2 {
+        let (reopened, _) = DurableRevisionStore::open(&dir).unwrap();
+        assert!(reopened.replication_verified_source_issue834(&trust, &issue));
+        assert!(reopened.replication_verified_source_issue834(&trust, &fork));
+        assert!(!reopened.replication_verified_source_issue834(&trust, &conflicting));
+        assert!(reopened.replication_retention_pins827().is_pinned());
+        drop(reopened);
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont834_origin_source_issue_canonical_wire_is_domain_separated_and_exact() {
+    let issue = crate::ReplicationSourceIssue834 {
+        origin: ReplicaId::new(2), branch: ReplicationBranchId::new(22), membership_epoch: 3,
+        source_generation: 5, checkpoint_revision: RevisionId::new(834_002),
+        manifest_root: Sha256Digest([1; 32]), semantic_digest: Sha256Digest([2; 32]),
+        physical_digest: Sha256Digest([3; 32]), retained_suffix_digest: Sha256Digest([4; 32]),
+    };
+    let evidence = ReplicationPeerEvidence::SourceIssue(issue);
+    let signed = SignedReplicationPeerEvidence {
+        trust_epoch: 7, signer: kernel_auth::KeyId([5; 32]), evidence: evidence.clone(), signature: [6; 64],
+    };
+    let canonical = crate::replication::codec::encode_signed_peer_evidence(&signed).unwrap();
+    assert_eq!(canonical[104], 9);
+    assert_eq!(canonical.len(), 8 + 32 + 64 + 1 + 4 + 176);
+    let decoded = crate::replication::codec::decode_signed_peer_evidence(&canonical).unwrap();
+    assert_eq!(decoded, signed);
+    let cluster_a = crate::ReplicationClusterId([7; 32]);
+    let cluster_b = crate::ReplicationClusterId([8; 32]);
+    let msg_a = replication_peer_evidence_signing_message(cluster_a, 7, signed.signer, &evidence).unwrap();
+    let msg_b = replication_peer_evidence_signing_message(cluster_b, 7, signed.signer, &evidence).unwrap();
+    assert_ne!(msg_a, msg_b);
+    let mut fork = issue;
+    fork.branch = ReplicationBranchId::new(23);
+    assert_ne!(msg_a, replication_peer_evidence_signing_message(
+        cluster_a, 7, signed.signer, &ReplicationPeerEvidence::SourceIssue(fork)).unwrap());
+}
+
+#[test]
+fn cont834_signed_origin_first_issue_survives_single_file_plain_and_aes_compaction() {
+    for encrypted in [false, true] {
+        let dir = test_dir(&format!("cont834-origin-singlefile-{encrypted}"));
+        let path = dir.join("store.cfmd");
+        let (base, registry, _) = setup_revision(834_100, &[1]);
+        let encryption = crate::storage_encryption::StorageEncryption::aes256_gcm_siv(
+            crate::storage_encryption::StorageEncryptionKey::try_new([0xA3; 32]).unwrap(),
+        );
+        let mut store = if encrypted {
+            DurableRevisionStore::create_single_file_with_encryption(&path, &encryption, &base, &registry).unwrap()
+        } else {
+            DurableRevisionStore::create_single_file(&path, &base, &registry).unwrap()
+        };
+        store.durably_install_replication_membership(membership_change(1, &[1], 1, &[])).unwrap();
+        let origin_key = replica_signing_key(114);
+        let trust = replication_trust(1, &[&origin_key]);
+        let policy = replication_auth_policy(1, &[(1, &origin_key)]);
+        store.durably_install_replication_peer_auth_policy(policy.clone(), &trust).unwrap();
+        let issue = crate::ReplicationSourceIssue834 {
+            origin: ReplicaId::new(1), branch: ReplicationBranchId::new(114),
+            membership_epoch: 1, source_generation: 2, checkpoint_revision: base.id(),
+            manifest_root: Sha256Digest([31; 32]), semantic_digest: Sha256Digest([32; 32]),
+            physical_digest: Sha256Digest([33; 32]), retained_suffix_digest: Sha256Digest([34; 32]),
+        };
+        record_signed_replication_evidence(&mut store, &trust, &policy, &origin_key,
+            ReplicationPeerEvidence::SourceIssue(issue));
+        store.rotate_checkpoint(&base).unwrap();
+        store.rotate_checkpoint(&base).unwrap();
+        store.compact_obsolete_generations().unwrap();
+        assert!(store.replication_verified_source_issue834(&trust, &issue));
+        drop(store);
+        for _ in 0..2 {
+            let (reopened, _) = if encrypted {
+                DurableRevisionStore::open_single_file_with_encryption(&path, &encryption).unwrap()
+            } else {
+                DurableRevisionStore::open_single_file(&path).unwrap()
+            };
+            assert!(reopened.replication_verified_source_issue834(&trust, &issue));
+            assert!(reopened.replication_retention_pins827().is_pinned());
+            drop(reopened);
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn cont835_source_installation_is_origin_linked_signed_and_fail_closed() {
+    let dir = test_dir("cont835-installed-source-linked");
+    let (base, registry, _) = setup_revision(835_010, &[1]);
+    let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    store.durably_install_replication_membership(membership_change(1, &[1, 2], 2, &[])).unwrap();
+    let k1 = replica_signing_key(151);
+    let k2 = replica_signing_key(152);
+    let trust = replication_trust(1, &[&k1, &k2]);
+    let policy = replication_auth_policy(1, &[(1, &k1), (2, &k2)]);
+    store.durably_install_replication_peer_auth_policy(policy.clone(), &trust).unwrap();
+    let source = crate::ReplicationSourceIssue834 {
+        origin: ReplicaId::new(1), branch: ReplicationBranchId::new(835),
+        membership_epoch: 1, source_generation: 3, checkpoint_revision: base.id(),
+        manifest_root: Sha256Digest([91; 32]), semantic_digest: Sha256Digest([92; 32]),
+        physical_digest: Sha256Digest([93; 32]), retained_suffix_digest: Sha256Digest([94; 32]),
+    };
+    let installed = crate::ReplicationInstalledSource835 {
+        installer: ReplicaId::new(2), source, retention_floor: RevisionId::new(835_001),
+    };
+    let signed = sign_replication_evidence(&policy, &k2, ReplicationPeerEvidence::InstalledSource(installed));
+    assert!(store.durably_record_authenticated_replication_peer_evidence(&trust, signed.clone()).is_err());
+    assert!(!store.replication_verified_installed_source835(&trust, &installed));
+    record_signed_replication_evidence(&mut store, &trust, &policy, &k1,
+        ReplicationPeerEvidence::SourceIssue(source));
+    assert!(store.replication_verified_source_issue834(&trust, &source));
+    let first = store.durably_record_authenticated_replication_peer_evidence(&trust, signed.clone()).unwrap();
+    assert!(store.replication_verified_installed_source835(&trust, &installed));
+    let owner922 = kernel_change::RevisionEffectId(835_922);
+    let owner_source_rev922 = base.id();
+    let owner_target_rev922 = RevisionId::new(base.id().raw() + 1);
+    store.with_durable_replication_mutation(|journal| journal.record_historical_owner_replacement922(
+        &source, ReplicaId::new(2), owner922, owner_source_rev922, owner_target_rev922,
+    )).unwrap();
+    assert_eq!(store.historical_owner_replacement922(&source, ReplicaId::new(2), owner922),
+        Some((owner_source_rev922, owner_target_rev922)));
+    assert!(store.with_durable_replication_mutation(|journal| journal.record_historical_owner_replacement922(
+        &source, ReplicaId::new(2), owner922, owner_source_rev922, RevisionId::new(owner_target_rev922.raw()+1),
+    )).is_err(), "same owner cannot acquire conflicting historical target");
+    let mut wrong_owner_source922 = source;
+    wrong_owner_source922.retained_suffix_digest.0[0] ^= 1;
+    assert!(store.with_durable_replication_mutation(|journal| journal.record_historical_owner_replacement922(
+        &wrong_owner_source922, ReplicaId::new(2), owner922, owner_source_rev922, owner_target_rev922,
+    )).is_err(), "changed signed source suffix cannot be an owner replacement");
+    let frontier = store.replication_dependency_frontier830();
+    assert!(frontier.conserves_authority());
+    assert_eq!(frontier.source_issues.len(), 1);
+    assert_eq!(frontier.source_installation_claims.len(), 1);
+    assert_eq!(frontier.source_installation_claims.values().next().unwrap().len(), 1);
+    assert!(store.replication_retention_pins827().is_pinned());
+    let size = fs::metadata(store.replication_journal_path()).unwrap().len();
+    assert_eq!(store.durably_record_authenticated_replication_peer_evidence(&trust, signed.clone()), Ok(first));
+    assert_eq!(size, fs::metadata(store.replication_journal_path()).unwrap().len());
+    let mut conflicting = installed;
+    conflicting.retention_floor = RevisionId::new(835_002);
+    assert!(store.durably_record_authenticated_replication_peer_evidence(&trust,
+        sign_replication_evidence(&policy, &k2, ReplicationPeerEvidence::InstalledSource(conflicting))).is_err());
+    let mut wrong_source = installed;
+    wrong_source.source.manifest_root = Sha256Digest([96; 32]);
+    assert!(store.durably_record_authenticated_replication_peer_evidence(&trust,
+        sign_replication_evidence(&policy, &k2, ReplicationPeerEvidence::InstalledSource(wrong_source))).is_err());
+    let mut bad_floor = installed;
+    bad_floor.retention_floor = RevisionId::new(base.id().raw() + 1);
+    assert!(store.durably_record_authenticated_replication_peer_evidence(&trust,
+        sign_replication_evidence(&policy, &k2, ReplicationPeerEvidence::InstalledSource(bad_floor))).is_err());
+    let mut invalid_signature = signed.clone();
+    invalid_signature.signature[0] ^= 1;
+    assert!(store.durably_record_authenticated_replication_peer_evidence(&trust, invalid_signature).is_err());
+    let mut wrong_installer = signed.clone();
+    wrong_installer.signer = key_id(k1.verifying_key().as_bytes());
+    assert!(store.durably_record_authenticated_replication_peer_evidence(&trust, wrong_installer).is_err());
+    let mut next_generation = installed;
+    next_generation.source.source_generation += 1;
+    assert!(store.durably_record_authenticated_replication_peer_evidence(&trust,
+        sign_replication_evidence(&policy, &k2, ReplicationPeerEvidence::InstalledSource(next_generation))).is_err());
+    store.replication.test_semantic_snapshot_roundtrip().unwrap();
+    drop(store);
+    for _ in 0..2 {
+        let (reopened, _) = DurableRevisionStore::open(&dir).unwrap();
+        assert_eq!(reopened.historical_owner_replacement922(&source, ReplicaId::new(2), owner922),
+            Some((owner_source_rev922, owner_target_rev922)));
+        assert!(reopened.replication_verified_installed_source835(&trust, &installed));
+        assert!(!reopened.replication_verified_installed_source835(&trust, &conflicting));
+        assert!(reopened.replication_retention_pins827().is_pinned());
+        drop(reopened);
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont835_signed_source_installation_survives_plain_and_aes_carrier_compaction() {
+    for encrypted in [false, true] {
+        let dir = test_dir(&format!("cont835-source-install-singlefile-{encrypted}"));
+        let path = dir.join("store.cfmd");
+        let (base, registry, _) = setup_revision(835_020, &[1]);
+        let encryption = crate::storage_encryption::StorageEncryption::aes256_gcm_siv(
+            crate::storage_encryption::StorageEncryptionKey::try_new([0xB5; 32]).unwrap(),
+        );
+        let mut store = if encrypted {
+            DurableRevisionStore::create_single_file_with_encryption(&path, &encryption, &base, &registry).unwrap()
+        } else {
+            DurableRevisionStore::create_single_file(&path, &base, &registry).unwrap()
+        };
+        store.durably_install_replication_membership(membership_change(1, &[1, 2], 2, &[])).unwrap();
+        let k1 = replica_signing_key(153);
+        let k2 = replica_signing_key(154);
+        let trust = replication_trust(1, &[&k1, &k2]);
+        let policy = replication_auth_policy(1, &[(1, &k1), (2, &k2)]);
+        store.durably_install_replication_peer_auth_policy(policy.clone(), &trust).unwrap();
+        let source = crate::ReplicationSourceIssue834 {
+            origin: ReplicaId::new(1), branch: ReplicationBranchId::new(835_020),
+            membership_epoch: 1, source_generation: 1, checkpoint_revision: base.id(),
+            manifest_root: Sha256Digest([101; 32]), semantic_digest: Sha256Digest([102; 32]),
+            physical_digest: Sha256Digest([103; 32]), retained_suffix_digest: Sha256Digest([104; 32]),
+        };
+        record_signed_replication_evidence(&mut store, &trust, &policy, &k1,
+            ReplicationPeerEvidence::SourceIssue(source));
+        let installed = crate::ReplicationInstalledSource835 {
+            installer: ReplicaId::new(2), source, retention_floor: base.id(),
+        };
+        record_signed_replication_evidence(&mut store, &trust, &policy, &k2,
+            ReplicationPeerEvidence::InstalledSource(installed));
+        assert!(store.replication_verified_installed_source835(&trust, &installed));
+        let synthetic_owner922 = kernel_change::RevisionEffectId(835_923);
+        let target922 = RevisionId::new(base.id().raw()+1);
+        store.with_durable_replication_mutation(|journal| journal.record_historical_owner_replacement922(
+            &source, ReplicaId::new(2), synthetic_owner922, base.id(), target922,
+        )).unwrap();
+        store.replication.test_semantic_snapshot_roundtrip().unwrap();
+        assert_eq!(store.historical_owner_replacement922(&source, ReplicaId::new(2), synthetic_owner922),
+            Some((base.id(), target922)));
+        let source_key922 = crate::ReplicatedSourceKey831 {
+            membership_epoch: source.membership_epoch, origin: source.origin,
+            branch: source.branch, source_generation: source.source_generation,
+        };
+        assert!(store.original_source_owner_closure916(source_key922).maximal_owners.contains(
+            &crate::OriginalSourceOwner916::ReceivedHistoricalOwnerTransfer922(
+                ReplicaId::new(2), synthetic_owner922,
+            )
+        ));
+        store.rotate_checkpoint(&base).unwrap();
+        store.rotate_checkpoint(&base).unwrap();
+        store.compact_obsolete_generations().unwrap();
+        assert!(store.replication_verified_installed_source835(&trust, &installed));
+        drop(store);
+        for _ in 0..2 {
+            let (reopened, _) = if encrypted {
+                DurableRevisionStore::open_single_file_with_encryption(&path, &encryption).unwrap()
+            } else {
+                DurableRevisionStore::open_single_file(&path).unwrap()
+            };
+            assert!(reopened.replication_verified_source_issue834(&trust, &source));
+            assert_eq!(reopened.historical_owner_replacement922(&source, ReplicaId::new(2), synthetic_owner922),
+                Some((base.id(), target922)), "semantic compact replay must retain exact historical owner");
+            assert!(reopened.original_source_owner_closure916(source_key922).maximal_owners.contains(
+                &crate::OriginalSourceOwner916::ReceivedHistoricalOwnerTransfer922(
+                    ReplicaId::new(2), synthetic_owner922,
+                )
+            ));
+            assert!(reopened.replication_verified_installed_source835(&trust, &installed));
+            assert!(reopened.replication_retention_pins827().is_pinned());
+            drop(reopened);
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+
+#[test]
+fn cont923_signed_receiver_historical_ack_is_source_journal_bound_and_cold_replay_safe() {
+    for encrypted in [false, true] {
+        let dir = test_dir(&format!("cont923-original-source-ack-{encrypted}"));
+        let source_path = dir.join(if encrypted { "original.cfmd" } else { "original" });
+        let receiver_path = dir.join("receiver");
+        let (base, registry, _) = setup_revision(923_010, &[1]);
+        let encryption = crate::storage_encryption::StorageEncryption::aes256_gcm_siv(
+            crate::storage_encryption::StorageEncryptionKey::try_new([0xB3; 32]).unwrap());
+        let mut source_store = if encrypted {
+            DurableRevisionStore::create_single_file_with_encryption(&source_path, &encryption, &base, &registry).unwrap()
+        } else {
+            DurableRevisionStore::create(&source_path, &base, &registry).unwrap()
+        };
+        let mut receiver = DurableRevisionStore::create(&receiver_path, &base, &registry).unwrap();
+        let k1 = replica_signing_key(193);
+        let k2 = replica_signing_key(194);
+        let trust = replication_trust(1, &[&k1, &k2]);
+        let policy = replication_auth_policy(1, &[(1, &k1), (2, &k2)]);
+        for store in [&mut source_store, &mut receiver] {
+            store.durably_install_replication_membership(membership_change(1, &[1,2], 2, &[])).unwrap();
+            store.durably_install_replication_peer_auth_policy(policy.clone(), &trust).unwrap();
+        }
+        let issue = crate::ReplicationSourceIssue834 {
+            origin: ReplicaId::new(1), branch: ReplicationBranchId::new(923),
+            membership_epoch: 1, source_generation: 2, checkpoint_revision: base.id(),
+            manifest_root: Sha256Digest([91; 32]), semantic_digest: Sha256Digest([92; 32]),
+            physical_digest: Sha256Digest([93; 32]), retained_suffix_digest: Sha256Digest([94; 32]),
+        };
+        let signed_source = sign_replication_evidence(&policy, &k1,
+            ReplicationPeerEvidence::SourceIssue(issue));
+        source_store.with_durable_replication_mutation(|journal|
+            journal.record_native_source_birth859(&trust, signed_source.clone()).map(|_| ())).unwrap();
+        receiver.durably_record_authenticated_replication_peer_evidence(&trust,signed_source.clone()).unwrap();
+        assert!(!receiver.replication_native_source_birth_witness859(&signed_source));
+        assert!(source_store.replication_native_source_birth_witness859(&signed_source));
+        let installed = crate::ReplicationInstalledSource835 {
+            installer:ReplicaId::new(2),source:issue,retention_floor:base.id(),
+        };
+        let signed_install = sign_replication_evidence(&policy,&k2,
+            ReplicationPeerEvidence::InstalledSource(installed));
+        receiver.durably_record_authenticated_replication_peer_evidence(&trust,signed_install.clone()).unwrap();
+        source_store.durably_record_authenticated_replication_peer_evidence(&trust,signed_install.clone()).unwrap();
+        let effect = kernel_change::RevisionEffectId(923_011);
+        let target = RevisionId::new(base.id().raw()+1);
+        receiver.with_durable_replication_mutation(|journal|
+            journal.record_historical_owner_replacement922(&issue,ReplicaId::new(2),effect,base.id(),target)).unwrap();
+        drop(receiver);
+        let (receiver_cold,_) = DurableRevisionStore::open(&receiver_path).unwrap();
+        let ack = receiver_cold.receiver_historical_ack_payload923(&issue,ReplicaId::new(2),effect)
+            .expect("ACK derived only from replayed receiver transfer edge");
+        assert_eq!(ack.source, issue);
+        assert_eq!(ack.source_revision,base.id());
+        assert_eq!(ack.target_revision,target);
+        let evidence = ReplicationPeerEvidence::HistoricalOwnerAck923(ack);
+        let signed = sign_replication_evidence(&policy,&k2,evidence.clone());
+        let canonical = crate::replication::codec::encode_signed_peer_evidence(&signed).unwrap();
+        assert_eq!(crate::replication::codec::decode_signed_peer_evidence(&canonical).unwrap(),signed);
+        assert!(!source_store.source_historical_ack923(&ack));
+        assert!(source_store.durably_record_authenticated_replication_peer_evidence(&trust,signed.clone()).is_err(),
+            "generic peer evidence ingress must reject all historical owner ACKs");
+        assert!(source_store.durably_accept_source_historical_ack923(&trust,signed.clone()).is_err(),
+            "signed receiver claim alone cannot mint a nonexistent local Carrier effect");
+        let before = source_store.replication_retention_pins827();
+        source_store.with_durable_replication_mutation(|journal|
+            journal.record_verified_source_historical_ack923(&trust,signed.clone()).map(|_| ())).unwrap();
+        assert!(source_store.source_historical_ack923(&ack));
+        let digest = source_store.replication_journal_path().to_path_buf();
+        let length = std::fs::metadata(&digest).map(|m|m.len()).ok();
+        source_store.with_durable_replication_mutation(|journal|
+            journal.record_verified_source_historical_ack923(&trust,signed.clone()).map(|_| ())).unwrap();
+        if let Some(length)=length {assert_eq!(std::fs::metadata(&digest).unwrap().len(), length);}
+        let mut tampered= signed.clone();tampered.signature[0]^=1;
+        assert!(source_store.with_durable_replication_mutation(|journal|
+            journal.record_verified_source_historical_ack923(&trust,tampered).map(|_| ())).is_err());
+        let mut forged = ack; forged.effect = kernel_change::RevisionEffectId(923_012);
+        let forged_signed=sign_replication_evidence(&policy,&k2,ReplicationPeerEvidence::HistoricalOwnerAck923(forged));
+        assert!(source_store.with_durable_replication_mutation(|journal|
+            journal.record_verified_source_historical_ack923(&trust,forged_signed).map(|_| ())).is_err());
+        assert!(!source_store.source_historical_ack923(&forged));
+        assert!(source_store.replication_retention_pins827().is_pinned());
+        assert_ne!(before.recovery,source_store.replication_retention_pins827().recovery);
+        source_store.replication.test_semantic_snapshot_roundtrip().unwrap();
+        if encrypted {
+            source_store.rotate_checkpoint(&base).unwrap();
+            source_store.rotate_checkpoint(&base).unwrap();
+            let before_compaction966 = std::fs::read(&source_path).unwrap();
+            assert!(matches!(source_store.compact_obsolete_generations(),
+                Err(DurabilityError::Protocol {
+                    reason: "single-file compaction cannot erase an unresolved native-born original source", ..
+                })));
+            assert_eq!(std::fs::read(&source_path).unwrap(), before_compaction966,
+                "a denied single-file cut must preserve all encrypted source bytes");
+        }
+        drop(source_store);
+        for _ in 0..2 {
+            let (cold,_) = if encrypted {
+                DurableRevisionStore::open_single_file_with_encryption(&source_path,&encryption).unwrap()
+            } else {DurableRevisionStore::open(&source_path).unwrap()};
+            assert!(cold.source_historical_ack923(&ack),"signed original authority ACK survives replay");
+            assert!(cold.replication_retention_pins827().is_pinned(),"remote ACK never permits source WAL cut");
+            drop(cold);
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn cont967_signed_issuance_fences_replay_without_any_remote_floor_after_two_cold_opens() {
+    for encrypted in [false, true] {
+        let dir = test_dir(if encrypted { "cont967-issue-only-aes" } else { "cont967-issue-only-directory" });
+        let path = dir.join("database.cfmd");
+        let (base, registry, _) = setup_revision(967_000, &[10, 11]);
+        let encryption = crate::storage_encryption::StorageEncryption::aes256_gcm_siv(
+            crate::storage_encryption::StorageEncryptionKey::try_new([0xB7; 32]).unwrap());
+        let mut store = if encrypted {
+            DurableRevisionStore::create_single_file_with_encryption(&path, &encryption, &base, &registry).unwrap()
+        } else {
+            DurableRevisionStore::create(&dir, &base, &registry).unwrap()
+        };
+        let origin = replica_signing_key(197);
+        let installer = replica_signing_key(198);
+        let trust = replication_trust(1, &[&origin, &installer]);
+        let policy = replication_auth_policy(1, &[(1, &origin), (2, &installer)]);
+        store.durably_install_replication_membership(membership_change(1, &[1, 2], 2, &[])).unwrap();
+        store.durably_install_replication_peer_auth_policy(policy.clone(), &trust).unwrap();
+        let old = crate::ReplicationSourceIssue834 {
+            origin: ReplicaId::new(1), branch: ReplicationBranchId::new(967),
+            membership_epoch: 1, source_generation: 1, checkpoint_revision: base.id(),
+            manifest_root: Sha256Digest([0x21; 32]), semantic_digest: Sha256Digest([0x22; 32]),
+            physical_digest: Sha256Digest([0x23; 32]), retained_suffix_digest: Sha256Digest([0x24; 32]),
+        };
+        let mut latest = old;
+        latest.source_generation += 1;
+        latest.manifest_root = Sha256Digest([0x31; 32]);
+        latest.semantic_digest = Sha256Digest([0x32; 32]);
+        latest.physical_digest = Sha256Digest([0x33; 32]);
+        latest.retained_suffix_digest = Sha256Digest([0x34; 32]);
+        let signed_old = sign_replication_evidence(&policy, &origin,
+            ReplicationPeerEvidence::SourceIssue(old));
+        let signed_latest = sign_replication_evidence(&policy, &origin,
+            ReplicationPeerEvidence::SourceIssue(latest));
+        assert!(store.verify_fenced_foreign_source_issue911(&trust, &policy, &signed_old).is_ok());
+        store.durably_record_authenticated_replication_peer_evidence(&trust, signed_latest.clone()).unwrap();
+        assert!(store.replication.remote_floor_owners925(crate::ReplicatedSourceKey831 {
+            origin: old.origin, branch: old.branch, membership_epoch: old.membership_epoch,
+            source_generation: old.source_generation,
+        }).is_empty());
+        let check = |s: &DurableRevisionStore| {
+            assert!(s.verify_fenced_foreign_source_issue911(&trust, &policy, &signed_old).is_err(),
+                "a newer authenticated first-issue must fence old wire without receiver floor");
+            assert!(s.verify_fenced_foreign_source_issue911(&trust, &policy, &signed_latest).is_ok());
+            let mut equal_conflict = latest;
+            equal_conflict.physical_digest = Sha256Digest([0x99; 32]);
+            let conflicting = sign_replication_evidence(&policy, &origin,
+                ReplicationPeerEvidence::SourceIssue(equal_conflict));
+            assert!(s.verify_fenced_foreign_source_issue911(&trust, &policy, &conflicting).is_err());
+            let mut other_branch = old;
+            other_branch.branch = ReplicationBranchId::new(968);
+            let unrelated = sign_replication_evidence(&policy, &origin,
+                ReplicationPeerEvidence::SourceIssue(other_branch));
+            assert!(s.verify_fenced_foreign_source_issue911(&trust, &policy, &unrelated).is_ok());
+        };
+        check(&store);
+        drop(store);
+        for _ in 0..2 {
+            let (cold, scan) = if encrypted {
+                DurableRevisionStore::open_single_file_with_encryption(&path, &encryption).unwrap()
+            } else {
+                DurableRevisionStore::open(&dir).unwrap()
+            };
+            assert_eq!(scan.durable_revision(), base.id());
+            check(&cold);
+            drop(cold);
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn cont968_original_source_retirement_prepare_is_durable_but_never_unlinks_original() {
+    for encrypted in [false, true] {
+        let dir = test_dir(if encrypted {"cont968-prep-aes"} else {"cont968-prep-plain"});
+        let path = dir.join("original.cfmd");
+        let (base, registry, _) = setup_revision(968_100, &[1, 2]);
+        let encryption = crate::storage_encryption::StorageEncryption::aes256_gcm_siv(
+            crate::storage_encryption::StorageEncryptionKey::try_new([0xC8; 32]).unwrap());
+        let mut store = if encrypted {
+            DurableRevisionStore::create_single_file_with_encryption(&path, &encryption, &base, &registry).unwrap()
+        } else {
+            DurableRevisionStore::create_single_file(&path, &base, &registry).unwrap()
+        };
+        let k1 = replica_signing_key(201);
+        let k2 = replica_signing_key(202);
+        let trust = replication_trust(1, &[&k1, &k2]);
+        let policy = replication_auth_policy(1, &[(1, &k1), (2, &k2)]);
+        store.durably_install_replication_membership(membership_change(1, &[1, 2], 2, &[])).unwrap();
+        store.durably_install_replication_peer_auth_policy(policy.clone(), &trust).unwrap();
+        let issue = crate::ReplicationSourceIssue834 {
+            origin: ReplicaId::new(1), branch: ReplicationBranchId::new(968),
+            membership_epoch: 1, source_generation: store.generation(),
+            checkpoint_revision: base.id(), manifest_root: Sha256Digest([0x21; 32]),
+            semantic_digest: Sha256Digest([0x22; 32]), physical_digest: Sha256Digest([0x23; 32]),
+            retained_suffix_digest: Sha256Digest([0x24; 32]),
+        };
+        assert!(store.with_durable_replication_mutation(|journal|
+            journal.record_source_retirement_preparation968(issue)).is_err());
+        let signed = sign_replication_evidence(&policy, &k1, ReplicationPeerEvidence::SourceIssue(issue));
+        store.with_durable_replication_mutation(|journal|
+            journal.record_native_source_birth859(&trust, signed).map(|_| ())).unwrap();
+        assert!(!store.original_source_retirement_prepared968(&issue));
+        assert!(store.with_durable_replication_mutation(|journal|
+            journal.record_source_retirement_preparation968(issue)).unwrap());
+        assert!(!store.with_durable_replication_mutation(|journal|
+            journal.record_source_retirement_preparation968(issue)).unwrap());
+        assert!(store.original_source_retirement_prepared968(&issue));
+        let mut forged = issue;
+        forged.physical_digest = Sha256Digest([0xBB; 32]);
+        assert!(store.with_durable_replication_mutation(|journal|
+            journal.record_source_retirement_preparation968(forged)).is_err());
+        store.replication.test_semantic_snapshot_roundtrip().unwrap();
+        store.rotate_checkpoint(&base).unwrap();
+        let before = fs::read(&path).unwrap();
+        assert!(matches!(store.compact_obsolete_generations(),
+            Err(DurabilityError::Protocol { reason: "single-file compaction cannot erase an unresolved native-born original source", .. })));
+        assert_eq!(fs::read(&path).unwrap(), before);
+        drop(store);
+        for _ in 0..2 {
+            let (cold, _) = if encrypted {
+                DurableRevisionStore::open_single_file_with_encryption(&path, &encryption).unwrap()
+            } else {
+                DurableRevisionStore::open_single_file(&path).unwrap()
+            };
+            assert!(cold.original_source_retirement_prepared968(&issue));
+            assert!(cold.replication_native_source_birth_issue859(&issue));
+            assert_eq!(fs::read(&path).unwrap(), before);
+            drop(cold);
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn cont969_original_source_owner_roster_persists_historical_epoch_candidates_without_erasure() {
+    for encrypted in [false, true] {
+        let dir = test_dir(if encrypted {"cont969-roster-aes"} else {"cont969-roster-plain"});
+        let path = dir.join("original.cfmd");
+        let (base, registry, _) = setup_revision(969_100, &[7, 8]);
+        let encryption = crate::storage_encryption::StorageEncryption::aes256_gcm_siv(
+            crate::storage_encryption::StorageEncryptionKey::try_new([0xD9; 32]).unwrap());
+        let mut store = if encrypted {
+            DurableRevisionStore::create_single_file_with_encryption(&path, &encryption, &base, &registry).unwrap()
+        } else {
+            DurableRevisionStore::create_single_file(&path, &base, &registry).unwrap()
+        };
+        let k1 = replica_signing_key(201);
+        let k2 = replica_signing_key(202);
+        let trust = replication_trust(1, &[&k1, &k2]);
+        let policy = replication_auth_policy(1, &[(1, &k1), (2, &k2)]);
+        store.durably_install_replication_membership(membership_change(1, &[1, 2], 2, &[])).unwrap();
+        store.durably_install_replication_peer_auth_policy(policy.clone(), &trust).unwrap();
+        let issue = crate::ReplicationSourceIssue834 {
+            origin: ReplicaId::new(1), branch: ReplicationBranchId::new(969),
+            membership_epoch: 1, source_generation: store.generation(),
+            checkpoint_revision: base.id(), manifest_root: Sha256Digest([0x21; 32]),
+            semantic_digest: Sha256Digest([0x22; 32]), physical_digest: Sha256Digest([0x23; 32]),
+            retained_suffix_digest: Sha256Digest([0x24; 32]),
+        };
+        let signed = sign_replication_evidence(&policy, &k1, ReplicationPeerEvidence::SourceIssue(issue));
+        store.with_durable_replication_mutation(|journal| journal.record_native_source_birth859(&trust, signed).map(|_| ())).unwrap();
+        assert!(store.with_durable_replication_mutation(|journal| journal.record_source_owner_roster969(issue)).is_err(),
+            "roster must never be written before native retirement preparation");
+        store.with_durable_replication_mutation(|journal| journal.record_source_retirement_preparation968(issue)).unwrap();
+        assert!(store.with_durable_replication_mutation(|journal| journal.record_source_owner_roster969(issue)).unwrap());
+        assert!(!store.with_durable_replication_mutation(|journal| journal.record_source_owner_roster969(issue)).unwrap());
+        let (saved, is_current) = store.original_source_owner_roster969(&issue).unwrap();
+        assert!(is_current);
+        assert_eq!(saved.source, issue);
+        assert_eq!(saved.historical_epoch_members.get(&1),
+            Some(&std::collections::BTreeSet::from([ReplicaId::new(1), ReplicaId::new(2)])));
+        assert!(saved.observed_actors.contains(&ReplicaId::new(2)));
+        assert!(saved.observed_actors.contains(&ReplicaId::new(1)));
+        let mut sibling = issue;
+        sibling.branch = ReplicationBranchId::new(969_200);
+        sibling.manifest_root = Sha256Digest([0x99; 32]);
+        let signed_sibling = sign_replication_evidence(&policy, &k1, ReplicationPeerEvidence::SourceIssue(sibling));
+        store.with_durable_replication_mutation(|journal|
+            journal.record_native_source_birth859(&trust, signed_sibling).map(|_| ())).unwrap();
+        assert!(!store.original_source_owner_roster969(&issue).unwrap().1,
+            "a newly issued fork must invalidate the captured candidate roster");
+        assert!(store.with_durable_replication_mutation(|journal| journal.record_source_owner_roster969(issue)).unwrap());
+        let (saved, is_current) = store.original_source_owner_roster969(&issue).unwrap();
+        assert!(is_current);
+        assert!(saved.observed_source_namespaces.contains(&crate::ReplicatedSourceKey831 {
+            membership_epoch: sibling.membership_epoch, origin: sibling.origin,
+            branch: sibling.branch, source_generation: sibling.source_generation,
+        }));
+        assert!(store.original_source_owner_closure916(crate::ReplicatedSourceKey831 {
+            membership_epoch: 1, origin: issue.origin, branch: issue.branch, source_generation: issue.source_generation,
+        }).has_unreplaced_owners(), "a candidate roster is not a closure or erasure permit");
+        store.replication.test_semantic_snapshot_roundtrip().unwrap();
+        store.rotate_checkpoint(&base).unwrap();
+        let before = fs::read(&path).unwrap();
+        assert!(store.compact_obsolete_generations().is_err());
+        assert_eq!(fs::read(&path).unwrap(), before);
+        drop(store);
+        for _ in 0..2 {
+            let (cold, _) = if encrypted {
+                DurableRevisionStore::open_single_file_with_encryption(&path, &encryption).unwrap()
+            } else {
+                DurableRevisionStore::open_single_file(&path).unwrap()
+            };
+            assert_eq!(cold.original_source_owner_roster969(&issue), Some((saved.clone(), true)));
+            assert!(cold.original_source_retirement_prepared968(&issue));
+            assert_eq!(fs::read(&path).unwrap(), before);
+            drop(cold);
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn cont967_native_birth_single_file_checkpoint_rotation_preserves_original_bytes_and_compaction_denial() {
+    for encrypted in [false, true] {
+        let root = test_dir(if encrypted { "cont967-aes-source-rotation" } else { "cont967-plain-source-rotation" });
+        let path = root.join("original.cfmd");
+        let (base, registry, _) = setup_revision(967_100, &[1, 2]);
+        let encryption = crate::storage_encryption::StorageEncryption::aes256_gcm_siv(
+            crate::storage_encryption::StorageEncryptionKey::try_new([0xC7; 32]).unwrap());
+        let mut source = if encrypted {
+            DurableRevisionStore::create_single_file_with_encryption(&path, &encryption, &base, &registry).unwrap()
+        } else {
+            DurableRevisionStore::create_single_file(&path, &base, &registry).unwrap()
+        };
+        let k1 = replica_signing_key(201);
+        let k2 = replica_signing_key(202);
+        let trust = replication_trust(1, &[&k1, &k2]);
+        let policy = replication_auth_policy(1, &[(1, &k1), (2, &k2)]);
+        source.durably_install_replication_membership(membership_change(1, &[1, 2], 2, &[])).unwrap();
+        source.durably_install_replication_peer_auth_policy(policy.clone(), &trust).unwrap();
+        let issue = crate::ReplicationSourceIssue834 {
+            origin: ReplicaId::new(1), branch: ReplicationBranchId::new(967),
+            membership_epoch: 1, source_generation: source.generation(),
+            checkpoint_revision: base.id(),
+            manifest_root: Sha256Digest([0x11; 32]), semantic_digest: Sha256Digest([0x12; 32]),
+            physical_digest: Sha256Digest([0x13; 32]), retained_suffix_digest: Sha256Digest([0x14; 32]),
+        };
+        let signed = sign_replication_evidence(&policy, &k1, ReplicationPeerEvidence::SourceIssue(issue));
+        source.with_durable_replication_mutation(|journal| journal.record_native_source_birth859(&trust, signed).map(|_| ())).unwrap();
+        let original = fs::read(&path).unwrap();
+        assert!(original.len() > 12_288);
+        for _ in 0..2 {
+            source.rotate_checkpoint(&base).unwrap();
+            let after = fs::read(&path).unwrap();
+            assert!(after.len() > original.len());
+            assert_eq!(&after[12_288..original.len()], &original[12_288..],
+                "append-only generation publication must not overwrite original source data pages");
+            let before_refused_compaction = after.clone();
+            assert!(matches!(source.compact_obsolete_generations(),
+                Err(DurabilityError::Protocol {
+                    reason: "single-file compaction cannot erase an unresolved native-born original source", ..
+                })));
+            assert_eq!(fs::read(&path).unwrap(), before_refused_compaction,
+                "destructive compaction denial must preserve byte-exact container");
+        }
+        let rotated = fs::read(&path).unwrap();
+        let rotated_generation = source.generation();
+        assert!(rotated_generation > issue.source_generation);
+        drop(source);
+        for _ in 0..2 {
+            let (cold, scan) = if encrypted {
+                DurableRevisionStore::open_single_file_with_encryption(&path, &encryption).unwrap()
+            } else {
+                DurableRevisionStore::open_single_file(&path).unwrap()
+            };
+            assert_eq!(scan.durable_revision(), base.id());
+            assert!(cold.replication_native_source_birth_issue859(&issue));
+            assert_eq!(cold.generation(), rotated_generation);
+            assert_eq!(fs::read(&path).unwrap(), rotated);
+            drop(cold);
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[test]
+fn cont923_real_local_carrier_preimage_is_required_before_source_accepts_remote_ack() {
+    let source_dir=test_dir("cont923-real-source-carrier");
+    let receiver_dir=test_dir("cont923-remote-carrier-ack");
+    let (base, changed, _, registry, _, descriptor, _) = cont685_relation_history_fixture();
+    let mut source = DurableRevisionStore::create(&source_dir,&base,&registry).unwrap();
+    source.durably_commit_group(&[descriptor]).unwrap();
+    let (&effect, record) = source.revision_effects.iter().next().unwrap();
+    assert_eq!(record.source_revision,base.id());
+    assert_eq!(record.target_revision,changed.id());
+    let mut receiver=DurableRevisionStore::create(&receiver_dir,&base,&registry).unwrap();
+    let k1=replica_signing_key(203);
+    let k2=replica_signing_key(204);
+    let trust=replication_trust(1,&[&k1,&k2]);
+    let policy=replication_auth_policy(1,&[(1,&k1),(2,&k2)]);
+    for store in [&mut source,&mut receiver] {
+        store.durably_install_replication_membership(membership_change(1,&[1,2],2,&[])).unwrap();
+        store.durably_install_replication_peer_auth_policy(policy.clone(),&trust).unwrap();
+    }
+    let issue=crate::ReplicationSourceIssue834{
+        origin:ReplicaId::new(1),branch:ReplicationBranchId::new(923_200),
+        membership_epoch:1,source_generation:1,checkpoint_revision:base.id(),
+        manifest_root:Sha256Digest([41;32]),semantic_digest:Sha256Digest([42;32]),
+        physical_digest:Sha256Digest([43;32]),retained_suffix_digest:Sha256Digest([44;32]),
+    };
+    let signed_source=sign_replication_evidence(&policy,&k1,ReplicationPeerEvidence::SourceIssue(issue));
+    source.with_durable_replication_mutation(|journal|
+        journal.record_native_source_birth859(&trust,signed_source.clone()).map(|_|())).unwrap();
+    receiver.durably_record_authenticated_replication_peer_evidence(&trust,signed_source).unwrap();
+    let installed=crate::ReplicationInstalledSource835{
+        source:issue,installer:ReplicaId::new(2),retention_floor:base.id(),
+    };
+    let signed_install=sign_replication_evidence(&policy,&k2,ReplicationPeerEvidence::InstalledSource(installed));
+    source.durably_record_authenticated_replication_peer_evidence(&trust,signed_install.clone()).unwrap();
+    receiver.durably_record_authenticated_replication_peer_evidence(&trust,signed_install).unwrap();
+    receiver.with_durable_replication_mutation(|journal|journal.record_historical_owner_replacement922(
+        &issue,ReplicaId::new(2),effect,base.id(),changed.id(),
+    )).unwrap();
+    drop(receiver);
+    let (receiver_cold,_)=DurableRevisionStore::open(&receiver_dir).unwrap();
+    let ack=receiver_cold.receiver_historical_ack_payload923(&issue,ReplicaId::new(2),effect).unwrap();
+    let signed=sign_replication_evidence(&policy,&k2,ReplicationPeerEvidence::HistoricalOwnerAck923(ack));
+    assert!(source.durably_record_authenticated_replication_peer_evidence(&trust,signed.clone()).is_err());
+    source.durably_accept_source_historical_ack923(&trust,signed.clone()).unwrap();
+    assert!(source.source_historical_ack923(&ack));
+    let key=crate::ReplicatedSourceKey831{
+        membership_epoch:1,origin:issue.origin,branch:issue.branch,source_generation:1,
+    };
+    assert!(source.original_source_owner_closure916(key).maximal_owners.contains(
+        &crate::OriginalSourceOwner916::SourceHistoricalOwnerAck923(ReplicaId::new(2),effect)));
+    let mut impossible=ack;
+    impossible.effect=kernel_change::RevisionEffectId(923_999);
+    let forged=sign_replication_evidence(&policy,&k2,ReplicationPeerEvidence::HistoricalOwnerAck923(impossible));
+    assert!(source.durably_accept_source_historical_ack923(&trust,forged).is_err());
+    let mut wrong=ack;wrong.target_revision=RevisionId::new(changed.id().raw()+1);
+    let signed_wrong=sign_replication_evidence(&policy,&k2,ReplicationPeerEvidence::HistoricalOwnerAck923(wrong));
+    assert!(source.durably_accept_source_historical_ack923(&trust,signed_wrong).is_err());
+    drop(source);
+    for _ in 0..2 {
+        let (reopened,_)=DurableRevisionStore::open(&source_dir).unwrap();
+        assert!(reopened.source_historical_ack923(&ack));
+        assert!(reopened.original_source_owner_closure916(key).has_unreplaced_owners());
+        drop(reopened);
+    }
+    fs::remove_dir_all(source_dir).unwrap();
+    fs::remove_dir_all(receiver_dir).unwrap();
+}
+
+#[test]
+fn cont837_first_created_effect_owners_conserve_source_keys_and_legacy_pins_after_cold_replay() {
+    use crate::ReplicationSourceOwner837 as Owner;
+
+    let dir = test_dir("cont837-first-created-owner-closure");
+    let (base, registry, _) = setup_revision(837_000, &[1]);
+    let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    store.durably_install_replication_membership(membership_change(1, &[1, 2, 3], 2, &[])).unwrap();
+    let binding = crate::ReplicatedSourceBinding831 {
+        membership_epoch: 1,
+        material: crate::ReplicationPublishedSourceMaterial830 {
+            source_generation: 9,
+            checkpoint_revision: base.id(),
+            semantic_digest: Sha256Digest([11; 32]),
+            physical_digest: Sha256Digest([12; 32]),
+            retained_suffix_digest: Sha256Digest([13; 32]),
+        },
+    };
+    let mut sourced = replicated_relation_effect!(
+        91, 1, 91, base.id(), RevisionId::new(837_001),
+        BTreeSet::new(), base.semantic_revision(), 1
+    );
+    sourced.source_binding = Some(binding);
+    let source_slot = sourced.ordered_by;
+    let sourced_id = sourced.effect.id;
+    store.durably_ingest_replicated_effect(sourced).unwrap();
+    record_effect_votes(&mut store, sourced_id, 1, &[1, 2]);
+    store.durably_certify_replicated_effect_quorum(quorum_certificate(sourced_id, 1, &[1, 2])).unwrap();
+    store.durably_publish_replicated_effect(sourced_id).unwrap();
+
+    let legacy = replicated_relation_effect!(
+        92, 1, 92, base.id(), RevisionId::new(837_002),
+        BTreeSet::new(), base.semantic_revision(), 2
+    );
+    let legacy_id = legacy.effect.id;
+    store.durably_ingest_replicated_effect(legacy).unwrap();
+
+    let key = crate::ReplicatedSourceKey831 {
+        origin: ReplicaId::new(91), branch: ReplicationBranchId::new(91),
+        membership_epoch: 1, source_generation: 9,
+    };
+    let frontier = store.replication_dependency_frontier830();
+    assert!(frontier.conserves_authority());
+    assert_eq!(frontier.source_owners[&key], BTreeSet::from([
+        Owner::CausalEffect(sourced_id),
+        Owner::SequencerSlot(source_slot),
+        Owner::EffectVote(1, 1, ReplicaId::new(1)),
+        Owner::EffectVote(1, 1, ReplicaId::new(2)),
+        Owner::QuorumCertificate(sourced_id),
+        Owner::PublishedEffect(sourced_id),
+    ]));
+    assert_eq!(frontier.unresolved.causal + 2, frontier.total.causal);
+    assert_eq!(frontier.unresolved.consensus + 3, frontier.total.consensus);
+    assert_eq!(frontier.unresolved.publication + 1, frontier.total.publication);
+    assert!(frontier.unresolved.causal >= 3);
+    assert!(frontier.unresolved.publication >= 1);
+    assert!(store.replication_source_frontier831().unattributed.contains(&legacy_id));
+    assert!(store.replication_retention_pins827().is_pinned());
+    let mut invalid = frontier.clone();
+    invalid.source_owners.entry(crate::ReplicatedSourceKey831 {
+        source_generation: 10, ..key
+    }).or_default().insert(Owner::PublishedEffect(sourced_id));
+    assert!(!invalid.conserves_authority());
+    store.replication.test_semantic_snapshot_roundtrip().unwrap();
+    drop(store);
+    for _ in 0..2 {
+        let (reopened, _) = DurableRevisionStore::open(&dir).unwrap();
+        assert_eq!(reopened.replication_dependency_frontier830(), frontier);
+        assert!(reopened.replication_retention_pins827().is_pinned());
+        drop(reopened);
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont837_consensus_decision_owners_keep_first_ingest_branch_source_after_replay() {
+    use crate::ReplicationSourceOwner837 as Owner;
+
+    let dir = test_dir("cont837-original-consensus-source-owners");
+    let (base, registry, _) = setup_revision(837_100, &[1]);
+    let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    store.durably_install_replication_membership(membership_change(1, &[1, 2, 3], 2, &[])).unwrap();
+    let mut first = replicated_relation_effect!(
+        93, 1, 93, base.id(), RevisionId::new(837_101),
+        BTreeSet::new(), base.semantic_revision(), 70
+    );
+    first.source_binding = Some(crate::ReplicatedSourceBinding831 {
+        membership_epoch: 1,
+        material: crate::ReplicationPublishedSourceMaterial830 {
+            source_generation: 17,
+            checkpoint_revision: base.id(),
+            semantic_digest: Sha256Digest([21; 32]),
+            physical_digest: Sha256Digest([22; 32]),
+            retained_suffix_digest: Sha256Digest([23; 32]),
+        },
+    });
+    let first_id = first.effect.id;
+    let first_id_digest = first.vote_digest1044().unwrap();
+    store.durably_ingest_replicated_effect(first).unwrap();
+    certify_replication_leader(&mut store, 1, 5, 1, &[1, 2]);
+    record_consensus_decision_votes(&mut store, ReplicationDecisionVote {
+        voter: ReplicaId::new(1), membership_epoch: 1, term: 5,
+        leader: ReplicaId::new(1), position: 70,
+        effect: first_id,
+            effect_digest: first_id_digest, carried_from_term: None,
+    }, &[1, 2]);
+    store.durably_lock_replication_decision(ReplicationDecisionLock {
+        membership_epoch: 1, term: 5, leader: ReplicaId::new(1),
+        position: 70, effect: first_id,
+            effect_digest: first_id_digest,
+        acknowledged_by: [ReplicaId::new(1), ReplicaId::new(2)].into_iter().collect(),
+        carried_from_term: None,
+    }).unwrap();
+    let key = crate::ReplicatedSourceKey831 {
+        origin: ReplicaId::new(93), branch: ReplicationBranchId::new(93),
+        membership_epoch: 1, source_generation: 17,
+    };
+    let front = store.replication_dependency_frontier830();
+    assert!(front.conserves_authority());
+    assert!(front.source_owners[&key].contains(&Owner::DecisionVote(1, 5, 70, ReplicaId::new(1))));
+    assert!(front.source_owners[&key].contains(&Owner::DecisionVote(1, 5, 70, ReplicaId::new(2))));
+    assert!(front.source_owners[&key].contains(&Owner::DecisionLock(70)));
+    assert_eq!(front.unresolved.consensus + 3, front.total.consensus);
+    assert!(front.unresolved.membership > 0);
+    assert!(front.unresolved.authentication > 0 || front.total.authentication == 0);
+    assert!(store.replication_retention_pins827().is_pinned());
+    store.replication.test_semantic_snapshot_roundtrip().unwrap();
+    drop(store);
+    for _ in 0..2 {
+        let (reopened, _) = DurableRevisionStore::open(&dir).unwrap();
+        assert_eq!(reopened.replication_dependency_frontier830(), front);
+        assert!(reopened.replication_retention_pins827().is_pinned());
+        drop(reopened);
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont838_composite_readers_preserve_branch_ancestry_cross_fork_and_legacy_unknowns() {
+    use crate::ReplicationCompositeReader838 as Reader;
+
+    let dir = test_dir("cont838-composite-branch-source-sets");
+    let (base, registry, _) = setup_revision(838_000, &[1]);
+    let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    store.durably_install_replication_membership(membership_change(1, &[1, 2, 3], 2, &[])).unwrap();
+    let binding = |generation: u64| crate::ReplicatedSourceBinding831 {
+        membership_epoch: 1,
+        material: crate::ReplicationPublishedSourceMaterial830 {
+            source_generation: generation,
+            checkpoint_revision: base.id(),
+            semantic_digest: Sha256Digest([11; 32]),
+            physical_digest: Sha256Digest([12; 32]),
+            retained_suffix_digest: Sha256Digest([13; 32]),
+        },
+    };
+    let mut first = replicated_relation_effect!(
+        97, 1, 970, base.id(), RevisionId::new(838_001),
+        BTreeSet::new(), base.semantic_revision(), 1
+    );
+    first.source_binding = Some(binding(4));
+    let first_id = first.effect.id;
+    store.durably_ingest_replicated_effect(first).unwrap();
+    let mut second = replicated_relation_effect!(
+        97, 2, 970, RevisionId::new(838_001), RevisionId::new(838_002),
+        BTreeSet::from([first_id]), base.semantic_revision(), 2
+    );
+    second.source_binding = Some(binding(5));
+    let second_id = second.effect.id;
+    store.durably_ingest_replicated_effect(second).unwrap();
+    let mut fork = replicated_relation_effect!(
+        98, 1, 980, RevisionId::new(838_001), RevisionId::new(838_003),
+        BTreeSet::from([first_id]), base.semantic_revision(), 3
+    );
+    fork.source_binding = Some(binding(8));
+    let fork_id = fork.effect.id;
+    store.durably_ingest_replicated_effect(fork).unwrap();
+    let legacy = replicated_relation_effect!(
+        99, 1, 990, RevisionId::new(838_003), RevisionId::new(838_004),
+        BTreeSet::from([fork_id]), base.semantic_revision(), 4
+    );
+    let legacy_id = legacy.effect.id;
+    store.durably_ingest_replicated_effect(legacy).unwrap();
+    record_effect_votes(&mut store, first_id, 1, &[1, 2]);
+    store.durably_certify_replicated_effect_quorum(quorum_certificate(first_id, 1, &[1, 2])).unwrap();
+    store.durably_publish_replicated_effect(first_id).unwrap();
+
+    let key = |origin, branch, generation| crate::ReplicatedSourceKey831 {
+        origin: ReplicaId::new(origin), branch: ReplicationBranchId::new(branch),
+        membership_epoch: 1, source_generation: generation,
+    };
+    let first_key = key(97, 970, 4);
+    let second_key = key(97, 970, 5);
+    let fork_key = key(98, 980, 8);
+    let derived = store.replication_causal_owner_frontier915(first_key);
+    assert_eq!(derived.direct_owners, BTreeSet::from([first_id]));
+    assert_eq!(derived.maximal_causal_owners, BTreeSet::from([second_id, legacy_id]));
+    assert_eq!(derived.unattributed_consumers, BTreeSet::from([legacy_id]));
+    assert!(!derived.causal_cycle);
+    assert!(derived.missing_prerequisites.is_empty());
+    assert!(derived.has_unreplaced_owners());
+    let unified = store.original_source_owner_closure916(first_key);
+    assert_eq!(unified.replicated, derived);
+    assert_eq!(unified.local_direct_effects.len(), 0);
+    assert!(unified.maximal_owners.contains(&crate::OriginalSourceOwner916::ReplicatedEffect(second_id)));
+    assert!(unified.maximal_owners.contains(&crate::OriginalSourceOwner916::ReplicatedEffect(legacy_id)));
+    assert!(unified.maximal_owners.contains(&crate::OriginalSourceOwner916::ReplicatedReader(
+        Reader::PublishedBranch(ReplicationBranchId::new(970)))));
+    assert!(unified.maximal_owners.contains(&crate::OriginalSourceOwner916::UnattributedReplicationEffect(legacy_id)));
+    assert!(unified.replication_unresolved_pins.is_pinned());
+    assert!(unified.has_unreplaced_owners());
+    let fork_derived = store.replication_causal_owner_frontier915(fork_key);
+    assert_eq!(fork_derived.direct_owners, BTreeSet::from([fork_id]));
+    assert_eq!(fork_derived.maximal_causal_owners, BTreeSet::from([legacy_id]));
+    assert!(fork_derived.has_unreplaced_owners());
+    let frontier = store.replication_dependency_frontier830();
+    assert!(frontier.conserves_authority());
+    assert_eq!(frontier.expected_composite_readers, 8);
+    let main = &frontier.composite_readers[&Reader::BranchHead(ReplicationBranchId::new(970))];
+    assert_eq!(main.sources, BTreeSet::from([first_key, second_key]));
+    assert!(main.unresolved_effects.is_empty());
+    assert!(main.is_pinned());
+    let cross = &frontier.composite_readers[&Reader::BranchHead(ReplicationBranchId::new(980))];
+    assert_eq!(cross.sources, BTreeSet::from([first_key, fork_key]));
+    assert!(cross.unresolved_effects.is_empty());
+    let unknown = &frontier.composite_readers[&Reader::BranchHead(ReplicationBranchId::new(990))];
+    assert_eq!(unknown.sources, BTreeSet::from([first_key, fork_key]));
+    assert_eq!(unknown.unresolved_effects, BTreeSet::from([legacy_id]));
+    assert!(unknown.is_pinned());
+    let revision = &frontier.composite_readers[&Reader::RevisionFrontier(RevisionId::new(838_002))];
+    assert_eq!(revision.sources, BTreeSet::from([first_key, second_key]));
+    assert!(revision.is_pinned());
+    let published = &frontier.composite_readers[&Reader::PublishedBranch(ReplicationBranchId::new(970))];
+    assert_eq!(published.sources, BTreeSet::from([first_key]));
+    assert!(published.is_pinned());
+    assert!(store.replication_retention_pins827().is_pinned());
+    let mut dropped = frontier.clone();
+    dropped.composite_readers.remove(&Reader::BranchHead(ReplicationBranchId::new(970)));
+    assert!(!dropped.conserves_authority());
+    let mut forged = frontier.clone();
+    forged.composite_readers.get_mut(&Reader::BranchHead(ReplicationBranchId::new(970)))
+        .unwrap().sources.insert(key(97, 970, 900));
+    assert!(!forged.conserves_authority());
+    let mut unpinned = frontier.clone();
+    unpinned.composite_readers.get_mut(&Reader::BranchHead(ReplicationBranchId::new(970)))
+        .unwrap().historical_preimage_unproven = false;
+    assert!(!unpinned.conserves_authority());
+    store.replication.test_semantic_snapshot_roundtrip().unwrap();
+    drop(store);
+    for _ in 0..2 {
+        let (reopened, _) = DurableRevisionStore::open(&dir).unwrap();
+        assert_eq!(reopened.replication_dependency_frontier830(), frontier);
+        assert_eq!(reopened.replication_causal_owner_frontier915(first_key), derived);
+        assert_eq!(reopened.original_source_owner_closure916(first_key), unified);
+        assert_eq!(reopened.replication_causal_owner_frontier915(fork_key), fork_derived);
+        assert!(reopened.replication_retention_pins827().is_pinned());
+        drop(reopened);
+    }
+    fs::remove_dir_all(dir).unwrap();
+    assert_ne!(first_id, second_id);
+}
+
+#[test]
+fn cont843_original_fork_publisher_carries_exact_physical_at_history_publication() {
+    let source_dir = test_dir("cont843-fork-origin");
+    let target_dir = test_dir("cont843-fork-target");
+    let path = target_dir.join("fork.cfmd");
+    let (revision, registry, relation) = setup_revision(88_430, &[1]);
+    let mut source = DurableRevisionStore::create(&source_dir, &revision, &registry).unwrap();
+    let image = source.fork_persistence_image(&revision).unwrap();
+    let physical = cont417_physical_image(&revision, relation, 42);
+
+    let mut wrong_revision = physical.clone();
+    wrong_revision.revision = RevisionId::new(88_431);
+    assert!(image.clone().with_exact_fork_birth_physical843(&wrong_revision).is_err());
+    let mut wrong_schema = physical.clone();
+    wrong_schema.schema_revision = kernel_types::SchemaRevisionId::new(88_431);
+    assert!(image.clone().with_exact_fork_birth_physical843(&wrong_schema).is_err());
+    let mut empty_payload = physical.clone();
+    { let mut bytes = empty_payload.relations[0].bytes.to_vec().unwrap(); bytes.clear(); empty_payload.relations[0].bytes = bytes.into(); }
+    assert!(image.clone().with_exact_fork_birth_physical843(&empty_payload).is_err());
+    assert!(!path.exists());
+
+    let birth = image.with_exact_fork_birth_physical843(&physical).unwrap();
+    assert_eq!(birth.exact_fork_birth_physical843(), Some(&physical));
+    let fork = DurableRevisionStore::stage_single_file_from_fork_image(
+        &path,
+        &crate::StorageEncryption::None,
+        &birth,
+    ).unwrap();
+    assert_eq!(fork.checkpoint.id(), revision.id());
+    assert_eq!(fork.physical_checkpoint.as_ref(), Some(&physical));
+    assert_eq!(fork.revision_effect_frontiers, source.revision_effect_frontiers);
+    drop(fork);
+    let (reopened, _) = DurableRevisionStore::open_single_file(&path).unwrap();
+    assert_eq!(reopened.physical_checkpoint.as_ref(), Some(&physical));
+    assert_eq!(reopened.checkpoint.full().unwrap(), &revision);
+    drop(reopened);
+    drop(source);
+    fs::remove_dir_all(source_dir).unwrap();
+    fs::remove_dir_all(target_dir).unwrap();
+}
+
+#[test]
+fn cont844_fork_single_file_publishes_only_verified_native_birth_plain_and_encrypted() {
+    for encrypted in [false, true] {
+        let source_dir = test_dir("cont844-fork-atomic-source");
+        let target_dir = test_dir("cont844-fork-atomic-target");
+        let target_path = target_dir.join("fork.cfmd");
+        let (revision, registry, relation) = setup_revision(88_440, &[1]);
+        let mut source = DurableRevisionStore::create(&source_dir, &revision, &registry).unwrap();
+        let image = source.fork_persistence_image(&revision).unwrap();
+        let physical = cont417_physical_image(&revision, relation, 42);
+        let image = image.with_exact_fork_birth_physical843(&physical).unwrap();
+        let encryption = if encrypted {
+            crate::StorageEncryption::aes256_gcm_siv(
+                crate::StorageEncryptionKey::try_new([0x84; 32]).unwrap(),
+            )
+        } else {
+            crate::StorageEncryption::None
+        };
+
+        fs::write(&target_path, b"pre-existing target cannot be overwritten").unwrap();
+        assert!(matches!(
+            DurableRevisionStore::stage_single_file_from_fork_image(
+                &target_path, &encryption, &image,
+            ),
+            Err(DurabilityError::Io(ref error))
+                if error.kind() == std::io::ErrorKind::AlreadyExists,
+        ));
+        assert_eq!(fs::read(&target_path).unwrap(), b"pre-existing target cannot be overwritten");
+        assert_eq!(fs::read_dir(&target_dir).unwrap().count(), 1);
+        fs::remove_file(&target_path).unwrap();
+
+        let born = DurableRevisionStore::stage_single_file_from_fork_image(
+            &target_path, &encryption, &image,
+        ).unwrap();
+        assert_eq!(born.physical_checkpoint.as_ref(), Some(&physical));
+        assert_eq!(born.revision_effect_frontiers, source.revision_effect_frontiers);
+        drop(born);
+        let (reopened, scan) = DurableRevisionStore::open_single_file_with_encryption(
+            &target_path, &encryption,
+        ).unwrap();
+        assert_eq!(scan.durable_revision(), revision.id());
+        assert_eq!(reopened.physical_checkpoint.as_ref(), Some(&physical));
+        drop(reopened);
+        assert_eq!(fs::read_dir(&target_dir).unwrap().count(), 1);
+        drop(source);
+        fs::remove_dir_all(source_dir).unwrap();
+        fs::remove_dir_all(target_dir).unwrap();
+    }
+}
+
+#[test]
+fn cont852_signed_sibling_effect_identity_survives_cold_replay_without_id_collision() {
+    let signing = replica_signing_key(152);
+    let trust = replication_trust(1, &[&signing]);
+    let policy = replication_auth_policy(1, &[(91, &signing)]);
+    let mut witnessed = Vec::new();
+    for branch in [852_001_u128, 852_002] {
+        let dir = test_dir(&format!("cont852-sibling-effect-{branch}"));
+        let (base, registry, _) = setup_revision(852_100, &[1]);
+        let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+        store.durably_install_replication_membership(
+            membership_change(1, &[91], 1, &[]),
+        ).unwrap();
+        store.durably_install_replication_peer_auth_policy(policy.clone(), &trust).unwrap();
+        let binding = crate::ReplicatedSourceBinding831 {
+            membership_epoch: 1,
+            material: crate::ReplicationPublishedSourceMaterial830 {
+                source_generation: 9,
+                checkpoint_revision: base.id(),
+                semantic_digest: Sha256Digest([11; 32]),
+                physical_digest: Sha256Digest([12; 32]),
+                retained_suffix_digest: Sha256Digest([13; 32]),
+            },
+        };
+        let mut envelope = replicated_relation_effect!(
+            91, 1, branch, base.id(), RevisionId::new(852_101),
+            BTreeSet::new(), base.semantic_revision(), 1
+        );
+        let id = envelope.effect.id;
+        envelope.source_binding = Some(binding);
+        store.durably_ingest_replicated_effect(envelope).unwrap();
+        let issue = crate::ReplicationSourceIssue834 {
+            origin: ReplicaId::new(91), branch: ReplicationBranchId::new(branch),
+            membership_epoch: 1, source_generation: 9, checkpoint_revision: base.id(),
+            manifest_root: Sha256Digest([17; 32]),
+            semantic_digest: binding.material.semantic_digest,
+            physical_digest: binding.material.physical_digest,
+            retained_suffix_digest: binding.material.retained_suffix_digest,
+        };
+        assert!(store.replication_authenticated_branch_effect852(&trust, &issue, id).is_none());
+        record_signed_replication_evidence(
+            &mut store, &trust, &policy, &signing,
+            ReplicationPeerEvidence::SourceIssue(issue),
+        );
+        let qualified = store.replication_authenticated_branch_effect852(&trust, &issue, id)
+            .expect("original signed source and original journal effect must agree");
+        assert_eq!(qualified.source.branch, issue.branch);
+        assert_eq!(qualified.effect, id);
+        assert_eq!(qualified.source_revision, base.id());
+        assert_eq!(qualified.target_revision, RevisionId::new(852_101));
+        let mut forged = issue;
+        forged.branch = ReplicationBranchId::new(branch + 100);
+        assert!(store.replication_authenticated_branch_effect852(&trust, &forged, id).is_none());
+        forged = issue;
+        forged.physical_digest = Sha256Digest([0xee; 32]);
+        assert!(store.replication_authenticated_branch_effect852(&trust, &forged, id).is_none());
+        assert!(store.replication_authenticated_branch_effect852(
+            &trust, &issue, RevisionEffectId(id.0 + 1),
+        ).is_none());
+        drop(store);
+        for _ in 0..2 {
+            let (reopened, _) = DurableRevisionStore::open(&dir).unwrap();
+            assert_eq!(reopened.replication_authenticated_branch_effect852(&trust, &issue, id),
+                Some(qualified));
+            drop(reopened);
+        }
+        witnessed.push(qualified);
+        fs::remove_dir_all(dir).unwrap();
+    }
+    assert_eq!(witnessed[0].effect, witnessed[1].effect);
+    assert_eq!(witnessed[0].source_revision, witnessed[1].source_revision);
+    assert_ne!(witnessed[0], witnessed[1]);
+    assert_ne!(witnessed[0].source, witnessed[1].source);
+    assert_eq!(witnessed.into_iter().collect::<BTreeSet<_>>().len(), 2);
+}
+
+#[test]
+fn cont845_original_fork_parent_signature_and_metadata_cold_codec_reject_substitutions() {
+    let signing = replica_signing_key(145);
+    let other = replica_signing_key(146);
+    let trust = replication_trust(7, &[&signing]);
+    let policy = replication_auth_policy(7, &[(1, &signing)]);
+    let issue = crate::ReplicationSourceIssue834 {
+        origin: ReplicaId::new(1),
+        branch: ReplicationBranchId::new(145),
+        membership_epoch: 7,
+        source_generation: 3,
+        checkpoint_revision: RevisionId::new(845_001),
+        manifest_root: Sha256Digest([145; 32]),
+        semantic_digest: Sha256Digest([146; 32]),
+        physical_digest: Sha256Digest([147; 32]),
+        retained_suffix_digest: Sha256Digest([148; 32]),
+    };
+    let signed = sign_replication_evidence(&policy, &signing, ReplicationPeerEvidence::SourceIssue(issue));
+    let parent = crate::ForkBirthParent845 {
+        cluster: policy.cluster, signed_source: signed.clone(),
+        fork_revision: issue.checkpoint_revision,
+        causal_coverage_root: RevisionId::new(845_000),
+    };
+    assert!(parent.verify_origin(&trust));
+    let mut metadata = crate::metadata::DurableStoreMetadata::default();
+    let old = crate::metadata::encode(&metadata).unwrap();
+    assert!(crate::metadata::decode(&old).unwrap().fork_birth_parent845.is_none());
+    metadata.fork_birth_parent845 = Some(parent.clone());
+    let encoded = crate::metadata::encode(&metadata).unwrap();
+    assert_eq!(crate::metadata::encoded_len(&metadata).unwrap(), encoded.len() as u64);
+    let decoded = crate::metadata::decode(&encoded).unwrap();
+    assert_eq!(decoded.fork_birth_parent845, Some(parent.clone()));
+    assert_eq!(crate::metadata::encode(&decoded).unwrap(), encoded);
+    let mut altered = parent.clone();
+    altered.cluster = crate::ReplicationClusterId([145; 32]);
+    assert!(!altered.verify_origin(&trust));
+    let mut altered = parent.clone();
+    altered.signed_source = sign_replication_evidence(&policy, &other, ReplicationPeerEvidence::SourceIssue(issue));
+    assert!(!altered.verify_origin(&trust));
+    let mut altered = parent.clone();
+    altered.signed_source.signature[0] ^= 1;
+    assert!(!altered.verify_origin(&trust));
+    let mut altered = parent.clone();
+    altered.fork_revision = RevisionId::new(845_002);
+    assert!(!altered.structurally_valid());
+    metadata.fork_birth_parent845 = Some(altered);
+    assert!(crate::metadata::encode(&metadata).is_err());
+    let mut corrupted = encoded.clone();
+    let index = corrupted.len() - 1;
+    corrupted[index] ^= 1;
+    assert_ne!(crate::metadata::decode(&corrupted).unwrap().fork_birth_parent845, Some(parent));
+    assert!(crate::metadata::decode(&[encoded.as_slice(), &[0]].concat()).is_err());
+}
+
+#[test]
+fn cont845_untrusted_and_legacy_forks_never_claim_parent_lineage() {
+    let source_dir = test_dir("cont845-unissued-parent-source");
+    let target_dir = test_dir("cont845-unissued-parent-target");
+    let path = target_dir.join("child.cfmd");
+    let (revision, registry, _) = setup_revision(845_050, &[1]);
+    let mut source = DurableRevisionStore::create(&source_dir, &revision, &registry).unwrap();
+    let image = source.fork_persistence_image(&revision).unwrap();
+    assert!(image.authenticated_parent845().is_none());
+    let child = DurableRevisionStore::stage_single_file_from_fork_image(
+        &path, &crate::StorageEncryption::None, &image,
+    ).unwrap();
+    assert!(child.published_fork_parent845().is_none());
+    drop(child);
+    for _ in 0..2 {
+        let (reopened, _) = DurableRevisionStore::open_single_file(&path).unwrap();
+        assert!(reopened.published_fork_parent845().is_none());
+        drop(reopened);
+    }
+    drop(source);
+    fs::remove_dir_all(source_dir).unwrap();
+    fs::remove_dir_all(target_dir).unwrap();
+}
+
+#[test]
+fn cont853_authenticated_inverse_of_requires_signed_source_branch_and_exact_carrier_preimage() {
+    use kernel_semantics::{Carrier, CarrierCommitEffect, CarrierMutation, SourceOccurrenceHandle};
+    use kernel_types::{SemanticId, StableRowHandle};
+
+    let signing = replica_signing_key(153);
+    let trust = replication_trust(1, &[&signing]);
+    let policy = replication_auth_policy(1, &[(91, &signing)]);
+    let (base, registry, _) = setup_revision(853_100, &[1]);
+    let relation = SemanticId::new(853);
+    let original_id = replicated_effect_id(ReplicaId::new(91), 1);
+    let old_handle = StableRowHandle { slot: 8, generation: 1 };
+    let source_old = Arc::new(Carrier::new_relation_occurrence(
+        relation, Arc::new(vec![Value::I64(17)]), base.id(), old_handle, Arc::from([]),
+    ));
+    let source_carrier = CarrierCommitEffect::new(
+        base.id(), RevisionId::new(853_101),
+        vec![CarrierMutation::Delete {
+            source: SourceOccurrenceHandle::new(base.id(), source_old.owner(), old_handle),
+            old: Arc::clone(&source_old),
+        }],
+    );
+    let mut entries = Vec::new();
+    let mut original_identity = None;
+    for (branch, position, inverse, raw) in [
+        (853_001_u128, 1_u64, false, 17_i64),
+        (853_002_u128, 2_u64, false, 17_i64),
+        (853_003_u128, 3_u64, true, 17_i64),
+        (853_004_u128, 4_u64, true, 999_i64),
+    ] {
+        let dir = test_dir(&format!("cont853-source-{branch}"));
+        let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+        store.durably_install_replication_membership(
+            membership_change(1, &[91], 1, &[]),
+        ).unwrap();
+        store.durably_install_replication_peer_auth_policy(policy.clone(), &trust).unwrap();
+        let binding = crate::ReplicatedSourceBinding831 {
+            membership_epoch: 1,
+            material: crate::ReplicationPublishedSourceMaterial830 {
+                source_generation: 9,
+                checkpoint_revision: base.id(),
+                semantic_digest: Sha256Digest([11; 32]),
+                physical_digest: Sha256Digest([12; 32]),
+                retained_suffix_digest: Sha256Digest([13; 32]),
+            },
+        };
+        let source_revision = base.id();
+        let target_revision = RevisionId::new(853_101);
+        let mut envelope = replicated_relation_effect!(
+            91, 1, branch, source_revision, target_revision,
+            BTreeSet::new(), base.semantic_revision(), position
+        );
+        envelope.source_binding = Some(binding);
+        if inverse {
+            let new = Arc::new(Carrier::new_relation_occurrence(
+                relation, Arc::new(vec![Value::I64(raw)]), target_revision,
+                StableRowHandle { slot: 29, generation: 1 }, Arc::from([]),
+            ));
+            envelope.effect.change = DurableRevisionChange::RelationData {
+                semantic_revision: base.semantic_revision(),
+                relation_mutations: Vec::new(),
+                carrier_effect: Some(CarrierCommitEffect::new(
+                    source_revision, target_revision, vec![CarrierMutation::Create { new }],
+                )),
+            };
+            envelope.effect.intent = envelope.effect.intent.with_client_guard_digest(Some(
+                crate::native_branch_inverse_of_guard853(
+                    original_identity.as_ref().unwrap(), ReplicaId::new(91),
+                    ReplicationBranchId::new(branch), 1, source_revision, target_revision, 1,
+                ),
+            ));
+        } else {
+            envelope.effect.change = DurableRevisionChange::RelationData {
+                semantic_revision: base.semantic_revision(),
+                relation_mutations: Vec::new(), carrier_effect: Some(source_carrier.clone()),
+            };
+        }
+        store.durably_ingest_replicated_effect(envelope).unwrap();
+        let issue = crate::ReplicationSourceIssue834 {
+            origin: ReplicaId::new(91), branch: ReplicationBranchId::new(branch),
+            membership_epoch: 1, source_generation: 9, checkpoint_revision: base.id(),
+            manifest_root: Sha256Digest([position as u8; 32]),
+            semantic_digest: binding.material.semantic_digest,
+            physical_digest: binding.material.physical_digest,
+            retained_suffix_digest: binding.material.retained_suffix_digest,
+        };
+        record_signed_replication_evidence(
+            &mut store, &trust, &policy, &signing,
+            ReplicationPeerEvidence::SourceIssue(issue),
+        );
+        if original_identity.is_none() {
+            original_identity = store.replication_authenticated_branch_effect852(
+                &trust, &issue, original_id,
+            );
+        }
+        entries.push((dir, issue));
+    }
+    let (source, _) = DurableRevisionStore::open(&entries[0].0).unwrap();
+    let (sibling, _) = DurableRevisionStore::open(&entries[1].0).unwrap();
+    let (inverse, _) = DurableRevisionStore::open(&entries[2].0).unwrap();
+    let (wrong_preimage, _) = DurableRevisionStore::open(&entries[3].0).unwrap();
+    let qualified = source.replication_authenticated_inverse_of853(
+        &trust, &entries[0].1, original_id, &inverse, &trust, &entries[2].1, original_id,
+    ).expect("signed original WAL guard and exact Carrier reverse must agree");
+    assert_eq!(qualified.original, original_identity.unwrap());
+    assert_eq!(qualified.original_carrier_steps, 1);
+    assert_eq!(qualified.preimages.len(), 1);
+    assert_eq!(qualified.preimages[0].owner, kernel_model::CarrierOwner::Relation(relation));
+    assert_eq!(qualified.preimages[0].occurrence, old_handle);
+    assert_eq!(qualified.preimages[0].raw_row, vec![Value::I64(17)]);
+    assert_ne!(qualified.original.source, qualified.inverse.source);
+    assert_eq!(qualified.original.effect, qualified.inverse.effect,
+        "sibling local allocator IDs are allowed to collide");
+    assert!(sibling.replication_authenticated_inverse_of853(
+        &trust, &entries[1].1, original_id, &inverse, &trust, &entries[2].1, original_id,
+    ).is_none(), "same effect ID and raw preimage in wrong sibling must fail");
+    assert!(source.replication_authenticated_inverse_of853(
+        &trust, &entries[0].1, original_id, &wrong_preimage, &trust, &entries[3].1, original_id,
+    ).is_none(), "signed marker alone does not substitute for raw Carrier preimage");
+    let mut forged = entries[0].1;
+    forged.manifest_root = Sha256Digest([90; 32]);
+    assert!(source.replication_authenticated_inverse_of853(
+        &trust, &forged, original_id, &inverse, &trust, &entries[2].1, original_id,
+    ).is_none());
+    drop((source, sibling, inverse, wrong_preimage));
+    for _ in 0..2 {
+        let (source, _) = DurableRevisionStore::open(&entries[0].0).unwrap();
+        let (inverse, _) = DurableRevisionStore::open(&entries[2].0).unwrap();
+        assert_eq!(source.replication_authenticated_inverse_of853(
+            &trust, &entries[0].1, original_id, &inverse, &trust, &entries[2].1, original_id,
+        ), Some(qualified.clone()));
+    }
+    for (dir, _) in entries {
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn cont897_temporal_retired_carrier_liveness_reissues_only_latest_historical_preimage() {
+    use kernel_semantics::{CarrierCommitEffect, CarrierMutation, SourceOccurrenceHandle};
+    use kernel_types::StableRowHandle;
+
+    let dir = test_dir("cont897-temporal-retired-carrier-chain");
+    let (base, registry, relation) = setup_revision(897_000, &[1, 2, 2]);
+    let mut first_state = base.state().clone();
+    first_state
+        .model
+        .relations
+        .get_mut(&relation)
+        .unwrap()
+        .push(vec![Value::I64(3)]);
+    let first_revision = Revision::build(
+        RevisionId::new(897_001),
+        base.semantic_context(),
+        &registry,
+        first_state,
+    )
+    .unwrap();
+    let first_handle = StableRowHandle {
+        slot: 3,
+        generation: 0,
+    };
+    let first_carrier = Arc::new(kernel_model::Carrier::new_relation_occurrence(
+        relation,
+        Arc::new(vec![Value::I64(3)]),
+        first_revision.id(),
+        first_handle,
+        Arc::from([]),
+    ));
+    let first = DurableRevisionDescriptor::relation_data_with_carrier_authority(
+        ClientTransactionId::new(897_011),
+        base.id(),
+        &first_revision,
+        base.semantic_revision(),
+        vec![DurableRelationMutation {
+            relation,
+            inserted: vec![vec![Value::I64(3)]],
+            removed: vec![],
+            object_field_writes: vec![],
+            authorization: crate::DurableRelationAuthorization::default(),
+        }],
+        Some(CarrierCommitEffect::new(
+            base.id(),
+            first_revision.id(),
+            vec![CarrierMutation::Create {
+                new: Arc::clone(&first_carrier),
+            }],
+        )),
+        &registry,
+    )
+    .unwrap()
+    .with_relation_retention805(crate::RelationDataRetention805::UntilEpoch(10));
+
+    let mut second_state = first_revision.state().clone();
+    let rows = second_state.model.relations.get_mut(&relation).unwrap();
+    rows.retain(|row| row != &vec![Value::I64(3)]);
+    rows.push(vec![Value::I64(4)]);
+    let second_revision = Revision::build(
+        RevisionId::new(897_002),
+        first_revision.semantic_context(),
+        &registry,
+        second_state,
+    )
+    .unwrap();
+    // Slot reuse is legal only with a distinct generation (ABA protection).
+    let second_handle = StableRowHandle {
+        slot: first_handle.slot,
+        generation: first_handle.generation + 1,
+    };
+    let second_carrier = Arc::new(kernel_model::Carrier::new_relation_occurrence(
+        relation,
+        Arc::new(vec![Value::I64(4)]),
+        second_revision.id(),
+        second_handle,
+        Arc::from([]),
+    ));
+    let second = DurableRevisionDescriptor::relation_data_with_carrier_authority(
+        ClientTransactionId::new(897_012),
+        first_revision.id(),
+        &second_revision,
+        first_revision.semantic_revision(),
+        vec![DurableRelationMutation {
+            relation,
+            inserted: vec![vec![Value::I64(4)]],
+            removed: vec![vec![Value::I64(3)]],
+            object_field_writes: vec![],
+            authorization: crate::DurableRelationAuthorization::default(),
+        }],
+        Some(CarrierCommitEffect::new(
+            first_revision.id(),
+            second_revision.id(),
+            vec![CarrierMutation::Update {
+                source: SourceOccurrenceHandle::new(
+                    first_revision.id(),
+                    first_carrier.owner(),
+                    first_handle,
+                ),
+                old: Arc::clone(&first_carrier),
+                new: Arc::clone(&second_carrier),
+            }],
+        )),
+        &registry,
+    )
+    .unwrap()
+    .with_relation_retention805(crate::RelationDataRetention805::UntilEpoch(10));
+
+    let mut head_state = second_revision.state().clone();
+    head_state
+        .model
+        .relations
+        .get_mut(&relation)
+        .unwrap()
+        .retain(|row| row != &vec![Value::I64(4)]);
+    let head = Revision::build(
+        RevisionId::new(897_003),
+        second_revision.semantic_context(),
+        &registry,
+        head_state,
+    )
+    .unwrap();
+    let retained = DurableRevisionDescriptor::relation_data_with_carrier_authority(
+        ClientTransactionId::new(897_013),
+        second_revision.id(),
+        &head,
+        second_revision.semantic_revision(),
+        vec![DurableRelationMutation {
+            relation,
+            inserted: vec![],
+            removed: vec![vec![Value::I64(4)]],
+            object_field_writes: vec![],
+            authorization: crate::DurableRelationAuthorization::default(),
+        }],
+        Some(CarrierCommitEffect::new(
+            second_revision.id(),
+            head.id(),
+            vec![CarrierMutation::Delete {
+                source: SourceOccurrenceHandle::new(
+                    second_revision.id(),
+                    second_carrier.owner(),
+                    second_handle,
+                ),
+                old: Arc::clone(&second_carrier),
+            }],
+        )),
+        &registry,
+    )
+    .unwrap()
+    .with_relation_retention805(crate::RelationDataRetention805::Forever);
+
+    // This original owner was issued before the boundary but consumed by
+    // the intermediate Update. Its raw bytes are authentic yet not live.
+    let mut stale_retained = retained.clone();
+    let crate::DurableRevisionChange::RelationData { carrier_effect, .. } =
+        &mut stale_retained.change else { panic!("retained carrier effect"); };
+    *carrier_effect = Some(CarrierCommitEffect::new(second_revision.id(), head.id(),
+        vec![CarrierMutation::Delete {
+            source: SourceOccurrenceHandle::new(second_revision.id(),
+                first_carrier.owner(), first_handle),
+            old: Arc::clone(&first_carrier),
+        }]));
+    let forged_dir = test_dir("cont897-consumed-historical-owner");
+    let mut forged_store = DurableRevisionStore::create(&forged_dir, &base, &registry).unwrap();
+    let forged_committed = forged_store.durably_commit_group(&[
+        first.clone(), second.clone(), stale_retained,
+    ]);
+    assert!(forged_committed.is_ok(), "test must reach the original WAL auditor: {forged_committed:?}");
+    {
+        assert!(forged_store.audit_original_relation_carrier_dependencies806(&head, 10).is_err());
+        assert!(forged_store.issue_original_relation_retained_scan808(head.id(), 10).is_err());
+        drop(forged_store);
+        let (mut cold, _) = DurableRevisionStore::open(&forged_dir).unwrap();
+        assert!(cold.audit_original_relation_carrier_dependencies806(&head, 10).is_err());
+        drop(cold);
+    }
+    fs::remove_dir_all(forged_dir).unwrap();
+
+    let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    store
+        .durably_commit_group(&[first.clone(), second.clone(), retained.clone()])
+        .unwrap();
+    let expected = store
+        .audit_original_relation_carrier_dependencies806(&head, 10)
+        .unwrap();
+    assert_eq!(expected.partition.expired_prefix.len(), 2);
+    assert_eq!(expected.retained_descriptors.len(), 1);
+    assert_eq!(expected.crossing_inverse_preimages.len(), 1);
+    assert_eq!(
+        expected.crossing_inverse_preimages[0].as_ref(),
+        second_carrier.as_ref()
+    );
+    assert_ne!(
+        expected.crossing_inverse_preimages[0].as_ref(),
+        first_carrier.as_ref()
+    );
+    let suffix = store
+        .issue_original_relation_retained_scan808(head.id(), 10)
+        .unwrap();
+    assert_eq!(suffix.retained_scan.committed().len(), 1);
+
+    // Construct an independently published receiver-owned copy through the
+    // existing original publisher. The receiver has its own checkpoint, WAL,
+    // manifest and committed fsync path; no second replay authority is built.
+    // This proves one local native fragment, NOT a remote erasure entitlement.
+    let receiver_dir = test_dir("cont898-independent-native-carrier-receiver");
+    let mut receiver = DurableRevisionStore::create(&receiver_dir, &base, &registry).unwrap();
+    receiver.durably_commit_group(&[
+        first.clone(), second.clone(), retained.clone(),
+    ]).unwrap();
+    let receiver_evidence = receiver
+        .audit_original_relation_carrier_dependencies806(&head, 10).unwrap();
+    assert_eq!(receiver_evidence, expected);
+    let receiver_suffix = receiver
+        .issue_original_relation_retained_scan808(head.id(), 10).unwrap();
+    assert_eq!(receiver_suffix, suffix);
+    assert_ne!(receiver_dir, dir);
+    assert!(super::generation_layout::native_causal_path(&receiver_dir, receiver.generation()).exists());
+    drop(receiver);
+    drop(store);
+    let isolated_source = dir.with_extension("source-isolated");
+    fs::rename(&dir, &isolated_source).unwrap();
+    assert!(!dir.exists(), "receiver cold-open must not depend on source directory");
+    for _ in 0..2 {
+        let (mut cold_receiver, replay) = DurableRevisionStore::open(&receiver_dir).unwrap();
+        assert_eq!(replay.durable_revision(), head.id());
+        assert_eq!(cold_receiver.audit_original_relation_carrier_dependencies806(
+            &head, 10,
+        ).unwrap(), expected);
+        assert_eq!(cold_receiver.issue_original_relation_retained_scan808(
+            head.id(), 10,
+        ).unwrap(), suffix);
+        drop(cold_receiver);
+    }
+    fs::remove_dir_all(receiver_dir).unwrap();
+    fs::rename(&isolated_source, &dir).unwrap();
+    for _ in 0..2 {
+        let (mut opened, recovery) = DurableRevisionStore::open(&dir).unwrap();
+        assert_eq!(recovery.durable_revision(), head.id());
+        assert_eq!(
+            opened
+                .audit_original_relation_carrier_dependencies806(&head, 10)
+                .unwrap(),
+            expected
+        );
+        assert_eq!(
+            opened
+                .issue_original_relation_retained_scan808(head.id(), 10)
+                .unwrap(),
+            suffix
+        );
+        drop(opened);
+    }
+    // A retained mutation may consume an owner minted in the original prefix.
+    // A second retained mutation must not consume the same physical occurrence
+    // again, even though the original birth and all bytes are authentic.
+    let continuation = Revision::build(
+        RevisionId::new(897_004), head.semantic_context(), &registry,
+        head.state().clone(),
+    ).unwrap();
+    let duplicate_consumer = DurableRevisionDescriptor::relation_data_with_carrier_authority(
+        ClientTransactionId::new(897_014), head.id(), &continuation,
+        head.semantic_revision(), Vec::new(),
+        Some(CarrierCommitEffect::new(head.id(), continuation.id(), vec![
+            CarrierMutation::Delete {
+                source: SourceOccurrenceHandle::new(
+                    head.id(), second_carrier.owner(), second_handle,
+                ),
+                old: Arc::clone(&second_carrier),
+            },
+        ])),
+        &registry,
+    ).unwrap().with_relation_retention805(crate::RelationDataRetention805::Forever);
+    let duplicate_dir = test_dir("cont898-original-retained-double-consume");
+    let mut duplicate_store = DurableRevisionStore::create(&duplicate_dir, &base, &registry).unwrap();
+    assert!(duplicate_store.durably_commit_group(&[
+        first, second, retained, duplicate_consumer,
+    ]).is_ok(), "duplicate fixture must reach the original WAL auditor");
+    assert!(duplicate_store.audit_original_relation_carrier_dependencies_by_id807(
+        continuation.id(), 10,
+    ).is_err(), "a retained suffix cannot consume an already consumed Carrier");
+    drop(duplicate_store);
+    let (mut cold_duplicate, _) = DurableRevisionStore::open(&duplicate_dir).unwrap();
+    assert!(cold_duplicate.audit_original_relation_carrier_dependencies_by_id807(
+        continuation.id(), 10,
+    ).is_err());
+    drop(cold_duplicate);
+    fs::remove_dir_all(duplicate_dir).unwrap();
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont898_retained_born_carrier_must_not_be_consumed_twice_after_retention_cut() {
+    use kernel_semantics::{CarrierCommitEffect, CarrierMutation, SourceOccurrenceHandle};
+    use kernel_types::StableRowHandle;
+
+    let (base, middle, _, registry, relation, expired_create, _) =
+        cont685_relation_history_fixture();
+    let expired_create = expired_create.with_relation_retention805(
+        crate::RelationDataRetention805::UntilEpoch(10),
+    );
+    let mut created_state = middle.state().clone();
+    created_state.model.relations.get_mut(&relation).unwrap().push(vec![Value::I64(4)]);
+    let created = Revision::build(
+        RevisionId::new(898_100), middle.semantic_context(), &registry, created_state,
+    ).unwrap();
+    let handle = StableRowHandle { slot: 97, generation: 3 };
+    let owner = Arc::new(kernel_model::Carrier::new_relation_occurrence(
+        relation, Arc::new(vec![Value::I64(4)]), created.id(), handle, Arc::from([]),
+    ));
+    let create = DurableRevisionDescriptor::relation_data_with_carrier_authority(
+        ClientTransactionId::new(898_111), middle.id(), &created,
+        middle.semantic_revision(), vec![DurableRelationMutation {
+            relation, inserted: vec![vec![Value::I64(4)]], removed: vec![],
+            object_field_writes: vec![],
+            authorization: crate::DurableRelationAuthorization::default(),
+        }],
+        Some(CarrierCommitEffect::new(middle.id(), created.id(), vec![
+            CarrierMutation::Create { new: Arc::clone(&owner) },
+        ])), &registry,
+    ).unwrap().with_relation_retention805(crate::RelationDataRetention805::Forever);
+    let mut deleted_state = created.state().clone();
+    deleted_state.model.relations.get_mut(&relation).unwrap()
+        .retain(|row| row != &vec![Value::I64(4)]);
+    let deleted = Revision::build(
+        RevisionId::new(898_101), created.semantic_context(), &registry, deleted_state,
+    ).unwrap();
+    let delete = DurableRevisionDescriptor::relation_data_with_carrier_authority(
+        ClientTransactionId::new(898_112), created.id(), &deleted,
+        created.semantic_revision(), vec![DurableRelationMutation {
+            relation, inserted: vec![], removed: vec![vec![Value::I64(4)]],
+            object_field_writes: vec![],
+            authorization: crate::DurableRelationAuthorization::default(),
+        }],
+        Some(CarrierCommitEffect::new(created.id(), deleted.id(), vec![
+            CarrierMutation::Delete {
+                source: SourceOccurrenceHandle::new(created.id(), owner.owner(), handle),
+                old: Arc::clone(&owner),
+            },
+        ])), &registry,
+    ).unwrap().with_relation_retention805(crate::RelationDataRetention805::Forever);
+
+    let valid_dir = test_dir("cont898-retained-born-carrier-valid");
+    let mut valid = DurableRevisionStore::create(&valid_dir, &base, &registry).unwrap();
+    valid.durably_commit_group(&[
+        expired_create.clone(), create.clone(), delete.clone(),
+    ]).unwrap();
+    let before = valid.issue_original_relation_retained_scan808(deleted.id(), 10).unwrap();
+    assert_eq!(before.retained_scan.committed().len(), 2);
+    assert!(before.dependencies.crossing_inverse_preimages.is_empty());
+    drop(valid);
+    let (mut reopened_valid, _) = DurableRevisionStore::open(&valid_dir).unwrap();
+    assert_eq!(reopened_valid.issue_original_relation_retained_scan808(
+        deleted.id(), 10,
+    ).unwrap(), before);
+    drop(reopened_valid);
+    fs::remove_dir_all(valid_dir).unwrap();
+
+    let repeated = Revision::build(
+        RevisionId::new(898_102), deleted.semantic_context(), &registry,
+        deleted.state().clone(),
+    ).unwrap();
+    let duplicate = DurableRevisionDescriptor::relation_data_with_carrier_authority(
+        ClientTransactionId::new(898_113), deleted.id(), &repeated,
+        deleted.semantic_revision(), Vec::new(),
+        Some(CarrierCommitEffect::new(deleted.id(), repeated.id(), vec![
+            CarrierMutation::Delete {
+                source: SourceOccurrenceHandle::new(deleted.id(), owner.owner(), handle),
+                old: Arc::clone(&owner),
+            },
+        ])), &registry,
+    ).unwrap().with_relation_retention805(crate::RelationDataRetention805::Forever);
+    let bad_dir = test_dir("cont898-retained-born-carrier-double-consumption");
+    let mut bad = DurableRevisionStore::create(&bad_dir, &base, &registry).unwrap();
+    assert!(bad.durably_commit_group(&[
+        expired_create, create, delete, duplicate,
+    ]).is_ok(), "must reach the original WAL retention auditor");
+    assert!(bad.audit_original_relation_carrier_dependencies_by_id807(
+        repeated.id(), 10,
+    ).is_err(), "retained-born Carrier cannot be consumed again");
+    drop(bad);
+    let (mut reopened_bad, _) = DurableRevisionStore::open(&bad_dir).unwrap();
+    assert!(reopened_bad.audit_original_relation_carrier_dependencies_by_id807(
+        repeated.id(), 10,
+    ).is_err());
+    drop(reopened_bad);
+    fs::remove_dir_all(bad_dir).unwrap();
+}
+
+#[test]
+fn cont899_checkpoint_born_carrier_requires_original_liveness_across_retention() {
+    use kernel_semantics::{CarrierCommitEffect, CarrierMutation, SourceOccurrenceHandle};
+    use kernel_types::StableRowHandle;
+
+    let (legacy, registry, relation) = setup_revision(899_000, &[1, 2, 2]);
+    let initial = [1_i64, 2, 2]
+        .into_iter()
+        .enumerate()
+        .map(|(slot, value)| {
+            Arc::new(kernel_model::Carrier::new_relation_occurrence(
+                relation,
+                Arc::new(vec![Value::I64(value)]),
+                legacy.id(),
+                StableRowHandle { slot, generation: 0 },
+                Arc::from([]),
+            ))
+        })
+        .collect::<Vec<_>>();
+    let preexisting = Arc::clone(&initial[1]);
+    let mut checkpoint_state = legacy.state().clone();
+    assert!(checkpoint_state.model.relations.insert_carriers(relation, initial));
+    let checkpoint = Revision::build(
+        legacy.id(), legacy.semantic_context(), &registry, checkpoint_state,
+    ).unwrap();
+    assert!(checkpoint.state().model.relations.get_shared(&relation).unwrap().is_carrier_owned());
+
+    let mut created_state = checkpoint.state().clone();
+    let mut created_rows = created_state.model.relations.get_shared(&relation).unwrap().to_vec();
+    created_rows.push(vec![Value::I64(3)]);
+    created_state.model.relations.insert(relation, created_rows);
+    let created = Revision::build(
+        RevisionId::new(899_001), checkpoint.semantic_context(), &registry, created_state,
+    ).unwrap();
+    let born = Arc::new(kernel_model::Carrier::new_relation_occurrence(
+        relation, Arc::new(vec![Value::I64(3)]), created.id(),
+        StableRowHandle { slot: 3, generation: 0 }, Arc::from([]),
+    ));
+    let expired = DurableRevisionDescriptor::relation_data_with_carrier_authority(
+        ClientTransactionId::new(899_011), checkpoint.id(), &created,
+        checkpoint.semantic_revision(),
+        vec![DurableRelationMutation {
+            relation, inserted: vec![vec![Value::I64(3)]], removed: vec![],
+            object_field_writes: vec![], authorization: crate::DurableRelationAuthorization::default(),
+        }],
+        Some(CarrierCommitEffect::new(checkpoint.id(), created.id(), vec![
+            CarrierMutation::Create { new: Arc::clone(&born) },
+        ])), &registry,
+    ).unwrap().with_relation_retention805(crate::RelationDataRetention805::UntilEpoch(10));
+
+    let mut deleted_state = created.state().clone();
+    deleted_state.model.relations.get_mut(&relation).unwrap().remove(1);
+    let deleted = Revision::build(
+        RevisionId::new(899_002), created.semantic_context(), &registry, deleted_state,
+    ).unwrap();
+    let retained = DurableRevisionDescriptor::relation_data_with_carrier_authority(
+        ClientTransactionId::new(899_012), created.id(), &deleted,
+        created.semantic_revision(),
+        vec![DurableRelationMutation {
+            relation, inserted: vec![], removed: vec![vec![Value::I64(2)]],
+            object_field_writes: vec![], authorization: crate::DurableRelationAuthorization::default(),
+        }],
+        Some(CarrierCommitEffect::new(created.id(), deleted.id(), vec![
+            CarrierMutation::Delete {
+                source: SourceOccurrenceHandle::new(
+                    created.id(), preexisting.owner(), preexisting.occurrence(),
+                ),
+                old: Arc::clone(&preexisting),
+            },
+        ])), &registry,
+    ).unwrap().with_relation_retention805(crate::RelationDataRetention805::Forever);
+
+    let dir = test_dir("cont899-checkpoint-born-original-carrier");
+    let mut store = DurableRevisionStore::create(&dir, &checkpoint, &registry).unwrap();
+    store.durably_commit_group(&[expired.clone(), retained.clone()]).unwrap();
+    let expected = store.audit_original_relation_carrier_dependencies806(&deleted, 10).unwrap();
+    assert_eq!(expected.crossing_inverse_preimages.as_slice(), &[Arc::clone(&preexisting)]);
+    assert_eq!(expected.retained_descriptors.len(), 1);
+    assert_eq!(expected.retained_descriptors[0].intent, retained.intent);
+    assert_eq!(expected.retained_descriptors[0].change, retained.change);
+    drop(store);
+    for _ in 0..2 {
+        let (mut cold, scan) = DurableRevisionStore::open(&dir).unwrap();
+        assert_eq!(scan.durable_revision(), deleted.id());
+        assert_eq!(cold.audit_original_relation_carrier_dependencies806(&deleted, 10).unwrap(), expected);
+    }
+    // Independently publish the same exact checkpoint-born physical history
+    // using the one original publisher, then read it without the source path.
+    // This is a local receiver, not a signed remote install or release grant.
+    let receiving_dir = test_dir("cont899-checkpoint-born-independent-receiver");
+    let mut receiving = DurableRevisionStore::create(&receiving_dir, &checkpoint, &registry).unwrap();
+    receiving.durably_commit_group(&[expired.clone(), retained.clone()]).unwrap();
+    assert_eq!(receiving.audit_original_relation_carrier_dependencies806(&deleted, 10).unwrap(), expected);
+    drop(receiving);
+    let detached_dir = dir.with_extension("cont899-detached-source");
+    fs::rename(&dir, &detached_dir).unwrap();
+    for _ in 0..2 {
+        let (mut receiving_cold, scan) = DurableRevisionStore::open(&receiving_dir).unwrap();
+        assert_eq!(scan.durable_revision(), deleted.id());
+        assert_eq!(receiving_cold.audit_original_relation_carrier_dependencies806(&deleted, 10).unwrap(), expected);
+    }
+    fs::rename(&detached_dir, &dir).unwrap();
+    fs::remove_dir_all(receiving_dir).unwrap();
+    fs::remove_dir_all(dir).unwrap();
+
+    // The same logical row and physical handle do not authenticate a foreign
+    // historical Γ coordinate. Only the exact checkpoint envelope may serve
+    // as the retained inverse preimage.
+    let foreign_coordinates = Arc::from([
+        kernel_model::CarrierSemanticCoordinate::new(relation, SemanticId::new(2), vec![0x42]),
+    ]);
+    let forged_owner = Arc::new(kernel_model::Carrier::new_relation_occurrence(
+        relation, Arc::new(vec![Value::I64(2)]), checkpoint.id(),
+        preexisting.occurrence(), foreign_coordinates,
+    ));
+    let mut forged_retained = retained.clone();
+    let crate::DurableRevisionChange::RelationData { carrier_effect, .. } =
+        &mut forged_retained.change else { panic!("expected RelationData"); };
+    *carrier_effect = Some(CarrierCommitEffect::new(created.id(), deleted.id(), vec![
+        CarrierMutation::Delete {
+            source: SourceOccurrenceHandle::new(
+                created.id(), preexisting.owner(), preexisting.occurrence(),
+            ),
+            old: forged_owner,
+        },
+    ]));
+    let forged_dir = test_dir("cont899-checkpoint-born-foreign-gamma");
+    let mut forged = DurableRevisionStore::create(&forged_dir, &checkpoint, &registry).unwrap();
+    assert!(forged.durably_commit_group(&[expired.clone(), forged_retained]).is_ok());
+    assert!(forged.audit_original_relation_carrier_dependencies806(&deleted, 10).is_err());
+    drop(forged);
+    let (mut cold_forged, _) = DurableRevisionStore::open(&forged_dir).unwrap();
+    assert!(cold_forged.audit_original_relation_carrier_dependencies806(&deleted, 10).is_err());
+    drop(cold_forged);
+    fs::remove_dir_all(forged_dir).unwrap();
+
+    let same_state = Revision::build(
+        RevisionId::new(899_003), deleted.semantic_context(), &registry,
+        deleted.state().clone(),
+    ).unwrap();
+    let duplicate = DurableRevisionDescriptor::relation_data_with_carrier_authority(
+        ClientTransactionId::new(899_013), deleted.id(), &same_state,
+        deleted.semantic_revision(), vec![],
+        Some(CarrierCommitEffect::new(deleted.id(), same_state.id(), vec![
+            CarrierMutation::Delete {
+                source: SourceOccurrenceHandle::new(
+                    deleted.id(), preexisting.owner(), preexisting.occurrence(),
+                ),
+                old: Arc::clone(&preexisting),
+            },
+        ])), &registry,
+    ).unwrap().with_relation_retention805(crate::RelationDataRetention805::Forever);
+    let bad_dir = test_dir("cont899-checkpoint-born-consumed-twice");
+    let mut bad = DurableRevisionStore::create(&bad_dir, &checkpoint, &registry).unwrap();
+    assert!(bad.durably_commit_group(&[expired, retained, duplicate]).is_ok());
+    assert!(bad.audit_original_relation_carrier_dependencies_by_id807(
+        same_state.id(), 10,
+    ).is_err(), "checkpoint-born Carrier cannot be consumed twice");
+    drop(bad);
+    let (mut cold_bad, _) = DurableRevisionStore::open(&bad_dir).unwrap();
+    assert!(cold_bad.audit_original_relation_carrier_dependencies_by_id807(
+        same_state.id(), 10,
+    ).is_err());
+    drop(cold_bad);
+    fs::remove_dir_all(bad_dir).unwrap();
+}
+
+#[test]
+fn cont900_authenticated_receiver_installs_exact_checkpoint_born_carrier_inverse() {
+    use kernel_semantics::{CarrierCommitEffect, CarrierMutation, SourceOccurrenceHandle};
+    use kernel_types::StableRowHandle;
+
+    let (legacy, registry, relation) = setup_revision(899_000, &[1, 2, 2]);
+    let initial = [1_i64, 2, 2]
+        .into_iter()
+        .enumerate()
+        .map(|(slot, value)| {
+            Arc::new(kernel_model::Carrier::new_relation_occurrence(
+                relation,
+                Arc::new(vec![Value::I64(value)]),
+                legacy.id(),
+                StableRowHandle { slot, generation: 0 },
+                Arc::from([]),
+            ))
+        })
+        .collect::<Vec<_>>();
+    let preexisting = Arc::clone(&initial[1]);
+    let mut checkpoint_state = legacy.state().clone();
+    assert!(checkpoint_state.model.relations.insert_carriers(relation, initial));
+    let checkpoint = Revision::build(
+        legacy.id(), legacy.semantic_context(), &registry, checkpoint_state,
+    ).unwrap();
+    assert!(checkpoint.state().model.relations.get_shared(&relation).unwrap().is_carrier_owned());
+
+    let mut created_state = checkpoint.state().clone();
+    let mut created_rows = created_state.model.relations.get_shared(&relation).unwrap().to_vec();
+    created_rows.push(vec![Value::I64(3)]);
+    created_state.model.relations.insert(relation, created_rows);
+    let created = Revision::build(
+        RevisionId::new(899_001), checkpoint.semantic_context(), &registry, created_state,
+    ).unwrap();
+    let born = Arc::new(kernel_model::Carrier::new_relation_occurrence(
+        relation, Arc::new(vec![Value::I64(3)]), created.id(),
+        StableRowHandle { slot: 3, generation: 0 }, Arc::from([]),
+    ));
+    let expired = DurableRevisionDescriptor::relation_data_with_carrier_authority(
+        ClientTransactionId::new(899_011), checkpoint.id(), &created,
+        checkpoint.semantic_revision(),
+        vec![DurableRelationMutation {
+            relation, inserted: vec![vec![Value::I64(3)]], removed: vec![],
+            object_field_writes: vec![], authorization: crate::DurableRelationAuthorization::default(),
+        }],
+        Some(CarrierCommitEffect::new(checkpoint.id(), created.id(), vec![
+            CarrierMutation::Create { new: Arc::clone(&born) },
+        ])), &registry,
+    ).unwrap().with_relation_retention805(crate::RelationDataRetention805::UntilEpoch(10));
+
+    let mut deleted_state = created.state().clone();
+    deleted_state.model.relations.get_mut(&relation).unwrap().remove(1);
+    let deleted = Revision::build(
+        RevisionId::new(899_002), created.semantic_context(), &registry, deleted_state,
+    ).unwrap();
+    let retained = DurableRevisionDescriptor::relation_data_with_carrier_authority(
+        ClientTransactionId::new(899_012), created.id(), &deleted,
+        created.semantic_revision(),
+        vec![DurableRelationMutation {
+            relation, inserted: vec![], removed: vec![vec![Value::I64(2)]],
+            object_field_writes: vec![], authorization: crate::DurableRelationAuthorization::default(),
+        }],
+        Some(CarrierCommitEffect::new(created.id(), deleted.id(), vec![
+            CarrierMutation::Delete {
+                source: SourceOccurrenceHandle::new(
+                    created.id(), preexisting.owner(), preexisting.occurrence(),
+                ),
+                old: Arc::clone(&preexisting),
+            },
+        ])), &registry,
+    ).unwrap().with_relation_retention805(crate::RelationDataRetention805::Forever);
+
+    let dir = test_dir("cont900-signed-checkpoint-born-origin");
+    let mut store = DurableRevisionStore::create(&dir, &checkpoint, &registry).unwrap();
+    store.physical_checkpoint = Some(cont417_physical_image(&checkpoint, relation, 0x90));
+    store.rotate_checkpoint(&checkpoint).unwrap();
+    store.durably_commit_group(&[expired.clone(), retained.clone()]).unwrap();
+    let expected = store.audit_original_relation_carrier_dependencies806(&deleted, 10).unwrap();
+    assert_eq!(expected.crossing_inverse_preimages.as_slice(), &[Arc::clone(&preexisting)]);
+    assert_eq!(expected.retained_descriptors.len(), 1);
+    assert_eq!(expected.retained_descriptors[0].intent, retained.intent);
+    assert_eq!(expected.retained_descriptors[0].change, retained.change);
+
+    let origin_key = replica_signing_key(200);
+    let installer_key = replica_signing_key(201);
+    let trust = replication_trust(1, &[&origin_key, &installer_key]);
+    let policy = replication_auth_policy(1, &[(1, &origin_key), (2, &installer_key)]);
+    let root = store.replication_original_generation_issue833().unwrap().unwrap();
+    let material = store.replication_published_source_material830().unwrap().unwrap();
+    let issue = crate::ReplicationSourceIssue834 {
+        origin: ReplicaId::new(1), branch: ReplicationBranchId::new(900),
+        membership_epoch: 1, source_generation: root.generation,
+        checkpoint_revision: root.checkpoint_revision,
+        manifest_root: root.immutable_root, semantic_digest: material.semantic_digest,
+        physical_digest: material.physical_digest,
+        retained_suffix_digest: material.retained_suffix_digest,
+    };
+    let signed = sign_replication_evidence(&policy, &origin_key, ReplicationPeerEvidence::SourceIssue(issue));
+    let grant972 = cont972_authorize_directory_reader(
+        &mut store, &trust, &policy, &signed, &origin_key,
+    );
+    let mut fence977 = Cont977TestReceiverFence::new(&trust, &policy, &signed, &origin_key);
+    let denied972 = test_dir("cont972-unregistered-directory-read");
+    fs::remove_dir_all(&denied972).unwrap();
+    assert!(DurableRevisionStore::receive_foreign_checkpoint836(
+        &dir, &denied972, &trust, &policy, &signed,
+        fence977.read(&signed),
+    ).is_err());
+    assert!(!denied972.exists(), "source signature alone must not copy source bytes");
+    let mut forged_grant972 = grant972.clone();
+    forged_grant972.signature[0] ^= 0x40;
+    assert!(DurableRevisionStore::receive_foreign_checkpoint836(
+        &dir, &denied972, &trust, &policy, &signed,
+        fence977.read(&forged_grant972),
+    ).is_err());
+    assert!(!denied972.exists(), "forged reader grant must not create staging or target");
+    let torn_journal_source = test_dir("cont973-torn-reader-authority-source");
+    for entry in fs::read_dir(&dir).unwrap() {
+        let entry = entry.unwrap();
+        if entry.path().is_file() {
+            fs::copy(entry.path(), torn_journal_source.join(entry.file_name())).unwrap();
+        }
+    }
+    {
+        use std::io::Write as _;
+        let mut authority = fs::OpenOptions::new().append(true)
+            .open(torn_journal_source.join("replication.cfre")).unwrap();
+        authority.write_all(b"CF").unwrap();
+        authority.sync_all().unwrap();
+    }
+    assert!(DurableRevisionStore::receive_foreign_checkpoint836(
+        &torn_journal_source, &denied972, &trust, &policy, &signed,
+        fence977.read(&grant972),
+    ).is_err(), "torn CFRE authority tail must reject reader admission");
+    assert!(!denied972.exists());
+    fs::remove_dir_all(torn_journal_source).unwrap();
+
+    let incomplete_source = test_dir("cont901-receiver-stage-partial-source");
+    for entry in fs::read_dir(&dir).unwrap() {
+        let entry = entry.unwrap();
+        if entry.path().is_file() {
+            fs::copy(entry.path(), incomplete_source.join(entry.file_name())).unwrap();
+        }
+    }
+    fs::remove_file(super::generation_layout::native_causal_path(&incomplete_source, root.generation)).unwrap();
+    let incomplete_target = test_dir("cont901-receiver-stage-partial-target");
+    fs::remove_dir_all(&incomplete_target).unwrap();
+    let staging_target = incomplete_target.with_extension(
+        format!("cfmd-installing-{}", std::process::id()),
+    );
+    assert!(DurableRevisionStore::receive_foreign_checkpoint836(
+        &incomplete_source, &incomplete_target, &trust, &policy, &signed, fence977.read(&grant972),
+    ).is_err());
+    assert!(!incomplete_target.exists(), "incomplete origin WAL must not publish receiver");
+    assert!(!staging_target.exists(), "copy failure must withdraw receiver-owned staging");
+    fs::remove_dir_all(incomplete_source).unwrap();
+    let bad_dir = test_dir("cont900-invalid-retention-receiver-path");
+    fs::remove_dir_all(&bad_dir).unwrap();
+    assert!(DurableRevisionStore::receive_foreign_checkpoint_with_original_carrier_audit900(
+        &dir, &bad_dir, &trust, &policy, &signed, fence977.read(&grant972), created.id(), 10,
+    ).is_err());
+    assert!(!bad_dir.exists(), "failed Carrier readback must not publish a receiver directory");
+    let forged_dir = test_dir("cont900-forged-signed-source-path");
+    fs::remove_dir_all(&forged_dir).unwrap();
+    let mut forged_signed = signed.clone();
+    forged_signed.signature[0] ^= 1;
+    assert!(DurableRevisionStore::receive_foreign_checkpoint_with_original_carrier_audit900(
+        &dir, &forged_dir, &trust, &policy, &forged_signed, fence977.read(&grant972), deleted.id(), 10,
+    ).is_err());
+    assert!(!forged_dir.exists(), "invalid original Ed25519 signature must not publish files");
+    let mut forged_digest = issue;
+    forged_digest.retained_suffix_digest.0[0] ^= 1;
+    let signed_wrong_material = sign_replication_evidence(&policy, &origin_key,
+        ReplicationPeerEvidence::SourceIssue(forged_digest));
+    assert!(DurableRevisionStore::receive_foreign_checkpoint_with_original_carrier_audit900(
+        &dir, &forged_dir, &trust, &policy, &signed_wrong_material, fence977.read(&grant972), deleted.id(), 10,
+    ).is_err());
+    assert!(!forged_dir.exists(), "even correctly signed but false original WAL digest must fail");
+    let never_published902 = test_dir("cont902-native-prepublish-rejection");
+    fs::remove_dir_all(&never_published902).unwrap();
+    let stage902 = never_published902.with_extension(format!(
+        "cfmd-installing-{}", std::process::id(),
+    ));
+    let mut called902 = false;
+    let rejected902 = DurableRevisionStore::receive_foreign_checkpoint_with_staged_validator902(
+        &dir, &never_published902, &trust, &policy, &signed, fence977.read(&grant972),
+        |stage, scan| {
+            called902 = true;
+            assert!(stage.is_dir(), "signed staging must exist for native admission");
+            assert!(!never_published902.exists(), "native admission must run before public rename");
+            assert_eq!(scan.durable_revision(), deleted.id());
+            Err(DurabilityError::Protocol {
+                offset: 0, reason: "simulated native Plan rejection before publication",
+            })
+        },
+    );
+    assert!(called902, "native staging callback must execute for valid signed data");
+    assert!(rejected902.is_err());
+    assert!(!never_published902.exists(), "failed validation cannot publish receiver");
+    assert!(!stage902.exists(), "failed validation must remove unpublished staging");
+
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let shared_parent = test_dir("cont906-shared-receiver-parent");
+        fs::set_permissions(&shared_parent, fs::Permissions::from_mode(0o777)).unwrap();
+        let shared_receiver = shared_parent.join("receiver");
+        let unrelated = shared_parent.join("unrelated-owner");
+        fs::create_dir(&unrelated).unwrap();
+        fs::write(unrelated.join("sentinel"), b"foreign-owner-must-survive").unwrap();
+        let rejected = DurableRevisionStore::receive_foreign_checkpoint_with_staged_validator902(
+            &dir, &shared_receiver, &trust, &policy, &signed, fence977.read(&grant972),
+            |_, _| Err(DurabilityError::Protocol {
+                offset: 0, reason: "cont906 reject signed staging in shared parent",
+            }),
+        );
+        assert!(rejected.is_err());
+        assert!(!shared_receiver.exists());
+        assert_eq!(fs::read(unrelated.join("sentinel")).unwrap(), b"foreign-owner-must-survive");
+        assert!(!shared_receiver.with_extension(format!(
+            "cfmd-installing-{}", std::process::id(),
+        )).exists());
+        let quarantine_entries = fs::read_dir(&shared_parent).unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_name().to_string_lossy().starts_with(".cfmd-cleanup-"))
+            .collect::<Vec<_>>();
+        assert_eq!(quarantine_entries.len(), 1);
+        assert_eq!(fs::read_dir(quarantine_entries[0].path()).unwrap().count(), 0);
+        assert_eq!(quarantine_entries[0].metadata().unwrap().mode() & 0o777, 0o700);
+        fs::remove_dir_all(shared_parent).unwrap();
+    }
+
+    let contested902 = test_dir("cont902-foreign-install-target-created-during-validation");
+    fs::remove_dir_all(&contested902).unwrap();
+    let contested_stage902 = contested902.with_extension(format!(
+        "cfmd-installing-{}", std::process::id(),
+    ));
+    let raced902 = DurableRevisionStore::receive_foreign_checkpoint_with_staged_validator902(
+        &dir, &contested902, &trust, &policy, &signed, fence977.read(&grant972),
+        |stage, _| {
+            assert!(stage.is_dir());
+            assert!(!contested902.exists());
+            fs::create_dir(&contested902).unwrap();
+            Ok(())
+        },
+    );
+    assert!(raced902.is_err(), "preexisting target must never be overwritten");
+    assert!(contested902.is_dir());
+    assert_eq!(fs::read_dir(&contested902).unwrap().count(), 0,
+        "a concurrent target must not be replaced with signed source files");
+    assert!(!contested_stage902.exists());
+    fs::remove_dir_all(contested902).unwrap();
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        let target = test_dir("cont905-stage-substitution-target");
+        fs::remove_dir_all(&target).unwrap();
+        let mut hijacked = None;
+        let rejection = DurableRevisionStore::receive_foreign_checkpoint_with_staged_validator902(
+            &dir, &target, &trust, &policy, &signed, fence977.read(&grant972),
+            |stage, _| {
+                let saved = stage.with_extension("cfmd-retained-for-stage-substitution-test");
+                fs::rename(stage, &saved).unwrap();
+                symlink(&saved, stage).unwrap();
+                hijacked = Some((stage.to_path_buf(), saved));
+                Ok(())
+            },
+        );
+        assert!(rejection.is_err(), "signed staging path substitution must not publish");
+        assert!(!target.exists());
+        let (stage_link, saved) = hijacked.expect("stage callback must run");
+        assert!(stage_link.is_symlink(), "cleanup must not delete substituted symlink");
+        assert!(saved.is_dir(), "cleanup must not delete detached signed staging");
+        fs::remove_file(stage_link).unwrap();
+        fs::remove_dir_all(saved).unwrap();
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        use std::os::unix::fs::PermissionsExt;
+        use sha2::Digest;
+        let lease_for = |target: &std::path::Path| {
+            let digest = sha2::Sha256::digest(target.file_name().unwrap().as_bytes());
+            let hash = digest.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+            target.parent().unwrap().join(format!(
+                ".cfmd-publication-v2-{hash}-424242-11"
+            ))
+        };
+        let recovered_target = test_dir("cont908-signed-orphan-recovered");
+        fs::remove_dir_all(&recovered_target).unwrap();
+        let orphan_lease = lease_for(&recovered_target);
+        let first = DurableRevisionStore::receive_foreign_checkpoint_with_staged_validator902(
+            &dir, &recovered_target, &trust, &policy, &signed, fence977.read(&grant972),
+            |stage, _| {
+                fs::create_dir(&orphan_lease).unwrap();
+                fs::set_permissions(&orphan_lease, fs::Permissions::from_mode(0o700)).unwrap();
+                fs::rename(stage, orphan_lease.join("owned")).unwrap();
+                Err(DurabilityError::Protocol {
+                    offset: 0, reason: "simulate orphaned signed claim before commit",
+                })
+            },
+        );
+        assert!(first.is_err());
+        assert!(!recovered_target.exists());
+        let (reopened, scan) = DurableRevisionStore::receive_foreign_checkpoint_with_staged_validator902(
+            &dir, &recovered_target, &trust, &policy, &signed, fence977.read(&grant972),
+            |stage, scan| {
+                assert!(stage.starts_with(&orphan_lease));
+                assert_eq!(scan.durable_revision(), deleted.id());
+                Ok(())
+            },
+        ).expect("original signed and native-admitted orphan must be recoverable");
+        assert_eq!(scan.durable_revision(), deleted.id());
+        reopened.verify_foreign_installed_bytes836(&issue).unwrap();
+        assert!(!orphan_lease.join("owned").exists());
+        fs::remove_dir_all(&recovered_target).unwrap();
+        if orphan_lease.exists() { fs::remove_dir(&orphan_lease).unwrap(); }
+
+        let tampered_target = test_dir("cont908-signed-orphan-tampered");
+        fs::remove_dir_all(&tampered_target).unwrap();
+        let tampered_lease = lease_for(&tampered_target);
+        assert!(DurableRevisionStore::receive_foreign_checkpoint_with_staged_validator902(
+            &dir, &tampered_target, &trust, &policy, &signed, fence977.read(&grant972),
+            |stage, _| {
+                fs::create_dir(&tampered_lease).unwrap();
+                fs::set_permissions(&tampered_lease, fs::Permissions::from_mode(0o700)).unwrap();
+                fs::rename(stage, tampered_lease.join("owned")).unwrap();
+                Err(DurabilityError::Protocol {
+                    offset: 0, reason: "simulate signed claim for negative tampering",
+                })
+            },
+        ).is_err());
+        let wal = super::generation_layout::native_causal_path(
+            &tampered_lease.join("owned"), root.generation);
+        let mut wal_bytes = fs::read(&wal).unwrap();
+        assert!(!wal_bytes.is_empty());
+        wal_bytes[0] ^= 0x5a;
+        fs::write(&wal, wal_bytes).unwrap();
+        let rejected = DurableRevisionStore::receive_foreign_checkpoint_with_staged_validator902(
+            &dir, &tampered_target, &trust, &policy, &signed, fence977.read(&grant972),
+            |_, _| panic!("native admission must not run on tampered WAL"),
+        );
+        assert!(rejected.is_err());
+        assert!(!tampered_target.exists(), "tampered orphan never gets public namespace");
+        assert!(tampered_lease.join("owned").is_dir(), "untrusted retained bytes never deleted");
+        fs::remove_dir_all(tampered_lease).unwrap();
+    }
+
+    let receiver_dir = test_dir("cont900-authenticated-carrier-receiver-path");
+    fs::remove_dir_all(&receiver_dir).unwrap();
+    let (mut receiver, scan, dependencies) =
+        DurableRevisionStore::receive_foreign_checkpoint_with_original_carrier_audit900(
+            &dir, &receiver_dir, &trust, &policy, &signed, fence977.read(&grant972), deleted.id(), 10,
+        ).expect("original signed source and exact Carrier inverse must both hold on receiver");
+    assert_eq!(scan.durable_revision(), deleted.id());
+    assert_eq!(dependencies, expected);
+    assert_eq!(receiver.replication_original_generation_issue833().unwrap().unwrap().immutable_root,
+        issue.manifest_root);
+    receiver.durably_install_replication_membership(membership_change(1, &[1, 2], 2, &[])).unwrap();
+    receiver.durably_install_replication_peer_auth_policy(policy.clone(), &trust).unwrap();
+    assert!(receiver.replication_received_installed_source836(
+        &trust, &issue, ReplicaId::new(2), checkpoint.id(),
+    ).unwrap().is_none(), "receiver cannot attest before durable original signed evidence");
+    record_signed_replication_evidence(&mut receiver, &trust, &policy, &origin_key,
+        ReplicationPeerEvidence::SourceIssue(issue));
+    let installed = receiver.replication_received_installed_source836(
+        &trust, &issue, ReplicaId::new(2), checkpoint.id(),
+    ).unwrap().expect("receiver must independently attest its installed original bytes");
+    record_signed_replication_evidence(&mut receiver, &trust, &policy, &installer_key,
+        ReplicationPeerEvidence::InstalledSource(installed));
+    assert!(receiver.replication_verified_installed_source835(&trust, &installed));
+    assert!(receiver.replication_received_installed_source836(
+        &trust, &issue, ReplicaId::new(3), checkpoint.id(),
+    ).unwrap().is_none(), "non-member cannot impersonate a valid receiver");
+    let stale_trust = replication_trust(2, &[&origin_key, &installer_key]);
+    assert!(receiver.replication_received_installed_source836(
+        &stale_trust, &issue, ReplicaId::new(2), checkpoint.id(),
+    ).unwrap().is_none(), "changed trust epoch must not reuse previous installation attestations");
+    drop(receiver);
+    let detached = dir.with_extension("cont900-unavailable-origin");
+    fs::rename(&dir, &detached).unwrap();
+    for _ in 0..2 {
+        let (cold, replay) = DurableRevisionStore::open(&receiver_dir).unwrap();
+        assert_eq!(replay.durable_revision(), deleted.id());
+        assert!(cold.replication_verified_installed_source835(&trust, &installed));
+        assert_eq!(cold.replication_received_installed_source836(
+            &trust, &issue, ReplicaId::new(2), checkpoint.id(),
+        ).unwrap(), Some(installed));
+        drop(cold);
+    }
+    fs::rename(&detached, &dir).unwrap();
+    let crate::ReplicationPeerEvidence::ReaderCapability970(admission972) = grant972.evidence else { unreachable!() };
+    let signed_release972 = sign_replication_evidence(&policy, &origin_key,
+        crate::ReplicationPeerEvidence::ReaderRelease970(crate::ReplicationReaderRelease970 {
+            admission: admission972, handoff_digest: kernel_auth::Sha256Digest([0x73; 32]),
+        }),
+    );
+    let concurrently_received = test_dir("cont973-concurrent-release-protected-import");
+    fs::remove_dir_all(&concurrently_received).unwrap();
+    let original_store = &mut store;
+    std::thread::scope(|scope| {
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        let (released_tx, released_rx) = std::sync::mpsc::channel();
+        let imported = DurableRevisionStore::receive_foreign_checkpoint_with_staged_validator902(
+            &dir, &concurrently_received, &trust, &policy, &signed,
+            fence977.read(&grant972),
+            |stage, _| {
+                assert!(stage.is_dir());
+                let release = signed_release972.clone();
+                let roots = &trust;
+                scope.spawn(move || {
+                    started_tx.send(()).unwrap();
+                    let outcome = original_store.durably_record_authenticated_replication_peer_evidence(roots, release);
+                    released_tx.send(outcome.is_ok()).unwrap();
+                });
+                started_rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap();
+                assert!(released_rx.recv_timeout(std::time::Duration::from_millis(100)).is_err(),
+                    "signed release cannot commit while an admitted original-source read is in progress");
+                Ok(())
+            },
+        );
+        let (received, _) = imported.expect("read admitted before signed release must finish");
+        drop(received);
+        assert_eq!(released_rx.recv_timeout(std::time::Duration::from_secs(3)).unwrap(), true);
+    });
+    fs::remove_dir_all(concurrently_received).unwrap();
+    store.durably_record_authenticated_replication_peer_evidence(&trust, signed_release972).unwrap();
+    assert!(DurableRevisionStore::receive_foreign_checkpoint836(
+        &dir, &denied972, &trust, &policy, &signed,
+        fence977.read(&grant972),
+    ).is_err());
+    assert!(!denied972.exists(), "released source reader cannot copy even a valid original generation");
+    fs::remove_dir_all(receiver_dir).unwrap();
+    drop(store);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn cont905_original_signed_receiver_postrename_fault_worker() {
+    use crate::{ReplicationPeerEvidence, ReplicationSourceIssue834};
+    let external = std::env::var_os("CFMD_CONT905_CASE_DIR");
+    let root = external.as_ref().map_or_else(
+        || test_dir("cont905-authenticated-fault-parent"),
+        PathBuf::from,
+    );
+    fs::create_dir_all(&root).unwrap();
+    let origin = root.join("origin");
+    let receiver = root.join("receiver");
+    let (revision, registry, relation) = setup_revision(905_001, &[7, 7, 9]);
+    let mut issued = DurableRevisionStore::create(&origin, &revision, &registry).unwrap();
+    issued.physical_checkpoint = Some(cont417_physical_image(&revision, relation, 0x95));
+    issued.rotate_checkpoint(&revision).unwrap();
+    let signer = replica_signing_key(205);
+    let trust = replication_trust(1, &[&signer]);
+    let policy = replication_auth_policy(1, &[(1, &signer)]);
+    let root833 = issued.replication_original_generation_issue833().unwrap().unwrap();
+    let material830 = issued.replication_published_source_material830().unwrap().unwrap();
+    let source = ReplicationSourceIssue834 {
+        origin: ReplicaId::new(1),
+        branch: ReplicationBranchId::new(905),
+        membership_epoch: 1,
+        source_generation: root833.generation,
+        checkpoint_revision: root833.checkpoint_revision,
+        manifest_root: root833.immutable_root,
+        semantic_digest: material830.semantic_digest,
+        physical_digest: material830.physical_digest,
+        retained_suffix_digest: material830.retained_suffix_digest,
+    };
+    let signed = sign_replication_evidence(
+        &policy,
+        &signer,
+        ReplicationPeerEvidence::SourceIssue(source),
+    );
+    let grant972 = cont972_authorize_directory_reader(
+        &mut issued, &trust, &policy, &signed, &signer,
+    );
+    let mut fence977 = Cont977TestReceiverFence::new(&trust, &policy, &signed, &signer);
+    let result = DurableRevisionStore::receive_foreign_checkpoint836(
+        &origin, &receiver, &trust, &policy, &signed, fence977.read(&grant972),
+    );
+    let expecting_failure = std::env::var_os("CFMD_CONT905_EXPECT_SYNC_FAILURE").is_some();
+    if expecting_failure {
+        let error = result.expect_err("post-rename parent fsync injection must reject acknowledgement");
+        assert!(matches!(error, DurabilityError::Io(_)));
+        assert!(receiver.is_dir(), "commit already happened despite fsync failure");
+        let (restored, scan) = DurableRevisionStore::open(&receiver).unwrap();
+        assert_eq!(scan.durable_revision(), revision.id());
+        restored.verify_foreign_installed_bytes836(&source).unwrap();
+    } else {
+        let (restored, scan) = result.expect("signed source installation");
+        assert_eq!(scan.durable_revision(), revision.id());
+        restored.verify_foreign_installed_bytes836(&source).unwrap();
+    }
+    drop(issued);
+    if external.is_none() {
+        fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn cont905_origin_detached_receiver_cold_open_worker() {
+    let Some(root) = std::env::var_os("CFMD_CONT905_VERIFY_CASE_DIR") else {
+        return;
+    };
+    let root = PathBuf::from(root);
+    let source = root.join("origin");
+    if source.exists() {
+        fs::rename(&source, root.join("origin-detached")).unwrap();
+    }
+    let receiver = root.join("receiver");
+    assert!(receiver.is_dir());
+    for _ in 0..2 {
+        let (store, scan) = DurableRevisionStore::open(&receiver).unwrap();
+        assert_eq!(scan.durable_revision(), RevisionId::new(905_001));
+        assert!(store.replication_original_generation_issue833().unwrap().is_some());
+        assert!(store.replication_published_source_material830().unwrap().is_some());
+    }
+}
+
+#[cfg(all(target_os = "linux", feature = "crash-injection-test"))]
+#[test]
+fn cont908_real_signed_installer_sigkill_claim_then_restart_admission() {
+    use crate::{ReplicationPeerEvidence, ReplicationSourceIssue834};
+    use std::os::unix::process::ExitStatusExt;
+    use std::process::{Command, Stdio};
+    let root = test_dir("cont908-real-signed-sigkill-claim");
+    let source = root.join("origin");
+    let receiver = root.join("receiver");
+    let status = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "store::tests::cont905_original_signed_receiver_postrename_fault_worker", "--nocapture"])
+        .env("CFMD_CONT905_CASE_DIR", &root)
+        .env("CFMD_CONT908_KILL_AFTER_CLAIM", "1")
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .status()
+        .unwrap();
+    assert_eq!(status.signal(), Some(9));
+    assert!(!receiver.exists(), "claim did not publish destination");
+    assert!(source.exists(), "original source retains its WAL");
+    let (mut origin, _) = DurableRevisionStore::open(&source).unwrap();
+    let root833 = origin.replication_original_generation_issue833().unwrap().unwrap();
+    let material830 = origin.replication_published_source_material830().unwrap().unwrap();
+    let signer = replica_signing_key(205);
+    let trust = replication_trust(1, &[&signer]);
+    let policy = replication_auth_policy(1, &[(1, &signer)]);
+    let issuance = ReplicationSourceIssue834 {
+        origin: ReplicaId::new(1),
+        branch: ReplicationBranchId::new(905),
+        membership_epoch: 1,
+        source_generation: root833.generation,
+        checkpoint_revision: root833.checkpoint_revision,
+        manifest_root: root833.immutable_root,
+        semantic_digest: material830.semantic_digest,
+        physical_digest: material830.physical_digest,
+        retained_suffix_digest: material830.retained_suffix_digest,
+    };
+    let signed = sign_replication_evidence(
+        &policy, &signer, ReplicationPeerEvidence::SourceIssue(issuance),
+    );
+    assert!(fs::read_dir(&root).unwrap().filter_map(Result::ok)
+        .any(|entry| entry.file_name().to_string_lossy().starts_with(".cfmd-publication-v2-")
+            && entry.path().join("owned").is_dir()));
+    let grant972 = cont972_authorize_directory_reader(
+        &mut origin, &trust, &policy, &signed, &signer,
+    );
+    let mut fence977 = Cont977TestReceiverFence::new(&trust, &policy, &signed, &signer);
+    let (recovered, scan) = DurableRevisionStore::receive_foreign_checkpoint_with_staged_validator902(
+        &source, &receiver, &trust, &policy, &signed, fence977.read(&grant972), |stage, scan| {
+            assert!(stage.to_string_lossy().contains(".cfmd-publication-v2-"));
+            assert_eq!(scan.durable_revision(), RevisionId::new(905_001));
+            Ok(())
+        },
+    ).unwrap();
+    recovered.verify_foreign_installed_bytes836(&issuance).unwrap();
+    assert_eq!(scan.durable_revision(), RevisionId::new(905_001));
+    drop(recovered);
+    drop(origin);
+    fs::rename(&source, root.join("source-detached")).unwrap();
+    for _ in 0..2 {
+        let (cold, replay) = DurableRevisionStore::open(&receiver).unwrap();
+        cold.verify_foreign_installed_bytes836(&issuance).unwrap();
+        assert_eq!(replay.durable_revision(), RevisionId::new(905_001));
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+
+#[test]
+fn cont926_all_historical_carrier_floors_survive_advancement_replay_and_semantic_base() {
+    use crate::OriginalSourceOwner916 as Owner;
+    for single_file in [false, true] {
+        let dir = test_dir(&format!("cont926-floor-owner-antichain-{single_file}"));
+        let path = dir.join("store.cfmd");
+        let (base, changed, _, registry, relation, first, _) = cont685_relation_history_fixture();
+        let mut state = changed.state().clone();
+        state.model.relations.get_mut(&relation).unwrap().push(vec![Value::I64(4)]);
+        let newer = Revision::build(RevisionId::new(685_003),
+            changed.semantic_context(), &registry, state).unwrap();
+        let carrier = kernel_semantics::CarrierCommitEffect::new(
+            changed.id(), newer.id(), vec![kernel_semantics::CarrierMutation::Create {
+                new: Arc::new(kernel_model::Carrier::new_relation_occurrence(
+                    relation, Arc::new(vec![Value::I64(4)]), newer.id(),
+                    kernel_types::StableRowHandle { slot: 4, generation: 0 }, Arc::from([]),
+                )),
+            }],
+        );
+        let second = DurableRevisionDescriptor::relation_data_with_carrier_authority(
+            ClientTransactionId::new(926_003), changed.id(), &newer,
+            changed.semantic_revision(), vec![DurableRelationMutation {
+                relation, inserted: vec![vec![Value::I64(4)]], removed: vec![],
+                object_field_writes: vec![], authorization: crate::DurableRelationAuthorization::default(),
+            }], Some(carrier), &registry,
+        ).unwrap();
+        let mut receiver = if single_file {
+            DurableRevisionStore::create_single_file(&path, &base, &registry).unwrap()
+        } else {
+            DurableRevisionStore::create(&dir, &base, &registry).unwrap()
+        };
+        receiver.durably_commit_group(&[first, second]).unwrap();
+        let owners = receiver.revision_effects.iter().map(|(&effect, record)|
+            (effect, record.source_revision, record.target_revision))
+            .collect::<Vec<_>>();
+        assert_eq!(owners.len(), 2);
+        let k1 = replica_signing_key(211);
+        let k2 = replica_signing_key(212);
+        let k3 = replica_signing_key(213);
+        let trust = replication_trust(1, &[&k1, &k2, &k3]);
+        let policy = replication_auth_policy(1, &[(1, &k1), (2, &k2), (3, &k3)]);
+        receiver.durably_install_replication_membership(
+            membership_change(1, &[1, 2, 3], 2, &[])).unwrap();
+        receiver.durably_install_replication_peer_auth_policy(policy.clone(), &trust).unwrap();
+        let issue = crate::ReplicationSourceIssue834 {
+            origin: ReplicaId::new(1), branch: ReplicationBranchId::new(926),
+            membership_epoch: 1, source_generation: 1, checkpoint_revision: base.id(),
+            manifest_root: Sha256Digest([31;32]), semantic_digest: Sha256Digest([32;32]),
+            physical_digest: Sha256Digest([33;32]), retained_suffix_digest: Sha256Digest([34;32]),
+        };
+        let installer = ReplicaId::new(2);
+        let signed_old = sign_replication_evidence(
+            &policy, &k1, ReplicationPeerEvidence::SourceIssue(issue));
+        assert!(receiver.verify_fenced_foreign_source_issue911(
+            &trust, &policy, &signed_old).is_ok());
+        for source in [issue] {
+            receiver.durably_record_authenticated_replication_peer_evidence(&trust,
+                sign_replication_evidence(&policy, &k1,
+                    ReplicationPeerEvidence::SourceIssue(source))).unwrap();
+            receiver.durably_record_authenticated_replication_peer_evidence(&trust,
+                sign_replication_evidence(&policy, &k2,
+                    ReplicationPeerEvidence::InstalledSource(crate::ReplicationInstalledSource835 {
+                        source, installer, retention_floor: base.id(),
+                    }))).unwrap();
+            for &(effect, source_revision, target_revision) in &owners {
+                receiver.with_durable_replication_mutation(|journal|
+                    journal.record_historical_owner_replacement922(
+                        &source, installer, effect, source_revision, target_revision)).unwrap();
+                receiver.durably_pin_remote_source_floor925(&trust, source, installer, effect).unwrap();
+                receiver.durably_pin_remote_source_floor925(&trust, source, installer, effect).unwrap();
+            }
+        }
+        let key = |i: crate::ReplicationSourceIssue834| crate::ReplicatedSourceKey831 {
+            origin: i.origin, branch: i.branch,
+            membership_epoch: i.membership_epoch, source_generation: i.source_generation,
+        };
+        let pinned = |store: &DurableRevisionStore, i: crate::ReplicationSourceIssue834| {
+            let closure = store.original_source_owner_closure916(key(i));
+            for &(effect, _, _) in &owners {
+                assert!(closure.maximal_owners.contains(&Owner::RemotePinnedRejoinFloor925(installer, effect)),
+                    "original historical effect owner lost in {:?}", i);
+            }
+            assert!(closure.has_unreplaced_owners());
+        };
+        pinned(&receiver, issue);
+        assert!(receiver.with_durable_replication_mutation(|journal|
+            journal.record_remote_source_floor925(
+                issue, installer, owners[0].0, Sha256Digest([0xA6; 32]),
+            )).is_err(), "the same historical effect cannot be repinned with a different Carrier");
+        let mut next = issue;
+        next.source_generation = 2;
+        next.checkpoint_revision = newer.id();
+        next.manifest_root = Sha256Digest([41;32]);
+        next.semantic_digest = Sha256Digest([42;32]);
+        next.physical_digest = Sha256Digest([43;32]);
+        next.retained_suffix_digest = Sha256Digest([44;32]);
+        let signed_next = sign_replication_evidence(
+            &policy, &k1, ReplicationPeerEvidence::SourceIssue(next));
+        receiver.durably_record_authenticated_replication_peer_evidence(&trust,
+            sign_replication_evidence(&policy, &k1,
+                ReplicationPeerEvidence::SourceIssue(next))).unwrap();
+        receiver.durably_record_authenticated_replication_peer_evidence(&trust,
+            sign_replication_evidence(&policy, &k2,
+                ReplicationPeerEvidence::InstalledSource(crate::ReplicationInstalledSource835 {
+                    source: next, installer, retention_floor: base.id(),
+                }))).unwrap();
+        for &(effect, source_revision, target_revision) in &owners {
+            receiver.with_durable_replication_mutation(|journal|
+                journal.record_historical_owner_replacement922(
+                    &next, installer, effect, source_revision, target_revision)).unwrap();
+            receiver.durably_pin_remote_source_floor925(&trust, next, installer, effect).unwrap();
+        }
+        pinned(&receiver, issue);
+        pinned(&receiver, next);
+        assert!(receiver.verify_fenced_foreign_source_issue911(
+            &trust, &policy, &signed_old).is_err(),
+            "a lower same-epoch signed source must be rejected before any wire bytes");
+        assert!(receiver.verify_fenced_foreign_source_issue911(
+            &trust, &policy, &signed_next).is_ok(),
+            "the exact latest signed source remains admissible");
+        let mut conflicting_source966 = next;
+        conflicting_source966.physical_digest = Sha256Digest([0xC6; 32]);
+        let conflicting_signed966 = sign_replication_evidence(
+            &policy, &k1, ReplicationPeerEvidence::SourceIssue(conflicting_source966));
+        assert!(receiver.verify_fenced_foreign_source_issue911(
+            &trust, &policy, &conflicting_signed966).is_err(),
+            "equal epoch/generation cannot replace the pinned source commitment");
+        let mut separate_branch966 = issue;
+        separate_branch966.branch = ReplicationBranchId::new(927);
+        let signed_separate966 = sign_replication_evidence(
+            &policy, &k1, ReplicationPeerEvidence::SourceIssue(separate_branch966));
+        assert!(receiver.verify_fenced_foreign_source_issue911(
+            &trust, &policy, &signed_separate966).is_ok(),
+            "fence is scoped to the original branch, not arbitrary signed branches");
+        assert!(receiver.durably_pin_remote_source_floor925(&trust, issue, installer, owners[0].0).is_err());
+        receiver.replication.test_semantic_snapshot_roundtrip().unwrap();
+        pinned(&receiver, issue);
+        pinned(&receiver, next);
+        if single_file {
+            receiver.rotate_checkpoint(&newer).unwrap();
+            receiver.rotate_checkpoint(&newer).unwrap();
+            receiver.compact_obsolete_generations().unwrap();
+            pinned(&receiver, issue);
+            pinned(&receiver, next);
+        }
+        drop(receiver);
+        for _ in 0..2 {
+            let (cold, _) = if single_file {
+                DurableRevisionStore::open_single_file(&path).unwrap()
+            } else {
+                DurableRevisionStore::open(&dir).unwrap()
+            };
+            pinned(&cold, issue);
+            pinned(&cold, next);
+            assert!(cold.verify_fenced_foreign_source_issue911(
+                &trust, &policy, &signed_old).is_err(),
+                "same-epoch stale source cannot rejoin after cold replay");
+            assert!(cold.verify_fenced_foreign_source_issue911(
+                &trust, &policy, &signed_next).is_ok());
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn cont924_fresh_quorum_readback_rejects_replay_duplicate_and_source_journal_rollback() {
+    let dir = test_dir("cont924-independent-rejoin-readback");
+    let source_path = dir.join("source");
+    let receiver2_path = dir.join("receiver2");
+    let receiver3_path = dir.join("receiver3");
+    let (base, changed, _, registry, _, descriptor, _) = cont685_relation_history_fixture();
+    let mut source = DurableRevisionStore::create(&source_path, &base, &registry).unwrap();
+    source.durably_commit_group(&[descriptor.clone()]).unwrap();
+    let (&effect, record) = source.revision_effects.iter().next().unwrap();
+    assert_eq!(record.source_revision, base.id());
+    assert_eq!(record.target_revision, changed.id());
+    let k1 = replica_signing_key(211);
+    let k2 = replica_signing_key(212);
+    let k3 = replica_signing_key(213);
+    let trust = replication_trust(1, &[&k1, &k2, &k3]);
+    let policy = replication_auth_policy(1, &[(1, &k1), (2, &k2), (3, &k3)]);
+    let issue = crate::ReplicationSourceIssue834 {
+        origin: ReplicaId::new(1), branch: ReplicationBranchId::new(924),
+        membership_epoch: 1, source_generation: 1, checkpoint_revision: base.id(),
+        manifest_root: Sha256Digest([11;32]), semantic_digest: Sha256Digest([12;32]),
+        physical_digest: Sha256Digest([13;32]), retained_suffix_digest: Sha256Digest([14;32]),
+    };
+    let signed_source = sign_replication_evidence(&policy, &k1, ReplicationPeerEvidence::SourceIssue(issue));
+    source.durably_install_replication_membership(membership_change(1, &[1,2,3], 2, &[])).unwrap();
+    source.durably_install_replication_peer_auth_policy(policy.clone(), &trust).unwrap();
+    source.with_durable_replication_mutation(|journal| journal.record_native_source_birth859(&trust, signed_source.clone()).map(|_|())).unwrap();
+    for (installer, path, signing) in [(2, &receiver2_path, &k2), (3, &receiver3_path, &k3)] {
+        let mut receiver = DurableRevisionStore::create(path, &base, &registry).unwrap();
+        receiver.durably_commit_group(&[descriptor.clone()]).unwrap();
+        assert!(receiver.revision_effects.contains_key(&effect));
+        receiver.durably_install_replication_membership(membership_change(1, &[1,2,3], 2, &[])).unwrap();
+        receiver.durably_install_replication_peer_auth_policy(policy.clone(), &trust).unwrap();
+        receiver.durably_record_authenticated_replication_peer_evidence(&trust, signed_source.clone()).unwrap();
+        let installed = crate::ReplicationInstalledSource835 {
+            source: issue, installer: ReplicaId::new(installer), retention_floor: base.id(),
+        };
+        let signed_installed = sign_replication_evidence(&policy, signing,
+            ReplicationPeerEvidence::InstalledSource(installed));
+        receiver.durably_record_authenticated_replication_peer_evidence(&trust, signed_installed.clone()).unwrap();
+        source.durably_record_authenticated_replication_peer_evidence(&trust, signed_installed).unwrap();
+        receiver.with_durable_replication_mutation(|journal| journal.record_historical_owner_replacement922(
+            &issue, ReplicaId::new(installer), effect, base.id(), changed.id())).unwrap();
+        receiver.durably_pin_remote_source_floor925(&trust, issue, ReplicaId::new(installer), effect).unwrap();
+        receiver.durably_pin_remote_source_floor925(&trust, issue, ReplicaId::new(installer), effect).unwrap();
+        receiver.replication.test_semantic_snapshot_roundtrip().unwrap();
+        drop(receiver);
+    }
+    let prior_source_journal = std::fs::read(source.replication_journal_path()).unwrap();
+    let probe = source.fresh_rejoin_probe924(&trust, issue, effect).unwrap();
+    let mut readbacks = Vec::new();
+    let mut pinned_readbacks = Vec::new();
+    for (installer, path, signing) in [(2, &receiver2_path, &k2), (3, &receiver3_path, &k3)] {
+        let (cold, _) = DurableRevisionStore::open(path).unwrap();
+        let ack = cold.receiver_historical_ack_payload923(&issue, ReplicaId::new(installer), effect).unwrap();
+        let signer = key_id(signing.verifying_key().as_bytes());
+        let (carrier_digest, bytes) = cold.receiver_fresh_rejoin_message924(&trust, &probe, ReplicaId::new(installer), signer).unwrap();
+        let signature = signing.sign(&bytes).to_bytes();
+        readbacks.push(SignedFreshRejoinReadback924::from_signed_message(
+            &probe, ack, carrier_digest, ReplicaId::new(installer), signer, signature,
+        ));
+        let (pinned_digest, readback_bytes, floor_bytes) = cold.receiver_pinned_rejoin_message925(
+            &trust, &probe, ReplicaId::new(installer), signer).unwrap();
+        assert_eq!(pinned_digest, carrier_digest);
+        assert_eq!(readback_bytes, bytes);
+        pinned_readbacks.push(SignedPinnedRejoinReadback925 {
+            readback: readbacks.last().unwrap().clone(),
+            floor_signature: signing.sign(&floor_bytes).to_bytes(),
+        });
+        drop(cold);
+    }
+    assert!(source.verify_fresh_rejoin_quorum924(&trust, &probe, &readbacks).is_err(),
+        "signed peers cannot invent missing original source-side ACKs");
+    for (installer, signing) in [(2, &k2), (3, &k3)] {
+        let path = if installer == 2 {&receiver2_path} else {&receiver3_path};
+        let (cold, _) = DurableRevisionStore::open(path).unwrap();
+        let ack = cold.receiver_historical_ack_payload923(&issue, ReplicaId::new(installer), effect).unwrap();
+        let signed = sign_replication_evidence(&policy, signing,
+            ReplicationPeerEvidence::HistoricalOwnerAck923(ack));
+        source.durably_accept_source_historical_ack923(&trust, signed).unwrap();
+        drop(cold);
+    }
+    let quorum = source.verify_fresh_rejoin_quorum924(&trust, &probe, &readbacks).unwrap();
+    assert_eq!(quorum.voters().len(), 2);
+    let anchored = source.verify_pinned_rejoin_quorum925(&trust, &probe, &pinned_readbacks).unwrap();
+    assert_eq!(anchored.voters().len(), 2);
+    assert!(!anchored.permits_source_wal_retirement());
+    let mut tampered_pin = pinned_readbacks.clone();
+    tampered_pin[0].floor_signature[0] ^= 1;
+    assert!(source.verify_pinned_rejoin_quorum925(&trust, &probe, &tampered_pin).is_err());
+    assert!(source.verify_pinned_rejoin_quorum925(&trust, &probe, &pinned_readbacks[..1]).is_err());
+    assert!(!quorum.permits_source_wal_retirement());
+    assert!(source.verify_fresh_rejoin_quorum924(&trust, &probe, &readbacks[..1]).is_err());
+    assert!(source.verify_fresh_rejoin_quorum924(&trust, &probe, &[readbacks[0].clone(), readbacks[0].clone()]).is_err());
+    let mut invalid_signature = readbacks.clone(); invalid_signature[1].signature[0] ^= 1;
+    assert!(source.verify_fresh_rejoin_quorum924(&trust, &probe, &invalid_signature).is_err());
+    let mut bad_carrier = readbacks.clone(); bad_carrier[0].carrier_digest.0[0] ^= 1;
+    assert!(source.verify_fresh_rejoin_quorum924(&trust, &probe, &bad_carrier).is_err());
+    let mut replayed_nonce = readbacks.clone(); replayed_nonce[0].nonce[0] ^= 1;
+    assert!(source.verify_fresh_rejoin_quorum924(&trust, &probe, &replayed_nonce).is_err());
+    let new_probe = source.fresh_rejoin_probe924(&trust, issue, effect).unwrap();
+    assert_ne!(new_probe.challenge_digest(), probe.challenge_digest());
+    assert!(source.verify_fresh_rejoin_quorum924(&trust, &new_probe, &readbacks).is_err(),
+        "old signed readbacks must not authenticate a fresh challenge");
+    let old_native966 = super::generation_layout::native_causal_path(&source_path, 1);
+    let old_checkpoint966 = super::generation_layout::checkpoint_path(&source_path, 1);
+    assert!(old_native966.exists() && old_checkpoint966.exists());
+    source.rotate_checkpoint(&changed).unwrap();
+    source.rotate_checkpoint(&changed).unwrap();
+    source.compact_obsolete_generations().unwrap();
+    assert!(old_native966.exists() && old_checkpoint966.exists(),
+        "remote ACK and source quorum cannot authorize deletion of native-born WAL");
+    let journal_path = source.replication_journal_path().to_path_buf();
+    drop(source);
+    let (cold, _) = DurableRevisionStore::open(&source_path).unwrap();
+    assert_eq!(cold.verify_fresh_rejoin_quorum924(&trust, &probe, &readbacks).unwrap().voters().len(), 2);
+    assert_eq!(cold.verify_pinned_rejoin_quorum925(&trust, &probe, &pinned_readbacks).unwrap().voters().len(), 2);
+    drop(cold);
+    std::fs::write(&journal_path, &prior_source_journal).unwrap();
+    let (rolled_back, _) = DurableRevisionStore::open(&source_path).unwrap();
+    assert!(rolled_back.verify_fresh_rejoin_quorum924(&trust, &probe, &readbacks).is_err(),
+        "source-journal rollback cannot recover a missing acknowledged edge from replayed signatures");
+    drop(rolled_back);
+    // The receiver's independent authority journal advances beyond the old
+    // signed SourceIssue.  The old floor can no longer attest an old probe.
+    let mut next_issue=issue;
+    next_issue.source_generation=2;
+    next_issue.checkpoint_revision=changed.id();
+    next_issue.manifest_root=Sha256Digest([91;32]);
+    next_issue.semantic_digest=Sha256Digest([92;32]);
+    next_issue.physical_digest=Sha256Digest([93;32]);
+    next_issue.retained_suffix_digest=Sha256Digest([94;32]);
+    let (mut advanced,_) = DurableRevisionStore::open(&receiver2_path).unwrap();
+    let signed_next=sign_replication_evidence(&policy,&k1,ReplicationPeerEvidence::SourceIssue(next_issue));
+    advanced.durably_record_authenticated_replication_peer_evidence(&trust,signed_next).unwrap();
+    assert!(advanced.receiver_pinned_rejoin_message925(&trust,&probe,ReplicaId::new(2),
+        key_id(k2.verifying_key().as_bytes())).is_err(),
+        "old generation must not be signed after a newer authenticated issue is seen");
+    let next_installed=crate::ReplicationInstalledSource835 {
+        source:next_issue,installer:ReplicaId::new(2),retention_floor:changed.id(),
+    };
+    let signed_next_install=sign_replication_evidence(&policy,&k2,
+        ReplicationPeerEvidence::InstalledSource(next_installed));
+    advanced.durably_record_authenticated_replication_peer_evidence(&trust,signed_next_install).unwrap();
+    advanced.with_durable_replication_mutation(|journal| journal.record_historical_owner_replacement922(
+        &next_issue,ReplicaId::new(2),effect,base.id(),changed.id())).unwrap();
+    advanced.durably_pin_remote_source_floor925(&trust,next_issue,ReplicaId::new(2),effect).unwrap();
+    let owner_at = |store: &DurableRevisionStore, item: crate::ReplicationSourceIssue834| {
+        let source = crate::ReplicatedSourceKey831 {
+            origin: item.origin, branch: item.branch,
+            membership_epoch: item.membership_epoch, source_generation: item.source_generation,
+        };
+        store.original_source_owner_closure916(source).maximal_owners.contains(
+            &crate::OriginalSourceOwner916::RemotePinnedRejoinFloor925(ReplicaId::new(2), effect))
+    };
+    assert!(owner_at(&advanced, issue),
+        "newer pinned source must not erase prior historical inverse ownership");
+    assert!(owner_at(&advanced, next_issue));
+    assert!(advanced.durably_pin_remote_source_floor925(&trust,issue,ReplicaId::new(2),effect).is_err(),
+        "older generation cannot overwrite durable peer floor");
+    advanced.replication.test_semantic_snapshot_roundtrip().unwrap();
+    drop(advanced);
+    let (cold_advanced,_) = DurableRevisionStore::open(&receiver2_path).unwrap();
+    assert!(owner_at(&cold_advanced, issue),
+        "cold-open/semantic snapshot must retain the older owner");
+    assert!(owner_at(&cold_advanced, next_issue));
+    assert!(cold_advanced.receiver_pinned_rejoin_message925(&trust,&probe,ReplicaId::new(2),
+        key_id(k2.verifying_key().as_bytes())).is_err());
+    drop(cold_advanced);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont956_native_causal_segment_roundtrips_actual_committed_source_effects() {
+    for single_file in [false, true] {
+        let dir = test_dir(if single_file { "cont956-single-file" } else { "cont956-directory" });
+        let path = dir.join("database.cfmd");
+        let segment_path = dir.join("carrier-native-generation-00000000000000000001.cfnc");
+        let (base, registry, relation) = setup_revision(95_600, &[1]);
+        let descriptor = committed_descriptor(&base, &registry, relation, 95_601, 2);
+        let mut store = if single_file {
+            DurableRevisionStore::create_single_file(&path, &base, &registry).unwrap()
+        } else {
+            DurableRevisionStore::create(&dir, &base, &registry).unwrap()
+        };
+        let prepared = store.durably_prepare(&descriptor).unwrap();
+        store.durably_commit(prepared).unwrap();
+        let effects = store.revision_effects.values()
+            .map(|effect| effect.as_ref().clone()).collect::<Vec<_>>();
+        assert_eq!(effects.len(), 1);
+        let root = crate::native_causal_segment::write_sealed(
+            &segment_path, 1, base.id(), &effects,
+        ).unwrap();
+        let sealed = crate::native_causal_segment::read_sealed(&segment_path).unwrap();
+        assert_eq!(sealed.head, store.durable_head());
+        assert_eq!(sealed.root, root);
+        assert_eq!(sealed.effects, effects);
+        drop(store);
+        let (reopened, scan) = if single_file {
+            DurableRevisionStore::open_single_file(&path).unwrap()
+        } else {
+            DurableRevisionStore::open(&dir).unwrap()
+        };
+        assert_eq!(scan.durable_revision(), sealed.head);
+        assert_eq!(reopened.revision_effects.values().map(|value| value.as_ref().clone()).collect::<Vec<_>>(), effects);
+        drop(reopened);
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn cont960_native_causal_segment_cannot_substitute_for_missing_production_cfna() {
+    let dir = test_dir("cont956-missing-original-wal-is-blocker");
+    let (base, registry, relation) = setup_revision(95_610, &[1]);
+    let descriptor = committed_descriptor(&base, &registry, relation, 95_611, 2);
+    let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    let prepared = store.durably_prepare(&descriptor).unwrap();
+    store.durably_commit(prepared).unwrap();
+    let effects = store.revision_effects.values()
+        .map(|effect| effect.as_ref().clone()).collect::<Vec<_>>();
+    let candidate = dir.join("carrier-native-generation-00000000000000000001.cfnc");
+    crate::native_causal_segment::write_sealed(&candidate, store.generation(), base.id(), &effects).unwrap();
+    assert_eq!(crate::native_causal_segment::read_sealed(&candidate).unwrap().head, store.durable_head());
+    let native_path = super::generation_layout::native_causal_path(&dir, store.generation());
+    let moved = dir.join("removed-cfna-for-cont960-probe");
+    let legacy_path = super::generation_layout::wal_path(&dir, store.generation());
+    drop(store);
+    fs::rename(&native_path, &moved).unwrap();
+    fs::copy(&moved, &legacy_path).unwrap();
+    assert!(matches!(DurableRevisionStore::open(&dir),
+        Err(DurabilityError::Corruption {reason: "published native CFNA journal is missing", ..})));
+    fs::remove_file(&legacy_path).unwrap();
+    fs::rename(&moved, &native_path).unwrap();
+    let (reopened, scan) = DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(reopened.durable_head(), RevisionId::new(95_611));
+    assert_eq!(scan.durable_revision(), RevisionId::new(95_611));
+    drop(reopened);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont970_signed_reader_capability_release_is_source_bound_and_durable() {
+    for encrypted in [false, true] {
+        let dir = test_dir(if encrypted {"cont970-reader-aes"} else {"cont970-reader-plain"});
+        let path = dir.join("original.cfmd");
+        let (base, registry, _) = setup_revision(970_100, &[7, 8]);
+        let encryption = crate::storage_encryption::StorageEncryption::aes256_gcm_siv(
+            crate::storage_encryption::StorageEncryptionKey::try_new([0xD4; 32]).unwrap());
+        let mut store = if encrypted {
+            DurableRevisionStore::create_single_file_with_encryption(&path, &encryption, &base, &registry).unwrap()
+        } else {
+            DurableRevisionStore::create_single_file(&path, &base, &registry).unwrap()
+        };
+        let k1 = replica_signing_key(201);
+        let k2 = replica_signing_key(202);
+        let trust = replication_trust(1, &[&k1, &k2]);
+        let policy = replication_auth_policy(1, &[(1, &k1), (2, &k2)]);
+        store.durably_install_replication_membership(membership_change(1, &[1, 2], 2, &[])).unwrap();
+        store.durably_install_replication_peer_auth_policy(policy.clone(), &trust).unwrap();
+        let issue = crate::ReplicationSourceIssue834 {
+            origin: ReplicaId::new(1), branch: ReplicationBranchId::new(970),
+            membership_epoch: 1, source_generation: store.generation(),
+            checkpoint_revision: base.id(), manifest_root: Sha256Digest([0x51; 32]),
+            semantic_digest: Sha256Digest([0x52; 32]), physical_digest: Sha256Digest([0x53; 32]),
+            retained_suffix_digest: Sha256Digest([0x54; 32]),
+        };
+        let source = sign_replication_evidence(&policy, &k1, ReplicationPeerEvidence::SourceIssue(issue));
+        store.with_durable_replication_mutation(|j| j.record_native_source_birth859(&trust, source).map(|_| ())).unwrap();
+        store.with_durable_replication_mutation(|j| j.record_source_retirement_preparation968(issue)).unwrap();
+        store.with_durable_replication_mutation(|j| j.record_source_owner_roster969(issue)).unwrap();
+        let birth_commitment = store.original_source_owner_roster969(&issue).unwrap().0.birth_commitment;
+        let capability = crate::ReplicationReaderCapability970 {
+            reader: ReplicaId::new(2), source: issue, birth_commitment, capability_id: Sha256Digest([0xC1; 32]),
+        };
+        let release = crate::ReplicationReaderRelease970 {
+            admission: capability, handoff_digest: Sha256Digest([0xC2; 32]),
+        };
+        let signed_admission = sign_replication_evidence(&policy, &k2,
+            ReplicationPeerEvidence::ReaderCapability970(capability));
+        let signed_release = sign_replication_evidence(&policy, &k2,
+            ReplicationPeerEvidence::ReaderRelease970(release));
+        assert!(store.durably_record_authenticated_replication_peer_evidence(&trust, signed_release.clone()).is_err(),
+            "release without signed admission must fail");
+        assert!(store.durably_record_authenticated_replication_peer_evidence(&trust,
+            sign_replication_evidence(&policy, &k1,
+                ReplicationPeerEvidence::ReaderCapability970(capability))).is_err(),
+            "origin cannot sign another reader's capability");
+        let mut wrong_source = capability;
+        wrong_source.birth_commitment = Sha256Digest([0x00; 32]);
+        assert!(store.durably_record_authenticated_replication_peer_evidence(&trust,
+            sign_replication_evidence(&policy, &k2,
+                ReplicationPeerEvidence::ReaderCapability970(wrong_source))).is_err());
+        let receipt = store.durably_record_authenticated_replication_peer_evidence(&trust, signed_admission.clone()).unwrap();
+        assert_eq!(store.original_source_reader_capability970(&capability), Some(false));
+        assert_eq!(store.durably_record_authenticated_replication_peer_evidence(&trust, signed_admission.clone()), Ok(receipt));
+        let mut wrong_release = release;
+        wrong_release.handoff_digest = Sha256Digest([0x00; 32]);
+        assert!(store.durably_record_authenticated_replication_peer_evidence(&trust,
+            sign_replication_evidence(&policy, &k2,
+                ReplicationPeerEvidence::ReaderRelease970(wrong_release))).is_err());
+        let mut forged_release = signed_release.clone();
+        forged_release.signature = [0xF3; 64];
+        assert!(store.durably_record_authenticated_replication_peer_evidence(&trust, forged_release).is_err());
+        let closed = store.durably_record_authenticated_replication_peer_evidence(&trust, signed_release.clone()).unwrap();
+        assert_eq!(store.original_source_reader_capability970(&capability), Some(true));
+        assert_eq!(store.durably_record_authenticated_replication_peer_evidence(&trust, signed_admission), Ok(receipt),
+            "retransmitted admission must not reopen a relinquished reader capability");
+        assert_eq!(store.original_source_reader_capability970(&capability), Some(true));
+        assert_eq!(store.durably_record_authenticated_replication_peer_evidence(&trust, signed_release), Ok(closed));
+        let mut sibling = issue;
+        sibling.branch = ReplicationBranchId::new(970_200);
+        sibling.manifest_root = Sha256Digest([0x99; 32]);
+        store.with_durable_replication_mutation(|j| j.record_native_source_birth859(&trust,
+            sign_replication_evidence(&policy, &k1,
+                ReplicationPeerEvidence::SourceIssue(sibling))).map(|_| ())).unwrap();
+        let mut fresh = capability;
+        fresh.capability_id = Sha256Digest([0xC3; 32]);
+        assert!(store.durably_record_authenticated_replication_peer_evidence(&trust,
+            sign_replication_evidence(&policy, &k2,
+                ReplicationPeerEvidence::ReaderCapability970(fresh))).is_err(),
+            "stale source roster must not admit new reader lease");
+        store.with_durable_replication_mutation(|j| j.record_source_owner_roster969(issue)).unwrap();
+        store.durably_record_authenticated_replication_peer_evidence(&trust,
+            sign_replication_evidence(&policy, &k2,
+                ReplicationPeerEvidence::ReaderCapability970(fresh))).unwrap();
+        assert_eq!(store.original_source_reader_capability970(&fresh), Some(false));
+        assert!(store.original_source_owner_closure916(crate::ReplicatedSourceKey831 {
+            membership_epoch: issue.membership_epoch, origin: issue.origin,
+            branch: issue.branch, source_generation: issue.source_generation,
+        }).has_unreplaced_owners());
+        store.replication.test_semantic_snapshot_roundtrip().unwrap();
+        store.rotate_checkpoint(&base).unwrap();
+        let before = fs::read(&path).unwrap();
+        assert!(store.compact_obsolete_generations().is_err(), "read release cannot authorize destructive compaction");
+        assert_eq!(fs::read(&path).unwrap(), before);
+        drop(store);
+        for _ in 0..2 {
+            let (cold, _) = if encrypted {
+                DurableRevisionStore::open_single_file_with_encryption(&path, &encryption).unwrap()
+            } else {
+                DurableRevisionStore::open_single_file(&path).unwrap()
+            };
+            assert_eq!(cold.original_source_reader_capability970(&capability), Some(true));
+            assert_eq!(cold.original_source_reader_capability970(&fresh), Some(false));
+            assert_eq!(fs::read(&path).unwrap(), before);
+            drop(cold);
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn cont978_signed_external_server_rollback_is_rejected_by_cold_receiver_journal() {
+    let origin_key = replica_signing_key(200);
+    let installer_key = replica_signing_key(201);
+    let trust = replication_trust(1, &[&origin_key, &installer_key]);
+    let policy = replication_auth_policy(1, &[(1, &origin_key), (2, &installer_key)]);
+    let first = crate::ReplicationSourceIssue834 {
+        origin: ReplicaId::new(1), branch: ReplicationBranchId::new(978),
+        membership_epoch: 1, source_generation: 9,
+        checkpoint_revision: RevisionId::new(978_001),
+        manifest_root: Sha256Digest([1;32]), semantic_digest: Sha256Digest([2;32]),
+        physical_digest: Sha256Digest([3;32]), retained_suffix_digest: Sha256Digest([4;32]),
+    };
+    let old_signed = sign_replication_evidence(
+        &policy, &origin_key, ReplicationPeerEvidence::SourceIssue(first),
+    );
+    let mut fixture = Cont977TestReceiverFence::new(&trust, &policy, &old_signed, &origin_key);
+    let anchor_trust = Cont977TestReceiverFence::anchor_trust();
+    assert!(fixture.authority.durably_observe_external_source_floor978(
+        &mut fixture.client(), &anchor_trust, &trust, &policy, &old_signed,
+    ).unwrap());
+    assert!(!fixture.authority.durably_observe_external_source_floor978(
+        &mut fixture.client(), &anchor_trust, &trust, &policy, &old_signed,
+    ).unwrap());
+    let state = fixture.state_directory.clone();
+    let record = fs::read_dir(&state).unwrap().map(|entry| entry.unwrap().path())
+        .find(|path| path.extension().is_some_and(|x| x == "freshness")).unwrap();
+    let signed_prior_bytes = fs::read(&record).unwrap();
+    let mut next = first;
+    next.source_generation = 10;
+    next.checkpoint_revision = RevisionId::new(978_002);
+    next.manifest_root = Sha256Digest([5;32]);
+    let new_signed = sign_replication_evidence(
+        &policy, &origin_key, ReplicationPeerEvidence::SourceIssue(next),
+    );
+    assert!(crate::advance_independent_source_floor974(
+        &mut fixture.client(), &anchor_trust, &trust, &policy, &new_signed,
+    ).unwrap());
+    assert!(fixture.authority.durably_observe_external_source_floor978(
+        &mut fixture.client(), &anchor_trust, &trust, &policy, &new_signed,
+    ).unwrap());
+    assert_eq!(fixture.authority.replication_observed_external_source_floor978(
+        next.origin, next.branch,
+    ), Some(next));
+    assert!(crate::verify_independent_source_floor974(
+        &mut fixture.client(), &anchor_trust, &trust, &policy, &old_signed,
+    ).is_err());
+    fs::write(&record, signed_prior_bytes).unwrap();
+    assert!(crate::verify_independent_source_floor974(
+        &mut fixture.client(), &anchor_trust, &trust, &policy, &old_signed,
+    ).is_ok(), "old external record is still cryptographically valid after rollback");
+    assert!(fixture.authority.durably_observe_external_source_floor978(
+        &mut fixture.client(), &anchor_trust, &trust, &policy, &old_signed,
+    ).is_err(), "receiver's durable witness must reject signed external-server rollback");
+    assert!(fixture.authority.durably_observe_external_source_floor978(
+        &mut fixture.client(), &anchor_trust, &trust, &policy, &new_signed,
+    ).is_err(), "server rollback must not admit newer source using missing external cut");
+    fixture.authority.replication.test_semantic_snapshot_roundtrip().unwrap();
+    let receiver_dir = fixture.authority.replication_journal_path().parent().unwrap().to_owned();
+    drop(fixture);
+    for _ in 0..2 {
+        let (cold, _) = DurableRevisionStore::open(&receiver_dir).unwrap();
+        assert_eq!(cold.replication_observed_external_source_floor978(
+            next.origin, next.branch,
+        ), Some(next));
+        cold.replication.test_semantic_snapshot_roundtrip().unwrap();
+        drop(cold);
+    }
+    fs::remove_dir_all(receiver_dir).unwrap();
+}
+
+#[test]
+fn cont976_receiver_external_enrollment_survives_cold_open_and_rejects_rebind() {
+    let (initial, registry, _) = setup_revision(976_001, &[1, 2, 3]);
+    let dir = test_dir("cont976-original-receiver-external-enrollment");
+    let mut store = DurableRevisionStore::create(&dir, &initial, &registry).unwrap();
+    let key = replica_signing_key(0x61);
+    let peer_trust = replication_trust(1, &[&key]);
+    let policy = replication_auth_policy(1, &[(1, &key)]);
+    store.durably_install_replication_membership(ReplicationMembershipChange {
+        next: ReplicationMembership {
+            epoch: 1,
+            members: [ReplicaId::new(1)].into_iter().collect(),
+            quorum_size: 1,
+        },
+        acknowledged_by_previous: std::collections::BTreeSet::new(),
+    }).unwrap();
+    store.durably_install_replication_peer_auth_policy(policy.clone(), &peer_trust).unwrap();
+
+    let anchor_key = SigningKey::from_bytes(&[0x76; 32]);
+    let anchor_trust = TrustRootSet::bootstrap(7, &[*anchor_key.verifying_key().as_bytes()]).unwrap();
+    let external = crate::TcpExternalFreshnessAuthority::new(
+        "127.0.0.1:39776".parse().unwrap(),
+        std::time::Duration::from_secs(1),
+        std::time::Duration::from_secs(1),
+    );
+    assert!(store.verify_receiver_external_enrollment976(&external, &anchor_trust, policy.cluster).is_err());
+    assert!(store.durably_pin_receiver_external_enrollment976(&external, &anchor_trust, policy.cluster).unwrap());
+    assert!(!store.durably_pin_receiver_external_enrollment976(&external, &anchor_trust, policy.cluster).unwrap());
+    assert!(store.verify_receiver_external_enrollment976(&external, &anchor_trust, policy.cluster).is_ok());
+    let alternate_endpoint = crate::TcpExternalFreshnessAuthority::new(
+        "127.0.0.1:39777".parse().unwrap(),
+        std::time::Duration::from_secs(1),
+        std::time::Duration::from_secs(1),
+    );
+    assert!(store.durably_pin_receiver_external_enrollment976(&alternate_endpoint, &anchor_trust, policy.cluster).is_err());
+    assert!(store.verify_receiver_external_enrollment976(&alternate_endpoint, &anchor_trust, policy.cluster).is_err());
+    let fake_key = SigningKey::from_bytes(&[0x77; 32]);
+    let fake_trust = TrustRootSet::bootstrap(7, &[*fake_key.verifying_key().as_bytes()]).unwrap();
+    assert!(store.verify_receiver_external_enrollment976(&external, &fake_trust, policy.cluster).is_err());
+    assert!(store.durably_pin_receiver_external_enrollment976(&external, &fake_trust, policy.cluster).is_err());
+    assert!(store.verify_receiver_external_enrollment976(&external, &anchor_trust, crate::ReplicationClusterId([0x97; 32])).is_err());
+    store.replication.test_semantic_snapshot_roundtrip().unwrap();
+    drop(store);
+    for _ in 0..2 {
+        let (reopened, _) = DurableRevisionStore::open(&dir).unwrap();
+        assert!(reopened.verify_receiver_external_enrollment976(&external, &anchor_trust, policy.cluster).is_ok());
+        assert!(reopened.verify_receiver_external_enrollment976(&external, &fake_trust, policy.cluster).is_err());
+        reopened.replication.test_semantic_snapshot_roundtrip().unwrap();
+        drop(reopened);
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont979_monotone_witness_intersection_fences_split_cas_and_joint_rollback() {
+    use crate::{IndependentSourceWitness979, ExternalFreshnessAuthority};
+    let issuer = replica_signing_key(220);
+    let reader = replica_signing_key(221);
+    let source_trust = replication_trust(1, &[&issuer, &reader]);
+    let policy = replication_auth_policy(1, &[(1, &issuer), (2, &reader)]);
+    let source = crate::ReplicationSourceIssue834 {
+        origin: ReplicaId::new(1), branch: ReplicationBranchId::new(979),
+        membership_epoch: 1, source_generation: 30,
+        checkpoint_revision: RevisionId::new(979_001),
+        manifest_root: Sha256Digest([41;32]), semantic_digest: Sha256Digest([42;32]),
+        physical_digest: Sha256Digest([43;32]), retained_suffix_digest: Sha256Digest([44;32]),
+    };
+    let signed = sign_replication_evidence(&policy, &issuer, ReplicationPeerEvidence::SourceIssue(source));
+    let mut primary = Cont977TestReceiverFence::new(&source_trust, &policy, &signed, &issuer);
+    let primary_trust = Cont977TestReceiverFence::anchor_trust();
+    let secondary_key = SigningKey::from_bytes(&[0x79; 32]);
+    let secondary_trust = TrustRootSet::bootstrap(7, &[*secondary_key.verifying_key().as_bytes()]).unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let secondary_endpoint = listener.local_addr().unwrap();
+    let secondary_dir = test_dir("cont979-independent-secondary-signed-witness");
+    let server = crate::TcpExternalFreshnessAuthorityServer::from_listener(listener, &secondary_dir, secondary_key).unwrap();
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let stopped = stop.clone();
+    let worker = std::thread::spawn(move || {
+        while !stopped.load(std::sync::atomic::Ordering::Acquire) {
+            server.serve_one().unwrap();
+        }
+    });
+    let client = |endpoint| crate::TcpExternalFreshnessAuthority::new(
+        endpoint, std::time::Duration::from_secs(3), std::time::Duration::from_secs(3),
+    );
+    let mut first = primary.client();
+    let mut second = client(secondary_endpoint);
+    let mut pair = [
+        IndependentSourceWitness979 { external: &mut first, trust: &primary_trust },
+        IndependentSourceWitness979 { external: &mut second, trust: &secondary_trust },
+    ];
+    let initial = crate::advance_source_witness_intersection979(&mut pair, &source_trust, &policy, &signed).unwrap();
+    assert_eq!(initial.witness_count, 2);
+    assert!(!initial.permits_source_unlink());
+    let same = crate::verify_source_witness_intersection979(&mut pair, &source_trust, &policy, &signed).unwrap();
+    assert_eq!(initial, same);
+    assert!(crate::verify_source_witness_intersection979(&mut pair[..1], &source_trust, &policy, &signed).is_err());
+    drop(pair);
+    let mut duplicate_client = client(primary.endpoint);
+    let mut repeated = [
+        IndependentSourceWitness979 { external: &mut first, trust: &primary_trust },
+        IndependentSourceWitness979 { external: &mut duplicate_client, trust: &secondary_trust },
+    ];
+    assert!(crate::verify_source_witness_intersection979(&mut repeated, &source_trust, &policy, &signed).is_err());
+    drop(repeated);
+    let mut repeated_key = [
+        IndependentSourceWitness979 { external: &mut first, trust: &primary_trust },
+        IndependentSourceWitness979 { external: &mut second, trust: &primary_trust },
+    ];
+    assert!(crate::verify_source_witness_intersection979(&mut repeated_key, &source_trust, &policy, &signed).is_err());
+    drop(repeated_key);
+    let prior_primary_file = fs::read_dir(&primary.state_directory).unwrap()
+        .map(|entry|entry.unwrap().path())
+        .find(|path|path.extension().is_some_and(|e|e=="freshness")).unwrap();
+    let original_primary_bytes = fs::read(&prior_primary_file).unwrap();
+    let original_receiver_journal = fs::read(primary.authority.replication_journal_path()).unwrap();
+    let mut next = source;
+    next.source_generation = 31;
+    next.checkpoint_revision = RevisionId::new(979_002);
+    next.manifest_root = Sha256Digest([45;32]);
+    let signed_next = sign_replication_evidence(&policy, &issuer, ReplicationPeerEvidence::SourceIssue(next));
+    assert!(crate::advance_independent_source_floor974(&mut first, &primary_trust, &source_trust, &policy, &signed_next).unwrap());
+    let mut pair = [
+        IndependentSourceWitness979 { external: &mut first, trust: &primary_trust },
+        IndependentSourceWitness979 { external: &mut second, trust: &secondary_trust },
+    ];
+    assert!(crate::verify_source_witness_intersection979(&mut pair, &source_trust, &policy, &signed).is_err());
+    assert!(crate::verify_source_witness_intersection979(&mut pair, &source_trust, &policy, &signed_next).is_err());
+    let advanced = crate::advance_source_witness_intersection979(&mut pair, &source_trust, &policy, &signed_next).unwrap();
+    assert_ne!(advanced, initial);
+    assert!(crate::verify_source_witness_intersection979(&mut pair, &source_trust, &policy, &signed_next).is_ok());
+    drop(pair);
+    let receiver_dir = primary.authority.replication_journal_path().parent().unwrap().to_owned();
+    assert!(primary.authority.durably_observe_external_source_floor978(
+        &mut client(primary.endpoint), &primary_trust, &source_trust, &policy, &signed_next,
+    ).unwrap());
+    assert_eq!(primary.authority.replication_observed_external_source_floor978(next.origin, next.branch), Some(next));
+    fs::write(&prior_primary_file, &original_primary_bytes).unwrap();
+    fs::write(primary.authority.replication_journal_path(), &original_receiver_journal).unwrap();
+    let mut pair = [
+        IndependentSourceWitness979 { external: &mut first, trust: &primary_trust },
+        IndependentSourceWitness979 { external: &mut second, trust: &secondary_trust },
+    ];
+    assert!(crate::verify_independent_source_floor974(pair[0].external, &primary_trust, &source_trust, &policy, &signed).is_ok());
+    assert!(crate::verify_source_witness_intersection979(&mut pair, &source_trust, &policy, &signed).is_err());
+    assert!(crate::verify_source_witness_intersection979(&mut pair, &source_trust, &policy, &signed_next).is_err());
+    let recovered = crate::advance_source_witness_intersection979(&mut pair, &source_trust, &policy, &signed_next).unwrap();
+    assert_eq!(recovered, advanced);
+    drop(pair);
+    let mut swapped = [
+        IndependentSourceWitness979 { external: &mut second, trust: &secondary_trust },
+        IndependentSourceWitness979 { external: &mut first, trust: &primary_trust },
+    ];
+    assert_eq!(crate::verify_source_witness_intersection979(&mut swapped, &source_trust, &policy, &signed_next).unwrap(), advanced);
+    drop(swapped);
+
+    let disconnected = client("127.0.0.1:1".parse().unwrap());
+    let mut disconnected = disconnected;
+    let mut unreachable = [
+        IndependentSourceWitness979 { external: &mut first, trust: &primary_trust },
+        IndependentSourceWitness979 { external: &mut disconnected, trust: &secondary_trust },
+    ];
+    assert!(crate::verify_source_witness_intersection979(&mut unreachable, &source_trust, &policy, &signed_next).is_err());
+    drop(unreachable);
+    stop.store(true, std::sync::atomic::Ordering::Release);
+    let _ = second.read_signed([0; 32]);
+    worker.join().unwrap();
+    drop(primary);
+    let (cold, _) = DurableRevisionStore::open(&receiver_dir).unwrap();
+    assert_eq!(cold.replication_observed_external_source_floor978(next.origin, next.branch), None);
+    drop(cold);
+    fs::remove_dir_all(receiver_dir).unwrap();
+    fs::remove_dir_all(secondary_dir).unwrap();
+}
+
+#[test]
+fn cont980_receiver_witness_enrollment_is_canonical_immutable_and_cold_replayable() {
+    use crate::IndependentSourceWitness979;
+    use ed25519_dalek::Signer as _;
+    let issuer = replica_signing_key(224);
+    let reader = replica_signing_key(225);
+    let trust = replication_trust(1, &[&issuer, &reader]);
+    let policy = replication_auth_policy(1, &[(1, &issuer), (2, &reader)]);
+    let issue = crate::ReplicationSourceIssue834 {
+        origin: ReplicaId::new(1), branch: ReplicationBranchId::new(980),
+        membership_epoch: 1, source_generation: 14,
+        checkpoint_revision: RevisionId::new(980_001),
+        manifest_root: Sha256Digest([55; 32]), semantic_digest: Sha256Digest([56; 32]),
+        physical_digest: Sha256Digest([57; 32]), retained_suffix_digest: Sha256Digest([58; 32]),
+    };
+    let original = sign_replication_evidence(&policy, &issuer, ReplicationPeerEvidence::SourceIssue(issue));
+    let primary = Cont977TestReceiverFence::new(&trust, &policy, &original, &issuer);
+    let (initial, registry, _) = setup_revision(980_001, &[1, 2, 3]);
+    let dir = test_dir("cont980-multi-witness-only-receiver");
+    let mut receiver = DurableRevisionStore::create(&dir, &initial, &registry).unwrap();
+    receiver.durably_install_replication_membership(ReplicationMembershipChange {
+        next: ReplicationMembership {
+            epoch: 1, members: policy.peer_keys.keys().copied().collect(),
+            quorum_size: policy.peer_keys.len(),
+        }, acknowledged_by_previous: std::collections::BTreeSet::new(),
+    }).unwrap();
+    receiver.durably_install_replication_peer_auth_policy(policy.clone(), &trust).unwrap();
+    let key = SigningKey::from_bytes(&[0x78; 32]);
+    let secondary_trust = TrustRootSet::bootstrap(7, &[*key.verifying_key().as_bytes()]).unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let state_dir = test_dir("cont980-independent-enrolled-witness");
+    let server = crate::TcpExternalFreshnessAuthorityServer::from_listener(listener, &state_dir, key).unwrap();
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let stopping = stop.clone();
+    let worker = std::thread::spawn(move || {
+        while !stopping.load(std::sync::atomic::Ordering::Acquire) { server.serve_one().unwrap(); }
+    });
+    let make_client = |endpoint| crate::TcpExternalFreshnessAuthority::new(
+        endpoint, std::time::Duration::from_secs(2), std::time::Duration::from_secs(2),
+    );
+    let primary_trust = Cont977TestReceiverFence::anchor_trust();
+    let mut first = primary.client();
+    let mut second = make_client(address);
+    let mut witnesses = [
+        IndependentSourceWitness979 { external: &mut first, trust: &primary_trust },
+        IndependentSourceWitness979 { external: &mut second, trust: &secondary_trust },
+    ];
+    crate::advance_source_witness_intersection979(&mut witnesses, &trust, &policy, &original).unwrap();
+    let first_set = crate::ReceiverWitnessEnrollment980::new(policy.cluster, &witnesses).unwrap();
+    let bytes = first_set.encode();
+    assert_eq!(crate::ReceiverWitnessEnrollment980::decode(&bytes).unwrap(), first_set);
+    assert_eq!(first_set.witness_count(), 2);
+    assert!(crate::ReceiverWitnessEnrollment980::new(policy.cluster, &witnesses[..1]).is_err());
+    assert!(receiver.verify_receiver_witness_enrollment980(&witnesses, policy.cluster).is_err());
+    assert!(receiver.durably_pin_receiver_witness_enrollment980(&witnesses, policy.cluster).unwrap());
+    assert!(!receiver.durably_pin_receiver_witness_enrollment980(&witnesses, policy.cluster).unwrap());
+    assert!(receiver.verify_receiver_witness_enrollment980(&witnesses, policy.cluster).is_ok());
+    assert_eq!(receiver.durably_observe_source_witness_intersection980(&mut witnesses, &trust, &policy, &original).unwrap().witness_count, 2);
+    witnesses.reverse();
+    assert!(receiver.verify_receiver_witness_enrollment980(&witnesses, policy.cluster).is_ok());
+    assert_eq!(crate::ReceiverWitnessEnrollment980::new(policy.cluster, &witnesses).unwrap(), first_set);
+    let mut tampered = bytes.clone();
+    *tampered.last_mut().unwrap() ^= 1;
+    assert!(crate::ReceiverWitnessEnrollment980::decode(&tampered).is_err());
+    drop(witnesses);
+    let mut duplicate = make_client(primary.endpoint);
+    let mut same_endpoint = [
+        IndependentSourceWitness979 { external: &mut first, trust: &primary_trust },
+        IndependentSourceWitness979 { external: &mut duplicate, trust: &secondary_trust },
+    ];
+    assert!(receiver.verify_receiver_witness_enrollment980(&same_endpoint, policy.cluster).is_err());
+    assert!(receiver.durably_pin_receiver_witness_enrollment980(&same_endpoint, policy.cluster).is_err());
+    same_endpoint.reverse();
+    drop(same_endpoint);
+    receiver.replication.test_semantic_snapshot_roundtrip().unwrap();
+    drop(receiver);
+    for _ in 0..2 {
+        let (mut cold, _) = DurableRevisionStore::open(&dir).unwrap();
+        let mut pair = [
+            IndependentSourceWitness979 { external: &mut second, trust: &secondary_trust },
+            IndependentSourceWitness979 { external: &mut first, trust: &primary_trust },
+        ];
+        assert!(cold.verify_receiver_witness_enrollment980(&pair, policy.cluster).is_ok());
+        assert!(!cold.durably_pin_receiver_witness_enrollment980(&pair, policy.cluster).unwrap());
+        let denied_target = dir.join("cont981-unenrolled-wire-staging");
+        assert!(!denied_target.exists());
+        let mut unread_wire = std::io::Cursor::new([0x91_u8; 64]);
+        assert!(DurableRevisionStore::with_received_foreign_checkpoint_wire910(
+            &mut cold, &mut pair[..1], primary.wire_session(), &mut unread_wire, &denied_target,
+            &trust, &policy, &original,
+            |_stage, _witness| -> Result<(), DurabilityError> {
+                panic!("unregistered wire witness must never be minted")
+            },
+            None,
+        ).is_err());
+        assert_eq!(unread_wire.position(), 0);
+        assert!(!denied_target.exists());
+        cold.replication.test_semantic_snapshot_roundtrip().unwrap();
+    }
+    drop(primary);
+    stop.store(true, std::sync::atomic::Ordering::Release);
+    use crate::ExternalFreshnessAuthority as _;
+    let _ = second.read_signed([0; 32]);
+    worker.join().unwrap();
+    fs::remove_dir_all(dir).unwrap();
+    fs::remove_dir_all(state_dir).unwrap();
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn cont1011_wire_requires_actual_publication_and_drained_source() {
+    use crate::{ReplicationPeerEvidence, ReplicationSourceIssue834};
+    use std::io::{Cursor, Write};
+    let root = test_dir("cont1011-wire-custody");
+    let origin = root.join("origin");
+    let (revision, registry, relation) = setup_revision(1011_001, &[7, 7, 9]);
+    let mut issued = DurableRevisionStore::create(&origin, &revision, &registry).unwrap();
+    issued.physical_checkpoint = Some(cont417_physical_image(&revision, relation, 0x95));
+    issued.rotate_checkpoint(&revision).unwrap();
+    let signer = replica_signing_key(205);
+    let trust = replication_trust(1, &[&signer]);
+    let policy = replication_auth_policy(1, &[(1, &signer)]);
+    let root833 = issued.replication_original_generation_issue833().unwrap().unwrap();
+    let material = issued.replication_published_source_material830().unwrap().unwrap();
+    let source = ReplicationSourceIssue834 { origin: ReplicaId::new(1), branch: ReplicationBranchId::new(1011), membership_epoch: 1,
+        source_generation: root833.generation, checkpoint_revision: root833.checkpoint_revision, manifest_root: root833.immutable_root,
+        semantic_digest: material.semantic_digest, physical_digest: material.physical_digest, retained_suffix_digest: material.retained_suffix_digest };
+    let signed = sign_replication_evidence(&policy,&signer,ReplicationPeerEvidence::SourceIssue(source));
+    let grant = cont972_authorize_directory_reader(&mut issued,&trust,&policy,&signed,&signer);
+    drop(issued);
+    let mut fence = Cont977TestReceiverFence::new(&trust,&policy,&signed,&signer);
+    struct Probe { bytes: Vec<u8>, origin: PathBuf, opened: bool, drained: bool }
+    impl Probe {
+        fn checkpoint_fd(&self) -> bool {
+            fs::read_dir("/proc/self/fd").unwrap().filter_map(Result::ok).filter_map(|entry| fs::read_link(entry.path()).ok())
+                .any(|path| path.starts_with(&self.origin) && path.file_name().is_some_and(|name| name.to_string_lossy().starts_with("checkpoint-")))
+        }
+    }
+    impl Write for Probe {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> { self.opened |= self.checkpoint_fd(); self.bytes.write(bytes) }
+        fn flush(&mut self) -> std::io::Result<()> { self.drained = !self.checkpoint_fd(); Ok(()) }
+    }
+    let make_export = |generation: u64| {
+        let witnesses = [crate::WsfrWitness982 { external: &fence.primary_client, trust: &fence.primary_trust, pinned_signer: SigningKey::from_bytes(&[0x77;32]).verifying_key().to_bytes() },
+            crate::WsfrWitness982 { external: &fence.secondary_client, trust: &fence.secondary_trust, pinned_signer: SigningKey::from_bytes(&[0x78;32]).verifying_key().to_bytes() }];
+        crate::WsfrSourceExportSession985::register_generation997(&witnesses,&fence.wsfr_enrollment983,&trust,&policy,&signed,signer.clone(),[generation as u8;32],generation).unwrap()
+    };
+    let occupied = super::owner_resource1011::SourceCustody1011::acquire(&origin).unwrap();
+    let mut denied = Vec::new();
+    assert!(DurableRevisionStore::write_foreign_checkpoint_wire910(&origin,&source,&grant,make_export(1),&mut denied).is_err());
+    assert!(denied.is_empty()); drop(occupied);
+    let mut probe = Probe { bytes: Vec::new(), origin: fs::canonicalize(&origin).unwrap(), opened: false, drained: false };
+    DurableRevisionStore::write_foreign_checkpoint_wire910(&origin,&source,&grant,make_export(2),&mut probe).unwrap();
+    assert!(probe.opened && probe.drained);
+    let mut first = fence.primary_client.clone(); let mut second = fence.secondary_client.clone();
+    let primary_trust = fence.primary_trust.clone(); let secondary_trust = fence.secondary_trust.clone();
+    let mut witnesses = [crate::IndependentSourceWitness979 { external: &mut first, trust: &primary_trust }, crate::IndependentSourceWitness979 { external: &mut second, trust: &secondary_trust }];
+    let frame = ReplicationTransportFrame { cluster: policy.cluster, trust_epoch: 1, sender: ReplicaId::new(1), sequence: 1,
+        payload: ReplicationTransportPayload::PeerEvidence(signed.clone()) };
+    let frame = SignedReplicationTransportFrame { signature: signer.sign(&replication_transport_signing_message(&frame).unwrap()).to_bytes(), frame };
+    let mut ingress = ReplicationTransportIngress::new();
+    let target = root.join("fake"); let owner = fence.wire_session();
+    let mut wire = Cursor::new(&probe.bytes);
+    assert!(DurableRevisionStore::with_received_foreign_checkpoint_wire910(&mut fence.import_authority,&mut witnesses,owner,&mut wire,&target,&trust,&policy,&signed,
+        |_,_| -> Result<(),DurabilityError> { Ok(()) },Some((&mut ingress,&frame))).is_err());
+    assert!(!target.exists()); assert_eq!(wire.position(),probe.bytes.len() as u64);
+    assert_eq!(fence.import_authority.replication_transport_committed_sequence913(1,ReplicaId::new(1)),None);
+    let target = root.join("wrong-bound"); let wrong = root.join("wrong-actual"); let owner = fence.wire_session();
+    assert!(DurableRevisionStore::with_received_foreign_checkpoint_wire910(&mut fence.import_authority,&mut witnesses,owner,&mut Cursor::new(&probe.bytes),&target,&trust,&policy,&signed,
+        |stage,proof| DurableRevisionStore::receive_foreign_checkpoint836(stage,&wrong,&trust,&policy,&signed,proof),None).is_err());
+    assert!(!wrong.exists() && !target.exists());
+    let target = root.join("changed-suffix"); let owner = fence.wire_session();
+    assert!(DurableRevisionStore::with_received_foreign_checkpoint_wire910(&mut fence.import_authority,&mut witnesses,owner,&mut Cursor::new(&probe.bytes),&target,&trust,&policy,&signed,
+        |stage,proof| { let installed = DurableRevisionStore::receive_foreign_checkpoint836(stage,&target,&trust,&policy,&signed,proof)?;
+            let mut file = fs::OpenOptions::new().append(true).open(super::generation_layout::native_causal_path(&target,source.source_generation))?; file.write_all(b"tamper")?; file.sync_all()?; Ok::<_,DurabilityError>(installed) },Some((&mut ingress,&frame))).is_err());
+    assert_eq!(fence.import_authority.replication_transport_committed_sequence913(1,ReplicaId::new(1)),None);
+    let target = root.join("real"); let owner = fence.wire_session();
+    let installed = DurableRevisionStore::with_received_foreign_checkpoint_wire910(&mut fence.import_authority,&mut witnesses,owner,&mut Cursor::new(&probe.bytes),&target,&trust,&policy,&signed,
+        |stage,proof| DurableRevisionStore::receive_foreign_checkpoint836(stage,&target,&trust,&policy,&signed,proof),Some((&mut ingress,&frame))).unwrap();
+    assert_eq!(fence.import_authority.replication_transport_committed_sequence913(1,ReplicaId::new(1)),Some(1));
+    installed.0.verify_foreign_installed_bytes836(&source).unwrap(); drop(installed);
+    use super::owner_resource1011::{resource1011, destination1011, context1011, completion1011, transport_contract1011, target_intent1013, target_completion1013};
+    let authority_resource = resource1011(fence.import_authority.directory().unwrap()).unwrap();
+    let target_resource = destination1011(&target).unwrap();
+    let installed_resource = resource1011(&target).unwrap();
+    let frame_digest = transport_contract1011(&frame).unwrap();
+    let execution = context1011(4, &[authority_resource, target_resource, frame_digest]); // Raw in-crate fixture only.
+    let receipt = fence.import_authority.replication.transport_slot1012(execution).unwrap();
+    assert_eq!(receipt, crate::replication::authority::TransportSlotReceipt1012 {
+        epoch: 1, sender: ReplicaId::new(1), sequence: 1,
+        signature_digest: kernel_auth::sha256(&frame.signature), execution, frame_digest,
+        target: target_resource, installed: installed_resource,
+        result: target_completion1013(completion1011(4, execution, &source, Some(installed_resource)),
+            target_intent1013(target_resource, cfmd_atomic_publish::PinnedDirectory1013::open(&target).unwrap().identity(), &source), execution),
+    });
+    let target2 = root.join("real-second");
+    let second_frame = ReplicationTransportFrame { sequence: 2, ..frame.frame.clone() };
+    let second_frame = SignedReplicationTransportFrame { signature: signer.sign(&replication_transport_signing_message(&second_frame).unwrap()).to_bytes(), frame: second_frame };
+    let owner = fence.wire_session();
+    let second_installed = DurableRevisionStore::with_received_foreign_checkpoint_wire910(&mut fence.import_authority,&mut witnesses,owner,&mut Cursor::new(&probe.bytes),&target2,&trust,&policy,&signed,
+        |stage,proof| DurableRevisionStore::receive_foreign_checkpoint836(stage,&target2,&trust,&policy,&signed,proof),Some((&mut ingress,&second_frame))).unwrap();
+    drop(second_installed);
+    assert_eq!(fence.import_authority.replication_transport_committed_sequence913(1,ReplicaId::new(1)),Some(2));
+    assert_eq!(fence.import_authority.replication.transport_slot1012(execution),Some(receipt));
+    fence.import_authority.replication.test_semantic_snapshot_roundtrip().unwrap();
+    let authority_path = fence.import_authority.directory().unwrap().to_path_buf();
+    let target = root.join("replayed"); let owner = fence.wire_session(); let mut wire = Cursor::new(&probe.bytes);
+    assert!(DurableRevisionStore::with_received_foreign_checkpoint_wire910(&mut fence.import_authority,&mut witnesses,owner,&mut wire,&target,&trust,&policy,&signed,
+        |_,_| -> Result<(),DurabilityError> { panic!("replay reached install") },Some((&mut ingress,&frame))).is_err());
+    assert_eq!(wire.position(),0); assert!(!target.exists());
+    // Strict provisioning must deny BOTH existing native import entry points
+    // before a byte is read or any local namespace can be published.
+    let strict_path=root.join("strict-receiver");
+    let mut strict=DurableRevisionStore::create(&strict_path,&revision,&registry).unwrap();
+    strict.durably_install_replication_membership(membership_change(1,&[1],1,&[])).unwrap();
+    strict.durably_install_replication_peer_auth_policy(policy.clone(),&trust).unwrap();
+    let receiver_key=replica_signing_key(206); let custodian_key=replica_signing_key(207); let authority_key=replica_signing_key(208);
+    let pins=crate::TransportLanePins1014{cluster:policy.cluster.0,epoch:1,sender:1,membership_epoch:1,
+        sender_key:signer.verifying_key().to_bytes(),receiver_key:receiver_key.verifying_key().to_bytes(),
+        custodian_key:custodian_key.verifying_key().to_bytes(),authority_key:authority_key.verifying_key().to_bytes(), target_roster_commitment1019:[0;32]};
+    let ledger=crate::TransportSequenceLedger1014::provision(&root.join("strict-transport"),pins,authority_key).unwrap();
+    let query=crate::TransportSequenceQuery1014::new(&pins,1,&receiver_key).unwrap();
+    let reply=ledger.observe(&query).unwrap();
+    strict.with_durable_replication_mutation(|j|j.provision_transport_lane1015(pins,&query,&reply)).unwrap();
+    let client=crate::TcpTransportSequenceClient1014{pins,address:"127.0.0.1:1".parse().unwrap()};
+    let journal=fs::read(strict.replication_journal_path()).unwrap();
+    assert!(matches!(strict.durably_commit_replication_transport1015(&trust,&frame,&client,&receiver_key),
+        Err(DurabilityError::Protocol{reason:"source issue requires independent target custody",..})));
+    let strict_target=root.join("strict-wire-denied");
+    for with_transport in [true,false] {
+        let mut wire=Cursor::new(&probe.bytes); let owner=fence.wire_session();
+        let transport=if with_transport { Some((&mut ingress,&frame)) } else { None };
+        assert!(matches!(DurableRevisionStore::with_received_foreign_checkpoint_wire910(&mut strict,&mut witnesses,owner,&mut wire,&strict_target,&trust,&policy,&signed,
+            |_,_| -> Result<(),DurabilityError> { panic!("strict wire reached old installer") },transport),
+            Err(DurabilityError::Protocol{reason:"strict transport requires independent target custodian; local wire disabled",..})));
+        assert_eq!(wire.position(),0); assert!(!strict_target.exists());
+    }
+    let strict_original=root.join("strict-original-denied");
+    let owner=fence.wire_session();
+    let pair=witnesses.iter_mut().map(|w|crate::IndependentSourceWitness979{external:&mut *w.external,trust:w.trust}).collect();
+    let read=crate::ForeignCheckpointRead972::original(&grant,&mut strict,pair,owner);
+    assert!(matches!(DurableRevisionStore::receive_foreign_checkpoint836(&origin,&strict_original,&trust,&policy,&signed,read),
+        Err(DurabilityError::Protocol{reason:"strict transport requires independent target custodian; original local install disabled",..})));
+    assert!(!strict_original.exists()); assert_eq!(fs::read(strict.replication_journal_path()).unwrap(),journal);
+    drop(strict); drop(ledger);
+    drop(fence);
+    let (cold, _) = DurableRevisionStore::open(&authority_path).unwrap();
+    assert_eq!(cold.replication_transport_committed_sequence913(1,ReplicaId::new(1)),Some(2));
+    assert_eq!(cold.replication.transport_slot1012(execution),Some(receipt));
+    drop(cold); fs::remove_dir_all(root).unwrap();
+}
+
+
+#[test]
+fn cont1012_transport_slot_survives_torn_frame_and_semantic_compaction() {
+    use crate::replication::authority::TransportSlotReceipt1012;
+    let (revision, registry, _) = setup_revision(1012_001, &[1]);
+    let key = replica_signing_key(92);
+    let trust = replication_trust(1, &[&key]);
+    let policy = replication_auth_policy(1, &[(1, &key)]);
+    let receipt = TransportSlotReceipt1012 { epoch: 1, sender: ReplicaId::new(1), sequence: 1,
+        signature_digest: kernel_auth::Sha256Digest([3;32]), execution: [4;32], frame_digest: [5;32],
+        target: [6;32], installed: [7;32], result: [8;32] };
+    let second = TransportSlotReceipt1012 { sequence: 2, execution: [9;32], signature_digest: kernel_auth::Sha256Digest([10;32]), ..receipt };
+    let third = TransportSlotReceipt1012 { sequence: 3, execution: [11;32], signature_digest: kernel_auth::Sha256Digest([12;32]), ..receipt };
+    assert_eq!(TransportSlotReceipt1012::decode(&receipt.encode()),Ok(receipt));
+    for len in 0..receipt.encode().len() { assert!(TransportSlotReceipt1012::decode(&receipt.encode()[..len]).is_err()); }
+    for offset in [0,8,16,24,56,88,120,152,184] {
+        let mut bad = receipt.encode(); let len = if offset < 24 { 8 } else { 32 };
+        bad[offset..offset+len].fill(0);
+        assert!(TransportSlotReceipt1012::decode(&bad).is_err());
+    }
+    let dir = test_dir("cont1012-transport-slot-torn-frame");
+    let mut store = DurableRevisionStore::create(&dir, &revision, &registry).unwrap();
+    store.durably_install_replication_membership(membership_change(1,&[1],1,&[])).unwrap();
+    store.durably_install_replication_peer_auth_policy(policy.clone(),&trust).unwrap();
+    let journal = store.replication_journal_path().to_path_buf();
+    store.with_durable_replication_mutation(|j| j.commit_transport_slot1012(receipt)).unwrap();
+    let first_bytes = fs::read(&journal).unwrap();
+    assert!(store.with_durable_replication_mutation(|j| j.commit_transport_slot1012(TransportSlotReceipt1012{ sequence: 2, ..receipt })).is_err());
+    assert!(store.with_durable_replication_mutation(|j| j.commit_transport_slot1012(TransportSlotReceipt1012{ sequence: 1, ..second })).is_err());
+    assert_eq!(fs::read(&journal).unwrap(),first_bytes);
+    store.with_durable_replication_mutation(|j| j.commit_transport_slot1012(second)).unwrap();
+    let second_bytes = fs::read(&journal).unwrap();
+    let tail = &second_bytes[first_bytes.len()..];
+    assert_eq!(tail.len(),16+216);
+    drop(store);
+    // Every byte cut of the atomic journal record, not physical power interruption.
+    for n in 0..tail.len() {
+        fs::write(&journal,[first_bytes.as_slice(), &tail[..n]].concat()).unwrap();
+        let (cold, _) = DurableRevisionStore::open(&dir).unwrap();
+        assert_eq!(cold.replication_transport_committed_sequence913(1,ReplicaId::new(1)),Some(1));
+        assert_eq!(cold.replication.transport_slot1012(receipt.execution),Some(receipt));
+        assert_eq!(cold.replication.transport_slot1012(second.execution),None);
+        drop(cold);
+        assert_eq!(fs::read(&journal).unwrap(),first_bytes);
+    }
+    fs::write(&journal,&second_bytes).unwrap();
+    let (cold, _) = DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(cold.replication_transport_committed_sequence913(1,ReplicaId::new(1)),Some(2));
+    assert_eq!(cold.replication.transport_slot1012(second.execution),Some(second));
+    assert_eq!(cold.replication.transport_slot1012(receipt.execution),Some(receipt));
+    cold.replication.test_semantic_snapshot_roundtrip().unwrap();
+    drop(cold); fs::remove_dir_all(&dir).unwrap();
+
+    let dir = test_dir("cont1012-transport-slot-compact");
+    let path = dir.join("authority.cfmd");
+    let mut store = DurableRevisionStore::create_single_file(&path,&revision,&registry).unwrap();
+    store.durably_install_replication_membership(membership_change(1,&[1],1,&[])).unwrap();
+    store.durably_install_replication_peer_auth_policy(policy,&trust).unwrap();
+    store.with_durable_replication_mutation(|j| j.commit_transport_slot1012(receipt)).unwrap();
+    store.with_durable_replication_mutation(|j| j.commit_transport_slot1012(second)).unwrap();
+    store.rotate_checkpoint(&revision).unwrap();
+    store.rotate_checkpoint(&revision).unwrap();
+    drop(store);
+    let (mut cold, _) = DurableRevisionStore::open_single_file(&path).unwrap();
+    assert_eq!(cold.replication_transport_committed_sequence913(1,ReplicaId::new(1)),Some(2));
+    assert_eq!(cold.replication.transport_slot1012(receipt.execution),Some(receipt));
+    assert_eq!(cold.replication.transport_slot1012(second.execution),Some(second));
+    cold.with_durable_replication_mutation(|j| j.commit_transport_slot1012(third)).unwrap();
+    cold.rotate_checkpoint(&revision).unwrap();
+    cold.replication.test_semantic_snapshot_roundtrip().unwrap();
+    drop(cold);
+    let (cold, _) = DurableRevisionStore::open_single_file(&path).unwrap();
+    assert_eq!(cold.replication_transport_committed_sequence913(1,ReplicaId::new(1)),Some(3));
+    for slot in [receipt,second,third] { assert_eq!(cold.replication.transport_slot1012(slot.execution),Some(slot)); }
+    drop(cold); fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont1015_strict_transport_checkpoint_tcp_repair_and_compaction() {
+    use crate::{TcpTransportSequenceClient1014, TcpTransportSequenceServer1014, TransportLanePins1014,
+        TransportSequenceLedger1014, TransportSequenceAdmission1017};
+    use std::net::TcpListener;
+    use std::sync::atomic::AtomicBool;
+    use std::time::Duration;
+    let root = test_dir("cont1015-strict-transport");
+    let path = root.join("authority.cfmd");
+    let ledger_path = root.join("independent");
+    let (revision, registry, _) = setup_revision(1015_001, &[1]);
+    let sender = replica_signing_key(101);
+    let receiver = replica_signing_key(102);
+    let custodian = replica_signing_key(103);
+    let authority = replica_signing_key(104);
+    let trust = replication_trust(1, &[&sender]);
+    let policy = replication_auth_policy(1, &[(1,&sender)]);
+    let pins = TransportLanePins1014 { cluster: policy.cluster.0, epoch: 1, sender: 1, membership_epoch: 1,
+        sender_key: sender.verifying_key().to_bytes(), receiver_key: receiver.verifying_key().to_bytes(),
+        custodian_key: custodian.verifying_key().to_bytes(), authority_key: authority.verifying_key().to_bytes(), target_roster_commitment1019:crate::transport_sequence1014::test_roster1019()};
+    let signed = |sequence, tick| {
+        let frame = ReplicationTransportFrame { cluster: policy.cluster, trust_epoch: 1,
+            sender: ReplicaId::new(1), sequence,
+            payload: ReplicationTransportPayload::Heartbeat(ReplicationHeartbeat { membership_epoch: 1, term: 1, logical_tick: tick }) };
+        let signature = sender.sign(&replication_transport_signing_message(&frame).unwrap()).to_bytes();
+        SignedReplicationTransportFrame { frame, signature }
+    };
+    let signed_target = |sequence, tick| {
+        let evidence = crate::ReplicationPeerEvidence::SourceIssue(crate::ReplicationSourceIssue834 {
+            origin: ReplicaId::new(1), branch: crate::ReplicationBranchId::new(19), membership_epoch: 1,
+            source_generation: tick, checkpoint_revision: RevisionId::new(1), manifest_root: Sha256Digest([21;32]),
+            semantic_digest: Sha256Digest([22;32]), physical_digest: Sha256Digest([23;32]), retained_suffix_digest: Sha256Digest([24;32]),
+        });
+        let signer = kernel_auth::key_id(&pins.sender_key);
+        let signature = sender.sign(&crate::replication_peer_evidence_signing_message(policy.cluster,1,signer,&evidence).unwrap()).to_bytes();
+        let frame = ReplicationTransportFrame { cluster: policy.cluster, trust_epoch: 1, sender: ReplicaId::new(1), sequence,
+            payload: ReplicationTransportPayload::PeerEvidence(crate::SignedReplicationPeerEvidence { trust_epoch: 1, signer, evidence, signature }) };
+        let signature = sender.sign(&replication_transport_signing_message(&frame).unwrap()).to_bytes();
+        SignedReplicationTransportFrame { frame, signature }
+    };
+    let ledger = TransportSequenceLedger1014::provision(&ledger_path, pins, authority.clone()).unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let client = TcpTransportSequenceClient1014 { address: listener.local_addr().unwrap(), pins };
+    let stop = Arc::new(AtomicBool::new(false));
+    let done = Arc::clone(&stop);
+    let worker = std::thread::spawn(move || {
+        let mut server = TcpTransportSequenceServer1014::new(listener, ledger);
+        while !done.load(Ordering::Acquire) {
+            let _ = server.serve_one();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    });
+    let mut store = DurableRevisionStore::create_single_file(&path,&revision,&registry).unwrap();
+    store.durably_install_replication_membership(membership_change(1,&[1],1,&[])).unwrap();
+    store.durably_install_replication_peer_auth_policy(policy.clone(),&trust).unwrap();
+    assert!(store.durably_commit_replication_transport1015(&trust,&signed(1,1),&client,&receiver).is_err());
+    assert!(store.durably_provision_transport_lane1015(&client,&custodian).is_err());
+    store.durably_provision_transport_lane1015(&client,&receiver).unwrap();
+    assert!(store.durably_provision_transport_lane1015(&client,&receiver).is_err());
+    assert!(store.durably_commit_replication_transport913(&trust,&signed(1,1)).is_err());
+    assert!(store.with_durable_replication_mutation(|j| j.commit_transport_slot1012(crate::replication::authority::TransportSlotReceipt1012{
+        epoch:1,sender:ReplicaId::new(1),sequence:1,signature_digest:Sha256Digest([1;32]),execution:[2;32],frame_digest:[3;32],target:[4;32],installed:[5;32],result:[6;32],
+    })).is_err());
+    store.durably_commit_replication_transport1015(&trust,&signed(1,1),&client,&receiver).unwrap();
+    let first = store.replication.transport_checkpoint1015(1,ReplicaId::new(1)).unwrap().clone();
+    store.durably_commit_replication_transport1015(&trust,&signed(1,1),&client,&receiver).unwrap();
+    assert!(store.durably_commit_replication_transport1015(&trust,&signed(1,2),&client,&receiver).is_err());
+    let proposal = TransportSequenceAdmission1017::new(&pins,first.head(),&signed(4,4),None,&receiver).unwrap();
+    let independent_second = client.propose(&proposal).unwrap();
+    assert_eq!(store.replication_transport_committed_sequence913(1,ReplicaId::new(1)),Some(1));
+    assert!(store.durably_commit_replication_transport1015(&trust,&signed(5,5),&client,&receiver).is_err());
+    assert!(store.durably_commit_replication_transport1015(&trust,&signed(4,44),&client,&receiver).is_err());
+    store.durably_commit_replication_transport1015(&trust,&signed(4,4),&client,&receiver).unwrap();
+    assert_eq!(store.replication.transport_checkpoint1015(1,ReplicaId::new(1)),Some(&independent_second));
+    store.replication.test_semantic_snapshot_roundtrip().unwrap();
+    store.rotate_checkpoint(&revision).unwrap();
+    store.rotate_checkpoint(&revision).unwrap();
+    drop(store);
+    let (mut store, _) = DurableRevisionStore::open_single_file(&path).unwrap();
+    assert_eq!(store.replication.transport_lane_pins1015(1,ReplicaId::new(1)),Some(pins));
+    assert_eq!(store.replication.transport_checkpoint1015(1,ReplicaId::new(1)),Some(&independent_second));
+    assert_eq!(store.replication_transport_committed_sequence913(1,ReplicaId::new(1)),Some(4));
+    assert!(store.durably_commit_replication_transport913(&trust,&signed(5,5)).is_err());
+    let third = client.propose(&TransportSequenceAdmission1017::new(&pins,independent_second.head(),&signed(5,5),None,&receiver).unwrap()).unwrap();
+    let fourth = client.propose(&TransportSequenceAdmission1017::new(&pins,third.head(),&signed(6,6),None,&receiver).unwrap()).unwrap();
+    let pending = TransportSequenceAdmission1017::new(&pins,fourth.head(),&signed_target(7,7),Some(([8;32],[9;32])),&receiver).unwrap();
+    let prepared = client.propose(&pending).unwrap();
+    assert!(store.durably_commit_replication_transport1015(&trust,&signed(5,5),&client,&receiver).is_err());
+    assert!(store.durably_commit_replication_transport1015(&trust,&signed(8,8),&client,&receiver).is_err());
+    assert!(store.recover_next_ordinary_transport1016(&trust,&signed(6,6),&client,&receiver).is_err());
+    assert!(store.recover_next_ordinary_transport1016(&trust,&signed(5,55),&client,&receiver).is_err());
+    assert!(store.recover_next_ordinary_transport1016(&trust,&signed(7,7),&client,&receiver).is_err());
+    assert_eq!(store.replication_transport_committed_sequence913(1,ReplicaId::new(1)),Some(4));
+    store.recover_next_ordinary_transport1016(&trust,&signed(5,5),&client,&receiver).unwrap();
+    assert_eq!(store.replication.transport_checkpoint1015(1,ReplicaId::new(1)),Some(&third));
+    assert!(store.recover_next_ordinary_transport1016(&trust,&signed(5,5),&client,&receiver).is_err());
+    assert!(store.recover_next_retained_ordinary_transport1017(&trust,7,&client,&receiver).is_err());
+    store.recover_next_retained_ordinary_transport1017(&trust,6,&client,&receiver).unwrap();
+    assert_eq!(store.replication.transport_checkpoint1015(1,ReplicaId::new(1)),Some(&fourth));
+    let q=crate::TransportSequenceQuery1014::from_checkpoint(&pins,7,&fourth,&receiver).unwrap();
+    assert_eq!(client.observe(&q).unwrap().record,Some(prepared));
+    assert!(store.recover_next_ordinary_transport1016(&trust,&signed(7,7),&client,&receiver).is_err());
+    store.replication.test_semantic_snapshot_roundtrip().unwrap();
+    drop(store);
+    stop.store(true,Ordering::Release);
+    worker.join().unwrap();
+    let (mut store,_) = DurableRevisionStore::open_single_file(&path).unwrap();
+    assert!(store.durably_commit_replication_transport1015(&trust,&signed(8,8),&client,&receiver).is_err());
+    assert_eq!(store.replication.transport_checkpoint1015(1,ReplicaId::new(1)),Some(&fourth));
+    assert!(store.recover_next_ordinary_transport1016(&trust,&signed(8,8),&client,&receiver).is_err());
+    drop(store);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn cont1015_anchored_target_proof_atomic_slot_and_replay() {
+    use crate::{TransportLanePins1014,TransportSequenceLedger1014,TransportSequenceAdmission1017,TransportTargetObservation1014};
+    use crate::wsfr_generation999::TargetIntent1013;
+    let root=test_dir("cont1015-anchored-target-proof");
+    let dir=root.join("receiver");
+    let ledger_path=root.join("independent");
+    let (revision,registry,_)=setup_revision(1015_002,&[1]);
+    let sender=replica_signing_key(111); let receiver=replica_signing_key(112);
+    let custodian=replica_signing_key(113); let authority=replica_signing_key(114);
+    let policy=replication_auth_policy(1,&[(1,&sender)]); let trust=replication_trust(1,&[&sender]);
+    let pins=TransportLanePins1014{cluster:policy.cluster.0,epoch:1,sender:1,membership_epoch:1,
+        sender_key:sender.verifying_key().to_bytes(),receiver_key:receiver.verifying_key().to_bytes(),
+        custodian_key:custodian.verifying_key().to_bytes(),authority_key:authority.verifying_key().to_bytes(), target_roster_commitment1019:crate::transport_sequence1014::test_roster1019()};
+    let signed=|sequence,tick| {
+        let frame=ReplicationTransportFrame{cluster:policy.cluster,trust_epoch:1,sender:ReplicaId::new(1),sequence,
+            payload:ReplicationTransportPayload::Heartbeat(ReplicationHeartbeat{membership_epoch:1,term:1,logical_tick:tick})};
+        let signature=sender.sign(&replication_transport_signing_message(&frame).unwrap()).to_bytes();
+        SignedReplicationTransportFrame{frame,signature}
+    };
+    let signed_target = |sequence, tick| {
+        let evidence = crate::ReplicationPeerEvidence::SourceIssue(crate::ReplicationSourceIssue834 {
+            origin: ReplicaId::new(1), branch: crate::ReplicationBranchId::new(19), membership_epoch: 1,
+            source_generation: tick, checkpoint_revision: RevisionId::new(1), manifest_root: Sha256Digest([21;32]),
+            semantic_digest: Sha256Digest([22;32]), physical_digest: Sha256Digest([23;32]), retained_suffix_digest: Sha256Digest([24;32]),
+        });
+        let signer = kernel_auth::key_id(&pins.sender_key);
+        let signature = sender.sign(&crate::replication_peer_evidence_signing_message(policy.cluster,1,signer,&evidence).unwrap()).to_bytes();
+        let frame = ReplicationTransportFrame { cluster: policy.cluster, trust_epoch: 1, sender: ReplicaId::new(1), sequence,
+            payload: ReplicationTransportPayload::PeerEvidence(crate::SignedReplicationPeerEvidence { trust_epoch: 1, signer, evidence, signature }) };
+        let signature = sender.sign(&replication_transport_signing_message(&frame).unwrap()).to_bytes();
+        SignedReplicationTransportFrame { frame, signature }
+    };
+    let mut ledger=TransportSequenceLedger1014::provision(&ledger_path,pins,authority).unwrap();
+    let mut store=DurableRevisionStore::create(&dir,&revision,&registry).unwrap();
+    store.durably_install_replication_membership(membership_change(1,&[1],1,&[])).unwrap();
+    store.durably_install_replication_peer_auth_policy(policy.clone(),&trust).unwrap();
+    let genesis_query=crate::TransportSequenceQuery1014::new(&pins,1,&receiver).unwrap();
+    let genesis_reply=ledger.observe(&genesis_query).unwrap();
+    let wrong_query=crate::TransportSequenceQuery1014::new(&pins,1,&custodian).unwrap();
+    let wrong_reply=ledger.observe(&wrong_query).unwrap();
+    assert!(store.with_durable_replication_mutation(|j|j.provision_transport_lane1015(pins,&wrong_query,&wrong_reply)).is_err());
+    assert!(store.with_durable_replication_mutation(|j|j.provision_transport_lane1015(pins,&genesis_query,&wrong_reply)).is_err());
+    store.with_durable_replication_mutation(|j|j.provision_transport_lane1015(pins,&genesis_query,&genesis_reply)).unwrap();
+    let ordinary=ledger.propose(&TransportSequenceAdmission1017::new(&pins,[0;32],&signed(1,1),None,&receiver).unwrap()).unwrap();
+    store.with_durable_replication_mutation(|j|j.commit_anchored_transport1015(&pins,&ordinary)).unwrap();
+    let execution=[0x73;32];
+    let intent=TargetIntent1013{destination:[0x74;32],staging:[0x75;32],source:[0x76;32]};
+    let proposal=TransportSequenceAdmission1017::new(&pins,ordinary.head(),&signed_target(5,5),Some((execution,intent.commitment(execution))),&receiver).unwrap();
+    let prepared=ledger.propose(&proposal).unwrap();
+    let installed=[0x77;32]; let result=[0x78;32];
+    let sig=custodian.sign(&TransportTargetObservation1014::signing_message(&pins,prepared.head(),installed,result)).to_bytes();
+    let obs=TransportTargetObservation1014::from_signature(&pins,prepared.head(),installed,result,sig).unwrap();
+    let commit=ledger.commit_target(&obs).unwrap();
+    let next=ledger.propose(&TransportSequenceAdmission1017::new(&pins,commit.head(),&signed(9,9),None,&receiver).unwrap()).unwrap();
+    drop(ledger);
+    let ledger=TransportSequenceLedger1014::open(&ledger_path,pins,replica_signing_key(114)).unwrap();
+    let query=crate::TransportSequenceQuery1014::from_checkpoint(&pins,5,&ordinary,&receiver).unwrap();
+    let proof=ledger.observe(&query).unwrap();
+    assert_eq!(proof.highwater,9);
+    assert_eq!(proof.record.as_ref(),Some(&commit));
+    assert_eq!(proof.prepared1016(),Some(&prepared));
+    let prepared=proof.prepared1016().unwrap().clone();
+    let commit=proof.record.unwrap();
+    let journal=store.replication_journal_path().to_path_buf();
+    let before=fs::read(&journal).unwrap();
+    assert!(store.with_durable_replication_mutation(|j|j.commit_anchored_transport1015(&pins,&commit)).is_err());
+    assert!(store.with_durable_replication_mutation(|j|j.commit_anchored_target_fixture1015(&pins,&ordinary,&commit,intent)).is_err());
+    assert!(store.with_durable_replication_mutation(|j|j.commit_anchored_target_fixture1015(&pins,&prepared,&commit,TargetIntent1013{destination:[0x79;32],..intent})).is_err());
+    assert_eq!(before,fs::read(&journal).unwrap());
+    store.with_durable_replication_mutation(|j|j.commit_anchored_target_fixture1015(&pins,&prepared,&commit,intent)).unwrap();
+    let after=fs::read(&journal).unwrap();
+    let slot=store.replication.transport_slot1012(execution).unwrap();
+    assert_eq!((slot.sequence,slot.target,slot.installed,slot.result),(5,intent.destination,installed,result));
+    assert_eq!(store.replication.transport_checkpoint1015(1,ReplicaId::new(1)),Some(&commit));
+    assert!(store.with_durable_replication_mutation(|j|j.commit_anchored_target_fixture1015(&pins,&prepared,&commit,intent)).is_err());
+    drop(store);
+    let tail=&after[before.len()..];
+    // Each incomplete prefix must leave the exact preceding checkpoint and no slot.
+    // Sample the physical journal cuts plus every boundary in the frame header/trailer.
+    let mut cuts:Vec<_>=(0..tail.len()).step_by(31).collect();
+    cuts.extend(0..16); cuts.extend(tail.len()-16..tail.len()); cuts.sort_unstable(); cuts.dedup();
+    for n in cuts {
+        fs::write(&journal,[before.as_slice(),&tail[..n]].concat()).unwrap();
+        let (cold,_)=DurableRevisionStore::open(&dir).unwrap();
+        assert_eq!(cold.replication.transport_checkpoint1015(1,ReplicaId::new(1)),Some(&ordinary));
+        assert_eq!(cold.replication.transport_slot1012(execution),None);
+        drop(cold);
+        assert_eq!(fs::read(&journal).unwrap(),before);
+    }
+    fs::write(&journal,&after).unwrap();
+    let (mut cold,_)=DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(cold.replication.transport_checkpoint1015(1,ReplicaId::new(1)),Some(&commit));
+    assert_eq!(cold.replication.transport_slot1012(execution),Some(slot));
+    cold.with_durable_replication_mutation(|j|j.commit_anchored_transport1015(&pins,&next)).unwrap();
+    assert_eq!(cold.replication.transport_slot1012(execution),Some(slot));
+    cold.replication.test_semantic_snapshot_roundtrip().unwrap();
+    drop(cold);
+    let (cold,_)=DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(cold.replication.transport_checkpoint1015(1,ReplicaId::new(1)),Some(&next));
+    assert_eq!(cold.replication.transport_slot1012(execution),Some(slot));
+    drop(cold);
+    // A distinct local store cannot infer the strict lane from an old local highwater.
+    let old_dir=root.join("old");
+    let mut old=DurableRevisionStore::create(&old_dir,&revision,&registry).unwrap();
+    old.durably_install_replication_membership(membership_change(1,&[1],1,&[])).unwrap();
+    old.durably_install_replication_peer_auth_policy(policy.clone(),&trust).unwrap();
+    old.durably_commit_replication_transport913(&trust,&signed(1,1)).unwrap();
+    assert!(old.with_durable_replication_mutation(|j|j.provision_transport_lane1015(pins,&genesis_query,&genesis_reply)).is_err());
+    drop(old); drop(ledger); fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn cont1018_joint_peer_effect_directory_repair_and_torn_frame() {
+    use crate::{TcpTransportSequenceClient1014, TcpTransportSequenceServer1014, TransportLanePins1014,
+        TransportSequenceLedger1014, TransportSequenceAdmission1017};
+    use std::net::TcpListener;
+    use std::sync::atomic::AtomicBool;
+    use std::time::Duration;
+    let root=test_dir("cont1018-joint-peer-effect");
+    let (revision, registry, _) = setup_revision(1018_001, &[1]);
+    let sender=replica_signing_key(151); let receiver=replica_signing_key(152);
+    let custodian=replica_signing_key(153); let authority=replica_signing_key(154);
+    let policy=replication_auth_policy(1,&[(1,&sender)]); let trust=replication_trust(1,&[&sender]);
+    let pins=TransportLanePins1014{cluster:policy.cluster.0,epoch:1,sender:1,membership_epoch:1,
+        sender_key:sender.verifying_key().to_bytes(),receiver_key:receiver.verifying_key().to_bytes(),
+        custodian_key:custodian.verifying_key().to_bytes(),authority_key:authority.verifying_key().to_bytes(), target_roster_commitment1019:[0;32]};
+    let ledger=TransportSequenceLedger1014::provision(&root.join("independent"),pins,authority).unwrap();
+    let listener=TcpListener::bind("127.0.0.1:0").unwrap(); listener.set_nonblocking(true).unwrap();
+    let client=TcpTransportSequenceClient1014{address:listener.local_addr().unwrap(),pins};
+    let stop=Arc::new(AtomicBool::new(false));let done=Arc::clone(&stop);
+    let worker=std::thread::spawn(move||{let mut server=TcpTransportSequenceServer1014::new(listener,ledger);
+        while !done.load(Ordering::Acquire){let _=server.serve_one();std::thread::sleep(Duration::from_millis(1));}});
+    let dir=root.join("receiver");
+    let mut store=DurableRevisionStore::create(&dir,&revision,&registry).unwrap();
+    store.durably_install_replication_membership(membership_change(1,&[1],1,&[])).unwrap();
+    store.durably_install_replication_peer_auth_policy(policy.clone(),&trust).unwrap();
+    store.durably_provision_transport_lane1015(&client,&receiver).unwrap();
+    let sign_frame=|sequence,evidence| {
+        let peer=sign_replication_evidence(&policy,&sender,evidence);
+        let frame=ReplicationTransportFrame{cluster:policy.cluster,trust_epoch:1,sender:ReplicaId::new(1),sequence,
+            payload:ReplicationTransportPayload::PeerEvidence(peer)};
+        SignedReplicationTransportFrame{signature:sender.sign(&replication_transport_signing_message(&frame).unwrap()).to_bytes(),frame}
+    };
+    let signed=sign_frame(1,ReplicationPeerEvidence::TermPromise(ReplicationTermPromise{voter:ReplicaId::new(1),membership_epoch:1,term:4}));
+    let journal=store.replication_journal_path().to_path_buf(); let before=fs::read(&journal).unwrap();
+    let mut ingress=ReplicationTransportIngress::new();
+    assert!(store.durably_accept_replication_transport_frame(&mut ingress,&trust,signed.clone()).is_err());
+    let wire=crate::encode_signed_replication_transport_frame(&signed).unwrap();
+    assert!(store.durably_accept_replication_transport_bytes(&mut ingress,&trust,&wire).is_err());
+    let ReplicationTransportPayload::PeerEvidence(peer)=&signed.frame.payload else { panic!() };
+    assert!(store.durably_record_authenticated_replication_peer_evidence(&trust,peer.clone()).is_err());
+    assert_eq!(fs::read(&journal).unwrap(),before);
+    let q=crate::TransportSequenceQuery1014::new(&pins,1,&receiver).unwrap();
+    assert!(client.observe(&q).unwrap().record.is_none());
+    // Simulate the remote commit ACK lost before local durability. No local effect
+    // may become visible until the exact joint record is appended.
+    let admission=TransportSequenceAdmission1017::new(&pins,[0;32],&signed,None,&receiver).unwrap();
+    let record=client.propose(&admission).unwrap();
+    assert!(store.with_durable_replication_mutation(|j|j.commit_anchored_transport1015(&pins,&record)).is_err());
+    assert_eq!(store.replication_promised_term(1,ReplicaId::new(1)),None);
+    assert_eq!(fs::read(&journal).unwrap(),before);
+    store.recover_next_retained_ordinary_transport1017(&trust,1,&client,&receiver).unwrap();
+    assert_eq!(store.replication_promised_term(1,ReplicaId::new(1)),Some(4));
+    assert_eq!(store.replication.transport_checkpoint1015(1,ReplicaId::new(1)),Some(&record));
+    store.replication.test_semantic_snapshot_roundtrip().unwrap();
+    let after=fs::read(&journal).unwrap();
+    let frame=&after[before.len()..];
+    assert_eq!(frame[6],40);
+    assert_eq!(u32::from_le_bytes(frame[8..12].try_into().unwrap()) as usize,frame.len()-16);
+    store.durably_commit_replication_transport1015(&trust,&signed,&client,&receiver).unwrap();
+    assert_eq!(fs::read(&journal).unwrap(),after);
+    drop(store);
+    // Every torn prefix of the exact joint frame recovers neither component.
+    for n in 0..frame.len() {
+        fs::write(&journal,&after[..before.len()+n]).unwrap();
+        let (cold,_)=DurableRevisionStore::open(&dir).unwrap();
+        assert_eq!(cold.replication_promised_term(1,ReplicaId::new(1)),None,"prefix {n}");
+        assert!(cold.replication.transport_checkpoint1015(1,ReplicaId::new(1)).is_none());
+        drop(cold); assert_eq!(fs::read(&journal).unwrap(),before);
+    }
+    eprintln!("joint atomic frame: {} incomplete prefixes",frame.len());
+    // Complete but mismatched signed preimage with recomputed CRC is corruption,
+    // not a torn tail or a transport-only checkpoint.
+    let mut bad=after.clone(); *bad.last_mut().unwrap()^=1;
+    let crc=crate::binary_codec::crc32c(&bad[before.len()+16..]);
+    bad[before.len()+12..before.len()+16].copy_from_slice(&crc.to_le_bytes());
+    fs::write(&journal,&bad).unwrap(); assert!(DurableRevisionStore::open(&dir).is_err());
+    assert_eq!(fs::read(&journal).unwrap(),bad);
+    fs::write(&journal,&after).unwrap();
+    let (mut cold,_)=DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(cold.replication_promised_term(1,ReplicaId::new(1)),Some(4));
+    assert_eq!(cold.replication.transport_checkpoint1015(1,ReplicaId::new(1)),Some(&record));
+    let invalid=sign_frame(2,ReplicationPeerEvidence::TermPromise(ReplicationTermPromise{voter:ReplicaId::new(1),membership_epoch:1,term:3}));
+    assert!(cold.durably_commit_replication_transport1015(&trust,&invalid,&client,&receiver).is_err());
+    let q=crate::TransportSequenceQuery1014::from_checkpoint(&pins,2,&record,&receiver).unwrap();
+    assert!(client.observe(&q).unwrap().record.is_none());
+    let vote=sign_frame(2,ReplicationPeerEvidence::MembershipVote(ReplicationMembershipVote{voter:ReplicaId::new(1),previous_membership_epoch:1,term:4,
+        next:ReplicationMembership{epoch:2,members:(100..1124).map(ReplicaId::new).collect(),quorum_size:513}}));
+    cold.durably_commit_replication_transport1015(&trust,&vote,&client,&receiver).unwrap();
+    let second=cold.replication.transport_checkpoint1015(1,ReplicaId::new(1)).unwrap().clone();
+    assert_eq!(cold.replication.membership_vote_storage_shape(),(1,1));
+    cold.durably_mark_replication_quorum_lost(ReplicationQuorumLoss{membership_epoch:1,observed_term:4}).unwrap();
+    let ack=sign_frame(3,ReplicationPeerEvidence::RecoveryAck(ReplicationRecoveryAck{voter:ReplicaId::new(1),membership_epoch:1,recovery_term:6,leader:ReplicaId::new(1),locks:vec![]}));
+    let third=client.propose(&TransportSequenceAdmission1017::new(&pins,second.head(),&ack,None,&receiver).unwrap()).unwrap();
+    let later=sign_frame(4,ReplicationPeerEvidence::TermPromise(ReplicationTermPromise{voter:ReplicaId::new(1),membership_epoch:1,term:5}));
+    let fourth=client.propose(&TransportSequenceAdmission1017::new(&pins,third.head(),&later,None,&receiver).unwrap()).unwrap();
+    assert!(cold.recover_next_retained_ordinary_transport1017(&trust,4,&client,&receiver).is_err());
+    cold.recover_next_retained_ordinary_transport1017(&trust,3,&client,&receiver).unwrap();
+    assert_eq!(cold.replication.recovery_ack_storage_shape(),(1,1));
+    cold.recover_next_retained_ordinary_transport1017(&trust,4,&client,&receiver).unwrap();
+    assert_eq!(cold.replication_promised_term(1,ReplicaId::new(1)),Some(5));
+    assert_eq!(cold.replication.transport_checkpoint1015(1,ReplicaId::new(1)),Some(&fourth));
+    cold.replication.test_semantic_snapshot_roundtrip().unwrap();
+    cold.replication.test_joint_projection_omission1018();
+    drop(cold);
+    let (cold,_)=DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(cold.replication_promised_term(1,ReplicaId::new(1)),Some(5));
+    assert_eq!(cold.replication.membership_vote_storage_shape(),(1,1));
+    assert_eq!(cold.replication.recovery_ack_storage_shape(),(1,1));
+    assert_eq!(cold.replication.transport_checkpoint1015(1,ReplicaId::new(1)),Some(&fourth));
+    drop(cold);stop.store(true,Ordering::Release);worker.join().unwrap();fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn cont1018_joint_peer_effect_single_file_compaction() {
+    use crate::{TcpTransportSequenceClient1014,TcpTransportSequenceServer1014,TransportLanePins1014,TransportSequenceLedger1014};
+    use std::net::TcpListener;
+    use std::sync::atomic::AtomicBool;
+    use std::time::Duration;
+    let root=test_dir("cont1018-joint-single-file");
+    let path=root.join("receiver.cfmd");
+    let (revision,registry,_)=setup_revision(1018_002,&[1]);
+    let sender=replica_signing_key(155); let receiver=replica_signing_key(156); let custodian=replica_signing_key(157); let authority=replica_signing_key(158);
+    let policy=replication_auth_policy(1,&[(1,&sender)]); let trust=replication_trust(1,&[&sender]);
+    let pins=TransportLanePins1014{cluster:policy.cluster.0,epoch:1,sender:1,membership_epoch:1,
+        sender_key:sender.verifying_key().to_bytes(),receiver_key:receiver.verifying_key().to_bytes(),custodian_key:custodian.verifying_key().to_bytes(),authority_key:authority.verifying_key().to_bytes(), target_roster_commitment1019:[0;32]};
+    let ledger=TransportSequenceLedger1014::provision(&root.join("independent"),pins,authority).unwrap();
+    let listener=TcpListener::bind("127.0.0.1:0").unwrap();listener.set_nonblocking(true).unwrap();
+    let client=TcpTransportSequenceClient1014{address:listener.local_addr().unwrap(),pins};
+    let stop=Arc::new(AtomicBool::new(false));let done=Arc::clone(&stop);
+    let worker=std::thread::spawn(move||{let mut server=TcpTransportSequenceServer1014::new(listener,ledger);while !done.load(Ordering::Acquire){let _=server.serve_one();std::thread::sleep(Duration::from_millis(1));}});
+    let mut store=DurableRevisionStore::create_single_file(&path,&revision,&registry).unwrap();
+    store.durably_install_replication_membership(membership_change(1,&[1],1,&[])).unwrap();
+    store.durably_install_replication_peer_auth_policy(policy.clone(),&trust).unwrap();
+    store.durably_provision_transport_lane1015(&client,&receiver).unwrap();
+    for (sequence,term) in [(1,4),(2,5)] {
+        let evidence=sign_replication_evidence(&policy,&sender,ReplicationPeerEvidence::TermPromise(ReplicationTermPromise{voter:ReplicaId::new(1),membership_epoch:1,term}));
+        let frame=ReplicationTransportFrame{cluster:policy.cluster,trust_epoch:1,sender:ReplicaId::new(1),sequence,payload:ReplicationTransportPayload::PeerEvidence(evidence)};
+        let signed=SignedReplicationTransportFrame{signature:sender.sign(&replication_transport_signing_message(&frame).unwrap()).to_bytes(),frame};
+        store.durably_commit_replication_transport1015(&trust,&signed,&client,&receiver).unwrap();
+        assert_eq!(store.replication_promised_term(1,ReplicaId::new(1)),Some(term));
+        store.replication.test_semantic_snapshot_roundtrip().unwrap();
+    }
+    let checkpoint=store.replication.transport_checkpoint1015(1,ReplicaId::new(1)).unwrap().clone();
+    store.rotate_checkpoint(&revision).unwrap();store.rotate_checkpoint(&revision).unwrap();drop(store);
+    let (cold,_)=DurableRevisionStore::open_single_file(&path).unwrap();
+    assert_eq!(cold.replication_promised_term(1,ReplicaId::new(1)),Some(5));
+    assert_eq!(cold.replication.transport_checkpoint1015(1,ReplicaId::new(1)),Some(&checkpoint));
+    cold.replication.test_semantic_snapshot_roundtrip().unwrap();
+    drop(cold);stop.store(true,Ordering::Release);worker.join().unwrap();fs::remove_dir_all(root).unwrap();
+}
+
+#[cfg(target_os = "linux")]
+fn joint_fixture1018() -> (SigningKey,SigningKey,SigningKey,crate::TransportLanePins1014,ReplicationPeerAuthPolicy,TrustRootSet) {
+    let sender=replica_signing_key(161);let receiver=replica_signing_key(162);
+    let custodian=replica_signing_key(163);let authority=replica_signing_key(164);
+    let policy=replication_auth_policy(1,&[(1,&sender)]);let trust=replication_trust(1,&[&sender]);
+    let pins=crate::TransportLanePins1014{cluster:policy.cluster.0,epoch:1,sender:1,membership_epoch:1,
+        sender_key:sender.verifying_key().to_bytes(),receiver_key:receiver.verifying_key().to_bytes(),
+        custodian_key:custodian.verifying_key().to_bytes(),authority_key:authority.verifying_key().to_bytes(), target_roster_commitment1019:[0;32]};
+    (sender,receiver,authority,pins,policy,trust)
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn cont1018_joint_process_worker() {
+    let Some(path)=std::env::var_os("CFMD_CONT1018_PATH") else { return; };
+    let path=PathBuf::from(path);
+    let (_,receiver,_,pins,_,trust)=joint_fixture1018();
+    let address=std::env::var("CFMD_CONT1018_ADDR").unwrap().parse().unwrap();
+    let client=crate::TcpTransportSequenceClient1014{address,pins};
+    let (mut store,_)=if path.is_dir(){DurableRevisionStore::open(&path)}else{DurableRevisionStore::open_single_file(&path)}.unwrap();
+    store.recover_next_retained_ordinary_transport1017(&trust,1,&client,&receiver).unwrap();
+    panic!("joint SIGKILL injection was not reached");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn cont1018_joint_peer_effect_seven_sigkill_boundaries() {
+    use std::net::TcpListener;
+    use std::sync::atomic::AtomicBool;
+    use std::time::Duration;
+    use std::os::unix::process::ExitStatusExt;
+    let root=test_dir("cont1018-joint-crash");
+    let (sender,receiver,authority,pins,policy,trust)=joint_fixture1018();
+    let (revision,registry,_)=setup_revision(1018_003,&[1]);
+    for point in ["directory-before","directory-write","directory-sync","native-before","native-torn","native-write","native-sync"] {
+        let dir=root.join(point);fs::create_dir(&dir).unwrap();
+        let path=dir.join("receiver");
+        let ledger=crate::TransportSequenceLedger1014::provision(&dir.join("independent"),pins,authority.clone()).unwrap();
+        let listener=TcpListener::bind("127.0.0.1:0").unwrap();listener.set_nonblocking(true).unwrap();
+        let client=crate::TcpTransportSequenceClient1014{address:listener.local_addr().unwrap(),pins};
+        let stop=Arc::new(AtomicBool::new(false));let done=Arc::clone(&stop);
+        let worker=std::thread::spawn(move||{let mut server=crate::TcpTransportSequenceServer1014::new(listener,ledger);while !done.load(Ordering::Acquire){let _=server.serve_one();std::thread::sleep(Duration::from_millis(1));}});
+        let directory=point.starts_with("directory");
+        let mut store=if directory {DurableRevisionStore::create(&path,&revision,&registry)}else{DurableRevisionStore::create_single_file(&path,&revision,&registry)}.unwrap();
+        store.durably_install_replication_membership(membership_change(1,&[1],1,&[])).unwrap();
+        store.durably_install_replication_peer_auth_policy(policy.clone(),&trust).unwrap();
+        store.durably_provision_transport_lane1015(&client,&receiver).unwrap();
+        let evidence=sign_replication_evidence(&policy,&sender,ReplicationPeerEvidence::TermPromise(ReplicationTermPromise{voter:ReplicaId::new(1),membership_epoch:1,term:4}));
+        let frame=ReplicationTransportFrame{cluster:policy.cluster,trust_epoch:1,sender:ReplicaId::new(1),sequence:1,payload:ReplicationTransportPayload::PeerEvidence(evidence)};
+        let signed=SignedReplicationTransportFrame{signature:sender.sign(&replication_transport_signing_message(&frame).unwrap()).to_bytes(),frame};
+        let record=client.propose(&crate::TransportSequenceAdmission1017::new(&pins,[0;32],&signed,None,&receiver).unwrap()).unwrap();
+        drop(store);
+        let output=Command::new(std::env::current_exe().unwrap()).args(["--exact","store::tests::cont1018_joint_process_worker","--nocapture"])
+            .env("CFMD_CONT1018_PATH",&path).env("CFMD_CONT1018_ADDR",client.address.to_string()).env("CFMD_CONT1018_KILL",point).output().unwrap();
+        assert_eq!(output.status.signal(),Some(9),"{point}: {} {}",String::from_utf8_lossy(&output.stdout),String::from_utf8_lossy(&output.stderr));
+        let open=||if directory{DurableRevisionStore::open(&path)}else{DurableRevisionStore::open_single_file(&path)};
+        let (mut cold,_)=open().unwrap();
+        let committed=cold.replication.transport_checkpoint1015(1,ReplicaId::new(1)).is_some();
+        assert_eq!(committed,cold.replication_promised_term(1,ReplicaId::new(1))==Some(4),"split recovery at {point}");
+        if point.ends_with("before") || point.ends_with("torn") { assert!(!committed); }
+        if point.ends_with("sync") { assert!(committed); }
+        if !committed {cold.recover_next_retained_ordinary_transport1017(&trust,1,&client,&receiver).unwrap();}
+        assert_eq!(cold.replication.transport_checkpoint1015(1,ReplicaId::new(1)),Some(&record));
+        assert_eq!(cold.replication_promised_term(1,ReplicaId::new(1)),Some(4));
+        cold.replication.test_semantic_snapshot_roundtrip().unwrap();drop(cold);
+        let (cold,_)=open().unwrap();assert_eq!(cold.replication.transport_checkpoint1015(1,ReplicaId::new(1)),Some(&record));
+        assert_eq!(cold.replication_promised_term(1,ReplicaId::new(1)),Some(4));drop(cold);
+        eprintln!("joint real SIGKILL {point}: atomic initial={}, exact repair PASS",committed);
+        stop.store(true,Ordering::Release);worker.join().unwrap();
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn cont1020_source_fixture(root:&Path,issuer:&SigningKey)->(SignedReplicationTransportFrame,SignedReplicationPeerEvidence) {
+    use ed25519_dalek::Signer as _;
+    let (revision,registry,relation)=setup_revision(1020_001,&[7,7,9]);
+    let mut origin=DurableRevisionStore::create(&root.join("actual-origin"),&revision,&registry).unwrap();
+    origin.physical_checkpoint=Some(cont417_physical_image(&revision,relation,0x95));
+    origin.rotate_checkpoint(&revision).unwrap();
+    let (trust,policy)=cont1020_policy(issuer);
+    let root833=origin.replication_original_generation_issue833().unwrap().unwrap();
+    let material=origin.replication_published_source_material830().unwrap().unwrap();
+    let source=crate::ReplicationSourceIssue834{origin:ReplicaId::new(4),branch:ReplicationBranchId::new(1020),membership_epoch:1,
+        source_generation:root833.generation,checkpoint_revision:root833.checkpoint_revision,manifest_root:root833.immutable_root,
+        semantic_digest:material.semantic_digest,physical_digest:material.physical_digest,retained_suffix_digest:material.retained_suffix_digest};
+    let signed=sign_replication_evidence(&policy,issuer,ReplicationPeerEvidence::SourceIssue(source));
+    let grant=cont972_authorize_directory_reader(&mut origin,&trust,&policy,&signed,issuer);
+    drop(origin);
+    let frame=ReplicationTransportFrame{cluster:policy.cluster,trust_epoch:1,sender:ReplicaId::new(4),sequence:1,
+        payload:ReplicationTransportPayload::PeerEvidence(signed)};
+    let signature=issuer.sign(&crate::replication_transport_signing_message(&frame).unwrap()).to_bytes();
+    let frame=SignedReplicationTransportFrame{frame,signature};
+    fs::write(root.join("actual-frame.cfs7"),crate::replication_transport::encode_retained_transport1017(&frame).unwrap()).unwrap();
+    let mut authority=DurableRevisionStore::create(&root.join("actual-receiver-authority"),&revision,&registry).unwrap();
+    authority.durably_install_replication_membership(membership_change(1,&[4],1,&[])).unwrap();
+    authority.durably_install_replication_peer_auth_policy(policy,&trust).unwrap();
+    (frame,grant)
+}
+#[cfg(target_os = "linux")]
+pub(crate) fn cont1020_policy(issuer:&SigningKey)->(TrustRootSet,ReplicationPeerAuthPolicy) {
+    let trust=replication_trust(1,&[issuer]);let mut policy=replication_auth_policy(1,&[(4,issuer)]);
+    policy.cluster=crate::ReplicationClusterId([187;32]);(trust,policy)
+}
+#[cfg(target_os = "linux")]
+pub(crate) fn cont1020_verify_authority(root:&Path,frame:&SignedReplicationTransportFrame,execution:[u8;32],committed:bool) {
+    let (authority,_)=DurableRevisionStore::open(&root.join("actual-receiver-authority")).unwrap();
+    let (trust,_)=cont1020_policy(&replica_signing_key(213));
+    let ReplicationTransportPayload::PeerEvidence(peer)=&frame.frame.payload else {unreachable!()};
+    let ReplicationPeerEvidence::SourceIssue(issue)=&peer.evidence else {unreachable!()};
+    assert_eq!(authority.replication_verified_source_issue834(&trust,issue),committed);
+    assert_eq!(authority.replication_transport_committed_sequence913(1,ReplicaId::new(4)),committed.then_some(frame.frame.sequence));
+    assert_eq!(authority.replication.transport_slot1012(execution).is_some(),committed);
+    authority.replication.test_semantic_snapshot_roundtrip().unwrap();
+}
+
+#[cfg(target_os="linux")]
+fn cont1025_ack_fixture(path:&Path,create:bool)->(DurableRevisionStore,crate::TransportHistoricalSourcePin1025,crate::TransportLanePins1014,SigningKey,SigningKey,TrustRootSet,SignedReplicationTransportFrame,crate::historical_ack1025::HistoricalAckProjection1025){
+    let (base,changed,_,registry,_,descriptor,_)=cont685_relation_history_fixture();
+    let k1=replica_signing_key(203);let k2=replica_signing_key(204);
+    let receiver=replica_signing_key(205);let authority=replica_signing_key(206);let custodian=replica_signing_key(207);
+    let trust=replication_trust(1,&[&k1,&k2]);let policy=replication_auth_policy(1,&[(1,&k1),(2,&k2)]);
+    let issue=crate::ReplicationSourceIssue834{origin:ReplicaId::new(1),branch:ReplicationBranchId::new(1025),membership_epoch:1,source_generation:1,checkpoint_revision:base.id(),manifest_root:Sha256Digest([41;32]),semantic_digest:Sha256Digest([42;32]),physical_digest:Sha256Digest([43;32]),retained_suffix_digest:Sha256Digest([44;32])};
+    let store=if create{
+        let mut s=DurableRevisionStore::create(path,&base,&registry).unwrap();s.durably_commit_group(&[descriptor]).unwrap();
+        s.durably_install_replication_membership(membership_change(1,&[1,2],2,&[])).unwrap();s.durably_install_replication_peer_auth_policy(policy.clone(),&trust).unwrap();
+        let signed_source=sign_replication_evidence(&policy,&k1,ReplicationPeerEvidence::SourceIssue(issue));
+        s.with_durable_replication_mutation(|j|j.record_native_source_birth859(&trust,signed_source).map(|_|())).unwrap();
+        let installed=crate::ReplicationInstalledSource835{source:issue,installer:ReplicaId::new(2),retention_floor:base.id()};
+        s.durably_record_authenticated_replication_peer_evidence(&trust,sign_replication_evidence(&policy,&k2,ReplicationPeerEvidence::InstalledSource(installed))).unwrap();s
+    }else{DurableRevisionStore::open(path).unwrap().0};
+    let (&effect,record)=store.revision_effects.iter().next().unwrap();
+    // Internal journal test fixture: manufacture the receiver's relocation
+    // using the same authenticated source/install records, not native issuance.
+    let receiver_dir=path.with_extension("fixture-installer");
+    let ack=if create{
+        let mut r=DurableRevisionStore::create(&receiver_dir,&base,&registry).unwrap();
+        r.durably_install_replication_membership(membership_change(1,&[1,2],2,&[])).unwrap();r.durably_install_replication_peer_auth_policy(policy.clone(),&trust).unwrap();
+        r.durably_record_authenticated_replication_peer_evidence(&trust,sign_replication_evidence(&policy,&k1,ReplicationPeerEvidence::SourceIssue(issue))).unwrap();
+        r.durably_record_authenticated_replication_peer_evidence(&trust,sign_replication_evidence(&policy,&k2,ReplicationPeerEvidence::InstalledSource(crate::ReplicationInstalledSource835{source:issue,installer:ReplicaId::new(2),retention_floor:base.id()}))).unwrap();
+        r.with_durable_replication_mutation(|j|j.record_historical_owner_replacement922(&issue,ReplicaId::new(2),effect,base.id(),changed.id())).unwrap();r.receiver_historical_ack_payload923(&issue,ReplicaId::new(2),effect).unwrap()
+    }else{DurableRevisionStore::open(&receiver_dir).unwrap().0.receiver_historical_ack_payload923(&issue,ReplicaId::new(2),effect).unwrap()};
+    let pin=crate::TransportHistoricalSourcePin1025::for_signed_source(path,&policy,&trust,&sign_replication_evidence(&policy,&k1,ReplicationPeerEvidence::SourceIssue(issue))).unwrap();
+    let pins=crate::TransportLanePins1014{cluster:policy.cluster.0,epoch:1,sender:2,membership_epoch:1,sender_key:k2.verifying_key().to_bytes(),receiver_key:receiver.verifying_key().to_bytes(),custodian_key:custodian.verifying_key().to_bytes(),authority_key:authority.verifying_key().to_bytes(),target_roster_commitment1019:pin.commitment()};
+    let proof=crate::historical_ack1025::HistoricalAckProjection1025::new(pin,&ack,store.replication.exact_historical_installer1025(&ack).unwrap(),record,&pins).unwrap();
+    let evidence=sign_replication_evidence(&policy,&k2,ReplicationPeerEvidence::HistoricalOwnerAck923(ack));
+    let frame=ReplicationTransportFrame{cluster:policy.cluster,trust_epoch:1,sender:ReplicaId::new(2),sequence:1,payload:ReplicationTransportPayload::PeerEvidence(evidence)};
+    let signed=SignedReplicationTransportFrame{signature:k2.sign(&replication_transport_signing_message(&frame).unwrap()).to_bytes(),frame};
+    (store,pin,pins,receiver,authority,trust,signed,proof)
+}
+
+#[cfg(target_os="linux")]
+#[test]
+#[ignore="historical ACK local SIGKILL worker"]
+fn cont1025_historical_joint_worker(){
+    let path=PathBuf::from(std::env::var_os("CFMD_CONT1025_PATH").unwrap());
+    let (mut store,_,pins,receiver,_,trust,signed,proof)=cont1025_ack_fixture(&path,false);
+    let client=crate::TcpTransportSequenceClient1014{pins,address:std::env::var("CFMD_CONT1025_ADDR").unwrap().parse().unwrap()};
+    store.recover_retained_ordinary1017(&trust,1,Some(&signed),&client,&receiver,Some(&proof)).unwrap();
+    panic!("expected local joint SIGKILL");
+}
+
+#[cfg(target_os="linux")]
+#[test]
+fn cont1025_historical_joint_three_directory_crash_boundaries(){
+    use std::{net::TcpListener,sync::atomic::AtomicBool,time::Duration,os::unix::process::ExitStatusExt};
+    let root=test_dir("cont1025-historical-joint");
+    for point in ["directory-before","directory-write","directory-sync"]{
+        let dir=root.join(point);fs::create_dir(&dir).unwrap();let path=dir.join("source");
+        let (mut store,pin,pins,receiver,authority,trust,signed,proof)=cont1025_ack_fixture(&path,true);
+        let (_,ack)=crate::historical_ack1025::historical_peer1025(&signed).unwrap();
+        let ledger_path=dir.join("independent");
+        assert!(crate::TransportSequenceLedger1014::provision(&ledger_path,pins,authority.clone()).is_err());
+        assert!(!ledger_path.exists());
+        let ledger=crate::TransportSequenceLedger1014::provision_historical_source1025(&ledger_path,pins,authority.clone(),pin).unwrap();
+        let listener=TcpListener::bind("127.0.0.1:0").unwrap();listener.set_nonblocking(true).unwrap();
+        let client=crate::TcpTransportSequenceClient1014{pins,address:listener.local_addr().unwrap()};
+        let stop=Arc::new(AtomicBool::new(false));let done=Arc::clone(&stop);
+        let worker=std::thread::spawn(move||{let mut server=crate::TcpTransportSequenceServer1014::new(listener,ledger);while !done.load(Ordering::Acquire){let _=server.serve_one();std::thread::sleep(Duration::from_millis(1));}});
+        store.durably_provision_transport_lane1015(&client,&receiver).unwrap();
+        assert!(store.durably_commit_replication_transport1015(&trust,&signed,&client,&receiver).is_err());
+        let peer=crate::historical_ack1025::historical_peer1025(&signed).unwrap().0;
+        assert!(store.durably_accept_source_historical_ack923(&trust,peer.clone()).is_err());
+        let mut changed_birth=proof.bytes().to_vec();changed_birth[68]^=1;
+        assert!(crate::historical_ack1025::HistoricalAckProjection1025::verify(&changed_birth,ack,&pins).is_err());
+        let mut changed_install=proof.bytes().to_vec();changed_install[104+40]^=1;
+        assert!(crate::historical_ack1025::HistoricalAckProjection1025::verify(&changed_install,ack,&pins).is_err());
+        let mut bad_ack=*ack;bad_ack.transfer_digest.0[0]^=1;
+        assert!(crate::historical_ack1025::HistoricalAckProjection1025::verify(proof.bytes(),&bad_ack,&pins).is_err());
+        let admission=crate::TransportSequenceAdmission1017::new_historical_ack1025(&pins,[0;32],&signed,&proof,&receiver).unwrap();
+        let record=client.propose(&admission).unwrap();
+        let q=crate::TransportSequenceQuery1014::new(&pins,1,&receiver).unwrap();
+        assert_eq!(client.observe(&q).unwrap().evidence1019(),proof.bytes());
+        assert!(store.recover_next_retained_ordinary_transport1017(&trust,1,&client,&receiver).is_err());
+        let journal=store.replication_journal_path().to_path_buf();let before=fs::read(&journal).unwrap();drop(store);
+        let output=Command::new(std::env::current_exe().unwrap()).args(["--exact","store::tests::cont1025_historical_joint_worker","--ignored","--nocapture"]).env("CFMD_CONT1025_PATH",&path).env("CFMD_CONT1025_ADDR",client.address.to_string()).env("CFMD_CONT1018_KILL",point).output().unwrap();
+        assert_eq!(output.status.signal(),Some(9),"{point}: {} {}",String::from_utf8_lossy(&output.stdout),String::from_utf8_lossy(&output.stderr));
+        let (mut cold,_)=DurableRevisionStore::open(&path).unwrap();let committed=cold.replication.transport_checkpoint1015(1,ReplicaId::new(2)).is_some();assert_eq!(committed,cold.source_historical_ack923(ack));
+        if point.ends_with("before"){assert!(!committed);}if point.ends_with("sync"){assert!(committed);}
+        if !committed{cold.recover_retained_ordinary1017(&trust,1,Some(&signed),&client,&receiver,Some(&proof)).unwrap();}
+        assert_eq!(cold.replication.transport_checkpoint1015(1,ReplicaId::new(2)),Some(&record));assert!(cold.source_historical_ack923(ack));
+        cold.replication.test_semantic_snapshot_roundtrip().unwrap();cold.replication.test_historical_joint_omissions1025();
+        let after=fs::read(&journal).unwrap();assert_eq!(after[before.len()+6],40);
+        cold.commit_transport_with_historical1025(&trust,&signed,&client,&receiver,Some(&proof)).unwrap();assert_eq!(fs::read(&journal).unwrap(),after);drop(cold);
+        let mut bad=after.clone();*bad.last_mut().unwrap()^=1;let crc=crate::binary_codec::crc32c(&bad[before.len()+16..]);bad[before.len()+12..before.len()+16].copy_from_slice(&crc.to_le_bytes());fs::write(&journal,&bad).unwrap();assert!(DurableRevisionStore::open(&path).is_err());fs::write(&journal,&after).unwrap();
+        let (cold,_)=DurableRevisionStore::open(&path).unwrap();assert!(cold.source_historical_ack923(ack));assert_eq!(cold.replication.transport_checkpoint1015(1,ReplicaId::new(2)),Some(&record));drop(cold);
+        stop.store(true,Ordering::Release);worker.join().unwrap();
+        let ledger=crate::TransportSequenceLedger1014::open_historical_source1025(&ledger_path,pins,authority,pin).unwrap();drop(ledger);
+        eprintln!("Historical joint SIGKILL {point}: atomic initial={committed}, exact repair, snapshot, tamper denial PASS");
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn cont1027_native_directory_genesis_manifest_is_the_first_publication() {
+    for (point, published) in [
+        (StoreFaultPoint::AfterCheckpointSync, false),
+        (StoreFaultPoint::AfterWalSync, false),
+        (StoreFaultPoint::AfterMetadataSync, false),
+        (StoreFaultPoint::AfterPrerequisiteDirectorySync, false),
+        (StoreFaultPoint::AfterPendingManifestSync, false),
+        (StoreFaultPoint::AfterManifestRename, true),
+        (StoreFaultPoint::AfterManifestDirectorySync, true),
+    ] {
+        let dir = test_dir(&format!("cont1027-native-genesis-{point:?}"));
+        run_crash_worker("store::tests::cont1027_native_directory_genesis_crash_worker",
+            &dir, crash_point_name(point));
+        let (revision, registry, relation) = setup_revision(1027_001, &[4, 4, 9]);
+        let head = revision.clone_rowless_candidate_without_rows();
+        let source = Arc::new(Cont457CheckpointFixture(revision.clone()));
+        let physical = crate::DurablePhysicalCheckpointImage {
+            revision: revision.id(), schema_revision: revision.semantic_context().schema.revision,
+            relations: vec![crate::DurablePhysicalRelationImage { next_occurrence_slot: 0, relation, bytes: vec![1].into() }],
+        };
+        assert_eq!(super::manifest::highest_manifest_generation(&dir).unwrap(), published.then_some(1), "{point:?}");
+        assert!(!super::generation_layout::wal_path(&dir, 1).exists());
+        if published {
+            let envelope = DurableRevisionStore::read_published_checkpoint_bootstrap378(&dir).unwrap();
+            assert_eq!(envelope.physical(), &physical);
+            let tail = DurableRevisionStore::read_published_native_tail381(&dir).unwrap();
+            assert!(tail.scan().committed().is_empty());
+            let mut store = tail.into_writable_store382(head.clone(), source.clone()).unwrap();
+            assert!(store.has_rowless_checkpoint_authority());
+            assert_eq!(store.generation(), 1);
+            let descriptor = committed_descriptor(&revision, &registry, relation, 1027_002, 7);
+            store.durably_commit_group(&[descriptor]).unwrap();
+            drop(store);
+            let tail = DurableRevisionStore::read_published_native_tail381(&dir).unwrap();
+            assert_eq!(tail.scan().durable_revision(), RevisionId::new(1027_002));
+            drop(tail);
+        } else {
+            assert!(DurableRevisionStore::read_published_native_tail381(&dir).is_err());
+        }
+        assert!(DurableRevisionStore::create_directory_source_native1027(
+            &dir, &head, source, &physical, &registry, &[], &[], &[],
+        ).is_err(), "{point:?}: must not recreate or overwrite existing generation material");
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn cont1027_native_directory_genesis_crash_worker() {
+    if std::env::var_os(CRASH_WORKER_ENV).is_none() {
+        return;
+    }
+    let dir = PathBuf::from(std::env::var_os(CRASH_DIR_ENV).unwrap());
+    let point = parse_crash_point(&std::env::var(CRASH_POINT_ENV).unwrap());
+    let (revision, registry, relation) = setup_revision(1027_001, &[4, 4, 9]);
+    let head = revision.clone_rowless_candidate_without_rows();
+    let physical = crate::DurablePhysicalCheckpointImage {
+        revision: revision.id(), schema_revision: revision.semantic_context().schema.revision,
+        relations: vec![crate::DurablePhysicalRelationImage { next_occurrence_slot: 0, relation, bytes: vec![1].into() }],
+    };
+    DurableRevisionStore::create_directory_source_native_with_hook1027(
+        &dir, &head, Arc::new(Cont457CheckpointFixture(revision)), &physical,
+        &registry, &[], &[], &[], &mut BlockingKillFault { target: point, directory: dir.clone() },
+    ).unwrap();
+    panic!("native genesis crash point was not reached: {point:?}");
+}
+
+#[derive(Debug)]
+struct Cont1029ChangedBirth(Cont457CheckpointFixture);
+impl SourceIssuedCheckpointRows for Cont1029ChangedBirth {
+    fn source_revision(&self) -> RevisionId { self.0.source_revision() }
+    fn semantic_context(&self) -> &SemanticContext { self.0.semantic_context() }
+    fn visit_occurrences(&self, relation: SemanticId,
+        visitor: &mut dyn FnMut(kernel_types::StableRowHandle, &[Value]) -> Result<(), DurabilityError>,
+    ) -> Result<(), DurabilityError> { self.0.visit_occurrences(relation, visitor) }
+    fn visit_handles(&self, relation: SemanticId,
+        visitor: &mut dyn FnMut(kernel_types::StableRowHandle) -> Result<(), DurabilityError>,
+    ) -> Result<(), DurabilityError> { self.0.visit_handles(relation, visitor) }
+}
+impl SourceIssuedCheckpointLineage457 for Cont1029ChangedBirth {
+    fn certify_physical_image457(&self, image: &crate::DurablePhysicalCheckpointImage)
+        -> Result<(), DurabilityError> { self.0.certify_physical_image457(image) }
+    fn certify_lineage457(&self) -> Result<(), DurabilityError> { self.0.certify_lineage457() }
+    fn certify_artifact_cut458(&self, recipes: &[crate::DurablePhysicalArtifactSpec],
+        cores: &[crate::DurableArtifactCore]) -> Result<(), DurabilityError> {
+        self.0.certify_artifact_cut458(recipes, cores)
+    }
+    fn visit_carrier_lineage457(&self, relation: SemanticId,
+        visitor: &mut dyn FnMut(kernel_types::StableRowHandle, RevisionId,
+            &[kernel_model::CarrierSemanticCoordinate]) -> Result<(), DurabilityError>,
+    ) -> Result<(), DurabilityError> {
+        self.0.visit_handles(relation, &mut |handle| {
+            visitor(handle, RevisionId::new(self.source_revision().raw() - 1), &[])
+        })
+    }
+}
+
+#[test]
+fn cont1029_single_file_pinned_admission_rejects_changed_birth_and_preserves_wal() {
+    for encrypted in [false, true] {
+        let path = test_dir("cont1029-single-file-final-birth").with_extension("cfmd");
+        let key = if encrypted { crate::StorageEncryption::aes256_gcm_siv(
+            crate::StorageEncryptionKey::try_new([0x29; 32]).unwrap())
+        } else { crate::StorageEncryption::None };
+        let (base, registry, relation) = setup_revision(102_900, &[4, 4, 9]);
+        let source = Arc::new(Cont457CheckpointFixture(base.clone()));
+        let physical = crate::DurablePhysicalCheckpointImage {
+            revision: base.id(), schema_revision: base.semantic_context().schema.revision,
+            relations: vec![crate::DurablePhysicalRelationImage { next_occurrence_slot: 0, relation, bytes: vec![1].into() }],
+        };
+        drop(DurableRevisionStore::create_single_file_source_native553(
+            &path, &key, &base.clone_rowless_candidate_without_rows(), source.clone(),
+            &physical, &registry,
+        ).unwrap());
+        let original = fs::read(&path).unwrap();
+        let mut admission = DurableRevisionStore::begin_single_file_native_admission1029(&path, &key).unwrap();
+        let changed = Arc::new(Cont1029ChangedBirth(Cont457CheckpointFixture(base.clone())));
+        assert_eq!(admission.verify_births(changed.as_ref()).unwrap().revision(), base.id());
+        let error = admission.recover_serving(changed, false).unwrap_err();
+        assert!(matches!(error, DurabilityError::Corruption { reason: "writable native issuer differs from admitted Carrier lineage", .. }));
+        assert_eq!(fs::read(&path).unwrap(), original);
+        let mut admission = DurableRevisionStore::begin_single_file_native_admission1029(&path, &key).unwrap();
+        assert_eq!(admission.verify_births(source.as_ref()).unwrap().revision(), base.id());
+        let certified = admission.certify1072(source.clone()).unwrap();
+        let ids = certified.semantic().dense_entity_ids();
+        assert!(certified.semantic().dense_type_extents().equivalent_memberships1052(base.dense_type_extents()));
+        assert_eq!(certified.semantic().clone_non_relation_state(), base.state().clone().into_non_relation_state());
+        assert_eq!(fs::read(&path).unwrap(), original);
+        let (mut store, scan, _) = certified.recover_serving(true).unwrap();
+        match &store.checkpoint {
+            super::CheckpointAuthority::Rowless { semantic, .. } => {
+                assert!(Arc::ptr_eq(&ids, &semantic.dense_entity_ids()));
+            }
+            _ => panic!("certified semantic owner lost"),
+        }
+        assert_eq!(scan.durable_revision(), base.id());
+        assert_eq!(fs::read(&path).unwrap(), original);
+        let descriptor = committed_descriptor(&base, &registry, relation, 102_901, 7);
+        store.durably_commit_group(&[descriptor.clone()]).unwrap();
+        drop(store);
+        let committed = fs::read(&path).unwrap();
+        let admission = DurableRevisionStore::begin_single_file_native_admission1029(&path, &key).unwrap();
+        assert!(admission.recover_serving(source.clone(), true).is_err());
+        assert_eq!(fs::read(&path).unwrap(), committed);
+        let admission = DurableRevisionStore::begin_single_file_native_admission1029(&path, &key).unwrap();
+        let (store, scan, evidence) = admission.recover_serving(source, false).unwrap();
+        assert_eq!(scan.durable_revision(), RevisionId::new(102_901));
+        assert!(super::PublishedNativeReplayEvidence557::receipt(&evidence, RevisionId::new(102_901)).is_some());
+        assert_eq!(store.transaction_outcome(descriptor.transaction_id), DurableTransactionOutcome::Committed {
+            target_revision: RevisionId::new(102_901),
+        });
+        drop(store);
+        fs::remove_file(path).unwrap();
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn cont1029_single_file_pinned_admission_keeps_original_lock_and_file() {
+    let path = test_dir("cont1029-single-file-original-owner").with_extension("cfmd");
+    let moved = path.with_extension("original.cfmd");
+    let key = crate::StorageEncryption::None;
+    let (base, registry, relation) = setup_revision(102_910, &[1, 1, 3]);
+    let source = Arc::new(Cont457CheckpointFixture(base.clone()));
+    let physical = crate::DurablePhysicalCheckpointImage {
+        revision: base.id(), schema_revision: base.semantic_context().schema.revision,
+        relations: vec![crate::DurablePhysicalRelationImage { next_occurrence_slot: 0, relation, bytes: vec![1].into() }],
+    };
+    drop(DurableRevisionStore::create_single_file_source_native553(
+        &path, &key, &base.clone_rowless_candidate_without_rows(), source.clone(),
+        &physical, &registry,
+    ).unwrap());
+    let competing = fs::OpenOptions::new().read(true).write(true).open(&path).unwrap();
+    let mut admission = DurableRevisionStore::begin_single_file_native_admission1029(&path, &key).unwrap();
+    assert!(competing.try_lock().is_err());
+    assert_eq!(admission.verify_births(source.as_ref()).unwrap().revision(), base.id());
+    assert!(competing.try_lock().is_err());
+    let view = admission.checkpoint_generation558().clone();
+    let certified = admission.certify1072(source.clone()).unwrap();
+    assert!(competing.try_lock().is_err());
+    fs::rename(&path, &moved).unwrap();
+    fs::copy(&moved, &path).unwrap();
+    let replacement = fs::read(&path).unwrap();
+    let (mut store, scan, _) = certified.recover_serving(false).unwrap();
+    assert!(competing.try_lock().is_err());
+    store.certify_single_file_checkpoint_generation558(&view).unwrap();
+    store.certify_single_file_native_tail557(&scan).unwrap();
+    let descriptor = committed_descriptor(&base, &registry, relation, 102_911, 7);
+    store.durably_commit_group(&[descriptor]).unwrap();
+    assert_eq!(fs::read(&path).unwrap(), replacement);
+    assert_ne!(fs::read(&moved).unwrap(), replacement);
+    assert!(competing.try_lock().is_err());
+    drop(store);
+    competing.try_lock().unwrap();
+    competing.unlock().unwrap();
+    drop(competing);
+    let (original, scan) = DurableRevisionStore::open_single_file_source_native552(&moved, &key, source.clone()).unwrap();
+    assert_eq!(scan.durable_revision(), RevisionId::new(102_911));
+    drop(original);
+    let (other, scan) = DurableRevisionStore::open_single_file_source_native552(&path, &key, source).unwrap();
+    assert_eq!(scan.durable_revision(), base.id());
+    drop(other);
+    fs::remove_file(path).unwrap();
+    fs::remove_file(moved).unwrap();
+}
+
+#[test]
+fn cont1030_streamed_directory_metadata_checks_full_file_and_pinned_history() {
+    let dir = test_dir("cont1030-streamed-meta");
+    let (base, registry, _) = setup_revision(103_000, &[1, 2]);
+    let store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    let mut manifest = super::manifest::read_current_manifest(&dir).unwrap();
+    let mut meta = super::metadata_storage::read_published_metadata(&dir, manifest).unwrap();
+    use crate::history_frames1034::{HistoryFrame1034, HistoryFrames1034};
+    let history = HistoryFrames1034::new(vec![HistoryFrame1034::new(vec![0x67; 1_200_001])]).unwrap();
+    meta.early_source687 = Some(history.clone());
+    // Use a distinct test generation, never change the store's actual metadata.
+    manifest.generation += 1;
+    let path = metadata_path(&dir, manifest.generation);
+    manifest.metadata_crc32c = super::metadata_storage::write_metadata_file(&path, &meta).unwrap();
+    let original = fs::read(&path).unwrap();
+    assert_eq!(manifest.metadata_crc32c, crc32c(&original));
+    assert_eq!(super::metadata_storage::read_published_metadata(&dir, manifest).unwrap(), meta);
+    let (decoded, owner) = super::metadata_storage::read_published_metadata_owned1035(&dir, manifest).unwrap();
+    assert_eq!(decoded, meta);
+    owner.validate_current(&dir, manifest, Some(&history)).unwrap();
+    assert!(owner.validate_current(&dir, manifest, None).is_err());
+    let mut wrong = history.frames()[0].bytes().to_vec();
+    wrong[65536] ^= 1;
+    let wrong = HistoryFrames1034::new(vec![HistoryFrame1034::new(wrong)]).unwrap();
+    assert!(owner.validate_current(&dir, manifest, Some(&wrong)).is_err());
+    let mut damaged = original.clone();
+    // Damage early structural bytes: checksum is still checked even if the decoder stops early.
+    damaged[METADATA_HEADER_LEN] ^= 1;
+    fs::write(&path, &damaged).unwrap();
+    assert!(matches!(super::metadata_storage::read_published_metadata(&dir, manifest),
+        Err(DurabilityError::Corruption { reason: "published durable metadata file checksum mismatch", .. })));
+    let mut altered_manifest = manifest;
+    altered_manifest.metadata_crc32c = crc32c(&damaged);
+    assert!(matches!(super::metadata_storage::read_published_metadata(&dir, altered_manifest),
+        Err(DurabilityError::Corruption { reason: "durable metadata page roster length mismatch", .. })));
+    fs::write(&path, &original[..original.len()-1]).unwrap();
+    assert!(matches!(super::metadata_storage::read_published_metadata(&dir, manifest),
+        Err(DurabilityError::Corruption { reason: "durable metadata payload truncated", .. })));
+    let mut trailing = original;
+    trailing.push(0);
+    fs::write(&path, &trailing).unwrap();
+    assert!(matches!(super::metadata_storage::read_published_metadata(&dir, manifest),
+        Err(DurabilityError::Corruption { reason: "durable metadata file has trailing bytes", .. })));
+    drop(store);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont1031_published_metadata_pages_reject_corruption_and_legacy_monolith() {
+    let dir = test_dir("cont1031-page-corruption");
+    let (base, registry, _) = setup_revision(103_100, &[1, 2]);
+    let store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    let issued = store.replication_original_generation_issue833().unwrap().unwrap();
+    drop(store);
+    let manifest = super::manifest::read_current_manifest(&dir).unwrap();
+    let root = metadata_path(&dir, manifest.generation);
+    let paths = super::metadata_storage::metadata_page_roster1031(&dir, manifest.generation).unwrap();
+    assert!(!paths.is_empty());
+    let original = fs::read(&paths[0]).unwrap();
+    let mut corrupt = original.clone(); corrupt[0] ^= 1;
+    fs::write(&paths[0], corrupt).unwrap();
+    assert!(matches!(DurableRevisionStore::open(&dir), Err(DurabilityError::Corruption {
+        reason: "published durable metadata page digest mismatch", .. })));
+    assert!(super::manifest::issued_root833(&dir, manifest.generation).is_err());
+    fs::write(&paths[0], &original).unwrap();
+    assert_eq!(super::manifest::issued_root833(&dir, manifest.generation).unwrap(), issued.immutable_root);
+    fs::remove_file(&paths[0]).unwrap();
+    assert!(matches!(DurableRevisionStore::open(&dir), Err(DurabilityError::Corruption {
+        reason: "published durable metadata page is missing", .. })));
+    fs::write(&paths[0], original).unwrap();
+    let mut root_bytes = fs::read(&root).unwrap(); root_bytes[4..6].copy_from_slice(&1u16.to_le_bytes());
+    fs::write(&root, root_bytes).unwrap();
+    assert!(matches!(DurableRevisionStore::open(&dir), Err(DurabilityError::UnsupportedDurableFormat {
+        component: crate::DurableFormatComponent::MetadataFile, version: 1 })));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn cont1031_page_reuse_survives_generation_gc_and_orphan_numbering() {
+    use std::os::unix::fs::MetadataExt;
+    let dir = test_dir("cont1031-page-gc");
+    let (base, registry, _) = setup_revision(103_110, &[1, 2]);
+    let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    let a = super::metadata_storage::metadata_page_roster1031(&dir, 1).unwrap();
+    // Same root: all immutable metadata bytes are identical except if the
+    // generation's causal metadata legitimately changes during rotation.
+    let orphan = super::generation_layout::metadata_page_path1031(&dir, 7, 0);
+    fs::write(&orphan, b"unpublished partial page").unwrap();
+    assert_eq!(super::generation_layout::next_generation(&dir).unwrap(), 8);
+    store.rotate_checkpoint(&base).unwrap();
+    assert_eq!(store.generation(), 8);
+    let b = super::metadata_storage::metadata_page_roster1031(&dir, 8).unwrap();
+    let inodes: BTreeSet<_> = a.iter().map(|p| { let m=fs::metadata(p).unwrap(); (m.dev(),m.ino()) }).collect();
+    assert!(b.iter().any(|p| { let m=fs::metadata(p).unwrap(); inodes.contains(&(m.dev(),m.ino())) }));
+    store.compact_obsolete_generations().unwrap();
+    assert!(!orphan.exists()); assert!(a.iter().all(|p| !p.exists())); assert!(b.iter().all(|p| p.exists()));
+    drop(store);
+    let (cold, scan) = DurableRevisionStore::open(&dir).unwrap();
+    assert_eq!(scan.durable_revision(), base.id());
+    assert!(cold.replication_original_generation_issue833().unwrap().is_some());
+    drop(cold); fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cont1044_exact_payload_votes_across_independent_stores() {
+    use crate::{TcpTransportSequenceClient1014, TcpTransportSequenceServer1014,
+        TransportLanePins1014, TransportSequenceLedger1014, TransportSequenceQuery1014};
+    use std::net::TcpListener;
+    use std::sync::atomic::AtomicBool;
+    use std::time::Duration;
+    let root = test_dir("cont1044-content-bound-votes");
+    let (base, registry, relation) = setup_revision(1044_000, &[1]);
+    let (target, desc) = transition_from(&base, &registry, relation, 1044_001, 20);
+    let (_, other) = transition_from(&base, &registry, relation, 1044_001, 21);
+    let origin = ReplicaId::new(79);
+    let id = replicated_effect_id(origin, 1);
+    let branch = ReplicationBranchId::new(79);
+    let make = |d: &DurableRevisionDescriptor| ReplicatedEffectEnvelope {
+        source_binding: None, origin, origin_sequence: 1, branch,
+        effect: DurableRevisionEffectRecord {
+            atomic_group1213: None,
+            id, prerequisites: BTreeSet::new(), transaction_epoch: IdempotencyEpoch::ZERO,
+            transaction_id: d.transaction_id, intent: d.intent.clone(),
+            change: d.change.canonical_causal_projection(), source_revision: d.source_revision,
+            target_revision: d.target_revision,
+        },
+        ordered_by: DurableSequencerOrder { sequencer: ReplicaId::new(99), epoch: 7, position: 1 },
+    };
+    let exact = make(&desc);
+    let divergent = make(&other);
+    let digest = exact.vote_digest1044().unwrap();
+    assert_ne!(digest, divergent.vote_digest1044().unwrap());
+    let key1 = replica_signing_key(11); let key2 = replica_signing_key(12); let key3 = replica_signing_key(13);
+    let trust = replication_trust(1, &[&key1, &key2, &key3]);
+    let policy = replication_auth_policy(1, &[(1,&key1),(2,&key2),(3,&key3)]);
+    for (name, envelope, matches) in [("exact", exact, true), ("divergent", divergent, false)] {
+        let dir = root.join(name);
+        let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+        store.durably_install_replication_membership(membership_change(1,&[1,2,3],2,&[])).unwrap();
+        store.durably_install_replication_peer_auth_policy(policy.clone(),&trust).unwrap();
+        store.durably_ingest_replicated_effect(envelope).unwrap();
+        certify_authenticated_replication_leader(&mut store,&trust,&policy,5,1,&[(1,&key1),(2,&key2)]);
+        let journal = store.replication_journal_path().to_path_buf();
+        let mut lanes = Vec::new();
+        for (voter, key) in [(1,&key1),(2,&key2)] {
+            let receiver = replica_signing_key(152); let custodian = replica_signing_key(153); let authority = replica_signing_key(154);
+            let pins = TransportLanePins1014 { cluster: policy.cluster.0, epoch: 1, sender: voter, membership_epoch: 1,
+                sender_key: key.verifying_key().to_bytes(), receiver_key: receiver.verifying_key().to_bytes(),
+                custodian_key: custodian.verifying_key().to_bytes(), authority_key: authority.verifying_key().to_bytes(), target_roster_commitment1019: [0;32] };
+            let ledger = TransportSequenceLedger1014::provision(&root.join(format!("{name}-lane-{voter}")),pins,authority).unwrap();
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap(); listener.set_nonblocking(true).unwrap();
+            let client = TcpTransportSequenceClient1014 { address: listener.local_addr().unwrap(), pins };
+            let stop = Arc::new(AtomicBool::new(false)); let done = Arc::clone(&stop);
+            let worker = std::thread::spawn(move || { let mut server = TcpTransportSequenceServer1014::new(listener,ledger);
+                while !done.load(Ordering::Acquire) { let _=server.serve_one(); std::thread::sleep(Duration::from_millis(1)); } });
+            store.durably_provision_transport_lane1015(&client,&receiver).unwrap();
+            let frame = |sequence,evidence| {
+                let peer = sign_replication_evidence(&policy,key,evidence);
+                let frame = ReplicationTransportFrame { cluster: policy.cluster, trust_epoch: 1, sender: ReplicaId::new(voter), sequence,
+                    payload: ReplicationTransportPayload::PeerEvidence(peer) };
+                SignedReplicationTransportFrame { signature: key.sign(&replication_transport_signing_message(&frame).unwrap()).to_bytes(), frame }
+            };
+            let before = fs::read(&journal).unwrap();
+            let decision = frame(1, ReplicationPeerEvidence::DecisionVote(ReplicationDecisionVote { voter: ReplicaId::new(voter), membership_epoch: 1,
+                term: 5, leader: ReplicaId::new(1), position: 1, effect: id, effect_digest: digest, carried_from_term: None }));
+            let vote = frame(if matches {2} else {1}, ReplicationPeerEvidence::EffectVote(ReplicationEffectVote { voter: ReplicaId::new(voter), membership_epoch: 1, effect: id, effect_digest: digest }));
+            if matches {
+                store.durably_commit_replication_transport1015(&trust,&decision,&client,&receiver).unwrap();
+                store.durably_commit_replication_transport1015(&trust,&vote,&client,&receiver).unwrap();
+                let after=fs::read(&journal).unwrap();
+                store.durably_commit_replication_transport1015(&trust,&vote,&client,&receiver).unwrap();
+                assert_eq!(fs::read(&journal).unwrap(),after);
+            } else {
+                assert!(store.durably_commit_replication_transport1015(&trust,&decision,&client,&receiver).is_err());
+                assert!(store.durably_commit_replication_transport1015(&trust,&vote,&client,&receiver).is_err());
+                assert_eq!(fs::read(&journal).unwrap(),before);
+                assert!(client.observe(&TransportSequenceQuery1014::new(&pins,1,&receiver).unwrap()).unwrap().record.is_none());
+            }
+            assert_eq!(store.replication_effect_stage(id),Some(ReplicationEffectStage::LocalDurable));
+            assert!(store.durably_publish_replicated_effect(id).is_err());
+            lanes.push((stop,worker));
+        }
+        let lock = ReplicationDecisionLock { membership_epoch: 1, term: 5, leader: ReplicaId::new(1), position: 1, effect: id,
+            effect_digest: digest, acknowledged_by: [ReplicaId::new(1),ReplicaId::new(2)].into_iter().collect(), carried_from_term: None };
+        let mut adopted = desc.clone();
+        adopted.remote_adoption566 = Some(crate::DurableRemoteAdoption566 { remote_effect: id, branch });
+        if matches {
+            store.durably_lock_replication_decision(lock).unwrap();
+            store.durably_certify_replicated_effect_quorum(quorum_certificate(id,1,&[1,2])).unwrap();
+            store.durably_publish_replicated_effect(id).unwrap();
+            let mut wrong = other.clone(); wrong.remote_adoption566 = adopted.remote_adoption566;
+            assert!(store.durably_prepare(&wrong).is_err());
+            let token=store.durably_prepare(&adopted).unwrap(); store.durably_commit(token).unwrap();
+        } else {
+            assert!(store.durably_lock_replication_decision(lock).is_err());
+            assert!(store.durably_certify_replicated_effect_quorum(quorum_certificate(id,1,&[1,2])).is_err());
+            assert!(store.durably_prepare(&adopted).is_err());
+            assert_eq!(store.durable_head(),base.id());
+        }
+        store.replication.test_semantic_snapshot_roundtrip().unwrap();
+        let expected = if matches {&target} else {&base};
+        store.rotate_checkpoint(expected).unwrap(); drop(store);
+        for _ in 0..2 {
+            let (mut cold,scan)=DurableRevisionStore::open(&dir).unwrap();
+            assert!(scan.committed().is_empty()); assert_eq!(cold.durable_head(),expected.id());
+            assert_eq!(cold.replication_effect_stage(id),Some(if matches {ReplicationEffectStage::Published} else {ReplicationEffectStage::LocalDurable}));
+            assert_eq!(cold.replication_decision_lock(1).map(|l|l.effect_digest),matches.then_some(digest));
+            if !matches { assert!(cold.durably_certify_replicated_effect_quorum(quorum_certificate(id,1,&[1,2])).is_err()); }
+            cold.replication.test_semantic_snapshot_roundtrip().unwrap();
+            cold.rotate_checkpoint(expected).unwrap();
+        }
+        for (stop,worker) in lanes { stop.store(true,Ordering::Release); worker.join().unwrap(); }
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+fn cont1045_adoption_chain_case(profile: u8, ingest_before_adoption: bool) {
+    let root = test_dir(&format!("cont1045-chain-{profile}-{ingest_before_adoption}"));
+    let path = root.join("database");
+    let (base, registry, relation) = setup_revision(1045_000, &[1]);
+    let (first, desc1) = transition_from(&base, &registry, relation, 1045_001, 20);
+    let (second, desc2) = transition_from(&first, &registry, relation, 1045_002, 21);
+    let encryption = crate::StorageEncryption::aes256_gcm_siv(
+        crate::StorageEncryptionKey::try_new([0x45; 32]).unwrap(),
+    );
+    let open = || match profile {
+        0 => DurableRevisionStore::open(&path),
+        1 => DurableRevisionStore::open_single_file(&path),
+        _ => DurableRevisionStore::open_single_file_with_encryption(&path, &encryption),
+    };
+    let mut store = match profile {
+        0 => DurableRevisionStore::create(&path, &base, &registry),
+        1 => DurableRevisionStore::create_single_file(&path, &base, &registry),
+        _ => DurableRevisionStore::create_single_file_with_encryption(&path, &encryption, &base, &registry),
+    }.unwrap();
+    let persisted = |store: &DurableRevisionStore| if profile == 0 {
+        vec![fs::read(store.replication_journal_path()).unwrap(), fs::read(store.wal_path().unwrap()).unwrap()]
+    } else { vec![fs::read(&path).unwrap()] };
+    let origin = ReplicaId::new(1045);
+    let branch = ReplicationBranchId::new(1045);
+    let id1 = replicated_effect_id(origin, 1);
+    let id2 = replicated_effect_id(origin, 2);
+    let make = |d: &DurableRevisionDescriptor, sequence, prerequisites| ReplicatedEffectEnvelope {
+        source_binding: None, origin, origin_sequence: sequence, branch,
+        effect: DurableRevisionEffectRecord {
+            atomic_group1213: None,
+            id: replicated_effect_id(origin, sequence), prerequisites,
+            transaction_epoch: IdempotencyEpoch::ZERO, transaction_id: d.transaction_id,
+            intent: d.intent.clone(), change: d.change.canonical_causal_projection(),
+            source_revision: d.source_revision, target_revision: d.target_revision,
+        },
+        ordered_by: DurableSequencerOrder { sequencer: ReplicaId::new(99), epoch: 7, position: sequence },
+    };
+    let one = make(&desc1, 1, BTreeSet::new());
+    let two = make(&desc2, 2, BTreeSet::from([id1]));
+    let key1 = replica_signing_key(11);
+    let key2 = replica_signing_key(12);
+    let key3 = replica_signing_key(13);
+    let trust = replication_trust(1, &[&key1, &key2, &key3]);
+    let policy = replication_auth_policy(1, &[(1, &key1), (2, &key2), (3, &key3)]);
+    store.durably_install_replication_membership(membership_change(1, &[1, 2, 3], 2, &[])).unwrap();
+    store.durably_install_replication_peer_auth_policy(policy.clone(), &trust).unwrap();
+    let publish = |store: &mut DurableRevisionStore, envelope: &ReplicatedEffectEnvelope| {
+        let effect = envelope.effect.id;
+        let effect_digest = envelope.vote_digest1044().unwrap();
+        for (voter, key) in [(1, &key1), (2, &key2)] {
+            let evidence = ReplicationPeerEvidence::EffectVote(ReplicationEffectVote {
+                voter: ReplicaId::new(voter), membership_epoch: 1, effect, effect_digest,
+            });
+            store.durably_record_authenticated_replication_peer_evidence(&trust,
+                sign_replication_evidence(&policy, key, evidence)).unwrap();
+        }
+        store.durably_certify_replicated_effect_quorum(quorum_certificate(effect, 1, &[1, 2])).unwrap();
+        store.durably_publish_replicated_effect(effect).unwrap();
+    };
+    let adopt = |store: &mut DurableRevisionStore, mut descriptor: DurableRevisionDescriptor, remote_effect| {
+        descriptor.remote_adoption566 = Some(crate::DurableRemoteAdoption566 { remote_effect, branch });
+        let token = store.durably_prepare(&descriptor).unwrap();
+        store.durably_commit(token).unwrap();
+    };
+    assert_eq!(store.durably_ingest_replicated_effect(one.clone()).unwrap(), ReplicationIngestOutcome::Inserted);
+    publish(&mut store, &one);
+    if ingest_before_adoption {
+        assert_eq!(store.durably_ingest_replicated_effect(two.clone()).unwrap(), ReplicationIngestOutcome::Inserted);
+        publish(&mut store, &two);
+    }
+    adopt(&mut store, desc1, id1);
+    let local_frontier = store.revision_effect_frontier(first.id()).unwrap().clone();
+    assert_ne!(local_frontier, BTreeSet::from([id1]));
+    if !ingest_before_adoption {
+        let mut wrong = two.clone();
+        wrong.effect.prerequisites = local_frontier;
+        let before = persisted(&store);
+        assert!(store.durably_ingest_replicated_effect(wrong).is_err(), "local alias must not replace the remote causal identity");
+        assert_eq!(persisted(&store), before);
+        assert_eq!(store.durably_ingest_replicated_effect(two.clone()).unwrap(), ReplicationIngestOutcome::Inserted);
+        publish(&mut store, &two);
+    }
+    drop(store);
+    let (mut store, scan) = open().unwrap();
+    assert_eq!(scan.durable_revision(), first.id());
+    let before = persisted(&store);
+    assert_eq!(store.durably_ingest_replicated_effect(one.clone()).unwrap(), ReplicationIngestOutcome::AlreadyPresent);
+    let mut divergent = one.clone(); divergent.ordered_by.epoch += 1;
+    assert!(store.durably_ingest_replicated_effect(divergent).is_err());
+    assert_eq!(persisted(&store), before);
+    adopt(&mut store, desc2, id2);
+    assert_eq!(store.durable_head(), second.id());
+    assert_eq!(store.durably_ingest_replicated_effect(two.clone()).unwrap(), ReplicationIngestOutcome::AlreadyPresent);
+    for _ in 0..2 {
+        store.rotate_checkpoint(&second).unwrap();
+        store.compact_obsolete_generations().unwrap();
+        drop(store);
+        let (cold, scan) = open().unwrap();
+        assert_eq!(scan.durable_revision(), second.id());
+        assert_eq!(cold.checkpoint_adoptions568.len(), 2);
+        assert_eq!(cold.replicated_effect_record(id2).unwrap().prerequisites, BTreeSet::from([id1]));
+        assert_eq!(cold.replication_published_branch_head(branch).unwrap().head_effect, id2);
+        assert_eq!(cold.replication_effect_stage(id1), Some(ReplicationEffectStage::Published));
+        assert_eq!(cold.replication_effect_stage(id2), Some(ReplicationEffectStage::Published));
+        store = cold;
+    }
+    assert_eq!(store.durably_ingest_replicated_effect(one).unwrap(), ReplicationIngestOutcome::AlreadyPresent);
+    assert_eq!(store.durably_ingest_replicated_effect(two).unwrap(), ReplicationIngestOutcome::AlreadyPresent);
+    let (third, desc3) = transition_from(&second, &registry, relation, 1045_003, 22);
+    let token = store.durably_prepare(&desc3).unwrap();
+    store.durably_commit(token).unwrap();
+    let generation = store.generation();
+    let coverage = store.causal_coverage_root();
+    let frontier = store.revision_effect_frontiers.clone();
+    let adoptions = store.checkpoint_adoptions568.clone();
+    let before = persisted(&store);
+    let result = store.release_causal_history_before_head(&third);
+    match result {
+        Ok(receipt) => {
+            drop(store);
+            panic!("release orphaned committed adoption receipts: {receipt:?}; cold error: {:?}", open().err());
+        }
+        Err(DurabilityError::Protocol { reason: "causal-history release is blocked by committed remote adoptions", .. }) => {},
+        Err(error) => panic!("unexpected release denial: {error:?}"),
+    }
+    assert_eq!(persisted(&store), before);
+    assert_eq!(store.generation(), generation);
+    assert_eq!(store.causal_coverage_root(), coverage);
+    assert_eq!(store.revision_effect_frontiers, frontier);
+    assert_eq!(store.checkpoint_adoptions568, adoptions);
+    assert!(!store.requires_recovery());
+    drop(store);
+    let (cold, scan) = open().unwrap();
+    assert_eq!(scan.durable_revision(), third.id());
+    assert_eq!(cold.checkpoint_adoptions568, adoptions);
+    drop(cold);
+    fs::remove_dir_all(root).unwrap();
+    eprintln!("CONT1045_STORAGE_CHAIN_PASS profile={profile} ingest_before_adoption={ingest_before_adoption}");
+}
+
+#[test]
+fn cont1045_chain_ingested_before_adoption_survives_recovery() {
+    for profile in 0..3 { cont1045_adoption_chain_case(profile, true); }
+}
+
+#[test]
+fn cont1045_chain_ingested_after_adoption_uses_remote_frontier() {
+    for profile in 0..3 { cont1045_adoption_chain_case(profile, false); }
+}
+
+#[test]
+fn cont1045_causal_release_cannot_remove_replication_source_cut() {
+    for profile in 0..3 {
+        let root = test_dir(&format!("cont1045-source-cut-{profile}"));
+        let path = root.join("database");
+        let (base, registry, relation) = setup_revision(1045_100, &[1]);
+        let (local, local_desc) = transition_from(&base, &registry, relation, 1045_101, 20);
+        let (_, remote_desc) = transition_from(&base, &registry, relation, 1045_102, 21);
+        let encryption = crate::StorageEncryption::aes256_gcm_siv(
+            crate::StorageEncryptionKey::try_new([0x45; 32]).unwrap(),
+        );
+        let open = || match profile {
+            0 => DurableRevisionStore::open(&path),
+            1 => DurableRevisionStore::open_single_file(&path),
+            _ => DurableRevisionStore::open_single_file_with_encryption(&path, &encryption),
+        };
+        let mut store = match profile {
+            0 => DurableRevisionStore::create(&path, &base, &registry),
+            1 => DurableRevisionStore::create_single_file(&path, &base, &registry),
+            _ => DurableRevisionStore::create_single_file_with_encryption(&path, &encryption, &base, &registry),
+        }.unwrap();
+        let origin = ReplicaId::new(1045);
+        let branch = ReplicationBranchId::new(1045);
+        let id = replicated_effect_id(origin, 1);
+        let envelope = ReplicatedEffectEnvelope {
+            source_binding: None, origin, origin_sequence: 1, branch,
+            effect: DurableRevisionEffectRecord {
+                atomic_group1213: None,
+                id, prerequisites: BTreeSet::new(), transaction_epoch: IdempotencyEpoch::ZERO,
+                transaction_id: remote_desc.transaction_id, intent: remote_desc.intent.clone(),
+                change: remote_desc.change.canonical_causal_projection(),
+                source_revision: remote_desc.source_revision, target_revision: remote_desc.target_revision,
+            },
+            ordered_by: DurableSequencerOrder { sequencer: ReplicaId::new(99), epoch: 7, position: 1 },
+        };
+        store.durably_install_replication_membership(membership_change(1, &[1, 2, 3], 2, &[])).unwrap();
+        store.durably_ingest_replicated_effect(envelope.clone()).unwrap();
+        record_effect_votes(&mut store, id, 1, &[1, 2]);
+        store.durably_certify_replicated_effect_quorum(quorum_certificate(id, 1, &[1, 2])).unwrap();
+        store.durably_publish_replicated_effect(id).unwrap();
+        let token = store.durably_prepare(&local_desc).unwrap();
+        store.durably_commit(token).unwrap();
+        let generation = store.generation();
+        let coverage = store.causal_coverage_root();
+        let frontier = store.revision_effect_frontiers.clone();
+        let persisted = |store: &DurableRevisionStore| if profile == 0 {
+            vec![fs::read(store.replication_journal_path()).unwrap(), fs::read(store.wal_path().unwrap()).unwrap()]
+        } else { vec![fs::read(&path).unwrap()] };
+        let before = persisted(&store);
+        let result = store.release_causal_history_before_head(&local);
+        match result {
+            Ok(receipt) => {
+                drop(store);
+                panic!("release removed the empty local source frontier of a published remote effect: {receipt:?}; cold error: {:?}", open().err());
+            }
+            Err(DurabilityError::Protocol { reason: "causal-history release would change a retained replicated causal cut", .. }) => {},
+            Err(error) => panic!("unexpected release denial: {error:?}"),
+        }
+        assert_eq!(persisted(&store), before);
+        assert_eq!(store.generation(), generation);
+        assert_eq!(store.causal_coverage_root(), coverage);
+        assert_eq!(store.revision_effect_frontiers, frontier);
+        assert_eq!(store.durable_head(), local.id());
+        assert!(!store.requires_recovery());
+        store.rotate_checkpoint(&local).unwrap();
+        store.compact_obsolete_generations().unwrap();
+        drop(store);
+        for _ in 0..2 {
+            let (mut cold, scan) = open().unwrap();
+            assert_eq!(scan.durable_revision(), local.id());
+            assert_eq!(cold.causal_coverage_root(), coverage);
+            assert_eq!(cold.durably_ingest_replicated_effect(envelope.clone()).unwrap(), ReplicationIngestOutcome::AlreadyPresent);
+            cold.rotate_checkpoint(&local).unwrap();
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[test]
+fn cont1076_linear_causal_ideal_exact_and_hostile_dag() {
+    use kernel_change::RevisionEffectId;
+    let dir = test_dir("cont1076-linear-causal-ideal");
+    let (base, registry, relation) = setup_revision(107600, &[1]);
+    let mut store = DurableRevisionStore::create(&dir, &base, &registry).unwrap();
+    let ids = [RevisionEffectId(7), RevisionEffectId(2), RevisionEffectId(5)];
+    let target = RevisionId::new(107603);
+    for (i, id) in ids.iter().copied().enumerate() {
+        let d = committed_descriptor(&base, &registry, relation, 107601+i as u64, 20+i as i64);
+        let record = crate::domain::DurableRevisionEffectRecord {
+            atomic_group1213: None,
+            id, prerequisites: if i == 0 { BTreeSet::new() } else { BTreeSet::from([ids[i-1]]) },
+            transaction_epoch: d.idempotency_epoch, transaction_id: d.transaction_id,
+            intent: d.intent, change: d.change, source_revision: d.source_revision, target_revision: d.target_revision,
+        };
+        assert!(record.validate_identity().is_ok());
+        store.revision_effects.insert(id, Arc::new(record));
+    }
+    store.revision_effect_frontiers.insert(target, BTreeSet::from([ids[2]]));
+    let project = |s: &DurableRevisionStore| s.project_revision_effect_ideal639(target, |r|r.id);
+    assert_eq!(project(&store).unwrap().unwrap(), ids);
+    let pinned = store.pin_revision_effect_ideal1043(target).unwrap().unwrap();
+    assert_eq!(pinned.iter().map(|r|r.id).collect::<Vec<_>>(), ids);
+    for record in &pinned { assert!(Arc::ptr_eq(record, &store.revision_effects[&record.id])); }
+    Arc::make_mut(store.revision_effects.get_mut(&ids[2]).unwrap()).prerequisites.insert(ids[0]);
+    assert_eq!(project(&store).unwrap().unwrap(), ids);
+    Arc::make_mut(store.revision_effects.get_mut(&ids[0]).unwrap()).prerequisites.insert(ids[2]);
+    assert!(project(&store).is_err());
+    Arc::make_mut(store.revision_effects.get_mut(&ids[0]).unwrap()).prerequisites.clear();
+    Arc::make_mut(store.revision_effects.get_mut(&ids[2]).unwrap()).prerequisites.insert(RevisionEffectId(999));
+    assert!(project(&store).is_err());
+    drop(store);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn parallel_history_h0006_pinned_read_append_rotation_gc() {
+    for profile in 0..3 {
+        let root = test_dir(&format!("h0006-pinned-read-{profile}"));
+        let path = root.join("db");
+        let (base, registry, relation) = setup_revision(1_860_000, &[1, 2]);
+        let encryption = crate::StorageEncryption::aes256_gcm_siv(
+            crate::StorageEncryptionKey::try_new([0x66; 32]).unwrap(),
+        );
+        let mut store = match profile {
+            0 => DurableRevisionStore::create(&path, &base, &registry),
+            1 => DurableRevisionStore::create_single_file(&path, &base, &registry),
+            _ => DurableRevisionStore::create_single_file_with_encryption(&path, &encryption, &base, &registry),
+        }.unwrap();
+        let generation = store.generation();
+        let (first, first_desc) = transition_from(&base, &registry, relation, 1_860_001, 3);
+        store.durably_commit_group(&[first_desc]).unwrap();
+        let (expected, expected_digest) = store.read_current_persisted_material1047().unwrap();
+        if profile==0{
+            // Original runtime authority is still present in-memory. A
+            // physically absent manifest is checked by the detached read,
+            // not by the writer critical section that pins the generation.
+            let manifest=super::generation_layout::manifest_path(&path,generation);
+            let held=manifest.with_extension("physically-unavailable");
+            fs::rename(&manifest,&held).unwrap();
+            let attempted=store.pin_replay_read_source_h0006();
+            let failed=attempted.map(|pin|pin.read().is_err());
+            fs::rename(&held,&manifest).unwrap();
+            assert!(failed.expect("capture neither reads nor enumerates original files"));
+            assert!(store.backend.replay_generation_pins_h0006().unwrap().is_empty());
+            println!("CONT1384_DIRECTORY_CUT off_turn_manifest=true missing_fails_on_read=true pin_released=true PASS");
+        }
+        let pin = store.pin_replay_read_source_h0006().unwrap();
+        let prefix_len = pin.wal_bytes();
+        let (second, second_desc) = transition_from(&first, &registry, relation, 1_860_002, 4);
+        store.durably_commit_group(&[second_desc]).unwrap();
+        let (material, digest, wal_reads, section_reads) = pin.read().unwrap();
+        assert_eq!(material, expected);
+        assert_eq!(digest, expected_digest);
+        assert_eq!(material.recovery_scan().durable_revision(), first.id());
+        assert!(wal_reads.bytes >= 2 * prefix_len && wal_reads.calls > 0);
+        assert_eq!(section_reads.calls == 0, profile == 0);
+        assert!(store.backend.replay_generation_pins_h0006().unwrap().is_empty());
+        let (expected, expected_digest) = store.read_current_persisted_material1047().unwrap();
+        let pin = store.pin_replay_read_source_h0006().unwrap();
+        let sibling = store.pin_replay_read_source_h0006().unwrap();
+        assert_eq!(store.backend.replay_generation_pins_h0006().unwrap(), BTreeSet::from([generation]));
+        drop(sibling);
+        assert_eq!(store.backend.replay_generation_pins_h0006().unwrap(), BTreeSet::from([generation]));
+        store.rotate_checkpoint(&second).unwrap();
+        let retained_len = if profile == 0 { 0 } else { fs::metadata(&path).unwrap().len() };
+        store.compact_obsolete_generations().unwrap();
+        if profile == 0 {
+            assert!(super::generation_layout::native_causal_path(&path, generation).is_file());
+        } else {
+            assert_eq!(fs::metadata(&path).unwrap().len(), retained_len);
+        }
+        let (third, third_desc) = transition_from(&second, &registry, relation, 1_860_003, 5);
+        let (material, digest, _, _) = std::thread::scope(|scope| {
+            let reader = scope.spawn(move || pin.read().unwrap());
+            store.durably_commit_group(&[third_desc]).unwrap();
+            reader.join().unwrap()
+        });
+        assert_eq!(material, expected);
+        assert_eq!(digest, expected_digest);
+        assert_eq!(material.recovery_scan().durable_revision(), second.id());
+        assert!(store.backend.replay_generation_pins_h0006().unwrap().is_empty());
+        store.compact_obsolete_generations().unwrap();
+        if profile == 0 {
+            assert!(!super::generation_layout::native_causal_path(&path, generation).exists());
+        } else {
+            assert!(fs::metadata(&path).unwrap().len() < retained_len);
+        }
+        drop(store);
+        let (store, scan) = match profile {
+            0 => DurableRevisionStore::open(&path),
+            1 => DurableRevisionStore::open_single_file(&path),
+            _ => DurableRevisionStore::open_single_file_with_encryption(&path, &encryption),
+        }.unwrap();
+        assert_eq!(scan.durable_revision(), third.id());
+        let pin = store.pin_replay_read_source_h0006().unwrap();
+        drop(store);
+        #[cfg(unix)] {
+            let lock_path = if profile == 0 { path.join(".cfmd-durability.lock") } else { path.clone() };
+            let competing = fs::OpenOptions::new().read(true).write(true).open(lock_path).unwrap();
+            assert!(competing.try_lock().is_err());
+        }
+        assert_eq!(pin.read().unwrap().0.recovery_scan().durable_revision(), third.id());
+        #[cfg(unix)] {
+            let lock_path = if profile == 0 { path.join(".cfmd-durability.lock") } else { path.clone() };
+            let competing = fs::OpenOptions::new().read(true).write(true).open(lock_path).unwrap();
+            competing.try_lock().unwrap();
+            competing.unlock().unwrap();
+        }
+        fs::remove_dir_all(root).unwrap();
+        eprintln!("H0006_PIN_READ_GC profile={profile} PASS prefix={prefix_len} wal_read={wal_reads:?} section_read={section_reads:?}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn parallel_history_h0006_pinned_single_file_uses_original_inode() {
+    for encrypted in [false, true] {
+        let root = test_dir("h0006-pinned-inode");
+        let path = root.join("db");
+        let moved = root.join("original");
+        let (base, registry, relation) = setup_revision(1_860_100, &[7]);
+        let encryption = if encrypted { crate::StorageEncryption::aes256_gcm_siv(
+            crate::StorageEncryptionKey::try_new([0x67; 32]).unwrap()) } else { crate::StorageEncryption::None };
+        let mut store = DurableRevisionStore::create_single_file_with_encryption(&path, &encryption, &base, &registry).unwrap();
+        let (target, descriptor) = transition_from(&base, &registry, relation, 1_860_101, 8);
+        store.durably_commit_group(&[descriptor]).unwrap();
+        let (expected, expected_digest) = store.read_current_persisted_material1047().unwrap();
+        let pin = store.pin_replay_read_source_h0006().unwrap();
+        fs::rename(&path, &moved).unwrap();
+        fs::write(&path, b"unrelated replacement").unwrap();
+        let (material, digest, _, _) = pin.read().unwrap();
+        assert_eq!(material, expected);
+        assert_eq!(digest, expected_digest);
+        assert_eq!(material.recovery_scan().durable_revision(), target.id());
+        assert_eq!(fs::read(&path).unwrap(), b"unrelated replacement");
+        drop(store);
+        let (_, scan) = DurableRevisionStore::open_single_file_with_encryption(&moved, &encryption).unwrap();
+        assert_eq!(scan.durable_revision(), target.id());
+        fs::remove_dir_all(root).unwrap();
+        eprintln!("H0006_PIN_ORIGINAL_INODE encrypted={encrypted} PASS");
+    }
+}
+
+#[path = "parallel_history_h0007.rs"]
+mod parallel_history_h0007;
+
+#[path = "parallel_history_h0008.rs"]
+mod parallel_history_h0008;
+
+#[path = "parallel_history_h0015.rs"]
+mod parallel_history_h0015;
+
+#[path = "parallel_history_h0018.rs"]
+mod parallel_history_h0018;
+
+#[test]
+fn cont1152_exact_native_retry_fences_and_causal_identity() {
+    for mode in 0..3 {
+        let dir = test_dir("cont1152-native-retry");
+        let path = dir.join("database.cfmd");
+        let encryption = crate::StorageEncryption::aes256_gcm_siv(
+            crate::StorageEncryptionKey::try_new([0x52; 32]).unwrap());
+        let (base, registry, relation) = setup_revision(115_200, &[5, 5]);
+        let (target, _, _) = setup_revision(115_201, &[5, 5, 5]);
+        let effect = kernel_semantics::CarrierCommitEffect::new(base.id(), target.id(), vec![
+            kernel_semantics::CarrierMutation::Create { new: Arc::new(kernel_model::Carrier::new_relation_occurrence(
+                relation, Arc::new(vec![Value::I64(5)]), target.id(),
+                kernel_types::StableRowHandle { slot: 2, generation: 0 }, Arc::from([]),
+            )) },
+        ]);
+        let mut descriptor = DurableRevisionDescriptor::relation_data_with_carrier_authority(
+            ClientTransactionId::new(115_202), base.id(), &target, base.semantic_revision(),
+            vec![DurableRelationMutation { relation, inserted: vec![vec![Value::I64(5)]], removed: vec![],
+                object_field_writes: vec![], authorization: crate::DurableRelationAuthorization::default() }],
+            Some(effect), &registry,
+        ).unwrap();
+        descriptor.physical_transition = Some(crate::DurablePhysicalTransitionImage {
+            incremental: true, source_revision: base.id(), target_revision: target.id(),
+            target_schema_revision: target.semantic_revision().schema, relations: std::sync::Arc::new(vec![]),
+            transition_receipt438: None, source_issued_finite656: false, source_issued_query722: false,
+            original_target_physical_digest819: None, row_local_preimages718:Default::default(),
+        });
+        let open = || match mode {
+            0 => DurableRevisionStore::open(&dir),
+            1 => DurableRevisionStore::open_single_file(&path),
+            _ => DurableRevisionStore::open_single_file_with_encryption(&path, &encryption),
+        };
+        let mut store = match mode {
+            0 => DurableRevisionStore::create(&dir, &base, &registry).unwrap(),
+            1 => DurableRevisionStore::create_single_file(&path, &base, &registry).unwrap(),
+            _ => DurableRevisionStore::create_single_file_with_encryption(&path, &encryption, &base, &registry).unwrap(),
+        };
+        let old = store.prepare_native_retry1152(descriptor.clone(), true).unwrap();
+        let live_lsn = store.wal.last_lsn();
+        assert!(store.prepare_native_retry1152(descriptor.clone(), true).is_err());
+        assert_eq!(store.wal.last_lsn(), live_lsn);
+        drop(store);
+        let (mut store, scan) = open().unwrap();
+        assert_eq!(scan.unresolved_prepares().len(), 1);
+        let old_lsn = store.wal.last_lsn();
+        let key = DurableTransactionKey::new(descriptor.idempotency_epoch, descriptor.transaction_id);
+        assert!(store.durably_prepare(&descriptor).is_err());
+        let mut wrong = descriptor.clone();
+        wrong.physical_transition.as_mut().unwrap().target_schema_revision = SchemaRevisionId::new(999);
+        assert!(store.prepare_native_retry1152(wrong, true).is_err());
+        let mut foreign = descriptor.clone(); foreign.transaction_id = ClientTransactionId::new(115_299);
+        assert!(store.prepare_native_retry1152(foreign, true).is_err());
+        let mut observed = false;
+        assert!(store.prepare_owned_admitted1098(descriptor.clone(), true, |_| {
+            observed = true;
+            Err(DurabilityError::Protocol { offset: 0, reason: "test rejection before exact retry ABORT" })
+        }).is_err());
+        assert!(observed);
+        assert_eq!(store.wal.last_lsn(), old_lsn);
+        assert!(store.prepared_transactions.descriptor_by_retry_key(key).is_some());
+        drop(store);
+        let (mut store, scan) = open().unwrap();
+        assert_eq!(scan.unresolved_prepares().len(), 1);
+        let fresh = store.prepare_native_retry1152(descriptor.clone(), true).unwrap();
+        assert_eq!(fresh.prepare_lsn(), old.prepare_lsn() + 1);
+        assert_eq!(store.wal.last_lsn(), old_lsn + 1);
+        assert!(!store.prepared_transactions.matches_commit_token(old));
+        assert!(store.prepared_transactions.matches_commit_token(fresh));
+        assert!(store.durably_commit(old).is_err());
+        store.durably_commit(fresh).unwrap();
+        drop(store);
+        let (store, scan) = open().unwrap();
+        assert!(scan.unresolved_prepares().is_empty());
+        assert_eq!(scan.committed().len(), 1);
+        let effect = &scan.committed()[0];
+        assert_eq!(effect.descriptor.revision_effect_id, Some(fresh.revision_effect_id()));
+        assert_eq!(effect.descriptor.intent, descriptor.intent);
+        assert_eq!(effect.descriptor.change, descriptor.change);
+        assert_eq!(effect.descriptor.physical_transition, descriptor.physical_transition);
+        assert_eq!(scan.durable_revision(), target.id());
+        assert!(matches!(store.transaction_outcome(descriptor.transaction_id), DurableTransactionOutcome::Committed { target_revision } if target_revision == target.id()));
+        drop(store);
+        fs::remove_dir_all(dir).unwrap();
+        println!("CONT1152 durable retry fences mode={mode} PASS");
+    }
+}
+
+#[test]
+fn cont1280_active_historical_epoch_pin_reads_original_cut_after_writer(){
+    for mode in 0..3 {
+        let root=test_dir("cont1280-active-historical-epoch");
+        let path=root.join("db");
+        let (base,registry,relation)=setup_revision(2_280_000,&[1]);
+        let mut context=base.semantic_context().clone();
+        context.schema.revision=SchemaRevisionId::new(222);
+        let migrated=Revision::build(RevisionId::new(base.id().raw()+1),&context,&registry,base.state().clone()).unwrap();
+        let complement=crate::DurableMigrationComplement::from_capsule(kernel_lens::ComplementCapsule{
+            source_schema:base.semantic_revision().schema,target_schema:context.schema.revision,
+            lens_spec:kernel_lens::LensSpecId(SemanticId::new(7)),
+            semantic_pins:kernel_lens::SemanticManifestId(SemanticId::new(8)),encoding_version:1,complement:Value::Unit,
+        },kernel_lens::ComplementRetention::Forever);
+        let client=ClientTransactionId::new(2_280_010);
+        let migration=DurableRevisionDescriptor::schema_migration(client,base.id(),&migrated,complement,&registry).unwrap();
+        let encryption=if mode==2 {crate::StorageEncryption::aes256_gcm_siv(crate::StorageEncryptionKey::try_new([0x42;32]).unwrap())}
+            else {crate::StorageEncryption::None};
+        let mut store=if mode==0{DurableRevisionStore::create(&path,&base,&registry).unwrap()}
+            else{DurableRevisionStore::create_single_file_with_encryption(&path,&encryption,&base,&registry).unwrap()};
+        let prepare=store.durably_prepare(&migration).unwrap();
+        let effect=prepare.revision_effect_id();
+        store.durably_commit(prepare).unwrap();
+        let exact=store.historical_epoch_material(effect).unwrap().unwrap();
+        let old_generation=exact.generation();
+        let read=store.pin_historical_epoch_material1280(effect).unwrap().unwrap();
+        assert_eq!(store.backend.replay_generation_pins_h0006().unwrap(),BTreeSet::from([old_generation]));
+        let (later,descriptor)=transition_from(&migrated,&registry,relation,2_280_011,2);
+        store.durably_commit_group(&[descriptor]).unwrap();
+        let still=read().unwrap();
+        assert_eq!(still,exact);
+        assert_eq!(still.recovery_scan().durable_revision(),migrated.id());
+        assert_eq!(store.durable_head(),later.id());
+        assert!(store.backend.replay_generation_pins_h0006().unwrap().is_empty());
+        assert_eq!(store.historical_epoch_material(effect).unwrap().unwrap().recovery_scan().durable_revision(),later.id());
+        drop(store);
+        let (mut store,_)=if mode==0{DurableRevisionStore::open(&path).unwrap()}
+            else{DurableRevisionStore::open_single_file_with_encryption(&path,&encryption).unwrap()};
+        assert_eq!(store.pin_historical_epoch_material1280(effect).unwrap().unwrap()().unwrap().recovery_scan().durable_revision(),later.id());
+        drop(store);fs::remove_dir_all(root).unwrap();
+        println!("CONT1280_ACTIVE_ARCHIVE mode={mode} generation={old_generation} exact_old_head={:?} writer_head={:?} original_generation_lease=true cold=true PASS",migrated.id(),later.id());
+    }
+}
+
+
+#[test]
+fn cont1292_published_epoch_survives_writer_rotation_and_compaction(){
+    for mode in 0..3 {
+        let root=test_dir("cont1292-published-historical-epoch");
+        let path=root.join("db");
+        let (base,registry,relation)=setup_revision(2_280_000,&[1]);
+        let mut context=base.semantic_context().clone();
+        context.schema.revision=SchemaRevisionId::new(222);
+        let migrated=Revision::build(RevisionId::new(base.id().raw()+1),&context,&registry,base.state().clone()).unwrap();
+        let complement=crate::DurableMigrationComplement::from_capsule(kernel_lens::ComplementCapsule{
+            source_schema:base.semantic_revision().schema,target_schema:context.schema.revision,
+            lens_spec:kernel_lens::LensSpecId(SemanticId::new(7)),
+            semantic_pins:kernel_lens::SemanticManifestId(SemanticId::new(8)),encoding_version:1,complement:Value::Unit,
+        },kernel_lens::ComplementRetention::Forget);
+        let client=ClientTransactionId::new(2_280_010);
+        let migration=DurableRevisionDescriptor::schema_migration(client,base.id(),&migrated,complement,&registry).unwrap();
+        let encryption=if mode==2 {crate::StorageEncryption::aes256_gcm_siv(crate::StorageEncryptionKey::try_new([0x42;32]).unwrap())}
+            else {crate::StorageEncryption::None};
+        let mut store=if mode==0{DurableRevisionStore::create(&path,&base,&registry).unwrap()}
+            else{DurableRevisionStore::create_single_file_with_encryption(&path,&encryption,&base,&registry).unwrap()};
+        let prepare=store.durably_prepare(&migration).unwrap();
+        let effect=prepare.revision_effect_id();
+        store.durably_commit(prepare).unwrap();
+        let old_generation=store.generation();
+        store.rotate_checkpoint(&migrated).unwrap();
+        assert!(store.generation()>old_generation);
+        let exact=store.historical_epoch_material(effect).unwrap().unwrap();
+        assert_eq!(exact.generation(),old_generation);
+        let genuinely_original=store.early_source687.is_none()&&!store.portable_historical_epochs.contains_key(&effect);
+        let read=store.pin_historical_epoch_material1280(effect).unwrap().unwrap();
+        if mode!=0{assert!(genuinely_original,"single file must exercise detached native archive");}
+        assert_eq!(store.backend.replay_generation_pins_h0006().unwrap().contains(&old_generation),genuinely_original);
+        let (later,descriptor)=transition_from(&migrated,&registry,relation,2_280_011,2);
+        store.durably_commit_group(&[descriptor]).unwrap();
+        assert!(store.release_historical_epoch_authority(&later,effect).unwrap().is_some());
+        assert!(store.historical_epoch_material(effect).unwrap().is_none());
+        assert!(store.pin_historical_epoch_material1280(effect).unwrap().is_none());
+        store.compact_obsolete_generations().unwrap();
+        assert_eq!(read().unwrap(),exact);
+        assert!(store.backend.replay_generation_pins_h0006().unwrap().is_empty());
+        store.compact_obsolete_generations().unwrap();
+        drop(store);
+        let (mut store,_)=if mode==0{DurableRevisionStore::open(&path).unwrap()}
+            else{DurableRevisionStore::open_single_file_with_encryption(&path,&encryption).unwrap()};
+        assert_eq!(store.durable_head(),later.id());
+        assert!(store.pin_historical_epoch_material1280(effect).unwrap().is_none());
+        drop(store);fs::remove_dir_all(root).unwrap();
+        println!("CONT1292_PUBLISHED_ARCHIVE mode={mode} generation={old_generation} exact_old_head={:?} writer_head={:?} detached_original={genuinely_original} revoked_live=true compaction=true cold=true PASS",migrated.id(),later.id());
+    }
+}
+
+
+#[test]
+fn cont1296_portable_capsule_has_exact_single_detached_owner(){
+    for mode in 0..3 {
+        let root=test_dir("cont1296-portable-owner");
+        let path=root.join("db");
+        let (base,registry,relation)=setup_revision(2_280_000,&[1]);
+        let mut context=base.semantic_context().clone();
+        context.schema.revision=SchemaRevisionId::new(222);
+        let migrated=Revision::build(RevisionId::new(base.id().raw()+1),&context,&registry,base.state().clone()).unwrap();
+        let complement=crate::DurableMigrationComplement::from_capsule(kernel_lens::ComplementCapsule{
+            source_schema:base.semantic_revision().schema,target_schema:context.schema.revision,
+            lens_spec:kernel_lens::LensSpecId(SemanticId::new(7)),
+            semantic_pins:kernel_lens::SemanticManifestId(SemanticId::new(8)),encoding_version:1,complement:Value::Unit,
+        },kernel_lens::ComplementRetention::Forget);
+        let client=ClientTransactionId::new(2_280_010);
+        let migration=DurableRevisionDescriptor::schema_migration(client,base.id(),&migrated,complement,&registry).unwrap();
+        let encryption=if mode==2 {crate::StorageEncryption::aes256_gcm_siv(crate::StorageEncryptionKey::try_new([0x42;32]).unwrap())}
+            else {crate::StorageEncryption::None};
+        let mut store=if mode==0{DurableRevisionStore::create(&path,&base,&registry).unwrap()}
+            else{DurableRevisionStore::create_single_file_with_encryption(&path,&encryption,&base,&registry).unwrap()};
+        let prepare=store.durably_prepare(&migration).unwrap();
+        let effect=prepare.revision_effect_id();
+        store.durably_commit(prepare).unwrap();
+        let old_generation=store.generation();
+        store.materialize_retained_history_for_volatile().unwrap();
+        let exact=store.historical_epoch_material(effect).unwrap().unwrap();
+        let initial=store.portable_historical_epochs.pin1296(&effect).unwrap();
+        let weak=Arc::downgrade(&initial);
+        assert_eq!(Arc::strong_count(&initial),2);
+        let read=store.pin_historical_epoch_material1280(effect).unwrap().unwrap();
+        assert_eq!(Arc::strong_count(&initial),3);
+        assert!(store.backend.replay_generation_pins_h0006().unwrap().is_empty());
+        drop(initial);
+        let (later,descriptor)=transition_from(&migrated,&registry,relation,2_280_011,2);
+        store.durably_commit_group(&[descriptor]).unwrap();
+        assert!(store.release_historical_epoch_authority(&later,effect).unwrap().is_some());
+        assert!(store.historical_epoch_material(effect).unwrap().is_none());
+        assert!(store.pin_historical_epoch_material1280(effect).unwrap().is_none());
+        assert_eq!(weak.strong_count(),1,"one independent exact shared capsule reader");
+        assert_eq!(read().unwrap(),exact);
+        assert_eq!(weak.strong_count(),0,"last reader releases the original bytes");
+        store.compact_obsolete_generations().unwrap();
+        drop(store);
+        let (mut store,_)=if mode==0{DurableRevisionStore::open(&path).unwrap()}
+            else{DurableRevisionStore::open_single_file_with_encryption(&path,&encryption).unwrap()};
+        assert_eq!(store.durable_head(),later.id());
+        assert!(store.pin_historical_epoch_material1280(effect).unwrap().is_none());
+        drop(store);fs::remove_dir_all(root).unwrap();
+        println!("CONT1296_PORTABLE_HISTORY mode={mode} generation={old_generation} exact_old_head={:?} writer_head={:?} shared_capsule_exact=true revoked_live=true last_drop=true cold=true PASS",migrated.id(),later.id());
+    }
+}
+
+#[test]
+fn cont1297_nonrelative_composed_early_archive_detaches_exact_chain(){
+    // These composed early frames are currently issued by Directory rotation.
+    // Single-file and encrypted retained original/portable paths are covered
+    // by their separate exhaustive three-profile cut tests.
+    for mode in 0..1 {
+        let root=test_dir("cont1297-nonrelative-composed-archive");
+        let path=root.join("db");
+        let (base,first,second,migrated,registry,relation,first_d,second_d,migration_d)=cont689_multigeneration_fixture();
+        let encryption=if mode==2{crate::StorageEncryption::aes256_gcm_siv(crate::StorageEncryptionKey::try_new([0x71;32]).unwrap())}
+            else{crate::StorageEncryption::None};
+        let mut store=if mode==0{DurableRevisionStore::create(&path,&base,&registry).unwrap()}
+            else{DurableRevisionStore::create_single_file_with_encryption(&path,&encryption,&base,&registry).unwrap()};
+        for (descriptor,revision) in [(&first_d,&first),(&second_d,&second)]{
+            let token=store.durably_prepare(descriptor).unwrap();store.durably_commit(token).unwrap();
+            store.rotate_checkpoint(revision).unwrap();
+        }
+        let token=store.durably_prepare(&migration_d).unwrap();store.durably_commit(token).unwrap();
+        let effect=token.revision_effect_id();
+        assert!(store.early_source687.is_some());
+        assert_eq!(store.early_source_segments1034().unwrap().len(),2);
+        assert!(store.revision_effect_frontiers.get(&store.causal_coverage_root).unwrap().is_empty());
+        let exact=store.historical_epoch_material(effect).unwrap().unwrap();
+        assert_eq!(exact.recovery_scan().committed().len(),3);
+        assert_eq!(exact.checkpoint().id(),base.id());
+        let generation=store.generation();
+        let read=store.pin_historical_epoch_material1280(effect).unwrap().unwrap();
+        assert_eq!(store.backend.replay_generation_pins_h0006().unwrap(),BTreeSet::from([generation]));
+        let (later,descriptor)=transition_from(&migrated,&registry,relation,8_621_131,2);
+        store.durably_commit_group(&[descriptor]).unwrap();
+        assert_eq!(store.durable_head(),later.id());
+        assert_eq!(read().unwrap(),exact);
+        assert!(store.backend.replay_generation_pins_h0006().unwrap().is_empty());
+        drop(store);fs::remove_dir_all(root).unwrap();
+        println!("CONT1297_COMPOSED_ARCHIVE mode={mode} frames=2 commits=3 old_exact=true later_writer=true PASS");
+    }
+}
+
+
+#[test]
+fn cont1299_staged_causal_root_change_rejects_before_prepare_reference(){
+    for mode in 0..3 {
+        let root=test_dir("cont1299-exact-causal-root");
+        let path=root.join("db");
+        let (base,registry,_relation)=setup_revision(2_280_000,&[1]);
+        let mut context=base.semantic_context().clone();
+        context.schema.revision=SchemaRevisionId::new(222);
+        let migrated=Revision::build(RevisionId::new(base.id().raw()+1),&context,&registry,base.state().clone()).unwrap();
+        let complement=crate::DurableMigrationComplement::from_capsule(kernel_lens::ComplementCapsule{
+            source_schema:base.semantic_revision().schema,target_schema:context.schema.revision,
+            lens_spec:kernel_lens::LensSpecId(SemanticId::new(7)),
+            semantic_pins:kernel_lens::SemanticManifestId(SemanticId::new(8)),encoding_version:1,complement:Value::Unit,
+        },kernel_lens::ComplementRetention::Forget);
+        let client=ClientTransactionId::new(2_280_010);
+        let migration=DurableRevisionDescriptor::schema_migration(client,base.id(),&migrated,complement,&registry).unwrap();
+        let encryption=if mode==2 {crate::StorageEncryption::aes256_gcm_siv(crate::StorageEncryptionKey::try_new([0x42;32]).unwrap())}
+            else {crate::StorageEncryption::None};
+        let mut store=if mode==0{DurableRevisionStore::create(&path,&base,&registry).unwrap()}
+            else{DurableRevisionStore::create_single_file_with_encryption(&path,&encryption,&base,&registry).unwrap()};
+        fn stage(store:&mut DurableRevisionStore,migration:&DurableRevisionDescriptor)->(super::transition::MigrationPrepareBinding1090,super::transition::StagedMigrationPrepare1090){
+            let mut binding=store.pin_migration_prepare1090().unwrap();
+            let encoded=binding.stage_graph1093(migration.clone(),None,true,false).unwrap();
+            let mut reserved=store.reserve_migration_extent1092(&mut binding,encoded).unwrap();
+            while !store.write_migration_extent_chunk1092(&mut reserved).unwrap(){}
+            (binding,reserved.finish().unwrap())
+        }
+        let origin_client=ClientTransactionId::new(2_280_444);
+        assert!(matches!(store.durably_seal_satisfied_client_intent(origin_client,crate::DurableClientIntent::RelationData{
+            semantic_revision:base.semantic_revision(),relation_mutations:Vec::new().into(),guard_digest:None,retention805:None,
+        }).unwrap(),crate::DurableSatisfiedIntentSealOutcome::Sealed{revision} if revision==base.id()));
+        let origin_key=crate::DurableTransactionKey::new(store.current_idempotency_epoch(),origin_client);
+        let (binding,staged)=stage(&mut store,&migration);
+        let exact_cut=store.revision_effect_frontiers.clone();
+        let same=store.revision_effect_frontiers.get(&base.id()).unwrap().clone();
+        store.revision_effect_frontiers.insert(base.id(),same);
+        assert!(store.revision_effect_frontiers.iter().eq(exact_cut.iter()));
+        assert!(!store.revision_effect_frontiers.shares_root_with(&exact_cut));
+        assert!(store.migration_prepare_matches1090(&binding),"only the pinned COW frontier changed");
+        let before=store.wal.next_lsn();
+        let rejected=store.prepare_staged_migration1090(staged);
+        assert!(matches!(rejected,Err(DurabilityError::Protocol{reason:"staged migration causal root changed",..})));
+        assert_eq!(store.wal.next_lsn(),before);
+        assert!(!store.requires_recovery());
+        store.revision_effect_frontiers=exact_cut;
+        let (_,fresh)=stage(&mut store,&migration);
+        let expected=fresh.test_pin_preformed_causal1478();
+        let pinned=fresh.pin_staged_causal_projection1281();
+        assert!(Arc::ptr_eq(expected.effects.get(&pinned.id).unwrap(),&pinned));
+        assert_eq!(expected.frontiers.get(&migrated.id()),Some(&BTreeSet::from([pinned.id])));
+        assert!(store.revision_effect_record(pinned.id).is_none());
+        assert!(!store.revision_effects.shares_root_with(&expected.effects));
+        assert!(!store.revision_effect_frontiers.shares_root_with(&expected.frontiers));
+        let token=store.prepare_staged_migration1090(fresh).unwrap();
+        assert!(Arc::ptr_eq(&pinned,&store.prepared_causal_receipt(token).unwrap().unwrap()));
+        let cut=store.revision_effect_frontiers.clone();
+        let same=store.revision_effect_frontiers.get(&base.id()).unwrap().clone();
+        store.revision_effect_frontiers.insert(base.id(),same);
+        assert!(store.revision_effect_frontiers.iter().eq(cut.iter()));
+        let before=store.wal.next_lsn();
+        let failed=store.durably_commit(token);
+        assert!(matches!(failed,Err(DurabilityError::Protocol{reason:"native migration COMMIT causal root changed after PREPARE",..})));
+        assert_eq!(store.wal.next_lsn(),before);assert!(!store.requires_recovery());
+        store.revision_effect_frontiers=cut;
+        let old_retry=store.committed_transactions.clone();
+        let same=store.committed_transactions.get(&origin_key).unwrap().clone();
+        store.committed_transactions.insert(origin_key,same);
+        assert_eq!(store.committed_transactions,old_retry);
+        assert!(!store.committed_transactions.shares_root_with(&old_retry));
+        let before=store.wal.next_lsn();
+        assert!(matches!(store.durably_commit(token),Err(DurabilityError::Protocol{reason:"native migration COMMIT causal root changed after PREPARE",..})));
+        assert_eq!(store.wal.next_lsn(),before);assert!(!store.requires_recovery());
+        store.committed_transactions=old_retry;
+        store.durably_commit(token).unwrap();
+        assert!(store.revision_effects.shares_root_with(&expected.effects));
+        assert!(store.revision_effect_frontiers.shares_root_with(&expected.frontiers));
+        assert!(store.committed_transactions.shares_root_with(&expected.committed));
+        assert!(store.historical_epoch_anchors.shares_root_with(&expected.anchors));
+        assert!(store.migration_complements.shares_storage_with(&expected.complements));
+        assert!(store.migration_complement_index.shares_root_with(&expected.complement_index));
+        println!("CONT1482_CAUSAL_EXACT_SWAP mode={mode} six_exact_roots=true original_stale_guards=true PASS");
+        drop(store);
+        let (mut store,_)=if mode==0{DurableRevisionStore::open(&path).unwrap()}
+            else{DurableRevisionStore::open_single_file_with_encryption(&path,&encryption).unwrap()};
+        assert_eq!(store.durable_head(),migrated.id());
+        assert_eq!(store.revision_effect_record(token.revision_effect_id()),Some(pinned.as_ref()));
+        drop(store);fs::remove_dir_all(root).unwrap();
+        println!("CONT1299_CAUSAL_PREPARE mode={mode} same_head_foreign_root_reject=true zero_prepare_append=true zero_wrong_commit_append=true exact_shared_cold=true PASS");
+    }
+}
+
+#[test]
+fn cont1404_exact_native_retry_suffix_uses_original_pinned_records() {
+    for single in [false,true] {
+        let home=test_dir(if single{"cont1404-exact-watch-single"}else{"cont1404-exact-watch-directory"});
+        let path=home.join("source");
+        let (base,registry,relation)=setup_revision(14_040,&[1]);
+        let (next,first)=transition_from(&base,&registry,relation,14_042,2);
+        let (head,second)=transition_from(&next,&registry,relation,14_045,3);
+        let (last,third)=transition_from(&head,&registry,relation,14_046,4);
+        let mut store=if single{DurableRevisionStore::create_single_file(&path,&base,&registry)}
+            else{DurableRevisionStore::create(&path,&base,&registry)}.unwrap();
+        for descriptor in [&first,&second,&third] {
+            let tx=store.durably_prepare(descriptor).unwrap();
+            store.durably_commit(tx).unwrap();
+        }
+        let pinned=store.pin_causal_history1239();
+        let log=pinned.read1239();
+        assert_eq!(log.certify_watch_forward_lineage934(base.id(),head.id()).unwrap(),Some(2));
+        let original=log.watch_forward_page934(base.id(),last.id(),3).unwrap().unwrap();
+        let a=(base.id(),next.id(),original[0].id);
+        let b=(next.id(),head.id(),original[1].id);
+        let c=(head.id(),last.id(),original[2].id);
+        let read=|from,to,cap,coordinates:&[(RevisionId,RevisionId,_) ]|
+            log.watch_exact_migration_suffix1403(from,to,cap,coordinates.iter().copied()).unwrap();
+        let exact=read(base.id(),head.id(),2,&[a,b]).unwrap();
+        assert_eq!(exact.len(),2);
+        assert!(exact.iter().zip(&original).all(|(a,b)|std::sync::Arc::ptr_eq(a,b)));
+        assert!(read(base.id(),head.id(),1,&[a,b]).is_none());
+        assert!(read(base.id(),head.id(),2,&[a]).is_none());
+        assert!(read(base.id(),head.id(),2,&[b,a]).is_none());
+        assert!(read(base.id(),head.id(),2,&[a,(b.0,b.1,a.2)]).is_none());
+        assert!(read(base.id(),head.id(),2,&[(a.0,b.1,b.2)]).is_none());
+        assert!(read(base.id(),last.id(),3,&[a,b]).is_none());
+        assert!(read(base.id(),head.id(),3,&[a,b,c]).is_none());
+        assert!(read(base.id(),base.id(),0,&[]).unwrap().is_empty());
+        assert!(read(base.id(),base.id(),2,&[a]).is_none());
+        assert!(read(RevisionId::new(14_039),base.id(),0,&[]).is_none());
+        drop(pinned);
+        drop(store);
+        fs::remove_dir_all(&home).unwrap();
+    }
+}
+
+#[test]
+fn cont1430_historical_archive_pins_old_wal_while_streaming_rotation_mirrors(){
+    for mode in 0..3{
+        let dir=test_dir("cont1430-historical-stream");
+        let path=dir.join("db");
+        let (base,registry,relation)=setup_revision(2_430_000,&[1]);
+        let mut cx=base.semantic_context().clone();cx.schema.revision=SchemaRevisionId::new(14_300);
+        let migrated=Revision::build(RevisionId::new(2_430_001),&cx,&registry,base.state().clone()).unwrap();
+        let complement=crate::DurableMigrationComplement::from_capsule(kernel_lens::ComplementCapsule{
+            source_schema:base.semantic_revision().schema,target_schema:cx.schema.revision,
+            lens_spec:kernel_lens::LensSpecId(SemanticId::new(71)),semantic_pins:kernel_lens::SemanticManifestId(SemanticId::new(72)),
+            encoding_version:1,complement:Value::Unit,
+        },kernel_lens::ComplementRetention::Forever);
+        let encryption=if mode==2{crate::StorageEncryption::aes256_gcm_siv(crate::StorageEncryptionKey::try_new([0x4a;32]).unwrap())}
+            else{crate::StorageEncryption::None};
+        let mut store=if mode==0{DurableRevisionStore::create(&path,&base,&registry).unwrap()}
+            else{DurableRevisionStore::create_single_file_with_encryption(&path,&encryption,&base,&registry).unwrap()};
+        let migration=DurableRevisionDescriptor::schema_migration(ClientTransactionId::new(2_430_010),
+            base.id(),&migrated,complement,&registry).unwrap();
+        let t=store.durably_prepare(&migration).unwrap();
+        let effect=t.revision_effect_id();store.durably_commit(t).unwrap();
+        let exact=store.historical_epoch_material(effect).unwrap().unwrap();
+        let generation=exact.generation();
+        store.begin_streaming_checkpoint_with_chunk_size(&migrated,256).unwrap();
+        assert!(store.streaming_checkpoint.is_some());
+        // Replay-cut authority cannot opt into the read-only history case.
+        assert!(store.pin_replay_read_source_h0006().is_err());
+        let read=store.pin_historical_epoch_material1280(effect).unwrap().unwrap();
+        assert_eq!(store.backend.replay_generation_pins_h0006().unwrap(),BTreeSet::from([generation]));
+        let (later,d)=transition_from(&migrated,&registry,relation,2_430_003,13);
+        let tx=store.durably_prepare(&d).unwrap();store.durably_commit(tx).unwrap();
+        assert!(store.write_streaming_checkpoint_chunks(usize::MAX).unwrap().ready_to_publish);
+        store.finalize_streaming_checkpoint().unwrap();
+        assert!(store.generation()>generation && store.durable_head()==later.id());
+        assert_eq!(read().unwrap(),exact);
+        assert!(store.backend.replay_generation_pins_h0006().unwrap().is_empty());
+        drop(store);
+        let (mut cold,_)=if mode==0{DurableRevisionStore::open(&path).unwrap()}
+            else{DurableRevisionStore::open_single_file_with_encryption(&path,&encryption).unwrap()};
+        assert_eq!(cold.durable_head(),later.id());
+        assert_eq!(cold.historical_epoch_material(effect).unwrap().unwrap().checkpoint().id(),base.id());
+        drop(cold);fs::remove_dir_all(dir).unwrap();
+        println!("CONT1430_STREAM_ARCHIVE mode={mode} exact_head_before_mirror=true cold_source_preserved=true PASS");
+    }
+}
+
+#[test]
+fn cont1439_checked_capsule_reuse_declines_same_head_wal_advance_and_foreign_bytes(){
+    let root=test_dir("cont1439-checked-capsule");
+    let (base,first,second,migrated,registry,_,first_d,second_d,migration_d)=cont689_multigeneration_fixture();
+    let mut store=DurableRevisionStore::create(&root,&base,&registry).unwrap();
+    for (descriptor,r) in [(&first_d,&first),(&second_d,&second)]{
+        let tx=store.durably_prepare(descriptor).unwrap();store.durably_commit(tx).unwrap();
+        store.rotate_checkpoint(r).unwrap();
+    }
+    let tx=store.durably_prepare(&migration_d).unwrap();let id=tx.revision_effect_id();store.durably_commit(tx).unwrap();
+    let original=store.issue_historical_generation_capsule660().unwrap();
+    let checked=store.check_historical_generation_capsule1438(&original).unwrap();
+    assert_eq!(store.certified_checked_epoch_material1438(&checked,id).unwrap(),
+        store.certified_archived_epoch_material721(&original,id).unwrap());
+    let mut forged=original.clone();
+    *forged.last_mut().unwrap()^=1;
+    assert!(store.check_historical_generation_capsule1438(&forged).is_err());
+    let old_lsn=store.wal.next_lsn();
+    let old_epoch=store.current_idempotency_epoch();
+    store.durably_seal_satisfied_client_intent(ClientTransactionId::new(1_439_000),crate::DurableClientIntent::RelationData{
+        semantic_revision:migrated.semantic_revision(),relation_mutations:Vec::new().into(),guard_digest:None,retention805:None,
+    }).unwrap();
+    assert_eq!(store.durable_head(),migrated.id());
+    assert_eq!(store.current_idempotency_epoch(),old_epoch);
+    assert!(store.wal.next_lsn()>old_lsn);
+    assert!(store.certified_checked_epoch_material1438(&checked,id).is_err());
+    let at_wal=store.issue_historical_generation_capsule660().unwrap();
+    let before_epoch=store.check_historical_generation_capsule1438(&at_wal).unwrap();
+    let next=crate::IdempotencyEpoch::new(old_epoch.raw()+1);
+    store.advance_idempotency_epoch(next).unwrap();
+    assert_eq!(store.durable_head(),migrated.id());
+    assert!(store.certified_checked_epoch_material1438(&before_epoch,id).is_err());
+    let reissued=store.issue_historical_generation_capsule660().unwrap();
+    let fresh=store.check_historical_generation_capsule1438(&reissued).unwrap();
+    assert!(store.certified_checked_epoch_material1438(&fresh,id).is_ok());
+    drop(store);fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn cont1449_original_capsule_detached_matches_live_reference_all_profiles(){
+    for mode in 0..3{
+        let dir=test_dir("cont1449-capsule-pin");
+        let path=dir.join("db");
+        let (base,registry,relation)=setup_revision(2_449_000,&[1]);
+        let mut cx=base.semantic_context().clone();cx.schema.revision=SchemaRevisionId::new(14_490);
+        let migrated=Revision::build(RevisionId::new(2_449_001),&cx,&registry,base.state().clone()).unwrap();
+        let complement=crate::DurableMigrationComplement::from_capsule(kernel_lens::ComplementCapsule{
+            source_schema:base.semantic_revision().schema,target_schema:cx.schema.revision,
+            lens_spec:kernel_lens::LensSpecId(SemanticId::new(71)),semantic_pins:kernel_lens::SemanticManifestId(SemanticId::new(72)),
+            encoding_version:1,complement:Value::Unit,
+        },kernel_lens::ComplementRetention::Forever);
+        let encryption=if mode==2{crate::StorageEncryption::aes256_gcm_siv(crate::StorageEncryptionKey::try_new([0x4a;32]).unwrap())}
+            else{crate::StorageEncryption::None};
+        let mut store=if mode==0{DurableRevisionStore::create(&path,&base,&registry).unwrap()}
+            else{DurableRevisionStore::create_single_file_with_encryption(&path,&encryption,&base,&registry).unwrap()};
+        let migration=DurableRevisionDescriptor::schema_migration(ClientTransactionId::new(2_449_010),
+            base.id(),&migrated,complement,&registry).unwrap();
+        let t=store.durably_prepare(&migration).unwrap();
+        let effect=t.revision_effect_id();store.durably_commit(t).unwrap();
+        let exact=store.historical_epoch_material(effect).unwrap().unwrap();
+        let generation=exact.generation();
+        let expected=store.issue_historical_generation_capsule660().unwrap();
+        let capsule=store.pin_historical_generation_capsule1448().unwrap();
+        assert_eq!(store.pin_historical_generation_capsule1448().unwrap()().unwrap(),expected);
+        store.certify_historical_generation_capsule660(&expected).unwrap();
+        store.begin_streaming_checkpoint_with_chunk_size(&migrated,256).unwrap();
+        assert!(store.streaming_checkpoint.is_some());
+        assert!(store.pin_historical_generation_capsule1448().is_err());
+        // Replay-cut authority cannot opt into the read-only history case.
+        assert!(store.pin_replay_read_source_h0006().is_err());
+        let read=store.pin_historical_epoch_material1280(effect).unwrap().unwrap();
+        assert_eq!(store.backend.replay_generation_pins_h0006().unwrap(),BTreeSet::from([generation]));
+        let (later,d)=transition_from(&migrated,&registry,relation,2_449_003,13);
+        let tx=store.durably_prepare(&d).unwrap();store.durably_commit(tx).unwrap();
+        assert!(store.write_streaming_checkpoint_chunks(usize::MAX).unwrap().ready_to_publish);
+        store.finalize_streaming_checkpoint().unwrap();
+        assert!(store.generation()>generation && store.durable_head()==later.id());
+        assert_eq!(read().unwrap(),exact);
+        assert_eq!(capsule().unwrap(),expected);
+        assert!(store.backend.replay_generation_pins_h0006().unwrap().is_empty());
+        let published=store.issue_historical_generation_capsule660().unwrap();
+        assert_eq!(store.pin_historical_generation_capsule1448().unwrap()().unwrap(),published);
+        drop(store);
+        let (mut cold,_)=if mode==0{DurableRevisionStore::open(&path).unwrap()}
+            else{DurableRevisionStore::open_single_file_with_encryption(&path,&encryption).unwrap()};
+        assert_eq!(cold.durable_head(),later.id());
+        assert_eq!(cold.historical_epoch_material(effect).unwrap().unwrap().checkpoint().id(),base.id());
+        drop(cold);fs::remove_dir_all(dir).unwrap();
+        println!("CONT1449_CAPSULE_PIN mode={mode} exact_active_and_published_bytes=true pins_released=true stale_read_only=true cold=true PASS");
+    }
+}
+

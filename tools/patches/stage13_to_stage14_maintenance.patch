@@ -1,0 +1,637 @@
+--- stage13/crates/kernel-grounded-closure/src/maintenance.rs
++++ stage14/crates/kernel-grounded-closure/src/maintenance.rs
+@@ -80,6 +80,12 @@
+         &self.certificate
+     }
+ 
++    /// Release all reusable recomputation buffers without changing the program,
++    /// certificate or witness index. Useful after one unusually large update.
++    pub fn release_recompute_cache(&mut self) {
++        self.scratch = GroundedRecomputeScratch::default();
++    }
++
+     pub fn apply_update(
+         &mut self,
+         update: &GroundedUpdate,
+@@ -661,158 +667,130 @@
+     dependent_epoch: Vec<u32>,
+     local_dependents: Vec<Vec<GroundedRuleId>>,
+     queue: VecDeque<GroundedAtomId>,
+-    paged: PagedRecomputeScratch,
+-}
+-
+-const SCRATCH_PAGE_SIZE: usize = 32;
+-
+-#[derive(Clone, Copy, Default, Debug)]
+-struct RuleScratchCell {
+-    seen_epoch: u32,
+-    fired_epoch: u32,
+-    remaining: usize,
++    local: LocalRecomputeScratch,
+ }
+ 
++/// Per-recompute compact slot space. Candidate rules retain head traversal order,
++/// while the initial firing pass uses a separately sorted permutation.
++/// Each dependency appears once per occurrence in the original rule body.
+ #[derive(Default, Debug)]
+-struct AtomScratchCell {
+-    dependent_epoch: u32,
+-    local_dependents: Vec<GroundedRuleId>,
+-}
+-
+-#[derive(Debug)]
+-struct RuleScratchPage {
+-    last_used_epoch: u32,
+-    cells: [RuleScratchCell; SCRATCH_PAGE_SIZE],
++struct LocalRecomputeScratch {
++    candidate_rules: Vec<GroundedRuleId>,
++    remaining: Vec<usize>,
++    fired: Vec<bool>,
++    sorted_slots: Vec<usize>,
++    offsets: Vec<usize>,
++    write_offsets: Vec<usize>,
++    edges: Vec<usize>,
++    affected: Vec<GroundedAtomId>,
++    queue: VecDeque<GroundedAtomId>,
+ }
+ 
+-impl Default for RuleScratchPage {
+-    fn default() -> Self {
+-        Self {
+-            last_used_epoch: 0,
+-            cells: [RuleScratchCell::default(); SCRATCH_PAGE_SIZE],
+-        }
++impl LocalRecomputeScratch {
++    fn begin(&mut self, affected: &BTreeSet<GroundedAtomId>) {
++        self.affected.clear();
++        self.affected.extend(affected.iter().copied());
++        self.candidate_rules.clear();
++        self.remaining.clear();
++        self.fired.clear();
++        self.sorted_slots.clear();
++        self.offsets.clear();
++        self.offsets.resize(self.affected.len() + 1, 0);
++        self.write_offsets.clear();
++        self.edges.clear();
++        self.queue.clear();
+     }
+ }
+ 
+-#[derive(Debug)]
+-struct AtomScratchPage {
+-    last_used_epoch: u32,
+-    cells: [AtomScratchCell; SCRATCH_PAGE_SIZE],
+-}
++fn recompute_local_after_invalidation(
++    program: &GroundedProgram,
++    index: &GroundedIncidenceIndex,
++    certificate: &mut GroundedCertificate,
++    witness_index: &mut GroundedWitnessIndex,
++    affected: &BTreeSet<GroundedAtomId>,
++    scratch: &mut LocalRecomputeScratch,
++    stats: &mut GroundedWorkStats,
++) {
++    scratch.begin(affected);
+ 
+-impl Default for AtomScratchPage {
+-    fn default() -> Self {
+-        Self {
+-            last_used_epoch: 0,
+-            cells: std::array::from_fn(|_| AtomScratchCell::default()),
++    for &head in &scratch.affected {
++        for &rule_id in &index.by_head[head.index()] {
++            let rule = &program.rules[rule_id.index()];
++            if !rule.enabled {
++                continue;
++            }
++            scratch.candidate_rules.push(rule_id);
++            scratch.remaining.push(
++                rule.body.iter().filter(|atom| !certificate.is_live(**atom)).count(),
++            );
++            scratch.fired.push(false);
++            for &premise in &rule.body {
++                if let Ok(slot) = scratch.affected.binary_search(&premise) {
++                    scratch.offsets[slot + 1] += 1;
++                }
++            }
+         }
+     }
+-}
+ 
+-#[derive(Debug)]
+-struct SortedPageSlots<T> {
+-    pages: Vec<(usize, Box<T>)>,
+-}
+-
+-impl<T> Default for SortedPageSlots<T> {
+-    fn default() -> Self {
+-        Self { pages: Vec::new() }
++    for i in 1..scratch.offsets.len() {
++        scratch.offsets[i] += scratch.offsets[i - 1];
+     }
+-}
+-
+-impl<T: Default> SortedPageSlots<T> {
+-    fn get_or_insert(&mut self, page_id: usize) -> &mut T {
+-        let slot = match self.pages.binary_search_by_key(&page_id, |(id, _)| *id) {
+-            Ok(slot) => slot,
+-            Err(slot) => {
+-                self.pages.insert(slot, (page_id, Box::new(T::default())));
+-                slot
++    scratch.write_offsets.extend_from_slice(&scratch.offsets[..scratch.affected.len()]);
++    scratch.edges.resize(*scratch.offsets.last().unwrap_or(&0), 0);
++    for (rule_slot, &rule_id) in scratch.candidate_rules.iter().enumerate() {
++        for &premise in &program.rules[rule_id.index()].body {
++            if let Ok(atom_slot) = scratch.affected.binary_search(&premise) {
++                let position = &mut scratch.write_offsets[atom_slot];
++                scratch.edges[*position] = rule_slot;
++                *position += 1;
+             }
+-        };
+-        &mut self.pages[slot].1
+-    }
+-}
+-
+-impl<T> SortedPageSlots<T> {
+-    fn get(&self, page_id: usize) -> Option<&T> {
+-        self.pages
+-            .binary_search_by_key(&page_id, |(id, _)| *id)
+-            .ok()
+-            .map(|slot| self.pages[slot].1.as_ref())
+-    }
+-
+-    fn get_mut(&mut self, page_id: usize) -> Option<&mut T> {
+-        self.pages
+-            .binary_search_by_key(&page_id, |(id, _)| *id)
+-            .ok()
+-            .map(|slot| self.pages[slot].1.as_mut())
+-    }
+-
+-    fn retain(&mut self, mut predicate: impl FnMut(usize, &T) -> bool) {
+-        self.pages.retain(|(id, page)| predicate(*id, page));
+-    }
+-
+-    fn clear(&mut self) {
+-        self.pages.clear();
+-    }
+-
+-    fn len(&self) -> usize {
+-        self.pages.len()
+-    }
+-
+-    #[cfg(test)]
+-    fn is_empty(&self) -> bool {
+-        self.pages.is_empty()
+-    }
+-
+-    #[cfg(test)]
+-    fn contains_key(&self, key: &usize) -> bool {
+-        self.pages.binary_search_by_key(key, |(id, _)| *id).is_ok()
++        }
+     }
+-}
+ 
+-#[derive(Default, Debug)]
+-struct PagedRecomputeScratch {
+-    generation: u32,
+-    rules: SortedPageSlots<RuleScratchPage>,
+-    atoms: SortedPageSlots<AtomScratchPage>,
+-    candidate_rules: Vec<GroundedRuleId>,
+-    queue: VecDeque<GroundedAtomId>,
+-}
+-
+-impl PagedRecomputeScratch {
+-    fn begin(&mut self) {
+-        if self.generation == u32::MAX {
+-            self.rules.clear();
+-            self.atoms.clear();
+-            self.generation = 0;
++    scratch.sorted_slots.extend(0..scratch.candidate_rules.len());
++    scratch.sorted_slots.sort_unstable_by_key(|&slot| scratch.candidate_rules[slot]);
++    for &slot in &scratch.sorted_slots {
++        if scratch.remaining[slot] == 0 {
++            scratch.fired[slot] = true;
++            stats.rule_fires = stats.rule_fires.saturating_add(1);
++            let rule_id = scratch.candidate_rules[slot];
++            if !certificate.is_live(program.rules[rule_id.index()].head) {
++                derive_from_rule_with_witness_index(
++                    certificate,
++                    witness_index,
++                    program,
++                    rule_id,
++                    &mut scratch.queue,
++                );
++            }
+         }
+-        self.generation += 1;
+-        self.candidate_rules.clear();
+-        self.queue.clear();
+     }
+ 
+-    fn rule_mut(&mut self, id: GroundedRuleId) -> &mut RuleScratchCell {
+-        let i = id.index();
+-        let page = self.rules.get_or_insert(i / SCRATCH_PAGE_SIZE);
+-        page.last_used_epoch = self.generation;
+-        &mut page.cells[i % SCRATCH_PAGE_SIZE]
+-    }
+-
+-    fn atom_mut(&mut self, id: GroundedAtomId) -> &mut AtomScratchCell {
+-        let i = id.index();
+-        let page = self.atoms.get_or_insert(i / SCRATCH_PAGE_SIZE);
+-        page.last_used_epoch = self.generation;
+-        &mut page.cells[i % SCRATCH_PAGE_SIZE]
+-    }
+-
+-    fn prune(&mut self) {
+-        let generation = self.generation;
+-        if self.rules.len() > 64 {
+-            self.rules.retain(|_, page| page.last_used_epoch == generation);
+-        }
+-        if self.atoms.len() > 64 {
+-            self.atoms.retain(|_, page| page.last_used_epoch == generation);
++    while let Some(atom) = scratch.queue.pop_front() {
++        let Ok(atom_slot) = scratch.affected.binary_search(&atom) else {
++            continue;
++        };
++        for position in scratch.offsets[atom_slot]..scratch.offsets[atom_slot + 1] {
++            let slot = scratch.edges[position];
++            if scratch.fired[slot] || scratch.remaining[slot] == 0 {
++                continue;
++            }
++            stats.incidence_updates = stats.incidence_updates.saturating_add(1);
++            scratch.remaining[slot] -= 1;
++            if scratch.remaining[slot] == 0 {
++                scratch.fired[slot] = true;
++                stats.rule_fires = stats.rule_fires.saturating_add(1);
++                let rule_id = scratch.candidate_rules[slot];
++                if !certificate.is_live(program.rules[rule_id.index()].head) {
++                    derive_from_rule_with_witness_index(
++                        certificate,
++                        witness_index,
++                        program,
++                        rule_id,
++                        &mut scratch.queue,
++                    );
++                }
++            }
+         }
+     }
+ }
+@@ -873,13 +851,13 @@
+         && affected.len().saturating_mul(32) <= program.atom_count
+         && candidate_count.saturating_mul(32) <= program.rules.len()
+     {
+-        recompute_paged_after_invalidation(
++        recompute_local_after_invalidation(
+             program,
+             index,
+             certificate,
+             witness_index,
+             &affected,
+-            &mut scratch.paged,
++            &mut scratch.local,
+             &mut stats,
+         );
+         return stats;
+@@ -968,106 +946,6 @@
+     stats
+ }
+ 
+-fn recompute_paged_after_invalidation(
+-    program: &GroundedProgram,
+-    index: &GroundedIncidenceIndex,
+-    certificate: &mut GroundedCertificate,
+-    witness_index: &mut GroundedWitnessIndex,
+-    affected: &BTreeSet<GroundedAtomId>,
+-    scratch: &mut PagedRecomputeScratch,
+-    stats: &mut GroundedWorkStats,
+-) {
+-    scratch.begin();
+-    let generation = scratch.generation;
+-    for &head in affected {
+-        for &rule_id in &index.by_head[head.index()] {
+-            let rule = &program.rules[rule_id.index()];
+-            if !rule.enabled {
+-                continue;
+-            }
+-            if scratch.rule_mut(rule_id).seen_epoch == generation {
+-                continue;
+-            }
+-            let remaining = rule
+-                .body
+-                .iter()
+-                .filter(|atom| !certificate.is_live(**atom))
+-                .count();
+-            let record = scratch.rule_mut(rule_id);
+-            record.seen_epoch = generation;
+-            record.remaining = remaining;
+-            scratch.candidate_rules.push(rule_id);
+-            for &premise in &rule.body {
+-                if affected.contains(&premise) {
+-                    let record = scratch.atom_mut(premise);
+-                    if record.dependent_epoch != generation {
+-                        record.dependent_epoch = generation;
+-                        record.local_dependents.clear();
+-                    }
+-                    record.local_dependents.push(rule_id);
+-                }
+-            }
+-        }
+-    }
+-
+-    scratch.candidate_rules.sort_unstable();
+-    for i in 0..scratch.candidate_rules.len() {
+-        let rule_id = scratch.candidate_rules[i];
+-        let record = scratch.rule_mut(rule_id);
+-        if record.remaining == 0 {
+-            record.fired_epoch = generation;
+-            stats.rule_fires = stats.rule_fires.saturating_add(1);
+-            if !certificate.is_live(program.rules[rule_id.index()].head) {
+-                derive_from_rule_with_witness_index(
+-                    certificate,
+-                    witness_index,
+-                    program,
+-                    rule_id,
+-                    &mut scratch.queue,
+-                );
+-            }
+-        }
+-    }
+-
+-    while let Some(atom) = scratch.queue.pop_front() {
+-        let id = atom.index();
+-        let Some(page) = scratch.atoms.get(id / SCRATCH_PAGE_SIZE) else {
+-            continue;
+-        };
+-        let atom_record = &page.cells[id % SCRATCH_PAGE_SIZE];
+-        if atom_record.dependent_epoch != generation {
+-            continue;
+-        }
+-        for &rule_id in &atom_record.local_dependents {
+-            let slot = rule_id.index();
+-            let Some(page) = scratch.rules.get_mut(slot / SCRATCH_PAGE_SIZE) else {
+-                unreachable!("dependent rule must have a scratch cell");
+-            };
+-            let record = &mut page.cells[slot % SCRATCH_PAGE_SIZE];
+-            if record.fired_epoch == generation || record.remaining == 0 {
+-                continue;
+-            }
+-            stats.incidence_updates = stats.incidence_updates.saturating_add(1);
+-            record.remaining -= 1;
+-            if record.remaining == 0 {
+-                record.fired_epoch = generation;
+-                stats.rule_fires = stats.rule_fires.saturating_add(1);
+-                let head = program.rules[slot].head;
+-                if !certificate.is_live(head) {
+-                    derive_from_rule_with_witness_index(
+-                        certificate,
+-                        witness_index,
+-                        program,
+-                        rule_id,
+-                        &mut scratch.queue,
+-                    );
+-                }
+-            }
+-        }
+-    }
+-    scratch.prune();
+-}
+-
+ fn collect_sparse_witness_cone(
+     certificate: &GroundedCertificate,
+     witness_index: &GroundedWitnessIndex,
+@@ -1127,52 +1005,6 @@
+     use super::*;
+ 
+     #[test]
+-    fn sorted_page_slots_preserve_values_when_inserted_out_of_order() {
+-        let mut slots = SortedPageSlots::<RuleScratchPage>::default();
+-        for id in [99, 0, 65, 1, 2048, 5, 99, 63, 31] {
+-            slots.get_or_insert(id).last_used_epoch = id as u32 + 1;
+-        }
+-        assert_eq!(slots.len(), 8);
+-        for id in [0, 1, 5, 31, 63, 65, 99, 2048] {
+-            assert_eq!(slots.get(id).unwrap().last_used_epoch, id as u32 + 1);
+-        }
+-        assert_eq!(slots.pages.iter().map(|(id, _)| *id).collect::<Vec<_>>(), [0, 1, 5, 31, 63, 65, 99, 2048]);
+-        let original_ptr = slots.get(99).unwrap() as *const _;
+-        slots.get_or_insert(7).last_used_epoch = 8;
+-        assert_eq!(original_ptr, slots.get(99).unwrap() as *const _);
+-        slots.retain(|id, _| id % 2 == 1);
+-        assert!(slots.get(99).is_some());
+-        assert!(slots.get(0).is_none());
+-        assert!(slots.get(2048).is_none());
+-        slots.clear();
+-        assert!(slots.is_empty());
+-    }
+-
+-    #[test]
+-    fn sorted_page_slots_epoch_pruning_uses_order_independent_membership() {
+-        let mut scratch = PagedRecomputeScratch::default();
+-        scratch.begin();
+-        for page in (0..90).rev() {
+-            scratch.rule_mut(GroundedRuleId::new(page * SCRATCH_PAGE_SIZE)).remaining = page;
+-            scratch.atom_mut(GroundedAtomId::new(page * SCRATCH_PAGE_SIZE)).dependent_epoch = scratch.generation;
+-        }
+-        scratch.begin();
+-        for page in [1, 22, 56, 89] {
+-            assert_eq!(scratch.rule_mut(GroundedRuleId::new(page * SCRATCH_PAGE_SIZE)).remaining, page);
+-            scratch.atom_mut(GroundedAtomId::new(page * SCRATCH_PAGE_SIZE));
+-        }
+-        scratch.prune();
+-        assert_eq!(scratch.rules.len(), 4);
+-        assert_eq!(scratch.atoms.len(), 4);
+-        for page in [1, 22, 56, 89] {
+-            assert!(scratch.rules.contains_key(&page));
+-            assert!(scratch.atoms.contains_key(&page));
+-        }
+-        scratch.begin();
+-        assert_eq!(scratch.rule_mut(GroundedRuleId::new(0)).remaining, 0);
+-    }
+-
+-    #[test]
+     fn scratch_generation_rollover_clears_all_stamps() {
+         let mut scratch = GroundedRecomputeScratch::default();
+         scratch.generation = u32::MAX;
+@@ -1213,7 +1045,7 @@
+     }
+ 
+     #[test]
+-    fn paged_sparse_universe_preserves_exact_certificate_and_retained_memory() {
++    fn local_sparse_universe_preserves_exact_certificate_and_retained_memory() {
+         let atom = GroundedAtomId::new;
+         let n = 16384;
+         let mut rules: Vec<_> = (0..n)
+@@ -1245,74 +1077,15 @@
+             );
+         }
+         assert!(maintenance.scratch.seen_epoch.is_empty());
+-        assert!(maintenance.scratch.paged.rules.len() <= 2);
+-        assert!(maintenance.scratch.paged.atoms.len() <= 2);
++        assert!(maintenance.scratch.local.affected.len() <= 8);
++        assert!(maintenance.scratch.local.candidate_rules.len() <= 15);
+         let snapshot = maintenance.clone();
+-        assert!(snapshot.scratch.paged.rules.is_empty());
++        assert!(snapshot.scratch.local.affected.is_empty());
+         assert_eq!(snapshot.certificate(), maintenance.certificate());
+     }
+ 
+     #[test]
+-    fn paged_generation_wrap_clears_stale_pages() {
+-        let mut scratch = PagedRecomputeScratch::default();
+-        scratch.generation = u32::MAX - 1;
+-        scratch.begin();
+-        let id = GroundedRuleId::new(512);
+-        scratch.rule_mut(id).seen_epoch = u32::MAX;
+-        scratch.begin();
+-        assert_eq!(scratch.generation, 1);
+-        assert!(scratch.rules.is_empty());
+-    }
+-
+-    #[test]
+-    fn stage12_page_epoch_prunes_stale_pages_and_reuses_live_pages() {
+-        let mut scratch = PagedRecomputeScratch::default();
+-        scratch.begin();
+-        for page in 0..90 {
+-            let rule = GroundedRuleId::new(page * SCRATCH_PAGE_SIZE);
+-            let atom = GroundedAtomId::new(page * SCRATCH_PAGE_SIZE);
+-            scratch.rule_mut(rule).seen_epoch = scratch.generation;
+-            scratch.atom_mut(atom).dependent_epoch = scratch.generation;
+-        }
+-        scratch.prune();
+-        assert_eq!(scratch.rules.len(), 90);
+-        assert_eq!(scratch.atoms.len(), 90);
+-        scratch.begin();
+-        let generation = scratch.generation;
+-        for page in [3usize, 17, 89] {
+-            let rule = GroundedRuleId::new(page * SCRATCH_PAGE_SIZE);
+-            let atom = GroundedAtomId::new(page * SCRATCH_PAGE_SIZE);
+-            assert_ne!(scratch.rule_mut(rule).seen_epoch, generation);
+-            assert_ne!(scratch.atom_mut(atom).dependent_epoch, generation);
+-        }
+-        scratch.prune();
+-        assert_eq!(scratch.rules.len(), 3);
+-        assert_eq!(scratch.atoms.len(), 3);
+-        for page in [3usize, 17, 89] {
+-            assert!(scratch.rules.contains_key(&page));
+-            assert!(scratch.atoms.contains_key(&page));
+-        }
+-    }
+-
+-    #[test]
+-    fn stage12_reclaimed_page_is_zeroed_on_reallocation() {
+-        let mut scratch = PagedRecomputeScratch::default();
+-        scratch.begin();
+-        for page in 0..65 {
+-            let rule = GroundedRuleId::new(page * SCRATCH_PAGE_SIZE);
+-            scratch.rule_mut(rule).remaining = usize::MAX;
+-        }
+-        scratch.begin();
+-        scratch.rule_mut(GroundedRuleId::new(0)).remaining = 7;
+-        scratch.prune();
+-        assert_eq!(scratch.rules.len(), 1);
+-        let recovered = scratch.rule_mut(GroundedRuleId::new(64 * SCRATCH_PAGE_SIZE));
+-        assert_eq!(recovered.remaining, 0);
+-        assert_eq!(recovered.seen_epoch, 0);
+-    }
+-
+-    #[test]
+-    fn stage12_invalid_update_is_atomic_with_paged_cache() {
++    fn stage14_invalid_update_is_atomic_with_local_slots() {
+         let atom = GroundedAtomId::new;
+         let n = 16384;
+         let rules = (0..n)
+@@ -1332,6 +1105,93 @@
+     }
+ 
+     #[test]
++    fn stage14_local_slot_space_is_cleared_and_sorted() {
++        let atom = GroundedAtomId::new;
++        let mut scratch = LocalRecomputeScratch::default();
++        scratch.begin(&[atom(999_999), atom(5), atom(28)].into_iter().collect());
++        assert_eq!(scratch.affected, [atom(5), atom(28), atom(999_999)]);
++        scratch.candidate_rules.push(GroundedRuleId::new(75_000));
++        scratch.remaining.push(9);
++        scratch.fired.push(true);
++        scratch.sorted_slots.push(0);
++        scratch.edges.push(0);
++        scratch.write_offsets.push(1);
++        scratch.offsets[1] = 2;
++        scratch.queue.push_back(atom(5));
++        let old_capacity = scratch.candidate_rules.capacity();
++        scratch.begin(&[atom(100)].into_iter().collect());
++        assert_eq!(scratch.affected, [atom(100)]);
++        assert_eq!(scratch.offsets, [0, 0]);
++        assert!(scratch.candidate_rules.is_empty());
++        assert!(scratch.remaining.is_empty());
++        assert!(scratch.fired.is_empty());
++        assert!(scratch.sorted_slots.is_empty());
++        assert!(scratch.edges.is_empty());
++        assert!(scratch.write_offsets.is_empty());
++        assert!(scratch.queue.is_empty());
++        assert_eq!(scratch.candidate_rules.capacity(), old_capacity);
++    }
++
++    #[test]
++    fn stage14_release_recompute_cache_preserves_certificate_and_future_updates() {
++        let atom = GroundedAtomId::new;
++        let n = 16384;
++        let mut rules = (0..n).map(|i| GroundedRule::new([atom(i)], atom(i))).collect::<Vec<_>>();
++        for i in 1..16 {
++            rules.push(GroundedRule::new([atom(i - 1)], atom(i)));
++        }
++        let program = GroundedProgram::new(n, [atom(0)], rules).unwrap();
++        let mut maintained = GroundedMaintenance::new(program).unwrap();
++        maintained.apply_update(&GroundedUpdate {
++            remove_seeds: vec![atom(0)], ..Default::default()
++        }).unwrap();
++        assert!(!maintained.scratch.local.affected.is_empty());
++        let old = maintained.certificate().clone();
++        maintained.release_recompute_cache();
++        assert!(maintained.scratch.local.affected.capacity() == 0);
++        assert!(maintained.scratch.seen_epoch.capacity() == 0);
++        assert_eq!(&old, maintained.certificate());
++        maintained.apply_update(&GroundedUpdate {
++            add_seeds: vec![atom(0)], ..Default::default()
++        }).unwrap();
++        assert_eq!(check(maintained.program(), maintained.certificate()), Ok(()));
++        let full = crate::solve(maintained.program()).0;
++        assert_eq!(maintained.certificate.live, full.live);
++    }
++
++    #[test]
++    fn stage14_local_slot_respects_normalized_rule_premises() {
++        let atom = GroundedAtomId::new;
++        let rule = GroundedRuleId::new;
++        let n = 32768;
++        let mut rules = (0..n)
++            .map(|i| GroundedRule::new([atom(i)], atom(i)))
++            .collect::<Vec<_>>();
++        rules.push(GroundedRule::new([atom(0), atom(0)], atom(20000)));
++        rules.push(GroundedRule::new([atom(20000)], atom(25000)));
++        let program = GroundedProgram::new(n, [atom(0)], rules).unwrap();
++        let mut maintenance = GroundedMaintenance::new(program).unwrap();
++        for round in 0..8 {
++            let update = if round % 2 == 0 {
++                GroundedUpdate { remove_seeds: vec![atom(0)], ..Default::default() }
++            } else {
++                GroundedUpdate { add_seeds: vec![atom(0)], ..Default::default() }
++            };
++            maintenance.apply_update(&update).unwrap();
++            let full = crate::solve(maintenance.program()).0;
++            assert_eq!(maintenance.certificate.live, full.live);
++            assert_eq!(check(maintenance.program(), maintenance.certificate()), Ok(()));
++        }
++        assert!(maintenance.scratch.seen_epoch.is_empty());
++        let local = &maintenance.scratch.local;
++        let rule_slot = local.candidate_rules.iter().position(|&id| id == rule(n)).unwrap();
++        let atom_slot = local.affected.binary_search(&atom(0)).unwrap();
++        let occurrences = local.edges[local.offsets[atom_slot]..local.offsets[atom_slot + 1]]
++            .iter().filter(|&&slot| slot == rule_slot).count();
++        assert_eq!(occurrences, 1);
++    }
++
++    #[test]
+     fn deletion_must_not_double_count_newly_derived_premises() {
+         let atom = GroundedAtomId::new;
+         let rule = GroundedRuleId::new;

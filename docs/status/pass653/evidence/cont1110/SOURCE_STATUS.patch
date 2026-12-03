@@ -1,0 +1,800 @@
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -644,6 +644,7 @@
+ name = "kernel-semantics"
+ version = "0.1.0"
+ dependencies = [
++ "cfmd-allocator",
+  "kernel-grounded-closure",
+  "kernel-model",
+  "kernel-persistent",
+--- a/PASS653_START_HERE.md
++++ b/PASS653_START_HERE.md
+@@ -1,3 +1,7 @@
++# CFMD PASS653 — CONT1110: sparse historical order in durable Carrier
++
++Main 6/7; B0/1; B00–B12 0/13 B07 FAIL B10 OPEN 11 PARTIAL. No gate promotion. Source-issued immediate predecessor + explicit marker on relation deletions in the existing WAL; native and archived Physical/B1 replay validate it. Sparse historical predecessor forest restores exact order without rebuilding historical Physical/B1 or renumbering handles; monotone collapse tested. Graph preview binds enriched canonical descriptor, retry checks submitted intent. General types, keyed factorization, mixed lease, full recertification and bounded pause OPEN. Evidence: docs/status/pass653/evidence/cont1110/. Deferred consuming batch preserved.
++
+ # CFMD PASS653 — CONT1109: nonmonotone Unary/RowLocal source order and retained epoch replay
+ 
+ Main 6/7; B0/1; B00–B12 0/13, B07 FAIL B10 OPEN 11 PARTIAL. No gate promotion. Unary/RowLocal inherit existing B1 order keys, hidden source occurrences reenter at original rank, new births append, RowLocal archives index exact raw preimages by identity. Independently certified adjacent archived generations restore missing epoch chronology; cold logical replay retains exact allocation frontier and source order. Three storage profiles chained Union → Filter → RowLocal, checkpoint/compaction between epochs and archived historical read pass. Same-epoch explicit-order sparse historical overlay deliberately fails closed pending durable deleted-order provenance. General types, arbitrary intermediate expansion, mixed lease, full crash recertification and bounded writer pause OPEN. Evidence: docs/status/pass653/evidence/cont1109/. Deferred consuming batch preserved.
+--- a/crates/cfmd/tests/cont1086_online_migration.rs
++++ b/crates/cfmd/tests/cont1086_online_migration.rs
+@@ -336,7 +336,19 @@
+             let before:Vec<_>=receipts.iter().filter(|(revision,_)|*revision<cutover).map(|(_,key)|*key).collect();all_pre_cutover+=before.len();assert_eq!(receipts.len(),workers*4);assert!(receipts.iter().all(|(rev,_)|*rev!=cutover));
+             let expected_r:Vec<_>=seed.iter().copied().chain(receipts.iter().map(|(_,v)|*v)).map(row).collect();let expected_union:Vec<_>=seed.iter().copied().chain(before.iter().copied()).chain(right.iter().copied()).map(row).collect();let expected_join:Vec<_>=right.iter().copied().chain(before.iter().copied()).map(|v|vec![Value::I64(v),Value::I64(v)]).collect();
+             let verify=|db:&Database|{let after=db.snapshot().unwrap();assert_eq!(after.schema_revision(),2);assert_eq!(after.execute(&Query::scan(R)).unwrap().rows(),expected_r.as_slice());assert_eq!(after.execute(&Query::scan(UNION)).unwrap().rows(),expected_union.as_slice());assert_eq!(after.execute(&Query::scan(JOIN)).unwrap().rows(),expected_join.as_slice());};verify(&db);assert_eq!(pinned.schema_revision(),1);assert_eq!(pinned.execute(&Query::scan(R)).unwrap().rows().len(),4096);assert!(matches!(db.execute_migration_online(&prepared,TransactionId::new(3),MigrationHistoryPolicy::Forget,4).unwrap(),CommitOutcome::AlreadyCommitted{revision} if revision==cutover));drop(pinned);drop(db);
+-            let cold=Database::builder(&path).storage(storage).encryption(encryption.clone()).open().unwrap();verify(&cold);drop(cold);println!("CONT1107_PUBLIC,{mode},{workers},accepted_before={},PASS",before.len());
++            let cold=Database::builder(&path).storage(storage).encryption(encryption.clone()).open().unwrap();verify(&cold);
++            let historic=cold.snapshot().unwrap().revision();
++            let removed=expected_union.iter().filter(|r| **r==row(0)||**r==row(4095)).map(|r|match r[0]{Value::I64(v)=>v,_=>unreachable!()}).collect::<Vec<_>>();
++            let edited=publish(&cold,999,UNION,&[7777],&removed);
++            let expected_current=expected_union.iter().filter(|r| **r!=row(0)&&**r!=row(4095)).cloned().chain([row(7777)]).collect::<Vec<_>>();
++            let check_history=|db:&Database|{
++                let historical=db.at(historic).unwrap();
++                assert_eq!(historical.execute(&Query::scan(UNION)).unwrap().rows(),expected_union.as_slice());
++                assert_eq!(db.at(edited).unwrap().execute(&Query::scan(UNION)).unwrap().rows(),expected_current.as_slice());
++            };
++            check_history(&cold);cold.checkpoint_source_native466().unwrap();cold.compact_obsolete_source_native938().unwrap();drop(cold);
++            let cold=Database::builder(&path).storage(storage).encryption(encryption.clone()).open().unwrap();check_history(&cold);drop(cold);
++            println!("CONT1110_PUBLIC_HISTORY,{mode},{workers},accepted_before={},deleted={},PASS",before.len(),removed.len());
+         }
+     }
+     assert!(all_pre_cutover>0,"concurrency oracle observed no accepted source writes before cutover");
+--- a/crates/kernel-durability/src/metadata/revision_change_codec.rs
++++ b/crates/kernel-durability/src/metadata/revision_change_codec.rs
+@@ -1,7 +1,7 @@
+ use std::sync::Arc;
+ 
+ use kernel_model::{Carrier, CarrierOwner, CarrierSemanticCoordinate};
+-use kernel_semantics::{CarrierCommitEffect, CarrierMutation, SourceOccurrenceHandle};
++use kernel_semantics::{CarrierCommitEffect, CarrierDeleteOrder1110, CarrierMutation, SourceOccurrenceHandle};
+ use kernel_types::{RevisionId, SemanticId, SemanticRevision, StableRowHandle};
+ 
+ use crate::binary_codec::{
+@@ -329,9 +329,15 @@
+                 encode_carrier(out, new)?;
+             }
+             CarrierMutation::Delete { source, old } => {
+-                out.push(2);
++                let order = effect.delete_order_for1110(*source);
++                out.push(if order.is_some() { 3 } else { 2 });
+                 encode_source(out, *source)?;
+                 encode_carrier(out, old)?;
++                if let Some(proof) = order {
++                    out.push(u8::from(proof.explicit));
++                    out.push(u8::from(proof.predecessor.is_some()));
++                    if let Some(handle) = proof.predecessor { encode_handle(out, handle)?; }
++                }
+             }
+         }
+     }
+@@ -347,6 +353,7 @@
+     let count = cursor.len()?;
+     let mut mutations = Vec::with_capacity(cursor.bounded_capacity(count));
+     let mut empty_coordinates = None;
++    let mut order = Vec::new_in(cfmd_allocator::MetadataAllocation);
+     for _ in 0..count {
+         mutations.push(match cursor.u8()? {
+             0 => CarrierMutation::Create {
+@@ -361,14 +368,19 @@
+                 source: decode_source(cursor)?,
+                 old: decode_carrier(cursor, &mut empty_coordinates)?,
+             },
++            3 => {
++                let source = decode_source(cursor)?;
++                let old = decode_carrier(cursor, &mut empty_coordinates)?;
++                let explicit = match cursor.u8()? { 0 => false, 1 => true, _ => return Err("invalid Carrier order marker") };
++                let predecessor = match cursor.u8()? { 0 => None, 1 => Some(decode_handle(cursor)?), _ => return Err("invalid Carrier predecessor tag") };
++                order.push(CarrierDeleteOrder1110 { source, predecessor, explicit });
++                CarrierMutation::Delete { source, old }
++            }
+             _ => return Err("invalid durable Carrier mutation tag"),
+         });
+     }
+-    Ok(CarrierCommitEffect::new(
+-        source_revision,
+-        target_revision,
+-        mutations,
+-    ))
++    CarrierCommitEffect::new(source_revision, target_revision, mutations)
++        .with_delete_order1110(order).ok_or("invalid Carrier deletion order certificate")
+ }
+ 
+ #[cfg(test)]
+@@ -415,6 +427,15 @@
+                 old,
+             }],
+         );
++        let mut proof = Vec::new_in(cfmd_allocator::MetadataAllocation);
++        proof.push(kernel_semantics::CarrierDeleteOrder1110 {
++            source: SourceOccurrenceHandle::new(source_revision, CarrierOwner::Relation(relation), source_handle),
++            predecessor: Some(StableRowHandle {slot: 99, generation: 7}), explicit: true,
++        });
++        let enriched = effect.clone().with_delete_order1110(proof).unwrap();
++        assert!(enriched.matches_submitted_intent1110(&effect));
++        for effect in [effect, enriched] {
++
+         let change = DurableRevisionChange::MixedRevision {
+             semantic_revision: SemanticRevision::new(
+                 SchemaRevisionId::new(1),
+@@ -440,6 +461,7 @@
+             panic!("expected recovered Carrier framing");
+         };
+         assert_eq!(decoded_effect, effect);
++        }
+     }
+ }
+ 
+--- a/crates/kernel-plan/src/recovery.rs
++++ b/crates/kernel-plan/src/recovery.rs
+@@ -1613,6 +1613,10 @@
+     {
+         return Err(RuntimeRecoveryError::BaseRevisionMismatch);
+     }
++    if let DurableRevisionChange::RelationData { carrier_effect: Some(effect), .. }
++        | DurableRevisionChange::MixedRevision { carrier_effect: Some(effect), .. } = &descriptor.change {
++        crate::runtime_impl::certify_delete_order1110(physical, effect)?;
++    }
+     let mutations = match &descriptor.change {
+         DurableRevisionChange::RelationData { relation_mutations, .. }
+         | DurableRevisionChange::MixedRevision { relation_mutations, .. } => relation_mutations,
+--- a/crates/kernel-plan/src/runtime_impl/bundle/rowless_durable370.rs
++++ b/crates/kernel-plan/src/runtime_impl/bundle/rowless_durable370.rs
+@@ -6,6 +6,58 @@
+     source_births: Option<CheckpointCarrierOrigins382>,
+     next_births: Option<CheckpointCarrierOrigins382>,
+     relational_capsules: Vec<(u32, RelCausalCapsule)>,
++}
++
++/// The durable certificate is issued by the same immutable source B1 as
++/// the actual edit. No rank or order information comes from a client.
++fn source_delete_order1110(
++    physical: &crate::DirectRelationSetRoot,
++    source: kernel_semantics::SourceOccurrenceHandle,
++) -> Result<kernel_semantics::CarrierDeleteOrder1110, PhysicalExecutionError> {
++    let invalid = || PhysicalExecutionError::InvalidRevisionTransition;
++    let kernel_model::CarrierOwner::Relation(relation) = source.owner else { return Err(invalid()); };
++    if physical.revision() != source.revision { return Err(invalid()); }
++    let leaf = physical.relation(relation).ok_or_else(invalid)?;
++    let witness = leaf.occurrence();
++    let rank = witness.logical_position_of_handle(source.occurrence).ok_or_else(invalid)?;
++    let predecessor = match rank.checked_sub(1) {
++        Some(rank) => Some(witness.occurrence_handle_at_position(rank).ok_or_else(invalid)?),
++        None => None,
++    };
++    Ok(kernel_semantics::CarrierDeleteOrder1110 { source, predecessor, explicit: witness.has_explicit_occurrence_order1106() })
++}
++
++fn issue_delete_order1110(
++    physical: &crate::DirectRelationSetRoot,
++    effect: &kernel_semantics::CarrierCommitEffect,
++) -> Result<kernel_semantics::CarrierCommitEffect, PhysicalExecutionError> {
++    let _phase = cfmd_allocator::AllocationPhase::start("cont1110_issue_delete_order");
++    let mut order = Vec::new_in(cfmd_allocator::MetadataAllocation);
++    for mutation in effect.mutations() {
++        if let kernel_semantics::CarrierMutation::Delete { source, .. } = mutation {
++            order.push(source_delete_order1110(physical, *source)?);
++        }
++    }
++    effect.clone().with_delete_order1110(order).ok_or(PhysicalExecutionError::InvalidRevisionTransition)
++}
++
++pub(crate) fn certify_delete_order1110(
++    physical: &crate::DirectRelationSetRoot,
++    effect: &kernel_semantics::CarrierCommitEffect,
++) -> Result<(), PhysicalExecutionError> {
++    for mutation in effect.mutations() {
++        let kernel_semantics::CarrierMutation::Delete { source, .. } = mutation else { continue; };
++        if !matches!(source.owner, kernel_model::CarrierOwner::Relation(_)) { continue; }
++        let actual = source_delete_order1110(physical, *source)?;
++        match effect.delete_order_for1110(*source) {
++            Some(proof) if proof.predecessor == actual.predecessor && (proof.explicit || !actual.explicit) => {},
++            // Older monotone-only records need no order witness. They cannot
++            // authorize a deletion from a nonmonotone source.
++            None if !actual.explicit => {},
++            _ => return Err(PhysicalExecutionError::InvalidRevisionTransition),
++        }
++    }
++    Ok(())
+ }
+ 
+ struct PreparedFiniteCommit1102 {
+@@ -222,6 +274,7 @@
+         {
+             return Err(PhysicalExecutionError::InvalidRevisionTransition.into());
+         }
++        let effect = issue_delete_order1110(&self.source.physical, effect)?;
+         let mut descriptor = if let Some((model_delta, inverse)) = model_transition {
+             DurableRevisionDescriptor::mixed_revision_with_carrier_authority(
+                 transaction_id,
+@@ -727,6 +780,10 @@
+         let mut descriptor = prepared.durable_descriptor370(
+             transaction_id, original_client_mutations.unwrap_or(mutations), registry, model_transition,
+         )?;
++        if let DurableRevisionChange::RelationData { carrier_effect: Some(effect), .. }
++            | DurableRevisionChange::MixedRevision { carrier_effect: Some(effect), .. } = &descriptor.change {
++            prepared.candidate.historical.index_carrier_effect(effect.clone());
++        }
+         if let Some(retention) = retention807 {
+             if model_transition.is_some() || issued.is_some()
+                 || original_client_mutations.is_some() || causal.is_some()
+--- a/crates/kernel-plan/src/runtime_impl/durable/historical_query1043.rs
++++ b/crates/kernel-plan/src/runtime_impl/durable/historical_query1043.rs
+@@ -25,6 +25,7 @@
+     admitted: crate::direct_relation_root::HistoricalAdmittedLeaf1055,
+     count: usize,
+     edits: Vec<(kernel_types::StableRowHandle, Option<Arc<kernel_query::Row>>), cfmd_allocator::HistoryAllocation>,
++    order: Option<kernel_query::SourceHistoricalOrder1110>,
+ }
+ 
+ /// Only the original immutable HEAD and references to Carrier preimages are
+@@ -91,12 +92,32 @@
+         overlay: &HistoricalRelation1054,
+         visitor: &mut dyn FnMut(&[Value]) -> Result<(), kernel_query::RelQueryError>,
+     ) -> Result<(), kernel_query::RelQueryError> {
+-        let mut edits = overlay.edits.iter().peekable();
+         let mut count = 0usize;
+         let mut emit = |row: &[Value]| {
+             count = count.checked_add(1).ok_or(kernel_query::RelQueryError::InconsistentIncrementalDelta)?;
+             visitor(row)
+         };
++        if let Some(order) = &overlay.order {
++            let invalid = || kernel_query::RelQueryError::InconsistentIncrementalDelta;
++            let restored = |anchor, emit: &mut dyn FnMut(&[Value]) -> Result<(), kernel_query::RelQueryError>| {
++                for handle in order.after1110(anchor) {
++                    let index = overlay.edits.binary_search_by_key(&handle, |(h, _)| *h).map_err(|_| invalid())?;
++                    emit(overlay.edits[index].1.as_deref().ok_or_else(invalid)?)?;
++                }
++                Ok(())
++            };
++            restored(None, &mut emit)?;
++            overlay.admitted.visit(|handle, row| {
++                match overlay.edits.binary_search_by_key(&handle, |(h, _)| *h) {
++                    Ok(index) => if let Some(value) = &overlay.edits[index].1 { emit(value)?; },
++                    Err(_) => emit(row)?,
++                }
++                restored(Some(handle), &mut emit)
++            })?;
++            if count != overlay.count { return Err(invalid()); }
++            return Ok(());
++        }
++        let mut edits = overlay.edits.iter().peekable();
+         overlay.admitted.visit(|handle, row| {
+             while edits.peek().is_some_and(|(key, _)| *key < handle) {
+                 let (_, value) = edits.next().expect("peeked historical edit");
+@@ -342,8 +363,32 @@
+                     handles.push((*handle, Some(row)));
+                 }
+             }
+-            handles.sort_unstable_by_key(|(handle, _)| *handle);
+-            if handles.windows(2).any(|pair| pair[0].0 == pair[1].0) { return Err(invalid()); }
++            if let Some(order) = &overlay.order {
++                let _phase = cfmd_allocator::AllocationPhase::start("cont1110_sparse_posting_order");
++                let allocator = cfmd_allocator::HistoryScratchAllocation;
++                let mut restored = Vec::new_in(allocator);
++                for (anchor, child, offset) in order.placements1110() {
++                    let rank = match anchor {
++                        Some(handle) => Some(witness.logical_position_of_handle(handle).ok_or_else(invalid)?),
++                        None => None,
++                    };
++                    restored.push((child, (rank, offset)));
++                }
++                restored.sort_unstable_by_key(|entry| entry.0);
++                let mut ranked = Vec::with_capacity_in(handles.len(), allocator);
++                for (handle, row) in handles.iter().copied() {
++                    let key = if let Some(rank) = witness.logical_position_of_handle(handle) { (Some(rank), 0) }
++                        else { restored[restored.binary_search_by_key(&handle, |entry| entry.0).map_err(|_| invalid())?].1 };
++                    ranked.push((key, handle, row));
++                }
++                ranked.sort_unstable_by_key(|entry| entry.0);
++                if ranked.windows(2).any(|pair| pair[0].0 == pair[1].0) { return Err(invalid()); }
++                handles.clear();
++                handles.extend(ranked.into_iter().map(|(_, handle, row)| (handle, row)));
++            } else {
++                handles.sort_unstable_by_key(|(handle, _)| *handle);
++                if handles.windows(2).any(|pair| pair[0].0 == pair[1].0) { return Err(invalid()); }
++            }
+             let mut result = Vec::with_capacity(handles.len());
+             for (handle, row) in handles {
+                 let row = match row {
+@@ -491,12 +536,12 @@
+             let leaf = epoch.source();
+             let certified = epoch.certify_historical_leaf1055()?;
+             let admitted = epoch.admitted_b1_source330()?;
+-            if admitted.has_explicit_occurrence_order1106() { return Err(unavailable()); }
+             gamma_ns += phase.elapsed().as_nanos();
+             drop(probe);
+             let phase = std::time::Instant::now();
+             let probe = Phase::start("history1055_carrier_overlay");
+             let effects = Self::source_retained_carrier_effects1053(&store, pinned, relation, &records, false)?;
++            let explicit = kernel_query::SourceHistoricalOrder1110::required1110(&admitted, &effects).ok_or_else(unavailable)?;
+             let read_head = |handle| {
+                 let present = admitted.contains_occurrence_handle1056(handle);
+                 let row = leaf.row(handle);
+@@ -510,7 +555,7 @@
+             if std::env::var_os("CFMD_HISTORY1055_AUDIT").is_some() {
+                 let oracle = kernel_query::SourceCarrierOverlay1053::reverse_from_committed_chain(
+                     relation, pinned.revision_id(), admitted.occurrence_count(),
+-                    admitted.iter_occurrence_handles_in_logical_order(), read_head, target, &effects,
++                    admitted.iter_occurrence_handles_by_identity1109(), read_head, target, &effects,
+                 );
+                 match (&endpoint, &oracle) {
+                     (Some(a), Some(b)) if a.len() == b.len() && a.changes().eq(b.changes()) => {},
+@@ -522,7 +567,10 @@
+             if endpoint.changes().any(|(handle, row)| row.is_some() && handle.slot == usize::MAX) { return Err(unavailable()); }
+             if !admitted.certify_historical_set_edits1055(endpoint.changes().map(|(h,r)| (h,r.map(Vec::as_slice))))
+                 .map_err(PhysicalExecutionError::from)? { return Err(unavailable()); }
+-            relations.push(HistoricalRelation1054 { relation, admitted: certified, count: endpoint.len(), edits: endpoint.into_shared1054() });
++            let order = if explicit {
++                Some(kernel_query::SourceHistoricalOrder1110::certify1110(&admitted, &endpoint, &effects).ok_or_else(unavailable)?)
++            } else { None };
++            relations.push(HistoricalRelation1054 { relation, admitted: certified, count: endpoint.len(), edits: endpoint.into_shared1054(), order });
+             overlay_ns += phase.elapsed().as_nanos();
+             drop(probe);
+         }
+--- a/crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs
++++ b/crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs
+@@ -868,7 +868,7 @@
+                             && matches!(&record.change,
+                                 kernel_durability::DurableRevisionChange::RelationData {
+                                     carrier_effect: Some(saved), ..
+-                                } if saved == effect)
++                                } if saved.matches_submitted_intent1110(effect))
+                     })
+                 }));
+             return if same {
+@@ -918,7 +918,13 @@
+         let candidate = RuntimeRevisionCell::prepare_finite_commit1102(
+             Arc::clone(&source), &lineage, transaction_id, effect, &self.registry, None,
+         );
+-        let query_preview = if candidate.is_ok() { query_pin.map(|pin| pin.compute(effect)) } else { None };
++        let query_preview = match (&candidate, query_pin) {
++            (Ok(candidate), Some(pin)) => match &candidate.publication.descriptor.change {
++                DurableRevisionChange::RelationData { carrier_effect: Some(effect), .. } => Some(pin.compute(effect)),
++                _ => None,
++            },
++            _ => None,
++        };
+         after_candidate();
+         // Candidate and source pins outlive this guard, including stale/park exits.
+         let mut store = self.durability.lock_supported1098().map_err(lock_error)?;
+@@ -10904,6 +10910,7 @@
+         {
+             return Err(RuntimeRecoveryError::SemanticRevisionMismatch);
+         }
++        certify_delete_order1110(&source.root.physical, expected_effect)?;
+         drop(phase1060);
+         // The Carrier effect is the authoritative source-relative payload.
+         // DurableRelationMutation may legitimately be empty for carrier-only
+--- a/crates/kernel-plan/src/runtime_impl/durable/source_finite_model673.rs
++++ b/crates/kernel-plan/src/runtime_impl/durable/source_finite_model673.rs
+@@ -43,7 +43,7 @@
+                                 kernel_durability::DurableRevisionChange::MixedRevision {
+                                     carrier_effect: Some(saved), model_delta: saved_delta,
+                                     model_complement: Some(complement), ..
+-                                } if saved == effect && saved_delta == model_delta
++                                } if saved.matches_submitted_intent1110(effect) && saved_delta == model_delta
+                                     && !complement.is_empty())
+                                 })
+                     });
+--- a/crates/kernel-plan/src/test_parts/segment_07.rs
++++ b/crates/kernel-plan/src/test_parts/segment_07.rs
+@@ -23086,13 +23086,13 @@
+ 
+ #[test]
+ fn cont1106_nonlinear_middle_delete_reorder_durable() {
+-    for mode in 0..3 {for kind in 0..3{cont1106_durable_case(mode,kind,false,false);}}
++    for mode in 0..3 {for kind in 0..3{cont1106_durable_case(mode,kind,false,false,false);}}
+ }
+ #[test]
+ fn cont1107_nonlinear_middle_delete_reorder_positive_lease() {
+-    for mode in 0..3 {for kind in 0..3{cont1106_durable_case(mode,kind,true,false);}}
+-}
+-fn cont1106_durable_case(mode:u64,kind:u64,positive:bool,chain:bool){
++    for mode in 0..3 {for kind in 0..3{cont1106_durable_case(mode,kind,true,false,false);}}
++}
++fn cont1106_durable_case(mode:u64,kind:u64,positive:bool,chain:bool,history:bool){
+     let top=kind==1;let join=kind==2;
+     let (mut context,mut registry,left,right,eq)=two_relation_context();
+     let base=1_106_000+u64::from(positive)*10_000+mode*100+kind*10;let out=sid(base+50);let ordering=sid(base+51);
+@@ -23136,6 +23136,13 @@
+     let open=||if mode==0{DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_rowless_authority(&file).unwrap()}else{DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_single_file_rowless_authority558(&file,&encryption).unwrap()};
+     let verify=|runtime:&DurableRuntime<kernel_revision::RowlessRevisionCandidate>,rows:&[Vec<Value>],handles:&[kernel_types::StableRowHandle],frontier:usize|{let head=runtime.snapshot().unwrap();let leaf=head.physical_direct_root().relation(out).unwrap();assert_eq!(leaf.ordered().unwrap().into_iter().map(|(_,r)|r).collect::<Vec<_>>(),rows);assert_eq!(leaf.occurrence().occurrence_handles_in_logical_order(),handles);assert_eq!(leaf.occurrence().next_occurrence_slot(),frontier);cont1089_verify_semantic_oracle(head.root(),&registry);};
+     verify(&native,&expected,&final_handles,frontier);drop(pinned);drop(native);let cold=open();verify(&cold,&expected,&final_handles,frontier);
++    if history {
++        println!("CONT1110_STAGE,migration_committed,base={base}");
++        drop(cold);
++        cont1110_sparse_history_case(&open, &target, &registry, out, eq, base);
++        if mode==0{std::fs::remove_dir_all(&file).unwrap()}else{std::fs::remove_file(&file).unwrap()};
++        return;
++    }
+     let head=cold.snapshot().unwrap().revision_id();let deleted=final_handles.remove(1);let old=expected.remove(1);let new=vec![Value::I64(9);old.len()];let effect=cold.issue_source_issued_finite_effect657(head,RevisionId::new(head.raw()+1),&[crate::SourceIssuedFiniteRelationEdit657{relation:out,removed:vec![(deleted,old)],updated:vec![],created:vec![new.clone()]}]).unwrap();cold.commit_source_issued_finite655(ClientTransactionId::new(u128::from(base+63)),&effect).unwrap();expected.push(new);final_handles.push(kernel_types::StableRowHandle{slot:frontier,generation:0});frontier+=1;
+     verify(&cold,&expected,&final_handles,frontier);drop(cold);let cold=open();verify(&cold,&expected,&final_handles,frontier);cold.checkpoint_rowless458().unwrap();cold.compact_obsolete_generations_rowless456().unwrap();drop(cold);let cold=open();verify(&cold,&expected,&final_handles,frontier);drop(cold);
+     if chain { cont1109_chained_unary_rowlocal(&open, &target, &registry, out, eq, base); }
+@@ -23536,7 +23543,7 @@
+ 
+ #[test]
+ fn cont1109_chained_nonmonotone_unary_and_rowlocal() {
+-    for mode in 0..3 { cont1106_durable_case(mode, 0, true, true); }
++    for mode in 0..3 { cont1106_durable_case(mode, 0, true, true,false); }
+ }
+ 
+ fn cont1109_chained_unary_rowlocal(
+@@ -23645,3 +23652,87 @@
+     drop(pinned);drop(cold);
+     println!("CONT1109_CHAIN,base={base},PASS");
+ }
++
++
++#[test]
++fn cont1110_nonmonotone_historical_sparse_overlay() {
++    for mode in 0..3 { for kind in 0..3 { cont1106_durable_case(mode,kind,true,false,true); } }
++}
++
++fn cont1110_sparse_history_case(
++    open:&impl Fn()->DurableRuntime<kernel_revision::RowlessRevisionCandidate>,
++    context:&SemanticContext, registry:&SemanticRegistry, relation:SemanticId, eq:SemanticId, base:u64,
++) {
++    let capture=|runtime:&DurableRuntime<kernel_revision::RowlessRevisionCandidate>| {
++        let pinned=runtime.snapshot().unwrap();let leaf=pinned.physical_direct_root().relation(relation).unwrap();
++        (pinned.revision_id(),leaf.occurrence().occurrence_handles_in_logical_order().into_iter().map(|h|(h,leaf.row(h).unwrap())).collect::<Vec<_>>())
++    };
++    let verify=|runtime:&DurableRuntime<kernel_revision::RowlessRevisionCandidate>, states:&[(RevisionId,Vec<(kernel_types::StableRowHandle,Vec<Value>)>)]| {
++        let pinned=runtime.snapshot().unwrap();
++        for (revision,rows) in states {
++            let (source,reg,_)=runtime.historical_read1043(&pinned,*revision).unwrap();
++            if *revision!=pinned.revision_id() { assert!(matches!(source,crate::RuntimeReadSource1054::Historical(_))); }
++            let expected=rows.iter().map(|(_,row)|row.clone()).collect::<Vec<_>>();
++            let scan=RelExpr::Scan(relation).prepare(context,&reg).unwrap().evaluate(&source,context,&reg).unwrap();
++            assert_eq!(scan.rows(),&expected,"historical order at {revision:?}");
++            for value in [Value::I64(1),Value::I64(2),Value::I64(9)] {
++                let filter=RelExpr::FilterEqConst{input:Box::new(RelExpr::Scan(relation)),column:0,value:value.clone(),equivalence:eq};
++                let result=filter.prepare(context,&reg).unwrap().evaluate(&source,context,&reg).unwrap();
++                assert_eq!(result.rows(),&expected.iter().filter(|r|r[0]==value).cloned().collect::<Vec<_>>());
++            }
++        }
++    };
++    let mut native=open();let mut states=vec![capture(&native)];
++    println!("CONT1110_STAGE,initial_capture,base={base}");
++    assert!(states[0].1.windows(2).any(|p|p[0].0>p[1].0));
++    let width=states[0].1[0].1.len();
++    let row=|v|vec![Value::I64(v);width];
++    for step in 0..4 {
++        let (head,live)=states.last().unwrap();
++        let removed=match step {
++            0=>live.iter().skip(1).take(2).cloned().collect::<Vec<_>>(),
++            1=>live.iter().take(1).cloned().collect(),
++            2=>live.iter().rev().take(2).cloned().collect(),
++            _=>live.clone(),
++        };
++        let updated=if step==0 && live.len()>3 { let (h,old)=live[3].clone(); vec![(h,old,row(9))] } else { vec![] };
++        let created=if step==3 { vec![row(2),row(9)] } else {vec![row(1),row(2)]};
++        let effect=native.issue_source_issued_finite_effect657(*head,RevisionId::new(head.raw()+1),&[crate::SourceIssuedFiniteRelationEdit657 {relation,removed,updated,created}]).unwrap();
++        if step==0 {
++            let pinned=native.snapshot().unwrap();
++            let physical=pinned.physical_direct_root();
++            let mut correct=Vec::new_in(cfmd_allocator::MetadataAllocation);
++            for mutation in effect.mutations() {
++                if let kernel_semantics::CarrierMutation::Delete{source,..}=mutation {
++                    let rank=live.iter().position(|(h,_)|*h==source.occurrence).unwrap();
++                    correct.push(kernel_semantics::CarrierDeleteOrder1110{source:*source,predecessor:rank.checked_sub(1).map(|i|live[i].0),explicit:true});
++                }
++            }
++            assert!(!correct.is_empty());
++            let valid=effect.clone().with_delete_order1110(correct.clone()).unwrap();
++            assert!(crate::runtime_impl::certify_delete_order1110(&physical,&valid).is_ok());
++            assert!(crate::runtime_impl::certify_delete_order1110(&physical,&effect).is_err());
++            assert!(correct[0].predecessor.is_some());
++            correct[0].predecessor=None;
++            let forged=effect.clone().with_delete_order1110(correct).unwrap();
++            assert!(crate::runtime_impl::certify_delete_order1110(&physical,&forged).is_err());
++            println!("CONT1110_FORGED_PREDECESSOR,base={base},PASS");
++        }
++        let id=ClientTransactionId::new(u128::from(base+90+step));
++        assert!(matches!(native.commit_source_issued_finite655(id,&effect).unwrap(),DurableRuntimeCommitOutcome::Committed(_)));
++        assert!(matches!(native.commit_source_issued_finite655(id,&effect).unwrap(),DurableRuntimeCommitOutcome::AlreadyCommitted { .. }));
++        states.push(capture(&native));
++        println!("CONT1110_STAGE,committed,base={base},step={step}");
++        verify(&native,&states);
++        println!("CONT1110_STAGE,hot_read,base={base},step={step}");
++        // Reopen between edits, including after all originally unordered handles
++        // disappeared. A subsequent cold monotone HEAD still needs old order.
++        native.checkpoint_rowless458().unwrap();println!("CONT1110_STAGE,checkpoint,base={base},step={step}");native.compact_obsolete_generations_rowless456().unwrap();drop(native);
++        native=open();verify(&native,&states);
++        println!("CONT1110_STAGE,cold_read,base={base},step={step}");
++    }
++    let final_head=native.snapshot().unwrap();
++    assert!(!final_head.physical_direct_root().relation(relation).unwrap().occurrence().has_explicit_occurrence_order1106());
++    cont1089_verify_semantic_oracle(final_head.root(),registry);
++    println!("CONT1110_DURABLE_HISTORY,base={base},endpoints={},cold_compacted,PASS",states.len());
++}
+--- a/crates/kernel-query/src/lib.rs
++++ b/crates/kernel-query/src/lib.rs
+@@ -70,7 +70,7 @@
+     SourcePlanFactorCountWitness699, SourceMultiRootFactorCountWitness702,
+     SourceCountExactSumFactorWitness705, SourceTypedGraphReplay710,
+     SourceQuotientMassReplay711, SourceQuotientOperatorReplay712, SourceQuotientOperatorNode712,
+-    SourceOccurrenceValueWitness713, SourceCarrierLineage714, SourceCarrierOrder715, SourceCarrierEndpoint1053, SourceCarrierOverlay1053,
++    SourceOccurrenceValueWitness713, SourceCarrierLineage714, SourceCarrierOrder715, SourceCarrierEndpoint1053, SourceCarrierOverlay1053, SourceHistoricalOrder1110,
+ };
+ use projection::{project_row, project_rows};
+ use relation_oracles::{
+--- a/crates/kernel-query/src/maintained_plan.rs
++++ b/crates/kernel-query/src/maintained_plan.rs
+@@ -62,7 +62,7 @@
+ pub use source_quotient_operator712::{SourceQuotientOperatorReplay712, SourceQuotientOperatorNode712};
+ pub use source_occurrence_values713::SourceOccurrenceValueWitness713;
+ pub use source_carrier_lineage714::SourceCarrierLineage714;
+-pub use source_carrier_endpoint1053::{SourceCarrierEndpoint1053, SourceCarrierOverlay1053};
++pub use source_carrier_endpoint1053::{SourceCarrierEndpoint1053, SourceCarrierOverlay1053, SourceHistoricalOrder1110};
+ pub use source_carrier_order715::SourceCarrierOrder715;
+ 
+ #[cfg(debug_assertions)]
+--- a/crates/kernel-query/src/maintained_plan/source_carrier_endpoint1053.rs
++++ b/crates/kernel-query/src/maintained_plan/source_carrier_endpoint1053.rs
+@@ -187,6 +187,95 @@
+     }
+ }
+ 
++/// Sparse restoration order over an immutable HEAD. Every restored identity
++/// belongs to exactly one predecessor forest. Existing rows retain their B1
++/// order; no historical rank catalog, physical root, or row copy is built.
++#[derive(Debug)]
++pub struct SourceHistoricalOrder1110 {
++    groups: Vec<(Option<StableRowHandle>, StableRowHandle), HistoryAllocation>,
++}
++
++impl SourceHistoricalOrder1110 {
++    /// Every new source deletion carries a B1 predecessor. The explicit marker
++    /// is essential when a cold HEAD contains only a monotone subsequence of
++    /// an originally nonmonotone epoch. Missing authority fails closed.
++    pub fn required1110(head: &crate::RelationBaseWitness, newest_first: &[CarrierCommitEffect]) -> Option<bool> {
++        let mut explicit = head.has_explicit_occurrence_order1106();
++        for effect in newest_first {
++            for mutation in effect.mutations() {
++                if let CarrierMutation::Delete { source, .. } = mutation
++                    && source.owner == CarrierOwner::Relation(head.relation()) {
++                    explicit |= effect.delete_order_for1110(*source)?.explicit;
++                }
++            }
++        }
++        Some(explicit)
++    }
++
++    pub fn certify1110(
++        head: &crate::RelationBaseWitness, endpoint: &SourceCarrierOverlay1053<'_>,
++        newest_first: &[CarrierCommitEffect],
++    ) -> Option<Self> {
++        let _phase = cfmd_allocator::AllocationPhase::start("cont1110_sparse_restore_order");
++        let mut restored = Scratch::new_in(HistoryScratchAllocation);
++        restored.extend(endpoint.changes().filter_map(|(h, row)|
++            (row.is_some() && !head.contains_occurrence_handle1056(h)).then_some(h)));
++        let mut seen = Scratch::new_in(HistoryScratchAllocation);
++        seen.resize(restored.len(), false);
++        let mut edges = Scratch::new_in(HistoryScratchAllocation);
++        for (edge, effect) in newest_first.iter().enumerate() {
++            for mutation in effect.mutations() {
++                let CarrierMutation::Delete { source, .. } = mutation else { continue; };
++                if source.owner != CarrierOwner::Relation(head.relation()) { continue; }
++                let Ok(index) = restored.binary_search(&source.occurrence) else { continue; };
++                let proof = effect.delete_order_for1110(*source)?;
++                if std::mem::replace(&mut seen[index], true) { return None; }
++                edges.push((proof.predecessor, std::cmp::Reverse(edge), source.occurrence));
++            }
++        }
++        if seen.iter().any(|&present| !present) { return None; }
++        // Undoing a deletion inserts immediately after its then-live predecessor.
++        // Siblings deleted earlier in forward time precede later deletions.
++        edges.sort_unstable();
++        if edges.windows(2).any(|pair| pair[0].0 == pair[1].0 && pair[0].1 == pair[1].1) { return None; }
++        let children = |anchor| {
++            let lo = edges.partition_point(|entry| entry.0 < anchor);
++            let hi = edges.partition_point(|entry| entry.0 <= anchor);
++            &edges[lo..hi]
++        };
++        let mut groups = Vec::with_capacity_in(restored.len(), HistoryAllocation);
++        let mut stack = Scratch::new_in(HistoryScratchAllocation);
++        for siblings in edges.chunk_by(|a, b| a.0 == b.0) {
++            let anchor = siblings[0].0;
++            if let Some(handle) = anchor {
++                if restored.binary_search(&handle).is_ok() { continue; }
++                if !head.contains_occurrence_handle1056(handle)
++                    || endpoint.changes.binary_search_by_key(&handle, |(h, _)| *h)
++                        .ok().is_some_and(|i| endpoint.changes[i].1.is_none()) { return None; }
++            }
++            stack.extend(siblings.iter().rev().map(|entry| entry.2));
++            while let Some(handle) = stack.pop() {
++                groups.push((anchor, handle));
++                stack.extend(children(Some(handle)).iter().rev().map(|entry| entry.2));
++            }
++        }
++        // Each child has exactly one parent. A cycle cannot be reached from a
++        // valid root and is therefore rejected by exact coverage.
++        if groups.len() != restored.len() { return None; }
++        Some(Self { groups })
++    }
++
++    pub fn after1110(&self, anchor: Option<StableRowHandle>) -> impl Iterator<Item=StableRowHandle> + '_ {
++        let lo = self.groups.partition_point(|entry| entry.0 < anchor);
++        let hi = self.groups.partition_point(|entry| entry.0 <= anchor);
++        self.groups[lo..hi].iter().map(|entry| entry.1)
++    }
++
++    pub fn placements1110(&self) -> impl Iterator<Item=(Option<StableRowHandle>, StableRowHandle, usize)> + '_ {
++        self.groups.iter().enumerate().map(|(i, &(anchor, child))| (anchor, child, i + 1))
++    }
++}
++
+ /// The same sparse replay over a fully bound witness, for callers that already
+ /// own one. The historical runtime uses the overlay with its direct B1 reader.
+ pub struct SourceCarrierEndpoint1053<'a> {
+@@ -335,4 +424,85 @@
+         let forged=edge(relation,3,4,5);
+         assert!(SourceCarrierEndpoint1053::reverse_from_committed_chain(&high,target,&[forged]).is_none());
+     }
+-}
++
++    #[test]
++    fn cont1110_sparse_predecessor_forest_matches_exact_vector_oracle() {
++        use kernel_semantics::CarrierDeleteOrder1110;
++        let (relation, ctx, reg) = fixture();
++        let ty = RelExpr::Scan(relation).typecheck(&ctx, &reg).unwrap();
++        let mut seed = 0xb48f_f2ae_a50b_c239_u64;
++        let mut random = || { seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17; seed };
++        let payload = |slot: usize, rev: usize| vec![Value::Text(format!("row-{slot}-{rev}").into())];
++        let mut checked = 0;
++        let mut collapsed = 0;
++        for case in 0..512 {
++            let mut slots = (0..12).collect::<Vec<_>>();
++            for i in (1..slots.len()).rev() { slots.swap(i, random() as usize % (i + 1)); }
++            let mut live = slots.into_iter().map(|slot| (handle(slot), payload(slot, 0))).collect::<Vec<_>>();
++            let mut frontier = 12;
++            let mut states = vec![live.clone()];
++            let mut effects = Vec::new();
++            for revision in 1..=7 {
++                let r0 = RevisionId::new(revision as u64);
++                let r1 = RevisionId::new(revision as u64 + 1);
++                let mut mutations = Vec::new();
++                let mut order = Vec::new_in(cfmd_allocator::MetadataAllocation);
++                let mut next = Vec::new();
++                let explicit = live.windows(2).any(|pair| pair[0].0 > pair[1].0);
++                for (i, (h, row)) in live.iter().enumerate() {
++                    let old = || Arc::new(Carrier::new_relation_occurrence(relation, Arc::new(row.clone()),r0,*h,Arc::from([])));
++                    let source = SourceOccurrenceHandle::new(r0,CarrierOwner::Relation(relation),*h);
++                    match random() % 5 {
++                        0 | 1 => {
++                            mutations.push(CarrierMutation::Delete{source,old:old()});
++                            order.push(CarrierDeleteOrder1110 {source, predecessor:i.checked_sub(1).map(|p|live[p].0), explicit});
++                        },
++                        2 => {
++                            let value = payload(h.slot,revision);
++                            mutations.push(CarrierMutation::Update{source,old:old(),new:Arc::new(Carrier::new_relation_occurrence(relation,Arc::new(value.clone()),r1,*h,Arc::from([])))});
++                            next.push((*h,value));
++                        },
++                        _ => next.push((*h,row.clone())),
++                    }
++                }
++                for _ in 0..(random()%4) {
++                    let h=handle(frontier); frontier+=1;
++                    let value=payload(h.slot,revision);
++                    mutations.push(CarrierMutation::Create{new:Arc::new(Carrier::new_relation_occurrence(relation,Arc::new(value.clone()),r1,h,Arc::from([])))});
++                    next.push((h,value));
++                }
++                // The mutation vector is not a logical order proof.
++                for i in (1..mutations.len()).rev() { mutations.swap(i,random() as usize%(i+1)); }
++                effects.push(CarrierCommitEffect::new(r0,r1,mutations).with_delete_order1110(order).unwrap());
++                live=next; states.push(live.clone());
++            }
++            let handles=live.iter().map(|(h,_)|*h).collect::<Vec<_>>();
++            let rows=live.iter().map(|(_,r)|r.clone()).collect::<Vec<_>>();
++            let head=RelationBaseWitness::build_with_occurrence_frontier719(RevisionId::new(8),relation,&rows,&handles,frontier,ty.clone(),&ctx,&reg,None).unwrap();
++            let by_id=live.iter().map(|(h,row)|(*h,row)).collect::<std::collections::BTreeMap<_,_>>();
++            for target in 0..7 {
++                let chain=effects[target..].iter().rev().cloned().collect::<Vec<_>>();
++                let endpoint=SourceCarrierOverlay1053::reverse_from_admitted_chain1056(&head, |h|Some(by_id.get(&h).map(|r|Cow::Borrowed(r.as_slice()))), RevisionId::new(target as u64+1),&chain).unwrap();
++                let required=SourceHistoricalOrder1110::required1110(&head,&chain).unwrap();
++                if required && !head.has_explicit_occurrence_order1106() { collapsed+=1; }
++                let order=SourceHistoricalOrder1110::certify1110(&head,&endpoint,&chain).unwrap();
++                let edits=endpoint.changes().collect::<std::collections::BTreeMap<_,_>>();
++                let mut actual=Vec::new();
++                let emit_restored=|anchor,actual:&mut Vec<(StableRowHandle,Row)>| {
++                    for h in order.after1110(anchor) { actual.push((h,edits[&h].unwrap().clone())); }
++                };
++                emit_restored(None,&mut actual);
++                for (h,row) in &live {
++                    match edits.get(h) { Some(Some(r)) => actual.push((*h,(*r).clone())), Some(None)=>{}, None=>actual.push((*h,row.clone())) }
++                    emit_restored(Some(*h),&mut actual);
++                }
++                assert_eq!(actual,states[target],"case {case} target {target}");
++                assert_eq!(actual.len(),endpoint.len());
++                checked+=1;
++            }
++        }
++        assert!(collapsed>0);
++        println!("CONT1110_ORDER_ORACLE,checked={checked},cold_collapsed={collapsed},PASS");
++    }
++
++}
+--- a/crates/kernel-semantics/Cargo.toml
++++ b/crates/kernel-semantics/Cargo.toml
+@@ -5,6 +5,7 @@
+ license.workspace = true
+ 
+ [dependencies]
++cfmd-allocator = { path = "../cfmd-allocator" }
+ kernel-grounded-closure = { path = "../kernel-grounded-closure" }
+ kernel-model = { path = "../kernel-model" }
+ kernel-persistent = { path = "../kernel-persistent" }
+--- a/crates/kernel-semantics/src/carrier_effect.rs
++++ b/crates/kernel-semantics/src/carrier_effect.rs
+@@ -81,12 +81,22 @@
+     }
+ }
+ 
++/// Immediate predecessor in the admitted source B1 order, before any edit
++/// of this edge. The marker survives a cold collapse to monotone live order.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub struct CarrierDeleteOrder1110 {
++    pub source: SourceOccurrenceHandle,
++    pub predecessor: Option<StableRowHandle>,
++    pub explicit: bool,
++}
++
+ /// One certified Revision transition expressed in the single Carrier domain.
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ pub struct CarrierCommitEffect {
+     source_revision: RevisionId,
+     target_revision: RevisionId,
+     mutations: Arc<[CarrierMutation]>,
++    delete_order: Option<Arc<Vec<CarrierDeleteOrder1110, cfmd_allocator::MetadataAllocation>>>,
+ }
+ 
+ impl CarrierCommitEffect {
+@@ -100,6 +110,7 @@
+             source_revision,
+             target_revision,
+             mutations: mutations.into(),
++            delete_order: None,
+         }
+     }
+ 
+@@ -116,6 +127,38 @@
+     #[must_use]
+     pub fn mutations(&self) -> &[CarrierMutation] {
+         &self.mutations
++    }
++
++    /// The durable publisher enriches the submitted intent with source-issued order.
++    pub fn matches_submitted_intent1110(&self, submitted: &Self) -> bool {
++        self.source_revision == submitted.source_revision
++            && self.target_revision == submitted.target_revision
++            && self.mutations == submitted.mutations
++            && (submitted.delete_order1110().is_empty() || self.delete_order1110() == submitted.delete_order1110())
++    }
++
++    pub fn delete_order1110(&self) -> &[CarrierDeleteOrder1110] {
++        self.delete_order.as_ref().map_or(&[], |entries| entries.as_slice())
++    }
++
++    pub fn delete_order_for1110(&self, source: SourceOccurrenceHandle) -> Option<&CarrierDeleteOrder1110> {
++        let entries = self.delete_order1110();
++        entries.binary_search_by_key(&source, |proof| proof.source).ok().map(|i| &entries[i])
++    }
++
++    /// Shape admission only. The source B1 issuer verifies the actual predecessor.
++    pub fn with_delete_order1110(mut self, mut order: Vec<CarrierDeleteOrder1110, cfmd_allocator::MetadataAllocation>) -> Option<Self> {
++        if order.is_empty() { self.delete_order = None; return Some(self); }
++        order.sort_unstable_by_key(|proof| proof.source);
++        if order.windows(2).any(|pair| pair[0].source == pair[1].source)
++            || order.iter().any(|proof| proof.source.revision != self.source_revision
++                || !matches!(proof.source.owner, CarrierOwner::Relation(_))
++                || proof.predecessor == Some(proof.source.occurrence)) { return None; }
++        let matched = self.mutations.iter().filter(|mutation| matches!(mutation,
++            CarrierMutation::Delete { source, .. } if order.binary_search_by_key(source, |proof| proof.source).is_ok())).count();
++        if matched != order.len() { return None; }
++        self.delete_order = Some(Arc::new(order));
++        Some(self)
+     }
+ 
+     #[must_use]

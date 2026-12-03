@@ -1,0 +1,6 @@
+test tests::cont1099_gamma_rules_changed_passthrough_retry ... ok
+test tests::cont1099_gamma_rules_changed_rowlocal_retry ... ok
+CONT1099_RULE_LEASE,1,4096,PASS
+CONT1099_RULE_LEASE,2,4096,PASS
+test tests::cont1099_target_rule_rejection_releases_positive_credit_lease ... ok
+test result: ok. 4 passed; 0 failed; 1 ignored; 0 measured; 1072 filtered out; finished in 4.40s

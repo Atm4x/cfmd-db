@@ -1,0 +1,10 @@
+[package]
+name = "cfmd-cont883-bulk-bench"
+version = "0.1.0"
+edition = "2024"
+
+[workspace]
+
+[dependencies]
+kernel-persistent = { path = "../../crates/kernel-persistent" }
+cfmd-cont883-prod-baseline = { path = "../cfmd_cont883_prod_baseline" }

@@ -1,0 +1,180 @@
+{
+  "rust": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+  "exits": {
+    "profile-domains": 0,
+    "reg-cont1127": 0,
+    "reg-cont1117": 0,
+    "check": 0,
+    "reg-cont1126": 0,
+    "reg-cont416": 0,
+    "target": 0,
+    "reg-cont1116": 0,
+    "patch": 0,
+    "reg-cont415": 0,
+    "profile-strace": 0,
+    "reg-cont1118": 0,
+    "reg-cont1112": 0,
+    "clean-metadata": 0,
+    "reg-cont1125": 0,
+    "reg-cont1124": 0,
+    "reg-cont873": 0,
+    "reg-cont1107": 0,
+    "reg-cont877": 0,
+    "reg-cont1128": 0,
+    "reg-cont1120": 0,
+    "nary-rnd": 0,
+    "reg-cont875": 0,
+    "visible-profile-print": 0,
+    "visible-profile-record": 0,
+    "reg-cont1123": 0,
+    "reg-cont1119": 0,
+    "reg-cont722_query_union_historical": 0,
+    "reg-cont460": 0,
+    "release": 143,
+    "profile-print": 0,
+    "final-target": 0,
+    "group": 0,
+    "finalbuild": 0,
+    "profile-heaptrack": 0,
+    "reg-cont1121": 0,
+    "reg-cont1122": 0,
+    "alltargets": 0,
+    "reg-cont876": 0,
+    "reg-ordered_view": 0,
+    "reg-cont1098": 0,
+    "reg-cont879": 0
+  },
+  "regressions": [
+    [
+      "cont1098",
+      0,
+      "ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1198 filtered out; finished in 0.32s"
+    ],
+    [
+      "cont1107",
+      0,
+      "ok. 6 passed; 0 failed; 0 ignored; 0 measured; 1194 filtered out; finished in 14.05s"
+    ],
+    [
+      "cont1112",
+      0,
+      "ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1198 filtered out; finished in 12.48s"
+    ],
+    [
+      "cont1116",
+      0,
+      "ok. 4 passed; 0 failed; 0 ignored; 0 measured; 1196 filtered out; finished in 5.32s"
+    ],
+    [
+      "cont1117",
+      0,
+      "ok. 3 passed; 0 failed; 0 ignored; 0 measured; 1197 filtered out; finished in 9.10s"
+    ],
+    [
+      "cont1118",
+      0,
+      "ok. 5 passed; 0 failed; 0 ignored; 0 measured; 1195 filtered out; finished in 23.59s"
+    ],
+    [
+      "cont1119",
+      0,
+      "ok. 6 passed; 0 failed; 0 ignored; 0 measured; 1194 filtered out; finished in 47.48s"
+    ],
+    [
+      "cont1120",
+      0,
+      "ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1198 filtered out; finished in 17.82s"
+    ],
+    [
+      "cont1121",
+      0,
+      "ok. 4 passed; 0 failed; 0 ignored; 0 measured; 1196 filtered out; finished in 22.90s"
+    ],
+    [
+      "cont1122",
+      0,
+      "ok. 5 passed; 0 failed; 0 ignored; 0 measured; 1195 filtered out; finished in 10.77s"
+    ],
+    [
+      "cont1123",
+      0,
+      "ok. 4 passed; 0 failed; 0 ignored; 0 measured; 1196 filtered out; finished in 38.95s"
+    ],
+    [
+      "cont1124",
+      0,
+      "ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1198 filtered out; finished in 1.33s"
+    ],
+    [
+      "cont1125",
+      0,
+      "ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1198 filtered out; finished in 38.77s"
+    ],
+    [
+      "cont1126",
+      0,
+      "ok. 7 passed; 0 failed; 0 ignored; 0 measured; 1193 filtered out; finished in 7.31s"
+    ],
+    [
+      "cont1127",
+      0,
+      "ok. 7 passed; 0 failed; 0 ignored; 0 measured; 1193 filtered out; finished in 6.48s"
+    ],
+    [
+      "cont1128",
+      0,
+      "ok. 16 passed; 0 failed; 0 ignored; 0 measured; 1184 filtered out; finished in 14.70s"
+    ],
+    [
+      "cont415",
+      0,
+      "ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1199 filtered out; finished in 0.00s"
+    ],
+    [
+      "cont416",
+      0,
+      "ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1199 filtered out; finished in 0.02s"
+    ],
+    [
+      "cont460",
+      0,
+      "ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1199 filtered out; finished in 22.10s"
+    ],
+    [
+      "cont722_query_union_historical",
+      0,
+      "ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1199 filtered out; finished in 0.34s"
+    ],
+    [
+      "cont873",
+      0,
+      "ok. 3 passed; 0 failed; 0 ignored; 0 measured; 1197 filtered out; finished in 0.00s"
+    ],
+    [
+      "cont875",
+      0,
+      "ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1198 filtered out; finished in 0.00s"
+    ],
+    [
+      "cont876",
+      0,
+      "ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1198 filtered out; finished in 0.00s"
+    ],
+    [
+      "cont877",
+      0,
+      "ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1199 filtered out; finished in 0.28s"
+    ],
+    [
+      "cont879",
+      0,
+      "ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1199 filtered out; finished in 0.00s"
+    ],
+    [
+      "ordered_view",
+      0,
+      "ok. 7 passed; 0 failed; 0 ignored; 0 measured; 1193 filtered out; finished in 0.03s"
+    ]
+  ],
+  "incomplete_release": true
+}

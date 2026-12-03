@@ -8,7 +8,7 @@ use std::{
 };
 
 use cfmd_runtime::{
-    Database, EquivalenceId, InProcessPublicationNotifier, PrimitiveEquivalence,
+    FullRevisionDatabase as Database, EquivalenceId, InProcessPublicationNotifier, PrimitiveEquivalence,
     PublicationNotifier, Query, RelationId, RelationSchema, Schema, TransactionId, Type, Value,
 };
 

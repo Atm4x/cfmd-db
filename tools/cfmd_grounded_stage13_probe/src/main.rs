@@ -1,0 +1,555 @@
+use cfmd_grounded_stage12_baseline as old;
+use kernel_grounded_closure as now;
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
+use std::hint::black_box;
+use std::sync::atomic::{AtomicIsize, Ordering};
+use std::time::Instant;
+
+struct CounterAlloc;
+thread_local! {
+    static ENABLED: Cell<bool> = const { Cell::new(false) };
+    static ALLOCS: Cell<u64> = const { Cell::new(0) };
+    static REALLOCS: Cell<u64> = const { Cell::new(0) };
+    static BYTES: Cell<u64> = const { Cell::new(0) };
+}
+#[cfg(not(feature = "raw"))]
+#[global_allocator]
+static ALLOC: CounterAlloc = CounterAlloc;
+static LIVE: AtomicIsize = AtomicIsize::new(0);
+static PEAK: AtomicIsize = AtomicIsize::new(0);
+fn account(delta: isize) {
+    let current = LIVE.fetch_add(delta, Ordering::Relaxed) + delta;
+    PEAK.fetch_max(current, Ordering::Relaxed);
+}
+unsafe impl GlobalAlloc for CounterAlloc {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        if ENABLED.try_with(Cell::get).unwrap_or(false) {
+            ALLOCS.with(|x| x.set(x.get() + 1));
+            BYTES.with(|x| x.set(x.get() + layout.size() as u64));
+        }
+        let ptr = unsafe { System.alloc(layout) };
+        if !ptr.is_null() {
+            account(layout.size() as isize);
+        }
+        ptr
+    }
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        account(-(layout.size() as isize));
+        unsafe { System.dealloc(ptr, layout) }
+    }
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        if ENABLED.try_with(Cell::get).unwrap_or(false) {
+            REALLOCS.with(|x| x.set(x.get() + 1));
+            BYTES.with(|x| x.set(x.get() + size as u64));
+        }
+        let result = unsafe { System.realloc(ptr, layout, size) };
+        if !result.is_null() {
+            account(size as isize - layout.size() as isize);
+        }
+        result
+    }
+}
+#[derive(Copy, Clone, Default)]
+struct Sample {
+    ns: u128,
+    allocs: u64,
+    reallocs: u64,
+    bytes: u64,
+    peak_extra: usize,
+}
+fn measure<R>(f: impl FnOnce() -> R) -> (R, Sample) {
+    ALLOCS.with(|x| x.set(0));
+    REALLOCS.with(|x| x.set(0));
+    BYTES.with(|x| x.set(0));
+    let initial_live = LIVE.load(Ordering::Relaxed);
+    PEAK.store(initial_live, Ordering::Relaxed);
+    let start = Instant::now();
+    ENABLED.with(|x| x.set(true));
+    let result = black_box(f());
+    ENABLED.with(|x| x.set(false));
+    (
+        result,
+        Sample {
+            ns: start.elapsed().as_nanos(),
+            allocs: ALLOCS.with(Cell::get),
+            reallocs: REALLOCS.with(Cell::get),
+            bytes: BYTES.with(Cell::get),
+            peak_extra: PEAK.load(Ordering::Relaxed).saturating_sub(initial_live) as usize,
+        },
+    )
+}
+struct Rng(u64);
+impl Rng {
+    fn next(&mut self) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0 as usize
+    }
+    fn range(&mut self, n: usize) -> usize {
+        if n == 0 { 0 } else { self.next() % n }
+    }
+}
+#[derive(Clone)]
+struct Rule {
+    head: usize,
+    body: Vec<usize>,
+    enabled: bool,
+}
+#[derive(Clone)]
+struct Fixture {
+    atoms: usize,
+    seeds: Vec<usize>,
+    rules: Vec<Rule>,
+}
+fn fixture(rng: &mut Rng, n: usize) -> Fixture {
+    let mut rules = Vec::with_capacity(n * 2);
+    for _ in 0..n * 2 {
+        let h = rng.range(n);
+        let len = rng.range(5);
+        let body = (0..len).map(|_| rng.range(n)).collect();
+        rules.push(Rule {
+            head: h,
+            body,
+            enabled: rng.range(4) != 0,
+        });
+    }
+    Fixture {
+        atoms: n,
+        seeds: (0..n).filter(|&i| i % 7 == 0).collect(),
+        rules,
+    }
+}
+fn old_prog(f: &Fixture) -> old::GroundedProgram {
+    old::GroundedProgram::new(
+        f.atoms,
+        f.seeds.iter().copied().map(old::GroundedAtomId::new),
+        f.rules
+            .iter()
+            .map(|r| {
+                if r.enabled {
+                    old::GroundedRule::new(
+                        r.body.iter().copied().map(old::GroundedAtomId::new),
+                        old::GroundedAtomId::new(r.head),
+                    )
+                } else {
+                    old::GroundedRule::disabled(
+                        r.body.iter().copied().map(old::GroundedAtomId::new),
+                        old::GroundedAtomId::new(r.head),
+                    )
+                }
+            })
+            .collect(),
+    )
+    .unwrap()
+}
+fn now_prog(f: &Fixture) -> now::GroundedProgram {
+    now::GroundedProgram::new(
+        f.atoms,
+        f.seeds.iter().copied().map(now::GroundedAtomId::new),
+        f.rules
+            .iter()
+            .map(|r| {
+                if r.enabled {
+                    now::GroundedRule::new(
+                        r.body.iter().copied().map(now::GroundedAtomId::new),
+                        now::GroundedAtomId::new(r.head),
+                    )
+                } else {
+                    now::GroundedRule::disabled(
+                        r.body.iter().copied().map(now::GroundedAtomId::new),
+                        now::GroundedAtomId::new(r.head),
+                    )
+                }
+            })
+            .collect(),
+    )
+    .unwrap()
+}
+fn compare(a: &old::GroundedMaintenance, b: &now::GroundedMaintenance, case: usize, step: usize) {
+    let n = b.program().atom_count();
+    assert_eq!(
+        a.program().atom_count(),
+        n,
+        "atom_count case={case} step={step}"
+    );
+    assert_eq!(
+        format!("{:?}", old::check(a.program(), a.certificate())),
+        "Ok(())",
+        "baseline invalid case={case} step={step}"
+    );
+    assert_eq!(
+        now::check(b.program(), b.certificate()),
+        Ok(()),
+        "candidate invalid case={case} step={step}"
+    );
+    let f = now::solve(b.program()).0;
+    for i in 0..n {
+        let ai = old::GroundedAtomId::new(i);
+        let bi = now::GroundedAtomId::new(i);
+        assert_eq!(
+            a.certificate().is_live(ai),
+            b.certificate().is_live(bi),
+            "old-vs-new live case={case} step={step} atom={i}"
+        );
+        assert_eq!(
+            b.certificate().is_live(bi),
+            f.is_live(bi),
+            "oracle live case={case} step={step} atom={i}"
+        );
+        assert_eq!(
+            a.certificate().rank(ai),
+            b.certificate().rank(bi),
+            "rank case={case} step={step} atom={i}"
+        );
+        assert_eq!(
+            format!("{:?}", a.certificate().witness(ai)),
+            format!("{:?}", b.certificate().witness(bi)),
+            "witness case={case} step={step} atom={i}"
+        );
+    }
+}
+fn verify() {
+    let mut rng = Rng(0xA14B5EEED1337);
+    let mut steps = 0;
+    let mut patches = 0;
+    let mut snapshots = 0;
+    for case in 0..1200 {
+        let n = 2 + rng.range(45);
+        let f = fixture(&mut rng, n);
+        let mut a = old::GroundedMaintenance::new(old_prog(&f)).unwrap();
+        let mut b = now::GroundedMaintenance::new(now_prog(&f)).unwrap();
+        for step in 0..55 {
+            let previous_program = b.program().clone();
+            let previous_certificate = b.certificate().clone();
+            if step % 9 == 0 {
+                let old_atoms = b.program().atom_count();
+                let old_rules = b.program().rules().len();
+                let add_n = rng.range(3);
+                let future_n = old_atoms + add_n;
+                let mut pa = old::GroundedStructuralPatch {
+                    append_atoms: add_n,
+                    ..Default::default()
+                };
+                let mut pb = now::GroundedStructuralPatch {
+                    append_atoms: add_n,
+                    ..Default::default()
+                };
+                for _ in 0..1 + rng.range(3) {
+                    let head = rng.range(future_n);
+                    let body = (0..rng.range(4))
+                        .map(|_| rng.range(future_n))
+                        .collect::<Vec<_>>();
+                    let enabled = rng.range(4) != 0;
+                    pa.append_rules.push(if enabled {
+                        old::GroundedRule::new(
+                            body.iter().copied().map(old::GroundedAtomId::new),
+                            old::GroundedAtomId::new(head),
+                        )
+                    } else {
+                        old::GroundedRule::disabled(
+                            body.iter().copied().map(old::GroundedAtomId::new),
+                            old::GroundedAtomId::new(head),
+                        )
+                    });
+                    pb.append_rules.push(if enabled {
+                        now::GroundedRule::new(
+                            body.iter().copied().map(now::GroundedAtomId::new),
+                            now::GroundedAtomId::new(head),
+                        )
+                    } else {
+                        now::GroundedRule::disabled(
+                            body.iter().copied().map(now::GroundedAtomId::new),
+                            now::GroundedAtomId::new(head),
+                        )
+                    });
+                }
+                if old_rules > 0 && rng.range(2) == 0 {
+                    let rid = rng.range(old_rules);
+                    pa.disable_rules.push(old::GroundedRuleId::new(rid));
+                    pb.disable_rules.push(now::GroundedRuleId::new(rid));
+                }
+                if rng.range(2) == 0 {
+                    let atom = rng.range(future_n);
+                    pa.add_seeds.push(old::GroundedAtomId::new(atom));
+                    pb.add_seeds.push(now::GroundedAtomId::new(atom));
+                }
+                let (s1, r1) = a.apply_structural_patch(pa).unwrap();
+                let (s2, r2) = b.apply_structural_patch(pb).unwrap();
+                assert_eq!(
+                    format!("{s1:?}"),
+                    format!("{s2:?}"),
+                    "patch stats case={case} step={step}"
+                );
+                assert_eq!(r1.len(), r2.len());
+                patches += 1;
+            } else {
+                let n = b.program().atom_count();
+                let m = b.program().rules().len();
+                let mut ua = old::GroundedUpdate::default();
+                let mut ub = now::GroundedUpdate::default();
+                for _ in 0..2 {
+                    let atom = rng.range(n);
+                    if rng.range(2) == 0 {
+                        ua.add_seeds.push(old::GroundedAtomId::new(atom));
+                        ub.add_seeds.push(now::GroundedAtomId::new(atom));
+                    } else {
+                        ua.remove_seeds.push(old::GroundedAtomId::new(atom));
+                        ub.remove_seeds.push(now::GroundedAtomId::new(atom));
+                    }
+                }
+                for _ in 0..2 {
+                    let rid = rng.range(m);
+                    if rng.range(2) == 0 {
+                        ua.enable_rules.push(old::GroundedRuleId::new(rid));
+                        ub.enable_rules.push(now::GroundedRuleId::new(rid));
+                    } else {
+                        ua.disable_rules.push(old::GroundedRuleId::new(rid));
+                        ub.disable_rules.push(now::GroundedRuleId::new(rid));
+                    }
+                }
+                let s1 = a.apply_update(&ua).unwrap();
+                let s2 = b.apply_update(&ub).unwrap();
+                assert_eq!(
+                    format!("{s1:?}"),
+                    format!("{s2:?}"),
+                    "update stats case={case} step={step}"
+                );
+            }
+            compare(&a, &b, case, step);
+            assert_eq!(
+                now::check(&previous_program, &previous_certificate),
+                Ok(()),
+                "COW corrupted case={case} step={step}"
+            );
+            steps += 1;
+            snapshots += 1;
+        }
+    }
+    println!(
+        "STAGE13_VERIFY_SMALL PASS states={steps} structural_patches={patches} cow_snapshots={snapshots} exact_witness_rank_stats_and_full_live_oracle=PASS"
+    );
+}
+fn workload(name: &str, n: usize) -> Fixture {
+    let mut rules = vec![];
+    match name {
+        "chain" => {
+            for i in 1..n {
+                rules.push(Rule {
+                    head: i,
+                    body: vec![i - 1],
+                    enabled: true,
+                });
+            }
+        }
+        "fanout" => {
+            for i in 1..n {
+                rules.push(Rule {
+                    head: i,
+                    body: vec![0],
+                    enabled: true,
+                });
+            }
+        }
+        "dense8" => {
+            for i in 1..n {
+                for j in 0..i.min(8) {
+                    rules.push(Rule {
+                        head: i,
+                        body: vec![i - 1 - j],
+                        enabled: true,
+                    });
+                }
+            }
+        }
+        "cycle" => {
+            for i in 1..n {
+                rules.push(Rule {
+                    head: (i + 1) % n,
+                    body: vec![i],
+                    enabled: true,
+                });
+            }
+        }
+        _ => panic!("bad scenario"),
+    }
+    Fixture {
+        atoms: n,
+        seeds: vec![0],
+        rules,
+    }
+}
+fn quantile(samples: &[Sample], q: usize) -> u128 {
+    let mut s = samples.iter().map(|x| x.ns).collect::<Vec<_>>();
+    s.sort_unstable();
+    s[(s.len() - 1) * q / 100]
+}
+fn summarize(s: &[Sample]) -> (u128, u128, u128, u64, u64, usize) {
+    let sum_alloc = s.iter().map(|x| x.allocs + x.reallocs).sum::<u64>();
+    let sum_bytes = s.iter().map(|x| x.bytes).sum::<u64>();
+    let peak = s.iter().map(|x| x.peak_extra).max().unwrap_or(0);
+    (
+        quantile(s, 50),
+        quantile(s, 95),
+        quantile(s, 99),
+        sum_alloc,
+        sum_bytes,
+        peak,
+    )
+}
+fn bench() {
+    println!(
+        "scenario,n,stage11_p50_ns,stage11_p50_ns,stage11_p95_ns,stage11_p95_ns,stage11_p99_ns,stage11_p99_ns,stage11_alloc_calls,stage11_alloc_calls,stage11_requested_bytes,stage11_requested_bytes,stage11_peak_extra_bytes,stage11_peak_extra_bytes"
+    );
+    for name in ["chain", "fanout", "dense8", "cycle"] {
+        for n in [128, 512] {
+            let f = workload(name, n);
+            let mut a = old::GroundedMaintenance::new(old_prog(&f)).unwrap();
+            let mut b = now::GroundedMaintenance::new(now_prog(&f)).unwrap();
+            let mut aa = vec![];
+            let mut bb = vec![];
+            for step in 0..120 {
+                let rid = if name == "dense8" { 0 } else { 0 };
+                let mut ua = old::GroundedUpdate::default();
+                let mut ub = now::GroundedUpdate::default();
+                if step % 2 == 0 {
+                    ua.disable_rules.push(old::GroundedRuleId::new(rid));
+                    ub.disable_rules.push(now::GroundedRuleId::new(rid));
+                } else {
+                    ua.enable_rules.push(old::GroundedRuleId::new(rid));
+                    ub.enable_rules.push(now::GroundedRuleId::new(rid));
+                }
+                if step % 2 == 0 {
+                    let (_, x) = measure(|| a.apply_update(black_box(&ua)).unwrap());
+                    aa.push(x);
+                    let (_, x) = measure(|| b.apply_update(black_box(&ub)).unwrap());
+                    bb.push(x);
+                } else {
+                    let (_, x) = measure(|| b.apply_update(black_box(&ub)).unwrap());
+                    bb.push(x);
+                    let (_, x) = measure(|| a.apply_update(black_box(&ua)).unwrap());
+                    aa.push(x);
+                }
+                if step % 12 == 0 {
+                    compare(&a, &b, n, step)
+                }
+            }
+            let x = summarize(&aa);
+            let y = summarize(&bb);
+            println!(
+                "{name},{n},{},{},{},{},{},{},{},{},{},{},{},{}",
+                x.0, y.0, x.1, y.1, x.2, y.2, x.3, y.3, x.4, y.4, x.5, y.5
+            );
+        }
+    }
+}
+
+fn sparse_fixture(n: usize, length: usize, seed: usize) -> Fixture {
+    let mut rules = Vec::with_capacity(n + length);
+    for i in 0..n {
+        rules.push(Rule { head: i, body: vec![i], enabled: true });
+    }
+    for i in 1..length {
+        rules.push(Rule { head: seed + i, body: vec![seed + i - 1], enabled: true });
+    }
+    Fixture { atoms: n, seeds: vec![seed], rules }
+}
+fn bench_sparse() {
+    println!("scenario,n,old_p50_ns,new_p50_ns,old_p95_ns,new_p95_ns,old_allocs,new_allocs,old_bytes,new_bytes,old_peak,new_peak");
+    for (n,length,seed) in [(8192,8,1),(16384,16,300),(32768,8,12000)] {
+        let f = sparse_fixture(n, length, seed);
+        let mut a = old::GroundedMaintenance::new(old_prog(&f)).unwrap();
+        let mut b = now::GroundedMaintenance::new(now_prog(&f)).unwrap();
+        let mut aa = Vec::new();
+        let mut bb = Vec::new();
+        for step in 0..120 {
+            let mut ua = old::GroundedUpdate::default();
+            let mut ub = now::GroundedUpdate::default();
+            if step % 2 == 0 {
+                ua.remove_seeds.push(old::GroundedAtomId::new(seed));
+                ub.remove_seeds.push(now::GroundedAtomId::new(seed));
+            } else {
+                ua.add_seeds.push(old::GroundedAtomId::new(seed));
+                ub.add_seeds.push(now::GroundedAtomId::new(seed));
+            }
+            if step % 2 == 0 {
+                let (_, s) = measure(|| a.apply_update(black_box(&ua)).unwrap()); aa.push(s);
+                let (_, s) = measure(|| b.apply_update(black_box(&ub)).unwrap()); bb.push(s);
+            } else {
+                let (_, s) = measure(|| b.apply_update(black_box(&ub)).unwrap()); bb.push(s);
+                let (_, s) = measure(|| a.apply_update(black_box(&ua)).unwrap()); aa.push(s);
+            }
+            if step % 15 == 0 { compare(&a, &b, n, step); }
+        }
+        let x = summarize(&aa); let y = summarize(&bb);
+        println!("sparse_{length},{n},{},{},{},{},{},{},{},{},{},{}",x.0,y.0,x.1,y.1,x.3,y.3,x.4,y.4,x.5,y.5);
+    }
+}
+
+fn verify_large_churn() {
+    let n = 32768;
+    let mut rules = (0..n)
+        .map(|i| Rule { head: i, body: vec![i], enabled: true })
+        .collect::<Vec<_>>();
+    for page in 1..=90 {
+        rules.push(Rule { head: page * 32 + 3, body: vec![0], enabled: true });
+    }
+    let fixture = Fixture { atoms: n, seeds: vec![0], rules };
+    let mut baseline = old::GroundedMaintenance::new(old_prog(&fixture)).unwrap();
+    let mut candidate = now::GroundedMaintenance::new(now_prog(&fixture)).unwrap();
+    let mut steps = 0;
+    for step in 0..28 {
+        let old_program_snapshot = baseline.program().clone();
+        let old_certificate_snapshot = baseline.certificate().clone();
+        let new_program_snapshot = candidate.program().clone();
+        let new_certificate_snapshot = candidate.certificate().clone();
+        if step % 7 == 6 {
+            let bad = n;
+            let old_err = baseline.apply_update(&old::GroundedUpdate {
+                add_seeds: vec![old::GroundedAtomId::new(bad)],
+                ..Default::default()
+            });
+            let new_err = candidate.apply_update(&now::GroundedUpdate {
+                add_seeds: vec![now::GroundedAtomId::new(bad)],
+                ..Default::default()
+            });
+            assert!(old_err.is_err() && new_err.is_err());
+            assert_eq!(baseline.certificate(), &old_certificate_snapshot);
+            assert_eq!(candidate.certificate(), &new_certificate_snapshot);
+        } else {
+            let remove = step % 2 == 0;
+            let ua = if remove {
+                old::GroundedUpdate { remove_seeds: vec![old::GroundedAtomId::new(0)], ..Default::default() }
+            } else {
+                old::GroundedUpdate { add_seeds: vec![old::GroundedAtomId::new(0)], ..Default::default() }
+            };
+            let ub = if remove {
+                now::GroundedUpdate { remove_seeds: vec![now::GroundedAtomId::new(0)], ..Default::default() }
+            } else {
+                now::GroundedUpdate { add_seeds: vec![now::GroundedAtomId::new(0)], ..Default::default() }
+            };
+            let a = baseline.apply_update(&ua).unwrap();
+            let b = candidate.apply_update(&ub).unwrap();
+            assert_eq!(format!("{a:?}"), format!("{b:?}"), "stats step={step}");
+        }
+        compare(&baseline, &candidate, n, step);
+        assert_eq!(old::check(&old_program_snapshot, &old_certificate_snapshot), Ok(()));
+        assert_eq!(now::check(&new_program_snapshot, &new_certificate_snapshot), Ok(()));
+        steps += 1;
+    }
+    println!("STAGE13_VERIFY_LARGE PASS states={steps} far_apart_pages=90 invalid_update_atomicity=4 cow_snapshots={steps} full_solve_oracle=PASS");
+}
+
+fn main() {
+    match std::env::args().nth(1).as_deref() {
+        Some("verify") => verify(),
+        Some("large") => verify_large_churn(),
+        Some("bench") => bench(),
+        Some("sparse") => bench_sparse(),
+        _ => {
+            verify();
+            bench()
+        }
+    }
+}

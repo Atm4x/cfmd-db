@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+cfmd-allocator = { path = "../cfmd-allocator" }
 kernel-identity = { path = "../kernel-identity" }
 kernel-lifecycle = { path = "../kernel-lifecycle" }
 kernel-model = { path = "../kernel-model" }

@@ -1,0 +1,9 @@
+{
+  "input_sha256": "e85d55ac1f414c767ed89514b20607188010a7aa73f4409ddf6bc66e3b624b5a",
+  "input_manifest_count": 4490,
+  "input_crc_verified": true,
+  "patch_forward": true,
+  "patch_reverse": true,
+  "legacy_obsolete_changed": false,
+  "source_only": true
+}

@@ -1,0 +1,203 @@
+--- Stage14/crates/kernel-grounded-closure/src/maintenance.rs
++++ Stage15/crates/kernel-grounded-closure/src/maintenance.rs
+@@ -4,6 +4,7 @@
+     solve_indexed,
+ };
+ use crate::index::{GroundedIncidenceIndex, GroundedWitnessIndex};
++use std::collections::HashSet;
+ 
+ #[derive(Debug, Clone, Default, PartialEq, Eq)]
+ pub struct GroundedUpdate {
+@@ -668,6 +669,8 @@
+     local_dependents: Vec<Vec<GroundedRuleId>>,
+     queue: VecDeque<GroundedAtomId>,
+     local: LocalRecomputeScratch,
++    cone_affected: Vec<GroundedAtomId>,
++    cone_seen: HashSet<GroundedAtomId>,
+ }
+ 
+ /// Per-recompute compact slot space. Candidate rules retain head traversal order,
+@@ -687,9 +690,9 @@
+ }
+ 
+ impl LocalRecomputeScratch {
+-    fn begin(&mut self, affected: &BTreeSet<GroundedAtomId>) {
++    fn begin(&mut self, affected: &[GroundedAtomId]) {
+         self.affected.clear();
+-        self.affected.extend(affected.iter().copied());
++        self.affected.extend_from_slice(affected);
+         self.candidate_rules.clear();
+         self.remaining.clear();
+         self.fired.clear();
+@@ -707,7 +710,7 @@
+     index: &GroundedIncidenceIndex,
+     certificate: &mut GroundedCertificate,
+     witness_index: &mut GroundedWitnessIndex,
+-    affected: &BTreeSet<GroundedAtomId>,
++    affected: &[GroundedAtomId],
+     scratch: &mut LocalRecomputeScratch,
+     stats: &mut GroundedWorkStats,
+ ) {
+@@ -823,7 +826,15 @@
+     scratch: &mut GroundedRecomputeScratch,
+ ) -> GroundedWorkStats {
+     let mut stats = GroundedWorkStats::default();
+-    let affected = collect_sparse_witness_cone(certificate, witness_index, direct, &mut stats);
++    let mut affected = std::mem::take(&mut scratch.cone_affected);
++    collect_sparse_witness_cone(
++        certificate,
++        witness_index,
++        direct,
++        &mut stats,
++        &mut affected,
++        &mut scratch.cone_seen,
++    );
+     stats.affected_atoms = affected.len();
+ 
+     for &atom in &affected {
+@@ -835,7 +846,7 @@
+         certificate.witness[atom.index()] = None;
+     }
+     for seed in program.seeds.iter() {
+-        if affected.contains(&seed) {
++        if affected.binary_search(&seed).is_ok() {
+             certificate.live[seed.index()] = true;
+             certificate.rank[seed.index()] = Some(0);
+             certificate.witness[seed.index()] = Some(GroundedWitness::Seed);
+@@ -860,6 +871,7 @@
+             &mut scratch.local,
+             &mut stats,
+         );
++        scratch.cone_affected = affected;
+         return stats;
+     }
+ 
+@@ -883,7 +895,7 @@
+                 .count();
+             scratch.candidate_rules.push(rule_id);
+             for &premise in &rule.body {
+-                if affected.contains(&premise) {
++                if affected.binary_search(&premise).is_ok() {
+                     let slot = premise.index();
+                     if scratch.dependent_epoch[slot] != generation {
+                         scratch.dependent_epoch[slot] = generation;
+@@ -943,6 +955,7 @@
+             }
+         }
+     }
++    scratch.cone_affected = affected;
+     stats
+ }
+ 
+@@ -951,23 +964,28 @@
+     witness_index: &GroundedWitnessIndex,
+     direct: &BTreeSet<GroundedAtomId>,
+     stats: &mut GroundedWorkStats,
+-) -> BTreeSet<GroundedAtomId> {
+-    let mut affected = BTreeSet::new();
+-    let mut queue = VecDeque::new();
++    affected: &mut Vec<GroundedAtomId>,
++    seen: &mut HashSet<GroundedAtomId>,
++) {
++    affected.clear();
++    seen.clear();
+     for &atom in direct {
+-        if certificate.is_live(atom) && affected.insert(atom) {
+-            queue.push_back(atom);
++        if certificate.is_live(atom) && seen.insert(atom) {
++            affected.push(atom);
+         }
+     }
+-    while let Some(atom) = queue.pop_front() {
++    let mut cursor = 0;
++    while cursor < affected.len() {
++        let atom = affected[cursor];
++        cursor += 1;
+         for &child in witness_index.children[atom.index()].iter() {
+             stats.dependency_walks = stats.dependency_walks.saturating_add(1);
+-            if certificate.is_live(child) && affected.insert(child) {
+-                queue.push_back(child);
++            if certificate.is_live(child) && seen.insert(child) {
++                affected.push(child);
+             }
+         }
+     }
+-    affected
++    affected.sort_unstable();
+ }
+ 
+ #[must_use]
+@@ -1108,7 +1126,7 @@
+     fn stage14_local_slot_space_is_cleared_and_sorted() {
+         let atom = GroundedAtomId::new;
+         let mut scratch = LocalRecomputeScratch::default();
+-        scratch.begin(&[atom(999_999), atom(5), atom(28)].into_iter().collect());
++        scratch.begin(&[atom(5), atom(28), atom(999_999)]);
+         assert_eq!(scratch.affected, [atom(5), atom(28), atom(999_999)]);
+         scratch.candidate_rules.push(GroundedRuleId::new(75_000));
+         scratch.remaining.push(9);
+@@ -1119,7 +1137,7 @@
+         scratch.offsets[1] = 2;
+         scratch.queue.push_back(atom(5));
+         let old_capacity = scratch.candidate_rules.capacity();
+-        scratch.begin(&[atom(100)].into_iter().collect());
++        scratch.begin(&[atom(100)]);
+         assert_eq!(scratch.affected, [atom(100)]);
+         assert_eq!(scratch.offsets, [0, 0]);
+         assert!(scratch.candidate_rules.is_empty());
+@@ -1133,6 +1151,55 @@
+     }
+ 
+     #[test]
++    fn stage15_witness_cone_reuses_sorted_bfs_storage_without_stale_ids() {
++        let atom = GroundedAtomId::new;
++        let rules = vec![
++            GroundedRule::new([atom(0)], atom(1)),
++            GroundedRule::new([atom(0)], atom(2)),
++            GroundedRule::new([atom(1)], atom(3)),
++            GroundedRule::new([atom(2)], atom(3)),
++            GroundedRule::new([atom(3)], atom(4)),
++            GroundedRule::new([atom(6)], atom(7)),
++        ];
++        let program = GroundedProgram::new(8, [atom(0), atom(6)], rules).unwrap();
++        let maintained = GroundedMaintenance::new(program).unwrap();
++        let mut scratch = GroundedRecomputeScratch::default();
++        let mut stats = GroundedWorkStats::default();
++        let first = [atom(0)].into_iter().collect();
++        collect_sparse_witness_cone(
++            &maintained.certificate,
++            &maintained.witness_index,
++            &first,
++            &mut stats,
++            &mut scratch.cone_affected,
++            &mut scratch.cone_seen,
++        );
++        assert_eq!(scratch.cone_affected, [atom(0), atom(1), atom(2), atom(3), atom(4)]);
++        let capacity = scratch.cone_affected.capacity();
++        let second = [atom(6)].into_iter().collect();
++        collect_sparse_witness_cone(
++            &maintained.certificate,
++            &maintained.witness_index,
++            &second,
++            &mut stats,
++            &mut scratch.cone_affected,
++            &mut scratch.cone_seen,
++        );
++        assert_eq!(scratch.cone_affected, [atom(6), atom(7)]);
++        assert!(scratch.cone_affected.capacity() >= capacity);
++        let none = [atom(5)].into_iter().collect();
++        collect_sparse_witness_cone(
++            &maintained.certificate,
++            &maintained.witness_index,
++            &none,
++            &mut stats,
++            &mut scratch.cone_affected,
++            &mut scratch.cone_seen,
++        );
++        assert!(scratch.cone_affected.is_empty());
++    }
++
++    #[test]
+     fn stage14_release_recompute_cache_preserves_certificate_and_future_updates() {
+         let atom = GroundedAtomId::new;
+         let n = 16384;

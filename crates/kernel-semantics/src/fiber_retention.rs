@@ -52,6 +52,12 @@ impl<RowId: Ord + Clone, Key: Ord + Clone> DirectRowKeyMassRetention<RowId, Key>
         self.joint_masses.get(key).copied().unwrap_or(0)
     }
 
+    pub fn joint_masses(&self) -> impl Iterator<Item = (&[Key], usize)> + '_ {
+        self.joint_masses
+            .iter()
+            .map(|(key, mass)| (key.as_slice(), *mass))
+    }
+
     pub fn insert(&mut self, row: RowId, key: Vec<Key>) -> Result<(), RowKeyMassRetentionError> {
         if self.row_routes.contains_key(&row) {
             return Err(RowKeyMassRetentionError::DuplicateRow);
@@ -157,6 +163,12 @@ impl<Key: Ord + Clone> CanonicalJointKeyPool<Key> {
     #[must_use]
     pub fn joint_mass(&self, key: &[Key]) -> usize {
         self.joint_masses.get(key).copied().unwrap_or(0)
+    }
+
+    pub fn joint_masses(&self) -> impl Iterator<Item = (&[Key], usize)> + '_ {
+        self.joint_masses
+            .iter()
+            .map(|(key, mass)| (key.as_ref(), *mass))
     }
 
     pub fn retain(&mut self, key: Vec<Key>) -> Result<Arc<[Key]>, RowKeyMassRetentionError> {
@@ -321,6 +333,10 @@ impl<RowId: Ord + Clone, Key: Ord + Clone> SharedRowKeyMassRetention<RowId, Key>
     #[must_use]
     pub fn joint_mass(&self, key: &[Key]) -> usize {
         self.pool.joint_mass(key)
+    }
+
+    pub fn joint_masses(&self) -> impl Iterator<Item = (&[Key], usize)> + '_ {
+        self.pool.joint_masses()
     }
 
     pub fn insert(&mut self, row: RowId, key: Vec<Key>) -> Result<(), RowKeyMassRetentionError> {

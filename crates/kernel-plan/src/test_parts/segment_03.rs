@@ -36,8 +36,8 @@ fn multi_relation_revision_publishes_one_coherent_join_snapshot() {
 
     assert_eq!(runtime.revision_id(), RevisionId::new(201));
     assert_eq!(
-        runtime.physical_store().revision(),
-        Some(RevisionId::new(201))
+        runtime.physical_direct_root().revision(),
+        RevisionId::new(201)
     );
     assert_eq!(
         runtime.materialization_revision(test_materialization_id()),
@@ -623,7 +623,7 @@ fn adaptive_indexed_join_falls_back_for_non_i64_columnar_keys() {
         .install(
             relation,
             binding,
-            NativeRelation::typed_columnar(vec![NativeColumn::Text(values.clone().into())])
+            NativeRelation::typed_columnar(vec![NativeColumn::Text(values.clone().into_iter().map(kernel_model::PayloadText::from).collect::<Vec<_>>().into())])
                 .unwrap(),
         )
         .unwrap();
@@ -633,7 +633,7 @@ fn adaptive_indexed_join_falls_back_for_non_i64_columnar_keys() {
         relation,
         values
             .into_iter()
-            .map(|value| vec![Value::Text(value)])
+            .map(|value| vec![Value::Text(value.into())])
             .collect(),
     );
     let reference = logical.evaluate(&model, &context, &registry).unwrap();
@@ -683,7 +683,7 @@ fn large_text_join_uses_canonical_bucket_without_one_shot_semantic_state() {
         .install(
             relation,
             binding,
-            NativeRelation::typed_columnar(vec![NativeColumn::Text(values.clone().into())])
+            NativeRelation::typed_columnar(vec![NativeColumn::Text(values.clone().into_iter().map(kernel_model::PayloadText::from).collect::<Vec<_>>().into())])
                 .unwrap(),
         )
         .unwrap();
@@ -694,7 +694,7 @@ fn large_text_join_uses_canonical_bucket_without_one_shot_semantic_state() {
         relation,
         values
             .into_iter()
-            .map(|value| vec![Value::Text(value)])
+            .map(|value| vec![Value::Text(value.into())])
             .collect(),
     );
     let reference = logical.evaluate(&model, &context, &registry).unwrap();
@@ -1567,7 +1567,7 @@ fn gamma_quotient_execution_uses_nested_exact_and_coarser_semantic_coordinates()
             .install(
                 relation,
                 layout,
-                NativeRelation::typed_columnar(vec![NativeColumn::Text(owned.clone().into())])
+                NativeRelation::typed_columnar(vec![NativeColumn::Text(owned.clone().into_iter().map(kernel_model::PayloadText::from).collect::<Vec<_>>().into())])
                     .unwrap(),
             )
             .unwrap();
@@ -1575,7 +1575,7 @@ fn gamma_quotient_execution_uses_nested_exact_and_coarser_semantic_coordinates()
             relation,
             owned
                 .into_iter()
-                .map(|value| vec![Value::Text(value)])
+                .map(|value| vec![Value::Text(value.into())])
                 .collect(),
         );
     }
@@ -1848,3 +1848,54 @@ fn nine_way_bushy_quotient_join_preserves_logical_bag_order() {
     assert_eq!(stats.multiway_join_prepared_quotient_hits, 0);
 }
 
+
+#[test]
+fn cont157_full_build_streamed_equality_certifies_multi_relation_set_bag_and_fail_closed() {
+    let (mut context, registry, bag, set, _equivalence) = two_relation_context();
+    // Set and Bag share the same source SchemaBinding but have different
+    // semantics.  Both still require exact ordered physical/logical equality.
+    // Rebuild the relation definition in a fresh context instead of mutating
+    // a pinned read/revision authority.
+    let mut schema = Schema::new(context.schema.revision);
+    schema.define_relation(RelationDef {
+        id: bag,
+        columns: vec![TypeExpr::Scalar(ScalarType::I64)],
+        semantics: RelationSemantics::Bag { column_equivalences: vec![sid(202)] },
+    }).unwrap();
+    schema.define_relation(RelationDef {
+        id: set,
+        columns: vec![TypeExpr::Scalar(ScalarType::I64)],
+        semantics: RelationSemantics::Set { column_equivalences: vec![sid(202)] },
+    }).unwrap();
+    context.schema = schema;
+    let mut model = kernel_model::FiniteModel::default();
+    model.relations.insert(bag, vec![vec![Value::I64(1)], vec![Value::I64(1)], vec![Value::I64(3)]]);
+    model.relations.insert(set, vec![vec![Value::I64(2)], vec![Value::I64(4)]]);
+    let revision = kernel_revision::Revision::build(
+        RevisionId::new(15700), &context, &registry,
+        kernel_model::DatabaseState { model, ..Default::default() },
+    ).unwrap();
+    let bag_layout = LayoutBinding { id: LayoutId(15701), family: LayoutFamily::Columnar };
+    let set_layout = LayoutBinding { id: LayoutId(15702), family: LayoutFamily::Columnar };
+    let layouts = BTreeMap::from([(bag, bag_layout), (set, set_layout)]);
+    let store = |second: Vec<i64>| {
+        let mut physical = PhysicalStore::default();
+        physical.install(bag, bag_layout, NativeRelation::typed_columnar(
+            vec![NativeColumn::I64(vec![1,1,3].into())]).unwrap()).unwrap();
+        physical.install(set, set_layout, NativeRelation::typed_columnar(
+            vec![NativeColumn::I64(second.into())]).unwrap()).unwrap();
+        physical
+    };
+    let positive = RuntimeRevisionBundle::build(
+        revision.clone(), store(vec![2,4]), layouts.clone(), &[], &registry
+    ).unwrap();
+    assert_eq!(positive.relation_base_witness(bag).unwrap().occurrence_count(), 3);
+    assert_eq!(positive.relation_base_witness(set).unwrap().occurrence_count(), 2);
+    assert_eq!(positive.revision().state().model.relations.get_shared(&bag).unwrap().len(), 3);
+    // The mismatching second relation must not publish a partially admitted
+    // physical root. An equal row count is insufficient to pass certification.
+    assert!(matches!(
+        RuntimeRevisionBundle::build(revision, store(vec![2,5]), layouts, &[], &registry),
+        Err(PhysicalExecutionError::LogicalPhysicalStateMismatch(found)) if found == set
+    ));
+}

@@ -46,6 +46,7 @@ pub enum TransportError {
     ReadResultTypeMismatch,
     AmbiguousObservationRelation(kernel_types::SemanticId),
     UnrepresentableOwnedRelationship(kernel_types::SemanticId),
+    UnrepresentableObject(kernel_types::SemanticId),
     SourceRelationDeltaTypeMismatch(kernel_types::SemanticId),
     MigrationSliceNotRowLocal(kernel_types::SemanticId),
     NotConservativeSemanticExtension,

@@ -1,0 +1,5 @@
+   Compiling kernel-grounded-closure v0.1.0 (/mnt/data/cfmd_stage13_work/crates/kernel-grounded-closure)
+   Compiling cfmd-grounded-stage13-probe v0.1.0 (/mnt/data/cfmd_stage13_work/tools/cfmd_grounded_stage13_probe)
+    Finished `release` profile [optimized] target(s) in 4.75s
+     Running `/mnt/data/cfmd_stage13_target/release/cfmd-grounded-stage13-probe large`
+STAGE13_VERIFY_LARGE PASS states=28 far_apart_pages=90 invalid_update_atomicity=4 cow_snapshots=28 full_solve_oracle=PASS

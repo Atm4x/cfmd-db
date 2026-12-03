@@ -1,0 +1,42 @@
+{
+  "input_sha256": "6c841dad8df84dc97ecde91b32b3fb0b0008d4360a8f39e5f348282b6497d724",
+  "files": {
+    "crates/kernel-durability/src/descriptor/causal_checkpoint416.rs": {
+      "before": "a9329b0d52505ec0cc17787e25b4e9da04a6d9304a2a0a08b1fbb04cbfd5816c",
+      "after": "27a16a84171f45fe617439e714ef2fcfe3c80f6879ea25ca991decce3b41c779"
+    },
+    "crates/kernel-plan/src/runtime_impl.rs": {
+      "before": "3f4477a7efb1f32ec7ff126e126782fc073988b296f4f4e15e19fa4610e86bf4",
+      "after": "e524daa38f54b957f216f7e0e2271cd2f92b4f6b75709493dfc7c339a1c9b8c3"
+    },
+    "crates/kernel-plan/src/runtime_impl/causal_key_product1127.rs": {
+      "before": "030b67c0cb7be223989bb451e2bafbc93fbea0acad1897a50311a055a19e888d",
+      "after": "d54c4e538aa36e153223465144f1f5143a112386a8991ea4c5f00bbdac0a0c9d"
+    },
+    "crates/kernel-plan/src/runtime_impl/causal_payload_product1130.rs": {
+      "before": "80da14691ca9f1df78e75ed608e84cbf1f6aec4c231a315f3c5955c5f451f098",
+      "after": "96be9d2fa3c27bd23a8207dd88cbb87b57df323f9a6c0aed3d4006fe427e7b5a"
+    },
+    "crates/kernel-plan/src/runtime_impl/causal_tree_rank1131.rs": {
+      "before": null,
+      "after": "2a0db8e9d9fdd649b8b7287062a55da116ab0286bf8407b8d8991b864ef8f54d"
+    },
+    "crates/kernel-plan/src/runtime_impl/owner_types.rs": {
+      "before": "5bc96f0e2698867d1fb70be76113761c6f0353584a5e24648190a2ae5cc5060e",
+      "after": "76fdcccf4e66b70e6c66f3f0855b21ee836e2685c8bf41b5302648177b200dc0"
+    },
+    "crates/kernel-plan/src/test_parts/direct_join1126.rs": {
+      "before": "5aca452bf1574a7fcdcee1ad93d588933d71b4d45a5e8fc6a536660425160d8e",
+      "after": "7674d7aa52a3fa2c6b7dba2f8505384f894474db35392f33cd9af5e5ee7316ef"
+    },
+    "crates/kernel-plan/src/test_parts/key_product1127.rs": {
+      "before": "d769c5aada70ea7d7379cd673f458fb0f9e1f21719c6ebc2367dfa4de9828fc5",
+      "after": "6c215ed54ee1d3c7d8f85e027110471e597232fe8b44888c8d0b332e7e313712"
+    },
+    "crates/kernel-query/src/carrier_observation.rs": {
+      "before": "3e8f7b1c538f503ea02c11e7c13c8f07a192e85d25e34e59abccfceb14618425",
+      "after": "319f5223b2fa5ac21141364eee0a81886e8654cd5dca05bf732666eb980c04e2"
+    }
+  },
+  "forward_reverse": "PASS"
+}

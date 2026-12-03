@@ -1,0 +1,268 @@
+Profiler package SHA256 74ce93964ce3830164f2fad0c3eb8e6d7b0703df753684922361ade209de4e4f; 44 internal manifest checks OK. All profiles debug0; same workload per A/B pair, no production timing claim. Baseline g test revision, final production revision before cfg(test)-only fixtures. Perf record denied, cpu-clock stat smoke and actual hot-group counters available (see actual recorded campaigns). Heaptrack RSS includes overhead; callgrind emulation not hardware counters.
+
+before Heaptrack analyzer:
+total runtime: 35.75s.
+calls to allocation functions: 3316985 (92793/s)
+temporary memory allocations: 214219 (5992/s)
+peak heap memory consumption: 10.75M
+peak RSS (including heaptrack overhead): 97.08M
+total memory leaked: 964B
+
+before Strace:
+ 86.72    0.784975         235      3339           futex
+  9.08    0.082199          37      2198           fdatasync
+  1.52    0.013720         119       115           fsync
+  1.10    0.009987           1      6867           write
+100.00    0.905151          40     22226        32 total
+
+after Heaptrack analyzer:
+total runtime: 24.75s.
+calls to allocation functions: 3282227 (132642/s)
+temporary memory allocations: 215854 (8723/s)
+peak heap memory consumption: 10.73M
+peak RSS (including heaptrack overhead): 100.23M
+total memory leaked: 964B
+
+after Strace:
+ 86.66    0.765770         229      3339           futex
+  7.06    0.062344          28      2198           fdatasync
+  1.52    0.013464           1      6867           write
+  0.42    0.003735          32       115           fsync
+100.00    0.883630          39     22147        32 total
+
+typed.callgrind.log
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1118 filtered out; finished in 57.62s
+==24068== Collected : 5440129789
+==24068== I   refs:      5,440,129,789
+
+after-typed.callgrind.log
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1119 filtered out; finished in 80.19s
+==26526== Collected : 5440129777
+==26526== I   refs:      5,440,129,777
+
+before.stat
+# started on Sat Nov 28 08:27:50 2026
+
+
+ Performance counter stats for '/tmp/kp1112g --exact tests::cont1112_rolling_credit_hot_group':
+
+          18301.82 msec cpu-clock:u                      #    0.922 CPUs utilized             
+
+      19.859636054 seconds time elapsed
+
+      17.914976000 seconds user
+       0.364284000 seconds sys
+
+
+
+
+after.stat
+# started on Sat Nov 28 08:27:18 2026
+
+
+ Performance counter stats for '/tmp/kp1113 --exact tests::cont1112_rolling_credit_hot_group':
+
+          17597.74 msec cpu-clock:u                      #    0.917 CPUs utilized             
+
+      19.190795336 seconds time elapsed
+
+      17.027886000 seconds user
+       0.534510000 seconds sys
+
+
+
+
+Stack counts (overlapping categories)
+{
+  "before": {
+    "total": 3316985,
+    "transition_clone": 44613,
+    "transition_clone_type": 30048,
+    "history_index_pinned": 77526,
+    "gamma_clone_type": 60216,
+    "type_clone": 341244
+  },
+  "after": {
+    "total": 3282227,
+    "transition_clone": 13089,
+    "transition_clone_type": 0,
+    "history_index_pinned": 42768,
+    "gamma_clone_type": 60216,
+    "type_clone": 311196
+  }
+}
+
+Binary hashes
+a0d6e4269e7fb8755c43616fdce390307785c98aba3bcb4f9456ba5f04c6a458  /tmp/kp1112g
+4e63e0669e4683b13937936d7a02b1e6a65f9613a0ab14e7061cc8ad72dc11b1  /tmp/kp1113
+
+
+Native timings (debug, distinct from instrumented process profiles):
+
+CONT1112_CAUSAL_PREPARE prerequisites=0
+
+CONT1112_NATIVE_PACK chunks=1 free_pages=0 changed_fragments=3 removed_fragments=0 merkle_records=53 pack_bytes=3944 prerequisites=0
+
+CONT1112_SEALED_EXTENT stored_bytes=3944 dependencies=0
+
+CONT1112_RESIDUAL records=90 placements=1 input_edits=90 output_edits=1
+
+CONT1112_CAUSAL_PREPARE prerequisites=1
+
+CONT1112_NATIVE_PACK chunks=1 free_pages=0 changed_fragments=3 removed_fragments=0 merkle_records=53 pack_bytes=3944 prerequisites=1
+
+CONT1112_SEALED_EXTENT stored_bytes=3944 dependencies=1
+
+CONT1112_RESIDUAL records=90 placements=1 input_edits=90 output_edits=1
+
+CONT1112_CAUSAL_PREPARE prerequisites=1
+
+CONT1112_NATIVE_PACK chunks=1 free_pages=0 changed_fragments=3 removed_fragments=0 merkle_records=53 pack_bytes=3944 prerequisites=2
+
+CONT1112_SEALED_EXTENT stored_bytes=3944 dependencies=2
+
+CONT1112_RESIDUAL records=90 placements=1 input_edits=90 output_edits=1
+
+CONT1112_CAUSAL_PREPARE prerequisites=1
+
+CONT1112_NATIVE_PACK chunks=1 free_pages=0 changed_fragments=3 removed_fragments=0 merkle_records=53 pack_bytes=3944 prerequisites=3
+
+CONT1112_SEALED_EXTENT stored_bytes=3944 dependencies=3
+
+CONT1112_RESIDUAL records=90 placements=1 input_edits=90 output_edits=1
+
+CONT1112_CAUSAL_PREPARE prerequisites=1
+
+CONT1112_NATIVE_PACK chunks=1 free_pages=0 changed_fragments=3 removed_fragments=0 merkle_records=53 pack_bytes=3944 prerequisites=4
+
+CONT1112_SEALED_EXTENT stored_bytes=3944 dependencies=4
+
+CONT1112_LEASE closed_ns=6402348 max_holder_ns=6227725 p99_holder_ns=6227725 holder_turns=17 retired_records=180 outstanding_records=180
+
+CONT1112_WRITER mode=0 samples=360 median_ns=4173990 p99_ns=20166629 max_ns=43364371
+
+CONT1112_CAUSAL_PREPARE prerequisites=0
+
+CONT1112_NATIVE_PACK chunks=1 free_pages=0 changed_fragments=3 removed_fragments=0 merkle_records=53 pack_bytes=3944 prerequisites=0
+
+CONT1112_SEALED_EXTENT stored_bytes=3944 dependencies=0
+
+CONT1112_RESIDUAL records=90 placements=1 input_edits=90 output_edits=1
+
+CONT1112_CAUSAL_PREPARE prerequisites=1
+
+CONT1112_NATIVE_PACK chunks=1 free_pages=0 changed_fragments=3 removed_fragments=0 merkle_records=53 pack_bytes=3944 prerequisites=1
+
+CONT1112_SEALED_EXTENT stored_bytes=3944 dependencies=1
+
+CONT1112_RESIDUAL records=90 placements=1 input_edits=90 output_edits=1
+
+CONT1112_CAUSAL_PREPARE prerequisites=1
+
+CONT1112_NATIVE_PACK chunks=1 free_pages=0 changed_fragments=3 removed_fragments=0 merkle_records=53 pack_bytes=3944 prerequisites=2
+
+CONT1112_SEALED_EXTENT stored_bytes=3944 dependencies=2
+
+CONT1112_RESIDUAL records=90 placements=1 input_edits=90 output_edits=1
+
+CONT1112_CAUSAL_PREPARE prerequisites=1
+
+CONT1112_NATIVE_PACK chunks=1 free_pages=0 changed_fragments=3 removed_fragments=0 merkle_records=53 pack_bytes=3944 prerequisites=3
+
+CONT1112_SEALED_EXTENT stored_bytes=3944 dependencies=3
+
+CONT1112_RESIDUAL records=90 placements=1 input_edits=90 output_edits=1
+
+CONT1112_CAUSAL_PREPARE prerequisites=1
+
+CONT1112_NATIVE_PACK chunks=1 free_pages=0 changed_fragments=3 removed_fragments=0 merkle_records=53 pack_bytes=3944 prerequisites=4
+
+CONT1112_SEALED_EXTENT stored_bytes=3944 dependencies=4
+
+CONT1112_LEASE closed_ns=7405957 max_holder_ns=7231112 p99_holder_ns=7231112 holder_turns=17 retired_records=180 outstanding_records=180
+
+CONT1112_WRITER mode=1 samples=360 median_ns=4202358 p99_ns=8773553 max_ns=42973363
+
+CONT1112_CAUSAL_PREPARE prerequisites=0
+
+CONT1112_NATIVE_PACK chunks=1 free_pages=0 changed_fragments=3 removed_fragments=0 merkle_records=53 pack_bytes=3944 prerequisites=0
+
+CONT1112_SEALED_EXTENT stored_bytes=3978 dependencies=0
+
+CONT1112_RESIDUAL records=90 placements=1 input_edits=90 output_edits=1
+
+CONT1112_CAUSAL_PREPARE prerequisites=1
+
+CONT1112_NATIVE_PACK chunks=1 free_pages=0 changed_fragments=3 removed_fragments=0 merkle_records=53 pack_bytes=3944 prerequisites=1
+
+CONT1112_SEALED_EXTENT stored_bytes=3978 dependencies=1
+
+CONT1112_RESIDUAL records=90 placements=1 input_edits=90 output_edits=1
+
+CONT1112_CAUSAL_PREPARE prerequisites=1
+
+CONT1112_NATIVE_PACK chunks=1 free_pages=0 changed_fragments=3 removed_fragments=0 merkle_records=53 pack_bytes=3944 prerequisites=2
+
+CONT1112_SEALED_EXTENT stored_bytes=3978 dependencies=2
+
+CONT1112_RESIDUAL records=90 placements=1 input_edits=90 output_edits=1
+
+CONT1112_CAUSAL_PREPARE prerequisites=1
+
+CONT1112_NATIVE_PACK chunks=1 free_pages=0 changed_fragments=3 removed_fragments=0 merkle_records=53 pack_bytes=3944 prerequisites=3
+
+CONT1112_SEALED_EXTENT stored_bytes=3978 dependencies=3
+
+CONT1112_RESIDUAL records=90 placements=1 input_edits=90 output_edits=1
+
+CONT1112_CAUSAL_PREPARE prerequisites=1
+
+CONT1112_NATIVE_PACK chunks=1 free_pages=0 changed_fragments=3 removed_fragments=0 merkle_records=53 pack_bytes=3944 prerequisites=4
+
+CONT1112_SEALED_EXTENT stored_bytes=3978 dependencies=4
+
+CONT1112_LEASE closed_ns=22705182 max_holder_ns=22499563 p99_holder_ns=22499563 holder_turns=17 retired_records=180 outstanding_records=180
+
+CONT1112_WRITER mode=2 samples=360 median_ns=4083807 p99_ns=27447701 max_ns=72809414
+
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:25.96
+
+	Maximum resident set size (kbytes): 75520
+
+	Exit status: 0
+
+CONT1055_ALLOC_DOMAIN phase=migration1096_typed_graph domain=physical elapsed_ns=1180164 alloc=2 grow=0 shrink=0 free=0 requested=69 adopted=0 live_before=2256 live_after=2325 peak_absolute=4109 failures=0
+
+CONT1055_ALLOC_DOMAIN phase=migration1096_typed_graph domain=journal elapsed_ns=1180164 alloc=7 grow=21 shrink=0 free=4 requested=22225 adopted=0 live_before=1024 live_after=11552 peak_absolute=12578 failures=0
+
+CONT1055_ALLOC_DOMAIN phase=migration1106_graph_placement domain=persistent elapsed_ns=604894 alloc=10 grow=0 shrink=0 free=3 requested=576 adopted=0 live_before=350328 live_after=350776 peak_absolute=356920 failures=0
+
+CONT1055_ALLOC_DOMAIN phase=migration1106_graph_placement domain=native elapsed_ns=604894 alloc=5 grow=0 shrink=0 free=1 requested=400 adopted=0 live_before=17064 live_after=17208 peak_absolute=23600 failures=0
+
+CONT1055_ALLOC_DOMAIN phase=migration1106_graph_placement domain=physical elapsed_ns=604894 alloc=2 grow=0 shrink=0 free=1 requested=61 adopted=0 live_before=2325 live_after=2341 peak_absolute=4109 failures=0
+
+CONT1055_ALLOC_DOMAIN phase=migration1106_graph_placement domain=metadata elapsed_ns=604894 alloc=1 grow=0 shrink=0 free=1 requested=48 adopted=0 live_before=22336 live_after=22336 peak_absolute=262144 failures=0
+
+CONT1055_ALLOC_DOMAIN phase=migration1106_graph_placement domain=value elapsed_ns=604894 alloc=1 grow=0 shrink=0 free=0 requested=80 adopted=0 live_before=37840 live_after=37920 peak_absolute=37920 failures=0
+
+CONT1055_ALLOC_DOMAIN phase=migration1105_ordered_query domain=persistent elapsed_ns=961029 alloc=10 grow=0 shrink=0 free=3 requested=576 adopted=0 live_before=350328 live_after=350776 peak_absolute=356920 failures=0
+
+CONT1055_ALLOC_DOMAIN phase=migration1105_ordered_query domain=native elapsed_ns=961029 alloc=5 grow=0 shrink=0 free=1 requested=400 adopted=0 live_before=17064 live_after=17208 peak_absolute=23600 failures=0
+
+CONT1055_ALLOC_DOMAIN phase=migration1105_ordered_query domain=physical elapsed_ns=961029 alloc=2 grow=0 shrink=0 free=1 requested=61 adopted=0 live_before=2325 live_after=2341 peak_absolute=4109 failures=0
+
+CONT1055_ALLOC_DOMAIN phase=migration1105_ordered_query domain=metadata elapsed_ns=961029 alloc=2 grow=0 shrink=0 free=2 requested=96 adopted=0 live_before=22288 live_after=22288 peak_absolute=262144 failures=0
+
+CONT1055_ALLOC_DOMAIN phase=migration1105_ordered_query domain=value elapsed_ns=961029 alloc=1 grow=0 shrink=0 free=0 requested=80 adopted=0 live_before=37840 live_after=37920 peak_absolute=37920 failures=0
+
+CONT1055_ALLOC_DOMAIN phase=migration1098_residual_fence domain=persistent elapsed_ns=6144338 alloc=16 grow=0 shrink=0 free=3 requested=1696 adopted=0 live_before=1304488 live_after=1306056 peak_absolute=1323056 failures=0
+
+CONT1055_ALLOC_DOMAIN phase=migration1098_residual_fence domain=native elapsed_ns=6144338 alloc=14 grow=5 shrink=0 free=9 requested=9632 adopted=0 live_before=42312 live_after=42464 peak_absolute=47312 failures=0
+
+CONT1055_ALLOC_DOMAIN phase=migration1098_residual_fence domain=physical elapsed_ns=6144338 alloc=5 grow=0 shrink=0 free=1 requested=260 adopted=0 live_before=2477 live_after=2692 peak_absolute=4612 failures=0
+
+CONT1055_ALLOC_DOMAIN phase=migration1098_residual_fence domain=metadata elapsed_ns=6144338 alloc=2 grow=1 shrink=0 free=5 requested=352 adopted=0 live_before=24096 live_after=1440 peak_absolute=262144 failures=0
+
+CONT1055_ALLOC_DOMAIN phase=migration1098_residual_fence domain=journal elapsed_ns=6144338 alloc=12 grow=22 shrink=0 free=9 requested=22526 adopted=0 live_before=25368 live_after=30712 peak_absolute=36986 failures=0
+
+CONT1055_ALLOC_DOMAIN phase=migration1098_residual_fence domain=value elapsed_ns=6144338 alloc=1 grow=0 shrink=0 free=0 requested=80 adopted=0 live_before=135680 live_after=135760 peak_absolute=135840 failures=0

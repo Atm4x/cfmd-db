@@ -1,0 +1,278 @@
+# CONT1237 — off-turn native group preparation
+
+Canonical input CONT1236 C; output B. First observed UTC 2026-12-02T01:18:55+00:00; evidence cutoff 2026-12-02T01:38:23.678539+00:00, elapsed 0:19:28.678539. Packaging excluded. All 5250 input SHA256 entries checked before editing. Rust 1.100.0 offline locked check -j2 / scoped test build -j1; CARGO_PROFILE_TEST_DEBUG=0, CARGO_PROFILE_TEST_CODEGEN_UNITS=256, CARGO_INCREMENTAL=0. PASS653 6/7; ZDM 15/17; I strict 2/10; H scoped 5/10. No broad gate promotion.
+
+## Required #17 cut
+
+The previous native revision group publisher held FIFO and the durability store throughout private B1/model and causal preparation, guard certification, inverse history replay, exact Query preview and cumulative credit checking. A replaces that path with the same issuer producing a sealed private group from a store-owner-bound immutable cut. The pin captures head, generation, epoch, next effect ID, persistent causal map identities and semantic validation epoch. The lease stamp binds exact control identity, phase, anchor, remaining credit, fanout, plans and graph/work state. Formation root and birth lineage are also pinned. Native group data PREPARE validation is extracted from existing validation; grammar, canonical client intent, causal identity and per-member receipt proof are unchanged. Existing CausalCommitOverlay certifies each member and provides the sealed commit authority. Reacquire FIFO only for live retry/PREPARE/remote target authority, pin and lineage checks, existing atomic append and publication. Racing identical group receives AlreadyCommitted; stale candidates cannot publish, consume credit or reuse provisional IDs. A rejected candidate is dropped before reacquiring for the original Park protocol; no second publication owner or fallback, no new on-disk format. Exact live PREPARE/remote target checks remain. No streaming backend change.
+
+B additionally pins causal coverage and rowless checkpoint floor; shared borrowed causal-history read view uses the original persistent effects/frontiers and exact lineage traversal. Same-epoch inverse and stale/guarded observation suffix capture, inverse requirements and mixed model complement formation run off the FIFO turn. No history copy or second history index. Epoch-origin discovery still checks the origin while initially held; archive replay retains its existing read-turn cost.
+
+## Proof and limitations
+
+The deterministic post-formation hook certifies the absence of an outstanding FIFO ticket in a single-writer fixture, then publishes a competing group before reacquisition. The old candidate returns stale or exact AlreadyCommitted and never publishes another suffix. In the threaded fixture every writer starts from the same head and a barrier after formation; only one wins, others re-form on fresh HEAD, credit decreases only by committed members, all final rows/handles, pinned snapshots and cold recovery checked. 1/4/16 threads, Building/Staged, Directory/SingleFile/Encrypted. The fixture has small two-member relation groups and simple Scan rewrites, not a hostile universal mixed/history/large-factorized resource workload. Re-form attempts are explicitly bounded in the test (256), NOT a guarantee for unbounded adversarial contention. Total elapsed time per cohort includes retries and is not writer-lock hold time.
+
+Remaining #17: initial pin/lease cloning, epoch origin discovery/archive and Watch reads, exact retry comparison and final native effects projection/descriptor encoding/packing/encryption and WAL append/fsync, root/ledger publication and deallocation still need explicit ceiling and measured actual critical-section time. Repeated retries can cause high work/scratch and starvation under adversarial contention. Move residual preparation using existing native WAL authority, retain exact FIFO/refund semantics. No proof of universal pause/progress. #14 unchanged: aggregate canonical keys/maps/limb/cold/Global and source-aware byte/affected-work admission; no optional isolated Rank refinements. #15/#16 closed original functional scope; integrated #16 matrix repeated on accepted candidate if its logs below pass. Full workspace not tested.
+
+## Changed source files
+
+- `crates/kernel-durability/src/lib.rs`
+- `crates/kernel-durability/src/store/causal_ledger.rs`
+- `crates/kernel-durability/src/store/commit_authority.rs`
+- `crates/kernel-durability/src/store/prepare_validation.rs`
+- `crates/kernel-durability/src/store/transition.rs`
+- `crates/kernel-durability/src/store.rs`
+- `crates/kernel-plan/src/runtime_impl/bundle/rowless_durable370.rs`
+- `crates/kernel-plan/src/runtime_impl/durable/admission1090.rs`
+- `crates/kernel-plan/src/runtime_impl/durable/source_head_mixed_inverse672.rs`
+- `crates/kernel-plan/src/runtime_impl/durable/source_head_model_inverse671.rs`
+- `crates/kernel-plan/src/runtime_impl/durable/source_historical_finite_inverse669.rs`
+- `crates/kernel-plan/src/runtime_impl/durable/source_historical_mixed_inverse676.rs`
+- `crates/kernel-plan/src/test_parts/cont1168_relation_group.rs`
+
+## Exact candidate A ledger
+
+- check: exit 0; Finished `dev` profile [unoptimized + debuginfo] target(s) in 30.37s
+- build: exit 0; Finished `test` profile [unoptimized] target(s) in 2m 24s; Elapsed (wall clock) time (h:mm:ss or m:ss): 2:24.80; Maximum resident set size (kbytes): 3207804
+- cont1168_group_cumulative_credit_matrix: exit 0; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 646 filtered out; finished in 0.80s; markers=0
+- cont1168_group_streaming_matrix: exit 0; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 646 filtered out; finished in 0.26s; markers=0
+- cont1214_mixed_group_lease_matrix: exit 0; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 646 filtered out; finished in 0.24s; markers=0
+- cont1215_group_fifo_parking_matrix: exit 0; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 646 filtered out; finished in 0.15s; markers=0
+- cont1216_group_building_revocation_matrix: exit 0; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 646 filtered out; finished in 0.83s; markers=0
+- cont1219_guarded_crash_matrix: exit 0; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 646 filtered out; finished in 0.73s; markers=0
+- cont1219_guarded_group_crash_matrix: exit 0; test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 647 filtered out; finished in 0.00s; markers=0
+- cont1219_guarded_group_lease_matrix: exit 0; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 646 filtered out; finished in 1.96s; markers=0
+- cont1223_mixed_inverse_crash_matrix: exit 0; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 646 filtered out; finished in 1.25s; markers=0
+- cont1223_reference_prefix_lease_matrix: exit 0; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 646 filtered out; finished in 1.51s; markers=0
+- cont1224_epoch_group_field_lease_acceptance: exit 0; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 646 filtered out; finished in 1.61s; markers=0
+- cont1227_stale_prefix_lease_matrix: exit 0; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 646 filtered out; finished in 6.04s; markers=0
+- cont1236_integrated_migration_crash_matrix: exit 0; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 646 filtered out; finished in 8.82s; markers=42
+  - CONT1236_INTEGRATED mode=0 staged=false source=false point=extent_reserved committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=0 staged=false source=false point=extent_staged committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=0 staged=false source=false point=before_credit_refund committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=0 staged=false source=false point=after_credit_refund committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=0 staged=false source=false point=before_prepare committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=0 staged=false source=false point=after_prepare committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=0 staged=false source=false point=after_commit committed=true migrated=true PASS
+  - CONT1236_INTEGRATED mode=0 staged=true source=false point=extent_reserved committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=0 staged=true source=false point=extent_staged committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=0 staged=true source=false point=before_credit_refund committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=0 staged=true source=false point=after_credit_refund committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=0 staged=true source=false point=before_prepare committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=0 staged=true source=false point=after_prepare committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=0 staged=true source=false point=after_commit committed=true migrated=true PASS
+  - CONT1236_INTEGRATED mode=1 staged=false source=false point=extent_reserved committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=1 staged=false source=false point=extent_staged committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=1 staged=false source=false point=before_credit_refund committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=1 staged=false source=false point=after_credit_refund committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=1 staged=false source=false point=before_prepare committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=1 staged=false source=false point=after_prepare committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=1 staged=false source=false point=after_commit committed=true migrated=true PASS
+  - CONT1236_INTEGRATED mode=1 staged=true source=false point=extent_reserved committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=1 staged=true source=false point=extent_staged committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=1 staged=true source=false point=before_credit_refund committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=1 staged=true source=false point=after_credit_refund committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=1 staged=true source=false point=before_prepare committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=1 staged=true source=false point=after_prepare committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=1 staged=true source=false point=after_commit committed=true migrated=true PASS
+  - CONT1236_INTEGRATED mode=2 staged=false source=false point=extent_reserved committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=2 staged=false source=false point=extent_staged committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=2 staged=false source=false point=before_credit_refund committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=2 staged=false source=false point=after_credit_refund committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=2 staged=false source=false point=before_prepare committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=2 staged=false source=false point=after_prepare committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=2 staged=false source=false point=after_commit committed=true migrated=true PASS
+  - CONT1236_INTEGRATED mode=2 staged=true source=false point=extent_reserved committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=2 staged=true source=false point=extent_staged committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=2 staged=true source=false point=before_credit_refund committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=2 staged=true source=false point=after_credit_refund committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=2 staged=true source=false point=before_prepare committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=2 staged=true source=false point=after_prepare committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=2 staged=true source=false point=after_commit committed=true migrated=true PASS
+- cont1236_integrated_source_crash_matrix: exit 0; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 646 filtered out; finished in 6.09s; markers=30
+  - CONT1236_INTEGRATED mode=0 staged=false source=true point=before_write committed=false migrated=false PASS
+  - CONT1236_INTEGRATED mode=0 staged=false source=true point=torn_body committed=false migrated=false PASS
+  - CONT1236_INTEGRATED mode=0 staged=false source=true point=torn_root committed=false migrated=false PASS
+  - CONT1236_INTEGRATED mode=0 staged=false source=true point=after_sync committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=0 staged=false source=true point=uncertain committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=0 staged=true source=true point=before_write committed=false migrated=false PASS
+  - CONT1236_INTEGRATED mode=0 staged=true source=true point=torn_body committed=false migrated=false PASS
+  - CONT1236_INTEGRATED mode=0 staged=true source=true point=torn_root committed=false migrated=false PASS
+  - CONT1236_INTEGRATED mode=0 staged=true source=true point=after_sync committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=0 staged=true source=true point=uncertain committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=1 staged=false source=true point=before_write committed=false migrated=false PASS
+  - CONT1236_INTEGRATED mode=1 staged=false source=true point=torn_body committed=false migrated=false PASS
+  - CONT1236_INTEGRATED mode=1 staged=false source=true point=torn_root committed=false migrated=false PASS
+  - CONT1236_INTEGRATED mode=1 staged=false source=true point=after_sync committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=1 staged=false source=true point=uncertain committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=1 staged=true source=true point=before_write committed=false migrated=false PASS
+  - CONT1236_INTEGRATED mode=1 staged=true source=true point=torn_body committed=false migrated=false PASS
+  - CONT1236_INTEGRATED mode=1 staged=true source=true point=torn_root committed=false migrated=false PASS
+  - CONT1236_INTEGRATED mode=1 staged=true source=true point=after_sync committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=1 staged=true source=true point=uncertain committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=2 staged=false source=true point=before_write committed=false migrated=false PASS
+  - CONT1236_INTEGRATED mode=2 staged=false source=true point=torn_body committed=false migrated=false PASS
+  - CONT1236_INTEGRATED mode=2 staged=false source=true point=torn_root committed=false migrated=false PASS
+  - CONT1236_INTEGRATED mode=2 staged=false source=true point=after_sync committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=2 staged=false source=true point=uncertain committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=2 staged=true source=true point=before_write committed=false migrated=false PASS
+  - CONT1236_INTEGRATED mode=2 staged=true source=true point=torn_body committed=false migrated=false PASS
+  - CONT1236_INTEGRATED mode=2 staged=true source=true point=torn_root committed=false migrated=false PASS
+  - CONT1236_INTEGRATED mode=2 staged=true source=true point=after_sync committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=2 staged=true source=true point=uncertain committed=true migrated=false PASS
+- cont1237_group_off_turn_retry_matrix: exit 0; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 646 filtered out; finished in 0.17s; markers=6
+  - test tests::cont1237_group_off_turn_retry_matrix ... CONT1237_OFF_TURN_RETRY mode=0 same_intent=false PASS
+  - CONT1237_OFF_TURN_RETRY mode=0 same_intent=true PASS
+  - CONT1237_OFF_TURN_RETRY mode=1 same_intent=false PASS
+  - CONT1237_OFF_TURN_RETRY mode=1 same_intent=true PASS
+  - CONT1237_OFF_TURN_RETRY mode=2 same_intent=false PASS
+  - CONT1237_OFF_TURN_RETRY mode=2 same_intent=true PASS
+- cont1237_group_rolling_writers_matrix: exit 0; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 646 filtered out; finished in 6.24s; markers=18
+  - test tests::cont1237_group_rolling_writers_matrix ... CONT1237_GROUP_WRITERS mode=0 staged=false writers=1 stale=0 elapsed_ms=5.163 credit=(254, 4086, 8387500, 1048372) PASS
+  - CONT1237_GROUP_WRITERS mode=0 staged=false writers=4 stale=6 elapsed_ms=16.364 credit=(248, 4056, 8384128, 1047568) PASS
+  - CONT1237_GROUP_WRITERS mode=0 staged=false writers=16 stale=116 elapsed_ms=184.535 credit=(224, 3936, 8370640, 1041472) PASS
+  - CONT1237_GROUP_WRITERS mode=0 staged=true writers=1 stale=0 elapsed_ms=3.592 credit=(254, 4086, 8387500, 1048372) PASS
+  - CONT1237_GROUP_WRITERS mode=0 staged=true writers=4 stale=6 elapsed_ms=17.145 credit=(248, 4056, 8384128, 1047568) PASS
+  - CONT1237_GROUP_WRITERS mode=0 staged=true writers=16 stale=118 elapsed_ms=147.698 credit=(224, 3936, 8370640, 1041472) PASS
+  - CONT1237_GROUP_WRITERS mode=1 staged=false writers=1 stale=0 elapsed_ms=4.031 credit=(254, 4086, 8387500, 1048372) PASS
+  - CONT1237_GROUP_WRITERS mode=1 staged=false writers=4 stale=5 elapsed_ms=15.396 credit=(248, 4056, 8384128, 1047568) PASS
+  - CONT1237_GROUP_WRITERS mode=1 staged=false writers=16 stale=115 elapsed_ms=162.860 credit=(224, 3936, 8370640, 1041472) PASS
+  - CONT1237_GROUP_WRITERS mode=1 staged=true writers=1 stale=0 elapsed_ms=4.946 credit=(254, 4086, 8387500, 1048372) PASS
+  - CONT1237_GROUP_WRITERS mode=1 staged=true writers=4 stale=5 elapsed_ms=16.891 credit=(248, 4056, 8384128, 1047568) PASS
+  - CONT1237_GROUP_WRITERS mode=1 staged=true writers=16 stale=115 elapsed_ms=185.080 credit=(224, 3936, 8370640, 1041472) PASS
+  - CONT1237_GROUP_WRITERS mode=2 staged=false writers=1 stale=0 elapsed_ms=3.871 credit=(254, 4086, 8387500, 1048372) PASS
+  - CONT1237_GROUP_WRITERS mode=2 staged=false writers=4 stale=6 elapsed_ms=21.125 credit=(248, 4056, 8384128, 1047568) PASS
+  - CONT1237_GROUP_WRITERS mode=2 staged=false writers=16 stale=116 elapsed_ms=177.095 credit=(224, 3936, 8370640, 1041472) PASS
+  - CONT1237_GROUP_WRITERS mode=2 staged=true writers=1 stale=0 elapsed_ms=4.244 credit=(254, 4086, 8387500, 1048372) PASS
+  - CONT1237_GROUP_WRITERS mode=2 staged=true writers=4 stale=6 elapsed_ms=17.526 credit=(248, 4056, 8384128, 1047568) PASS
+  - CONT1237_GROUP_WRITERS mode=2 staged=true writers=16 stale=116 elapsed_ms=165.694 credit=(224, 3936, 8370640, 1041472) PASS
+
+## Exact candidate B ledger
+
+- check: exit 0; Finished `dev` profile [unoptimized + debuginfo] target(s) in 50.33s
+- build: exit 0; Finished `test` profile [unoptimized] target(s) in 1m 59s; Elapsed (wall clock) time (h:mm:ss or m:ss): 1:59.38; Maximum resident set size (kbytes): 3215960
+- cont1168_group_cumulative_credit_matrix: exit 0; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 646 filtered out; finished in 0.84s; markers=0
+- cont1168_group_streaming_matrix: exit 0; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 646 filtered out; finished in 0.29s; markers=0
+- cont1214_mixed_group_lease_matrix: exit 0; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 646 filtered out; finished in 0.26s; markers=0
+- cont1215_group_fifo_parking_matrix: exit 0; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 646 filtered out; finished in 0.22s; markers=0
+- cont1216_group_building_revocation_matrix: exit 0; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 646 filtered out; finished in 0.78s; markers=0
+- cont1217_group_historical_inverse_lease_matrix: exit 0; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 646 filtered out; finished in 0.33s; markers=0
+- cont1217_group_historical_inverse_matrix: exit 0; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 646 filtered out; finished in 0.20s; markers=0
+- cont1219_guarded_crash_matrix: exit 0; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 646 filtered out; finished in 1.04s; markers=0
+- cont1219_guarded_group_lease_matrix: exit 0; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 646 filtered out; finished in 2.49s; markers=0
+- cont1222_mixed_inverse_group_lease_matrix: exit 0; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 646 filtered out; finished in 1.25s; markers=0
+- cont1222_mixed_inverse_group_storage_matrix: exit 0; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 646 filtered out; finished in 0.25s; markers=0
+- cont1223_mixed_inverse_crash_matrix: exit 0; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 646 filtered out; finished in 1.40s; markers=0
+- cont1223_reference_prefix_lease_matrix: exit 0; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 646 filtered out; finished in 1.57s; markers=0
+- cont1224_epoch_group_crash_matrix: exit 0; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 646 filtered out; finished in 2.13s; markers=0
+- cont1224_epoch_group_field_lease_acceptance: exit 0; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 646 filtered out; finished in 1.59s; markers=0
+- cont1227_stale_prefix_lease_matrix: exit 0; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 646 filtered out; finished in 6.36s; markers=0
+- cont1236_integrated_migration_crash_matrix: exit 0; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 646 filtered out; finished in 9.31s; markers=42
+  - CONT1236_INTEGRATED mode=0 staged=false source=false point=extent_reserved committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=0 staged=false source=false point=extent_staged committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=0 staged=false source=false point=before_credit_refund committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=0 staged=false source=false point=after_credit_refund committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=0 staged=false source=false point=before_prepare committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=0 staged=false source=false point=after_prepare committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=0 staged=false source=false point=after_commit committed=true migrated=true PASS
+  - CONT1236_INTEGRATED mode=0 staged=true source=false point=extent_reserved committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=0 staged=true source=false point=extent_staged committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=0 staged=true source=false point=before_credit_refund committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=0 staged=true source=false point=after_credit_refund committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=0 staged=true source=false point=before_prepare committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=0 staged=true source=false point=after_prepare committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=0 staged=true source=false point=after_commit committed=true migrated=true PASS
+  - CONT1236_INTEGRATED mode=1 staged=false source=false point=extent_reserved committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=1 staged=false source=false point=extent_staged committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=1 staged=false source=false point=before_credit_refund committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=1 staged=false source=false point=after_credit_refund committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=1 staged=false source=false point=before_prepare committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=1 staged=false source=false point=after_prepare committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=1 staged=false source=false point=after_commit committed=true migrated=true PASS
+  - CONT1236_INTEGRATED mode=1 staged=true source=false point=extent_reserved committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=1 staged=true source=false point=extent_staged committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=1 staged=true source=false point=before_credit_refund committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=1 staged=true source=false point=after_credit_refund committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=1 staged=true source=false point=before_prepare committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=1 staged=true source=false point=after_prepare committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=1 staged=true source=false point=after_commit committed=true migrated=true PASS
+  - CONT1236_INTEGRATED mode=2 staged=false source=false point=extent_reserved committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=2 staged=false source=false point=extent_staged committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=2 staged=false source=false point=before_credit_refund committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=2 staged=false source=false point=after_credit_refund committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=2 staged=false source=false point=before_prepare committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=2 staged=false source=false point=after_prepare committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=2 staged=false source=false point=after_commit committed=true migrated=true PASS
+  - CONT1236_INTEGRATED mode=2 staged=true source=false point=extent_reserved committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=2 staged=true source=false point=extent_staged committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=2 staged=true source=false point=before_credit_refund committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=2 staged=true source=false point=after_credit_refund committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=2 staged=true source=false point=before_prepare committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=2 staged=true source=false point=after_prepare committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=2 staged=true source=false point=after_commit committed=true migrated=true PASS
+- cont1236_integrated_source_crash_matrix: exit 0; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 646 filtered out; finished in 6.01s; markers=30
+  - CONT1236_INTEGRATED mode=0 staged=false source=true point=before_write committed=false migrated=false PASS
+  - CONT1236_INTEGRATED mode=0 staged=false source=true point=torn_body committed=false migrated=false PASS
+  - CONT1236_INTEGRATED mode=0 staged=false source=true point=torn_root committed=false migrated=false PASS
+  - CONT1236_INTEGRATED mode=0 staged=false source=true point=after_sync committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=0 staged=false source=true point=uncertain committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=0 staged=true source=true point=before_write committed=false migrated=false PASS
+  - CONT1236_INTEGRATED mode=0 staged=true source=true point=torn_body committed=false migrated=false PASS
+  - CONT1236_INTEGRATED mode=0 staged=true source=true point=torn_root committed=false migrated=false PASS
+  - CONT1236_INTEGRATED mode=0 staged=true source=true point=after_sync committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=0 staged=true source=true point=uncertain committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=1 staged=false source=true point=before_write committed=false migrated=false PASS
+  - CONT1236_INTEGRATED mode=1 staged=false source=true point=torn_body committed=false migrated=false PASS
+  - CONT1236_INTEGRATED mode=1 staged=false source=true point=torn_root committed=false migrated=false PASS
+  - CONT1236_INTEGRATED mode=1 staged=false source=true point=after_sync committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=1 staged=false source=true point=uncertain committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=1 staged=true source=true point=before_write committed=false migrated=false PASS
+  - CONT1236_INTEGRATED mode=1 staged=true source=true point=torn_body committed=false migrated=false PASS
+  - CONT1236_INTEGRATED mode=1 staged=true source=true point=torn_root committed=false migrated=false PASS
+  - CONT1236_INTEGRATED mode=1 staged=true source=true point=after_sync committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=1 staged=true source=true point=uncertain committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=2 staged=false source=true point=before_write committed=false migrated=false PASS
+  - CONT1236_INTEGRATED mode=2 staged=false source=true point=torn_body committed=false migrated=false PASS
+  - CONT1236_INTEGRATED mode=2 staged=false source=true point=torn_root committed=false migrated=false PASS
+  - CONT1236_INTEGRATED mode=2 staged=false source=true point=after_sync committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=2 staged=false source=true point=uncertain committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=2 staged=true source=true point=before_write committed=false migrated=false PASS
+  - CONT1236_INTEGRATED mode=2 staged=true source=true point=torn_body committed=false migrated=false PASS
+  - CONT1236_INTEGRATED mode=2 staged=true source=true point=torn_root committed=false migrated=false PASS
+  - CONT1236_INTEGRATED mode=2 staged=true source=true point=after_sync committed=true migrated=false PASS
+  - CONT1236_INTEGRATED mode=2 staged=true source=true point=uncertain committed=true migrated=false PASS
+- cont1237_group_off_turn_retry_matrix: exit 0; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 646 filtered out; finished in 0.14s; markers=6
+  - test tests::cont1237_group_off_turn_retry_matrix ... CONT1237_OFF_TURN_RETRY mode=0 same_intent=false PASS
+  - CONT1237_OFF_TURN_RETRY mode=0 same_intent=true PASS
+  - CONT1237_OFF_TURN_RETRY mode=1 same_intent=false PASS
+  - CONT1237_OFF_TURN_RETRY mode=1 same_intent=true PASS
+  - CONT1237_OFF_TURN_RETRY mode=2 same_intent=false PASS
+  - CONT1237_OFF_TURN_RETRY mode=2 same_intent=true PASS
+- cont1237_group_rolling_writers_matrix: exit 0; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 646 filtered out; finished in 6.52s; markers=18
+  - test tests::cont1237_group_rolling_writers_matrix ... CONT1237_GROUP_WRITERS mode=0 staged=false writers=1 stale=0 elapsed_ms=4.965 credit=(254, 4086, 8387500, 1048372) PASS
+  - CONT1237_GROUP_WRITERS mode=0 staged=false writers=4 stale=6 elapsed_ms=15.714 credit=(248, 4056, 8384128, 1047568) PASS
+  - CONT1237_GROUP_WRITERS mode=0 staged=false writers=16 stale=116 elapsed_ms=262.653 credit=(224, 3936, 8370640, 1041472) PASS
+  - CONT1237_GROUP_WRITERS mode=0 staged=true writers=1 stale=0 elapsed_ms=3.774 credit=(254, 4086, 8387500, 1048372) PASS
+  - CONT1237_GROUP_WRITERS mode=0 staged=true writers=4 stale=6 elapsed_ms=14.424 credit=(248, 4056, 8384128, 1047568) PASS
+  - CONT1237_GROUP_WRITERS mode=0 staged=true writers=16 stale=115 elapsed_ms=178.501 credit=(224, 3936, 8370640, 1041472) PASS
+  - CONT1237_GROUP_WRITERS mode=1 staged=false writers=1 stale=0 elapsed_ms=3.404 credit=(254, 4086, 8387500, 1048372) PASS
+  - CONT1237_GROUP_WRITERS mode=1 staged=false writers=4 stale=6 elapsed_ms=16.742 credit=(248, 4056, 8384128, 1047568) PASS
+  - CONT1237_GROUP_WRITERS mode=1 staged=false writers=16 stale=113 elapsed_ms=284.301 credit=(224, 3936, 8370640, 1041472) PASS
+  - CONT1237_GROUP_WRITERS mode=1 staged=true writers=1 stale=0 elapsed_ms=3.596 credit=(254, 4086, 8387500, 1048372) PASS
+  - CONT1237_GROUP_WRITERS mode=1 staged=true writers=4 stale=6 elapsed_ms=18.693 credit=(248, 4056, 8384128, 1047568) PASS
+  - CONT1237_GROUP_WRITERS mode=1 staged=true writers=16 stale=116 elapsed_ms=172.251 credit=(224, 3936, 8370640, 1041472) PASS
+  - CONT1237_GROUP_WRITERS mode=2 staged=false writers=1 stale=0 elapsed_ms=3.921 credit=(254, 4086, 8387500, 1048372) PASS
+  - CONT1237_GROUP_WRITERS mode=2 staged=false writers=4 stale=5 elapsed_ms=19.946 credit=(248, 4056, 8384128, 1047568) PASS
+  - CONT1237_GROUP_WRITERS mode=2 staged=false writers=16 stale=114 elapsed_ms=165.134 credit=(224, 3936, 8370640, 1041472) PASS
+  - CONT1237_GROUP_WRITERS mode=2 staged=true writers=1 stale=0 elapsed_ms=27.066 credit=(254, 4086, 8387500, 1048372) PASS
+  - CONT1237_GROUP_WRITERS mode=2 staged=true writers=4 stale=6 elapsed_ms=81.689 credit=(248, 4056, 8384128, 1047568) PASS
+  - CONT1237_GROUP_WRITERS mode=2 staged=true writers=16 stale=118 elapsed_ms=169.352 credit=(224, 3936, 8370640, 1041472) PASS
+- cont670_historical_inverse_rebases_mixed_edit_after_two_reverted_updates: exit 0; test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 647 filtered out; finished in 0.00s; markers=0
+- cont671_source_head_model_inverse_reinstates_lifecycle_and_carrier_state: exit 0; test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 647 filtered out; finished in 0.00s; markers=0
+- cont671_source_head_model_inverse_roundtrips_durable_field_and_retries: exit 0; test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 647 filtered out; finished in 0.00s; markers=0
+- cont672_atomic_mixed_head_inverse_roundtrip_and_cold_retry: exit 0; test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 647 filtered out; finished in 0.00s; markers=0
+- cont678_historical_mixed_inverse_accepts_genuine_returning_in_place_update_chain: exit 0; test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 647 filtered out; finished in 0.00s; markers=0
+- ingress_i0005_finite_inverse_building: exit 0; test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 647 filtered out; finished in 0.00s; markers=0
+- ingress_i0005_historical_rolling_lease: exit 0; test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 647 filtered out; finished in 0.00s; markers=0
+
+A initial full type-check passed before test additions; initial test-only compilation errors (Value not Ord in test, incorrect checkpoint method) were corrected before A full check. Exact A wrong-name cont1219_guarded_group_crash_matrix ran zero tests and is not counted; corrected cont1219_guarded_crash_matrix ran and passed. Scoped test registration restored byte-for-byte, all changes checked against input SHA256. No N4096 SQLite benchmark or full workspace suite in this cycle.

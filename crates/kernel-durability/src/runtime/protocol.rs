@@ -105,6 +105,37 @@ pub trait RevisionDurability {
         descriptor: &DurableRevisionDescriptor,
     ) -> Result<DurablePrepareToken, DurabilityError>;
 
+    /// Transfers the descriptor into durable PREPARE without requiring an
+    /// additional owned copy when the backend supports ownership transfer.
+    fn durably_prepare_owned(
+        &mut self,
+        descriptor: DurableRevisionDescriptor,
+    ) -> Result<DurablePrepareToken, DurabilityError> {
+        self.durably_prepare(&descriptor)
+    }
+
+    /// Reserves an exact PREPARE for the internal sealed one-shot publication.
+    /// Unlike `durably_prepare_owned`, this token need not be persistent until
+    /// `durably_commit` returns successfully. Backends not supporting deferred
+    /// PREPARE keep the original two-barrier protocol.
+    fn prepare_deferred_owned(
+        &mut self,
+        descriptor: DurableRevisionDescriptor,
+    ) -> Result<DurablePrepareToken, DurabilityError> {
+        self.durably_prepare_owned(descriptor)
+    }
+
+    /// Returns the exact immutable causal receipt reserved for this PREPARE.
+    /// The canonical durable store publishes this *same Arc* on successful
+    /// COMMIT. Backends without a causal ledger return None.
+    fn prepared_causal_receipt(
+        &mut self,
+        _prepared: DurablePrepareToken,
+    ) -> Result<Option<std::sync::Arc<crate::domain::DurableRevisionEffectRecord>>, DurabilityError>
+    {
+        Ok(None)
+    }
+
     fn durably_commit(
         &mut self,
         prepared: DurablePrepareToken,

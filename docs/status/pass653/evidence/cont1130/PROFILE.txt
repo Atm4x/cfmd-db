@@ -1,0 +1,38 @@
+nary
+
+total runtime: 16.73s.
+calls to allocation functions: 3554905 (212550/s)
+temporary memory allocations: 658116 (39349/s)
+peak heap memory consumption: 23.33M
+peak RSS (including heaptrack overhead): 106.43M
+total memory leaked: 964B
+visible
+
+total runtime: 5.99s.
+calls to allocation functions: 952887 (158973/s)
+temporary memory allocations: 31295 (5221/s)
+peak heap memory consumption: 14.80M
+peak RSS (including heaptrack overhead): 95.32M
+total memory leaked: 964B
+
+CONT1037_PHASE phase=payload1130_input_census alloc=32279 grow=87 shrink=0 free=3076 bytes=2727704 live_before=6012008 live_after=8420512 failures=0 elapsed_ns=67668382 peak=9265939
+CONT1037_PHASE phase=payload1130_input_census alloc=32279 grow=87 shrink=0 free=3076 bytes=2727704 live_before=6883139 live_after=9291643 failures=0 elapsed_ns=90494134 peak=9291659
+CONT1037_PHASE phase=payload1130_input_census alloc=32279 grow=87 shrink=0 free=3076 bytes=2727704 live_before=8918071 live_after=11326575 failures=0 elapsed_ns=93679250 peak=14352835
+CONT1037_PHASE phase=payload1130_input_census alloc=21516 grow=46 shrink=0 free=2050 bytes=1817216 live_before=11326679 live_after=12931047 failures=0 elapsed_ns=67006848 peak=14352835
+CONT1037_PHASE phase=payload1130_nary_quotient alloc=12678 grow=110 shrink=0 free=12656 bytes=1530456 live_before=12931375 live_after=13129759 failures=0 elapsed_ns=46853742 peak=14352835
+CONT1037_PHASE phase=payload1130_nary_quotient alloc=11305 grow=68 shrink=0 free=11287 bytes=1051544 live_before=13129759 live_after=13180431 failures=0 elapsed_ns=67150270 peak=14352835
+CONT1037_PHASE phase=payload1130_input_census alloc=32279 grow=87 shrink=0 free=3076 bytes=2727704 live_before=10099223 live_after=12507727 failures=0 elapsed_ns=89706458 peak=14352835
+CONT1037_PHASE phase=payload1130_input_census alloc=21516 grow=46 shrink=0 free=2050 bytes=1817216 live_before=12507831 live_after=14112199 failures=0 elapsed_ns=47894206 peak=14352835
+CONT1037_PHASE phase=payload1130_nary_quotient alloc=12678 grow=110 shrink=0 free=12656 bytes=1530456 live_before=14112527 live_after=14310911 failures=0 elapsed_ns=69517648 peak=14352835
+CONT1037_PHASE phase=payload1130_nary_quotient alloc=11305 grow=68 shrink=0 free=11287 bytes=1051544 live_before=14310911 live_after=14361583 failures=0 elapsed_ns=64166653 peak=14534423
+CONT1037_PHASE phase=payload1130_input_census alloc=32279 grow=87 shrink=0 free=3076 bytes=2727704 live_before=5579181 live_after=7987685 failures=0 elapsed_ns=80039015 peak=14534423
+CONT1037_PHASE phase=payload1130_input_census alloc=32279 grow=87 shrink=0 free=3076 bytes=2727704 live_before=7992011 live_after=10400515 failures=0 elapsed_ns=81380241 peak=14534423
+CONT1037_PHASE phase=payload1130_input_census alloc=32279 grow=87 shrink=0 free=3076 bytes=2727704 live_before=13337877 live_after=15746381 failures=0 elapsed_ns=82361085 peak=15746397
+CONT1037_PHASE phase=payload1130_input_census alloc=21516 grow=46 shrink=0 free=2050 bytes=1817216 live_before=15746485 live_after=17350853 failures=0 elapsed_ns=44817490 peak=17350869
+CONT1037_PHASE phase=payload1130_nary_quotient alloc=12678 grow=110 shrink=0 free=12656 bytes=1530456 live_before=17351181 live_after=17549565 failures=0 elapsed_ns=68774495 peak=17591333
+CONT1037_PHASE phase=payload1130_nary_quotient alloc=11305 grow=68 shrink=0 free=11287 bytes=1051544 live_before=17549565 live_after=17600237 failures=0 elapsed_ns=67845712 peak=17773077
+CONT1037_PHASE phase=payload1130_input_census alloc=43026 grow=92 shrink=0 free=4100 bytes=3634240 live_before=13389103 live_after=16597647 failures=0 elapsed_ns=95458876 peak=17773077
+CONT1037_PHASE phase=payload1130_nary_quotient alloc=12678 grow=110 shrink=0 free=12656 bytes=1530456 live_before=22624335 live_after=22822719 failures=0 elapsed_ns=70518786 peak=22864487
+CONT1037_PHASE phase=payload1130_input_census alloc=43026 grow=92 shrink=0 free=4100 bytes=3634240 live_before=7840803 live_after=11049347 failures=0 elapsed_ns=111288661 peak=23252471
+CONT1037_PHASE phase=payload1130_input_census alloc=43026 grow=92 shrink=0 free=4100 bytes=3634240 live_before=11053673 live_after=14262217 failures=0 elapsed_ns=99676240 peak=23252471
+CONT1037_PHASE phase=payload1130_nary_quotient alloc=12678 grow=110 shrink=0 free=12656 bytes=1530456 live_before=19764617 live_after=19963001 failures=0 elapsed_ns=78071569 peak=23252471

@@ -1,0 +1,1666 @@
+--- a/crates/kernel-durability/src/descriptor/causal_checkpoint416.rs
++++ b/crates/kernel-durability/src/descriptor/causal_checkpoint416.rs
+@@ -1266,30 +1266,34 @@
+         Ok(DurableCausalOutputImage416 { materialization, bytes })
+     }
+ 
+-    /// Compressed two-alias direct Join causal ranges. The typed payload has
+-    /// one coordinate table per captured right class, not one record per tuple.
+-    /// Only the runtime can certify geometry and historical source authority.
+-    pub fn issue_direct_join_bag1126(
++    /// A single-key Bag product: the runtime certifies leaf provenance,
++    /// geometry and historical source authority against the typed query.
++    pub fn issue_key_product1127(
+         physical: &DurablePhysicalCheckpointImage, materialization: MaterializationId,
+         query: &kernel_query::RelExpr, frontier: u64, payload: &[u8],
+     ) -> Result<DurableCausalOutputImage416, &'static str> {
+         use kernel_query::RelExpr;
+-        let RelExpr::JoinEq { left, right, left_column: 0, right_column: 0, .. } = query else {
+-            return Err("invalid direct Join Bag query");
+-        };
+-        if !matches!((left.as_ref(), right.as_ref()), (RelExpr::Scan(_), RelExpr::Scan(_)))
+-            || payload.len() < 16 || payload.len().checked_add(104).is_none_or(|size| size > MAX_IMAGE_BYTES) {
+-            return Err("invalid direct Join Bag payload or sources");
++        fn aliases(query: &RelExpr) -> Option<usize> {
++            match query {
++                RelExpr::Scan(_) => Some(1),
++                RelExpr::Project { input, .. } => aliases(input),
++                RelExpr::JoinEq { left, right, .. } => aliases(left)?.checked_add(aliases(right)?),
++                _ => None,
++            }
++        }
++        if aliases(query).is_none_or(|count| count < 2) || payload.len() < 16
++            || payload.len().checked_add(104).is_none_or(|size| size > MAX_IMAGE_BYTES) {
++            return Err("invalid key product Bag payload or query");
+         }
+         let mut bytes = Vec::with_capacity(104 + payload.len());
+-        bytes.extend_from_slice(b"CFJP1126");
++        bytes.extend_from_slice(b"CFJP1127");
+         bytes.extend_from_slice(&materialization.raw().to_le_bytes());
+         bytes.extend_from_slice(&physical.revision.raw().to_le_bytes());
+         bytes.extend_from_slice(&frontier.to_le_bytes());
+         bytes.extend_from_slice(&Self::domain416(physical));
+         bytes.extend_from_slice(payload);
+         let mut hash=Sha256::new();
+-        hash.update(b"CFMD/direct-join-bag-product/1126/v1");
++        hash.update(b"CFMD/key-product-bag/1127/v1");
+         hash.update(&bytes);
+         hash.update(format!("{query:?}").as_bytes());
+         bytes.extend_from_slice(&hash.finalize());
+@@ -1395,12 +1399,12 @@
+                 }
+                 continue;
+             }
+-            if &image.bytes[..8] == b"CFJP1126" {
++            if &image.bytes[..8] == b"CFJP1127" {
+                 let spec=specs.iter().find(|spec| spec.id==image.materialization).ok_or("direct Join Bag has no query")?;
+                 if image.bytes.len()<120 { return Err("direct Join Bag length invalid"); }
+                 let frontier=u64::from_le_bytes(image.bytes[32..40].try_into().map_err(|_| "direct Join Bag frontier truncated")?);
+                 let payload=&image.bytes[72..image.bytes.len()-32];
+-                if Self::issue_direct_join_bag1126(physical,image.materialization,&spec.query,frontier,payload)? != *image {
++                if Self::issue_key_product1127(physical,image.materialization,&spec.query,frontier,payload)? != *image {
+                     return Err("direct Join Bag checksum or query binding invalid");
+                 }
+                 continue;
+--- a/crates/kernel-plan/src/runtime_impl.rs
++++ b/crates/kernel-plan/src/runtime_impl.rs
+@@ -28,7 +28,7 @@
+ use kernel_query::RelCausalCapsule;
+ use std::sync::RwLockWriteGuard;
+ include!("runtime_impl/durable/admission1090.rs");
+-include!("runtime_impl/causal_join1126.rs");
++include!("runtime_impl/causal_key_product1127.rs");
+ include!("runtime_impl/owner_types.rs");
+ include!("runtime_impl/types.rs");
+ include!("runtime_impl/plan_factor_source700.rs");
+--- a/crates/kernel-plan/src/runtime_impl/bundle/gamma_pair.rs
++++ b/crates/kernel-plan/src/runtime_impl/bundle/gamma_pair.rs
+@@ -773,7 +773,7 @@
+             }
+             let can_seed_causal414 = !can_defer_output413
+                 && (CausalOutputOrderWitness414::source_relations(&spec.query).is_some()
+-                    || observation_plan.as_ref().is_some_and(|plan| plan.certifies_direct_join_bag1126(&spec.query, revision.semantic_context())))
++                    || observation_plan.as_ref().is_some_and(|plan| plan.certifies_key_product1127(&spec.query, revision.semantic_context())))
+                 && observation_plan.as_ref().is_some_and(|plan| !matches!(&spec.query, RelExpr::Difference { .. }) || plan.certifies_lazy_bag1123(&spec.query, revision.semantic_context()));
+             let materialization = if can_defer_output413 || can_seed_causal414 {
+                 let plan = observation_plan.as_ref().ok_or(
+--- a/crates/kernel-plan/src/runtime_impl/causal_join1126.rs
++++ /dev/null
+@@ -1,363 +0,0 @@
+-/// Source-qualified, immutable right B1 class coordinates. Every left run of
+-/// this class and publication shares this owner; no Cartesian tuple array.
+-#[derive(Debug, Clone, PartialEq, Eq)]
+-struct JoinClassAxis1126 {
+-    revision: RevisionId,
+-    key: i64,
+-    handles: Vec<kernel_types::StableRowHandle, cfmd_allocator::NativeAllocation>,
+-}
+-
+-#[derive(Debug, Clone, PartialEq, Eq)]
+-struct JoinRun1126 {
+-    left: kernel_types::StableRowHandle,
+-    right: Arc<JoinClassAxis1126>,
+-    first: u64,
+-    end: u64,
+-}
+-impl JoinRun1126 {
+-    fn mass(&self) -> u64 { self.end - self.first }
+-    fn row(&self) -> kernel_query::Row { vec![Value::I64(self.right.key), Value::I64(self.right.key)] }
+-    fn coordinate(&self, rank: u64) -> Option<[kernel_types::StableRowHandle; 2]> {
+-        if rank >= self.mass() { return None; }
+-        Some([self.left, *self.right.handles.get(usize::try_from(self.first + rank).ok()?)?])
+-    }
+-}
+-
+-fn invalid_join1126() -> kernel_query::RelQueryError { kernel_query::RelQueryError::InconsistentIncrementalDelta }
+-
+-/// Temporary input-sized census; right classes are constructed in B1 logical
+-/// order, not by physical slot. The two alias roles remain distinct for self-Join.
+-struct JoinInput1126 {
+-    left: Vec<(kernel_types::StableRowHandle, i64), cfmd_allocator::MetadataAllocation>,
+-    right: BTreeMap<i64, Arc<JoinClassAxis1126>>,
+-    masses: BTreeMap<i64, u64>,
+-}
+-impl JoinInput1126 {
+-    fn capture(query: &RelExpr, roots: &BTreeMap<SemanticId, Arc<crate::DirectRelationRoot>>,
+-        context: &kernel_schema::SemanticContext, revision: RevisionId,
+-    ) -> Result<Self, kernel_query::RelQueryError> {
+-        let _phase = cfmd_allocator::AllocationPhase::start("direct_join_bag1126_input_census");
+-        let [left, right] = kernel_query::WorkloadSelectedObservationPlan::direct_join_bag_sources1126(query, context)
+-            .ok_or_else(invalid_join1126)?;
+-        let left = roots.get(&left).ok_or_else(invalid_join1126)?;
+-        let right = roots.get(&right).ok_or_else(invalid_join1126)?;
+-        if left.revision() > revision || right.revision() > revision { return Err(invalid_join1126()); }
+-        let mut right_classes = BTreeMap::<i64, Vec<_, cfmd_allocator::NativeAllocation>>::new();
+-        right.visit_certified_logical_occurrences1039(|handle, row| {
+-            let [Value::I64(key)] = row else { return Err(invalid_join1126()); };
+-            right_classes.entry(*key).or_insert_with(|| Vec::new_in(cfmd_allocator::NativeAllocation)).push(handle);
+-            Ok(())
+-        })?;
+-        let right: BTreeMap<_, _> = right_classes.into_iter().map(|(key, handles)|
+-            (key, Arc::new(JoinClassAxis1126 { revision, key, handles }))).collect();
+-        let mut left_rows = Vec::with_capacity_in(left.occurrence().occurrence_count(), cfmd_allocator::MetadataAllocation);
+-        let mut masses = BTreeMap::<i64, u64>::new();
+-        left.visit_certified_logical_occurrences1039(|handle, row| {
+-            let [Value::I64(key)] = row else { return Err(invalid_join1126()); };
+-            left_rows.push((handle, *key));
+-            if let Some(axis) = right.get(key) {
+-                let amount = u64::try_from(axis.handles.len()).map_err(|_| invalid_join1126())?;
+-                let mass = masses.entry(*key).or_default();
+-                *mass = mass.checked_add(amount).ok_or_else(invalid_join1126)?;
+-            }
+-            Ok(())
+-        })?;
+-        Ok(Self { left: left_rows, right, masses })
+-    }
+-
+-    /// First-used quotient matching removes the first opposite class mass.
+-    /// Traverse each left occurrence once and emit the remaining right slice.
+-    /// Filtering the global left-major stream preserves cross-class ordering.
+-    fn visit_surplus(&self, opposite: &BTreeMap<i64, u64>,
+-        mut visit: impl FnMut(JoinRun1126) -> Result<(), kernel_query::RelQueryError>,
+-    ) -> Result<(), kernel_query::RelQueryError> {
+-        let mut remaining = opposite.clone();
+-        for &(left, key) in &self.left {
+-            let Some(right) = self.right.get(&key) else { continue; };
+-            let end = u64::try_from(right.handles.len()).map_err(|_| invalid_join1126())?;
+-            let skip = remaining.entry(key).or_default();
+-            let first = (*skip).min(end);
+-            *skip -= first;
+-            if first != end { visit(JoinRun1126 { left, right: Arc::clone(right), first, end })?; }
+-        }
+-        Ok(())
+-    }
+-}
+-
+-/// Product variant of the one causal witness. The two persistent indexes share
+-/// run identities. Retiring a prefix adjusts only the oldest run of its class.
+-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+-struct JoinChronology1126 {
+-    runs: PersistentOrdMap<u64, JoinRun1126>,
+-    by_key: PersistentOrdMap<i64, PersistentOrdSet<u64>>,
+-    mass: u64,
+-}
+-impl JoinChronology1126 {
+-    fn insert_at(&mut self, sequence: u64, run: JoinRun1126) -> Result<(), kernel_query::RelQueryError> {
+-        let mass = run.mass();
+-        if mass == 0 || run.end > run.right.handles.len() as u64 || sequence.checked_add(mass).is_none()
+-            || self.runs.iter().next_back().is_some_and(|(start, old)| start.checked_add(old.mass()).is_none_or(|end| end > sequence)) {
+-            return Err(invalid_join1126());
+-        }
+-        let mut bucket = self.by_key.get(&run.right.key).cloned().unwrap_or_default();
+-        if !bucket.insert(sequence) { return Err(invalid_join1126()); }
+-        self.by_key.insert(run.right.key, bucket);
+-        self.mass = self.mass.checked_add(mass).ok_or_else(invalid_join1126)?;
+-        if self.runs.insert(sequence, run).is_some() { return Err(invalid_join1126()); }
+-        Ok(())
+-    }
+-    fn append(&mut self, next_event: &mut u64, run: JoinRun1126) -> Result<(), kernel_query::RelQueryError> {
+-        let end = next_event.checked_add(run.mass()).ok_or_else(invalid_join1126)?;
+-        self.insert_at(*next_event, run)?;
+-        *next_event = end;
+-        Ok(())
+-    }
+-    fn remove_fifo(&mut self, key: i64, mut mass: u64) -> Result<(), kernel_query::RelQueryError> {
+-        if mass == 0 { return Ok(()); }
+-        self.mass = self.mass.checked_sub(mass).ok_or_else(invalid_join1126)?;
+-        let mut bucket = self.by_key.get(&key).cloned().ok_or_else(invalid_join1126)?;
+-        while mass != 0 {
+-            let start = *bucket.iter().next().ok_or_else(invalid_join1126)?;
+-            let mut run = self.runs.remove(&start).ok_or_else(invalid_join1126)?;
+-            if !bucket.remove(&start) || run.right.key != key { return Err(invalid_join1126()); }
+-            let retired = mass.min(run.mass());
+-            mass -= retired;
+-            if retired < run.mass() {
+-                run.first += retired;
+-                let start = start.checked_add(retired).ok_or_else(invalid_join1126)?;
+-                if !bucket.insert(start) || self.runs.insert(start, run).is_some() { return Err(invalid_join1126()); }
+-            }
+-        }
+-        if bucket.is_empty() { self.by_key.remove(&key); }
+-        else { self.by_key.insert(key, bucket); }
+-        Ok(())
+-    }
+-    fn seed(input: &JoinInput1126) -> Result<(Self, u64), kernel_query::RelQueryError> {
+-        let _phase = cfmd_allocator::AllocationPhase::start("direct_join_bag1126_seed_runs");
+-        let mut next = Self::default();
+-        let mut frontier = 0u64;
+-        input.visit_surplus(&BTreeMap::new(), |run| next.append(&mut frontier, run))?;
+-        Ok((next, frontier))
+-    }
+-    fn successor(&self, mut frontier: u64, old: &JoinInput1126, new: &JoinInput1126,
+-    ) -> Result<(Self, u64, kernel_query::ExactDelta<kernel_query::Row>), kernel_query::RelQueryError> {
+-        use kernel_query::ExactDeltaSink;
+-        let mut next = self.clone();
+-        let mut delta = kernel_query::ExactDelta::default();
+-        old.visit_surplus(&new.masses, |run| {
+-            let mass = run.mass();
+-            next.remove_fifo(run.right.key, mass)?;
+-            delta.push_exact(kernel_exact::ExactInteger::from_parts(true, kernel_exact::ExactNatural::from_u64(mass)), run.row());
+-            Ok(())
+-        })?;
+-        new.visit_surplus(&old.masses, |run| {
+-            delta.push_exact(kernel_exact::ExactInteger::from_parts(false, kernel_exact::ExactNatural::from_u64(run.mass())), run.row());
+-            next.append(&mut frontier, run)
+-        })?;
+-        Ok((next, frontier, delta))
+-    }
+-    fn validate_current_mass(&self, input: &JoinInput1126) -> Result<(), kernel_query::RelQueryError> {
+-        let mut masses = BTreeMap::<i64, u64>::new();
+-        for run in self.runs.values() {
+-            let mass = masses.entry(run.right.key).or_default();
+-            *mass = mass.checked_add(run.mass()).ok_or_else(invalid_join1126)?;
+-        }
+-        if masses != input.masses || masses.values().try_fold(0u64, |sum, n| sum.checked_add(*n)) != Some(self.mass) {
+-            return Err(invalid_join1126());
+-        }
+-        Ok(())
+-    }
+-    fn output(&self) -> Result<RelationValue, kernel_query::RelQueryError> {
+-        let mut rows = Vec::new();
+-        rows.try_reserve_exact(usize::try_from(self.mass).map_err(|_| invalid_join1126())?).map_err(|_| invalid_join1126())?;
+-        for run in self.runs.values() { rows.extend(std::iter::repeat_n(run.row(), usize::try_from(run.mass()).map_err(|_| invalid_join1126())?)); }
+-        Ok(RelationValue::Bag(rows))
+-    }
+-
+-    /// Canonical shared-axis table followed by disjoint live event ranges.
+-    /// Captured historical B1 coordinates are durable capsules. The enclosing
+-    /// publication authenticates their history; cold B1 independently checks
+-    /// current mass and all coordinates issued at the checkpoint revision.
+-    fn encode(&self) -> Result<Vec<u8>, kernel_query::RelQueryError> {
+-        fn word(bytes: &mut Vec<u8>, n: u64) { bytes.extend_from_slice(&n.to_le_bytes()); }
+-        fn handle(bytes: &mut Vec<u8>, h: kernel_types::StableRowHandle) -> Result<(), kernel_query::RelQueryError> {
+-            word(bytes, u64::try_from(h.slot).map_err(|_| invalid_join1126())?); word(bytes,h.generation); Ok(())
+-        }
+-        let mut axes = Vec::<&JoinClassAxis1126, cfmd_allocator::NativeAllocation>::new_in(cfmd_allocator::NativeAllocation);
+-        let mut indexes = BTreeMap::<usize, u64>::new();
+-        for run in self.runs.values() {
+-            let pointer = Arc::as_ptr(&run.right) as usize;
+-            if !indexes.contains_key(&pointer) {
+-                let id = u64::try_from(axes.len()).map_err(|_| invalid_join1126())?;
+-                indexes.insert(pointer, id);
+-                axes.push(&run.right);
+-            }
+-        }
+-        let mut bytes = Vec::new();
+-        word(&mut bytes, axes.len() as u64);
+-        for axis in axes {
+-            word(&mut bytes, axis.revision.raw());
+-            bytes.extend_from_slice(&axis.key.to_le_bytes());
+-            word(&mut bytes, axis.handles.len() as u64);
+-            for &h in &axis.handles { handle(&mut bytes, h)?; }
+-        }
+-        word(&mut bytes, self.runs.len() as u64);
+-        for (start,run) in &self.runs {
+-            word(&mut bytes,*start); word(&mut bytes,indexes[&(Arc::as_ptr(&run.right) as usize)]);
+-            handle(&mut bytes,run.left)?; word(&mut bytes,run.first); word(&mut bytes,run.end);
+-        }
+-        Ok(bytes)
+-    }
+-    fn decode(bytes: &[u8], frontier: u64, checkpoint: RevisionId, current: &JoinInput1126,
+-    ) -> Result<Self, kernel_query::RelQueryError> {
+-        struct Reader<'a>(&'a [u8]);
+-        impl Reader<'_> {
+-            fn word(&mut self) -> Result<u64,kernel_query::RelQueryError> {
+-                let (head, tail) = self.0.split_at_checked(8).ok_or_else(invalid_join1126)?;
+-                self.0 = tail; Ok(u64::from_le_bytes(head.try_into().map_err(|_| invalid_join1126())?))
+-            }
+-            fn count(&mut self, minimum: usize) -> Result<usize,kernel_query::RelQueryError> {
+-                let count=usize::try_from(self.word()?).map_err(|_|invalid_join1126())?;
+-                if count > self.0.len()/minimum { return Err(invalid_join1126()); } Ok(count)
+-            }
+-            fn handle(&mut self) -> Result<kernel_types::StableRowHandle,kernel_query::RelQueryError> {
+-                Ok(kernel_types::StableRowHandle { slot: usize::try_from(self.word()?).map_err(|_| invalid_join1126())?, generation: self.word()? })
+-            }
+-        }
+-        let mut reader=Reader(bytes);
+-        let n=reader.count(40)?;
+-        let mut axes=Vec::with_capacity_in(n,cfmd_allocator::NativeAllocation);
+-        let mut axis_keys=BTreeSet::new();
+-        let mut right_slots=BTreeSet::new();
+-        for _ in 0..n {
+-            let revision=RevisionId::new(reader.word()?);
+-            let key=i64::from_le_bytes(reader.word()?.to_le_bytes());
+-            let len=reader.count(16)?;
+-            if len==0 || revision>checkpoint || !axis_keys.insert((revision,key)) { return Err(invalid_join1126()); }
+-            let mut handles=Vec::with_capacity_in(len,cfmd_allocator::NativeAllocation);
+-            for _ in 0..len { let h=reader.handle()?; if !right_slots.insert((revision,h.slot)) {return Err(invalid_join1126());} handles.push(h); }
+-            if revision==checkpoint && current.right.get(&key).is_none_or(|axis| axis.handles!=handles) { return Err(invalid_join1126()); }
+-            axes.push(Arc::new(JoinClassAxis1126{revision,key,handles}));
+-        }
+-        let n=reader.count(48)?;
+-        let mut left_slots=BTreeSet::new();
+-        let mut prior_revision=None;
+-        let mut current_start=None;
+-        let mut current_end=None;
+-        let mut prior_mass=current.masses.clone();
+-        let mut next=Self::default();
+-        let mut used=BTreeSet::new();
+-        for _ in 0..n {
+-            let start=reader.word()?;
+-            let axis=usize::try_from(reader.word()?).map_err(|_|invalid_join1126())?;
+-            let right=axes.get(axis).ok_or_else(invalid_join1126)?.clone();
+-            let left=reader.handle()?;
+-            let first=reader.word()?; let end=reader.word()?;
+-            if first>=end || end>right.handles.len() as u64 || start.checked_add(end-first).is_none_or(|last|last>frontier)
+-                || !left_slots.insert((right.revision,left.slot)) || prior_revision.is_some_and(|prior|prior>right.revision) {return Err(invalid_join1126());}
+-            prior_revision=Some(right.revision);
+-            if right.revision==checkpoint {
+-                if current_end.is_some_and(|prior|prior!=start) {return Err(invalid_join1126());}
+-                current_start.get_or_insert(start);
+-                current_end=Some(start.checked_add(end-first).ok_or_else(invalid_join1126)?);
+-                let mass=prior_mass.get_mut(&right.key).ok_or_else(invalid_join1126)?;
+-                *mass=mass.checked_sub(end-first).ok_or_else(invalid_join1126)?;
+-            }
+-            if used.insert(axis) && axis!=used.len()-1 { return Err(invalid_join1126()); }
+-            next.insert_at(start,JoinRun1126{left,right,first,end})?;
+-        }
+-        if !reader.0.is_empty() || used.len()!=axes.len() {return Err(invalid_join1126());}
+-        next.validate_current_mass(current)?;
+-        // If this epoch appended births, its surviving run sequence must be
+-        // exactly the current B1 net suffix for the issued mass. No later
+-        // retirement can have occurred at the very same revision.
+-        if let Some(start)=current_start {
+-            if current_end!=Some(frontier) {return Err(invalid_join1126());}
+-            let mut actual=next.runs.iter().filter(|(_,run)|run.right.revision==checkpoint);
+-            let mut cursor=start;
+-            current.visit_surplus(&prior_mass, |expected| {
+-                let (sequence,run)=actual.next().ok_or_else(invalid_join1126)?;
+-                if *sequence!=cursor || *run!=expected {return Err(invalid_join1126());}
+-                cursor=cursor.checked_add(expected.mass()).ok_or_else(invalid_join1126)?;
+-                Ok(())
+-            })?;
+-            if actual.next().is_some() || cursor!=frontier {return Err(invalid_join1126());}
+-        }
+-        Ok(next)
+-    }
+-}
+-
+-#[cfg(test)]
+-mod cont1126_join_coordinate_tests {
+-    use super::*;
+-    type H=kernel_types::StableRowHandle;
+-    fn h(slot:usize,generation:u64)->H { H{slot,generation} }
+-    fn input(left:&[(H,i64)],right:&[(H,i64)],revision:u64)->JoinInput1126 {
+-        let mut classes=BTreeMap::<i64,Vec<_,cfmd_allocator::NativeAllocation>>::new();
+-        for &(handle,key) in right {classes.entry(key).or_insert_with(||Vec::new_in(cfmd_allocator::NativeAllocation)).push(handle);}
+-        let right:BTreeMap<_,_>=classes.into_iter().map(|(key,handles)|(key,Arc::new(JoinClassAxis1126{revision:RevisionId::new(revision),key,handles}))).collect();
+-        let mut masses=BTreeMap::new();
+-        for &(_,key) in left {if let Some(axis)=right.get(&key){*masses.entry(key).or_default()+=axis.handles.len() as u64;}}
+-        let mut ordered=Vec::new_in(cfmd_allocator::MetadataAllocation);ordered.extend_from_slice(left);
+-        JoinInput1126{left:ordered,right,masses}
+-    }
+-    fn tuples(left:&[(H,i64)],right:&[(H,i64)])->Vec<([H;2],i64)> {
+-        left.iter().flat_map(|&(l,k)|right.iter().filter_map(move |&(r,q)|(k==q).then_some(([l,r],k)))).collect()
+-    }
+-    fn surplus(a:&[([H;2],i64)],b:&[([H;2],i64)])->Vec<([H;2],i64)> {
+-        let mut used=vec![false;b.len()];
+-        a.iter().filter_map(|item|if let Some(i)=b.iter().enumerate().position(|(i,v)|!used[i]&&v.1==item.1){used[i]=true;None}else{Some(*item)}).collect()
+-    }
+-    fn words(mask:u32,generation:u64)->Vec<(H,i64)> {
+-        let length=(mask%5) as usize; let keys=mask/5;
+-        (0..length).map(|i|(h(length-i+4,generation),((keys>>i)&1) as i64)).collect()
+-    }
+-    #[test]
+-    fn cont1126_finite_global_surplus_coordinates() {
+-        use kernel_query::ExactDeltaView;
+-        let mut checked=0;
+-        for a in 0..35 {for b in 0..35 {for step in 0..16 {
+-            let old_l=words(a,0);let old_r=words(b,0);
+-            let new_l=words((a+step*7)%35,1);let new_r=words((b+step*13)%35,1);
+-            let old=input(&old_l,&old_r,10);let new=input(&new_l,&new_r,11);
+-            let old_t=tuples(&old_l,&old_r);let new_t=tuples(&new_l,&new_r);
+-            let removed=surplus(&old_t,&new_t);let inserted=surplus(&new_t,&old_t);
+-            for (source,opposite,expected) in [(&old,&new,&removed),(&new,&old,&inserted)] {
+-                let mut actual=Vec::new();source.visit_surplus(&opposite.masses,|run|{for i in 0..run.mass(){actual.push((run.coordinate(i).unwrap(),run.right.key));}Ok(())}).unwrap();
+-                assert_eq!(&actual,expected);
+-            }
+-            let (chronology,frontier)=JoinChronology1126::seed(&old).unwrap();
+-            let (next,next_frontier,effect)=chronology.successor(frontier,&old,&new).unwrap();
+-            let mut expected=old_t.clone();
+-            for &(_,key) in &removed {let index=expected.iter().position(|(_,k)|*k==key).unwrap();expected.remove(index);}
+-            expected.extend_from_slice(&inserted);
+-            let mut actual=Vec::new();for run in next.runs.values(){for i in 0..run.mass(){actual.push((run.coordinate(i).unwrap(),run.right.key));}}
+-            assert_eq!(actual,expected);
+-            let mut signed=[Vec::new(),Vec::new()];effect.visit_exact(|weight,row|{let [Value::I64(k),Value::I64(q)]=row.as_slice() else{panic!()};assert_eq!(k,q);signed[usize::from(weight.is_negative())].extend(std::iter::repeat_n(*k,weight.magnitude().to_u64().unwrap() as usize));});
+-            assert_eq!(signed[0],inserted.iter().map(|v|v.1).collect::<Vec<_>>());assert_eq!(signed[1],removed.iter().map(|v|v.1).collect::<Vec<_>>());
+-            let payload=next.encode().unwrap();assert_eq!(JoinChronology1126::decode(&payload,next_frontier,RevisionId::new(11),&new).unwrap(),next);
+-            checked+=1;
+-        }}}
+-        println!("CONT1126_GLOBAL_SURPLUS_ORACLE transitions={checked}");
+-    }
+-    #[test]
+-    fn cont1126_shared_right_axis_large_and_forged_geometry() {
+-        let left=(0..4096).map(|i|(h(4095-i,4),(i%2) as i64)).collect::<Vec<_>>();
+-        let right=(0..4096).map(|i|(h(i,9),(i%2) as i64)).collect::<Vec<_>>();
+-        let data=input(&left,&right,10);let (chronology,frontier)=JoinChronology1126::seed(&data).unwrap();
+-        assert_eq!(chronology.runs.len(),4096);assert_eq!(chronology.mass,8_388_608);
+-        assert_eq!(frontier,chronology.mass);assert_eq!(chronology.runs.get(&0).unwrap().coordinate(2047),Some([left[0].0,right[4094].0]));
+-        let payload=chronology.encode().unwrap();assert!(payload.len()<300_000);
+-        assert_eq!(JoinChronology1126::decode(&payload,frontier,RevisionId::new(10),&data).unwrap(),chronology);
+-        assert!(JoinChronology1126::decode(&payload,frontier-1,RevisionId::new(10),&data).is_err());
+-        assert!(JoinChronology1126::decode(&payload[..payload.len()-1],frontier,RevisionId::new(10),&data).is_err());
+-        let mut wrong=payload.clone();wrong[32..40].copy_from_slice(&u64::MAX.to_le_bytes());
+-        assert!(JoinChronology1126::decode(&wrong,frontier,RevisionId::new(10),&data).is_err());
+-        let mut wrong=payload.clone();let first_run=8+2*(24+2048*16)+8;
+-        wrong[first_run+32..first_run+40].copy_from_slice(&2048u64.to_le_bytes());
+-        assert!(JoinChronology1126::decode(&wrong,frontier,RevisionId::new(10),&data).is_err());
+-        let mut wrong=payload.clone();wrong[first_run+48..first_run+56].copy_from_slice(&0u64.to_le_bytes());
+-        assert!(JoinChronology1126::decode(&wrong,frontier,RevisionId::new(10),&data).is_err());
+-        println!("CONT1126_PRODUCT_4096 runs={} logical={} bytes={}",chronology.runs.len(),chronology.mass,payload.len()+104);
+-    }
+-}
+--- /dev/null
++++ b/crates/kernel-plan/src/runtime_impl/causal_key_product1127.rs
+@@ -0,0 +1,442 @@
++/// Source-qualified, immutable right B1 class coordinates. Every left run of
++/// this class and publication shares this owner; no Cartesian tuple array.
++#[derive(Debug, Clone, PartialEq, Eq)]
++struct KeyProductAxis1127 {
++    revision: RevisionId,
++    key: i64,
++    handles: Vec<Vec<kernel_types::StableRowHandle, cfmd_allocator::NativeAllocation>, cfmd_allocator::NativeAllocation>,
++    suffix_mass: u64,
++    output_width: usize,
++}
++
++#[derive(Debug, Clone, PartialEq, Eq)]
++struct KeyProductRun1127 {
++    left: kernel_types::StableRowHandle,
++    right: Arc<KeyProductAxis1127>,
++    first: u64,
++    end: u64,
++}
++impl KeyProductRun1127 {
++    fn mass(&self) -> u64 { self.end - self.first }
++    fn row(&self) -> kernel_query::Row { vec![Value::I64(self.right.key); self.right.output_width] }
++    #[cfg(test)]
++    fn coordinate(&self, rank: u64) -> Option<Vec<kernel_types::StableRowHandle>> {
++        if rank >= self.mass() { return None; }
++        let mut rank = self.first.checked_add(rank)?;
++        let mut result = vec![self.left; self.right.handles.len() + 1];
++        for (index, role) in self.right.handles.iter().enumerate().rev() {
++            let radix = u64::try_from(role.len()).ok()?;
++            result[index + 1] = *role.get(usize::try_from(rank % radix).ok()?)?;
++            rank /= radix;
++        }
++        (rank == 0).then_some(result)
++    }
++}
++
++fn invalid_key_product1127() -> kernel_query::RelQueryError { kernel_query::RelQueryError::InconsistentIncrementalDelta }
++
++/// Temporary input-sized census; right classes are constructed in B1 logical
++/// order, not by physical slot. The two alias roles remain distinct for self-Join.
++struct KeyProductInput1127 {
++    left: Vec<(kernel_types::StableRowHandle, i64), cfmd_allocator::MetadataAllocation>,
++    right: BTreeMap<i64, Arc<KeyProductAxis1127>>,
++    masses: BTreeMap<i64, u64>,
++    right_arity: usize,
++    output_width: usize,
++}
++impl KeyProductInput1127 {
++    fn capture(query: &RelExpr, roots: &BTreeMap<SemanticId, Arc<crate::DirectRelationRoot>>,
++        context: &kernel_schema::SemanticContext, revision: RevisionId,
++    ) -> Result<Self, kernel_query::RelQueryError> {
++        let _phase = cfmd_allocator::AllocationPhase::start("key_product1127_input_census");
++        let plan = kernel_query::WorkloadSelectedObservationPlan::key_product_plan1127(query, context)
++            .ok_or_else(invalid_key_product1127)?;
++        let (left_role, right_roles) = plan.aliases.split_first().ok_or_else(invalid_key_product1127)?;
++        type Handles = Vec<kernel_types::StableRowHandle, cfmd_allocator::NativeAllocation>;
++        let mut classes = Vec::with_capacity_in(right_roles.len(), cfmd_allocator::MetadataAllocation);
++        for &(relation, column) in right_roles {
++            let root = roots.get(&relation).ok_or_else(invalid_key_product1127)?;
++            if root.revision() > revision { return Err(invalid_key_product1127()); }
++            let mut role = BTreeMap::<i64, Handles>::new();
++            root.visit_certified_logical_occurrences1039(|handle, row| {
++                let Some(Value::I64(key)) = row.get(column) else { return Err(invalid_key_product1127()); };
++                role.entry(*key).or_insert_with(|| Vec::new_in(cfmd_allocator::NativeAllocation)).push(handle);
++                Ok(())
++            })?;
++            classes.push(role);
++        }
++        let first = std::mem::take(classes.first_mut().ok_or_else(invalid_key_product1127)?);
++        let mut right = BTreeMap::new();
++        for (key, handles) in first {
++            if !classes[1..].iter().all(|role| role.contains_key(&key)) { continue; }
++            let mut axes = Vec::with_capacity_in(right_roles.len(), cfmd_allocator::NativeAllocation);
++            axes.push(handles);
++            for role in &mut classes[1..] { axes.push(role.remove(&key).ok_or_else(invalid_key_product1127)?); }
++            right.insert(key, axes);
++        }
++        let &(relation, column) = left_role;
++        let left = roots.get(&relation).ok_or_else(invalid_key_product1127)?;
++        if left.revision() > revision { return Err(invalid_key_product1127()); }
++        let mut left_rows = Vec::with_capacity_in(left.occurrence().occurrence_count(), cfmd_allocator::MetadataAllocation);
++        let mut masses = BTreeMap::<i64, u64>::new();
++        let mut matched: BTreeMap<i64, Arc<KeyProductAxis1127>> = BTreeMap::new();
++        left.visit_certified_logical_occurrences1039(|handle, row| {
++            let Some(Value::I64(key)) = row.get(column) else { return Err(invalid_key_product1127()); };
++            if let Some(axes) = right.remove(key) {
++                // An unmatched suffix is irrelevant even if its product overflows.
++                let suffix_mass = axes.iter().try_fold(1u64, |mass, role| mass.checked_mul(u64::try_from(role.len()).ok()?)).ok_or_else(invalid_key_product1127)?;
++                matched.insert(*key, Arc::new(KeyProductAxis1127 { revision, key: *key, handles: axes, suffix_mass, output_width: plan.output_width }));
++            }
++            if let Some(axis) = matched.get(key) {
++                left_rows.push((handle, *key));
++                let mass = masses.entry(*key).or_default();
++                *mass = mass.checked_add(axis.suffix_mass).ok_or_else(invalid_key_product1127)?;
++            }
++            Ok(())
++        })?;
++        Ok(Self { left: left_rows, right: matched, masses, right_arity: right_roles.len(), output_width: plan.output_width })
++    }
++
++    /// First-used quotient matching removes the first opposite class mass.
++    /// Traverse each left occurrence once and emit the remaining right slice.
++    /// Filtering the global left-major stream preserves cross-class ordering.
++    fn visit_surplus(&self, opposite: &BTreeMap<i64, u64>,
++        mut visit: impl FnMut(KeyProductRun1127) -> Result<(), kernel_query::RelQueryError>,
++    ) -> Result<(), kernel_query::RelQueryError> {
++        let mut remaining = opposite.clone();
++        for &(left, key) in &self.left {
++            let Some(right) = self.right.get(&key) else { continue; };
++            let end = right.suffix_mass;
++            let skip = remaining.entry(key).or_default();
++            let first = (*skip).min(end);
++            *skip -= first;
++            if first != end { visit(KeyProductRun1127 { left, right: Arc::clone(right), first, end })?; }
++        }
++        Ok(())
++    }
++}
++
++/// Product variant of the one causal witness. The two persistent indexes share
++/// run identities. Retiring a prefix adjusts only the oldest run of its class.
++#[derive(Debug, Clone, PartialEq, Eq, Default)]
++struct KeyProductChronology1127 {
++    runs: PersistentOrdMap<u64, KeyProductRun1127>,
++    by_key: PersistentOrdMap<i64, PersistentOrdSet<u64>>,
++    mass: u64,
++}
++impl KeyProductChronology1127 {
++    fn insert_at(&mut self, sequence: u64, run: KeyProductRun1127) -> Result<(), kernel_query::RelQueryError> {
++        if run.first >= run.end || run.end > run.right.suffix_mass { return Err(invalid_key_product1127()); }
++        let mass = run.mass();
++        if mass == 0 || sequence.checked_add(mass).is_none()
++            || self.runs.iter().next_back().is_some_and(|(start, old)| start.checked_add(old.mass()).is_none_or(|end| end > sequence)) {
++            return Err(invalid_key_product1127());
++        }
++        let mut bucket = self.by_key.get(&run.right.key).cloned().unwrap_or_default();
++        if !bucket.insert(sequence) { return Err(invalid_key_product1127()); }
++        self.by_key.insert(run.right.key, bucket);
++        self.mass = self.mass.checked_add(mass).ok_or_else(invalid_key_product1127)?;
++        if self.runs.insert(sequence, run).is_some() { return Err(invalid_key_product1127()); }
++        Ok(())
++    }
++    fn append(&mut self, next_event: &mut u64, run: KeyProductRun1127) -> Result<(), kernel_query::RelQueryError> {
++        let end = next_event.checked_add(run.mass()).ok_or_else(invalid_key_product1127)?;
++        self.insert_at(*next_event, run)?;
++        *next_event = end;
++        Ok(())
++    }
++    fn remove_fifo(&mut self, key: i64, mut mass: u64) -> Result<(), kernel_query::RelQueryError> {
++        if mass == 0 { return Ok(()); }
++        self.mass = self.mass.checked_sub(mass).ok_or_else(invalid_key_product1127)?;
++        let mut bucket = self.by_key.get(&key).cloned().ok_or_else(invalid_key_product1127)?;
++        while mass != 0 {
++            let start = *bucket.iter().next().ok_or_else(invalid_key_product1127)?;
++            let mut run = self.runs.remove(&start).ok_or_else(invalid_key_product1127)?;
++            if !bucket.remove(&start) || run.right.key != key { return Err(invalid_key_product1127()); }
++            let retired = mass.min(run.mass());
++            mass -= retired;
++            if retired < run.mass() {
++                run.first += retired;
++                let start = start.checked_add(retired).ok_or_else(invalid_key_product1127)?;
++                if !bucket.insert(start) || self.runs.insert(start, run).is_some() { return Err(invalid_key_product1127()); }
++            }
++        }
++        if bucket.is_empty() { self.by_key.remove(&key); }
++        else { self.by_key.insert(key, bucket); }
++        Ok(())
++    }
++    /// The initial and recovered run sequences are already globally sorted.
++    /// Form each persistent page once, rather than COW-inserting every run.
++    fn from_ordered_runs(entries: Vec<(u64, KeyProductRun1127), cfmd_allocator::MetadataAllocation>)
++        -> Result<Self, kernel_query::RelQueryError> {
++        let mut by_key = BTreeMap::<i64, Vec<u64, cfmd_allocator::MetadataAllocation>>::new();
++        let mut mass = 0u64;
++        let mut end = 0u64;
++        for (start, run) in &entries {
++            if run.first >= run.end || run.end > run.right.suffix_mass || *start < end {
++                return Err(invalid_key_product1127());
++            }
++            end = start.checked_add(run.mass()).ok_or_else(invalid_key_product1127)?;
++            mass = mass.checked_add(run.mass()).ok_or_else(invalid_key_product1127)?;
++            by_key.entry(run.right.key).or_insert_with(|| Vec::new_in(cfmd_allocator::MetadataAllocation)).push(*start);
++        }
++        let len = by_key.len();
++        let mut buckets = Vec::with_capacity_in(len, cfmd_allocator::MetadataAllocation);
++        for (key, starts) in by_key {
++            let set = PersistentOrdSet::from_sorted_unique_by1065(&starts, |start| start).ok_or_else(invalid_key_product1127)?;
++            buckets.push((key, set));
++        }
++        let by_key = PersistentOrdMap::from_sorted_unique_in1059(buckets).ok_or_else(invalid_key_product1127)?;
++        let runs = PersistentOrdMap::from_sorted_unique_in1059(entries).ok_or_else(invalid_key_product1127)?;
++        Ok(Self { runs, by_key, mass })
++    }
++    fn seed(input: &KeyProductInput1127) -> Result<(Self, u64), kernel_query::RelQueryError> {
++        let _phase = cfmd_allocator::AllocationPhase::start("key_product1127_seed_runs");
++        let mut entries = Vec::with_capacity_in(input.left.len(), cfmd_allocator::MetadataAllocation);
++        let mut frontier = 0u64;
++        input.visit_surplus(&BTreeMap::new(), |run| {
++            let end = frontier.checked_add(run.mass()).ok_or_else(invalid_key_product1127)?;
++            entries.push((frontier, run)); frontier = end; Ok(())
++        })?;
++        Ok((Self::from_ordered_runs(entries)?, frontier))
++    }
++    fn successor(&self, mut frontier: u64, old: &KeyProductInput1127, new: &KeyProductInput1127,
++    ) -> Result<(Self, u64, kernel_query::ExactDelta<kernel_query::Row>), kernel_query::RelQueryError> {
++        use kernel_query::ExactDeltaSink;
++        let mut next = self.clone();
++        let mut delta = kernel_query::ExactDelta::default();
++        old.visit_surplus(&new.masses, |run| {
++            let mass = run.mass();
++            next.remove_fifo(run.right.key, mass)?;
++            delta.push_exact(kernel_exact::ExactInteger::from_parts(true, kernel_exact::ExactNatural::from_u64(mass)), run.row());
++            Ok(())
++        })?;
++        new.visit_surplus(&old.masses, |run| {
++            delta.push_exact(kernel_exact::ExactInteger::from_parts(false, kernel_exact::ExactNatural::from_u64(run.mass())), run.row());
++            next.append(&mut frontier, run)
++        })?;
++        Ok((next, frontier, delta))
++    }
++    fn validate_current_mass(&self, input: &KeyProductInput1127) -> Result<(), kernel_query::RelQueryError> {
++        let mut masses = BTreeMap::<i64, u64>::new();
++        for run in self.runs.values() {
++            let mass = masses.entry(run.right.key).or_default();
++            *mass = mass.checked_add(run.mass()).ok_or_else(invalid_key_product1127)?;
++        }
++        if masses != input.masses || masses.values().try_fold(0u64, |sum, n| sum.checked_add(*n)) != Some(self.mass) {
++            return Err(invalid_key_product1127());
++        }
++        Ok(())
++    }
++    fn output(&self) -> Result<RelationValue, kernel_query::RelQueryError> {
++        let mut rows = Vec::new();
++        rows.try_reserve_exact(usize::try_from(self.mass).map_err(|_| invalid_key_product1127())?).map_err(|_| invalid_key_product1127())?;
++        for run in self.runs.values() { rows.extend(std::iter::repeat_n(run.row(), usize::try_from(run.mass()).map_err(|_| invalid_key_product1127())?)); }
++        Ok(RelationValue::Bag(rows))
++    }
++
++    /// Canonical shared-axis table followed by disjoint live event ranges.
++    /// Captured historical B1 coordinates are durable capsules. The enclosing
++    /// publication authenticates their history; cold B1 independently checks
++    /// current mass and all coordinates issued at the checkpoint revision.
++    fn encode(&self) -> Result<Vec<u8>, kernel_query::RelQueryError> {
++        fn word(bytes: &mut Vec<u8>, n: u64) { bytes.extend_from_slice(&n.to_le_bytes()); }
++        fn handle(bytes: &mut Vec<u8>, h: kernel_types::StableRowHandle) -> Result<(), kernel_query::RelQueryError> {
++            word(bytes, u64::try_from(h.slot).map_err(|_| invalid_key_product1127())?); word(bytes,h.generation); Ok(())
++        }
++        let mut axes = Vec::<&KeyProductAxis1127, cfmd_allocator::NativeAllocation>::new_in(cfmd_allocator::NativeAllocation);
++        let mut indexes = BTreeMap::<usize, u64>::new();
++        for run in self.runs.values() {
++            let pointer = Arc::as_ptr(&run.right) as usize;
++            if !indexes.contains_key(&pointer) {
++                let id = u64::try_from(axes.len()).map_err(|_| invalid_key_product1127())?;
++                indexes.insert(pointer, id);
++                axes.push(&run.right);
++            }
++        }
++        let mut bytes = Vec::new();
++        word(&mut bytes, axes.len() as u64);
++        for axis in axes {
++            word(&mut bytes, axis.revision.raw());
++            bytes.extend_from_slice(&axis.key.to_le_bytes());
++            for role in &axis.handles {
++                word(&mut bytes, u64::try_from(role.len()).map_err(|_| invalid_key_product1127())?);
++                for &h in role { handle(&mut bytes, h)?; }
++            }
++        }
++        word(&mut bytes, self.runs.len() as u64);
++        for (start,run) in &self.runs {
++            word(&mut bytes,*start); word(&mut bytes,indexes[&(Arc::as_ptr(&run.right) as usize)]);
++            handle(&mut bytes,run.left)?; word(&mut bytes,run.first); word(&mut bytes,run.end);
++        }
++        Ok(bytes)
++    }
++    fn decode(bytes: &[u8], frontier: u64, checkpoint: RevisionId, current: &KeyProductInput1127,
++    ) -> Result<Self, kernel_query::RelQueryError> {
++        struct Reader<'a>(&'a [u8]);
++        impl Reader<'_> {
++            fn word(&mut self) -> Result<u64,kernel_query::RelQueryError> {
++                let (head, tail) = self.0.split_at_checked(8).ok_or_else(invalid_key_product1127)?;
++                self.0 = tail; Ok(u64::from_le_bytes(head.try_into().map_err(|_| invalid_key_product1127())?))
++            }
++            fn count(&mut self, minimum: usize) -> Result<usize,kernel_query::RelQueryError> {
++                let count=usize::try_from(self.word()?).map_err(|_|invalid_key_product1127())?;
++                if count > self.0.len()/minimum { return Err(invalid_key_product1127()); } Ok(count)
++            }
++            fn handle(&mut self) -> Result<kernel_types::StableRowHandle,kernel_query::RelQueryError> {
++                Ok(kernel_types::StableRowHandle { slot: usize::try_from(self.word()?).map_err(|_| invalid_key_product1127())?, generation: self.word()? })
++            }
++        }
++        let mut reader=Reader(bytes);
++        let n=reader.count(40)?;
++        let mut axes=Vec::with_capacity_in(n,cfmd_allocator::NativeAllocation);
++        let mut axis_keys=BTreeSet::new();
++        let mut right_slots=BTreeSet::new();
++        for _ in 0..n {
++            let revision=RevisionId::new(reader.word()?);
++            let key=i64::from_le_bytes(reader.word()?.to_le_bytes());
++            if revision>checkpoint || !axis_keys.insert((revision,key)) { return Err(invalid_key_product1127()); }
++            let mut handles = Vec::with_capacity_in(current.right_arity, cfmd_allocator::NativeAllocation);
++            let mut suffix_mass = 1u64;
++            for role in 0..current.right_arity {
++                let len=reader.count(16)?;
++                if len==0 { return Err(invalid_key_product1127()); }
++                suffix_mass = suffix_mass.checked_mul(u64::try_from(len).map_err(|_|invalid_key_product1127())?).ok_or_else(invalid_key_product1127)?;
++                let mut coordinates=Vec::with_capacity_in(len,cfmd_allocator::NativeAllocation);
++                for _ in 0..len {
++                    let h=reader.handle()?;
++                    if !right_slots.insert((revision,role,h.slot)) {return Err(invalid_key_product1127());}
++                    coordinates.push(h);
++                }
++                handles.push(coordinates);
++            }
++            if revision==checkpoint && current.right.get(&key).is_none_or(|axis| axis.handles!=handles) { return Err(invalid_key_product1127()); }
++            axes.push(Arc::new(KeyProductAxis1127{revision,key,handles,suffix_mass,output_width:current.output_width}));
++        }
++        let n=reader.count(48)?;
++        let mut left_slots=BTreeSet::new();
++        let mut prior_revision=None;
++        let mut current_start=None;
++        let mut current_end=None;
++        let mut prior_mass=current.masses.clone();
++        let mut entries=Vec::with_capacity_in(n,cfmd_allocator::MetadataAllocation);
++        let mut used=BTreeSet::new();
++        for _ in 0..n {
++            let start=reader.word()?;
++            let axis=usize::try_from(reader.word()?).map_err(|_|invalid_key_product1127())?;
++            let right=axes.get(axis).ok_or_else(invalid_key_product1127)?.clone();
++            let left=reader.handle()?;
++            let first=reader.word()?; let end=reader.word()?;
++            if first>=end || end>right.suffix_mass || start.checked_add(end-first).is_none_or(|last|last>frontier)
++                || !left_slots.insert((right.revision,left.slot)) || prior_revision.is_some_and(|prior|prior>right.revision) {return Err(invalid_key_product1127());}
++            prior_revision=Some(right.revision);
++            if right.revision==checkpoint {
++                if current_end.is_some_and(|prior|prior!=start) {return Err(invalid_key_product1127());}
++                current_start.get_or_insert(start);
++                current_end=Some(start.checked_add(end-first).ok_or_else(invalid_key_product1127)?);
++                let mass=prior_mass.get_mut(&right.key).ok_or_else(invalid_key_product1127)?;
++                *mass=mass.checked_sub(end-first).ok_or_else(invalid_key_product1127)?;
++            }
++            if used.insert(axis) && axis!=used.len()-1 { return Err(invalid_key_product1127()); }
++            entries.push((start,KeyProductRun1127{left,right,first,end}));
++        }
++        if !reader.0.is_empty() || used.len()!=axes.len() {return Err(invalid_key_product1127());}
++        let next=Self::from_ordered_runs(entries)?;
++        next.validate_current_mass(current)?;
++        // If this epoch appended births, its surviving run sequence must be
++        // exactly the current B1 net suffix for the issued mass. No later
++        // retirement can have occurred at the very same revision.
++        if let Some(start)=current_start {
++            if current_end!=Some(frontier) {return Err(invalid_key_product1127());}
++            let mut actual=next.runs.iter().filter(|(_,run)|run.right.revision==checkpoint);
++            let mut cursor=start;
++            current.visit_surplus(&prior_mass, |expected| {
++                let (sequence,run)=actual.next().ok_or_else(invalid_key_product1127)?;
++                if *sequence!=cursor || *run!=expected {return Err(invalid_key_product1127());}
++                cursor=cursor.checked_add(expected.mass()).ok_or_else(invalid_key_product1127)?;
++                Ok(())
++            })?;
++            if actual.next().is_some() || cursor!=frontier {return Err(invalid_key_product1127());}
++        }
++        Ok(next)
++    }
++}
++
++#[cfg(test)]
++mod cont1126_join_coordinate_tests {
++    use super::*;
++    type H=kernel_types::StableRowHandle;
++    fn h(slot:usize,generation:u64)->H { H{slot,generation} }
++    fn input(left:&[(H,i64)],right:&[(H,i64)],revision:u64)->KeyProductInput1127 {
++        let mut classes=BTreeMap::<i64,Vec<_,cfmd_allocator::NativeAllocation>>::new();
++        for &(handle,key) in right {classes.entry(key).or_insert_with(||Vec::new_in(cfmd_allocator::NativeAllocation)).push(handle);}
++        let right:BTreeMap<_,_>=classes.into_iter().map(|(key,handles)| {
++            let suffix_mass=handles.len() as u64;
++            let mut axes=Vec::new_in(cfmd_allocator::NativeAllocation); axes.push(handles);
++            (key,Arc::new(KeyProductAxis1127{revision:RevisionId::new(revision),key,handles:axes,suffix_mass,output_width:2}))
++        }).collect();
++        let mut masses=BTreeMap::new();
++        for &(_,key) in left {if let Some(axis)=right.get(&key){*masses.entry(key).or_default()+=axis.suffix_mass;}}
++        let mut ordered=Vec::new_in(cfmd_allocator::MetadataAllocation);ordered.extend_from_slice(left);
++        KeyProductInput1127{left:ordered,right,masses,right_arity:1,output_width:2}
++    }
++    fn tuples(left:&[(H,i64)],right:&[(H,i64)])->Vec<([H;2],i64)> {
++        left.iter().flat_map(|&(l,k)|right.iter().filter_map(move |&(r,q)|(k==q).then_some(([l,r],k)))).collect()
++    }
++    fn surplus(a:&[([H;2],i64)],b:&[([H;2],i64)])->Vec<([H;2],i64)> {
++        let mut used=vec![false;b.len()];
++        a.iter().filter_map(|item|if let Some(i)=b.iter().enumerate().position(|(i,v)|!used[i]&&v.1==item.1){used[i]=true;None}else{Some(*item)}).collect()
++    }
++    fn words(mask:u32,generation:u64)->Vec<(H,i64)> {
++        let length=(mask%5) as usize; let keys=mask/5;
++        (0..length).map(|i|(h(length-i+4,generation),((keys>>i)&1) as i64)).collect()
++    }
++    #[test]
++    fn cont1126_finite_global_surplus_coordinates() {
++        use kernel_query::ExactDeltaView;
++        let mut checked=0;
++        for a in 0..35 {for b in 0..35 {for step in 0..16 {
++            let old_l=words(a,0);let old_r=words(b,0);
++            let new_l=words((a+step*7)%35,1);let new_r=words((b+step*13)%35,1);
++            let old=input(&old_l,&old_r,10);let new=input(&new_l,&new_r,11);
++            let old_t=tuples(&old_l,&old_r);let new_t=tuples(&new_l,&new_r);
++            let removed=surplus(&old_t,&new_t);let inserted=surplus(&new_t,&old_t);
++            for (source,opposite,expected) in [(&old,&new,&removed),(&new,&old,&inserted)] {
++                let mut actual=Vec::new();source.visit_surplus(&opposite.masses,|run|{for i in 0..run.mass(){actual.push((<[H;2]>::try_from(run.coordinate(i).unwrap()).unwrap(),run.right.key));}Ok(())}).unwrap();
++                assert_eq!(&actual,expected);
++            }
++            let (chronology,frontier)=KeyProductChronology1127::seed(&old).unwrap();
++            let (next,next_frontier,effect)=chronology.successor(frontier,&old,&new).unwrap();
++            let mut expected=old_t.clone();
++            for &(_,key) in &removed {let index=expected.iter().position(|(_,k)|*k==key).unwrap();expected.remove(index);}
++            expected.extend_from_slice(&inserted);
++            let mut actual=Vec::new();for run in next.runs.values(){for i in 0..run.mass(){actual.push((<[H;2]>::try_from(run.coordinate(i).unwrap()).unwrap(),run.right.key));}}
++            assert_eq!(actual,expected);
++            let mut signed=[Vec::new(),Vec::new()];effect.visit_exact(|weight,row|{let [Value::I64(k),Value::I64(q)]=row.as_slice() else{panic!()};assert_eq!(k,q);signed[usize::from(weight.is_negative())].extend(std::iter::repeat_n(*k,weight.magnitude().to_u64().unwrap() as usize));});
++            assert_eq!(signed[0],inserted.iter().map(|v|v.1).collect::<Vec<_>>());assert_eq!(signed[1],removed.iter().map(|v|v.1).collect::<Vec<_>>());
++            let payload=next.encode().unwrap();assert_eq!(KeyProductChronology1127::decode(&payload,next_frontier,RevisionId::new(11),&new).unwrap(),next);
++            checked+=1;
++        }}}
++        println!("CONT1126_GLOBAL_SURPLUS_ORACLE transitions={checked}");
++    }
++    #[test]
++    fn cont1126_shared_right_axis_large_and_forged_geometry() {
++        let left=(0..4096).map(|i|(h(4095-i,4),(i%2) as i64)).collect::<Vec<_>>();
++        let right=(0..4096).map(|i|(h(i,9),(i%2) as i64)).collect::<Vec<_>>();
++        let data=input(&left,&right,10);let (chronology,frontier)=KeyProductChronology1127::seed(&data).unwrap();
++        assert_eq!(chronology.runs.len(),4096);assert_eq!(chronology.mass,8_388_608);
++        assert_eq!(frontier,chronology.mass);assert_eq!(chronology.runs.get(&0).unwrap().coordinate(2047),Some(vec![left[0].0,right[4094].0]));
++        let payload=chronology.encode().unwrap();assert!(payload.len()<300_000);
++        assert_eq!(KeyProductChronology1127::decode(&payload,frontier,RevisionId::new(10),&data).unwrap(),chronology);
++        assert!(KeyProductChronology1127::decode(&payload,frontier-1,RevisionId::new(10),&data).is_err());
++        assert!(KeyProductChronology1127::decode(&payload[..payload.len()-1],frontier,RevisionId::new(10),&data).is_err());
++        let mut wrong=payload.clone();wrong[32..40].copy_from_slice(&u64::MAX.to_le_bytes());
++        assert!(KeyProductChronology1127::decode(&wrong,frontier,RevisionId::new(10),&data).is_err());
++        let mut wrong=payload.clone();let first_run=8+2*(24+2048*16)+8;
++        wrong[first_run+32..first_run+40].copy_from_slice(&2048u64.to_le_bytes());
++        assert!(KeyProductChronology1127::decode(&wrong,frontier,RevisionId::new(10),&data).is_err());
++        let mut wrong=payload.clone();wrong[first_run+48..first_run+56].copy_from_slice(&0u64.to_le_bytes());
++        assert!(KeyProductChronology1127::decode(&wrong,frontier,RevisionId::new(10),&data).is_err());
++        println!("CONT1126_PRODUCT_4096 runs={} logical={} bytes={}",chronology.runs.len(),chronology.mass,payload.len()+104);
++    }
++}
+--- a/crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs
++++ b/crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs
+@@ -3773,9 +3773,9 @@
+         let mut join_inputs1126 = Vec::new();
+         for state in source.root().materializations().values() {
+             let RuntimeMaterializationState::DeferredPhysicalObservation(view) = state else { continue; };
+-            if !view.observation_plan.certifies_direct_join_bag1126(&view.static_owner.query, transport.target())
++            if !view.observation_plan.certifies_key_product1127(&view.static_owner.query, transport.target())
+                 || view.preserves_causal_passthrough1124(&transport) { continue; }
+-            for relation in kernel_query::WorkloadSelectedObservationPlan::direct_join_bag_sources1126(&view.static_owner.query, transport.target())? {
++            for (relation, _) in kernel_query::WorkloadSelectedObservationPlan::key_product_plan1127(&view.static_owner.query, transport.target())?.aliases {
+                 let input = match transport.relation_slice(relation)? {
+                     kernel_transport::MigrationRelationSlice::Passthrough { relation: original } => JoinInputAdmission1126::Pointwise(original),
+                     kernel_transport::MigrationRelationSlice::RowLocal { source_relation, .. } => JoinInputAdmission1126::Pointwise(source_relation),
+@@ -8080,7 +8080,7 @@
+ ) -> Result<(), RuntimeRecoveryError> {
+     for spec in specs {
+         if (spec.query.causal_identity_sources414().is_none()
+-            && kernel_query::WorkloadSelectedObservationPlan::direct_join_bag_sources1126(&spec.query,context).is_none())
++            && kernel_query::WorkloadSelectedObservationPlan::key_product_plan1127(&spec.query,context).is_none())
+             || (matches!(&spec.query, kernel_query::RelExpr::Difference { .. }) && !kernel_query::WorkloadSelectedObservationPlan::certifies_lazy_bag_shape1123(&spec.query, context)) {
+             continue;
+         }
+--- a/crates/kernel-plan/src/runtime_impl/owner_types.rs
++++ b/crates/kernel-plan/src/runtime_impl/owner_types.rs
+@@ -1245,7 +1245,7 @@
+ 
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ struct CausalOutputOrderWitness414 {
+-    product1126: Option<JoinChronology1126>,
++    key_product1127: Option<KeyProductChronology1127>,
+     baseline: Option<CausalBaseline1122>,
+     ordered: PersistentOrdMap<u64, CausalEventRun1122>,
+     by_class: PersistentOrdMap<kernel_query::CanonicalRowKey, PersistentOrdSet<u64>>,
+@@ -1374,7 +1374,7 @@
+     }
+ 
+     fn logical_mass1122(&self) -> Result<usize, kernel_query::RelQueryError> {
+-        if let Some(product) = &self.product1126 { return usize::try_from(product.mass).map_err(|_| invalid_join1126()); }
++        if let Some(product) = &self.key_product1127 { return usize::try_from(product.mass).map_err(|_| invalid_key_product1127()); }
+         self.ordered.values().try_fold(0usize, |sum, run| {
+             usize::try_from(run.mass).ok().and_then(|mass| sum.checked_add(mass))
+                 .ok_or(kernel_query::RelQueryError::DerivedIdentityExhausted)
+@@ -1388,14 +1388,14 @@
+     }
+ 
+     fn visit_occurrences1122(&self, mut visit: impl FnMut(u64, &CausalPhysicalOccurrence414) -> Result<(), kernel_query::RelQueryError>) -> Result<(), kernel_query::RelQueryError> {
+-        if self.product1126.is_some() { return Err(invalid_join1126()); }
++        if self.key_product1127.is_some() { return Err(invalid_key_product1127()); }
+         if let Some(baseline) = &self.baseline { baseline.visit1122(&mut visit)?; }
+         for (sequence, occurrence) in self.occurrences1122() { visit(sequence, occurrence)?; }
+         Ok(())
+     }
+ 
+     fn visit_runs1123(&self, mut visit: impl FnMut(u64, u64, &CausalPhysicalOccurrence414) -> Result<(), kernel_query::RelQueryError>) -> Result<(), kernel_query::RelQueryError> {
+-        if self.product1126.is_some() { return Err(invalid_join1126()); }
++        if self.key_product1127.is_some() { return Err(invalid_key_product1127()); }
+         if let Some(baseline) = &self.baseline { baseline.visit1122(|sequence, occurrence| visit(sequence, 1, occurrence))?; }
+         for (sequence, run) in self.ordered.iter() { visit(*sequence, run.mass, &run.occurrence)?; }
+         Ok(())
+@@ -1420,16 +1420,16 @@
+     fn seed_lazy_bag1123(query: &RelExpr, roots: &BTreeMap<SemanticId, Arc<crate::DirectRelationRoot>>,
+         plan: &kernel_query::WorkloadSelectedObservationPlan, context: &kernel_schema::SemanticContext, revision: RevisionId,
+     ) -> Result<Option<Self>, kernel_query::RelQueryError> {
+-        if plan.certifies_direct_join_bag1126(query, context) {
+-            let _phase = cfmd_allocator::AllocationPhase::start("direct_join_bag1126_seed");
+-            let input = JoinInput1126::capture(query, roots, context, revision)?;
+-            let (product, next_event) = JoinChronology1126::seed(&input)?;
+-            return Ok(Some(Self { product1126: Some(product), baseline: None, ordered: PersistentOrdMap::default(), by_class: PersistentOrdMap::default(), next_event, result_type: plan.result_type().clone() }));
++        if plan.certifies_key_product1127(query, context) {
++            let _phase = cfmd_allocator::AllocationPhase::start("key_product1127_seed");
++            let input = KeyProductInput1127::capture(query, roots, context, revision)?;
++            let (product, next_event) = KeyProductChronology1127::seed(&input)?;
++            return Ok(Some(Self { key_product1127: Some(product), baseline: None, ordered: PersistentOrdMap::default(), by_class: PersistentOrdMap::default(), next_event, result_type: plan.result_type().clone() }));
+         }
+         if !plan.certifies_lazy_bag1123(query, context) { return Ok(None); }
+         let baseline = Self::bind_baseline1123(query, roots, context)?.ok_or(kernel_query::RelQueryError::InconsistentIncrementalDelta)?;
+         let next_event = baseline.left.occurrence().occurrence_count().checked_add(if baseline.law == CausalBaselineLaw1123::Union { baseline.right.occurrence().occurrence_count() } else { 0 }).and_then(|mass| u64::try_from(mass).ok()).ok_or(kernel_query::RelQueryError::DerivedIdentityExhausted)?;
+-        Ok(Some(Self { product1126: None, baseline: Some(baseline), ordered: PersistentOrdMap::default(), by_class: PersistentOrdMap::default(), next_event, result_type: plan.result_type().clone() }))
++        Ok(Some(Self { key_product1127: None, baseline: Some(baseline), ordered: PersistentOrdMap::default(), by_class: PersistentOrdMap::default(), next_event, result_type: plan.result_type().clone() }))
+     }
+ 
+     fn pristine_baseline_digest1125(&self, query: &RelExpr,
+@@ -1522,7 +1522,7 @@
+             pool.entry(key).or_default().entry(fingerprint).or_default().push_back(candidate);
+         }
+         let mut witness = Self {
+-            product1126: None,
++            key_product1127: None,
+             baseline: None,
+             ordered: PersistentOrdMap::default(),
+             by_class: PersistentOrdMap::default(),
+@@ -1826,7 +1826,7 @@
+             expected_type.clone(), context, registry,
+         )?;
+         let mut next = Self {
+-            product1126: None,
++            key_product1127: None,
+             baseline: None,
+             ordered: PersistentOrdMap::default(),
+             by_class: PersistentOrdMap::default(),
+@@ -1942,7 +1942,7 @@
+     }
+ 
+     fn output_value(&self) -> Result<RelationValue, kernel_query::RelQueryError> {
+-        if let Some(product) = &self.product1126 { return product.output(); }
++        if let Some(product) = &self.key_product1127 { return product.output(); }
+         let mut rows = Vec::new();
+         rows.try_reserve_exact(self.logical_mass1122()?)
+             .map_err(|_| kernel_query::RelQueryError::DerivedIdentityExhausted)?;
+@@ -2160,16 +2160,29 @@
+     }
+ 
+     #[cfg(test)]
++    pub(crate) fn test_key_product_coordinates1127(&self, limit: usize)
++        -> Result<Vec<(Vec<kernel_types::StableRowHandle>, kernel_query::Row)>, kernel_query::RelQueryError> {
++        let product = self.causal_order.as_ref().and_then(|order| order.key_product1127.as_ref()).ok_or_else(invalid_key_product1127)?;
++        let count = usize::try_from(product.mass).map_err(|_| invalid_key_product1127())?;
++        if count > limit { return Err(invalid_key_product1127()); }
++        let mut output = Vec::with_capacity(count);
++        for run in product.runs.values() {
++            for rank in 0..run.mass() { output.push((run.coordinate(rank).ok_or_else(invalid_key_product1127)?, run.row())); }
++        }
++        Ok(output)
++    }
++
++    #[cfg(test)]
+     pub(crate) fn test_join_runs1126(&self) -> Result<(usize,u64,usize,u64),kernel_query::RelQueryError> {
+-        let order=self.causal_order.as_ref().ok_or_else(invalid_join1126)?;
+-        let product=order.product1126.as_ref().ok_or_else(invalid_join1126)?;
++        let order=self.causal_order.as_ref().ok_or_else(invalid_key_product1127)?;
++        let product=order.key_product1127.as_ref().ok_or_else(invalid_key_product1127)?;
+         let payload=product.encode()?;
+         let mut coordinates=0u64;
+         for run in product.runs.values() {
+-            if run.coordinate(0).is_none() || run.coordinate(run.mass()-1).is_none() || run.coordinate(run.mass()).is_some() {return Err(invalid_join1126());}
+-            coordinates=coordinates.checked_add(run.mass()).ok_or_else(invalid_join1126)?;
+-        }
+-        if coordinates!=product.mass {return Err(invalid_join1126());}
++            if run.coordinate(0).is_none() || run.coordinate(run.mass()-1).is_none() || run.coordinate(run.mass()).is_some() {return Err(invalid_key_product1127());}
++            coordinates=coordinates.checked_add(run.mass()).ok_or_else(invalid_key_product1127)?;
++        }
++        if coordinates!=product.mass {return Err(invalid_key_product1127());}
+         Ok((product.runs.len(),product.mass,payload.len()+104,order.next_event))
+     }
+     #[cfg(test)]
+@@ -2287,14 +2300,14 @@
+             observation_plan.certify_dependency_frontier_rebind(self.revision, source_revision)?;
+         }
+         let (delta, causal_order) = if let Some(witness) = &self.causal_order {
+-            if let Some(product) = &witness.product1126 {
+-                let _phase = cfmd_allocator::AllocationPhase::start("direct_join_bag1126_successor");
+-                observation_plan.advance_direct_join_bag1126(&self.static_owner.query, source_revision, target_revision, context)?;
+-                let old = JoinInput1126::capture(&self.static_owner.query, &self.sources, context, source_revision)?;
+-                let new = JoinInput1126::capture(&self.static_owner.query, &sources, context, target_revision)?;
++            if let Some(product) = &witness.key_product1127 {
++                let _phase = cfmd_allocator::AllocationPhase::start("key_product1127_successor");
++                observation_plan.advance_key_product1127(&self.static_owner.query, source_revision, target_revision, context)?;
++                let old = KeyProductInput1127::capture(&self.static_owner.query, &self.sources, context, source_revision)?;
++                let new = KeyProductInput1127::capture(&self.static_owner.query, &sources, context, target_revision)?;
+                 let (product, next_event, weighted) = product.successor(witness.next_event, &old, &new)?;
+                 let mut order = witness.clone();
+-                order.product1126 = Some(product);
++                order.key_product1127 = Some(product);
+                 order.next_event = next_event;
+                 (MaterializationOutputDelta::checked_exact(weighted, observation_plan.result_type().clone())?, Some(order))
+             } else if let Some(weighted) = observation_plan.observe_blocker_weighted1122(carrier_effect, context, registry)? {
+@@ -2930,16 +2943,16 @@
+                 return Err(PhysicalExecutionError::InvalidRevisionTransition);
+             }
+             if let Some(witness)=&root.causal_order {
+-                if let Some(product)=&witness.product1126 {
+-                    let _phase=cfmd_allocator::AllocationPhase::start("direct_join_bag1126_checkpoint");
+-                    if !root.observation_plan.certifies_direct_join_bag1126(&root.static_owner.query,self.revision.semantic_context()) {
++                if let Some(product)=&witness.key_product1127 {
++                    let _phase=cfmd_allocator::AllocationPhase::start("key_product1127_checkpoint");
++                    if !root.observation_plan.certifies_key_product1127(&root.static_owner.query,self.revision.semantic_context()) {
+                         return Err(PhysicalExecutionError::UnsupportedPhysicalPlan);
+                     }
+-                    let input=JoinInput1126::capture(&root.static_owner.query,&root.sources,self.revision.semantic_context(),physical.revision)?;
++                    let input=KeyProductInput1127::capture(&root.static_owner.query,&root.sources,self.revision.semantic_context(),physical.revision)?;
+                     let payload=product.encode()?;
+-                    let decoded=JoinChronology1126::decode(&payload,witness.next_event,physical.revision,&input)?;
++                    let decoded=KeyProductChronology1127::decode(&payload,witness.next_event,physical.revision,&input)?;
+                     if &decoded!=product {return Err(PhysicalExecutionError::InvalidRevisionTransition);}
+-                    images.push(kernel_durability::DurableCausalCheckpoint416::issue_direct_join_bag1126(
++                    images.push(kernel_durability::DurableCausalCheckpoint416::issue_key_product1127(
+                         physical,id,&root.static_owner.query,witness.next_event,&payload,
+                     ).map_err(|_|PhysicalExecutionError::UnsupportedPhysicalPlan)?);
+                     continue;
+@@ -3161,7 +3174,7 @@
+     ) -> Result<(), PhysicalExecutionError> {
+         bundle.validate416(physical, &self.durable_materialization_specs())
+             .map_err(|_| PhysicalExecutionError::UnsupportedPhysicalPlan)?;
+-        if bundle.images.iter().any(|image| image.bytes.starts_with(b"CFGP7991") || image.bytes.starts_with(b"CFGC1118") || image.bytes.starts_with(b"CFSF1121") || image.bytes.starts_with(b"CFBL1125") || image.bytes.starts_with(b"CFJP1126"))
++        if bundle.images.iter().any(|image| image.bytes.starts_with(b"CFGP7991") || image.bytes.starts_with(b"CFGC1118") || image.bytes.starts_with(b"CFSF1121") || image.bytes.starts_with(b"CFBL1125") || image.bytes.starts_with(b"CFJP1127"))
+             && (self.physical.revision() != physical.revision
+                 || self.revision.semantic_context().schema.revision != physical.schema_revision
+                 || self.physical.durable_physical_images324()? != physical.relations)
+@@ -3206,18 +3219,18 @@
+                 return Err(PhysicalExecutionError::UnsupportedPhysicalPlan);
+             };
+             let query = &root.static_owner.query;
+-            if encoded.bytes.starts_with(b"CFJP1126") {
+-                let _phase=cfmd_allocator::AllocationPhase::start("direct_join_bag1126_recovery");
+-                if !root.observation_plan.certifies_direct_join_bag1126(query,self.revision.semantic_context()) {
++            if encoded.bytes.starts_with(b"CFJP1127") {
++                let _phase=cfmd_allocator::AllocationPhase::start("key_product1127_recovery");
++                if !root.observation_plan.certifies_key_product1127(query,self.revision.semantic_context()) {
+                     return Err(PhysicalExecutionError::UnsupportedPhysicalPlan);
+                 }
+                 let frontier=u64::from_le_bytes(encoded.bytes[32..40].try_into().map_err(|_|PhysicalExecutionError::InvalidRevisionTransition)?);
+                 let payload=&encoded.bytes[72..encoded.bytes.len()-32];
+-                let input=JoinInput1126::capture(query,&root.sources,self.revision.semantic_context(),physical.revision)?;
+-                let product=JoinChronology1126::decode(payload,frontier,physical.revision,&input)?;
++                let input=KeyProductInput1127::capture(query,&root.sources,self.revision.semantic_context(),physical.revision)?;
++                let product=KeyProductChronology1127::decode(payload,frontier,physical.revision,&input)?;
+                 if product.encode()?.as_slice()!=payload {return Err(PhysicalExecutionError::InvalidRevisionTransition);}
+                 let mut next=root.as_ref().clone();
+-                next.causal_order=Some(CausalOutputOrderWitness414 {product1126:Some(product),baseline:None,ordered:PersistentOrdMap::default(),by_class:PersistentOrdMap::default(),next_event:frontier,result_type:root.observation_plan.result_type().clone()});
++                next.causal_order=Some(CausalOutputOrderWitness414 {key_product1127:Some(product),baseline:None,ordered:PersistentOrdMap::default(),by_class:PersistentOrdMap::default(),next_event:frontier,result_type:root.observation_plan.result_type().clone()});
+                 self.materializations.insert(encoded.materialization,RuntimeMaterializationState::DeferredPhysicalObservation(Arc::new(next)));
+                 continue;
+             }
+--- a/crates/kernel-plan/src/test_parts/direct_join1126.rs
++++ b/crates/kernel-plan/src/test_parts/direct_join1126.rs
+@@ -32,13 +32,13 @@
+     let image=bundle.durable_physical_checkpoint188().unwrap();
+     let issued=bundle.durable_causal_checkpoint416(&image,&registry).unwrap().unwrap();
+     for (&id,query) in ids.iter().zip(&queries) {
+-        let typed=issued.images.iter().find(|i|i.materialization==id).unwrap();assert!(typed.bytes.starts_with(b"CFJP1126"));
++        let typed=issued.images.iter().find(|i|i.materialization==id).unwrap();assert!(typed.bytes.starts_with(b"CFJP1127"));
+         let frontier=u64::from_le_bytes(typed.bytes[32..40].try_into().unwrap());
+         let payload=&typed.bytes[72..typed.bytes.len()-32];
+         let mut invalid_handle=payload.to_vec();invalid_handle[32..40].copy_from_slice(&u64::MAX.to_le_bytes());
+         for (wrong_frontier,wrong_payload) in [(frontier-1,payload),(frontier+1,payload),(frontier,&payload[..payload.len()-1]),(frontier,invalid_handle.as_slice())] {
+             let mut forged=issued.clone();
+-            *forged.images.iter_mut().find(|i|i.materialization==id).unwrap()=kernel_durability::DurableCausalCheckpoint416::issue_direct_join_bag1126(&image,id,query,wrong_frontier,wrong_payload).unwrap();
++            *forged.images.iter_mut().find(|i|i.materialization==id).unwrap()=kernel_durability::DurableCausalCheckpoint416::issue_key_product1127(&image,id,query,wrong_frontier,wrong_payload).unwrap();
+             assert!(forged.validate416(&image,&bundle.durable_materialization_specs()).is_ok());
+             assert!(bundle.import_causal_checkpoint416(&forged,&image,&registry).is_err());
+         }
+--- /dev/null
++++ b/crates/kernel-plan/src/test_parts/key_product1127.rs
+@@ -0,0 +1,313 @@
++type ProductCoordinate1127 = (Vec<kernel_types::StableRowHandle>, kernel_query::Row);
++
++fn cont1127_product_queries(left: SemanticId, right: SemanticId, eq: SemanticId) -> [RelExpr;2] {
++    let join=|a,b,lc,rc|RelExpr::JoinEq{left:Box::new(a),right:Box::new(b),left_column:lc,right_column:rc,equivalence:eq};
++    let scan=RelExpr::Scan;
++    let project=|input,columns|RelExpr::Project{input:Box::new(input),columns};
++    [project(join(join(scan(left),scan(right),1,1),scan(left),3,1),vec![1,3,5,1]),
++        project(join(project(scan(left),vec![1,0]),join(join(scan(right),scan(left),1,1),scan(right),3,1),0,5),vec![0,3,5])]
++}
++
++fn cont1127_product_coordinates(root: &crate::DirectRelationSetRoot, left: SemanticId, right: SemanticId, query_index: usize) -> Vec<ProductCoordinate1127> {
++    type H = kernel_types::StableRowHandle;
++    let roles = if query_index==0 {vec![left,right,left]} else {vec![left,right,left,right]};
++    let width = if query_index==0 {4} else {3};
++    let sources = roles.iter().map(|&relation| {
++        let relation = root.relation(relation).unwrap();
++        relation.occurrence().iter_occurrence_handles_in_logical_order().map(|h| {
++            let row=relation.row(h).unwrap();let Value::I64(key)=row[1] else{panic!("key")};(h,key)
++        }).collect::<Vec<_>>()
++    }).collect::<Vec<_>>();
++    fn enumerate(sources: &[Vec<(H,i64)>], prefix: &mut Vec<H>, key: Option<i64>, width: usize, output: &mut Vec<ProductCoordinate1127>) {
++        if let Some((axis, remaining)) = sources.split_first() {
++            for &(handle, value) in axis {
++                if key.is_none_or(|k|k==value) {
++                    prefix.push(handle);enumerate(remaining,prefix,Some(value),width,output);prefix.pop();
++                }
++            }
++        } else { output.push((prefix.clone(),vec![Value::I64(key.unwrap());width])); }
++    }
++    let mut output=Vec::new();enumerate(&sources,&mut Vec::new(),None,width,&mut output);output
++}
++
++fn cont1127_coordinate_surplus(a: &[ProductCoordinate1127], b: &[ProductCoordinate1127]) -> Vec<ProductCoordinate1127> {
++    let mut used=vec![false;b.len()];
++    a.iter().filter_map(|tuple| {
++        if let Some(i)=b.iter().enumerate().position(|(i,v)|!used[i]&&v.1==tuple.1){used[i]=true;None}else{Some(tuple.clone())}
++    }).collect()
++}
++
++fn cont1127_check_coordinates(view: &RuntimeMaterializationState, expected: &[ProductCoordinate1127]) {
++    let RuntimeMaterializationState::DeferredPhysicalObservation(view)=view else{panic!("missing product producer")};
++    assert_eq!(view.test_key_product_coordinates1127(20_000).unwrap(),expected);
++}
++
++fn cont1127_product_case(mode:u64,staged:bool,passthrough:bool,forced:Option<&std::path::Path>){
++    use crate::SourceIssuedFiniteRelationEdit657;
++    let base=1_627_000+mode*1000+u64::from(staged)*100+u64::from(passthrough)*10;
++    let (mut context,registry,left,right,eq)=two_relation_context();let other=sid(base+80);let extra=sid(base+81);
++    let def=|id|RelationDef{id,columns:vec![TypeExpr::Scalar(ScalarType::I64);2],semantics:RelationSemantics::Bag{column_equivalences:vec![eq;2]}};
++    context.schema=Schema::new(context.schema.revision);
++    for relation in [left,right]{context.schema.define_relation(def(relation)).unwrap();}
++    if passthrough{context.schema.define_relation(def(other)).unwrap();}
++    let row=|n|vec![Value::I64(n+100),Value::I64(n)];let variant=|n|vec![Value::I64(n-100),Value::I64(n)];
++    let union=|a,b|RelExpr::Union{left:Box::new(RelExpr::Scan(a)),right:Box::new(RelExpr::Scan(b))};
++    let queries=cont1127_product_queries(left,right,eq);
++    for (i,query) in queries.iter().enumerate(){
++        let plan=kernel_query::WorkloadSelectedObservationPlan::key_product_plan1127(query,&context).unwrap();
++        assert_eq!(plan.aliases,if i==0{vec![(left,1),(right,1),(left,1)]}else{vec![(left,1),(right,1),(left,1),(right,1)]});
++        assert_eq!(plan.output_width,if i==0{4}else{3});
++    }let ids=[MaterializationId::new(u128::from(base+1)),MaterializationId::new(u128::from(base+2))];
++    let specs=ids.iter().zip(&queries).map(|(&id,query)|RuntimeMaterializationSpec{id,query:query.clone()}).collect::<Vec<_>>();
++    let mut target=context.clone();
++    let program=if passthrough{
++        target.schema.revision=SchemaRevisionId::new(base+5);target.schema.define_relation(def(extra)).unwrap();
++        kernel_transport::SchemaMigrationProgram::new(target.clone(),vec![],vec![kernel_transport::MigrationRelationRewrite::Query(kernel_transport::RelationRewrite{target_relation:extra,transform:union(other,other)})])
++    }else{
++        target.schema=Schema::new(SchemaRevisionId::new(base+5));for relation in [left,right]{target.schema.define_relation_with_column_ids(context.schema.relation(relation).unwrap().clone(),vec![sid(base+6),sid(base+7)]).unwrap();}
++        kernel_transport::SchemaMigrationProgram::new(target.clone(),vec![],[(left,union(left,left)),(right,RelExpr::Scan(right))].into_iter().map(|(target_relation,transform)|kernel_transport::MigrationRelationRewrite::Query(kernel_transport::RelationRewrite{target_relation,transform})).collect())
++    };
++    let mut model=kernel_model::FiniteModel::default();let mut physical=PhysicalStore::default();let mut layouts=BTreeMap::new();
++    let mut source=[(left,vec![row(7),row(8),variant(7),row(9),row(8)]),(right,vec![row(8),row(7),variant(8),row(7)])].to_vec();if passthrough{source.push((other,vec![row(100)]));}
++    for (relation,rows) in source {model.relations.insert(relation,rows.clone());physical.install(relation,LayoutBinding::RECOVERY_ROW_STORE,NativeRelation::row_store(rows)).unwrap();layouts.insert(relation,LayoutBinding::RECOVERY_ROW_STORE);}
++    let initial=queries.each_ref().map(|q|q.evaluate(&model,&context,&registry).unwrap().into_rows());
++    let revision=kernel_revision::Revision::build(RevisionId::new(base),&context,&registry,kernel_model::DatabaseState{model,..Default::default()}).unwrap();
++    let mut bundle=RuntimeRevisionBundle::build(revision,physical,layouts,&specs,&registry).unwrap();
++    let initial_coordinates: [Vec<ProductCoordinate1127>;2]=std::array::from_fn(|i|cont1127_product_coordinates(bundle.physical_direct_root(),left,right,i));
++    for i in 0..2{cont1127_check_coordinates(bundle.materialization(ids[i]).unwrap(),&initial_coordinates[i]);}
++    let image=bundle.durable_physical_checkpoint188().unwrap();
++    let issued=bundle.durable_causal_checkpoint416(&image,&registry).unwrap().unwrap();
++    for (&id,query) in ids.iter().zip(&queries) {
++        let typed=issued.images.iter().find(|i|i.materialization==id).unwrap();assert!(typed.bytes.starts_with(b"CFJP1127"));
++        let frontier=u64::from_le_bytes(typed.bytes[32..40].try_into().unwrap());
++        let payload=&typed.bytes[72..typed.bytes.len()-32];
++        let mut invalid_handle=payload.to_vec();invalid_handle[32..40].copy_from_slice(&u64::MAX.to_le_bytes());
++        let first_role_len=u64::from_le_bytes(payload[24..32].try_into().unwrap()) as usize;
++        let second_handle=40+first_role_len*16;
++        let mut invalid_second=payload.to_vec();invalid_second[second_handle..second_handle+8].copy_from_slice(&u64::MAX.to_le_bytes());
++        for (wrong_frontier,wrong_payload) in [(frontier-1,payload),(frontier+1,payload),(frontier,&payload[..payload.len()-1]),(frontier,invalid_handle.as_slice()),(frontier,invalid_second.as_slice())] {
++            let mut forged=issued.clone();
++            *forged.images.iter_mut().find(|i|i.materialization==id).unwrap()=kernel_durability::DurableCausalCheckpoint416::issue_key_product1127(&image,id,query,wrong_frontier,wrong_payload).unwrap();
++            assert!(forged.validate416(&image,&bundle.durable_materialization_specs()).is_ok());
++            assert!(bundle.import_causal_checkpoint416(&forged,&image,&registry).is_err());
++        }
++    }
++    bundle.import_causal_checkpoint416(&issued,&image,&registry).unwrap();
++    let dir=durable_test_dir(&format!("cont1127-product-{mode}-{staged}-{passthrough}"));let file=forced.map(std::path::Path::to_path_buf).unwrap_or_else(||if mode==0{dir}else{dir.with_extension("cfmd")});
++    let storage=RuntimeStorageOptions::new(if mode==0{RuntimeDurabilityBackend::Directory}else{RuntimeDurabilityBackend::SingleFile}).with_encryption(cont1115_bootstrap_encryption(mode));
++    let full=DurableRuntime::create_with_storage_options(bundle,&file,&registry,&storage).unwrap();full.checkpoint().unwrap();let native=full.into_rowless_authority().unwrap();
++    let get=|head:&RuntimeRevisionBundle<kernel_revision::RowlessRevisionCandidate>,relation:SemanticId,key:i64|{let leaf=head.physical_direct_root().relation(relation).unwrap();leaf.occurrence().iter_occurrence_handles_in_logical_order().find(|h|leaf.row(*h)==Some(row(key))).unwrap()};
++    let edit=|head:&RuntimeRevisionBundle<kernel_revision::RowlessRevisionCandidate>,relation,key,change:i64|SourceIssuedFiniteRelationEdit657{relation,removed:if change<0{vec![(get(head,relation,key),row(key))]}else{vec![]},updated:vec![],created:if change>0{vec![row(key)]}else{vec![]}};
++    let commit=|native:&DurableRuntime<kernel_revision::RowlessRevisionCandidate>,edits:&[SourceIssuedFiniteRelationEdit657],tx:u64,ctx:&SemanticContext,expected:&mut [Vec<kernel_query::Row>;2],coordinates:&mut [Vec<ProductCoordinate1127>;2]|{
++        let snap=native.snapshot().unwrap();let rev=snap.revision_id();let source=PinnedDirectRelationRead::bind(snap.physical_direct_root(),rev).unwrap();let old=queries.each_ref().map(|q|q.evaluate(&source,ctx,&registry).unwrap().into_rows());
++        let old_coordinates:[Vec<ProductCoordinate1127>;2]=std::array::from_fn(|i|cont1127_product_coordinates(snap.physical_direct_root(),left,right,i));
++        let effect=native.issue_source_issued_finite_effect657(rev,RevisionId::new(rev.raw()+1),edits).unwrap();drop(snap);
++        let DurableRuntimeCommitOutcome::Committed(receipt)=native.commit_source_issued_finite655(ClientTransactionId::new(u128::from(tx)),&effect).unwrap() else{panic!("expected commit")};
++        let RuntimePublicationEffect::Incremental(deltas)=receipt.publication else{panic!("expected native incremental")};
++        let snap=native.snapshot().unwrap();let source=PinnedDirectRelationRead::bind(snap.physical_direct_root(),snap.revision_id()).unwrap();
++        for i in 0..2{
++            let new=queries[i].evaluate(&source,ctx,&registry).unwrap().into_rows();let (removed,inserted)=cont1126_net_join_delta(&old[i],&new);
++            let mut actual=[Vec::new(),Vec::new()];
++            for negative in [false,true]{let idx=usize::from(negative);let present=deltas.visit_weighted_rows(ids[i],negative,|mass,row|actual[idx].extend(std::iter::repeat_n(row.clone(),mass as usize)));if present{assert!(deltas.is_factorized(ids[i]));}else{assert!(removed.is_empty()&&inserted.is_empty());}}
++            assert_eq!(actual[0],inserted);assert_eq!(actual[1],removed);
++            for row in removed{let position=expected[i].iter().position(|r|*r==row).unwrap();expected[i].remove(position);}expected[i].extend(inserted);
++            let view=snap.materialization(ids[i]).unwrap();assert_eq!(view.output_value(ctx,&registry).unwrap().rows(),expected[i]);let RuntimeMaterializationState::DeferredPhysicalObservation(v)=view else{panic!("product producer not selected")};let (runs,mass,_,_)=v.test_join_runs1126().unwrap();assert_eq!(mass,expected[i].len() as u64);assert!(runs as u64<=mass);
++            let new_coordinates=cont1127_product_coordinates(snap.physical_direct_root(),left,right,i);
++            for removed in cont1127_coordinate_surplus(&old_coordinates[i],&new_coordinates){
++                let first=coordinates[i].iter().position(|v|v.1==removed.1).unwrap();coordinates[i].remove(first);
++            }
++            coordinates[i].extend(cont1127_coordinate_surplus(&new_coordinates,&old_coordinates[i]));
++            assert_eq!(v.test_key_product_coordinates1127(20_000).unwrap(),coordinates[i]);
++        }
++    };
++    let pinned=native.snapshot().unwrap();let mut expected=initial.clone();let mut coordinates=initial_coordinates.clone();
++    for i in 0..2{assert_eq!(pinned.materialization(ids[i]).unwrap().output_value(&context,&registry).unwrap().rows(),initial[i]);}
++    let head=native.snapshot().unwrap();let edits=[edit(head.root(),right,7,1),edit(head.root(),left,8,-1)];drop(head);commit(&native,&edits,base+15,&context,&mut expected,&mut coordinates);
++    let complement=DurableMigrationComplement::from_capsule(kernel_lens::ComplementCapsule{source_schema:context.schema.revision,target_schema:target.schema.revision,lens_spec:kernel_lens::LensSpecId(sid(base+8)),semantic_pins:kernel_lens::SemanticManifestId(sid(base+9)),encoding_version:1,complement:Value::Unit},kernel_lens::ComplementRetention::Forever);
++    let mut attempts=0;let mut final_target=None;let mut owners=[None,None];
++    native.test_migrate_schema_progress_mode1115(ClientTransactionId::new(u128::from(base+20)),&context,&program,&complement,4,staged,|attempt,candidate|{
++        attempts+=1;assert!(native.test_nonlinear_lease1107().unwrap().2);
++        let source=PinnedDirectRelationRead::bind(candidate.target.physical_direct_root(),candidate.target.revision_id()).unwrap();let mut values=[Vec::new(),Vec::new()];let mut target_coordinates=[Vec::new(),Vec::new()];
++        for i in 0..2{let view=candidate.target.materialization(ids[i]).unwrap();let RuntimeMaterializationState::DeferredPhysicalObservation(v)=view else{panic!("target product producer not selected")};if !passthrough{if let Some(prior)=owners[i].replace(v.test_static_owner_identity1119()){assert_eq!(prior,v.test_static_owner_identity1119());}}
++            let actual=view.output_value(&target,&registry).unwrap().into_rows();let oracle=if passthrough{expected[i].clone()}else{queries[i].evaluate(&source,&target,&registry).unwrap().into_rows()};assert_eq!(actual,oracle);assert_eq!(v.test_join_runs1126().unwrap().1,oracle.len() as u64);values[i]=actual;
++            target_coordinates[i]=if passthrough{coordinates[i].clone()}else{cont1127_product_coordinates(candidate.target.physical_direct_root(),left,right,i)};
++            assert_eq!(v.test_key_product_coordinates1127(20_000).unwrap(),target_coordinates[i]);
++        }
++        final_target=Some((values,target_coordinates));
++        if attempt==2{return;}
++        let head=native.snapshot().unwrap();let edits=if attempt==0{vec![edit(head.root(),right,8,-1),edit(head.root(),left,8,1)]}else{vec![edit(head.root(),left,9,1),edit(head.root(),right,9,1)]};
++        let upper=|relation|head.physical_direct_root().relation(relation).unwrap().occurrence().occurrence_count()+edits.iter().filter(|edit|edit.relation==relation).map(|edit|edit.created.len()).sum::<usize>();
++        let join_work=8*(8*upper(left)+3*upper(right));drop(head);
++        let before=native.test_lease_remaining1098().unwrap();
++        commit(&native,&edits,base+21+attempt as u64,&context,&mut expected,&mut coordinates);
++        let after=native.test_lease_remaining1098().unwrap();assert_eq!(after.0,before.0-1);
++        if !passthrough{assert!(before.3-after.3>=join_work);println!("CONT1127_PRODUCT_LEASE alias_census={join_work} reserved_work={}",before.3-after.3);}
++    }).unwrap();assert_eq!(attempts,3);
++    for i in 0..2{assert_eq!(pinned.materialization(ids[i]).unwrap().output_value(&context,&registry).unwrap().rows(),initial[i]);cont1127_check_coordinates(pinned.materialization(ids[i]).unwrap(),&initial_coordinates[i]);}drop(pinned);
++    let (mut expected,mut coordinates)=final_target.unwrap();let head=native.snapshot().unwrap();for i in 0..2{assert_eq!(head.materialization(ids[i]).unwrap().output_value(&target,&registry).unwrap().rows(),expected[i]);}
++    let edits=[SourceIssuedFiniteRelationEdit657{relation:left,removed:vec![],updated:vec![(get(head.root(),left,7),row(7),row(8))],created:vec![]},edit(head.root(),right,7,-1)];drop(head);commit(&native,&edits,base+30,&target,&mut expected,&mut coordinates);
++    let head=native.snapshot().unwrap();let edits=[edit(head.root(),left,8,-1),edit(head.root(),right,9,1)];drop(head);commit(&native,&edits,base+31,&target,&mut expected,&mut coordinates);
++    drop(native);let cold=cont1115_bootstrap_open(&file,mode);
++    let verify=|rt:&DurableRuntime<kernel_revision::RowlessRevisionCandidate>,expected:&[Vec<kernel_query::Row>;2],coordinates:&[Vec<ProductCoordinate1127>;2]|{let snap=rt.snapshot().unwrap();for i in 0..2{assert_eq!(snap.materialization(ids[i]).unwrap().output_value(&target,&registry).unwrap().rows(),expected[i]);cont1127_check_coordinates(snap.materialization(ids[i]).unwrap(),&coordinates[i]);}};
++    verify(&cold,&expected,&coordinates);cold.checkpoint_rowless458().unwrap();cold.compact_obsolete_generations_rowless456().unwrap();drop(cold);
++    let cold=cont1115_bootstrap_open(&file,mode);verify(&cold,&expected,&coordinates);let head=cold.snapshot().unwrap();let edits=[edit(head.root(),left,7,1)];drop(head);commit(&cold,&edits,base+32,&target,&mut expected,&mut coordinates);verify(&cold,&expected,&coordinates);
++    // Projected payload-only edit cannot change published coordinates.
++    let head=cold.snapshot().unwrap();let unchanged=coordinates.clone();
++    let edits=[SourceIssuedFiniteRelationEdit657{relation:right,removed:vec![],updated:vec![(get(head.root(),right,7),row(7),variant(7))],created:vec![]}];drop(head);
++    commit(&cold,&edits,base+33,&target,&mut expected,&mut coordinates);assert_eq!(coordinates,unchanged);verify(&cold,&expected,&coordinates);drop(cold);
++    if mode==0{std::fs::remove_dir_all(&file).unwrap()}else{std::fs::remove_file(&file).unwrap()};
++    println!("CONT1127_KEY_PRODUCT mode={mode} staged={staged} passthrough={passthrough} two_queries retry=2 cold=2 PASS");
++}
++#[test]
++fn cont1127_product_transformed_migration(){for mode in 0..3{for staged in [false,true]{cont1127_product_case(mode,staged,false,None);}}}
++#[test]
++fn cont1127_product_passthrough_migration(){for mode in 0..3{for staged in [false,true]{cont1127_product_case(mode,staged,true,None);}}}
++
++#[test]
++fn cont1127_large_active_product(){
++    use crate::SourceIssuedFiniteRelationEdit657;
++    let base=1_627_900;
++    let (context,registry,left,right,eq)=two_relation_context();
++    let id=MaterializationId::new(u128::from(base+1));
++    let join=|a,b|RelExpr::JoinEq{left:Box::new(a),right:Box::new(b),left_column:0,right_column:0,equivalence:eq};
++    let query=RelExpr::Project{input:Box::new(join(join(RelExpr::Scan(left),RelExpr::Scan(right)),RelExpr::Scan(left))),columns:vec![1]};
++    let row=|n|vec![Value::I64(n)];
++    let mut model=kernel_model::FiniteModel::default();let mut physical=PhysicalStore::default();let mut layouts=BTreeMap::new();
++    for relation in [left,right]{let rows=(0..4096).map(|i|row(i%2)).collect::<Vec<_>>();model.relations.insert(relation,rows.clone());physical.install(relation,LayoutBinding::RECOVERY_ROW_STORE,NativeRelation::row_store(rows)).unwrap();layouts.insert(relation,LayoutBinding::RECOVERY_ROW_STORE);}
++    let revision=kernel_revision::Revision::build(RevisionId::new(base),&context,&registry,kernel_model::DatabaseState{model,..Default::default()}).unwrap();
++    let bundle=RuntimeRevisionBundle::build(revision,physical,layouts,&[RuntimeMaterializationSpec{id,query}],&registry).unwrap();
++    let file=durable_test_dir("cont1127-large-active");
++    let full=DurableRuntime::create_with_storage_options(bundle,&file,&registry,&RuntimeStorageOptions::new(RuntimeDurabilityBackend::Directory)).unwrap();full.checkpoint().unwrap();let native=full.into_rowless_authority().unwrap();
++    let stats=|runtime:&DurableRuntime<kernel_revision::RowlessRevisionCandidate>|{let snap=runtime.snapshot().unwrap();let RuntimeMaterializationState::DeferredPhysicalObservation(v)=snap.materialization(id).unwrap() else{panic!("eager join owner");};v.test_join_runs1126().unwrap()};
++    let before=stats(&native);assert_eq!((before.0,before.1,before.2),(4096,17_179_869_184,327_864));
++    let commit=|runtime:&DurableRuntime<kernel_revision::RowlessRevisionCandidate>,tx:u64,remove:bool|{
++        let snap=runtime.snapshot().unwrap();let rev=snap.revision_id();let leaf=snap.physical_direct_root().relation(right).unwrap();let handle=leaf.occurrence().iter_occurrence_handles_in_logical_order().find(|h|leaf.row(*h)==Some(row(0))).unwrap();
++        let effect=runtime.issue_source_issued_finite_effect657(rev,RevisionId::new(rev.raw()+1),&[SourceIssuedFiniteRelationEdit657{relation:right,removed:if remove{vec![(handle,row(0))]}else{vec![]},updated:vec![],created:if remove{vec![]}else{vec![row(0)]}}]).unwrap();drop(snap);
++        let DurableRuntimeCommitOutcome::Committed(receipt)=runtime.commit_source_issued_finite655(ClientTransactionId::new(u128::from(tx)),&effect).unwrap() else{panic!("commit");};let RuntimePublicationEffect::Incremental(delta)=receipt.publication else{panic!("incremental");};
++        let mut mass=0;let mut support=0;assert!(delta.visit_weighted_rows(id,remove,|count,r|{assert_eq!(r,&vec![Value::I64(0)]);mass+=count;support+=1;}));assert!(delta.is_factorized(id));assert_eq!(mass,4_194_304);assert_eq!(support,1);println!("CONT1127_ACTIVE_DELTA remove={remove} mass={mass} support={support}");
++    };
++    commit(&native,base+10,false);let after=stats(&native);assert_eq!(after.1,17_184_063_488);assert!(after.2<500_000);drop(native);
++    let cold=cont1115_bootstrap_open(&file,0);assert_eq!(stats(&cold),after);cold.checkpoint_rowless458().unwrap();cold.compact_obsolete_generations_rowless456().unwrap();drop(cold);
++    let cold=cont1115_bootstrap_open(&file,0);assert_eq!(stats(&cold),after);commit(&cold,base+11,true);let final_stats=stats(&cold);assert_eq!(final_stats.1,before.1);drop(cold);std::fs::remove_dir_all(&file).unwrap();
++    println!("CONT1127_ACTIVE_JOIN before={before:?} after={after:?} final={final_stats:?}");
++}
++
++#[test]
++fn cont1127_key_product_provenance_rejects_independent_columns(){
++    let (mut context,registry,left,right,eq)=two_relation_context();
++    context.schema=Schema::new(context.schema.revision);
++    for relation in [left,right]{context.schema.define_relation(RelationDef{id:relation,columns:vec![TypeExpr::Scalar(ScalarType::I64);2],semantics:RelationSemantics::Bag{column_equivalences:vec![eq;2]}}).unwrap();}
++    let scan=RelExpr::Scan;
++    let join=|a,b,lc,rc|RelExpr::JoinEq{left:Box::new(a),right:Box::new(b),left_column:lc,right_column:rc,equivalence:eq};
++    let project=|input,columns|RelExpr::Project{input:Box::new(input),columns};
++    let base=join(scan(left),scan(right),1,1);
++    let good=project(base.clone(),vec![1,3,1]);
++    let plan=kernel_query::WorkloadSelectedObservationPlan::key_product_plan1127(&good,&context).unwrap();
++    assert_eq!(plan.aliases,vec![(left,1),(right,1)]);assert_eq!(plan.output_width,3);
++    for bad in [base.clone(),project(base.clone(),vec![0,3]),project(base.clone(),vec![]),project(join(base.clone(),scan(left),0,1),vec![1]),project(join(base.clone(),scan(left),1,0),vec![4]),project(base,vec![9])]{
++        // The different physical column in a NEW alias is legal if the join
++        // binds it to the same key; the selected output of that alias is valid.
++        if matches!(&bad,RelExpr::Project{columns,..} if columns==&vec![4]) {
++            assert!(kernel_query::WorkloadSelectedObservationPlan::key_product_plan1127(&bad,&context).is_some());
++        } else {assert!(kernel_query::WorkloadSelectedObservationPlan::key_product_plan1127(&bad,&context).is_none());}
++    }
++    good.typecheck(&context,&registry).unwrap();
++}
++
++#[test]
++#[cfg(target_os="linux")]
++fn cont1127_product_crash_worker(){
++    let Some(file)=std::env::var_os("CFMD_PRODUCT_WORKER1127") else{return;};
++    let mode=std::env::var("CFMD_PRODUCT_MODE1127").unwrap().parse().unwrap();
++    cont1127_product_case(mode,true,false,Some(std::path::Path::new(&file)));
++    panic!("Join worker missed crash boundary");
++}
++#[test]
++#[cfg(target_os="linux")]
++fn cont1127_product_crash_matrix(){
++    for mode in 0..3u64 {for point in ["extent_reserved","extent_staged","before_prepare","after_prepare","after_commit"] {
++        let base=1_627_000+mode*1000+100;
++        let dir=durable_test_dir(&format!("cont1127-crash-{mode}-{point}"));let file=if mode==0{dir.clone()}else{dir.with_extension("cfmd")};let marker=dir.with_extension("product-marker1127");
++        let mut child=std::process::Command::new(std::env::current_exe().unwrap()).arg("--exact").arg("tests::cont1127_product_crash_worker").arg("--nocapture")
++            .env("CFMD_PRODUCT_WORKER1127",&file).env("CFMD_PRODUCT_MODE1127",mode.to_string()).env("CFMD_NATIVE_MIGRATION_FAULT630",point).env("CFMD_NATIVE_MIGRATION_FAULT_ATTEMPT1107","2").env("CFMD_NATIVE_MIGRATION_MARKER630",&marker).spawn().unwrap();
++        let until=std::time::Instant::now()+std::time::Duration::from_secs(30);
++        while !marker.is_file(){if let Some(status)=child.try_wait().unwrap(){panic!("Join child exited before {mode}/{point}: {status}");}if std::time::Instant::now()>=until{child.kill().unwrap();child.wait().unwrap();panic!("Join killpoint timeout {mode}/{point}");}std::thread::sleep(std::time::Duration::from_millis(5));}
++        child.kill().unwrap();child.wait().unwrap();std::fs::remove_file(marker).unwrap();
++        let migrated=point=="after_commit";let cold=cont1115_bootstrap_open(&file,mode);let head=cold.snapshot().unwrap();let context=head.source_semantic_context460();
++        assert_eq!(head.revision_id(),RevisionId::new(base+3+u64::from(migrated)));assert_eq!(context.schema.revision,SchemaRevisionId::new(if migrated{base+5}else{200}));
++        let (mut source_context,registry,left,right,eq)=two_relation_context();let row=|n|vec![Value::I64(n+100),Value::I64(n)];
++        source_context.schema=Schema::new(source_context.schema.revision);
++        for relation in [left,right]{source_context.schema.define_relation(RelationDef{id:relation,columns:vec![TypeExpr::Scalar(ScalarType::I64);2],semantics:RelationSemantics::Bag{column_equivalences:vec![eq;2]}}).unwrap();}
++        let queries=cont1127_product_queries(left,right,eq);
++        let states=[(vec![7,8,7,9,8],vec![8,7,8,7]),(vec![7,7,9,8],vec![8,7,8,7,7]),(vec![7,7,9,8,8],vec![7,8,7,7]),(vec![7,7,9,8,8,9],vec![7,8,7,7,9])];
++        for (i,q) in queries.iter().enumerate(){let mut expected=Vec::new();let mut old=Vec::new();for (l,r) in &states{let mut model=kernel_model::FiniteModel::default();model.relations.insert(left,l.iter().copied().map(row).collect());model.relations.insert(right,r.iter().copied().map(row).collect());let new=q.evaluate(&model,&source_context,&registry).unwrap().into_rows();let (removed,inserted)=cont1126_net_join_delta(&old,&new);for value in removed{let pos=expected.iter().position(|v|*v==value).unwrap();expected.remove(pos);}expected.extend(inserted);old=new;}
++            if migrated{let mut model=kernel_model::FiniteModel::default();let (l,r)=states.last().unwrap();model.relations.insert(left,l.iter().chain(l).copied().map(row).collect());model.relations.insert(right,r.iter().copied().map(row).collect());expected=q.evaluate(&model,context,cold.semantic_registry()).unwrap().into_rows();}
++            let id=MaterializationId::new(u128::from(base+1+i as u64));assert_eq!(head.materialization(id).unwrap().output_value(context,cold.semantic_registry()).unwrap().rows(),expected,"{mode}/{point}/{i}");
++            if migrated{cont1127_check_coordinates(head.materialization(id).unwrap(),&cont1127_product_coordinates(head.physical_direct_root(),left,right,i));}
++        }
++        assert!(head.root().violation_state().is_zero());drop(head);drop(cold);if mode==0{std::fs::remove_dir_all(&file).unwrap()}else{std::fs::remove_file(&file).unwrap()};println!("CONT1127_PRODUCT_CRASH mode={mode} point={point} PASS");
++    }}
++}
++
++#[test]
++fn cont1127_product_archived_lineage() {
++    use crate::SourceIssuedFiniteRelationEdit657;
++    let base = 1_628_000;
++    let (context, registry, left, right, eq) = two_relation_context();
++    let id = MaterializationId::new(u128::from(base + 1));
++    let join = |a,b| RelExpr::JoinEq { left: Box::new(a), right: Box::new(b), left_column: 0, right_column: 0, equivalence: eq };
++    let query = RelExpr::Project { input: Box::new(join(RelExpr::Scan(left), join(RelExpr::Scan(right), RelExpr::Scan(left)))), columns: vec![1] };
++    let row = |key| vec![Value::I64(key)];
++    let mut model = kernel_model::FiniteModel::default();
++    let mut physical = PhysicalStore::default();
++    let mut layouts = BTreeMap::new();
++    for relation in [left,right] {
++        let rows = [7,8,7,9].into_iter().map(row).collect::<Vec<_>>();
++        model.relations.insert(relation,rows.clone());
++        physical.install(relation,LayoutBinding::RECOVERY_ROW_STORE,NativeRelation::row_store(rows)).unwrap();
++        layouts.insert(relation,LayoutBinding::RECOVERY_ROW_STORE);
++    }
++    let revision = kernel_revision::Revision::build(RevisionId::new(base),&context,&registry,kernel_model::DatabaseState { model, ..Default::default() }).unwrap();
++    let bundle = RuntimeRevisionBundle::build(revision,physical,layouts,&[RuntimeMaterializationSpec { id,query:query.clone() }],&registry).unwrap();
++    let genesis = bundle.durable_causal_checkpoint416(&bundle.durable_physical_checkpoint188().unwrap(),&registry).unwrap().unwrap();
++    let dir = durable_test_dir("cont1127-product-archived");
++    let full = DurableRuntime::create_with_storage_options(bundle,&dir,&registry,&RuntimeStorageOptions::new(RuntimeDurabilityBackend::Directory)).unwrap();
++    full.checkpoint().unwrap();
++    let native = full.into_rowless_authority().unwrap();
++    for (epoch,relation,key,insert) in [(1,right,7,true),(2,left,8,true),(3,right,9,false)] {
++        let snap = native.snapshot().unwrap();
++        let leaf = snap.physical_direct_root().relation(relation).unwrap();
++        let removed = if insert { vec![] } else {
++            vec![(leaf.occurrence().iter_occurrence_handles_in_logical_order().find(|h| leaf.row(*h)==Some(row(key))).unwrap(),row(key))]
++        };
++        let edit = SourceIssuedFiniteRelationEdit657 { relation, removed, updated:vec![], created:if insert {vec![row(key)]} else {vec![]} };
++        let effect = native.issue_source_issued_finite_effect657(snap.revision_id(),RevisionId::new(base+epoch),&[edit]).unwrap();
++        drop(snap);
++        assert!(matches!(native.commit_source_issued_finite655(ClientTransactionId::new(u128::from(base+10+epoch)),&effect).unwrap(),DurableRuntimeCommitOutcome::Committed(_)));
++    }
++    let snap = native.snapshot().unwrap();
++    let image = kernel_durability::DurablePhysicalCheckpointImage { revision:snap.revision_id(),schema_revision:context.schema.revision,relations:snap.physical_direct_root().durable_physical_images324().unwrap() };
++    let issued = snap.root().durable_causal_checkpoint416(&image,&registry).unwrap().unwrap();
++    assert_eq!(issued.images.len(),1);
++    let bytes=&issued.images[0].bytes;
++    let frontier=u64::from_le_bytes(bytes[32..40].try_into().unwrap());
++    let mut payload=bytes[72..bytes.len()-32].to_vec();
++    assert!(u64::from_le_bytes(payload[8..16].try_into().unwrap())<image.revision.raw());
++    let generation=u64::from_le_bytes(payload[40..48].try_into().unwrap());
++    payload[40..48].copy_from_slice(&generation.checked_add(1).unwrap().to_le_bytes());
++    let mut forged=issued.clone();
++    forged.images[0]=kernel_durability::DurableCausalCheckpoint416::issue_key_product1127(&image,id,&query,frontier,&payload).unwrap();
++    assert!(forged.validate416(&image,&[kernel_durability::DurableMaterializationSpec { id,query }]).is_ok());
++    drop(snap);drop(native);
++    let (mut store,scan)=kernel_durability::DurableRevisionStore::open(&dir).unwrap();
++    assert_eq!(scan.committed().len(),3);
++    let persisted=store.current_persisted_material1047().unwrap();
++    assert_eq!(crate::runtime_impl::certify_cold_native_genesis_checkpoint791(&persisted,&genesis),Ok(1));
++    assert_eq!(crate::runtime_impl::certify_archived_replayed_causal_head788(&persisted,&issued),Ok(1));
++    assert!(crate::runtime_impl::certify_archived_replayed_causal_head788(&persisted,&forged).is_err());
++    drop(store);
++    assert_eq!(crate::runtime_impl::certify_cold_replayed_causal_head787(&dir,&issued),Ok(1));
++    assert!(crate::runtime_impl::certify_cold_replayed_causal_head787(&dir,&forged).is_err());
++    std::fs::remove_dir_all(dir).unwrap();
++    println!("CONT1127_ARCHIVE three native epochs; hash-valid historical generation forgery rejected by archived and cold replay");
++}
+--- a/crates/kernel-plan/src/tests.rs
++++ b/crates/kernel-plan/src/tests.rs
+@@ -398,6 +398,7 @@
+ include!("test_parts/segment_06.rs");
+ include!("test_parts/segment_07.rs");
+ include!("test_parts/direct_join1126.rs");
++include!("test_parts/key_product1127.rs");
+ 
+ #[cfg(all(target_os = "linux", feature = "crash-injection-test"))]
+ include!("test_parts/native_receiver_cont909.rs");
+--- a/crates/kernel-query/src/carrier_observation.rs
++++ b/crates/kernel-query/src/carrier_observation.rs
+@@ -88,6 +88,14 @@
+     }
+ }
+ 
++/// Ordered B1 leaf roles and projected width of a single-key Bag product.
++/// Equal relation IDs are separate roles; columns refer to physical source rows.
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub struct KeyProductPlan1127 {
++    pub aliases: Vec<(SemanticId, usize)>,
++    pub output_width: usize,
++}
++
+ /// Compiled Carrier-native observation program selected for one watch consumer.
+ ///
+ /// This first production slice owns only stateless linear operators. Stateful
+@@ -96,7 +104,7 @@
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ enum WorkloadSelectedObservationProducer {
+     Linear(RelExpr),
+-    DirectJoinBag1126(RelExpr),
++    KeyProduct1127(RelExpr),
+     SharedGamma(GammaBinaryCountProducer),
+     Blocker(Box<DirectBlockerProducer>),
+     Factor(Box<CarrierFactorBridge>, Arc<RelExpr>),
+@@ -516,46 +524,88 @@
+         context: &kernel_schema::SemanticContext,
+         registry: &kernel_semantics::SemanticRegistry,
+     ) -> Result<Option<Self>, RelQueryError> {
+-        if Self::direct_join_bag_sources1126(expression, context).is_some() {
++        if Self::key_product_plan1127(expression, context).is_some() {
+             let result_type = expression.typecheck(context, registry)?;
+             if !matches!(result_type.semantics, kernel_schema::RelationSemantics::Bag { .. }) {
+                 return Err(RelQueryError::InconsistentIncrementalDelta);
+             }
+             return Ok(Some(Self {
+-                producer: WorkloadSelectedObservationProducer::DirectJoinBag1126(expression.clone()),
++                producer: WorkloadSelectedObservationProducer::KeyProduct1127(expression.clone()),
+                 result_type, semantic_revision: context.revision(), bound_revision: None,
+             }));
+         }
+         Self::compile_workload_selected_from_source(expression, gamma_source, context, registry)
+     }
+ 
+-    pub fn direct_join_bag_sources1126(expression: &RelExpr,
+-        context: &kernel_schema::SemanticContext) -> Option<[SemanticId; 2]> {
+-        let RelExpr::JoinEq { left, right, left_column: 0, right_column: 0, equivalence } = expression else { return None; };
+-        let (RelExpr::Scan(left), RelExpr::Scan(right)) = (left.as_ref(), right.as_ref()) else { return None; };
+-        for relation in [*left, *right] {
+-            let def = context.schema.relation(relation)?;
+-            let kernel_schema::RelationSemantics::Bag { column_equivalences } = &def.semantics else { return None; };
+-            if def.columns.as_slice() != [kernel_schema::TypeExpr::Scalar(kernel_schema::ScalarType::I64)]
+-                || column_equivalences.as_slice() != [*equivalence]
+-                || context.environment.module(*equivalence) != Some(kernel_semantics::EquivalenceModule::I64Exact.digest()) {
++    /// Certifies a single exact key across every join edge and observable
++    /// column. Projection preserves Bag order and multiplicity; unused payload
++    /// columns never enter the product. Leaf order is finite left-major order.
++    pub fn key_product_plan1127(expression: &RelExpr,
++        context: &kernel_schema::SemanticContext) -> Option<KeyProductPlan1127> {
++        type Origin = (usize, usize);
++        fn exact(context: &kernel_schema::SemanticContext, equivalence: SemanticId) -> bool {
++            context.environment.module(equivalence) == Some(kernel_semantics::EquivalenceModule::I64Exact.digest())
++        }
++        fn bind(context: &kernel_schema::SemanticContext, aliases: &mut [(SemanticId, Option<usize>)],
++            (alias, column): Origin) -> Option<()> {
++            let (relation, key) = aliases.get_mut(alias)?;
++            let definition = context.schema.relation(*relation)?;
++            let kernel_schema::RelationSemantics::Bag { column_equivalences } = &definition.semantics else { return None; };
++            if definition.columns.get(column)? != &kernel_schema::TypeExpr::Scalar(kernel_schema::ScalarType::I64)
++                || !exact(context, *column_equivalences.get(column)?) || key.is_some_and(|prior| prior != column) {
+                 return None;
+             }
+-        }
+-        Some([*left, *right])
+-    }
+-
+-    pub fn certifies_direct_join_bag1126(&self, expression: &RelExpr,
++            *key = Some(column);
++            Some(())
++        }
++        fn walk(expression: &RelExpr, context: &kernel_schema::SemanticContext,
++            aliases: &mut Vec<(SemanticId, Option<usize>)>) -> Option<Vec<Origin>> {
++            match expression {
++                RelExpr::Scan(relation) => {
++                    let definition = context.schema.relation(*relation)?;
++                    if !matches!(definition.semantics, kernel_schema::RelationSemantics::Bag { .. }) { return None; }
++                    let alias = aliases.len();
++                    aliases.push((*relation, None));
++                    Some((0..definition.columns.len()).map(|column| (alias, column)).collect())
++                }
++                RelExpr::Project { input, columns } => {
++                    let origins = walk(input, context, aliases)?;
++                    columns.iter().map(|column| origins.get(*column).copied()).collect()
++                }
++                RelExpr::JoinEq { left, right, left_column, right_column, equivalence } => {
++                    if !exact(context, *equivalence) { return None; }
++                    let mut left = walk(left, context, aliases)?;
++                    let right = walk(right, context, aliases)?;
++                    bind(context, aliases, *left.get(*left_column)?)?;
++                    bind(context, aliases, *right.get(*right_column)?)?;
++                    left.extend(right);
++                    Some(left)
++                }
++                _ => None,
++            }
++        }
++        let mut aliases = Vec::new();
++        let outputs = walk(expression, context, &mut aliases)?;
++        if aliases.len() < 2 || outputs.is_empty() || !outputs.iter().all(|&(alias, column)| aliases[alias].1 == Some(column)) {
++            return None;
++        }
++        Some(KeyProductPlan1127 {
++            aliases: aliases.into_iter().map(|(relation, column)| Some((relation, column?))).collect::<Option<Vec<_>>>()?,
++            output_width: outputs.len(),
++        })
++    }
++
++    pub fn certifies_key_product1127(&self, expression: &RelExpr,
+         context: &kernel_schema::SemanticContext) -> bool {
+-        matches!(&self.producer, WorkloadSelectedObservationProducer::DirectJoinBag1126(retained) if retained == expression)
+-            && Self::direct_join_bag_sources1126(expression, context).is_some()
++        matches!(&self.producer, WorkloadSelectedObservationProducer::KeyProduct1127(retained) if retained == expression)
++            && Self::key_product_plan1127(expression, context).is_some()
+     }
+ 
+     /// Only the physical causal owner can advance the publication frontier.
+-    pub fn advance_direct_join_bag1126(&mut self, expression: &RelExpr,
++    pub fn advance_key_product1127(&mut self, expression: &RelExpr,
+         source: kernel_types::RevisionId, target: kernel_types::RevisionId,
+         context: &kernel_schema::SemanticContext) -> Result<(), RelQueryError> {
+-        if !self.certifies_direct_join_bag1126(expression, context)
++        if !self.certifies_key_product1127(expression, context)
+             || self.semantic_revision != context.revision() || self.bound_revision != Some(source) || source >= target {
+             return Err(RelQueryError::RevisionBindingMismatch);
+         }
+@@ -686,7 +736,7 @@
+                 }
+                 source_append_law(expression, context, registry)
+             }
+-            WorkloadSelectedObservationProducer::DirectJoinBag1126(_) => Ok(false),
++            WorkloadSelectedObservationProducer::KeyProduct1127(_) => Ok(false),
+             WorkloadSelectedObservationProducer::Factor(bridge, retained) => Ok(
+                 retained.as_ref() == expression && bridge.is_canonical_set1121()),
+             WorkloadSelectedObservationProducer::SharedGamma(_)
+@@ -702,7 +752,7 @@
+     }
+ 
+     pub fn certifies_lazy_bag1123(&self, expression: &RelExpr, context: &kernel_schema::SemanticContext) -> bool {
+-        if self.certifies_direct_join_bag1126(expression, context) { return true; }
++        if self.certifies_key_product1127(expression, context) { return true; }
+         let selected = match (&self.producer, expression) {
+             (WorkloadSelectedObservationProducer::Blocker(blocker), RelExpr::AntiJoin { .. } | RelExpr::Difference { .. }) => blocker.expression.as_ref() == expression,
+             (WorkloadSelectedObservationProducer::Linear(retained), RelExpr::Union { .. }) => retained == expression,
+@@ -730,7 +780,7 @@
+ 
+     fn matches_migration_producer1119(&self, expression: &RelExpr) -> bool {
+         match &self.producer {
+-            WorkloadSelectedObservationProducer::Linear(retained) | WorkloadSelectedObservationProducer::DirectJoinBag1126(retained) => retained == expression,
++            WorkloadSelectedObservationProducer::Linear(retained) | WorkloadSelectedObservationProducer::KeyProduct1127(retained) => retained == expression,
+             WorkloadSelectedObservationProducer::SharedGamma(gamma) => {
+                 GammaCountLaw1120::bind(expression).is_some_and(|(law, equivalence, coordinates)| {
+                     law == gamma.law && equivalence == gamma.equivalence
+@@ -789,7 +839,7 @@
+             WorkloadSelectedObservationProducer::Factor(bridge, _) => {
+                 bridge.apply_signed_rows1120(context, registry, visit)?;
+             }
+-            WorkloadSelectedObservationProducer::Linear(_) | WorkloadSelectedObservationProducer::DirectJoinBag1126(_) => {}
++            WorkloadSelectedObservationProducer::Linear(_) | WorkloadSelectedObservationProducer::KeyProduct1127(_) => {}
+             WorkloadSelectedObservationProducer::Blocker(blocker) => {
+                 if !blocker_eligible { return Ok(None); }
+                 let planned = blocker.plan_signed_rows1122(context, registry, false, visit)?;
+@@ -930,7 +980,7 @@
+                 blocker_exact_bag_successor(current_output, effect)
+             }
+             WorkloadSelectedObservationProducer::Linear(_)
+-            | WorkloadSelectedObservationProducer::DirectJoinBag1126(_)
++            | WorkloadSelectedObservationProducer::KeyProduct1127(_)
+             | WorkloadSelectedObservationProducer::Factor(..) => Ok(None),
+         }
+     }
+@@ -963,7 +1013,7 @@
+                 result_type: delta.result_type,
+             });
+         }
+-        if matches!(&self.producer, WorkloadSelectedObservationProducer::DirectJoinBag1126(_)) {
++        if matches!(&self.producer, WorkloadSelectedObservationProducer::KeyProduct1127(_)) {
+             return Err(RelQueryError::InconsistentIncrementalDelta);
+         }
+         let WorkloadSelectedObservationProducer::Linear(expression) = &self.producer else {
+--- a/crates/kernel-query/src/lib.rs
++++ b/crates/kernel-query/src/lib.rs
+@@ -98,7 +98,7 @@
+ };
+ 
+ pub use carrier_observation::{
+-    CarrierObservationEffect, ObservationRow, WorkloadSelectedObservationPlan,
++    CarrierObservationEffect, KeyProductPlan1127, ObservationRow, WorkloadSelectedObservationPlan,
+ };
+ pub use composition::MaterializedJoinGroupTopKState;
+ 

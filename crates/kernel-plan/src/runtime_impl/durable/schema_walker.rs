@@ -1,3 +1,68 @@
+#[cfg(test)]
+pub(crate) fn source_native_residual_rows408(
+    physical: &crate::DirectRelationRoot,
+    delta: &RelationDelta,
+    target: RevisionId,
+) -> Result<Vec<kernel_query::Row>, PhysicalExecutionError> {
+    let receipt = physical.occurrence().derive_exact_occurrence_effect(target, delta)?;
+    if !receipt.certifies(physical.occurrence(), target, delta) {
+        return Err(PhysicalExecutionError::InvalidRevisionTransition);
+    }
+    source_native_residual_rows_from_positions410(physical, delta, receipt.removed_positions())
+}
+
+pub(crate) fn source_native_residual_rows_with_advance410(
+    pinned: crate::direct_relation_root::RootPinnedRelationEpoch<'_>,
+    delta: &RelationDelta,
+    target: RevisionId,
+    receipt: &kernel_query::RelationBaseDeltaAdvance,
+) -> Result<Vec<kernel_query::Row>, PhysicalExecutionError> {
+    pinned.certify_receipt(target, delta, receipt)?;
+    if receipt.inserted_handles().len() != delta.inserted.len() {
+        return Err(PhysicalExecutionError::InvalidRevisionTransition);
+    }
+    source_native_residual_rows_from_positions410(
+        pinned.source(), delta, receipt.removed_positions(),
+    )
+}
+
+fn source_native_residual_rows_from_positions410(
+    physical: &crate::DirectRelationRoot,
+    delta: &RelationDelta,
+    removed_positions: &[usize],
+) -> Result<Vec<kernel_query::Row>, PhysicalExecutionError> {
+    if removed_positions.len() != delta.removed.len() {
+        return Err(PhysicalExecutionError::InvalidRevisionTransition);
+    }
+    let expected_len = physical
+        .logical_row_count()
+        .checked_sub(removed_positions.len())
+        .and_then(|remaining| remaining.checked_add(delta.inserted.len()))
+        .ok_or(PhysicalExecutionError::InvalidRevisionTransition)?;
+    let mut output = Vec::with_capacity(expected_len);
+    let mut rank = 0usize;
+    let mut removed = removed_positions.iter().copied().peekable();
+    physical.visit_logical_rows(&mut |row| {
+        if removed.peek().copied() == Some(rank) {
+            removed.next();
+        } else {
+            output.push(row.to_vec());
+        }
+        rank = rank.checked_add(1).ok_or(
+            kernel_query::RelQueryError::InconsistentIncrementalDelta,
+        )?;
+        Ok(())
+    })?;
+    if removed.next().is_some() || rank != physical.logical_row_count() {
+        return Err(PhysicalExecutionError::InvalidRevisionTransition);
+    }
+    output.extend(delta.inserted.iter().cloned());
+    if output.len() != expected_len {
+        return Err(PhysicalExecutionError::InvalidRevisionTransition);
+    }
+    Ok(output)
+}
+
 impl DurableRuntime {
     /// Test-only one-shot adapter over the prepared field publication path.
     #[cfg(test)]
@@ -67,6 +132,11 @@ impl DurableRuntime {
             );
         }
         let historical = head_snapshot.root().historical.clone();
+        let retained_cache_epochs = historical
+            .retained_schema_epochs
+            .iter()
+            .map(|(_, epoch)| epoch.clone())
+            .collect::<Vec<_>>();
         let retained_epochs = historical
             .retained_schema_epochs
             .iter()
@@ -77,13 +147,14 @@ impl DurableRuntime {
             })
             .collect::<Vec<_>>();
         let mut context = retained_epochs
-            .first().map_or_else(|| head_snapshot.revision().semantic_context().clone(), |epoch| epoch.source_context.clone());
+            .first().map_or_else(|| head_snapshot.revision().semantic_context().clone(), |epoch| epoch.source_context.as_ref().clone());
         if context.revision() != request.formation_semantic_revision {
             return Err(DurableRuntimeCommitError::Runtime(
                 PhysicalExecutionError::InvalidRevisionTransition,
             ));
         }
         drop(head_snapshot);
+        self.prune_verified_schema_epoch_cache(&retained_cache_epochs);
 
         let mut realized = request.client_model_delta.clone();
         let mut field_writes = source_field_writes.clone();
@@ -103,23 +174,20 @@ impl DurableRuntime {
         let mut segment_source = request.formation_revision;
         let mut formation_seal: Option<SchemaEpochFormationSeal> = None;
         for epoch in retained_epochs {
-            let program = &epoch.program;
-            if epoch.source_context != context {
+            if epoch.source_context.as_ref() != &context {
                 return Err(DurableRuntimeCommitError::Runtime(
                     PhysicalExecutionError::InvalidRevisionTransition,
                 ));
             }
 
-            let transport = program
-                .verify(&context, &self.registry)
-                .map_err(DurableRuntimeCommitError::MigrationTransport)?;
+            let transport = self.verified_retained_schema_epoch_transport(&epoch, &context)?;
             let updates = realized
                 .fields
                 .iter()
                 .map(|patch| (patch.field, patch.owner, patch.value.clone()))
                 .collect::<Vec<_>>();
             let (target_updates, _boundary_inputs) = transport
-                .transport_field_updates_from_root_exact(&epoch.source_fields, &updates)
+                .transport_field_updates_from_root_exact(epoch.source_nonrelation.view().fields, &updates)
                 .map_err(DurableRuntimeCommitError::MigrationTransport)?;
 
             let source_dependencies = if formation_seal.is_none() {
@@ -165,7 +233,7 @@ impl DurableRuntime {
                 }
             }
             field_writes = next_field_writes;
-            realized = DurableModelDelta {
+            realized = DurableModelDelta::from_parts(kernel_durability::DurableModelDeltaFields {
                 fields: target_updates
                     .into_iter()
                     .map(
@@ -176,9 +244,9 @@ impl DurableRuntime {
                         },
                     )
                     .collect(),
-                ..DurableModelDelta::default()
-            };
-            context = program.target().clone();
+                ..Default::default()
+            });
+            context = transport.target().clone();
             segment_source = epoch.target_revision;
         }
 
@@ -287,7 +355,7 @@ impl DurableRuntime {
 fn certify_formation_guard_at_boundary(
     source_revision: RevisionId,
     epoch: &RuntimeRetainedEpochIndex,
-    boundary_fields: &kernel_model::CowMap<(SemanticId, kernel_types::EntityId), Value>,
+    boundary_fields: &kernel_model::ModelFields,
     proposed: &DurableModelDelta,
     observation: &RuntimeGuardObservationFootprint,
     boundary_revision: RevisionId,
@@ -559,15 +627,15 @@ fn certify_retained_epoch_field_segment(
 }
 
 fn non_field_model_delta(delta: &DurableModelDelta) -> DurableModelDelta {
-    DurableModelDelta {
+    DurableModelDelta::from_parts(kernel_durability::DurableModelDeltaFields {
         carriers: delta.carriers.clone(),
-        lifecycle_entities_inserted: delta.lifecycle_entities_inserted.clone(),
-        lifecycle_entities_removed: delta.lifecycle_entities_removed.clone(),
-        lifecycle_roots_inserted: delta.lifecycle_roots_inserted.clone(),
-        lifecycle_roots_removed: delta.lifecycle_roots_removed.clone(),
+        lifecycle_entities_inserted: (delta.lifecycle_entities_inserted.clone()).into(),
+        lifecycle_entities_removed: (delta.lifecycle_entities_removed.clone()).into(),
+        lifecycle_roots_inserted: (delta.lifecycle_roots_inserted.clone()).into(),
+        lifecycle_roots_removed: (delta.lifecycle_roots_removed.clone()).into(),
         lifecycle_keeps_alive: delta.lifecycle_keeps_alive.clone(),
-        ..DurableModelDelta::default()
-    }
+        ..Default::default()
+    })
 }
 
 fn certify_retained_epoch_model_coordinate_segment(
@@ -642,24 +710,233 @@ fn certify_retained_epoch_model_coordinate_segment(
     Ok(())
 }
 
+// Numeric-only client admission is permitted only for an unambiguous revision
+// within the exact retained epoch authority. Full source-context admission is
+// preferable and remains independent of this compatibility gate.
+fn unique_numeric_schema_source<'a>(
+    requested: kernel_types::SchemaRevisionId,
+    head: &'a kernel_schema::SemanticContext,
+    retained: impl IntoIterator<Item = &'a kernel_schema::SemanticContext>,
+) -> bool {
+    let mut unique = (head.schema.revision == requested).then_some(head);
+    for candidate in retained {
+        if candidate.schema.revision != requested {
+            continue;
+        }
+        if unique.is_some_and(|source| source != candidate) {
+            return false;
+        }
+        unique = Some(candidate);
+    }
+    true
+}
+
+#[cfg(test)]
+mod numeric_source_tests {
+    use super::*;
+
+    #[test]
+    fn rejects_equal_revision_numbers_with_distinct_semantic_contracts() {
+        let original = kernel_schema::SemanticContext {
+            schema: kernel_schema::Schema::new(kernel_types::SchemaRevisionId::new(11)),
+            environment: kernel_schema::SemanticEnvironment::new(
+                kernel_types::SemanticEnvId::new(12),
+            ),
+        };
+        let mut changed = original.clone();
+        changed.environment = kernel_schema::SemanticEnvironment::new(
+            kernel_types::SemanticEnvId::new(13),
+        );
+        assert!(!unique_numeric_schema_source(
+            original.schema.revision,
+            &changed,
+            [&original],
+        ));
+        assert!(unique_numeric_schema_source(
+            original.schema.revision,
+            &original,
+            [&original],
+        ));
+        assert!(unique_numeric_schema_source(
+            kernel_types::SchemaRevisionId::new(99),
+            &original,
+            [&changed],
+        ));
+    }
+}
+
 impl DurableRuntime {
     /// Compiles retained migration lineage into one current-world schema bridge.
     ///
     /// The bridge is certificate-only: it never reconstructs the historical source
     /// database state. `None` means retained lineage cannot prove a path from the
     /// requested source schema revision to the authoritative head.
+    fn prune_verified_schema_epoch_cache(&self, epochs: &[Arc<RuntimeRetainedSchemaEpoch>]) {
+        let retained = epochs
+            .iter()
+            .map(|epoch| epoch.source_context.revision())
+            .collect::<BTreeSet<_>>();
+        let mut cache = self
+            .schema_bridge_cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let before = cache.verified_epochs.len();
+        cache
+            .verified_epochs
+            .retain(|revision, _| retained.contains(revision));
+        if cache.verified_epochs.len() != before {
+            cache.bridges.clear();
+        }
+    }
+
+    fn cached_current_schema_bridge(
+        &self,
+        source_schema_revision: kernel_types::SchemaRevisionId,
+        target_context: &kernel_schema::SemanticContext,
+        authority: &Arc<()>,
+        expected_source: Option<&kernel_schema::SemanticContext>,
+    ) -> Option<CurrentSchemaBridge> {
+        let mut cache = self
+            .schema_bridge_cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        cache.retarget(target_context);
+        cache.bind_bridge_authority(authority);
+        let cached = cache
+            .bridges
+            .get(&source_schema_revision)
+            .filter(|bridge| {
+                bridge.source_context().schema.revision == source_schema_revision
+                    && bridge.target_context() == target_context
+                    && expected_source.is_none_or(|source| bridge.source_context() == source)
+            })
+            .cloned();
+        if cached.is_some() {
+            cache.chain_cache_hits = cache.chain_cache_hits.saturating_add(1);
+        } else {
+            cache.bridges.remove(&source_schema_revision);
+        }
+        cached
+    }
+
+    fn verified_retained_schema_epoch_transport(
+        &self,
+        epoch: &RuntimeRetainedSchemaEpoch,
+        source_context: &kernel_schema::SemanticContext,
+    ) -> Result<Arc<kernel_transport::SchemaMigrationTransport>, DurableRuntimeCommitError> {
+        let cache_key = source_context.revision();
+        // Certification is a cold schema-lineage operation. Keep the cache lock across the
+        // native verify so concurrent admissions cannot stampede the same missing epoch and
+        // manufacture several equivalent certificates before one wins insertion. Hot callers
+        // only clone the already interned Arc.
+        let mut cache = self
+            .schema_bridge_cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let cached = cache
+            .verified_epochs
+            .get(&cache_key)
+            .filter(|entry| {
+                entry.source_context == *source_context && entry.program == epoch.program
+            })
+            .map(|entry| Arc::clone(&entry.transport));
+        if let Some(transport) = cached {
+            cache.epoch_cache_hits = cache.epoch_cache_hits.saturating_add(1);
+            return Ok(transport);
+        }
+
+        let transport = Arc::new(
+            epoch
+                .program
+                .verify(source_context, &self.registry)
+                .map_err(DurableRuntimeCommitError::MigrationTransport)?,
+        );
+        cache.epoch_verification_builds = cache.epoch_verification_builds.saturating_add(1);
+        cache.verified_epochs.insert(
+            cache_key,
+            CachedVerifiedSchemaEpoch {
+                source_context: source_context.clone(),
+                program: epoch.program.clone(),
+                transport: Arc::clone(&transport),
+            },
+        );
+        Ok(transport)
+    }
+
+    fn cache_current_schema_bridge(
+        &self,
+        source_schema_revision: kernel_types::SchemaRevisionId,
+        target_context: &kernel_schema::SemanticContext,
+        bridge: CurrentSchemaBridge,
+        authority: &Arc<()>,
+    ) -> CurrentSchemaBridge {
+        let mut cache = self
+            .schema_bridge_cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        cache.retarget(target_context);
+        cache.bind_bridge_authority(authority);
+        cache.chain_builds = cache.chain_builds.saturating_add(1);
+        cache.bridges.insert(source_schema_revision, bridge.clone());
+        bridge
+    }
+
+    /// Resolves a current-world bridge for one fully identified immutable client language.
+    /// Equal numeric schema revisions are insufficient to certify source identity.
+    pub fn current_schema_bridge_from_context(
+        &self,
+        source_context: &kernel_schema::SemanticContext,
+    ) -> Result<Option<CurrentSchemaBridge>, DurableRuntimeCommitError> {
+        self.current_schema_bridge_for_source(source_context.schema.revision, Some(source_context))
+    }
+
     pub fn current_schema_bridge(
         &self,
         source_schema_revision: kernel_types::SchemaRevisionId,
     ) -> Result<Option<CurrentSchemaBridge>, DurableRuntimeCommitError> {
+        self.current_schema_bridge_for_source(source_schema_revision, None)
+    }
+
+    fn current_schema_bridge_for_source(
+        &self,
+        source_schema_revision: kernel_types::SchemaRevisionId,
+        expected_source: Option<&kernel_schema::SemanticContext>,
+    ) -> Result<Option<CurrentSchemaBridge>, DurableRuntimeCommitError> {
         let head = self.snapshot()?;
         let target_context = head.revision().semantic_context().clone();
-        if target_context.schema.revision == source_schema_revision {
-            return Ok(Some(CurrentSchemaBridge::new(
+        let authority = Arc::clone(&head.root().historical.retained_epoch_authority);
+        if expected_source.is_none()
+            && !unique_numeric_schema_source(
+                source_schema_revision,
+                &target_context,
+                head.root()
+                    .historical
+                    .retained_schema_epochs
+                    .iter()
+                    .map(|(_, epoch)| epoch.source_context.as_ref()),
+            )
+        {
+            return Ok(None);
+        }
+        if target_context.schema.revision == source_schema_revision
+            && expected_source.is_none_or(|source| source == &target_context)
+        {
+            return Ok(CurrentSchemaBridge::new(
                 target_context.clone(),
                 target_context,
                 Vec::new(),
-            )));
+            ));
+        }
+
+        // A cache hit is certified by the exact retained-proof incarnation of this
+        // atomic runtime snapshot. Avoid cloning/pruning retained history on the hot path.
+        if let Some(bridge) = self.cached_current_schema_bridge(
+            source_schema_revision,
+            &target_context,
+            &authority,
+            expected_source,
+        ) {
+            return Ok(Some(bridge));
         }
 
         let epochs = head
@@ -670,33 +947,53 @@ impl DurableRuntime {
             .map(|(_, epoch)| epoch.clone())
             .collect::<Vec<_>>();
         drop(head);
-
+        self.prune_verified_schema_epoch_cache(&epochs);
         let Some(start) = epochs
             .iter()
-            .position(|epoch| epoch.source_context.schema.revision == source_schema_revision)
+            .position(|epoch| {
+                epoch.source_context.schema.revision == source_schema_revision
+                    && expected_source.is_none_or(|source| source == epoch.source_context.as_ref())
+            })
         else {
             return Ok(None);
         };
-        let source_context = epochs[start].source_context.clone();
+        let source_context = epochs[start].source_context.as_ref().clone();
+
         let mut context = source_context.clone();
         let mut steps = Vec::new();
         for epoch in epochs.into_iter().skip(start) {
-            if epoch.source_context != context {
+            if epoch.source_context.as_ref() != &context {
                 return Ok(None);
             }
-            let bridge = kernel_transport::SchemaBridge::verify(
-                &epoch.program,
-                &context,
-                &self.registry,
-            )
-            .map_err(DurableRuntimeCommitError::MigrationTransport)?;
+            let transport = self.verified_retained_schema_epoch_transport(&epoch, &context)?;
+            let bridge = kernel_transport::SchemaBridge::from_shared_verified_transport(transport);
             context = bridge.target().clone();
             steps.push(bridge);
             if context == target_context {
-                return Ok(Some(CurrentSchemaBridge::new(
+                // Cold verification deliberately released the initial root. Re-seal in O(1)
+                // against the exact retained-proof incarnation before publishing this chain.
+                // Any schema-epoch insertion/release or recovery changes the authority Arc.
+                let final_snapshot = self.snapshot()?;
+                let live_authority = &final_snapshot.root().historical.retained_epoch_authority;
+                if final_snapshot.revision().semantic_context() != &target_context
+                    || !Arc::ptr_eq(live_authority, &authority)
+                {
+                    return Ok(None);
+                }
+                drop(final_snapshot);
+
+                let Some(current) = CurrentSchemaBridge::new(
                     source_context,
-                    target_context,
+                    target_context.clone(),
                     steps,
+                ) else {
+                    return Ok(None);
+                };
+                return Ok(Some(self.cache_current_schema_bridge(
+                    source_schema_revision,
+                    &target_context,
+                    current,
+                    &authority,
                 )));
             }
         }
@@ -732,7 +1029,7 @@ impl DurableRuntime {
             .collect::<Vec<_>>();
         let context = retained_epochs.first().map_or_else(
             || head_snapshot.revision().semantic_context().clone(),
-            |epoch| epoch.source_context.clone(),
+            |epoch| epoch.source_context.as_ref().clone(),
         );
         if context.revision() != formation_semantic_revision {
             return Err(DurableRuntimeCommitError::Runtime(
@@ -747,10 +1044,6 @@ impl DurableRuntime {
         })
     }
 
-    #[allow(
-        clippy::too_many_lines,
-        reason = "Keep exact Γ-DTC formation-capsule lineage certification together."
-    )]
     fn certify_formation_relational_observations_at_boundary(
         &self,
         observations: &[RuntimeRelationalCausalObservation],
@@ -758,73 +1051,11 @@ impl DurableRuntime {
         context: &kernel_schema::SemanticContext,
         index: &RuntimeRetainedEpochIndex,
     ) -> Result<(), DurableRuntimeCommitError> {
-        if observations.is_empty() {
-            return Ok(());
-        }
-        let observed_revision = observations[0].observed_revision;
-        if observations
-            .iter()
-            .any(|observation| observation.observed_revision != observed_revision)
-        {
-            return Err(DurableRuntimeCommitError::SchemaAwareTransitionUnavailable {
-                revision: observed_revision,
-            });
-        }
-        let mut capsules = observations
-            .iter()
-            .map(|observation| observation.capsule.clone())
-            .collect::<Vec<_>>();
-        let source_sets = capsules
-            .iter()
-            .map(RelCausalCapsule::source_relations)
-            .collect::<Vec<_>>();
-        let all_sources = source_sets
-            .iter()
-            .flat_map(|relations| relations.iter().copied())
-            .collect::<BTreeSet<_>>();
-        let deltas_by_revision = index
-            .relation_deltas_between(observed_revision, boundary_revision, &all_sources)
-            .ok_or(DurableRuntimeCommitError::SchemaAwareTransitionUnavailable {
-                revision: observed_revision,
-            })?;
-
-        for (target_revision, deltas) in deltas_by_revision {
-            let effect_id = index
-                .exact_effect_at(target_revision)
-                .ok_or(DurableRuntimeCommitError::SchemaAwareTransitionUnavailable {
-                    revision: target_revision,
-                })?;
-            for (observation_index, capsule) in capsules.iter_mut().enumerate() {
-                if !source_sets[observation_index]
-                    .iter()
-                    .any(|relation| deltas.contains_key(relation))
-                {
-                    continue;
-                }
-                match capsule
-                    .impact_relation_deltas(&deltas, context, &self.registry)
-                    .map_err(PhysicalExecutionError::from)?
-                {
-                    Impact::Unaffected => {}
-                    Impact::Changed | Impact::Unknown => {
-                        return Err(DurableRuntimeCommitError::GuardDependencyConflict(
-                            RuntimeTransitionRebaseConflict {
-                                source_revision: observations[observation_index].observed_revision,
-                                current_revision: boundary_revision,
-                                conflicting_effects: Vec::new(),
-                                coordination_effects: vec![effect_id],
-                                coordinates: Vec::new(),
-                                opaque_effects: Vec::new(),
-                            },
-                        ));
-                    }
-                }
-                *capsule = capsule
-                    .advance(target_revision, &deltas, context, &self.registry)
-                    .map_err(PhysicalExecutionError::from)?;
-            }
-        }
-        Ok(())
+        certify_relational_capsules_against_history511(
+            observations, boundary_revision, context, &self.registry,
+            |source, boundary, relations| index.relation_deltas_between(source, boundary, relations),
+            |revision| index.exact_effect_at(revision),
+        )
     }
 
     /// Prepares one exact relation-data intent for the exact current head. Data transport,
@@ -973,6 +1204,13 @@ impl DurableRuntime {
                 },
             );
         }
+        let retained_cache_epochs = head_snapshot
+            .root()
+            .historical
+            .retained_schema_epochs
+            .iter()
+            .map(|(_, epoch)| epoch.clone())
+            .collect::<Vec<_>>();
         let retained_epochs = witness.retained_epochs.clone();
         let mut context = witness.semantic_context.clone();
         if context.revision() != formation_semantic_revision {
@@ -981,6 +1219,7 @@ impl DurableRuntime {
             ));
         }
         drop(head_snapshot);
+        self.prune_verified_schema_epoch_cache(&retained_cache_epochs);
 
         let source_mutations = mutations
             .iter()
@@ -1005,7 +1244,7 @@ impl DurableRuntime {
         let mut crossed_schema_boundary = false;
 
         for epoch in retained_epochs {
-            if epoch.source_context != context {
+            if epoch.source_context.as_ref() != &context {
                 return Err(DurableRuntimeCommitError::Runtime(
                     PhysicalExecutionError::InvalidRevisionTransition,
                 ));
@@ -1015,7 +1254,7 @@ impl DurableRuntime {
                     certify_formation_guard_at_boundary(
                         formation_revision,
                         &epoch.index,
-                        &epoch.source_fields,
+                        epoch.source_nonrelation.view().fields,
                         &realized_model_delta,
                         observation,
                         epoch.source_revision,
@@ -1066,10 +1305,7 @@ impl DurableRuntime {
                 )?;
             }
 
-            let transport = epoch
-                .program
-                .verify(&context, &self.registry)
-                .map_err(DurableRuntimeCommitError::MigrationTransport)?;
+            let transport = self.verified_retained_schema_epoch_transport(&epoch, &context)?;
 
             if realized_model_delta != DurableModelDelta::default() {
                 let non_fields = non_field_model_delta(&realized_model_delta);
@@ -1079,9 +1315,9 @@ impl DurableRuntime {
                     .map(|patch| (patch.field, patch.owner, patch.value.clone()))
                     .collect::<Vec<_>>();
                 let (target_updates, _boundary_inputs) = transport
-                    .transport_field_updates_from_root_exact(&epoch.source_fields, &updates)
+                    .transport_field_updates_from_root_exact(epoch.source_nonrelation.view().fields, &updates)
                     .map_err(DurableRuntimeCommitError::MigrationTransport)?;
-                realized_model_delta = DurableModelDelta {
+                realized_model_delta = DurableModelDelta::from_parts(kernel_durability::DurableModelDeltaFields {
                     fields: target_updates
                         .into_iter()
                         .map(
@@ -1092,8 +1328,8 @@ impl DurableRuntime {
                             },
                         )
                         .collect(),
-                    ..non_fields
-                };
+                    ..non_fields.into_parts()
+                });
             }
 
             let mut next_realized = Vec::<(
@@ -1226,6 +1462,22 @@ impl DurableRuntime {
                     revision: formation_revision,
                 },
             );
+        }
+
+        if crossed_schema_boundary && !realized.is_empty() {
+            let pinned = self.snapshot()?;
+            if pinned.revision().id() != head_revision
+                || pinned.revision().semantic_context() != &context
+            {
+                return Err(DurableRuntimeCommitError::SchemaAwareTransitionUnavailable {
+                    revision: head_revision,
+                });
+            }
+            for (relation, delta, _) in &mut realized {
+                *delta = Self::schema_aware_relation_residual_on_root609(
+                    &pinned, *relation, delta,
+                )?;
+            }
         }
 
         if crossed_schema_boundary && realized_model_delta != DurableModelDelta::default() {
@@ -1376,12 +1628,117 @@ impl DurableRuntime {
         })
     }
 
+    /// Reconciles a verified relation intent against the exact source-issued Γ/B1 root.
+    /// Set support removes only already-satisfied class actions; Bag FIFO deltas
+    /// remain intact. No historical row mirror or alternate publication path is used.
+    fn schema_aware_relation_residual_on_root609(
+        snapshot: &RuntimeRevisionSnapshot,
+        relation: SemanticId,
+        delta: &RelationDelta,
+    ) -> Result<RelationDelta, DurableRuntimeCommitError> {
+        let witness = snapshot.relation_base_witness(relation).ok_or(
+            DurableRuntimeCommitError::Runtime(
+                PhysicalExecutionError::MissingRuntimeRelationBinding(relation),
+            ),
+        )?;
+        let layout = snapshot.root().relation_layout(relation).ok_or(
+            DurableRuntimeCommitError::Runtime(
+                PhysicalExecutionError::MissingRuntimeRelationBinding(relation),
+            ),
+        )?;
+        let source = snapshot.root().physical_direct_root()
+            .read_relation_epoch320(relation, layout)
+            .map_err(DurableRuntimeCommitError::Runtime)?;
+        witness
+            .residualize_delta_against_support(delta, |position| {
+                witness.occurrence_handle_at_position(position)
+                    .and_then(|handle| source.source_row_for_handle356(handle))
+            })
+            .map_err(PhysicalExecutionError::from)
+            .map_err(DurableRuntimeCommitError::Runtime)
+    }
+
     /// Publishes a previously prepared schema-aware effect. No migration is re-walked here: the
     /// prepared artifact is valid only while its exact authorized HEAD remains current.
     #[allow(
         clippy::too_many_lines,
         reason = "Keep the complete operator or protocol case analysis together."
     )]
+    pub(crate) fn seal_satisfied_prepared_on_exact_root607(
+        &self,
+        transaction_id: ClientTransactionId,
+        snapshot: &RuntimeRevisionSnapshot,
+        intent: DurableClientIntent,
+    ) -> Result<DurableRuntimeCommitOutcome, DurableRuntimeCommitError> {
+        self.seal_satisfied_prepared_on_exact_root_with_checkpoint608(
+            transaction_id, snapshot, intent, || {},
+        )
+    }
+
+    #[cfg(test)]
+    pub(crate) fn cont608_both_seal_locks_held_for_test(&self) -> bool {
+        self.durability.try_lock().is_err() && self.cell.root.try_write().is_err()
+    }
+
+    pub(crate) fn seal_satisfied_prepared_on_exact_root_with_checkpoint608<F: FnOnce()>(
+        &self,
+        transaction_id: ClientTransactionId,
+        snapshot: &RuntimeRevisionSnapshot,
+        intent: DurableClientIntent,
+        checkpoint: F,
+    ) -> Result<DurableRuntimeCommitOutcome, DurableRuntimeCommitError> {
+        let mut durability = self.durability.lock().map_err(|_| {
+            let _ = self.cell.force_recovery_required();
+            DurableRuntimeCommitError::PrepareDurability(DurabilityError::Poisoned)
+        })?;
+        if let Some(committed) = durability.transaction_intent(transaction_id) {
+            if committed.same_sealed_intent(&intent) {
+                return Ok(DurableRuntimeCommitOutcome::AlreadyCommitted {
+                    target_revision: committed.target_revision(),
+                });
+            }
+            return Err(DurableRuntimeCommitError::TransactionIdConflict {
+                transaction_id,
+                committed_target: committed.target_revision(),
+                requested_target: snapshot.revision().id(),
+            });
+        }
+        let pinned = self.cell.root.read().map_err(|_| {
+            DurableRuntimeCommitError::Runtime(
+                PhysicalExecutionError::RuntimePublicationPoisoned,
+            )
+        })?;
+        let RuntimeRevisionCellState::Serving(current) = &*pinned else {
+            return Err(DurableRuntimeCommitError::Runtime(
+                PhysicalExecutionError::RuntimeRecoveryRequired,
+            ));
+        };
+        if !Arc::ptr_eq(current, &snapshot.root)
+            || current.root_identity != snapshot.root().root_identity
+            || durability.durable_head() != snapshot.revision().id()
+        {
+            return Err(DurableRuntimeCommitError::SchemaAwareTransitionUnavailable {
+                revision: snapshot.revision().id(),
+            });
+        }
+        checkpoint();
+        let seal = durability
+            .durably_seal_satisfied_client_intent(transaction_id, intent)
+            .map_err(DurableRuntimeCommitError::CommitDurabilityUncertain)?;
+        Ok(match seal {
+            kernel_durability::DurableSatisfiedIntentSealOutcome::Sealed { revision } => {
+                DurableRuntimeCommitOutcome::AlreadySatisfied {
+                    target_revision: revision,
+                }
+            }
+            kernel_durability::DurableSatisfiedIntentSealOutcome::AlreadySealed { revision } => {
+                DurableRuntimeCommitOutcome::AlreadyCommitted {
+                    target_revision: revision,
+                }
+            }
+        })
+    }
+
     pub fn commit_prepared_schema_aware_publication(
         &self,
         transaction_id: ClientTransactionId,
@@ -1399,7 +1756,7 @@ impl DurableRuntime {
                 },
             )
             .collect::<Vec<_>>();
-        if prepared.current_model_delta != DurableModelDelta::default() {
+        if !prepared.source_model_delta.is_empty() || !prepared.current_model_delta.is_empty() {
             if let Some(target_revision) = self.check_mixed_client_retry(
                 transaction_id,
                 prepared.formation_semantic_revision,
@@ -1421,74 +1778,89 @@ impl DurableRuntime {
             let current = snapshot.revision().clone();
             let mut residuals = Vec::new();
             for (relation, delta, authorization) in &prepared.current_mutations {
-                let rows = current.state().model.relations.get(relation);
-                let witness = snapshot.relation_base_witness(*relation).ok_or(
-                    DurableRuntimeCommitError::Runtime(
-                        PhysicalExecutionError::MissingRuntimeRelationBinding(*relation),
-                    ),
+                let residual = Self::schema_aware_relation_residual_on_root609(
+                    &snapshot, *relation, delta,
                 )?;
-                let residual = witness
-                    .residualize_delta_against_support(delta, |position| {
-                        rows.and_then(|rows| rows.get(position)).cloned()
-                    })
-                    .map_err(PhysicalExecutionError::from)?;
                 if !residual.is_empty() {
                     residuals.push((*relation, residual, *authorization));
                 }
             }
-            drop(snapshot);
+            let _pinned = snapshot.root()
+                .admitted_relation_reader409(residuals.iter().map(|(relation, _, _)| *relation))
+                .map_err(DurableRuntimeCommitError::Runtime)?;
             let mut target_state = current.state().clone();
-            for (relation, delta, _) in &residuals {
-                let expr = kernel_query::RelExpr::Scan(*relation);
-                let old = expr
-                    .evaluate(&target_state.model, current.semantic_context(), &self.registry)
-                    .map_err(PhysicalExecutionError::from)?;
-                let next = delta
-                    .apply_to_value(old, current.semantic_context(), &self.registry)
-                    .map_err(PhysicalExecutionError::from)?;
-                target_state.model.relations.insert(*relation, next.into_rows());
-            }
-            prepared.current_model_delta.apply_to(&mut target_state);
-            let realized_model_delta = DurableModelDelta::between(current.state(), &target_state);
+            prepared.current_model_delta.apply_to_nonrelation(target_state.non_relation_mut());
+            let realized_model_delta = DurableModelDelta::between_nonrelation(
+                current.non_relation_view(), target_state.non_relation_view());
             if residuals.is_empty() && realized_model_delta == DurableModelDelta::default() {
-                let durable_client_mutations =
-                    Self::canonical_durable_relation_mutations(&source_refs)?;
-                let mut durability = self.durability.lock().map_err(|_| {
-                    let _ = self.cell.force_recovery_required();
-                    DurableRuntimeCommitError::PrepareDurability(DurabilityError::Poisoned)
-                })?;
-                let seal = durability
-                    .durably_seal_satisfied_client_intent(
-                        transaction_id,
-                        DurableClientIntent::MixedRevision {
-                            semantic_revision: prepared.formation_semantic_revision,
-                            relation_mutations: durable_client_mutations,
-                            model_delta: prepared.source_model_delta.clone(),
-                            guard_digest: prepared.client_guard_digest,
-                        },
-                    )
-                    .map_err(DurableRuntimeCommitError::CommitDurabilityUncertain)?;
-                return Ok(match seal {
-                    kernel_durability::DurableSatisfiedIntentSealOutcome::Sealed { revision } => {
-                        DurableRuntimeCommitOutcome::AlreadySatisfied {
-                            target_revision: revision,
+                if let Some(guard) = prepared.publication_guard.as_ref() {
+                    match snapshot
+                        .certify_read_dependencies_stable(guard)
+                        .map_err(|error| match error {
+                            RuntimeHistoricalSnapshotError::Runtime(error) => {
+                                DurableRuntimeCommitError::Runtime(error)
+                            }
+                            RuntimeHistoricalSnapshotError::Durability(error) => {
+                                DurableRuntimeCommitError::PrepareDurability(error)
+                            }
+                            _ => DurableRuntimeCommitError::Runtime(
+                                PhysicalExecutionError::InvalidRevisionTransition,
+                            ),
+                        })? {
+                        RuntimeTransitionRebaseOutcome::Certified(_) => {}
+                        RuntimeTransitionRebaseOutcome::Conflict(conflict) => {
+                            return Err(DurableRuntimeCommitError::GuardDependencyConflict(
+                                conflict,
+                            ));
                         }
                     }
-                    kernel_durability::DurableSatisfiedIntentSealOutcome::AlreadySealed {
-                        revision,
-                    } => DurableRuntimeCommitOutcome::AlreadyCommitted {
-                        target_revision: revision,
+                }
+                let durable_client_mutations =
+                    Self::canonical_durable_relation_mutations(&source_refs)?;
+                return self.seal_satisfied_prepared_on_exact_root607(
+                    transaction_id,
+                    &snapshot,
+                    DurableClientIntent::MixedRevision {
+                        semantic_revision: prepared.formation_semantic_revision,
+                        relation_mutations: durable_client_mutations.into(),
+                        model_delta: prepared.source_model_delta.clone(),
+                        guard_digest: prepared.client_guard_digest,
                     },
+                );
+            }
+            let next_epoch = current.id().raw().checked_add(1).map(RevisionId::new).ok_or(
+                DurableRuntimeCommitError::Runtime(
+                    PhysicalExecutionError::InvalidRevisionTransition,
+                ),
+            )?;
+            let mut source_receipts410 = SourceIssuedSchemaReceipts410 {
+                source_root: Arc::clone(&snapshot.root().physical),
+                source_identity: snapshot.root().root_identity,
+                transitions: BTreeMap::new(),
+            };
+            for (relation, delta, _) in &residuals {
+                let pinned = snapshot.root().physical.pin_relation_epoch307(*relation)
+                    .map_err(DurableRuntimeCommitError::Runtime)?;
+                let physical = pinned.source();
+                let advance = pinned.derive_receipt320(next_epoch, delta, &self.registry)
+                    .map_err(DurableRuntimeCommitError::Runtime)?;
+                let removed_physical = advance.removed_handles().iter().map(|handle| {
+                    physical.locations_map().get(handle).copied().ok_or(
+                        PhysicalExecutionError::LogicalPhysicalStateMismatch(*relation),
+                    )
+                }).collect::<Result<Vec<_>, _>>()
+                    .map_err(DurableRuntimeCommitError::Runtime)?;
+                let rows = source_native_residual_rows_with_advance410(
+                    pinned, delta, next_epoch, &advance,
+                ).map_err(DurableRuntimeCommitError::Runtime)?;
+                target_state.model.relations.insert(*relation, rows);
+                source_receipts410.transitions.insert(*relation, SourceBoundOccurrenceIntent {
+                    advance,
+                    removed_physical,
                 });
             }
-            let target_revision = current
-                .id()
-                .raw()
-                .checked_add(1)
-                .map(RevisionId::new)
-                .ok_or(DurableRuntimeCommitError::Runtime(
-                    PhysicalExecutionError::InvalidRevisionTransition,
-                ))?;
+            drop(snapshot);
+            let target_revision = next_epoch;
             let target = kernel_revision::Revision::build(
                 target_revision,
                 current.semantic_context(),
@@ -1500,7 +1872,6 @@ impl DurableRuntime {
                     PhysicalExecutionError::InvalidRevisionTransition,
                 )
             })?;
-            let complement = DurableModelDelta::between(target.state(), current.state());
             let realized_refs = residuals
                 .iter()
                 .map(
@@ -1520,7 +1891,7 @@ impl DurableRuntime {
                         target_revision: &target,
                         mutations: &realized_refs,
                         model_delta: &realized_model_delta,
-                        model_complement: &complement,
+                        certified_transition: None,
                         registry: &self.registry,
                     },
                     &source_refs,
@@ -1529,47 +1900,24 @@ impl DurableRuntime {
                     prepared.client_guard_digest,
                     prepared.publication_guard.as_ref(),
                     &[],
+                    Some(&source_receipts410),
                 );
         }
         let durable_client_mutations = Self::canonical_durable_relation_mutations(&source_refs)?;
+        let requested_target = RevisionId::new(
+            prepared.authorized_head_revision.raw().saturating_add(1),
+        );
+        if let Some(target_revision) = self.check_relation_data_retry(
+            transaction_id,
+            prepared.formation_semantic_revision,
+            durable_client_mutations.clone(),
+            prepared.client_guard_digest,
+            requested_target,
+        )? {
+            return Ok(DurableRuntimeCommitOutcome::AlreadyCommitted { target_revision });
+        }
         let head_snapshot = self.snapshot()?;
         let head_revision = head_snapshot.revision().id();
-        let requested_target = head_revision
-            .raw()
-            .checked_add(1)
-            .map(RevisionId::new)
-            .ok_or(DurableRuntimeCommitError::Runtime(
-                PhysicalExecutionError::InvalidRevisionTransition,
-            ))?;
-        {
-            let durability = self.durability.lock().map_err(|_| {
-                let _ = self.cell.force_recovery_required();
-                DurableRuntimeCommitError::PrepareDurability(DurabilityError::Poisoned)
-            })?;
-            if let Some(committed_intent) = durability.transaction_intent(transaction_id) {
-                let matches = matches!(
-                    &committed_intent.intent,
-                    DurableClientIntent::RelationData {
-                        semantic_revision,
-                        relation_mutations,
-                        guard_digest,
-                        ..
-                    } if *semantic_revision == prepared.formation_semantic_revision
-                        && relation_mutations == &durable_client_mutations
-                        && *guard_digest == prepared.client_guard_digest
-                );
-                if matches {
-                    return Ok(DurableRuntimeCommitOutcome::AlreadyCommitted {
-                        target_revision: committed_intent.target_revision(),
-                    });
-                }
-                return Err(DurableRuntimeCommitError::TransactionIdConflict {
-                    transaction_id,
-                    committed_target: committed_intent.target_revision(),
-                    requested_target,
-                });
-            }
-        }
         if head_revision != prepared.authorized_head_revision {
             return Err(
                 DurableRuntimeCommitError::SchemaAwareTransitionUnavailable {
@@ -1580,22 +1928,13 @@ impl DurableRuntime {
         let current = head_snapshot.revision().clone();
         let mut residuals = Vec::new();
         for (relation, delta, authorization) in &prepared.current_mutations {
-            let rows = current.state().model.relations.get(relation);
-            let witness = head_snapshot.relation_base_witness(*relation).ok_or(
-                DurableRuntimeCommitError::Runtime(
-                    PhysicalExecutionError::MissingRuntimeRelationBinding(*relation),
-                ),
+            let residual = Self::schema_aware_relation_residual_on_root609(
+                &head_snapshot, *relation, delta,
             )?;
-            let residual = witness
-                .residualize_delta_against_support(delta, |position| {
-                    rows.and_then(|rows| rows.get(position)).cloned()
-                })
-                .map_err(PhysicalExecutionError::from)?;
             if !residual.is_empty() {
                 residuals.push((*relation, residual, *authorization));
             }
         }
-        drop(head_snapshot);
         let realized_refs = residuals
             .iter()
             .map(
@@ -1608,33 +1947,18 @@ impl DurableRuntime {
             )
             .collect::<Vec<_>>();
         if realized_refs.is_empty() {
-            let mut durability = self.durability.lock().map_err(|_| {
-                let _ = self.cell.force_recovery_required();
-                DurableRuntimeCommitError::PrepareDurability(DurabilityError::Poisoned)
-            })?;
-            let seal = durability
-                .durably_seal_satisfied_client_intent(
-                    transaction_id,
-                    DurableClientIntent::RelationData {
-                        semantic_revision: prepared.formation_semantic_revision,
-                        relation_mutations: durable_client_mutations,
-                        guard_digest: prepared.client_guard_digest,
-                    },
-                )
-                .map_err(DurableRuntimeCommitError::CommitDurabilityUncertain)?;
-            return Ok(match seal {
-                kernel_durability::DurableSatisfiedIntentSealOutcome::Sealed { revision } => {
-                    DurableRuntimeCommitOutcome::AlreadySatisfied {
-                        target_revision: revision,
-                    }
-                }
-                kernel_durability::DurableSatisfiedIntentSealOutcome::AlreadySealed {
-                    revision,
-                } => DurableRuntimeCommitOutcome::AlreadyCommitted {
-                    target_revision: revision,
+            return self.seal_satisfied_prepared_on_exact_root607(
+                transaction_id,
+                &head_snapshot,
+                DurableClientIntent::RelationData {
+                    semantic_revision: prepared.formation_semantic_revision,
+                    relation_mutations: durable_client_mutations.into(),
+                    guard_digest: prepared.client_guard_digest,
+                    retention805: None,
                 },
-            });
+            );
         }
+        drop(head_snapshot);
         let target_revision = current
             .id()
             .raw()
@@ -1811,4 +2135,114 @@ fn certify_retained_epoch_relation_segment(
         ));
     }
     Ok(())
+}
+
+fn certify_relational_capsules_against_history511(
+    observations: &[RuntimeRelationalCausalObservation],
+    boundary_revision: RevisionId,
+    context: &kernel_schema::SemanticContext,
+    registry: &kernel_semantics::SemanticRegistry,
+    relation_deltas_between: impl FnOnce(RevisionId, RevisionId, &BTreeSet<SemanticId>)
+        -> Option<BTreeMap<RevisionId, BTreeMap<SemanticId, RelationDelta>>>,
+    exact_effect_at: impl Fn(RevisionId) -> Option<u128>,
+) -> Result<(), DurableRuntimeCommitError> {
+    certify_relational_capsules_against_history_with_charge_i0015(
+        observations, boundary_revision, context, registry, relation_deltas_between, exact_effect_at, false,
+    ).map(|_| ())
+}
+
+fn certify_relational_capsules_against_history_with_charge_i0015(
+    observations: &[RuntimeRelationalCausalObservation],
+    boundary_revision: RevisionId,
+    context: &kernel_schema::SemanticContext,
+    registry: &kernel_semantics::SemanticRegistry,
+    relation_deltas_between: impl FnOnce(RevisionId, RevisionId, &BTreeSet<SemanticId>)
+        -> Option<BTreeMap<RevisionId, BTreeMap<SemanticId, RelationDelta>>>,
+    exact_effect_at: impl Fn(RevisionId) -> Option<u128>,
+    reference_history_certified: bool,
+) -> Result<AdmissionCost1098, DurableRuntimeCommitError> {
+    let Some(first) = observations.first() else { return Ok(AdmissionCost1098::default()); };
+    let observed_revision = first.observed_revision;
+    let unavailable = || DurableRuntimeCommitError::SchemaAwareTransitionUnavailable { revision: observed_revision };
+    if observed_revision > boundary_revision { return Err(unavailable()); }
+    let mut capsules = observations.iter().map(|observation| observation.capsule.clone()).collect::<Vec<_>>();
+    let source_sets = capsules.iter().map(RelCausalCapsule::source_relations).collect::<Vec<_>>();
+    let mut all_sources = source_sets.iter().flat_map(|relations| relations.iter().copied()).collect::<BTreeSet<_>>();
+    let mut frames = Vec::new_in(cfmd_allocator::MetadataAllocation);
+    let mut offsets = Vec::new_in(cfmd_allocator::MetadataAllocation);
+    for observation in observations {
+        if observation.observed_revision != observed_revision { return Err(unavailable()); }
+        let has_frame = observed_revision < boundary_revision && !observation.intent_prefix.is_empty()
+            && migration_stale_prefix_admitted_i0017(observation, &context.schema, reference_history_certified);
+        let offset = if observation.capsule.revision() == observed_revision { 0 }
+            else if has_frame {
+                let steps = u64::try_from(observation.intent_prefix.segments_oldest_first().len()).map_err(|_| unavailable())?;
+                if observed_revision.raw().checked_add(steps).map(RevisionId::new) != Some(observation.capsule.revision()) { return Err(unavailable()); }
+                steps
+            } else { return Err(unavailable()); };
+        offsets.push(offset);
+        let frame = has_frame.then(|| MigrationPrefixClassFrameI0015::new(observation, context, registry)).transpose()?;
+        if let Some(frame) = &frame { all_sources.extend(frame.classes.iter().map(|(relation, _)| *relation)); }
+        frames.push(frame);
+    }
+    let deltas_by_revision = relation_deltas_between(observed_revision, boundary_revision, &all_sources).ok_or_else(unavailable)?;
+    for (target_revision, deltas) in deltas_by_revision {
+        let effect_id = exact_effect_at(target_revision).ok_or(
+            DurableRuntimeCommitError::SchemaAwareTransitionUnavailable { revision: target_revision })?;
+        let conflict = || DurableRuntimeCommitError::GuardDependencyConflict(RuntimeTransitionRebaseConflict {
+            source_revision: observed_revision, current_revision: boundary_revision,
+            conflicting_effects: Vec::new(), coordination_effects: vec![effect_id], coordinates: Vec::new(), opaque_effects: Vec::new(),
+        });
+        for (index, capsule) in capsules.iter_mut().enumerate() {
+            if let Some(frame) = &mut frames[index] {
+                if frame.conflicts(&deltas, context, registry)? { return Err(conflict()); }
+            }
+            if !source_sets[index].iter().any(|relation| deltas.contains_key(relation)) { continue; }
+            let filtered;
+            let relevant = if deltas.keys().all(|relation| source_sets[index].contains(relation)) { &deltas } else {
+                filtered = deltas.iter().filter(|(relation, _)| source_sets[index].contains(relation))
+                    .map(|(relation, delta)| (*relation, delta.clone())).collect::<BTreeMap<_, _>>();
+                &filtered
+            };
+            match capsule.impact_relation_deltas(relevant, context, registry).map_err(PhysicalExecutionError::from)? {
+                Impact::Unaffected => {}
+                Impact::Changed | Impact::Unknown => return Err(conflict()),
+            }
+            let virtual_revision = target_revision.raw().checked_add(offsets[index]).map(RevisionId::new).ok_or_else(unavailable)?;
+            *capsule = capsule.advance(virtual_revision, relevant, context, registry).map_err(PhysicalExecutionError::from)?;
+        }
+    }
+    let mut cost = AdmissionCost1098::default();
+    for frame in frames.into_iter().flatten() {
+        cost.coordinates = cost.coordinates.saturating_add(frame.cost.coordinates);
+        cost.bytes = cost.bytes.saturating_add(frame.cost.bytes);
+        cost.work = cost.work.saturating_add(frame.cost.work);
+    }
+    Ok(cost)
+}
+
+impl<R> DurableRuntime<R> {
+    fn publish_verified_schema_epoch_transport(
+        &self,
+        source_context: kernel_schema::SemanticContext,
+        program: kernel_transport::SchemaMigrationProgram,
+        transport: Arc<kernel_transport::SchemaMigrationTransport>,
+    ) {
+        let cache_key = source_context.revision();
+        let target_context = transport.target().clone();
+        let mut cache = self
+            .schema_bridge_cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        cache.retarget(&target_context);
+        cache.verified_epochs.insert(
+            cache_key,
+            CachedVerifiedSchemaEpoch {
+                source_context,
+                program,
+                transport,
+            },
+        );
+    }
+
 }

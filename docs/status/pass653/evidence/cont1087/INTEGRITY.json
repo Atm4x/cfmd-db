@@ -1,0 +1,42 @@
+{
+  "input_sha256": "9abbaaca8bc5287fa9ce6eb2140215b4df5cfcbc2e50c5eecb82f6668c261111",
+  "modified_non_evidence": [
+    "PASS653_START_HERE.md",
+    "crates/kernel-plan/src/direct_relation_root.rs",
+    "crates/kernel-plan/src/native_storage/direct_physical_checkpoint_codec177.rs",
+    "crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs",
+    "crates/kernel-plan/src/test_parts/segment_07.rs",
+    "docs/status/pass653/GATE_SQLITE_PERFORMANCE.md"
+  ],
+  "added_non_evidence": [],
+  "removed_non_evidence": [],
+  "unchanged_non_evidence": 4384,
+  "old_evidence_pruned": [
+    "docs/status/pass653/evidence/cont1086/COMMANDS.json",
+    "docs/status/pass653/evidence/cont1086/MATCHED_HISTORY.json",
+    "docs/status/pass653/evidence/cont1086/PROFILES.json",
+    "docs/status/pass653/evidence/cont1086/SOURCE_STATUS.patch",
+    "docs/status/pass653/evidence/cont1086/SQLITE_PREVIOUS_COMPACT.json",
+    "docs/status/pass653/evidence/cont1086/edit_facade.py",
+    "docs/status/pass653/evidence/cont1086/edit_followup.py",
+    "docs/status/pass653/evidence/cont1086/edit_kernel.py",
+    "docs/status/pass653/evidence/cont1086/edit_reuse.py",
+    "docs/status/pass653/evidence/cont1086/edit_watch.py",
+    "docs/status/pass653/evidence/cont1086/kernel.sh",
+    "docs/status/pass653/evidence/cont1086/measure.sh",
+    "docs/status/pass653/evidence/cont1086/measurements/native-scalar/raw.csv",
+    "docs/status/pass653/evidence/cont1086/measurements/native-scalar/summary.json",
+    "docs/status/pass653/evidence/cont1086/measurements/sqlite-gamma/raw.json",
+    "docs/status/pass653/evidence/cont1086/measurements/sqlite-gamma/summary.json",
+    "docs/status/pass653/evidence/cont1086/measurements/sqlite-scalar/raw.csv",
+    "docs/status/pass653/evidence/cont1086/measurements/sqlite-scalar/summary.json",
+    "docs/status/pass653/evidence/cont1086/profile_migration.sh",
+    "docs/status/pass653/evidence/cont1086/public.sh",
+    "docs/status/pass653/evidence/cont1086/release.sh"
+  ],
+  "patch_sha256": "d096eda9d086063bfea07a05aa7dfe817694fab0640d9a4a1f7b011b3678c3ac",
+  "patch_forward": "PASS exact",
+  "patch_reverse": "PASS exact",
+  "input_manifest": "4430/4430",
+  "input_crc": "PASS"
+}

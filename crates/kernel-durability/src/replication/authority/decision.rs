@@ -31,13 +31,16 @@ impl ReplicationAuthorityJournal {
         let envelope = self.effects.get(&vote.effect).ok_or_else(|| {
             protocol("replication decision vote references a non-local-durable effect")
         })?;
+        if envelope.vote_digest1044()? != vote.effect_digest {
+            return Err(protocol("replication decision vote differs from exact durable effect envelope"));
+        }
         if envelope.ordered_by.position != vote.position {
             return Err(protocol(
                 "replication decision vote position does not match effect ordering",
             ));
         }
         if let Some(lock) = self.decision_locks.get(&vote.position) {
-            if lock.effect != vote.effect {
+            if lock.effect != vote.effect || lock.effect_digest != vote.effect_digest {
                 return Err(protocol(
                     "replication decision conflicts with a durable locked value",
                 ));
@@ -92,12 +95,16 @@ impl ReplicationAuthorityJournal {
         if lock.term < self.highest_promised_term(lock.membership_epoch) {
             return Err(protocol("replication decision lock uses a stale term"));
         }
+        if self.effects.get(&lock.effect).ok_or_else(|| protocol("replication lock references missing effect"))?.vote_digest1044()? != lock.effect_digest {
+            return Err(protocol("replication lock differs from exact durable effect envelope"));
+        }
         for voter in &lock.acknowledged_by {
             let vote = self
                 .decision_votes
                 .get(&(lock.membership_epoch, lock.term, lock.position, *voter))
                 .ok_or_else(|| protocol("replication decision lock lacks durable vote evidence"))?;
             if vote.effect != lock.effect
+                || vote.effect_digest != lock.effect_digest
                 || vote.leader != lock.leader
                 || vote.carried_from_term != lock.carried_from_term
             {
@@ -110,7 +117,7 @@ impl ReplicationAuthorityJournal {
             ))?;
         }
         if let Some(existing) = self.decision_locks.get(&lock.position) {
-            if existing.effect != lock.effect {
+            if existing.effect != lock.effect || existing.effect_digest != lock.effect_digest {
                 return Err(protocol(
                     "replication decision lock conflicts with prior locked value",
                 ));

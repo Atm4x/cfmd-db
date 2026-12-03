@@ -1,0 +1,14 @@
+[package]
+name = "cont100_sqlite_gate"
+version = "0.0.0"
+edition = "2024"
+build = "build.rs"
+
+[workspace]
+
+[dependencies]
+kernel-plan = { path = "../../crates/kernel-plan" }
+kernel-model = { path = "../../crates/kernel-model" }
+kernel-query = { path = "../../crates/kernel-query" }
+kernel-types = { path = "../../crates/kernel-types" }
+kernel-schema = { path = "../../crates/kernel-schema" }

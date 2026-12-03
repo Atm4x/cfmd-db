@@ -97,6 +97,21 @@ impl TrustRootSet {
         self.epoch
     }
 
+    /// Canonical digest of a pinned epoch and its exact verifying-key set.
+    /// This is an identity fingerprint, not a signature or a freshness proof.
+    #[must_use]
+    pub fn identity_digest(&self) -> Sha256Digest {
+        let mut hasher = Sha256::new();
+        hasher.update(b"CFMD-HISTORICAL-TRUST-ROOT-860\0");
+        hasher.update(self.epoch.to_le_bytes());
+        hasher.update((self.keys.len() as u64).to_le_bytes());
+        for (id, bytes) in &self.keys {
+            hasher.update(id.0);
+            hasher.update(bytes);
+        }
+        Sha256Digest(hasher.finalize().into())
+    }
+
     #[must_use]
     pub fn contains(&self, id: KeyId) -> bool {
         self.keys.contains_key(&id)

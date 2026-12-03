@@ -1,0 +1,1004 @@
+--- a/PASS653_START_HERE.md
++++ b/PASS653_START_HERE.md
+@@ -1,3 +1,7 @@
++# CFMD PASS653 — CONT1120: signed Factor and binary AntiJoin Count
++
++Main 6/7; diagnostics 13/17; B00–B12 unchanged. Retained global Factor Count and binary AntiJoin Count consume exact target signed B1 rows without intermediate Join expansion. Selected Factor/Blocker state is seeded once. Multirow causal chronology remains guarded. SQLite N4096 diagnostics 15/31 median, 12/31 all paired ratios, not gate acceptance. See docs/status/pass653/evidence/cont1120/.
++
+ # CFMD PASS653 — CONT1119: transformed producer and admitted lifecycle derivatives
+ 
+ Main 6/7; diagnostics 13/17; B00–B12 unchanged. Exact target signed B1 delta advances Linear/direct global Join Count and existing compiled Gamma I64 AntiJoin/Count frame under guarded Query leases. Identity field coordinates and admitted lifecycle graph deltas share the source nonrelation root and update target dense coordinates. See actual campaign statuses in docs/status/pass653/evidence/cont1119/. No arbitrary Query, object-schema, complete crash or bounded-pause closure.
+--- a/crates/kernel-durability/src/descriptor/causal_checkpoint416.rs
++++ b/crates/kernel-durability/src/descriptor/causal_checkpoint416.rs
+@@ -1171,7 +1171,8 @@
+         Ok(DurableCausalOutputImage416 { materialization, bytes })
+     }
+ 
+-    /// A global direct Join Count has no chronological event stream.
++    /// A retained global Count over an admitted join tree or direct AntiJoin
++    /// has no chronological event stream.
+     /// The importer compares the retained sufficient statistic with this
+     /// source-bound certificate after independent native producer admission.
+     pub fn issue_global_join_count_image1118(
+@@ -1179,10 +1180,20 @@
+         query: &kernel_query::RelExpr, count: i64,
+     ) -> Result<DurableCausalOutputImage416, &'static str> {
+         use kernel_query::{RelExpr, AggregateSpec};
++        fn join_tree(input: &RelExpr) -> bool {
++            match input {
++                RelExpr::Scan(_) => true,
++                RelExpr::JoinEq { left, right, .. } => join_tree(left) && join_tree(right),
++                _ => false,
++            }
++        }
++        let input_supported = |input: &RelExpr| match input {
++            RelExpr::JoinEq { .. } => join_tree(input),
++            RelExpr::AntiJoin { left, right, .. } => matches!((left.as_ref(), right.as_ref()), (RelExpr::Scan(_), RelExpr::Scan(_))),
++            _ => false,
++        };
+         if count < 0 || !matches!(query, RelExpr::Group { input, group_columns, group_equivalences, aggregate: AggregateSpec::Count { .. } }
+-            if group_columns.is_empty() && group_equivalences.is_empty()
+-                && matches!(input.as_ref(), RelExpr::JoinEq { left, right, .. }
+-                    if matches!(left.as_ref(), RelExpr::Scan(_)) && matches!(right.as_ref(), RelExpr::Scan(_)))) {
++            if group_columns.is_empty() && group_equivalences.is_empty() && input_supported(input)) {
+             return Err("typed global Count has invalid query or value");
+         }
+         let mut bytes = Vec::with_capacity(112);
+--- a/crates/kernel-plan/src/test_parts/segment_07.rs
++++ b/crates/kernel-plan/src/test_parts/segment_07.rs
+@@ -25255,9 +25255,9 @@
+     }}
+ }
+ 
+-fn cont1119_transformed_observation_case(mode:u64,n:usize,staged:bool,paired:bool) {
++fn cont1119_transformed_observation_case(mode:u64,n:usize,staged:bool,paired:bool,factor:bool) {
+     use crate::SourceIssuedFiniteRelationEdit657;
+-    let base=1_519_000+mode*1000+u64::from(staged)*100+u64::from(paired)*200;
++    let base=1_519_000+mode*1000+u64::from(staged)*100+u64::from(paired)*200+u64::from(factor)*400;
+     let (context,registry,left,right,eq)=two_relation_context();
+     let row=|key|vec![Value::I64(key)];
+     let filter=|id|RelExpr::FilterEqConst{input:Box::new(RelExpr::Scan(id)),column:0,value:Value::I64(7),equivalence:eq};
+@@ -25265,20 +25265,44 @@
+     let right_transform=RelExpr::Union{left:Box::new(RelExpr::Scan(right)),right:Box::new(RelExpr::Scan(right))};
+     let count=|a,b|RelExpr::Group{input:Box::new(RelExpr::JoinEq{left:Box::new(RelExpr::Scan(a)),right:Box::new(RelExpr::Scan(b)),left_column:0,right_column:0,equivalence:eq}),group_columns:vec![],group_equivalences:vec![],aggregate:AggregateSpec::Count{result_equivalence:eq}};
+     let (scan_id,filter_id,count_id,self_id)=(kernel_types::MaterializationId::new(u128::from(base+1)),kernel_types::MaterializationId::new(u128::from(base+2)),kernel_types::MaterializationId::new(u128::from(base+3)),kernel_types::MaterializationId::new(u128::from(base+4)));
++    let factor_id=kernel_types::MaterializationId::new(u128::from(base+22));
++    let anti_count_id=kernel_types::MaterializationId::new(u128::from(base+23));
++    let triple_count=RelExpr::Group{input:Box::new(RelExpr::JoinEq{
++        left:Box::new(RelExpr::JoinEq{left:Box::new(RelExpr::Scan(left)),right:Box::new(RelExpr::Scan(right)),left_column:0,right_column:0,equivalence:eq}),
++        right:Box::new(RelExpr::Scan(right)),left_column:0,right_column:0,equivalence:eq}),group_columns:vec![],group_equivalences:vec![],aggregate:AggregateSpec::Count{result_equivalence:eq}};
+     let anti_id=kernel_types::MaterializationId::new(u128::from(base+7));
+     let anti=RelExpr::AntiJoin{left:Box::new(RelExpr::Scan(left)),right:Box::new(RelExpr::Scan(right)),left_column:0,right_column:0,equivalence:eq};
+     let mut specs=[(scan_id,RelExpr::Scan(left)),(filter_id,filter(right)),(count_id,count(left,right)),(self_id,count(right,right))].into_iter().map(|(id,query)|RuntimeMaterializationSpec{id,query}).collect::<Vec<_>>();
+     if paired{specs.push(RuntimeMaterializationSpec{id:anti_id,query:anti});}
++    if factor{
++        specs.push(RuntimeMaterializationSpec{id:factor_id,query:triple_count.clone()});
++        specs.push(RuntimeMaterializationSpec{id:anti_count_id,query:RelExpr::Group{input:Box::new(RelExpr::AntiJoin{left:Box::new(RelExpr::Scan(left)),right:Box::new(RelExpr::Scan(right)),left_column:0,right_column:0,equivalence:eq}),group_columns:vec![],group_equivalences:vec![],aggregate:AggregateSpec::Count{result_equivalence:eq}}});
++    }
+     let mut target=context.clone();target.schema=Schema::new(SchemaRevisionId::new(base+5));
+     for relation in [left,right] {target.schema.define_relation_with_column_ids(context.schema.relation(relation).unwrap().clone(),vec![sid(base+6)]).unwrap();}
+     let program=kernel_transport::SchemaMigrationProgram::new(target.clone(),vec![],[(left,left_transform.clone()),(right,right_transform.clone())].into_iter().map(|(target_relation,transform)|kernel_transport::MigrationRelationRewrite::Query(kernel_transport::RelationRewrite{target_relation,transform})).collect());
+     assert!(program.verify(&context,&registry).unwrap().bag_occurrence_query1104(left).is_some());
+     let mut state=kernel_model::DatabaseState::default();let mut physical=PhysicalStore::default();let mut layouts=BTreeMap::new();
+-    for relation in [left,right] {let rows=if paired && relation==right{[vec![row(8);n],vec![row(7)]].concat()}else{[vec![row(7);n],vec![row(8)]].concat()};state.model.relations.insert(relation,rows.clone());physical.install(relation,LayoutBinding::RECOVERY_ROW_STORE,NativeRelation::row_store(rows)).unwrap();layouts.insert(relation,LayoutBinding::RECOVERY_ROW_STORE);}
++    for relation in [left,right] {let rows=if (paired || factor && n<128) && relation==right{[vec![row(8);n],vec![row(7)]].concat()}else{[vec![row(7);n],vec![row(8)]].concat()};state.model.relations.insert(relation,rows.clone());physical.install(relation,LayoutBinding::RECOVERY_ROW_STORE,NativeRelation::row_store(rows)).unwrap();layouts.insert(relation,LayoutBinding::RECOVERY_ROW_STORE);}
+     let revision=kernel_revision::Revision::build(RevisionId::new(base),&context,&registry,state).unwrap();
+-    let bundle=if paired{RuntimeRevisionBundle::build_with_compiled_exact_i64_gamma_pairs(revision,physical,layouts,&specs,&registry).unwrap()}else{RuntimeRevisionBundle::build(revision,physical,layouts,&specs,&registry).unwrap()};
++    let mut bundle=if paired{RuntimeRevisionBundle::build_with_compiled_exact_i64_gamma_pairs(revision,physical,layouts,&specs,&registry).unwrap()}else{RuntimeRevisionBundle::build(revision,physical,layouts,&specs,&registry).unwrap()};
+     for id in [scan_id,filter_id,count_id,self_id]{assert!(matches!(bundle.materialization(id),Some(RuntimeMaterializationState::DeferredPhysicalObservation(_))) || paired && id==count_id && matches!(bundle.materialization(id),Some(RuntimeMaterializationState::GammaPrimary(_))));}
+     if paired{assert!(matches!(bundle.materialization(anti_id),Some(RuntimeMaterializationState::GammaPrimary(_))));}
++    if factor{for id in [factor_id,anti_count_id]{assert!(matches!(bundle.materialization(id),Some(RuntimeMaterializationState::DeferredPhysicalObservation(_))));}}
++    if factor && n<128 {
++        let image=bundle.durable_physical_checkpoint188().unwrap();
++        let actual=bundle.durable_causal_checkpoint416(&image,&registry).unwrap().unwrap();
++        for id in [factor_id,anti_count_id] {
++            let mut forged=actual.clone();
++            let query=&specs.iter().find(|spec|spec.id==id).unwrap().query;
++            let count=forged.images.iter_mut().find(|entry|entry.materialization==id).unwrap();
++            assert_eq!(count.bytes.len(),112);
++            *count=kernel_durability::DurableCausalCheckpoint416::issue_global_join_count_image1118(&image,id,query,1).unwrap();
++            assert!(forged.validate416(&image,&bundle.durable_materialization_specs()).is_ok());
++            assert!(bundle.import_causal_checkpoint416(&forged,&image,&registry).is_err());
++        }
++        println!("CONT1120_FORGED_COUNT mode={mode} staged={staged} factor_and_anti_rejected PASS");
++    }
+     let dir=durable_test_dir(&format!("cont1119-transformed-{mode}-{n}-{staged}-{paired}"));let file=if mode==0{dir.clone()}else{dir.with_extension("cfmd")};
+     let storage=RuntimeStorageOptions::new(if mode==0{RuntimeDurabilityBackend::Directory}else{RuntimeDurabilityBackend::SingleFile}).with_encryption(cont1115_bootstrap_encryption(mode));
+     let full=DurableRuntime::create_with_storage_options(bundle,&file,&registry,&storage).unwrap();full.checkpoint().unwrap();let native=full.into_rowless_authority().unwrap();
+@@ -25295,6 +25319,12 @@
+         assert_eq!(bundle.materialization(scan_id).unwrap().output_value(&target,&registry).unwrap().rows(),left_rows);
+         assert_eq!(bundle.materialization(filter_id).unwrap().output_value(&target,&registry).unwrap().rows(),right_rows.iter().filter(|r|**r==row(7)).cloned().collect::<Vec<_>>());
+         for (id,c) in [(count_id,expected_count),(self_id,expected_self)]{assert_eq!(bundle.materialization(id).unwrap().output_value(&target,&registry).unwrap().rows(),&[row(c)]);}
++        if factor {
++            let expected_factor=l.iter().map(|(key,n)|{let right=r.get(key).copied().unwrap_or(0);n*right*right}).sum::<i64>();
++            assert_eq!(bundle.materialization(factor_id).unwrap().output_value(&target,&registry).unwrap().rows(),&[row(expected_factor)]);
++            let expected_anti=l.iter().filter(|(key,_)|!r.contains_key(key)).map(|(_,n)|n).sum::<i64>();
++            assert_eq!(bundle.materialization(anti_count_id).unwrap().output_value(&target,&registry).unwrap().rows(),&[row(expected_anti)]);
++        }
+         if paired {
+             let expected_anti=left_rows.iter().filter(|row|{let Value::I64(key)=row[0] else{unreachable!()};!r.contains_key(&key)}).cloned().collect::<Vec<_>>();
+             assert_eq!(bundle.materialization(anti_id).unwrap().output_value(&target,&registry).unwrap().rows(),expected_anti);
+@@ -25308,8 +25338,8 @@
+         attempts+=1;assert!(native.test_nonlinear_lease1107().unwrap().2);
+         let source_reader=PinnedDirectRelationRead::bind(candidate.source.physical_direct_root(),candidate.source.revision_id()).unwrap();
+         let l=left_transform.evaluate(&source_reader,&context,&registry).unwrap().into_rows();let r=right_transform.evaluate(&source_reader,&context,&registry).unwrap().into_rows();
+-        verify(&candidate.target,Some((&l,&r)));if paired{assert_eq!(candidate.target.materialization(anti_id).unwrap().output_value(&target,&registry).unwrap().rows().is_empty(),attempt!=1);}expected=Some((l,r));
+-        for id in [scan_id,filter_id,count_id,self_id] {
++        verify(&candidate.target,Some((&l,&r)));if factor && n<128 {let rows=candidate.target.materialization(anti_count_id).unwrap().output_value(&target,&registry).unwrap();assert_eq!(rows.rows()[0][0]==Value::I64(0),attempt!=1);}if paired{assert_eq!(candidate.target.materialization(anti_id).unwrap().output_value(&target,&registry).unwrap().rows().is_empty(),attempt!=1);}expected=Some((l,r));
++        for id in [scan_id,filter_id,count_id,self_id].into_iter().chain(factor.then_some(factor_id)).chain(factor.then_some(anti_count_id)) {
+             if paired && id==count_id{continue;}
+             let RuntimeMaterializationState::DeferredPhysicalObservation(view)=candidate.target.materialization(id).unwrap() else{panic!("deferred target producer")};
+             if let Some(prev)=retained.insert(id,view.test_static_owner_identity1119()){assert_eq!(prev,view.test_static_owner_identity1119(),"target producer was rebuilt");}
+@@ -25320,9 +25350,9 @@
+             let leaf=head.physical_direct_root().relation(relation).unwrap();leaf.occurrence().iter_occurrence_handles_in_logical_order().find(|h|leaf.row(*h)==Some(row(key))).unwrap()
+         };
+         let edits=if attempt==0{
+-            vec![SourceIssuedFiniteRelationEdit657{relation:left,removed:vec![],updated:vec![(get(left,7),row(7),row(8))],created:vec![row(7)]},SourceIssuedFiniteRelationEdit657{relation:right,removed:vec![(get(right,7),row(7))],updated:vec![(get(right,8),row(8),row(if paired{9}else{7}))],created:vec![row(9)]}]
++            vec![SourceIssuedFiniteRelationEdit657{relation:left,removed:vec![],updated:vec![(get(left,7),row(7),row(8))],created:vec![row(7)]},SourceIssuedFiniteRelationEdit657{relation:right,removed:vec![(get(right,7),row(7))],updated:vec![(get(right,8),row(8),row(if paired || factor && n<128{9}else{7}))],created:vec![row(9)]}]
+         }else{
+-            vec![SourceIssuedFiniteRelationEdit657{relation:left,removed:vec![(get(left,7),row(7))],updated:vec![(get(left,8),row(8),row(7))],created:vec![]},SourceIssuedFiniteRelationEdit657{relation:right,removed:vec![],updated:vec![(get(right,if paired{8}else{7}),row(if paired{8}else{7}),row(if paired{7}else{8}))],created:vec![row(7),row(7)]}]
++            vec![SourceIssuedFiniteRelationEdit657{relation:left,removed:vec![(get(left,7),row(7))],updated:vec![(get(left,8),row(8),row(7))],created:vec![]},SourceIssuedFiniteRelationEdit657{relation:right,removed:vec![],updated:vec![(get(right,if paired || factor && n<128{8}else{7}),row(if paired || factor && n<128{8}else{7}),row(if paired || factor && n<128{7}else{8}))],created:vec![row(7),row(7)]}]
+         };
+         let before=native.test_lease_remaining1098().unwrap();let effect=native.issue_source_issued_finite_effect657(rev,RevisionId::new(rev.raw()+1),&edits).unwrap();drop(head);
+         assert!(matches!(native.commit_source_issued_finite655(ClientTransactionId::new(u128::from(base+11+attempt as u64)),&effect).unwrap(),DurableRuntimeCommitOutcome::Committed(_)));
+@@ -25334,21 +25364,29 @@
+     cold.commit_source_issued_finite655(ClientTransactionId::new(u128::from(base+20)),&effect).unwrap();verify(cold.snapshot().unwrap().root(),None);
+     cold.checkpoint_rowless458().unwrap();cold.compact_obsolete_generations_rowless456().unwrap();drop(cold);let cold=cont1115_bootstrap_open(&file,mode);verify(cold.snapshot().unwrap().root(),None);drop(cold);
+     if mode==0{std::fs::remove_dir_all(&file).unwrap()}else{std::fs::remove_file(&file).unwrap()};
+-    println!("CONT1119_TRANSFORMED_OBSERVATIONS mode={mode} n={n} staged={staged} paired={paired} retries=2 cross_self_count cold PASS");
++    println!("CONT1119_TRANSFORMED_OBSERVATIONS mode={mode} n={n} staged={staged} paired={paired} factor={factor} retries=2 cross_self_count cold PASS");
+ }
+ 
+ #[test]
+ fn cont1119_transformed_observation_lease(){
+-    for mode in 0..3{for staged in [false,true]{cont1119_transformed_observation_case(mode,32,staged,false);}}
+-}
+-
+-#[test]
+-fn cont1119_large_transformed_count_lease(){cont1119_transformed_observation_case(0,4096,true,false);}
++    for mode in 0..3{for staged in [false,true]{cont1119_transformed_observation_case(mode,32,staged,false,false);}}
++}
++
++#[test]
++fn cont1119_large_transformed_count_lease(){cont1119_transformed_observation_case(0,4096,true,false,false);}
+ 
+ #[test]
+ fn cont1119_transformed_gamma_primary_lease(){
+-    for mode in 0..3{for staged in [false,true]{cont1119_transformed_observation_case(mode,32,staged,true);}}
+-}
++    for mode in 0..3{for staged in [false,true]{cont1119_transformed_observation_case(mode,32,staged,true,false);}}
++}
++
++#[test]
++fn cont1120_factor_count_migration_lease(){
++    for mode in 0..3{for staged in [false,true]{cont1119_transformed_observation_case(mode,32,staged,false,true);}}
++}
++
++#[test]
++fn cont1120_large_factor_count_migration_lease(){cont1119_transformed_observation_case(0,4096,true,false,true);}
+ 
+ #[test]
+ fn cont1119_field_lifecycle_query_lease(){
+--- a/crates/kernel-query/src/carrier_observation.rs
++++ b/crates/kernel-query/src/carrier_observation.rs
+@@ -7,12 +7,11 @@
+ use kernel_types::SemanticId;
+ 
+ use crate::factor_program::{
+-    CarrierFactorBridge, FactorBlockerProgram, FactorProgram, PersistentFactorBlockerProjection,
++    CarrierFactorBridge, FactorProgram, PersistentFactorBlockerProjection,
+ };
+ use crate::{
+     CanonicalRowKey, ExactDelta, ExactDeltaSink, OrderComparison, RelExpr, RelObservationForest,
+     RelQueryError, RelType, RelationReadSource, RelationValue, Row, canonical_row_key, materialize_exact_delta_view,
+-    relation_value_from_rows,
+ };
+ 
+ #[derive(Debug, Clone, PartialEq, Eq)]
+@@ -97,9 +96,25 @@
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ enum WorkloadSelectedObservationProducer {
+     Linear(RelExpr),
+-    SharedGamma(GammaJoinCountProducer),
++    SharedGamma(GammaBinaryCountProducer),
+     Blocker(Box<DirectBlockerProducer>),
+-    Factor(Box<CarrierFactorBridge>),
++    Factor(Box<CarrierFactorBridge>, Arc<RelExpr>),
++}
++
++pub(crate) fn visit_carrier_signed_rows1120(
++    commit: &CarrierCommitEffect,
++    visit: &mut dyn FnMut(SemanticId, bool, &[Value]) -> Result<(), RelQueryError>,
++) -> Result<(), RelQueryError> {
++    for mutation in commit.mutations() {
++        let CarrierOwner::Relation(relation) = mutation.owner() else { continue; };
++        if let Some(old) = mutation.previous() {
++            visit(relation, false, old.relation_row().ok_or(RelQueryError::TypeMismatch)?)?;
++        }
++        if let Some(new) = mutation.replacement() {
++            visit(relation, true, new.relation_row().ok_or(RelQueryError::TypeMismatch)?)?;
++        }
++    }
++    Ok(())
+ }
+ 
+ #[derive(Debug, Clone, PartialEq, Eq)]
+@@ -110,62 +125,18 @@
+ }
+ 
+ impl DirectBlockerProducer {
+-    fn build(
+-        expression: &RelExpr,
+-        forest: &RelObservationForest,
+-        source: &dyn RelationReadSource,
+-        context: &kernel_schema::SemanticContext,
+-        registry: &kernel_semantics::SemanticRegistry,
+-    ) -> Result<Option<Self>, RelQueryError> {
+-        if !forest.root_uses_blocker_projection(0) {
+-            return Ok(None);
+-        }
++    fn from_selected1120(expression: &RelExpr, forest: &RelObservationForest) -> Option<Self> {
++        let state = forest.selected_blocker1120(0)?;
+         let (left, right) = match expression {
+             RelExpr::Difference { left, right } | RelExpr::AntiJoin { left, right, .. } => {
+                 (left.as_ref(), right.as_ref())
+             }
+-            _ => return Ok(None),
++            _ => return None,
+         };
+         let (RelExpr::Scan(left_relation), RelExpr::Scan(right_relation)) = (left, right) else {
+-            return Ok(None);
+-        };
+-        let program = FactorBlockerProgram::compile(expression, context, registry)
+-            .filter(|program| program.check_certificate(expression, context, registry))
+-            .ok_or(RelQueryError::InconsistentIncrementalDelta)?;
+-        let left_type = left.typecheck(context, registry)?;
+-        let right_type = right.typecheck(context, registry)?;
+-        let read_rows = |relation| -> Result<Vec<Row>, RelQueryError> {
+-            let mut rows = Vec::new();
+-            source.visit_rows(relation, &mut |row| {
+-                rows.push(row.to_vec());
+-                Ok(())
+-            })?;
+-            Ok(rows)
+-        };
+-        let left_value = relation_value_from_rows(read_rows(*left_relation)?, &left_type);
+-        let right_value = relation_value_from_rows(read_rows(*right_relation)?, &right_type);
+-        let state = program.build_projection(&left_value, &right_value, context, registry)?;
+-        Ok(Some(Self {
+-            left_relation: *left_relation,
+-            right_relation: *right_relation,
+-            state,
+-        }))
+-    }
+-
+-    fn append_mutation(
+-        delta: &mut ExactDelta<Row>,
+-        insert: bool,
+-        carrier: &Carrier,
+-    ) -> Result<(), RelQueryError> {
+-        let row = carrier
+-            .relation_row()
+-            .ok_or(RelQueryError::TypeMismatch)?
+-            .clone();
+-        delta.push_exact(
+-            kernel_exact::ExactInteger::from_i64(if insert { 1 } else { -1 }),
+-            row,
+-        );
+-        Ok(())
++            return None;
++        };
++        Some(Self { left_relation: *left_relation, right_relation: *right_relation, state: state.clone() })
+     }
+ 
+     fn observe(
+@@ -176,42 +147,16 @@
+     ) -> Result<CarrierObservationEffect, RelQueryError> {
+         let mut left = ExactDelta::default();
+         let mut right = ExactDelta::default();
+-        for mutation in commit.mutations() {
+-            match mutation {
+-                CarrierMutation::Create { new } => {
+-                    if let CarrierOwner::Relation(relation) = new.owner() {
+-                        if relation == self.left_relation {
+-                            Self::append_mutation(&mut left, true, new)?;
+-                        }
+-                        if relation == self.right_relation {
+-                            Self::append_mutation(&mut right, true, new)?;
+-                        }
+-                    }
+-                }
+-                CarrierMutation::Update { source, old, new } => {
+-                    if let CarrierOwner::Relation(relation) = source.owner {
+-                        if relation == self.left_relation {
+-                            Self::append_mutation(&mut left, false, old)?;
+-                            Self::append_mutation(&mut left, true, new)?;
+-                        }
+-                        if relation == self.right_relation {
+-                            Self::append_mutation(&mut right, false, old)?;
+-                            Self::append_mutation(&mut right, true, new)?;
+-                        }
+-                    }
+-                }
+-                CarrierMutation::Delete { source, old } => {
+-                    if let CarrierOwner::Relation(relation) = source.owner {
+-                        if relation == self.left_relation {
+-                            Self::append_mutation(&mut left, false, old)?;
+-                        }
+-                        if relation == self.right_relation {
+-                            Self::append_mutation(&mut right, false, old)?;
+-                        }
+-                    }
+-                }
++        visit_carrier_signed_rows1120(commit, &mut |relation, insert, row| {
++            let weight = kernel_exact::ExactInteger::from_i64(if insert { 1 } else { -1 });
++            if relation == self.left_relation {
++                left.push_exact(weight.clone(), row.to_vec());
+             }
+-        }
++            if relation == self.right_relation {
++                right.push_exact(weight, row.to_vec());
++            }
++            Ok(())
++        })?;
+         let planned = self
+             .state
+             .plan_exact_delta_views(&left, &right, context, registry)?;
+@@ -241,48 +186,42 @@
+     counts: PersistentOrdMap<kernel_semantics::CanonicalEqKey, ExactNatural>,
+ }
+ 
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++enum GammaCountLaw1120 { Join, AntiJoin }
++
++impl GammaCountLaw1120 {
++    fn bind(expression: &RelExpr) -> Option<(Self, SemanticId, [(SemanticId, usize); 2])> {
++        let RelExpr::Group { input, group_columns, group_equivalences, aggregate: crate::AggregateSpec::Count { .. } } = expression else { return None; };
++        if !group_columns.is_empty() || !group_equivalences.is_empty() { return None; }
++        let (law, left, right, left_column, right_column, equivalence) = match input.as_ref() {
++            RelExpr::JoinEq { left, right, left_column, right_column, equivalence } =>
++                (Self::Join, left, right, *left_column, *right_column, *equivalence),
++            RelExpr::AntiJoin { left, right, left_column, right_column, equivalence } =>
++                (Self::AntiJoin, left, right, *left_column, *right_column, *equivalence),
++            _ => return None,
++        };
++        let (RelExpr::Scan(left), RelExpr::Scan(right)) = (left.as_ref(), right.as_ref()) else { return None; };
++        Some((law, equivalence, [(*left, left_column), (*right, right_column)]))
++    }
++}
++
+ #[derive(Debug, Clone, PartialEq, Eq)]
+-struct GammaJoinCountProducer {
++struct GammaBinaryCountProducer {
++    law: GammaCountLaw1120,
+     equivalence: SemanticId,
+     bindings: [GammaCountBinding; 2],
+     total: ExactNatural,
+     result_type: RelType,
+ }
+ 
+-impl GammaJoinCountProducer {
++impl GammaBinaryCountProducer {
+     fn build(
+         expression: &RelExpr,
+         source: &dyn RelationReadSource,
+         context: &kernel_schema::SemanticContext,
+         registry: &kernel_semantics::SemanticRegistry,
+     ) -> Result<Option<Self>, RelQueryError> {
+-        let RelExpr::Group {
+-            input,
+-            group_columns,
+-            group_equivalences,
+-            aggregate: crate::AggregateSpec::Count { .. },
+-        } = expression
+-        else {
+-            return Ok(None);
+-        };
+-        if !group_columns.is_empty() || !group_equivalences.is_empty() {
+-            return Ok(None);
+-        }
+-        let RelExpr::JoinEq {
+-            left,
+-            right,
+-            left_column,
+-            right_column,
+-            equivalence,
+-        } = input.as_ref()
+-        else {
+-            return Ok(None);
+-        };
+-        let (RelExpr::Scan(left_relation), RelExpr::Scan(right_relation)) =
+-            (left.as_ref(), right.as_ref())
+-        else {
+-            return Ok(None);
+-        };
++        let Some((law, equivalence, coordinates)) = GammaCountLaw1120::bind(expression) else { return Ok(None); };
+         // Typecheck before building retained coordinates so the join equality and
+         // aggregate result equivalences are validated by the canonical query contract.
+         let result_type = expression.typecheck(context, registry)?;
+@@ -292,7 +231,7 @@
+                 source.visit_rows(relation, &mut |row| {
+                     let value = row.get(column).ok_or(RelQueryError::ColumnOutOfBounds)?;
+                     let key = registry
+-                        .canonical_equivalence_key(context, *equivalence, value)
++                        .canonical_equivalence_key(context, equivalence, value)
+                         .map_err(RelQueryError::from)?;
+                     counts.entry(key).or_default().add_u128(1);
+                     Ok(())
+@@ -304,12 +243,13 @@
+                 })
+             };
+         let bindings = [
+-            build_binding(*left_relation, *left_column)?,
+-            build_binding(*right_relation, *right_column)?,
++            build_binding(coordinates[0].0, coordinates[0].1)?,
++            build_binding(coordinates[1].0, coordinates[1].1)?,
+         ];
+-        let total = Self::recompute_total(&bindings);
++        let total = Self::recompute_total(law, &bindings);
+         Ok(Some(Self {
+-            equivalence: *equivalence,
++            law,
++            equivalence,
+             bindings,
+             total,
+             result_type,
+@@ -317,22 +257,26 @@
+     }
+ 
+     fn contribution(
++        law: GammaCountLaw1120,
+         bindings: &[GammaCountBinding; 2],
+         key: &kernel_semantics::CanonicalEqKey,
+     ) -> ExactNatural {
+         let Some(left) = bindings[0].counts.get(key) else {
+             return ExactNatural::zero();
+         };
+-        let Some(right) = bindings[1].counts.get(key) else {
+-            return ExactNatural::zero();
+-        };
+-        left.multiplied(right)
+-    }
+-
+-    fn recompute_total(bindings: &[GammaCountBinding; 2]) -> ExactNatural {
++        let right = bindings[1].counts.get(key);
++        match law {
++            GammaCountLaw1120::Join => right.map_or_else(ExactNatural::zero, |right| left.multiplied(right)),
++            GammaCountLaw1120::AntiJoin => {
++                if right.is_none_or(ExactNatural::is_zero) { left.clone() } else { ExactNatural::zero() }
++            }
++        }
++    }
++
++    fn recompute_total(law: GammaCountLaw1120, bindings: &[GammaCountBinding; 2]) -> ExactNatural {
+         let mut total = ExactNatural::zero();
+         for key in bindings[0].counts.keys() {
+-            total.add_assign(&Self::contribution(bindings, key));
++            total.add_assign(&Self::contribution(law, bindings, key));
+         }
+         total
+     }
+@@ -403,7 +347,7 @@
+                 if self.bindings[binding].relation != relation { continue; }
+                 let key = self.key_for(binding, row, context, registry)?;
+                 if !touched.contains_key(&key) {
+-                    touched.insert(key.clone(), Self::contribution(&self.bindings, &key));
++                    touched.insert(key.clone(), Self::contribution(self.law, &self.bindings, &key));
+                 }
+                 self.adjust_binding(binding, key, insert)?;
+             }
+@@ -413,7 +357,7 @@
+             if !self.total.checked_sub_assign(old_contribution) {
+                 return Err(RelQueryError::InconsistentIncrementalDelta);
+             }
+-            self.total.add_assign(&Self::contribution(&self.bindings, key));
++            self.total.add_assign(&Self::contribution(self.law, &self.bindings, key));
+         }
+         Ok(())
+     }
+@@ -425,18 +369,7 @@
+         registry: &kernel_semantics::SemanticRegistry,
+     ) -> Result<CarrierObservationEffect, RelQueryError> {
+         let old_total = self.total.clone();
+-        self.apply_signed_rows1119(context, registry, |visit| {
+-            for mutation in commit.mutations() {
+-                let CarrierOwner::Relation(relation) = mutation.owner() else { continue; };
+-                if let Some(old) = mutation.previous() {
+-                    visit(relation, false, old.relation_row().ok_or(RelQueryError::TypeMismatch)?)?;
+-                }
+-                if let Some(new) = mutation.replacement() {
+-                    visit(relation, true, new.relation_row().ok_or(RelQueryError::TypeMismatch)?)?;
+-                }
+-            }
+-            Ok(())
+-        })?;
++        self.apply_signed_rows1119(context, registry, |visit| visit_carrier_signed_rows1120(commit, visit))?;
+         if self.total == old_total {
+             return Ok(CarrierObservationEffect {
+                 inserted: Vec::new(),
+@@ -585,7 +518,7 @@
+         // same-relation case) has a strictly narrower Γ sufficient statistic than a Factor
+         // owner. Compile that retained coordinate before consulting Factor ownership so this
+         // capability can never regress into a universal Factor lowering.
+-        if let Some(gamma) = GammaJoinCountProducer::build(expression, gamma_source, context, registry)? {
++        if let Some(gamma) = GammaBinaryCountProducer::build(expression, gamma_source, context, registry)? {
+             return Ok(Some(Self {
+                 result_type: gamma.result_type.clone(),
+                 producer: WorkloadSelectedObservationProducer::SharedGamma(gamma),
+@@ -599,9 +532,7 @@
+             context,
+             registry,
+         )?;
+-        if let Some(blocker) =
+-            DirectBlockerProducer::build(expression, &forest, gamma_source, context, registry)?
+-        {
++        if let Some(blocker) = DirectBlockerProducer::from_selected1120(expression, &forest) {
+             return Ok(Some(Self {
+                 result_type: blocker.state.result_type().clone(),
+                 producer: WorkloadSelectedObservationProducer::Blocker(Box::new(blocker)),
+@@ -612,14 +543,10 @@
+         if forest.factor_owner_route(0).is_none() {
+             return Ok(None);
+         }
+-        let program = FactorProgram::compile(expression, context, registry)
+-            .ok_or(RelQueryError::InconsistentIncrementalDelta)?;
+         let result_type = expression.typecheck(context, registry)?;
+-        let bridge =
+-            CarrierFactorBridge::build(program, gamma_source, context, registry, result_type.clone())?
+-                .ok_or(RelQueryError::InconsistentIncrementalDelta)?;
++        let bridge = forest.selected_single_factor1120().ok_or(RelQueryError::InconsistentIncrementalDelta)?;
+         Ok(Some(Self {
+-            producer: WorkloadSelectedObservationProducer::Factor(Box::new(bridge)),
++            producer: WorkloadSelectedObservationProducer::Factor(Box::new(bridge), Arc::new(expression.clone())),
+             result_type,
+             semantic_revision: context.revision(),
+             bound_revision: None,
+@@ -702,7 +629,7 @@
+             }
+             WorkloadSelectedObservationProducer::SharedGamma(_)
+             | WorkloadSelectedObservationProducer::Blocker(_)
+-            | WorkloadSelectedObservationProducer::Factor(_) => Ok(matches!(
++            | WorkloadSelectedObservationProducer::Factor(..) => Ok(matches!(
+                 expression,
+                 RelExpr::Group {
+                     group_columns,
+@@ -717,12 +644,14 @@
+         match &self.producer {
+             WorkloadSelectedObservationProducer::Linear(retained) => retained == expression,
+             WorkloadSelectedObservationProducer::SharedGamma(gamma) => {
+-                let RelExpr::Group { input, group_columns, group_equivalences, aggregate: crate::AggregateSpec::Count { .. } } = expression else { return false; };
+-                let RelExpr::JoinEq { left, right, left_column, right_column, equivalence } = input.as_ref() else { return false; };
+-                group_columns.is_empty() && group_equivalences.is_empty() && *equivalence == gamma.equivalence
+-                    && *left_column == gamma.bindings[0].column && *right_column == gamma.bindings[1].column
+-                    && matches!(left.as_ref(), RelExpr::Scan(id) if *id == gamma.bindings[0].relation)
+-                    && matches!(right.as_ref(), RelExpr::Scan(id) if *id == gamma.bindings[1].relation)
++                GammaCountLaw1120::bind(expression).is_some_and(|(law, equivalence, coordinates)| {
++                    law == gamma.law && equivalence == gamma.equivalence
++                        && coordinates.into_iter().zip(&gamma.bindings).all(|((relation,column), binding)|
++                            relation == binding.relation && column == binding.column)
++                })
++            }
++            WorkloadSelectedObservationProducer::Factor(bridge, retained) => {
++                retained.as_ref() == expression && bridge.is_global_count1120()
+             }
+             _ => false,
+         }
+@@ -737,6 +666,11 @@
+         expression.typecheck(target, registry)?;
+         if matches!(&self.producer, WorkloadSelectedObservationProducer::Linear(_))
+             && !linear_expression_supported(expression, target, registry)? { return Ok(false); }
++        if matches!(&self.producer, WorkloadSelectedObservationProducer::Factor(..)) {
++            let Some(program) = FactorProgram::compile(expression, target, registry) else { return Ok(false); };
++            let Some(witness) = program.plan_decomposition() else { return Ok(false); };
++            if program.check_certificate(expression, &witness, target, registry).is_none() { return Ok(false); }
++        }
+         self.certifies_deferred_output_order413(expression, target, registry)
+     }
+ 
+@@ -750,9 +684,16 @@
+     ) -> Result<Option<Self>, RelQueryError> {
+         if self.semantic_revision != context.revision() || self.bound_revision != Some(source_revision)
+             || source_revision >= target_revision || !self.matches_migration_producer1119(expression) { return Ok(None); }
+-        if let WorkloadSelectedObservationProducer::SharedGamma(gamma) = &mut self.producer {
+-            gamma.apply_signed_rows1119(context, registry, visit)?;
+-            GammaJoinCountProducer::count_row(&gamma.total)?;
++        match &mut self.producer {
++            WorkloadSelectedObservationProducer::SharedGamma(gamma) => {
++                gamma.apply_signed_rows1119(context, registry, visit)?;
++                GammaBinaryCountProducer::count_row(&gamma.total)?;
++            }
++            WorkloadSelectedObservationProducer::Factor(bridge, _) => {
++                bridge.apply_signed_rows1120(context, registry, visit)?;
++            }
++            WorkloadSelectedObservationProducer::Linear(_) => {}
++            WorkloadSelectedObservationProducer::Blocker(_) => return Ok(None),
+         }
+         self.bound_revision = Some(target_revision);
+         Ok(Some(self))
+@@ -769,7 +710,6 @@
+             || !source.schema.migration_base_equivalent(&target.schema)
+             || !source.environment.definitionally_equivalent(&target.environment)
+             || !expression.scan_relations().into_iter().all(|id| source.schema.relation(id) == target.schema.relation(id))
+-            || !matches!(&self.producer, WorkloadSelectedObservationProducer::Linear(_) | WorkloadSelectedObservationProducer::SharedGamma(_))
+             || !self.certifies_deferred_output_order413(expression, target, registry)?
+             || expression.typecheck(target, registry)? != self.result_type {
+             return Ok(None);
+@@ -784,8 +724,11 @@
+     /// Read the retained exact global join count without enumerating its join.
+     pub fn retained_count_output1118(&self, context: &kernel_schema::SemanticContext) -> Result<Option<RelationValue>, RelQueryError> {
+         if self.semantic_revision != context.revision() { return Err(RelQueryError::SemanticRevisionMismatch); }
++        if let WorkloadSelectedObservationProducer::Factor(bridge, _) = &self.producer {
++            return if bridge.is_global_count1120() { bridge.output_value().map(Some) } else { Ok(None) };
++        }
+         let WorkloadSelectedObservationProducer::SharedGamma(gamma) = &self.producer else { return Ok(None); };
+-        let rows = vec![GammaJoinCountProducer::count_row(&gamma.total)?];
++        let rows = vec![GammaBinaryCountProducer::count_row(&gamma.total)?];
+         Ok(Some(match &self.result_type.semantics {
+             kernel_schema::RelationSemantics::Bag { .. } => RelationValue::Bag(rows),
+             kernel_schema::RelationSemantics::Set { column_equivalences } => RelationValue::Set { rows, column_equivalences: column_equivalences.clone() },
+@@ -798,7 +741,7 @@
+             &self.producer,
+             WorkloadSelectedObservationProducer::SharedGamma(_)
+                 | WorkloadSelectedObservationProducer::Blocker(_)
+-                | WorkloadSelectedObservationProducer::Factor(_)
++                | WorkloadSelectedObservationProducer::Factor(..)
+         )
+     }
+ 
+@@ -847,7 +790,7 @@
+                 blocker_exact_bag_successor(current_output, effect)
+             }
+             WorkloadSelectedObservationProducer::Linear(_)
+-            | WorkloadSelectedObservationProducer::Factor(_) => Ok(None),
++            | WorkloadSelectedObservationProducer::Factor(..) => Ok(None),
+         }
+     }
+ 
+@@ -863,7 +806,7 @@
+         if let WorkloadSelectedObservationProducer::Blocker(blocker) = &mut self.producer {
+             return blocker.observe(commit, context, registry);
+         }
+-        if let WorkloadSelectedObservationProducer::Factor(bridge) = &mut self.producer {
++        if let WorkloadSelectedObservationProducer::Factor(bridge, _) = &mut self.producer {
+             let delta = bridge.apply_carrier_commit(commit, context, registry)?;
+             return Ok(CarrierObservationEffect {
+                 inserted: delta
+@@ -2326,6 +2269,147 @@
+     }
+ 
+     #[test]
++    fn cont1120_antijoin_count_zero_crossing_native_mass() {
++        let (context, registry, eq, relations, mut model) = factor_fixture();
++        let query = RelExpr::Group {
++            input: Box::new(RelExpr::AntiJoin { left: Box::new(RelExpr::Scan(relations[0])), right: Box::new(RelExpr::Scan(relations[1])), left_column: 0, right_column: 0, equivalence: eq }),
++            group_columns: vec![], group_equivalences: vec![], aggregate: crate::AggregateSpec::Count { result_equivalence: eq },
++        };
++        let row = |v| vec![Value::I64(v)];
++        let n = 4096_usize;
++        model.relations.insert(relations[0], vec![row(7); n]);
++        model.relations.insert(relations[1], vec![row(7)]);
++        let mut plan = WorkloadSelectedObservationPlan::compile_workload_selected(&query,&model,&context,&registry).unwrap().unwrap();
++        assert!(matches!(&plan.producer, WorkloadSelectedObservationProducer::SharedGamma(gamma) if gamma.law == GammaCountLaw1120::AntiJoin));
++        plan.bind_revision(RevisionId::new(1)).unwrap();
++        assert!(plan.certifies_migration_derivative1119(&query,&context,&registry).unwrap());
++        let mut revision=RevisionId::new(1);
++        for batch in [vec![(relations[1],false,7)], vec![(relations[1],true,7),(relations[0],true,8)],
++                      vec![(relations[0],false,7),(relations[1],false,7),(relations[1],true,8)],
++                      vec![(relations[1],true,7)]] {
++            let old = plan.retained_count_output1118(&context).unwrap().unwrap();
++            let before = query.evaluate(&model,&context,&registry).unwrap();
++            assert_eq!(old,before);
++            let next=RevisionId::new(revision.raw()+1);
++            let prior=plan.clone();
++            plan=plan.advance_migration_rows1119(&query,revision,next,&context,&registry,|visit| {
++                for &(r,insert,v) in &batch {visit(r,insert,&row(v))?;}
++                Ok(())
++            }).unwrap().unwrap();
++            for (r,insert,v) in batch {
++                let rows=model.relations.get_mut(&r).unwrap();
++                if insert {rows.push(row(v));} else {rows.remove(rows.iter().position(|x|x==&row(v)).unwrap());}
++            }
++            assert_eq!(plan.retained_count_output1118(&context).unwrap().unwrap(),query.evaluate(&model,&context,&registry).unwrap());
++            assert_eq!(prior.retained_count_output1118(&context).unwrap().unwrap(),before);
++            revision=next;
++        }
++        let mut join = query.clone();
++        if let RelExpr::Group{input,..}=&mut join {
++            *input=Box::new(RelExpr::JoinEq{left:Box::new(RelExpr::Scan(relations[0])),right:Box::new(RelExpr::Scan(relations[1])),left_column:0,right_column:0,equivalence:eq});
++        }
++        assert!(!plan.certifies_migration_derivative1119(&join,&context,&registry).unwrap());
++    }
++
++    #[test]
++    fn cont1120_single_selected_producer_is_not_seeded_twice() {
++        use std::cell::Cell;
++        struct CountReads<'a>{model:&'a FiniteModel, visits:Cell<usize>}
++        impl RelationReadSource for CountReads<'_>{
++            fn visit_rows(&self, relation:SemanticId, visitor:&mut dyn FnMut(&[Value])->Result<(),RelQueryError>)->Result<(),RelQueryError>{
++                self.visits.set(self.visits.get()+1);
++                self.model.visit_rows(relation,visitor)
++            }
++            fn row_count(&self,relation:SemanticId)->Result<usize,RelQueryError>{self.model.row_count(relation)}
++        }
++        let (context,registry,eq,relations,mut model)=factor_fixture();
++        for relation in relations {model.relations.insert(relation,vec![vec![Value::I64(7)];8]);}
++        let source=CountReads{model:&model,visits:Cell::new(0)};
++        let join=|left,right|RelExpr::JoinEq{left:Box::new(left),right:Box::new(right),left_column:0,right_column:0,equivalence:eq};
++        let factor=RelExpr::Group{input:Box::new(join(join(RelExpr::Scan(relations[0]),RelExpr::Scan(relations[1])),RelExpr::Scan(relations[2]))),group_columns:vec![],group_equivalences:vec![],aggregate:crate::AggregateSpec::Count{result_equivalence:eq}};
++        let plan=WorkloadSelectedObservationPlan::compile_workload_selected_from_source(&factor,&source,&context,&registry).unwrap().unwrap();
++        assert!(matches!(&plan.producer,WorkloadSelectedObservationProducer::Factor(..)));
++        assert_eq!(source.visits.get(),3,"selected Factor owner seeded again");
++        source.visits.set(0);
++        let anti=RelExpr::AntiJoin{left:Box::new(RelExpr::Scan(relations[0])),right:Box::new(RelExpr::Scan(relations[1])),left_column:0,right_column:0,equivalence:eq};
++        let plan=WorkloadSelectedObservationPlan::compile_workload_selected_from_source(&anti,&source,&context,&registry).unwrap().unwrap();
++        assert!(matches!(&plan.producer,WorkloadSelectedObservationProducer::Blocker(_)));
++        assert_eq!(source.visits.get(),2,"selected Blocker owner seeded again");
++        // Multirow chronology remains a distinct capability and is not waived.
++        assert!(!plan.certifies_migration_derivative1119(&anti,&context,&registry).unwrap());
++    }
++
++    #[test]
++    fn cont1120_factor_global_count_signed_rows_without_join_expansion() {
++        let (context, registry, eq, relations, mut model) = factor_fixture();
++        let join = |left, right| RelExpr::JoinEq {
++            left: Box::new(left), right: Box::new(right), left_column: 0,
++            right_column: 0, equivalence: eq,
++        };
++        let query = RelExpr::Group {
++            input: Box::new(join(join(RelExpr::Scan(relations[0]), RelExpr::Scan(relations[1])), RelExpr::Scan(relations[1]))),
++            group_columns: vec![], group_equivalences: vec![],
++            aggregate: crate::AggregateSpec::Count { result_equivalence: eq },
++        };
++        let row = |v| vec![Value::I64(v)];
++        let n = 4096_i64;
++        model.relations.insert(relations[0], vec![row(7); n as usize]);
++        model.relations.insert(relations[1], vec![row(7); n as usize]);
++        let mut plan = WorkloadSelectedObservationPlan::compile_workload_selected(&query, &model, &context, &registry).unwrap().unwrap();
++        assert!(matches!(&plan.producer, WorkloadSelectedObservationProducer::Factor(..)));
++        plan.bind_revision(RevisionId::new(1)).unwrap();
++        assert!(plan.certifies_migration_derivative1119(&query, &context, &registry).unwrap());
++        let count = |plan: &WorkloadSelectedObservationPlan| plan.retained_count_output1118(&context).unwrap().unwrap().rows()[0][0].clone();
++        assert_eq!(count(&plan), Value::I64(n*n*n));
++        let next = plan.clone().advance_migration_rows1119(&query, RevisionId::new(1), RevisionId::new(2), &context, &registry, |visit| {
++            visit(relations[0], false, &row(7))?;
++            visit(relations[0], true, &row(8))?;
++            visit(relations[1], false, &row(7))?;
++            visit(relations[1], true, &row(8))?;
++            visit(relations[1], true, &row(7))?;
++            Ok(())
++        }).unwrap().unwrap();
++        assert_eq!(count(&next), Value::I64((n-1)*n*n + 1));
++        assert_eq!(count(&plan), Value::I64(n*n*n));
++        assert_eq!(next.bound_revision(), Some(RevisionId::new(2)));
++        assert!(next.clone().advance_migration_rows1119(&query, RevisionId::new(1), RevisionId::new(3), &context, &registry, |_| panic!("stale callback")).unwrap().is_none());
++        let wrong = RelExpr::Group {
++            input: Box::new(join(join(RelExpr::Scan(relations[0]), RelExpr::Scan(relations[1])), RelExpr::Scan(relations[2]))),
++            group_columns: vec![], group_equivalences: vec![],
++            aggregate: crate::AggregateSpec::Count { result_equivalence: eq },
++        };
++        assert!(!next.certifies_migration_derivative1119(&wrong, &context, &registry).unwrap());
++        assert!(next.clone().advance_migration_rows1119(&wrong, RevisionId::new(2), RevisionId::new(3), &context, &registry, |_| panic!("foreign callback")).unwrap().is_none());
++        // A failed signed transition cannot mutate the previous persistent owner.
++        assert!(next.clone().advance_migration_rows1119(&query, RevisionId::new(2), RevisionId::new(3), &context, &registry, |visit| {
++            visit(relations[0], true, &row(9))?;
++            visit(relations[1], false, &row(999))
++        }).is_err());
++        assert_eq!(count(&next), Value::I64((n-1)*n*n + 1));
++        // Differential independent finite oracle, including an empty group.
++        model.relations.insert(relations[0], vec![row(1),row(1),row(2)]);
++        model.relations.insert(relations[1], vec![row(1),row(2),row(2)]);
++        let mut small = WorkloadSelectedObservationPlan::compile_workload_selected(&query, &model, &context, &registry).unwrap().unwrap();
++        small.bind_revision(RevisionId::new(1)).unwrap();
++        let mut revision = RevisionId::new(1);
++        for batch in [vec![(relations[0],false,1),(relations[1],false,1),(relations[1],true,2)],
++                      vec![(relations[0],false,2)],
++                      vec![(relations[0],true,2),(relations[1],true,1)]] {
++            let target = RevisionId::new(revision.raw()+1);
++            small = small.advance_migration_rows1119(&query,revision,target,&context,&registry,|visit| {
++                for &(r,insert,v) in &batch {visit(r,insert,&row(v))?;}
++                Ok(())
++            }).unwrap().unwrap();
++            for (r,insert,v) in batch {
++                let rows = model.relations.get_mut(&r).unwrap();
++                if insert {rows.push(row(v));} else {rows.remove(rows.iter().position(|a|a==&row(v)).unwrap());}
++            }
++            assert_eq!(small.retained_count_output1118(&context).unwrap().unwrap(), query.evaluate(&model,&context,&registry).unwrap());
++            revision=target;
++        }
++    }
++
++    #[test]
+     fn workload_selected_difference_blocker_consumes_carrier_commit_and_preserves_rollback() {
+         let (context, registry, _eq, relations, mut model) = factor_fixture();
+         model
+--- a/crates/kernel-query/src/factor_program/persistent_state.rs
++++ b/crates/kernel-query/src/factor_program/persistent_state.rs
+@@ -6,7 +6,7 @@
+ use kernel_persistent::{PersistentOrdMap, PersistentOrdSet};
+ use kernel_schema::SemanticContext;
+ use kernel_semantics::{
+-    CanonicalEqKey, CanonicalOrderKey, CarrierCommitEffect, CarrierMutation,
++    CanonicalEqKey, CanonicalOrderKey, CarrierCommitEffect,
+     ResolvedPrimitiveEquivalence, ResolvedPrimitiveOrdering, SemanticRegistry,
+ };
+ use kernel_types::SemanticId;
+@@ -1541,6 +1541,13 @@
+         &self,
+         effect: &FactorIngressEffect,
+     ) -> Result<Option<PersistentFactorPlannedUpdate>, RelQueryError> {
++        self.plan_ingress_atoms1120(effect.atoms())
++    }
++
++    fn plan_ingress_atoms1120(
++        &self,
++        atoms: &[FactorIngressAtom],
++    ) -> Result<Option<PersistentFactorPlannedUpdate>, RelQueryError> {
+         let mut next = self.clone();
+         let root_scope = self
+             .nodes
+@@ -1551,7 +1558,7 @@
+         let mut root_delta = SignedFactorTable::empty(root_scope);
+         let mut touched = false;
+ 
+-        for atom in effect.atoms() {
++        for atom in atoms {
+             let factor_node = atom.input.0;
+             if factor_node >= self.program.factors.len() {
+                 return Err(RelQueryError::InconsistentIncrementalDelta);
+@@ -2179,6 +2186,14 @@
+ }
+ 
+ impl CarrierFactorBridge {
++    pub(crate) fn from_selected_state1120(
++        state: &PersistentFactorState,
++        program: &FactorProgram,
++        result_type: RelType,
++    ) -> Option<Self> {
++        (state.program == *program).then(|| Self { state: state.clone(), result_type })
++    }
++
+     pub fn build(
+         program: FactorProgram,
+         source: &dyn RelationReadSource,
+@@ -2222,25 +2237,9 @@
+         context: &SemanticContext,
+         registry: &SemanticRegistry,
+     ) -> Result<RelationDelta, RelQueryError> {
+-        let mut atoms = Vec::new();
+-        for mutation in commit.mutations() {
+-            match mutation {
+-                CarrierMutation::Create { new } => {
+-                    self.extend_carrier_atoms(new, false, context, registry, &mut atoms)?;
+-                }
+-                CarrierMutation::Update { old, new, .. } => {
+-                    self.extend_carrier_atoms(old, true, context, registry, &mut atoms)?;
+-                    self.extend_carrier_atoms(new, false, context, registry, &mut atoms)?;
+-                }
+-                CarrierMutation::Delete { old, .. } => {
+-                    self.extend_carrier_atoms(old, true, context, registry, &mut atoms)?;
+-                }
+-            }
+-        }
+-        let Some(planned) = self
+-            .state
+-            .plan_ingress_effect(&FactorIngressEffect::new(atoms))?
+-        else {
++        let Some(planned) = self.plan_signed_rows1120(context, registry, |visit| {
++            crate::carrier_observation::visit_carrier_signed_rows1120(commit, visit)
++        })? else {
+             return Ok(RelationDelta {
+                 inserted: Vec::new(),
+                 removed: Vec::new(),
+@@ -2258,31 +2257,50 @@
+         Ok(effect)
+     }
+ 
+-    fn extend_carrier_atoms(
++    fn plan_signed_rows1120(
+         &self,
+-        carrier: &kernel_semantics::Carrier,
+-        removal: bool,
+         context: &SemanticContext,
+         registry: &SemanticRegistry,
+-        atoms: &mut Vec<FactorIngressAtom>,
+-    ) -> Result<(), RelQueryError> {
+-        let kernel_model::CarrierOwner::Relation(relation) = carrier.owner() else {
+-            return Ok(());
++        visit: impl FnOnce(&mut dyn FnMut(SemanticId, bool, &[Value]) -> Result<(), RelQueryError>) -> Result<(), RelQueryError>,
++    ) -> Result<Option<PersistentFactorPlannedUpdate>, RelQueryError> {
++        let _phase = cfmd_allocator::AllocationPhase::start("factor1120_signed_ingress");
++        let mut atoms = Vec::new_in(cfmd_allocator::NativeAllocation);
++        visit(&mut |relation, insert, row| {
++            if let Some(factor_nodes) = self.state.factor_nodes_by_relation.get(&relation) {
++                for factor_node in factor_nodes.iter().copied() {
++                    atoms.push(self.state.factor_ingress_atom_from_row(
++                        factor_node, row, !insert, context, registry,
++                    )?);
++                }
++            }
++            Ok(())
++        })?;
++        self.state.plan_ingress_atoms1120(&atoms)
++    }
++
++    /// A global count has a single order-independent output and an empty
++    /// separator at the root. Never expand the intermediate join to read it.
++    pub(crate) fn is_global_count1120(&self) -> bool {
++        matches!(&self.state.program.observable, FactorObservable::Count { boundary, .. } if boundary.is_empty())
++            && self.state.program.ordered_projection.is_none()
++            && self.state.nodes[self.state.root_node].scope.is_empty()
++    }
++
++    pub(crate) fn apply_signed_rows1120(
++        &mut self,
++        context: &SemanticContext,
++        registry: &SemanticRegistry,
++        visit: impl FnOnce(&mut dyn FnMut(SemanticId, bool, &[Value]) -> Result<(), RelQueryError>) -> Result<(), RelQueryError>,
++    ) -> Result<FactorRootEffect, RelQueryError> {
++        let Some(planned) = self.plan_signed_rows1120(context, registry, visit)? else {
++            return Ok(FactorRootEffect::empty(self.state.nodes[self.state.root_node].scope.clone()));
+         };
+-        let Some(factor_nodes) = self.state.factor_nodes_by_relation.get(&relation) else {
+-            return Ok(());
+-        };
+-        let row = carrier.relation_row().ok_or(RelQueryError::TypeMismatch)?;
+-        for factor_node in factor_nodes.iter().copied() {
+-            atoms.push(self.state.factor_ingress_atom_from_row(
+-                factor_node,
+-                row,
+-                removal,
+-                context,
+-                registry,
+-            )?);
+-        }
+-        Ok(())
++        // Validate the externally representable Count before changing the owner.
++        if self.is_global_count1120() {
++            count_i64(&planned.patch.nodes[self.state.root_node].total.count)?;
++        }
++        self.state.commit_patch(planned.patch);
++        Ok(planned.root_effect)
+     }
+ 
+     pub fn apply_signed_canonical_updates(
+--- a/crates/kernel-query/src/maintained_plan.rs
++++ b/crates/kernel-query/src/maintained_plan.rs
+@@ -2655,19 +2655,25 @@
+         self.factor_owner_routes.get(root).copied().flatten()
+     }
+ 
+-    /// Returns whether forest synthesis selected a retained blocker projection
+-    /// as the computational authority for this root.
+-    #[must_use]
+-    pub(crate) fn root_uses_blocker_projection(&self, root: usize) -> bool {
+-        let Some(node) = self.roots.get(root).copied() else {
+-            return false;
+-        };
+-        self.cells.get(node).is_some_and(|cell| {
+-            matches!(
+-                cell.state.kind,
+-                FlatMaintainedRelPlanNodeKind::BlockerProjection { .. }
+-            )
+-        })
++    /// The single-root observation compiler adopts the already selected
++    /// persistent owner. It never repeats row seeding or ownership selection.
++    pub(crate) fn selected_single_factor1120(&self) -> Option<crate::factor_program::CarrierFactorBridge> {
++        if self.roots.len() != 1 || self.factor_owner_route(0) != Some(0) { return None; }
++        let root = self.cells.get(self.roots[0])?;
++        let RelObservationForestInputs::Unary(owner) = root.inputs else { return None; };
++        let FlatMaintainedRelPlanNodeKind::FactorProjection { program } = &root.state.kind else { return None; };
++        let cell = self.cells.get(owner)?;
++        let FlatMaintainedRelPlanNodeKind::PersistentFactor { state } = &cell.state.kind else { return None; };
++        if cell.expression != self.root_expressions[0] { return None; }
++        crate::factor_program::CarrierFactorBridge::from_selected_state1120(state, program, self.root_result_types[0].clone())
++    }
++
++    pub(crate) fn selected_blocker1120(&self, root: usize) -> Option<&PersistentFactorBlockerProjection> {
++        let cell = self.cells.get(*self.roots.get(root)?)?;
++        match &cell.state.kind {
++            FlatMaintainedRelPlanNodeKind::BlockerProjection { state, .. } => Some(state),
++            _ => None,
++        }
+     }
+ 
+     pub fn root_output_value(

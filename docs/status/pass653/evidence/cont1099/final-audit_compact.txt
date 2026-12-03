@@ -1,0 +1,3 @@
+test tests::cont1099_gamma_rules_changed_passthrough_retry ... ok
+test tests::cont1099_gamma_rules_changed_rowlocal_retry ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1075 filtered out; finished in 0.18s

@@ -1,0 +1,1106 @@
+--- /dev/null
++++ b/CONT776_NEXT_AGENT_PROMPT.md
+@@ -0,0 +1,11 @@
++# CONT776 → CONT777: PASS653 Recovery handoff
++
++**Authority:** `CFMD_PASS653_CONT776_SOURCE_ONLY_2026-11-05.zip`, SHA and file list under `evidence/CONT776_*`. Read `PASS653_START_HERE.md`, `GATE_RECOVERY.md`, `WORK_ITEMS.tsv`, `SEGMENTED_PROGRESS.md`, the `CONT776_R01_R12_SEGMENT_AUDIT.md` and `reports/CONT776_REPORT.md`. No GitHub or unused Legacy/Obsolete edits.
++
++**Completed scoped change:** First historical 415 `Union(Scan Bag a, Scan Bag b)` with retained full base B and Carrier-owned source relation now checks `(birth revision, relation, StableRowHandle, canonical row)` against original committed Carrier at public durable admission. Original event permitted, fully rehashed foreign handle rejected before generation change. Legacy/unowned row payload and arbitrary detached/older-source rows remain only partially checked; unkeyed digest isn't issuer proof.
++
++**Next R10 priority:** safely extend original, native committed B1/WAL provenance beyond retained Carrier full base, including rowless source and earlier birth epochs; do not trust a caller callback as sole source. Preserve originally issued 415/416 chronological payloads. Permit row-bearing selective publication only with complete independent source/head and semantic/Γ certificates. Then R09 new-class 42 SIGKILL, R11, R12. Official Recovery **1/2**; all other gates unchanged.
++
++**Test accounting:** inspect `docs/status/pass653/evidence/CONT776_REGRESS_STATUS.tsv` for exact completed/unfinished commands; don't inherit PASS from previous CONT.
++
++**Hard wall clock 24 minutes** including packaging. Deliver exactly 3 external files: source-only ZIP (patch/R&D/evidence inside), combined report+plan audit MD including 12 independent R01–R12 bars and seven gates, NEXT_AGENT_PROMPT.md.
+--- /dev/null
++++ b/CONT776_PLAN_AUDIT.md
+@@ -0,0 +1,73 @@
++# CONT776 — Carrier-owned historical 415 first-issuer binding / PASS653
++
++## Authority and absolute timebox
++
++Source input is verified CONT775 ZIP, SHA-256 `454ac4e7626dbe528e6a1e9ad3316c261a903453d4ef11afb2b48df0b83475d6`. Read `PASS653_START_HERE.md`, `docs/status/pass653/GATE_RECOVERY.md`, `WORK_ITEMS.tsv`, the permanent `SEGMENTED_PROGRESS.md` and `docs/status/pass653/CONT776_R01_R12_SEGMENT_AUDIT.md`. Hard wall-clock limit **24 minutes total**, including artifacts, with unfinished tests explicitly recorded. GitHub and unused Legacy/Obsolete untouched.
++
++## Changed code, proof and boundaries
++
++The existing production preflight `DurableCausalCheckpoint416::certify_first_base_rows775` delegates to `certify_base_rows_with_first_issuance_policy775`. For a historical `Union(Scan(Bag a), Scan(Bag b))` event whose birth is the committed full base B, a Carrier-owned source relation now checks exact `(relation, birth revision, StableRowHandle, row)` from the base Carrier root before the existing Bag multiplicity consumption. The binary-search handle lookup uses the immutable Carrier root and creates no second provenance index. A forged handle with recomputed SHA-256 is rejected *before durable generation changes*.
++
++Only **retained, trusted full-base, Carrier-owned relations** obtain exact handle proof. Legacy materialized base rows still receive canonical row/relation/Bag-count admission; they lack a native occurrence-origin proof. The historical capsule may already be detached from head B1; absence of a genuine retained original Carrier cannot be silently replaced by a head re-evaluation. The base document is an existing durable checkpoint authority and is not a new WAL or alternate ledger. Arbitrary first-issuer input, rowless base, older epochs and row-bearing selective migration remain unadmitted.
++
++The old adversarial test expectation was updated to recognize the stronger provenance refusal that precedes the former Bag-count refusal. A new test creates a full base with genuine right-relation Carrier occurrence, checks acceptance of the original event and rejection of a rehashed handle, and verifies the public durable publisher returns a protocol error without changing generation.
++
++## Official PASS653 gates (unchanged)
++
++| Gate | Bar | Official |
++|---|---|---:|
++| Finite Ingress | `██████░` | 6/7 |
++| Recovery | `█░` | 1/2 |
++| Native Serving | `██░` | 2/3 |
++| Native Inverse | `██████████░` | 10/11 |
++| Replication | `███░` | 3/4 |
++| Default Database | `░` | 0/1 |
++| SQLite ≤1.5× | `░` | 0/1 |
++
++
++## Recovery individual work-item segments R01–R12
++
++`■` = evidenced in explicitly bounded scope; `◩` = partially evidenced; `□` = open. Individual segment meanings and their source evidence are preserved in the internal detailed segment audit. These are not subjective completion percentages.
++
++| Task | Segment bar | Registry | Remaining proof |
++|---|---|---|---|
++| R01 · Dependency admission | `◩◩◩◩□□` | PARTIAL | Foreign owner, remote and full Γ/Plan/Forest still open |
++| R02 · Trusted checkpoint | `◩◩□□` | PARTIAL | First issuer generally untrusted; new Carrier-owned base proof bounded |
++| R03 · Retry / shared epoch | `■■■■■◩` | PARTIAL | General mixed retry remains open |
++| R04 · Historical source closure | `■◩◩◩◩` | PARTIAL | Arbitrary raw historical sources, remote erasure open |
++| R05 · Independent oracle | `◩◩◩□□` | PARTIAL | Carrier base origin checked in limited first-issue class |
++| R06 · Atomic publisher | `■■■◩` | PARTIAL | Row-bearing selective publication not admitted |
++| R07 · Compaction | `◩◩◩□` | PARTIAL | Full reachability/remote non-resurrection open |
++| R08 · First bounded cut | `■■■■■` | SCOPED CLOSED | Original bounded slice only |
++| R09 · Selective SIGKILL | `■■■□` | PARTIAL | New row-bearing class still untested |
++| R10 · Expanded histories | `■■■■■■◩□□` | PARTIAL | Carrier-backed base proof extends g; h, i open |
++| R11 · Integration regression | `◩□□` | OPEN | All-class regression and crash matrix outstanding |
++| R12 · Closure certificate | `□□□□` | OPEN | Independent certificate absent |
++
++
++R00 audit `■`. The new case strengthens R02.c and R05.c evidence and **R10.g only**; no R10 segment is promoted. Recovery 1/2.
++
++## Executed test evidence
++
++| Command/suite | Status | Passed | Ignored | Failed |
++|---|---|---:|---:|---:|
++| Addressed `cont414` Carrier issuer | PASS | 1 | 0 | 0 |
++| kernel-plan | PASS | 898 | 71 | 0 |
++| kernel-durability | PASS | 437 | 2 | 0 |
++| kernel-query | PASS | 345 | 21 | 0 |
++| cfmd-runtime | PASS | 116 | 4 | 0 |
++| cfmd-protocol | PASS | 0 | 0 | 0 |
++| Row-bearing 7×2×3 SIGKILL | NOT RUN | — | — | — |
++| Selective integration matrix | NOT RUN | — | — | — |
++
++
++Completed non-overlapping library suites: **1796 PASS, 98 ignored**. The address-specific test is a subset of `kernel-plan --lib` when that suite completes; do not double count it. No new row-bearing SIGKILL evidence or general selective historical publication is claimed. Original logs and exact exit codes are retained in the ZIP.
++
++## Ordered remaining acceptance work
++
++1. **R02/R05/R10 first issuer:** independent committed B1/WAL birth proof for every eligible source, including earlier revisions and rowless checkpoints. Bind `(birth, relation, occurrence handle, canonical row)` with independent retained authority. Fail closed where unavailable.
++2. **R10.h:** admit a strictly certified row-bearing selective `748` without reconstructing historical values from current head. Maintain original 415 chronology and Γ/owner boundaries.
++3. **R09:** new row-bearing selective 7 checkpoint crash barriers × two expired-prefix cases × directory/plaintext/AES, with compaction, two cold opens, retry and frontier.
++4. **R11/R12:** full all-class regression and independently reproducible Recovery closure certificate. Gate counts advance only on exact evidence.
++
++No new fallback, WAL, second source of truth, or obsolete code modifications. The patch and provenance R&D note are inside the source ZIP.
+--- a/PASS653_START_HERE.md
++++ b/PASS653_START_HERE.md
+@@ -92,3 +92,7 @@
+ **CONT774 continuation:** read `docs/status/pass653/CONT774_FIRST_BASE_ROW_RD.md`, `reports/CONT774_REPORT.md`, and `docs/status/pass653/evidence/CONT774_REGRESS_STATUS.tsv`. First historical 415 base-row membership is a necessary check only; no exact original B1 handle ownership certificate or new row-bearing selective publication. All seven gates and R01–R12 segments unchanged. Hard wall-clock 24 minutes. Deliver only full ZIP, consolidated MD and NEXT_AGENT_PROMPT.md.
+ 
+ **CONT775 continuation (bounded):** read `docs/status/pass653/CONT775_FIRST_BIRTH_SCOPE_RD.md`, `CONT775_PLAN_AUDIT.md` and `reports/CONT775_REPORT.md`. At the first causal 416 publication from a retained full base B to a later revision under identical Γ, a row-bearing distinct Bag Union can no longer claim historical births outside revision B merely by passing a self-rehashed 415 audit. Previous already-persisted causal histories retain their own continuity rules. Exact StableRowHandle provenance, detached historical first issuers, row-bearing selective 748, its new SIGKILL matrix and R11/R12 **remain open**. Official Recovery 1/2 and seven gates unchanged. 24 minute hard stop; exactly ZIP + main MD + handoff.
++
++## CONT776 — exact Carrier-backed historical 415 origin (Recovery still 1/2)
++
++Production first-issuer preflight verifies `(relation, base birth revision, StableRowHandle, canonical row)` from the original retained full Carrier-owned checkpoint base for the bounded historical Bag Union. Legacy rows, detached older capsules, general row-bearing 748 remain uncertified. Read `reports/CONT776_REPORT.md` and `docs/status/pass653/CONT776_R01_R12_SEGMENT_AUDIT.md`; official seven gate counts unchanged.
+--- a/crates/kernel-durability/src/descriptor/causal_checkpoint416.rs
++++ b/crates/kernel-durability/src/descriptor/causal_checkpoint416.rs
+@@ -330,10 +330,36 @@
+                     )).map_err(|_| "capsule size overflow")?;
+                     position += 8;
+                     let row_end = position.checked_add(size).ok_or("capsule offset overflow")?;
+-                    if u64::from_le_bytes(event[24..32].try_into()
+-                        .map_err(|_| "invalid birth revision")?) == base.id().raw() {
++                    if birth_revision == base.id().raw() {
+                         let relation = u128::from_le_bytes(event[8..24].try_into()
+                             .map_err(|_| "invalid birth relation")?);
++                        let base_relation = if relation == left.raw() { left } else { right };
++                        if let Some(rows) = base.state().model.relations.get_shared(&base_relation)
++                            && rows.is_carrier_owned()
++                        {
++                            let handle = kernel_types::StableRowHandle {
++                                slot: usize::try_from(u64::from_le_bytes(
++                                    event[32..40].try_into().map_err(|_| "invalid birth slot")?,
++                                )).map_err(|_| "birth slot overflow")?,
++                                generation: u64::from_le_bytes(
++                                    event[40..48].try_into().map_err(|_| "invalid birth generation")?,
++                                ),
++                            };
++                            let rank = rows.carrier_rank_in_order(handle)
++                                .ok_or("historical handle is absent from committed base Carrier")?;
++                            let carrier = rows.carrier_at(rank)
++                                .ok_or("historical Carrier rank is absent from committed base")?;
++                            if carrier.owner() != kernel_model::CarrierOwner::Relation(base_relation)
++                                || carrier.source_revision() != base.id()
++                                || carrier.occurrence() != handle
++                                || carrier.relation_row().is_none_or(|row| {
++                                    crate::encode_checkpoint_rows(&[row.clone()])
++                                        .map_or(true, |encoded| encoded.as_slice() != &bytes[position..row_end])
++                                })
++                            {
++                                return Err("historical occurrence differs from committed base Carrier");
++                            }
++                        }
+                         let remaining = available.get_mut(&(relation, bytes[position..row_end].to_vec()))
+                             .ok_or("historical capsule is absent from committed base Bag")?;
+                         if *remaining == 0 {
+--- a/crates/kernel-plan/src/test_parts/segment_02.rs
++++ b/crates/kernel-plan/src/test_parts/segment_02.rs
+@@ -12995,7 +12995,8 @@
+     assert!(matches!(first_store_774.rotate_checkpoint_with_causal_output416(
+         source_root.revision(), &specs, &[], &[], &source_physical, &forged,
+     ), Err(kernel_durability::DurabilityError::Protocol {
+-        reason: "historical capsule is absent from committed base Bag", ..
++        reason: "historical capsule is absent from committed base Bag"
++            | "historical occurrence differs from committed base Carrier", ..
+     })), "first publisher must reject the forged historical payload before generation changes");
+     assert_eq!(first_store_774.generation(), first_generation_774);
+     drop(first_store_774);
+@@ -13036,6 +13037,63 @@
+         id, &wrong_birth_handle.images[0].bytes, source_physical.revision,
+         domain, &context, &registry,
+     ).is_err(), "the exact original B1 handle cannot be rekeyed with a new digest");
++    let original_event_776 = &issued.images[0].bytes;
++    let mut at_776 = 80usize;
++    let mut historical_handle_776 = None;
++    while at_776 < original_event_776.len() - 32 {
++        let event_776 = &original_event_776[at_776..at_776 + 49];
++        if event_776[48] == 1 {
++            assert_eq!(u128::from_le_bytes(event_776[8..24].try_into().unwrap()), right.raw());
++            historical_handle_776 = Some(kernel_types::StableRowHandle {
++                slot: usize::try_from(u64::from_le_bytes(
++                    event_776[32..40].try_into().unwrap(),
++                )).unwrap(),
++                generation: u64::from_le_bytes(event_776[40..48].try_into().unwrap()),
++            });
++        }
++        at_776 += 49;
++        if event_776[48] == 1 {
++            let length_776 = usize::try_from(u64::from_le_bytes(
++                original_event_776[at_776..at_776 + 8].try_into().unwrap(),
++            )).unwrap();
++            at_776 += 8 + length_776;
++        }
++    }
++    let historical_handle_776 = historical_handle_776.unwrap();
++    let mut carrier_state_776 = original_base_774.state().clone();
++    assert!(carrier_state_776.model.relations.insert_carriers(right, vec![
++        std::sync::Arc::new(kernel_model::Carrier::new_relation_occurrence(
++            right,
++            std::sync::Arc::new(text("model")),
++            original_base_774.id(),
++            historical_handle_776,
++            std::sync::Arc::<[kernel_model::CarrierSemanticCoordinate]>::from([]),
++        )),
++    ]));
++    let carrier_base_776 = kernel_revision::Revision::build(
++        original_base_774.id(), &context, &registry, carrier_state_776,
++    ).unwrap();
++    assert!(carrier_base_776.state().model.relations[&right].is_carrier_owned());
++    assert_eq!(issued.certify_initial_base_rows774(
++        &source_physical, &specs, &carrier_base_776, source_root.revision(), &registry,
++    ), Ok(1), "the exact original Carrier occurrence is certified");
++    assert!(matches!(wrong_birth_handle.certify_initial_base_rows774(
++        &source_physical, &specs, &carrier_base_776, source_root.revision(), &registry,
++    ), Err("historical handle is absent from committed base Carrier")),
++        "rehashed source handle must fail independently of row multiplicity");
++    let carrier_path_776 = durable_test_dir("cont776-carrier-first-issuer");
++    let mut carrier_store_776 = kernel_durability::DurableRevisionStore::create(
++        &carrier_path_776, &carrier_base_776, &registry,
++    ).unwrap();
++    let carrier_generation_776 = carrier_store_776.generation();
++    assert!(matches!(carrier_store_776.rotate_checkpoint_with_causal_output416(
++        source_root.revision(), &specs, &[], &[], &source_physical, &wrong_birth_handle,
++    ), Err(kernel_durability::DurabilityError::Protocol {
++        reason: "historical handle is absent from committed base Carrier", ..
++    })), "durable first-issuer admission must reject forged Carrier identity");
++    assert_eq!(carrier_store_776.generation(), carrier_generation_776);
++    drop(carrier_store_776);
++    std::fs::remove_dir_all(&carrier_path_776).unwrap();
+     assert!(forged.certify_rowfree_bag_union765(
+         &source_physical, &specs, &context, &registry,
+     ).is_err());
+--- /dev/null
++++ b/docs/status/pass653/CONT776_CARRIER_ISSUER_RD.md
+@@ -0,0 +1,13 @@
++# CONT776 — committed Carrier provenance vs historical 415
++
++## Scoped invariant
++
++For source relation `r` whose retained checkpoint base `B` is Carrier-owned, a first published Bag Union historical event `(birth=B.id, r, handle, payload)` is admissible only if `B.state().model.relations[r].carrier_rank_in_order(handle)` returns a rank whose original Carrier has owner `Relation(r)`, birth `B.id`, exact occurrence `handle`, and exactly equal canonical serialized row. Existing per-relation multiset consumption additionally limits duplicate historical events to source multiplicity. The comparison is performed in the durability publisher preflight, before generation publication.
++
++## Proof of rejection
++
++A forged event with the same canonical value and changed handle cannot pass the Carrier lookup (or the Carrier row/identity comparison), irrespective of its recomputed unkeyed SHA-256. No second catalog is introduced; the retained base holds the index. Existing event audit validates syntax, event counts, query binding, Γ canonicality and digest before this check.
++
++## Scope limitations
++
++The proof is conditional on the existing independently persisted full checkpoint authority retaining genuine Carrier identity. It is not a general arbitrary-source issuer proof and does not authorize a row-bearing `748` selective migration. For legacy materialized relations without Carrier ownership, only exact Bag row/relation counts are independently available; a claim about `StableRowHandle` is not certified. For detached capsules born at earlier revisions, the native owner may no longer be present, so first-publication admission must remain fail-closed until authoritative WAL/B1 provenance is recovered. No fallback, untrusted token or cryptographic signature claim.
+--- /dev/null
++++ b/docs/status/pass653/CONT776_R01_R12_SEGMENT_AUDIT.md
+@@ -0,0 +1,177 @@
++# CONT776 — Recovery R01–R12 segment audit (source-grounded)
++
++The official counts are unchanged. Every segment below has a named obligation; no fractional glyph is a percentage. CONT776 strengthens R05.c and R10.g within their existing PARTIAL cells, and gives a bounded proof relevant to open R02.c; the whole initial issuer remains untrusted. It does not close any new task segment. R11/R12 remain OPEN.
++
++# CONT772 — Recovery R01–R12: detailed segmented audit
++
++## Meaning and authority
++
++`■` = criterion evidenced **only in the scope described**; `◩` = partially evidenced; `□` = unproved. These are named diagnostic acceptance criteria from `GATE_RECOVERY.md` and `SEGMENTED_PROGRESS.md`, not a newly defined official gate denominator or readiness percentage. For R03 and R04, the exact earlier subcriterion breakdown is retained; R10 retains the existing 9-segment map, now named. For other tasks, the explicit clause decomposition below makes the audit stable and inspectable. Do not promote tasks or gates from these glyph counts.
++
++Official Recovery: `█░` **1/2**. R00 audit scope DONE, R08 first bounded slice CLOSED, R01–R07/R09/R10 PARTIAL, R11/R12 OPEN.
++
++## Per-task segmented map
++
++| Task | Segments | Registry status | Meaning |
++|---|---|---|---|
++| R01 | `◩◩◩◩□□` | PARTIAL | Dependency-closed admission |
++| R02 | `◩◩□□` | PARTIAL | Trusted checkpoint/SPC1 |
++| R03 | `■■■■■◩` | PARTIAL | Retry/shared-epoch |
++| R04 | `■◩◩◩◩` | PARTIAL | Historical raw-source closure |
++| R05 | `◩◩◩□□` | PARTIAL | Independent oracle |
++| R06 | `■■■◩` | PARTIAL | Atomic selective publisher |
++| R07 | `◩◩◩□` | PARTIAL | Compaction and non-resurrection |
++| R08 | `■■■■■` | SCOPED CLOSED | First vertical slice |
++| R09 | `■■■□` | PARTIAL | Selective crash barriers |
++| R10 | `■■■■■■◩□□` | PARTIAL | Expanded histories |
++| R11 | `◩□□` | OPEN | Integration regression |
++| R12 | `□□□□` | OPEN | Final Recovery certificate |
++
++## Segment identities and current evidence
++
++### R01 — Dependency-closed admission (`◩◩◩◩□□`)
++
++| ID | Segment | Criterion | Evidence / unclosed remainder |
++|---|:---:|---|---|
++| R01.a | ◩ | Native live owners and KeepsAlive closure | Bounded root→child admission, CONT756; full graph transitions remain open |
++| R01.b | ◩ | Semantic aliases and pinned Γ | Bounded schema-/row-local and typed Set cases, CONT751/759 |
++| R01.c | ◩ | Retained Plan/Forest witnesses | Stable-Set head-owned typed forest only, CONT757–759 |
++| R01.d | ◩ | Bag occurrence order and historical ownership | CONT761–771 direct Scan and distinct-source Union bounds only |
++| R01.e | □ | Foreign/remote adoption, replication and follower pins | No general remote-consumer admission certificate |
++| R01.f | □ | Full dependent inverse, fork and competing epochs | No complete cross-gate closure matrix |
++
++### R02 — Trusted checkpoint/SPC1 (`◩◩□□`)
++
++| ID | Segment | Criterion | Evidence / unclosed remainder |
++|---|:---:|---|---|
++| R02.a | ◩ | Canonical relative causal frontier | Published in bounded CONT748 path |
++| R02.b | ◩ | Identity-only predecessor bridge | Source-audited bounded SPC1/CPH1 path |
++| R02.c | □ | Independent first-issuer trust under forged inputs | Unkeyed digest / external caller cannot authorize row-bearing origin |
++| R02.d | □ | Universal open, retry, append and recovery authentication | Full retained history matrix not certified |
++
++### R03 — Retry/shared-epoch (`■■■■■◩`)
++
++| ID | Segment | Criterion | Evidence / unclosed remainder |
++|---|:---:|---|---|
++| R03.a | ■ | Canonical content-free retired retry keys | Prior codec and state tests |
++| R03.b | ■ | Durable codec/order/bounds/collision checks | Existing codec tests |
++| R03.c | ■ | PREPARE, seal, replay outcome consistency | Prior cold tests |
++| R03.d | ■ | Atomic satisfied-intent independent retry release | Directory/plain/AES bounded tests |
++| R03.e | ■ | Source-audited same-epoch expired/Forever projection | CONT748 bounded case |
++| R03.f | ◩ | General published mixed migration and retained idempotency | Directory schema-only proved; general classes remain open |
++
++### R04 — Historical raw-source closure (`■◩◩◩◩`)
++
++| ID | Segment | Criterion | Evidence / unclosed remainder |
++|---|:---:|---|---|
++| R04.a | ■ | Publisher rejects unclean relative causal roots | CONT745 |
++| R04.b | ◩ | Normalize CPH1/GHG1/early_source from pinned source | Bounded CPH1/GHG1; arbitrary chains open |
++| R04.c | ◩ | Retain only live effects, retry, anchors | CONT748 bounded, broad matrix open |
++| R04.d | ◩ | Compaction leaves no old raw accessible | Fixture-bounded local erasure; remote pins open |
++| R04.e | ◩ | Double cold and exact historical inverse/Plan/Γ | Bounded cold proof; broad semantic observers open |
++
++### R05 — Independent oracle (`◩◩◩□□`)
++
++| ID | Segment | Criterion | Evidence / unclosed remainder |
++|---|:---:|---|---|
++| R05.a | ◩ | Source/head native Physical and B1 | Bounded tested source/head comparisons |
++| R05.b | ◩ | Published two-cold-open projection | Bounded mixed cuts and direct Bag classes |
++| R05.c | ◩ | Causal source/event/frontier agreement | CONT760–776 partial source-issuer, Carrier and continuity proofs |
++| R05.d | □ | Arbitrary Γ/alias change equivalence | No general source-to-head proof |
++| R05.e | □ | Complete inverse, Plan/Forest and remote consumer oracle | Cross-gate matrix open |
++
++### R06 — Atomic selective publisher (`■■■◩`)
++
++| ID | Segment | Criterion | Evidence / unclosed remainder |
++|---|:---:|---|---|
++| R06.a | ■ | Directory existing generation/manifest publication | Real bounded mixed cuts and crash tests |
++| R06.b | ■ | Plaintext single-file existing publisher | CONT750 onward bounded mixed cuts |
++| R06.c | ■ | AES-256-GCM-SIV single-file existing publisher | CONT750 onward bounded mixed cuts |
++| R06.d | ◩ | All lawful history/Γ dependencies admitted | R10 row-bearing initial issuer and ownership matrix open |
++
++### R07 — Compaction and non-resurrection (`◩◩◩□`)
++
++| ID | Segment | Criterion | Evidence / unclosed remainder |
++|---|:---:|---|---|
++| R07.a | ◩ | Directory compaction and double cold | Bounded native and Bag fixtures |
++| R07.b | ◩ | Plaintext single-file compaction and cold | Bounded fixtures |
++| R07.c | ◩ | Encrypted single-file compaction and cold | Bounded fixtures |
++| R07.d | □ | Exhaustive remote, pinned/archived raw non-resurrection | Universal source reachability certificate absent |
++
++### R08 — First vertical slice (`■■■■■`)
++
++| ID | Segment | Criterion | Evidence / unclosed remainder |
++|---|:---:|---|---|
++| R08.a | ■ | Actual directory expired→Forever publication | CONT748 |
++| R08.b | ■ | Exact retired and retained retry identities | CONT748 |
++| R08.c | ■ | Forged source boundary rejected | CONT748 |
++| R08.d | ■ | Real compaction and two cold opens | CONT748 |
++| R08.e | ■ | Preserved history and valid new append | CONT748 |
++
++### R09 — Selective crash barriers (`■■■□`)
++
++| ID | Segment | Criterion | Evidence / unclosed remainder |
++|---|:---:|---|---|
++| R09.a | ■ | Seven barriers, directory | 42/42 matrices previously evidenced for bounded classes |
++| R09.b | ■ | Seven barriers, plaintext single-file | Previously evidenced bounded classes |
++| R09.c | ■ | Seven barriers, encrypted single-file | Previously evidenced bounded classes |
++| R09.d | □ | Row-bearing and all admitted Γ/Plan/remote histories | No dedicated newly admitted row-bearing crash matrix |
++
++### R10 — Expanded histories (`■■■■■■◩□□`)
++
++| ID | Segment | Criterion | Evidence / unclosed remainder |
++|---|:---:|---|---|
++| R10.a | ■ | Schema-only source/native history | CONT748 |
++| R10.b | ■ | Noninjective row-local retained migration | CONT751–752 |
++| R10.c | ■ | Source-issued Query::Distinct Bag→Set | CONT753–754 |
++| R10.d | ■ | Noninjective retained field change | CONT755 |
++| R10.e | ■ | Bounded live KeepsAlive ownership | CONT756 |
++| R10.f | ■ | Pinned Γ, head-owned Set Plan/Forest | CONT757–759 |
++| R10.g | ◩ | Bag scan/Union historical 415/416 | CONT761–776: identity, rowfree and first-issue Carrier-owned handle+birth+row guard; general rowbearing still read-only |
++| R10.h | □ | Admitted authentic row-bearing selective publication | Low-level arbitrary first-issuer certificate missing |
++| R10.i | □ | General Γ/alias/remote/fork/inverse and arbitrary Plan/Forest | Not certified |
++
++### R11 — Integration regression (`◩□□`)
++
++| ID | Segment | Criterion | Evidence / unclosed remainder |
++|---|:---:|---|---|
++| R11.a | ◩ | Existing core/integration tests against bounded changes | CONT771: 1801 tests PASS, broad integration INCOMPLETE |
++| R11.b | □ | All prescribed commands and backwards history/inverse | Final complete matrix absent |
++| R11.c | □ | All newly admitted crash classes and API compatibility | Final audit absent |
++
++### R12 — Final Recovery certificate (`□□□□`)
++
++| ID | Segment | Criterion | Evidence / unclosed remainder |
++|---|:---:|---|---|
++| R12.a | □ | Bounded baseline and sanitized artifact hashes for all accepted classes | No gate-level certificate |
++| R12.b | □ | Independent logical, physical, B1, Γ and owner oracle | No gate-level certificate |
++| R12.c | □ | Full directory/AES SIGKILL, compaction and two cold opens | No complete admitted-scope matrix |
++| R12.d | □ | Unsupported classes, no-raw-source and signoff | No closure document |
++
++## Gate-level progress is independent
++
++| Gate | Segment bar | Official |
++|---|---|---|
++| Finite Ingress | `██████░` | 6/7 |
++| Recovery | `█░` | 1/2 |
++| Native Serving | `██░` | 2/3 |
++| Native Inverse | `██████████░` | 10/11 |
++| Replication | `███░` | 3/4 |
++| Default Database | `░` | 0/1 |
++| SQLite ≤1.5× | `░` | 0/1 |
++
++## Current CONT772 correctness boundary
++
++For continued `(MaterializationId, RelExpr)` of distinct-source `Union(Bag)` with an old, already-persisted row-bearing causal 415, the new conservative preflight denies a candidate that loses all canonical historical capsules upon Physical change. It checks the old persisted source before generation mutation. This closes one bypass of existing continuity checks, **not** first-issuer trust or authenticity of a newly forged historical 415. Expanded row-bearing selective cut remains denied.
++
++## Planning and hard clock
++
++Focus R10 first issuer after the scoped fail-closed path; then new-class R09, R11 integration and R12. Stop work and tests at 24-minute hard wall clock and pack artifacts beforehand. Incomplete tests stay INCOMPLETE. No duplicate writers/WAL/fallback, no Legacy/Obsolete code edits.
++
++## CONT776 addition — retained full-base Carrier-authenticity slice
++
++At first publication of historical 415 for a two-distinct-source Bag Union, when the independently retained **full checkpoint-base** relation is `SharedRelationRows::is_carrier_owned()`, the durability preflight now verifies the event `(birth=base, relation, StableRowHandle(slot,generation), row)` against exactly one Carrier of that relation. It checks rank by handle, owner, source revision, original occurrence and exact encoded row, in addition to the existing base Bag multiplicity constraint. Rehashing the whole 415 cannot turn a different handle into a legitimate one.
++
++For base relations represented by legacy materialized rows, exact Carrier handle provenance is unavailable; the historical exact-row/Bag-count restriction remains the only established necessary condition. Previously detached capsules, arbitrary older base epochs, rowless checkpoints, arbitrary external B1 trait issuers, and general row-bearing selective 748 admission remain unproven. Do not promote R02.c, R10.g, R10.h or the official Recovery gate.
++
++Target regression `cont414_gamma_equivalent_union_preserves_historical_representative_after_source_delete` covers valid original Carrier row, rehashed forged handle rejection and production durability publication refusing the forged candidate before generation mutation. Full-suite outcomes are recorded independently in `evidence/CONT776_REGRESS_STATUS.tsv`.
+--- a/docs/status/pass653/SEGMENTED_PROGRESS.md
++++ b/docs/status/pass653/SEGMENTED_PROGRESS.md
+@@ -266,3 +266,7 @@
+ Original-epoch historical Bag Union 415 rows now receive a prepublication, store-owned full-checkpoint multiset-membership check when base birth epoch and stable Γ are available. A row from another relation with a valid rehashed 415 is denied. This does NOT prove exact native handle origin, other birth epochs, or detached capsules, and does not admit general row-bearing 748. R10 remains `■■■■■■◩□□`, R02/R05 unchanged, Recovery remains `█░` 1/2. Evidence: `CONT774_FIRST_BASE_ROW_RD.md` and `evidence/CONT774_REGRESS_STATUS.tsv`. Individual R01–R12 bars remain those named in `CONT772_R01_R12_SEGMENT_AUDIT.md`.
+ 
+ **CONT775 continuation (bounded):** read `docs/status/pass653/CONT775_FIRST_BIRTH_SCOPE_RD.md`, `CONT775_PLAN_AUDIT.md` and `reports/CONT775_REPORT.md`. At the first causal 416 publication from a retained full base B to a later revision under identical Γ, a row-bearing distinct Bag Union can no longer claim historical births outside revision B merely by passing a self-rehashed 415 audit. Previous already-persisted causal histories retain their own continuity rules. Exact StableRowHandle provenance, detached historical first issuers, row-bearing selective 748, its new SIGKILL matrix and R11/R12 **remain open**. Official Recovery 1/2 and seven gates unchanged. 24 minute hard stop; exactly ZIP + main MD + handoff.
++
++## CONT776 R02/R05/R10 partial proof
++
++`R02 ◩◩□□`, `R05 ◩◩◩□□`, `R10 ■■■■■■◩□□` unchanged. First historical `415` from a full Carrier-owned checkpoint base now receives exact relation/birth/StableRowHandle/row proof on the durability admission boundary. Legacy row-only bases and absent originals remain unproven. See `CONT776_R01_R12_SEGMENT_AUDIT.md`. Recovery remains `█░` 1/2.
+--- a/docs/status/pass653/WORK_ITEMS.tsv
++++ b/docs/status/pass653/WORK_ITEMS.tsv
+@@ -85,3 +85,4 @@
+ # CONT768 R01/R10 PARTIAL: persisted historical 415 shared-capsule immutability and same-revision 416 freeze; initial historical issuer provenance OPEN. Recovery 1/2. See CONT768_PLAN_AUDIT.md.
+ # CONT771 R01/R10 PARTIAL: per-id/query retained Union history guard across unrelated registration drift; initial 415 issuer OPEN, broad selective regression INCOMPLETE. Recovery 1/2. See CONT771_PLAN_AUDIT.md.
+ # CONT772 R10 PARTIAL: per-ID retained Union row-bearing candidate cannot silently vanish after source Physical change; full original 415 issuer and row-bearing 748 still open; see CONT772_PLAN_AUDIT.md / CONT772_R01_R12_SEGMENT_AUDIT.md. Recovery 1/2.
++# CONT776 R10 remains PARTIAL: full-base Carrier origin check binds historical source handle and row at first durability admission; older/legacy/rowless and row-bearing selective 748 still open.
+--- /dev/null
++++ b/docs/status/pass653/evidence/CONT776_CFMD_PROTOCOL_TEST_TAIL.log
+@@ -0,0 +1,95 @@
++    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
++...
++194 |     pub(crate) fn issue_source_relational_identity665(
++    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
++...
++204 |     pub(crate) fn certify_source_relational_identity665(
++    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
++
++warning: method `issue_certified_relational_identity665` is never used
++   --> crates/kernel-plan/src/runtime_impl/durable/source_relational_identity665.rs:221:19
++    |
++220 | impl DurableRuntime<kernel_revision::RowlessRevisionCandidate> {
++    | -------------------------------------------------------------- method in this implementation
++221 |     pub(crate) fn issue_certified_relational_identity665(
++    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
++
++warning: function `transpose_value_rows` is never used
++    --> crates/kernel-plan/src/recovery.rs:2536:4
++     |
++2536 | fn transpose_value_rows(
++     |    ^^^^^^^^^^^^^^^^^^^^
++
++warning: function `recovered_native_relation` is never used
++    --> crates/kernel-plan/src/recovery.rs:2554:4
++     |
++2554 | fn recovered_native_relation(
++     |    ^^^^^^^^^^^^^^^^^^^^^^^^^
++
++warning: `kernel-plan` (lib) generated 178 warnings (run `cargo fix --lib -p kernel-plan` to apply 14 suggestions)
++   Compiling cfmd-runtime v0.1.0 (/mnt/data/cfmd_cont776/crates/cfmd-runtime)
++warning: unused import: `crate::runtime::ReadContext`
++ --> crates/cfmd-runtime/src/entity.rs:1:5
++  |
++1 | use crate::runtime::ReadContext;
++  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
++  |
++  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
++
++warning: unused import: `crate::runtime::ReadContext`
++ --> crates/cfmd-runtime/src/watch.rs:1:5
++  |
++1 | use crate::runtime::ReadContext;
++  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
++
++warning: variable does not need to be mutable
++   --> crates/cfmd-runtime/src/runtime/source_ownership476.rs:386:13
++    |
++386 |         let mut closure = builder.finish484(initial.patch.database_identity)?;
++    |             ----^^^^^^^
++    |             |
++    |             help: remove this `mut`
++    |
++    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
++
++warning: unused variable: `model_delta`
++    --> crates/cfmd-runtime/src/runtime.rs:7558:31
++     |
++7558 |     let outcome = if let Some(model_delta) = &plan.model_delta {
++     |                               ^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_model_delta`
++     |
++     = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
++
++warning: method `visit_relation_rows` is never used
++   --> crates/cfmd-runtime/src/candidate.rs:950:19
++    |
++787 | impl Candidate {
++    | -------------- method in this implementation
++...
++950 |     pub(crate) fn visit_relation_rows(
++    |                   ^^^^^^^^^^^^^^^^^^^
++    |
++    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
++
++warning: fields `context` and `registry` are never read
++  --> crates/cfmd-runtime/src/compiled_i64_pair.rs:31:5
++   |
++29 | pub struct CompiledI64Pair {
++   |            --------------- fields in this struct
++30 |     cell: FusedI64PairCell,
++31 |     context: kernel_schema::SemanticContext,
++   |     ^^^^^^^
++32 |     registry: kernel_semantics::SemanticRegistry,
++   |     ^^^^^^^^
++   |
++   = note: `CompiledI64Pair` has a derived impl for the trait `Debug`, but this is intentionally ignored during dead code analysis
++
++warning: `cfmd-runtime` (lib) generated 6 warnings (run `cargo fix --lib -p cfmd-runtime` to apply 4 suggestions)
++   Compiling cfmd-protocol v0.1.0 (/mnt/data/cfmd_cont776/crates/cfmd-protocol)
++    Finished `test` profile [unoptimized + debuginfo] target(s) in 16.71s
++     Running unittests src/lib.rs (/mnt/data/cfmd770-target/debug/deps/cfmd_protocol-a83501e4bdb4f436)
++
++running 0 tests
++
++test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++
+--- /dev/null
++++ b/docs/status/pass653/evidence/CONT776_CFMD_RUNTIME_TEST_TAIL.log
+@@ -0,0 +1,95 @@
++test migration::tests::sum_widening_migration_is_durable_and_reopens_with_stable_variant_ids ... ok
++test migration::tests::validation_preserves_structured_transport_coordinate_diagnostic ... ok
++test migration::tests::validation_classifies_schema_owned_access_change_as_access_domain ... ok
++test ownership_closure::tests::cont426_physical_fixed_point_detach_deletes_last_owned_object ... ok
++test ownership_closure::tests::cont427_multilevel_physical_closure_is_one_normalized_commit_transition ... ok
++test compiled_i64_pair::tests::fused_fifo_churn_keeps_live_authorities_bounded ... ok
++test plan::cont486_plan_source_tests::plan_retains_physical_but_not_retired_full_revision ... ok
++test runtime::cont466_typed_rowless_public_owner_tests::cont611_public_single_file_native_open_reuses_existing_wal_authority ... ok
++test runtime::cont466_typed_rowless_public_owner_tests::cont611_public_native_recovery_audit_preserves_wal_epoch_and_retry ... ok
++test runtime::cont466_typed_rowless_public_owner_tests::cont611_native_single_file_genesis_plain_and_aes_preserve_wal_retry ... ok
++test runtime::cont466_typed_rowless_public_owner_tests::source_native_database_owns_rowless_runtime_through_reopen_and_replay ... ok
++test runtime::cont467_typed_pinned_read_context_tests::pinned_rowless_read_context_survives_fifo_commit_checkpoint_and_reopen ... ok
++test runtime::cont466_typed_rowless_public_owner_tests::source_native_public_query_and_exact_retry_preserve_bag_fifo ... ok
++test runtime::cont467_typed_pinned_read_context_tests::rowless_prepared_read_rejects_unauthorized_relation_and_preserves_source_schema ... ok
++test runtime::cont468_pinned_object_index_tests::common_prepared_execute_admits_full_and_rowless_without_routing ... ok
++test runtime::cont468_detached_reader_tests::detached_immutable_reader_does_not_retain_exclusive_durable_writer_lock ... ok
++test runtime::cont468_pinned_object_index_tests::object_lookup_requires_actual_authoritative_object_owner ... ok
++test runtime::cont466_typed_rowless_public_owner_tests::cont612_native_backup_restore_opens_exact_physical_owner_without_full_fallback ... ok
++test runtime::cont468_pinned_object_index_tests::typed_object_identity_postings_preserve_pinned_bag_fifo_across_checkpoint ... ok
++test runtime::cont487_rebase_physical_reader_survives_full_root_retirement ... ok
++test runtime::cont466_typed_rowless_public_owner_tests::cont613_native_issued_backup_retains_canonical_retry_and_fifo ... ok
++test runtime::cont500_legacy_plan_rowless_handoff_tests::legacy_plan_publishes_after_full_owner_handoff_without_full_lease ... ok
++test runtime::cont469_source_objects_tests::detached_typed_object_and_ref_many_are_pinned_to_one_physical_epoch ... ok
++test runtime::cont501_sealed_guarded_journal_tests::sealed_legacy_journal_preserves_guard_proofs_and_durable_identity ... ok
++test runtime::cont518_source_issued_object_effect_tests::cont521_generated_typed_scalar_journal_commits_on_rowless_owner ... ok
++test runtime::cont518_source_issued_object_effect_tests::cont524_both_standard_plan_formations_share_one_rowless_wal_without_checkpoint ... ok
++test runtime::cont518_source_issued_object_effect_tests::object_handoff_publishes_source_issued_effect_without_speculative_target ... ok
++test runtime::cont518_source_issued_object_effect_tests::sealed_unguarded_bag_journal_uses_same_source_issued_wal ... ok
++test runtime::cont519_standard_rowless_plan_tests::cont522_mirrored_field_cannot_rebind_one_physical_identity_to_another_owner ... ok
++test runtime::cont519_standard_rowless_plan_tests::cont520_source_certified_field_patch_uses_existing_nonrelation_authority ... ok
++test runtime::cont519_standard_rowless_plan_tests::explicit_model_plan_uses_standard_rowless_commit_and_recovers ... ok
++test runtime::cont519_standard_rowless_plan_tests::cont521_primitive_physical_field_publishes_without_shadow_field_authority ... ok
++test runtime::cont519_standard_rowless_plan_tests::cont522_mixed_mirrored_and_physical_only_fields_share_one_source_occurrence ... ok
++test runtime::cont519_standard_rowless_plan_tests::full_owner_field_patch_is_not_silently_accepted_by_rowless_admission ... ok
++test runtime::cont523_direct_full_owner_cutover_tests::cont523_no_double_writer_after_clone_blocks_cutover ... ok
++test runtime::cont523_direct_full_owner_cutover_tests::cont523_full_to_rowless_wal_replays_without_either_checkpoint ... ok
++test runtime::cont523_direct_full_owner_cutover_tests::cont523_object_lifecycle_wal_handoff_without_checkpoint ... ok
++test runtime::cont523_direct_full_owner_cutover_tests::cont523_full_owner_wal_tail_cutover_requires_no_full_checkpoint ... ok
++test runtime::cont603_hosted_retry_semantic_tests::committed_relation_intent_precedes_missing_formation_proof_and_rejects_semantic_alias ... ok
++test runtime::cont603_hosted_retry_semantic_tests::committed_relation_retry_survives_schema_migration_checkpoint_and_cold_reopen ... ok
++test runtime::cont615_native_migration_control_tests::cont616_query_transport_preflight_executes_on_pinned_bag_source ... ok
++test runtime::cont541_native_object_carrier_tests::removed_object_occurrence_comes_from_issued_p08_not_full_revision ... ok
++test runtime::cont540_exact_object_carrier_tests::object_carrier_rejects_foreign_pinned_physical_even_at_equal_revision ... ok
++test runtime::cont635_typed_native_builder_tests::native_builder_is_source_native_from_construction_through_reopen ... ok
++test runtime::cont636_public_recovered_prepare_tests::public_native_abort_retirement_preserves_reopen_and_reuses_txid ... ok
++test runtime::cont615_native_migration_control_tests::source_native_migration_plan_and_validation_match_full_without_revision_materialization ... ok
++test runtime::pass515_model_authority_tests::cont428_explicit_object_and_model_effect_use_rowless_composite_candidate ... ok
++test runtime::pass515_model_authority_tests::cont425_non_relation_lifecycle_candidate_validates_physical_source_without_full_target ... ok
++test runtime::pass515_model_authority_tests::cont428_bag_field_model_delta_preserves_candidate_commit_fifo ... ok
++test runtime::cont622_native_public_migration_tests::cont622_public_native_prepared_migration_commits_and_retries_after_bag_wal ... ok
++test runtime::pass515_model_authority_tests::cont428_gamma_equivalent_field_update_keeps_exact_physical_representative ... ok
++test runtime::pass515_model_authority_tests::cont431_future_guard_uses_source_issued_candidate_without_full_revision ... ok
++test runtime::pass515_model_authority_tests::cont429_gamma_equivalent_bag_rebase_cancels_representative_only ... ok
++test runtime::pass515_model_authority_tests::cont428_source_bound_field_and_model_delta_match_public_commit ... ok
++test runtime::pass515_model_authority_tests::cont498_adaptive_requirement_observations_are_physical_source_bound ... ok
++test runtime::pass515_model_authority_tests::cont431_stale_remote_intent_resolves_fifo_via_b1_physical_handles ... ok
++test runtime::pass515_model_authority_tests::cont502_future_scalar_set_identity_uses_exact_source_projection ... ok
++test runtime::pass515_model_authority_tests::cont499_source_typed_b1_identity_is_exact_unique_and_ambiguity_aware ... ok
++test runtime::pass515_model_authority_tests::cont502_nested_optional_identity_matches_exact_candidate ... ok
++test runtime::pass515_model_authority_tests::cont504_sparse_scoped_intent_stage_equals_full_revision_delta_bag_and_set ... ok
++test runtime::pass515_model_authority_tests::cont502_future_identity_b1_delta_matches_full_candidate_bag_and_scalar ... ok
++test runtime::pass638_physical_removal_laws::physical_bulk_delete_release_ab ... ignored, release-only R&D benchmark, not a correctness gate
++test runtime::pass515_model_authority_tests::stale_schema_aware_model_effect_requires_exact_current_world_model_authority ... ok
++test runtime::pass515_model_authority_tests::cont537_targetless_explicit_mixed_commit_preserves_retry_and_wal_reopen ... ok
++test runtime::pass643_real_gamma_append_tests::physical_delete_and_gamma_equivalent_replacement_never_claim_append_authority ... ok
++test runtime::prepared_read_footprint_regression::cached_footprint_rechecks_permissions_and_session_revocation ... ok
++test runtime::prepared_read_footprint_regression::prepared_and_clone_share_static_footprint_but_retain_live_result ... ok
++test runtime::rnd107_rooted_read_source_tests::rnd108_rooted_100k_performance_gate ... ignored
++test runtime::pass590_persistence_transition_tests::durable_volatile_durable_roundtrip_keeps_one_runtime_identity ... ok
++test runtime::rnd107_rooted_read_source_tests::rooted_snapshot_reader_matches_logical_reader_across_fifo_and_gamma ... ok
++test schema_model::admission_tests::bridged_object_and_owned_relationship_plan_require_exact_lifecycle_contract ... ok
++test schema_model::admission_tests::bridged_patch_authorization_uses_current_target_relation_field_coordinate ... ok
++test schema_model::admission_tests::cont151_historical_snapshot_keeps_old_client_language_after_cutover ... ok
++test schema_model::admission_tests::cont156_bag_occurrence_order_survives_two_epoch_migration_and_reopen ... ok
++test schema_model::admission_tests::cont505_scoped_queries_and_causal_reads_share_source_backed_world ... ok
++test schema_model::admission_tests::context_admission_keeps_schema_and_formation_root_atomic_across_migration ... ok
++test schema_model::admission_tests::explicit_old_contract_revision_uses_bridge_even_when_current_shape_still_binds ... ok
++test schema_model::admission_tests::post_cutover_old_contract_reads_current_world_through_retained_schema_bridge ... ok
++test schema_model::admission_tests::same_head_owned_relationship_plan_obeys_zero_hop_identity_law ... ok
++test schema_model::admission_tests::typed_context_rejects_wrong_full_source_with_matching_revision ... ok
++test security::tests::authorized_control_reaches_existing_protection_authority ... ok
++test security::tests::cont528_source_effect_covers_every_nonrelation_coordinate_and_denies_missing_rights ... ok
++test security::tests::model_coordinate_authority_is_exact_and_generic_write_does_not_cover_it ... ok
++test security::tests::protection_reconfigure_control_gate_precedes_provider_resolution ... ok
++test security::tests::publication_authority_holds_generation_stable_until_publish_finishes ... ok
++test security::tests::schema_access_cannot_mint_database_control_authority ... ok
++test runtime::pass643_real_gamma_append_tests::real_kernel_revision_append_certificate_matches_gamma_first_unused_oracle ... ok
++test source_candidate478::cont503_b1_admission_tests::cont503_empty_source_and_set_obey_same_indexed_admission ... ok
++test source_candidate478::cont503_b1_admission_tests::cont503_canonical_equivalence_does_not_replace_exact_physical_equality ... ok
++test schema_model::admission_tests::cont154_two_hop_partial_client_requires_exact_source_before_and_after_reopen ... ok
++test source_candidate478::cont503_b1_admission_tests::cont503_exact_bag_removal_and_cardinality_match_physical_fifo ... ok
++test runtime::pass638_physical_removal_laws::physical_first_unused_quota_is_exact_for_all_short_bag_traces ... ok
++
++test result: ok. 116 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 2.75s
++
+--- /dev/null
++++ b/docs/status/pass653/evidence/CONT776_KERNEL_DURABILITY_TEST_TAIL.log
+@@ -0,0 +1,95 @@
++
++running 1 test
++test store::tests::subprocess_kill_during_compaction_never_removes_active_generation ... ok
++
++running 1 test
++
++running 1 test
++
++running 1 test
++test store::tests::synchronous_checkpoint_freshness_failure_keeps_live_authority_at_published_generation ... ok
++test store::tests::synchronous_directory_checkpoints_use_only_current_chunked_representation ... ok
++test store::tests::unanchored_durable_to_volatile_is_in_place_and_preserves_head ... ok
++
++running 1 test
++
++running 1 test
++test store::tests::uncertain_historical_epoch_release_requires_recovery_and_does_not_resurrect_anchor ... ok
++
++running 1 test
++
++running 1 test
++
++running 1 test
++test store::tests::unpublished_checkpoint_failure_keeps_previous_authority_usable ... ok
++test store::tests::unpublished_historical_epoch_release_restores_anchor_in_memory ... ok
++
++running 1 test
++test store::tests::unpublished_orphan_generation_is_ignored_and_next_rotation_skips_it ... ok
++test store::tests::unsupported_highest_manifest_format_never_falls_back ... ok
++
++running 1 test
++
++running 1 test
++test store::tests::volatile_fence_repersistence_loses_stale_cas_and_poison_source_on_ambiguous_successor ... ok
++
++running 1 test
++test store::tests::subprocess_kill_at_every_single_file_compaction_boundary_reopens_plaintext_and_encrypted ... ok
++test store::tests::volatile_fence_repersists_exact_authority_and_reopens_new_durable_target ... ok
++test store::tests::volatile_migration_history_and_replication_promote_as_one_canonical_authority ... ok
++test store::tests::volatile_store_commits_through_canonical_authority_and_promotes_without_semantic_change ... ok
++test tests::borrowed_retry_projection_matches_owned_oracle_across_exact_variants ... ok
++test tests::client_intent_identity_survives_revision_recertification ... ok
++test tests::cont187_physical_prepare_authority_is_revision_bound_and_tamper_evident ... ok
++test store::tests::volatile_fence_repersistence_reconciles_cas_response_loss_and_preserves_safe_retry ... ok
++test tests::cont363_nonrelation_view_is_independent_of_unrelated_bag_payload_and_reversible ... ok
++test tests::cont391_full_revision_uses_single_canonical_target_payload ... ok
++test tests::cont391_schema_migration_marker_cannot_be_reinterpreted_as_full_revision ... ok
++test tests::cont438_single_persisted_transition_receipt_is_wal_bound_and_fail_closed ... ok
++test tests::cont453_cascade_origin_is_wal_bound_to_original_bag_intent_and_realized_delta ... ok
++test tests::cont454_carrier_only_cascade_origin_validates_wal_without_second_row_payload ... ok
++test tests::cont566_wal_remote_adoption_is_one_canonical_prepare_identity ... ok
++test tests::cont656_finite_issuer_mode_refuses_forged_non_carrier_and_historical_envelope ... ok
++test tests::cont718_row_local_preimage_codec_requires_permanent_retention ... ok
++test tests::cont723_joint_query_rowlocal_mode16_requires_complete_forever_witness ... ok
++test tests::crc32c_known_vector ... ok
++test tests::create_never_truncates_an_existing_wal ... ok
++test tests::duplicate_identical_prepare_and_commit_are_idempotent ... ok
++test tests::durable_prepare_without_commit_is_not_visible ... ok
++test tests::cont198_sparse_lifecycle_delta_preserves_untouched_parent_forests ... ok
++test tests::every_prefix_exposes_only_durable_commits ... ok
++test tests::file_open_recovered_truncates_safe_torn_tail_and_continues_lsn ... ok
++test tests::full_revision_prepare_payload_roundtrips_and_revalidates_target ... ok
++test tests::historical_lens_registry_tests::historical_restore_requires_exact_manifest_and_encoding_binding ... ok
++test tests::historical_lens_registry_tests::historical_value_restore_runs_exact_lens_chain_in_reverse ... ok
++test tests::hostile_declared_collection_length_does_not_drive_preallocation_past_payload ... ok
++test tests::every_single_bit_corruption_of_committed_stream_is_rejected ... ok
++test tests::ordered_model_delta_union_preserves_presence_and_canonical_coordinates ... ok
++test tests::pre_release_checkpoint_codec_versions_are_not_compatibility_surface ... ok
++test tests::pre_release_mutation_format_v2_is_rejected ... ok
++test store::tests::single_file_compaction_primitive_io_failure_matrix_reopens_plaintext_and_encrypted ... ok
++test tests::relation_rewrite_prepare_roundtrips_and_old_relation_data_format_is_rejected ... ok
++test tests::released_format_matrix_is_v1_read_write_only ... ok
++test tests::rnd114_physical_schema_binding_rejects_wrong_target_even_with_recomputed_digest ... ok
++test tests::scanner_distinguishes_short_garbage_tail_from_hidden_full_frame ... ok
++test tests::scanner_rejects_commit_whose_source_is_not_durable_head ... ok
++test tests::scanner_rejects_conflicting_duplicate_commit ... ok
++test tests::scanner_rejects_conflicting_duplicate_prepare ... ok
++test tests::scanner_rejects_non_monotone_lsn_even_with_valid_checksums ... ok
++test tests::scanner_rejects_same_target_transaction_reuse_with_different_delta ... ok
++test tests::scanner_rejects_transaction_id_reuse_for_different_prepare ... ok
++test tests::schema_migration_prepare_carries_program_not_target_snapshot ... ok
++test tests::shared_base_sparse_model_delta_is_exact_and_reversible ... ok
++test tests::value_codec_roundtrips_all_shapes ... ok
++test wal::recovery::rnd94_envelope_tests::envelope_frontier_accepts_sparse_monotonic_revision_ids ... ok
++test wal::recovery::rnd94_envelope_tests::envelope_frontier_preserves_exact_frame_commit_lineage ... ok
++test wal::recovery::rnd94_envelope_tests::envelope_frontier_rejects_corrupt_prepare_crc_and_torn_commit ... ok
++test wal::recovery::tests::exact_duplicate_prepares_share_one_recovery_owner ... ok
++test wal::recovery::tests::full_recovery_matches_sparse_and_rejects_regressive_authority ... ok
++test wal::recovery::tests::seeded_prepare_lsn_is_fail_closed_identity_not_overwrite_slot ... ok
++test tests::relation_data_intent_and_prepare_scale_with_delta_not_target_snapshot ... ok
++test tests::mixed_revision_intent_roundtrips_compactly_and_reconstructs_exact_target ... ok
++test store::tests::cont690_wide_early_source_survives_70_checkpoints_and_cold_reopen ... ok
++
++test result: ok. 437 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 42.78s
++
+--- /dev/null
++++ b/docs/status/pass653/evidence/CONT776_KERNEL_PLAN_TEST_TAIL.log
+@@ -0,0 +1,95 @@
++test tests::registered_gamma_materialization_owns_selected_state_across_publications ... ok
++test tests::reinstalling_physical_relation_invalidates_persisted_i64_index ... ok
++test tests::relation_only_prepare_forms_carrier_authority_without_materialization_consumer ... ok
++test tests::relation_removal_warms_and_maintains_internal_full_row_occurrence_atom ... ok
++test tests::relation_rewrite_prepare_preserves_intent_and_uses_existing_vmf_dtc_boundary ... ok
++test tests::resolved_leaf_delete_preserves_authoritative_scan_order ... ok
++test tests::retained_joint_mass_bootstraps_factor_program_without_row_seed ... ok
++test tests::retained_statistics_refine_cardinality_without_changing_i64_access_family ... ok
++test tests::revision_and_materialization_registry_commit_and_recover_atomically ... ok
++test tests::revision_bound_states_reject_legacy_mutation_and_accept_candidate_transition ... ok
++test tests::revision_prepare_is_invisible_until_sealed_publish ... ok
++test tests::revision_prepare_rejects_same_source_and_target_without_mutation ... ok
++test tests::rnd111_certified_gamma_leaf_apply_matches_exact_direct_source_fifo_and_physical_identity ... ok
++test tests::rnd112_exhaustive_gamma_partition_pages_are_bijective_to_one_direct_physical_owner ... ok
++test tests::rnd112_gamma_partition_handles_empty_and_set_cardinality ... ok
++test tests::rnd116_pinned_physical_reader_is_revision_bound_and_survives_publication ... ok
++test tests::rnd119_physical_cow_page_apply_is_source_bound_exact_and_bounded ... ok
++test tests::rnd120_free_page_frontier_is_bounded_across_growth_and_shrink ... ok
++test tests::rnd120_physical_root_metadata_and_pages_are_one_exact_transition ... ok
++test tests::rnd121_merkle_page_directory_is_source_bound_and_exact_after_cow_apply ... ok
++test tests::rnd_cont25_real_compiled_canonical_row_key_is_exact_and_encoding_independent ... ok
++test tests::rnd_cont35_connected_semantic_physical_delete_benchmark ... ignored, CONT35 in-memory derived prepare release benchmark, right DELETE
++test tests::rnd_cont72_registered_admission_benchmark ... ignored, CONT72 opt-in full registered Gamma/AntiJoin admission cost
++test tests::rnd_gamma_primary_dual_matched_benchmark ... ignored, release table-shaped blocker benchmark
++test tests::rnd_gamma_primary_runtime_pair_publication_and_rollback ... ok
++test tests::runtime_bootstrap_rejects_semantically_equal_bag_reordering ... ok
++test tests::runtime_bundle_clone_shares_large_persistent_directories ... ok
++test tests::runtime_observation_guard_classifies_prepared_transition_via_dtc ... ok
++test tests::runtime_observation_guard_is_root_lineage_bound ... ok
++test tests::runtime_readmission_preserves_existing_carrier_occurrence_namespace ... ok
++test tests::runtime_relation_base_witness_binds_rewrite_without_recanonicalizing_source_rows ... ok
++test tests::runtime_relation_transition_reuses_unchanged_bundle_directories ... ok
++test tests::runtime_relation_transition_updates_only_dependency_consumers ... ok
++test tests::seal_rejects_nonzero_candidate_violation_state_before_publication ... ok
++test tests::sealed_transition_drop_aborts_without_publication ... ok
++test tests::cont732_independent_forest_cohorts_seven_sigkill_boundaries ... ok
++test tests::semantic_context_change_is_rejected_without_publication ... ok
++test tests::semantic_fiber_carrier_build_and_delta_frontier_probe ... ignored, R&D microbenchmark: run explicitly when evaluating semantic-fiber physical profiles
++test tests::semantic_fiber_hostile_distribution_frontier_pass572 ... ignored, PASS572 hostile frontier probe across cardinality and composite-key distributions
++test tests::security_guard_dependency_is_sealed_with_residual_publication ... ok
++test tests::semantic_occurrence_physical_location_bridge_survives_bag_churn_and_readmission ... ok
++test tests::semantic_statistics_are_invalidated_by_gamma_change ... ok
++test tests::semantic_statistics_are_maintained_with_relation_delta ... ok
++test tests::semantic_statistics_publish_as_reconstructible_runtime_state ... ok
++test tests::sequential_transitions_carry_revision_and_stable_handles_forward ... ok
++test tests::stable_row_handles_survive_position_shifts_without_payload_aliasing ... ok
++test tests::stale_after_durable_prepare_leaves_only_uncommitted_wal_prepare ... ok
++test tests::stale_durable_layout_recipe_falls_back_without_blocking_logical_recovery ... ok
++test tests::semantic_fiber_profiles_expose_a_measured_retained_memory_frontier ... ok
++test tests::stale_durable_physical_recipe_never_blocks_logical_recovery ... ok
++test tests::storage_resolved_delta_updates_recursive_scan_without_semantic_relookup ... ok
++test tests::structural_gamma_quotient_factors_are_materialized_and_delta_maintained ... ok
++test tests::structural_observable_atom_drives_persisted_join_without_primitive_gate ... ok
++test tests::structural_top_k_with_ties_uses_semantic_order_class_not_physical_tie_break ... ok
++test tests::stale_observable_core_falls_back_to_exact_rebuild ... ok
++
++running 1 test
++test tests::supervisor_can_resume_deferred_recovery_without_reopen ... ok
++test tests::subprocess_commit_durable_before_publish_recovers_target_revision ... ok
++test tests::supervisor_recovers_fail_stopped_runtime_and_retries_same_transaction ... ok
++test tests::supervisor_reuses_bounded_physical_recovery_policy_on_reopen ... ok
++test tests::target_revision_state_must_match_logical_mutation_descriptor ... ok
++test tests::typed_algebraic_work_estimate_matches_logical_value_shape_without_row_materialization ... ok
++test tests::typed_batch_chain_preserves_logical_order_after_physical_swap_remove ... ok
++test tests::typed_batch_dag_keeps_join_filter_project_unmaterialized_until_output ... ok
++test tests::typed_difference_and_anti_join_use_native_stateful_producers ... ok
++test tests::typed_f64_top_k_producer_stays_columnar_until_project_boundary ... ok
++test tests::typed_f64_top_k_uses_bounded_semantic_frontier ... ok
++test tests::typed_filter_columns_stays_native_through_project_boundary ... ok
++test tests::typed_group_top_k_producer_chain_stays_columnar_until_final_output ... ok
++test tests::typed_i64_columnar_matches_generic_columnar_and_logical_reference ... ok
++test tests::typed_i64_columnar_rejects_non_i64_schema ... ok
++test tests::typed_i64_top_k_descending_selects_high_threshold_with_ties ... ok
++test tests::typed_set_difference_uses_native_support_subtraction ... ok
++test tests::typed_stateful_distinct_and_group_preserve_text_ci_semantics ... ok
++test tests::typed_stateful_distinct_consumes_batch_selection_without_full_input_rows ... ok
++test tests::typed_stateful_group_count_consumes_filtered_projected_batch_selection ... ok
++test tests::typed_stateful_group_exact_f64_sum_reads_only_group_key_and_aggregate_column ... ok
++test tests::typed_stateful_top_k_with_ties_sorts_positions_before_materializing_rows ... ok
++test tests::typed_text_group_producer_uses_primitive_canonical_keys ... ok
++test tests::typed_top_k_can_feed_group_without_row_materialization ... ok
++test tests::unified_observable_advisor_consumes_external_pressure_without_touching_manual_state ... ok
++test tests::unified_observable_advisor_uses_write_telemetry_and_retain_hysteresis ... ok
++test tests::supervisor_recovers_poisoned_reconstructible_runtime_from_durable_authority ... ok
++test tests::vmf_invariant_closure_certificate_is_zero_and_revision_bound ... ok
++test tests::volatile_historical_release_removes_durable_and_runtime_retention_together ... ok
++test tests::wal_core_replay_uses_relation_semantics_for_coarse_first_match_removal ... ok
++test tests::wal_tail_replays_observable_atom_core_before_rehydration ... ok
++
++running 1 test
++test tests::pinned_runtime_whole_root_census_uses_persistent_logical_delta_roots ... ok
++test tests::cont726_complex_mixed_mode16_seven_real_sigkill_checkpoint_and_compaction ... ok
++
++test result: ok. 898 passed; 0 failed; 71 ignored; 0 measured; 0 filtered out; finished in 48.42s
++
+--- /dev/null
++++ b/docs/status/pass653/evidence/CONT776_KERNEL_QUERY_TEST_TAIL.log
+@@ -0,0 +1,95 @@
++test relational_tests::long_lived_materialized_distinct_state_survives_sequential_model_changes ... ok
++test relational_tests::maintained_scan_shares_factorized_relation_occurrence_witness_without_recanonicalization ... ok
++test relational_tests::long_lived_materialized_project_state_survives_sequential_model_changes ... ok
++test relational_tests::materialized_f64_total_top_k_uses_order_index_across_hostile_values ... ok
++test relational_tests::materialized_global_group_count_preserves_empty_identity_row ... ok
++test relational_tests::materialized_group_applies_max_weight_without_expanding_multiplicity ... ok
++test relational_tests::materialized_exact_f64_group_state_matches_recompute_with_deletions ... ok
++test relational_tests::materialized_group_input_delta_rejects_malformed_or_underflowing_change_atomically ... ok
++test relational_tests::materialized_group_count_state_matches_recompute_across_sequential_changes ... ok
++test relational_tests::materialized_i64_count_fast_path_matches_recompute_sequentially ... ok
++test relational_tests::materialized_join_generic_preserves_ascii_ci_semantics ... ok
++test relational_tests::materialized_join_i64_delta_view_preserves_weighted_bilinear_cross_term ... ok
++test relational_tests::materialized_i64_top_k_matches_recompute_across_threshold_and_tie_changes ... ok
++test relational_tests::materialized_join_i64_two_sided_delta_matches_recompute_and_is_atomic ... ok
++test relational_tests::materialized_set_support_state_is_context_bound_and_atomic_on_error ... ok
++test relational_tests::materialized_set_support_state_updates_without_rebuilding_old_rows ... ok
++test relational_tests::materialized_support_state_matches_distinct_oracle_over_all_small_transitions ... ok
++test relational_tests::materialized_join_i64_duplicate_bucket_uses_stable_row_class_ids ... ok
++test relational_tests::materialized_support_state_matches_set_projection_oracle_over_all_small_transitions ... ok
++test relational_tests::materialized_top_k_generic_text_ordering_preserves_semantic_ties ... ok
++test relational_tests::materialized_top_k_i64_duplicate_bucket_resolves_stable_row_id ... ok
++test relational_tests::materialized_top_k_i64_rows_uses_universal_plan_commit_and_is_atomic ... ok
++test relational_tests::materialized_top_k_rejects_missing_removal_atomically ... ok
++test relational_tests::materialized_top_k_semantic_duplicate_order_bucket_resolves_stable_row_id ... ok
++test relational_tests::materialized_top_k_semantic_ordered_plan_failure_is_atomic ... ok
++test relational_tests::observation_guard_uses_dtc_for_exact_fiber_impact_and_keeps_oracle_parity ... ok
++test relational_tests::optimized_bag_project_cancels_projected_replacement_pairs ... ok
++test relation_state::historical_gamma_support::tests::compact_support_parity_and_inverse_on_bag_and_set ... ok
++test relational_tests::optimized_delta_matches_oracle_over_small_hostile_bag_state_space ... ok
++test relational_tests::optimized_distinct_matches_oracle_over_small_hostile_state_space ... ok
++test relational_tests::optimized_distinct_support_counts_survive_duplicate_removal ... ok
++test relational_tests::optimized_exact_f64_group_local_replay_matches_oracle ... ok
++test relational_tests::optimized_global_group_count_handles_empty_identity_transitions ... ok
++test relational_tests::optimized_group_count_local_replay_matches_oracle_across_group_birth_and_death ... ok
++test relational_tests::materialized_top_k_cached_boundary_matches_recompute_over_hostile_transitions ... ok
++test relational_tests::optimized_promote_to_bag_transports_input_delta ... ok
++test relational_tests::optimized_scan_filter_project_delta_matches_recompute_oracle ... ok
++test relational_tests::optimized_set_project_matches_oracle_over_small_support_state_space ... ok
++test relational_tests::optimized_set_project_uses_support_counts_when_projection_hides_a_removal ... ok
++test relational_tests::optimized_top_k_local_replay_matches_oracle_across_threshold_changes ... ok
++test relational_tests::owned_join_group_top_k_tree_matches_recompute_across_leaf_deltas ... ok
++test relational_tests::p484_observed_ofc_key_and_relation_envelope_do_not_replace_hidden_dtc_state ... ok
++test relational_tests::p485_causal_capsule_exposes_compact_source_occurrence_routing ... ok
++test relational_tests::p485_causal_capsule_keeps_one_payload_for_unrelated_revision_churn ... ok
++test relational_tests::p485_causal_capsule_reconstructs_hidden_join_state_without_query_replay ... ok
++test relational_tests::p489_identical_relational_semantics_form_one_shareable_maintained_state_class ... ok
++test relational_tests::p489_source_relation_and_revision_do_not_define_a_shareable_causal_state_class ... ok
++test relational_tests::pass55_canonical_relation_multiset_benchmark ... ignored, diagnostic benchmark; run explicitly in release mode
++test relational_tests::persistent_relation_row_iterators_have_exact_bidirectional_bag_lineage ... ok
++test relational_tests::prepared_occurrence_certificate_reuses_source_schema_authority ... ok
++test relational_tests::prepared_query_pins_full_semantic_context_not_only_revision_numbers ... ok
++test relational_tests::optimized_composed_set_distinct_join_promote_pipeline_matches_oracle ... ok
++test relational_tests::prepared_semantic_query_can_rebind_across_same_contract_implementation_upgrade ... ok
++test relational_tests::optimized_join_local_replay_matches_oracle_over_two_sided_state_space ... ok
++test relational_tests::project_bag_keeps_exact_coefficient_beyond_i64_as_one_atom ... ok
++test relational_tests::prepared_top_k_keeps_bound_ordering_execution_after_registry_replacement ... ok
++test relational_tests::project_bag_keeps_max_weight_compact_and_cancels_semantically ... ok
++test relational_tests::recursive_antijoin_matches_recompute_and_invalid_blocker_is_atomic ... ok
++test relational_tests::recursive_maintained_plan_supports_distinct_and_promote_to_bag ... ok
++test relational_tests::recursive_difference_matches_recompute_for_two_sided_transition ... ok
++test relational_tests::relation_delta_preparation_rejects_underdeclared_dynamic_footprint ... ok
++test relational_tests::relation_delta_indexed_apply_preserves_first_representative_and_row_order ... ok
++test relational_tests::recursive_maintained_plan_owns_nontrivial_join_group_top_k_tree ... ok
++test relational_tests::relational_bag_impact_detects_multiplicity_change ... ok
++test relational_tests::relation_delta_prepares_intent_bearing_gamma_rewrite_from_exact_endpoint ... ok
++test relational_tests::relational_bag_impact_ignores_physical_row_order ... ok
++test relational_tests::relational_impact_uses_bag_semantics_not_rust_row_representation ... ok
++test relational_tests::scan_preserves_set_semantics_from_schema ... ok
++test relational_tests::rnd89_canonical_action_stream_preserves_gamma_and_action_folding ... ok
++test relational_tests::set_support_tracks_exact_multiplicity_beyond_i64_without_expansion ... ok
++test relational_tests::storage_resolved_delta_keeps_source_binding_and_rejects_unrelated_context ... ok
++test relational_tests::storage_resolved_removal_rejects_handle_payload_mismatch ... ok
++test relational_tests::structural_and_primitive_group_uses_canonical_lookup_and_matches_recompute ... ok
++test relational_tests::structural_relation_rewrite_binds_gamma_base_not_host_representation ... ok
++test relational_tests::top_k_exact_ordered_measure_keeps_weight_beyond_i64_compact ... ok
++test relational_tests::top_k_rejects_ordering_with_wrong_semantic_domain_before_execution ... ok
++test relational_tests::structural_join_equivalence_uses_canonical_index_and_delta_matches_oracle ... ok
++test relational_tests::top_k_requires_ordering_congruent_with_relation_equality ... ok
++test relational_tests::top_k_with_ties_is_exact_without_observing_physical_row_order ... ok
++test relational_tests::typecheck_rejects_wrong_constant_type_on_empty_relation ... ok
++test relational_tests::typecheck_rejects_wrong_equality_even_for_empty_relation ... ok
++test relational_tests::zero_crossing_kernel_plans_without_mutating_and_commits_once ... ok
++test relational_tests::validated_frames_keep_same_relation_self_join_leaves_disjoint ... ok
++test scalar_query::migration_numeric_conversion_tests::i64_to_f64_is_exactly_typed_and_deterministic ... ok
++test scalar_query::migration_sum_widening_tests::sum_widening_preserves_variant_identity_and_payload_without_rewrite ... ok
++test scalar_query::migration_sum_widening_tests::sum_widening_rejects_removed_or_retyped_source_variant ... ok
++test support_transition_law709::tests::cont709_composition_requires_exact_hidden_support_not_equal_rows ... ok
++test support_transition_law709::tests::cont709_exact_support_actions_cross_u64_limbs ... ok
++test support_transition_law709::tests::cont709_nonmonotone_history_is_not_output_state_injective ... ok
++test support_transition_law709::tests::cont709_nonmonotone_support_action_exhaustive_small_masses ... ok
++test relational_tests::semantic_indexed_join_accepts_same_call_remove_insert_replacement ... ok
++test relation_state::cont45_first_brick::cont46_second_brick::cont48_delta_normal::cont49_composed::cont51_flat::tests::cont51_96_transitions_bag_set_exact_b1_parity ... ok
++
++test result: ok. 345 passed; 0 failed; 21 ignored; 0 measured; 0 filtered out; finished in 5.03s
++
+--- /dev/null
++++ b/docs/status/pass653/evidence/CONT776_REGRESS_STATUS.tsv
+@@ -0,0 +1,9 @@
++command	status	passed	ignored	failed
++Addressed `cont414` Carrier issuer	PASS	1	0	0
++kernel-plan	PASS	898	71	0
++kernel-durability	PASS	437	2	0
++kernel-query	PASS	345	21	0
++cfmd-runtime	PASS	116	4	0
++cfmd-protocol	PASS	0	0	0
++Row-bearing 7×2×3 SIGKILL	NOT RUN	—	—	—
++Selective integration matrix	NOT RUN	—	—	—
+--- /dev/null
++++ b/docs/status/pass653/evidence/CONT776_TARGET_TEST_TAIL.log
+@@ -0,0 +1,95 @@
++ 56 |     pub(crate) fn cont172_install_native_qcn_for_test(
++    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
++...
++152 |     pub(crate) fn cont166_install_native_quotient_for_test(
++    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
++
++warning: method `cont62_physical_source_identity_for_test` is never used
++   --> crates/kernel-plan/src/storage_impl/physical_store/capabilities.rs:755:19
++    |
++754 | impl PhysicalStore {
++    | ------------------ method in this implementation
++755 |     pub(crate) fn cont62_physical_source_identity_for_test(&self) -> Arc<()> {
++    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
++
++warning: associated function `build_from_durable_core` is never used
++  --> crates/kernel-plan/src/storage_impl/physical_indexes/observable_atom.rs:91:8
++   |
++13 | impl MaterializedObservableAtomState {
++   | ------------------------------------ associated function in this implementation
++...
++91 |     fn build_from_durable_core(
++   |        ^^^^^^^^^^^^^^^^^^^^^^^
++
++warning: function `pass652_diag_advisor_enabled` is never used
++ --> crates/kernel-plan/src/storage_impl/advisor_runtime/relation_delta.rs:1:4
++  |
++1 | fn pass652_diag_advisor_enabled() -> bool {
++  |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
++
++warning: function `plan_installed_relation_delta_with_handles` is never used
++   --> crates/kernel-plan/src/storage_impl/advisor_runtime/relation_delta.rs:123:4
++    |
++123 | fn plan_installed_relation_delta_with_handles(
++    |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
++
++warning: methods `restore_durable_physical187`, `restore_durable_physical_checkpoint188`, and `restore_durable_physical_relations188` are never used
++  --> crates/kernel-plan/src/runtime_impl/bundle/occurrence_location.rs:48:19
++   |
++42 | impl RuntimeRevisionBundle {
++   | -------------------------- methods in this implementation
++...
++48 |     pub(crate) fn restore_durable_physical187(
++   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^
++...
++62 |     pub(crate) fn restore_durable_physical_checkpoint188(
++   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
++...
++76 |     fn restore_durable_physical_relations188(
++   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
++
++warning: method `affected_materializations` is never used
++   --> crates/kernel-plan/src/runtime_impl/bundle/revision_build.rs:144:8
++    |
++  1 | impl RuntimeRevisionBundle {
++    | -------------------------- method in this implementation
++...
++144 |     fn affected_materializations(
++    |        ^^^^^^^^^^^^^^^^^^^^^^^^^
++
++warning: function `physical_object_field_coordinate435` is never used
++    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:1667:4
++     |
++1667 | fn physical_object_field_coordinate435(value: &Value) -> Value {
++     |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
++
++warning: field `births` is never read
++    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:5254:16
++     |
++5251 | pub(crate) struct ColdWritableSingleFileCheckpoint556 {
++     |                   ----------------------------------- field in this struct
++...
++5254 |     pub(crate) births: CheckpointCarrierOrigins382,
++     |                ^^^^^^
++
++warning: function `transpose_value_rows` is never used
++    --> crates/kernel-plan/src/recovery.rs:2536:4
++     |
++2536 | fn transpose_value_rows(
++     |    ^^^^^^^^^^^^^^^^^^^^
++
++warning: function `recovered_native_relation` is never used
++    --> crates/kernel-plan/src/recovery.rs:2554:4
++     |
++2554 | fn recovered_native_relation(
++     |    ^^^^^^^^^^^^^^^^^^^^^^^^^
++
++warning: `kernel-plan` (lib test) generated 80 warnings (run `cargo fix --lib -p kernel-plan --tests` to apply 29 suggestions)
++    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 09s
++     Running unittests src/lib.rs (/mnt/data/cfmd770-target/debug/deps/kernel_plan-4089329ef0680ad4)
++
++running 1 test
++test tests::cont414_gamma_equivalent_union_preserves_historical_representative_after_source_delete ... ok
++
++test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 968 filtered out; finished in 0.11s
++
+--- /dev/null
++++ b/reports/CONT776_REPORT.md
+@@ -0,0 +1,73 @@
++# CONT776 — Carrier-owned historical 415 first-issuer binding / PASS653
++
++## Authority and absolute timebox
++
++Source input is verified CONT775 ZIP, SHA-256 `454ac4e7626dbe528e6a1e9ad3316c261a903453d4ef11afb2b48df0b83475d6`. Read `PASS653_START_HERE.md`, `docs/status/pass653/GATE_RECOVERY.md`, `WORK_ITEMS.tsv`, the permanent `SEGMENTED_PROGRESS.md` and `docs/status/pass653/CONT776_R01_R12_SEGMENT_AUDIT.md`. Hard wall-clock limit **24 minutes total**, including artifacts, with unfinished tests explicitly recorded. GitHub and unused Legacy/Obsolete untouched.
++
++## Changed code, proof and boundaries
++
++The existing production preflight `DurableCausalCheckpoint416::certify_first_base_rows775` delegates to `certify_base_rows_with_first_issuance_policy775`. For a historical `Union(Scan(Bag a), Scan(Bag b))` event whose birth is the committed full base B, a Carrier-owned source relation now checks exact `(relation, birth revision, StableRowHandle, row)` from the base Carrier root before the existing Bag multiplicity consumption. The binary-search handle lookup uses the immutable Carrier root and creates no second provenance index. A forged handle with recomputed SHA-256 is rejected *before durable generation changes*.
++
++Only **retained, trusted full-base, Carrier-owned relations** obtain exact handle proof. Legacy materialized base rows still receive canonical row/relation/Bag-count admission; they lack a native occurrence-origin proof. The historical capsule may already be detached from head B1; absence of a genuine retained original Carrier cannot be silently replaced by a head re-evaluation. The base document is an existing durable checkpoint authority and is not a new WAL or alternate ledger. Arbitrary first-issuer input, rowless base, older epochs and row-bearing selective migration remain unadmitted.
++
++The old adversarial test expectation was updated to recognize the stronger provenance refusal that precedes the former Bag-count refusal. A new test creates a full base with genuine right-relation Carrier occurrence, checks acceptance of the original event and rejection of a rehashed handle, and verifies the public durable publisher returns a protocol error without changing generation.
++
++## Official PASS653 gates (unchanged)
++
++| Gate | Bar | Official |
++|---|---|---:|
++| Finite Ingress | `██████░` | 6/7 |
++| Recovery | `█░` | 1/2 |
++| Native Serving | `██░` | 2/3 |
++| Native Inverse | `██████████░` | 10/11 |
++| Replication | `███░` | 3/4 |
++| Default Database | `░` | 0/1 |
++| SQLite ≤1.5× | `░` | 0/1 |
++
++
++## Recovery individual work-item segments R01–R12
++
++`■` = evidenced in explicitly bounded scope; `◩` = partially evidenced; `□` = open. Individual segment meanings and their source evidence are preserved in the internal detailed segment audit. These are not subjective completion percentages.
++
++| Task | Segment bar | Registry | Remaining proof |
++|---|---|---|---|
++| R01 · Dependency admission | `◩◩◩◩□□` | PARTIAL | Foreign owner, remote and full Γ/Plan/Forest still open |
++| R02 · Trusted checkpoint | `◩◩□□` | PARTIAL | First issuer generally untrusted; new Carrier-owned base proof bounded |
++| R03 · Retry / shared epoch | `■■■■■◩` | PARTIAL | General mixed retry remains open |
++| R04 · Historical source closure | `■◩◩◩◩` | PARTIAL | Arbitrary raw historical sources, remote erasure open |
++| R05 · Independent oracle | `◩◩◩□□` | PARTIAL | Carrier base origin checked in limited first-issue class |
++| R06 · Atomic publisher | `■■■◩` | PARTIAL | Row-bearing selective publication not admitted |
++| R07 · Compaction | `◩◩◩□` | PARTIAL | Full reachability/remote non-resurrection open |
++| R08 · First bounded cut | `■■■■■` | SCOPED CLOSED | Original bounded slice only |
++| R09 · Selective SIGKILL | `■■■□` | PARTIAL | New row-bearing class still untested |
++| R10 · Expanded histories | `■■■■■■◩□□` | PARTIAL | Carrier-backed base proof extends g; h, i open |
++| R11 · Integration regression | `◩□□` | OPEN | All-class regression and crash matrix outstanding |
++| R12 · Closure certificate | `□□□□` | OPEN | Independent certificate absent |
++
++
++R00 audit `■`. The new case strengthens R02.c and R05.c evidence and **R10.g only**; no R10 segment is promoted. Recovery 1/2.
++
++## Executed test evidence
++
++| Command/suite | Status | Passed | Ignored | Failed |
++|---|---|---:|---:|---:|
++| Addressed `cont414` Carrier issuer | PASS | 1 | 0 | 0 |
++| kernel-plan | PASS | 898 | 71 | 0 |
++| kernel-durability | PASS | 437 | 2 | 0 |
++| kernel-query | PASS | 345 | 21 | 0 |
++| cfmd-runtime | PASS | 116 | 4 | 0 |
++| cfmd-protocol | PASS | 0 | 0 | 0 |
++| Row-bearing 7×2×3 SIGKILL | NOT RUN | — | — | — |
++| Selective integration matrix | NOT RUN | — | — | — |
++
++
++Completed non-overlapping library suites: **1796 PASS, 98 ignored**. The address-specific test is a subset of `kernel-plan --lib` when that suite completes; do not double count it. No new row-bearing SIGKILL evidence or general selective historical publication is claimed. Original logs and exact exit codes are retained in the ZIP.
++
++## Ordered remaining acceptance work
++
++1. **R02/R05/R10 first issuer:** independent committed B1/WAL birth proof for every eligible source, including earlier revisions and rowless checkpoints. Bind `(birth, relation, occurrence handle, canonical row)` with independent retained authority. Fail closed where unavailable.
++2. **R10.h:** admit a strictly certified row-bearing selective `748` without reconstructing historical values from current head. Maintain original 415 chronology and Γ/owner boundaries.
++3. **R09:** new row-bearing selective 7 checkpoint crash barriers × two expired-prefix cases × directory/plaintext/AES, with compaction, two cold opens, retry and frontier.
++4. **R11/R12:** full all-class regression and independently reproducible Recovery closure certificate. Gate counts advance only on exact evidence.
++
++No new fallback, WAL, second source of truth, or obsolete code modifications. The patch and provenance R&D note are inside the source ZIP.

@@ -1,0 +1,11 @@
+# CONT881 source-born output algebra (isolated R&D)
+
+This is an **executable reference algorithm**, not a second production publisher, source of truth, checkpoint format, or WAL. `kernel-plan::TypedColumnar` and the sole existing 415/416 publisher are unmodified by this crate.
+
+`PinnedSources` supplies physical occurrence identity `(relation, source_revision, slot, generation)` and the exact row. `Expr` applies Scan, FilterEqual, FilterColumns, Project, JoinEqual, and GroupCount. Every output carries both its output representation and the complete provenance of supporting source occurrences. A source-born `Project` keeps its input occurrence identity even when two output values compare equal. A Join has Cartesian composite lineage; GroupCount has the full multiset of supporting input lineages. `issue` creates an ordered image. `admit` independently recomputes full identity, representation and order from the pinned sources; image bytes, row equality, or a self-reported digest cannot authorize data.
+
+`output_delta` compares two pinned physical epochs by **full lineage plus representation**, preserving duplicates and making changed GroupCount support an explicit remove-and-insert. It is a full recomputation algorithm, not yet an O(Δ) production incremental operator. Tests cover malformed projection, repeated values, lost/duplicated/reordered events, ABA generation, stale source revision, composite Join, changed Group support, and source-born delta.
+
+Limitations: only exact local `I64`/Text equality, no semantic registry or SchemaBridge binding; no canonical equivalence/ordering modules; only Count aggregation; no durable image codec, historical preimages, authenticated committed-root binding or source-issued WAL on disk; no crash safety; no complexity bound suitable for large joins. **No general Project/Join/Group production gate is claimed.** The next integration must bind this algebra to the original semantic registry and published B1 authority, retain its composite lineage in the sole 415/416 publisher, and pass independent replay and RowLocal migration tests before enabling it.
+
+Run: `cargo test --offline --locked --manifest-path tools/cfmd_cont881_output_algebra/Cargo.toml` with Rust 1.100.0.

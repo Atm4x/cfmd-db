@@ -1,0 +1,926 @@
+[
+  {
+    "name": "check",
+    "stage": "intermediate",
+    "exit": "0",
+    "start": "2026-11-27T20:38:42Z",
+    "end": "2026-11-27T20:38:58Z",
+    "counts": [],
+    "log_sha256": "d6b251daa94dc5bbe18e4aafb1bb1fa477dd935c7a7ed56ab0862dabdf574f86",
+    "failures": []
+  },
+  {
+    "name": "witness",
+    "stage": "intermediate",
+    "exit": "0",
+    "start": "2026-11-27T20:38:58Z",
+    "end": "2026-11-27T20:39:18Z",
+    "counts": [
+      {
+        "pass": 14,
+        "fail": 0,
+        "skip": 1
+      },
+      {
+        "pass": 38,
+        "fail": 0,
+        "skip": 3
+      }
+    ],
+    "log_sha256": "4328838d6ff6b0dface3922b9cd14156813068e1bfca8ca3304f263c48b74d69",
+    "failures": []
+  },
+  {
+    "name": "gamma-check",
+    "stage": "intermediate",
+    "exit": "101",
+    "start": null,
+    "end": null,
+    "counts": [],
+    "log_sha256": "04d808276cd37073d549b0b5d418625a811077ff458901d4cb5951f640379528",
+    "failures": [
+      "error: could not compile `kernel-query` (lib) due to 1 previous error; 2 warnings emitted"
+    ]
+  },
+  {
+    "name": "gamma-check2",
+    "stage": "intermediate",
+    "exit": "0",
+    "start": null,
+    "end": null,
+    "counts": [],
+    "log_sha256": "f0f4f772645aeba537f74f2ed5413f066e56511f5c5ef8508001e6e1ccf836e7",
+    "failures": []
+  },
+  {
+    "name": "sealed-first",
+    "stage": "intermediate",
+    "exit": "101",
+    "start": null,
+    "end": null,
+    "counts": [],
+    "log_sha256": "881583d765b188dc3aa9d268c497f44f43f8ca4aff0259a6ec11561ebeecf8e8",
+    "failures": [
+      "error: could not compile `kernel-plan` (lib test) due to 1 previous error; 38 warnings emitted"
+    ]
+  },
+  {
+    "name": "sealed",
+    "stage": "intermediate",
+    "exit": "0",
+    "start": "2026-11-27T20:42:18Z",
+    "end": "2026-11-27T20:43:46Z",
+    "counts": [],
+    "log_sha256": "c015e208cba8358d485937b57c8a4b6a9dbc896072960ed02422adf19da14889",
+    "failures": []
+  },
+  {
+    "name": "actual-cont1099",
+    "stage": "intermediate",
+    "exit": "0",
+    "start": null,
+    "end": null,
+    "counts": [
+      {
+        "pass": 2,
+        "fail": 0,
+        "skip": 0
+      }
+    ],
+    "log_sha256": "9ea319f2a6402e93ea38428034c171ec57f6a41943afae7e6cd689531367e5dd",
+    "failures": []
+  },
+  {
+    "name": "kernel-cont1087",
+    "stage": "intermediate",
+    "exit": "0",
+    "start": "2026-11-27T20:43:47Z",
+    "end": "2026-11-27T20:43:48Z",
+    "counts": [
+      {
+        "pass": 3,
+        "fail": 0,
+        "skip": 0
+      }
+    ],
+    "log_sha256": "17792be06af33fdb5f0793a0848006e78fc68e367c38b02eae68836302dde4b8",
+    "failures": []
+  },
+  {
+    "name": "kernel-cont1089",
+    "stage": "intermediate",
+    "exit": "0",
+    "start": "2026-11-27T20:43:47Z",
+    "end": "2026-11-27T20:43:47Z",
+    "counts": [
+      {
+        "pass": 2,
+        "fail": 0,
+        "skip": 0
+      }
+    ],
+    "log_sha256": "ce9ee05743e6739c51996ba01ff4f8ca08080785f1487768fc3774053fc566d5",
+    "failures": []
+  },
+  {
+    "name": "kernel-cont1091",
+    "stage": "intermediate",
+    "exit": "0",
+    "start": "2026-11-27T20:44:36Z",
+    "end": "2026-11-27T20:44:37Z",
+    "counts": [
+      {
+        "pass": 2,
+        "fail": 0,
+        "skip": 0
+      }
+    ],
+    "log_sha256": "90676a7b1f0be28b3214a9994375917ee756ba6db77a4edf60b787b89538d82a",
+    "failures": []
+  },
+  {
+    "name": "kernel-cont1098",
+    "stage": "intermediate",
+    "exit": "0",
+    "start": "2026-11-27T20:44:37Z",
+    "end": "2026-11-27T20:44:38Z",
+    "counts": [
+      {
+        "pass": 2,
+        "fail": 0,
+        "skip": 0
+      }
+    ],
+    "log_sha256": "cadb0e4989482a9f0178c48b996f3c55cd93e53356283cc913e1c966eb58a8bc",
+    "failures": []
+  },
+  {
+    "name": "kernel-cont1099",
+    "stage": "intermediate",
+    "exit": "0",
+    "start": "2026-11-27T20:43:46Z",
+    "end": "2026-11-27T20:43:47Z",
+    "counts": [
+      {
+        "pass": 2,
+        "fail": 0,
+        "skip": 0
+      }
+    ],
+    "log_sha256": "8dd4b2563da8f9f7e6586c0fb28532c46c2f9f1305321473203a4c334c246383",
+    "failures": []
+  },
+  {
+    "name": "kernel-gamma",
+    "stage": "intermediate",
+    "exit": "0",
+    "start": "2026-11-27T20:44:10Z",
+    "end": "2026-11-27T20:44:32Z",
+    "counts": [
+      {
+        "pass": 82,
+        "fail": 0,
+        "skip": 8
+      }
+    ],
+    "log_sha256": "12705cb67d019e6f8c18bcc915fb7dbb1f8a19b33720bde99669b4ef5ffe9a77",
+    "failures": []
+  },
+  {
+    "name": "kernel-inverse",
+    "stage": "intermediate",
+    "exit": "0",
+    "start": "2026-11-27T20:44:32Z",
+    "end": "2026-11-27T20:44:36Z",
+    "counts": [
+      {
+        "pass": 36,
+        "fail": 0,
+        "skip": 0
+      }
+    ],
+    "log_sha256": "86e8351308a15692e623e0413b8c8eaaf3e207705764732ab807adf8ee41641a",
+    "failures": []
+  },
+  {
+    "name": "kernel-migration",
+    "stage": "intermediate",
+    "exit": "0",
+    "start": "2026-11-27T20:43:48Z",
+    "end": "2026-11-27T20:43:50Z",
+    "counts": [
+      {
+        "pass": 25,
+        "fail": 0,
+        "skip": 0
+      }
+    ],
+    "log_sha256": "1a81f9bfd329b7a4cea5cd031989585b1515b1a642ee27f19db1e3df69d17b38",
+    "failures": []
+  },
+  {
+    "name": "kernel-model_rule",
+    "stage": "intermediate",
+    "exit": "0",
+    "start": "2026-11-27T20:44:36Z",
+    "end": "2026-11-27T20:44:36Z",
+    "counts": [
+      {
+        "pass": 2,
+        "fail": 0,
+        "skip": 1
+      }
+    ],
+    "log_sha256": "ddc9375594deee2bb700f92284dcba781159ddd404cb275239b5ef74611e2e89",
+    "failures": []
+  },
+  {
+    "name": "kernel-retention",
+    "stage": "intermediate",
+    "exit": "0",
+    "start": "2026-11-27T20:44:36Z",
+    "end": "2026-11-27T20:44:36Z",
+    "counts": [
+      {
+        "pass": 15,
+        "fail": 0,
+        "skip": 2
+      }
+    ],
+    "log_sha256": "f0b6741b5fd2a4eb6ee4f122a52f03315f6bb33c73aebb44e06ad38a67583f9f",
+    "failures": []
+  },
+  {
+    "name": "kernel-rowlocal",
+    "stage": "intermediate",
+    "exit": "0",
+    "start": "2026-11-27T20:43:50Z",
+    "end": "2026-11-27T20:44:10Z",
+    "counts": [
+      {
+        "pass": 14,
+        "fail": 0,
+        "skip": 0
+      }
+    ],
+    "log_sha256": "c218e6852f2c0dba7fdd13b2c693edfa7c4286d776b33040f6f9b267e6ca16fb",
+    "failures": []
+  },
+  {
+    "name": "witness-final",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T20:44:38Z",
+    "end": "2026-11-27T20:44:50Z",
+    "counts": [
+      {
+        "pass": 15,
+        "fail": 0,
+        "skip": 1
+      },
+      {
+        "pass": 39,
+        "fail": 0,
+        "skip": 3
+      }
+    ],
+    "log_sha256": "4b1d7527cac5d7289b634b02dd939a3506792153e7c0eca0b43d1929060a54ad",
+    "failures": []
+  },
+  {
+    "name": "public",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T20:44:50Z",
+    "end": "2026-11-27T20:45:47Z",
+    "counts": [
+      {
+        "pass": 8,
+        "fail": 0,
+        "skip": 0
+      }
+    ],
+    "log_sha256": "0d87f802080872505ca254cc60d7bf251cc4e140af0583e5dfb24806047f5f09",
+    "failures": []
+  },
+  {
+    "name": "final-sealed",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T20:45:48Z",
+    "end": "2026-11-27T20:47:00Z",
+    "counts": [],
+    "log_sha256": "762cef6ccb72850f119b4141c89c5dedea4eb2cc20defaed4371895279d0a8cc",
+    "failures": []
+  },
+  {
+    "name": "final-cont1099",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T20:47:00Z",
+    "end": "2026-11-27T20:47:04Z",
+    "counts": [
+      {
+        "pass": 4,
+        "fail": 0,
+        "skip": 1
+      }
+    ],
+    "log_sha256": "3a894444e64ad07208058f07541dd5ba73e61dbe30531217778c7b33b2f9d272",
+    "failures": []
+  },
+  {
+    "name": "rule-scale4096",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T20:47:04Z",
+    "end": "2026-11-27T20:47:09Z",
+    "counts": [
+      {
+        "pass": 1,
+        "fail": 0,
+        "skip": 0
+      }
+    ],
+    "log_sha256": "3e11593e307fd0bbeaddd392b3374889a00116fd458ebbdec60aed305684ba6e",
+    "failures": []
+  },
+  {
+    "name": "rule-scale32768",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T20:47:09Z",
+    "end": "2026-11-27T20:47:22Z",
+    "counts": [
+      {
+        "pass": 1,
+        "fail": 0,
+        "skip": 0
+      }
+    ],
+    "log_sha256": "13b6df8e2170f8157aee1c83a540879d5058bcb5556971d432ec41aa00779df6",
+    "failures": []
+  },
+  {
+    "name": "final-audit",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T20:48:11Z",
+    "end": "2026-11-27T20:48:11Z",
+    "counts": [
+      {
+        "pass": 2,
+        "fail": 0,
+        "skip": 0
+      }
+    ],
+    "log_sha256": "7106891bc6ebcad9bc198533a57eed6a0eccc228286fb7541e6a175ed608db82",
+    "failures": []
+  },
+  {
+    "name": "final-cont1084",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T20:48:12Z",
+    "end": "2026-11-27T20:48:12Z",
+    "counts": [
+      {
+        "pass": 1,
+        "fail": 0,
+        "skip": 0
+      }
+    ],
+    "log_sha256": "5f5efec1b492a2981451e2e0343bd584be4d085311af11eb8e1174188b9e322f",
+    "failures": []
+  },
+  {
+    "name": "final-cont1087",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T20:47:22Z",
+    "end": "2026-11-27T20:47:23Z",
+    "counts": [
+      {
+        "pass": 3,
+        "fail": 0,
+        "skip": 0
+      }
+    ],
+    "log_sha256": "579732bed550cca3b5f4e24b22f71006f78e1e442fd496dc05d4b0b58d5cf36e",
+    "failures": []
+  },
+  {
+    "name": "final-cont1089",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T20:47:23Z",
+    "end": "2026-11-27T20:47:24Z",
+    "counts": [
+      {
+        "pass": 2,
+        "fail": 0,
+        "skip": 0
+      }
+    ],
+    "log_sha256": "5f25989d8df64140e34f8d1a80f8b1a16f6d43c753088e9223a00d4f9bfa613a",
+    "failures": []
+  },
+  {
+    "name": "final-cont1090",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T20:50:22Z",
+    "end": "2026-11-27T20:50:23Z",
+    "counts": [
+      {
+        "pass": 3,
+        "fail": 0,
+        "skip": 0
+      }
+    ],
+    "log_sha256": "993753c518b17dad27e73005e5a9b2da1e04ba1301b6b8b5a8df45aec200ba88",
+    "failures": []
+  },
+  {
+    "name": "final-cont1091",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T20:48:10Z",
+    "end": "2026-11-27T20:48:11Z",
+    "counts": [
+      {
+        "pass": 2,
+        "fail": 0,
+        "skip": 0
+      }
+    ],
+    "log_sha256": "270c61634cdf20beb97b03e32c8722ce48bd8b47287f60a4a74662783266c5f6",
+    "failures": []
+  },
+  {
+    "name": "final-cont1098",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T20:48:11Z",
+    "end": "2026-11-27T20:48:12Z",
+    "counts": [
+      {
+        "pass": 2,
+        "fail": 0,
+        "skip": 0
+      }
+    ],
+    "log_sha256": "b18ff63b0dff4a5c2bfacface7d4dc80ee5fbf0bb55ba259950a6997d2b3cc18",
+    "failures": []
+  },
+  {
+    "name": "final-cont1099-audit-all",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T20:52:21Z",
+    "end": "2026-11-27T20:52:30Z",
+    "counts": [
+      {
+        "pass": 6,
+        "fail": 0,
+        "skip": 1
+      }
+    ],
+    "log_sha256": "923d319a87ba8924c8225eef8eeee057261f51d561e97e3da4ae28cc6a716c88",
+    "failures": []
+  },
+  {
+    "name": "final-cont619",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T20:48:11Z",
+    "end": "2026-11-27T20:48:12Z",
+    "counts": [
+      {
+        "pass": 1,
+        "fail": 0,
+        "skip": 0
+      }
+    ],
+    "log_sha256": "e63b3aa9143341a3acc0b19fb8e65bdb6406701724739c3d1920308c91fd2240",
+    "failures": []
+  },
+  {
+    "name": "final-cont645",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T20:48:11Z",
+    "end": "2026-11-27T20:48:11Z",
+    "counts": [
+      {
+        "pass": 4,
+        "fail": 0,
+        "skip": 0
+      }
+    ],
+    "log_sha256": "cd8e6ae5a770921e156c21df5789d8ac9864d1eb18b929389fc857f27c7ebee9",
+    "failures": []
+  },
+  {
+    "name": "final-cont646",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T20:48:11Z",
+    "end": "2026-11-27T20:48:11Z",
+    "counts": [
+      {
+        "pass": 6,
+        "fail": 0,
+        "skip": 0
+      }
+    ],
+    "log_sha256": "74ed6222302e35d77c1bfb5e6c23c468d3e81b8c901885e049fdcc93f6ca488c",
+    "failures": []
+  },
+  {
+    "name": "final-cont723_joint_query_rowlocal_checkpoint_compaction_cold_provenance",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T20:48:12Z",
+    "end": "2026-11-27T20:48:15Z",
+    "counts": [
+      {
+        "pass": 1,
+        "fail": 0,
+        "skip": 0
+      }
+    ],
+    "log_sha256": "71122f571f74ca7c766656a8d9ad90a358166b8142b693d87dc45ef2ed0ac255",
+    "failures": []
+  },
+  {
+    "name": "final-crash-build",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T20:49:21Z",
+    "end": "2026-11-27T20:50:18Z",
+    "counts": [],
+    "log_sha256": "fa3855217eac8d2a54fbd1498250880ada690a8003173c67f3875579050f3cd9",
+    "failures": []
+  },
+  {
+    "name": "final-crash630",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T20:48:11Z",
+    "end": "2026-11-27T20:48:11Z",
+    "counts": [
+      {
+        "pass": 1,
+        "fail": 0,
+        "skip": 0
+      }
+    ],
+    "log_sha256": "21018dabe105a370ab500adfd96d20c41d347d6fe9bf558adf0eca7389ceed50",
+    "failures": []
+  },
+  {
+    "name": "final-debug-admission-1",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T20:50:23Z",
+    "end": "2026-11-27T20:50:24Z",
+    "counts": [],
+    "log_sha256": "b6daab4311fcad889d20740b0a4ef01dd8bb93ebaac0685f1a6c7d022bd49420",
+    "failures": []
+  },
+  {
+    "name": "final-debug-admission-16",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T20:50:24Z",
+    "end": "2026-11-27T20:50:25Z",
+    "counts": [],
+    "log_sha256": "a5dbe21daa825450559418bc74a5aaddab6d996e2cb99462df17f42ff707f518",
+    "failures": []
+  },
+  {
+    "name": "final-debug-admission-4",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T20:50:24Z",
+    "end": "2026-11-27T20:50:24Z",
+    "counts": [],
+    "log_sha256": "253676f42da965b1d999a08cc2ec78c373ec78989e21ced4917d80c6e92bf7ea",
+    "failures": []
+  },
+  {
+    "name": "final-debug-probe-build",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T20:50:22Z",
+    "end": "2026-11-27T20:50:23Z",
+    "counts": [],
+    "log_sha256": "46e1768cee86ed92b6d726e2cf035c784d283eed4f26bdb7902f2a7de79fb6d8",
+    "failures": []
+  },
+  {
+    "name": "final-durability-migration",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T20:53:52Z",
+    "end": "2026-11-27T20:53:54Z",
+    "counts": [
+      {
+        "pass": 22,
+        "fail": 0,
+        "skip": 0
+      }
+    ],
+    "log_sha256": "d72862506c6f74f19d379d05f1d622d51c1fc145e3adb5254321848e4a41f9c2",
+    "failures": []
+  },
+  {
+    "name": "final-durable-cont1096",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T20:54:25Z",
+    "end": "2026-11-27T20:54:27Z",
+    "counts": [
+      {
+        "pass": 1,
+        "fail": 0,
+        "skip": 0
+      }
+    ],
+    "log_sha256": "6bb9fe97e64cfbdda360070b909b2af17d646af4a2765bc908d5d7fb726a0c4f",
+    "failures": []
+  },
+  {
+    "name": "final-durable-cont1097",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T20:54:27Z",
+    "end": "2026-11-27T20:54:27Z",
+    "counts": [
+      {
+        "pass": 1,
+        "fail": 0,
+        "skip": 0
+      }
+    ],
+    "log_sha256": "5dee242c5114ce6d2eb65afb58ee6efa097706baea5e771386e158820ae721eb",
+    "failures": []
+  },
+  {
+    "name": "final-extent-crash",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T20:51:53Z",
+    "end": "2026-11-27T20:52:57Z",
+    "counts": [
+      {
+        "pass": 1,
+        "fail": 0,
+        "skip": 0
+      }
+    ],
+    "log_sha256": "f2f6bfbc4550b258a52d73ba38667264b8ca7667554b9d28f93d01c05c996905",
+    "failures": []
+  },
+  {
+    "name": "final-gamma",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T20:47:44Z",
+    "end": "2026-11-27T20:48:05Z",
+    "counts": [
+      {
+        "pass": 82,
+        "fail": 0,
+        "skip": 8
+      }
+    ],
+    "log_sha256": "a5718a41b7effafbf3a7cd14d4c2c78251ab21a8bde73628eb3faac755774bc8",
+    "failures": []
+  },
+  {
+    "name": "final-inverse",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T20:48:05Z",
+    "end": "2026-11-27T20:48:10Z",
+    "counts": [
+      {
+        "pass": 36,
+        "fail": 0,
+        "skip": 0
+      }
+    ],
+    "log_sha256": "ebbcffc6b6e28bce067dd2f45264d5ca27ce34bd02d55a437730e1325c12a74c",
+    "failures": []
+  },
+  {
+    "name": "final-migration",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T20:47:24Z",
+    "end": "2026-11-27T20:47:26Z",
+    "counts": [
+      {
+        "pass": 25,
+        "fail": 0,
+        "skip": 0
+      }
+    ],
+    "log_sha256": "2de3d90567102d033123f1e5ae99835ad00863535846be09cc9b000445efb53e",
+    "failures": []
+  },
+  {
+    "name": "final-model_rule",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T20:48:10Z",
+    "end": "2026-11-27T20:48:10Z",
+    "counts": [
+      {
+        "pass": 2,
+        "fail": 0,
+        "skip": 1
+      }
+    ],
+    "log_sha256": "3f1b6a3997c965454a9c6b7c90ee9d752d3582d9b0285c88f9f37f6d03fa6408",
+    "failures": []
+  },
+  {
+    "name": "final-park-crash-build",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T20:50:50Z",
+    "end": "2026-11-27T20:51:49Z",
+    "counts": [],
+    "log_sha256": "9787ef75c7762e2b52125c1671f84c0834481f084f9877a796bcb1e34eed539f",
+    "failures": []
+  },
+  {
+    "name": "final-park-crash",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T20:51:49Z",
+    "end": "2026-11-27T20:51:52Z",
+    "counts": [
+      {
+        "pass": 1,
+        "fail": 0,
+        "skip": 0
+      }
+    ],
+    "log_sha256": "949df781d6372cb19ed20ce229cdc913adefa2e11f7dfab4e349c7cdd0a3d70a",
+    "failures": []
+  },
+  {
+    "name": "final-replication",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T20:48:15Z",
+    "end": "2026-11-27T20:48:15Z",
+    "counts": [
+      {
+        "pass": 2,
+        "fail": 0,
+        "skip": 0
+      }
+    ],
+    "log_sha256": "3ff4f3ae437207a442db7010e0bd6a80349c8297ef98d2d9b78782b803d721b4",
+    "failures": []
+  },
+  {
+    "name": "final-retention",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T20:48:10Z",
+    "end": "2026-11-27T20:48:10Z",
+    "counts": [
+      {
+        "pass": 15,
+        "fail": 0,
+        "skip": 2
+      }
+    ],
+    "log_sha256": "9d4ea4ac87a0f6fcba61a0035a962876f61f8f848f2d4aad1851355a51c2f4f5",
+    "failures": []
+  },
+  {
+    "name": "final-rowlocal",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T20:47:26Z",
+    "end": "2026-11-27T20:47:44Z",
+    "counts": [
+      {
+        "pass": 14,
+        "fail": 0,
+        "skip": 0
+      }
+    ],
+    "log_sha256": "bcfec937cce117f264c838bfba3e2a272add94c5dacf742657817d8ef949576d",
+    "failures": []
+  },
+  {
+    "name": "final-rule-crash",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T20:50:18Z",
+    "end": "2026-11-27T20:50:19Z",
+    "counts": [
+      {
+        "pass": 1,
+        "fail": 0,
+        "skip": 0
+      }
+    ],
+    "log_sha256": "15605576e9a850c8912087d70b8f21af0527106a5ce1c2d04b3015875fa9baa4",
+    "failures": []
+  },
+  {
+    "name": "final-staged-integration",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T20:53:17Z",
+    "end": "2026-11-27T20:53:38Z",
+    "counts": [
+      {
+        "pass": 2,
+        "fail": 0,
+        "skip": 0
+      }
+    ],
+    "log_sha256": "77748bf0b0e37521d6bc2ecf70627cbdeabb8c9ddc9dd7564fbaee17c6f918ff",
+    "failures": []
+  },
+  {
+    "name": "final-check",
+    "stage": "final source",
+    "exit": "0",
+    "start": "2026-11-27T20:48:12Z",
+    "end": "2026-11-27T20:49:00Z",
+    "counts": [],
+    "log_sha256": "f11140f820445889ba3a9a4c30e77572fd80cfa49f5f98eeb2d5e11e463dd3d6",
+    "failures": []
+  },
+  {
+    "name": "release",
+    "stage": "final source",
+    "exit": "WALLCLOCK_CANCELLED",
+    "start": "2026-11-27T20:47:05Z",
+    "end": "2026-11-27T20:55:25Z",
+    "counts": [],
+    "log_sha256": "d08414643a6565b67c92c245a35c537767b478b630a6e37442911bb6b365f5ed",
+    "failures": []
+  },
+  {
+    "name": "admission-1",
+    "stage": "final source",
+    "exit": "NOT COMPLETED",
+    "start": null,
+    "end": null,
+    "counts": [],
+    "log_sha256": null,
+    "failures": []
+  },
+  {
+    "name": "admission-4",
+    "stage": "final source",
+    "exit": "NOT COMPLETED",
+    "start": null,
+    "end": null,
+    "counts": [],
+    "log_sha256": null,
+    "failures": []
+  },
+  {
+    "name": "admission-16",
+    "stage": "final source",
+    "exit": "NOT COMPLETED",
+    "start": null,
+    "end": null,
+    "counts": [],
+    "log_sha256": null,
+    "failures": []
+  },
+  {
+    "name": "sqlite-scalar",
+    "stage": "final source",
+    "exit": "NOT COMPLETED",
+    "start": null,
+    "end": null,
+    "counts": [],
+    "log_sha256": null,
+    "failures": []
+  },
+  {
+    "name": "sqlite-gamma",
+    "stage": "final source",
+    "exit": "NOT COMPLETED",
+    "start": null,
+    "end": null,
+    "counts": [],
+    "log_sha256": null,
+    "failures": []
+  }
+]

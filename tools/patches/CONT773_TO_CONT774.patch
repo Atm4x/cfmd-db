@@ -1,0 +1,411 @@
+--- /dev/null
++++ b/CONT774_NEXT_AGENT_PROMPT.md
+@@ -0,0 +1,9 @@
++# CONT774 → CONT775 — CFMD PASS653 handoff
++
++Input authority: `CFMD_PASS653_CONT774_SOURCE_ONLY_2026-11-05.zip` (verify SHA-256 supplied in `CONT774_REPORT_AND_PLAN_AUDIT.md`). Read permanent `PASS653_START_HERE.md`, `GATE_RECOVERY.md`, `WORK_ITEMS.tsv`, `SEGMENTED_PROGRESS.md`, current `reports/CONT774_REPORT.md`, `docs/status/pass653/CONT774_FIRST_BASE_ROW_RD.md`, and `evidence/CONT774_REGRESS_STATUS.tsv`. No GitHub, unused Legacy/Obsolete edits, new fallback, second WAL or source shadow.
++
++CONT774 added `DurableCausalCheckpoint416::certify_initial_base_rows774` and store preflight: under full original checkpoint base, identical Γ and later target, historical Union Bag capsules born at base must be exact source-relation row multiset members. A rehashed cross-relation historic row is rejected prior to generation change. This is only a **necessary check**, NOT first issuer authentication; other source epochs, handle spoofing and detached capsules are unproven. Do not promote R10 or Recovery. Validate exact test outcomes from current evidence. No novel row-bearing selective 748 or SIGKILL claim.
++
++Next R10 target: full authenticated source-native `(birth revision, relation, StableRowHandle, exact row)` proof from immutable committed WAL/B1, at the durable admission boundary; refuse unknown first sources rather than let a public trait certify itself. Preserve authenticated capsules across pruning and Γ transitions only with explicit source ownership. Then publish scoped row-bearing 748 with real directory/plain/AES, new 42 child SIGKILL, R11 matrix and R12 independent certificate. R01–R12 and seven official bars remain in tracker.
++
++Hard wall-clock **24 minutes including packaging**: reserve last 4 minutes for ZIP/patch/evidence/MD/handoff and stop unfinished tests. Deliver exactly 3 external files: source-only ZIP (internal patch, R&D/evidence), one MD with full report+plan audit and individual R01–R12 segmented bars, NEXT_AGENT_PROMPT.md.
+--- /dev/null
++++ b/CONT774_PLAN_AUDIT.md
+@@ -0,0 +1,67 @@
++# CONT774 — R10 first-issuance base-row necessary proof / PASS653 report and plan-audit
++
++## СЛЕДОВАТЬ ПЛАНАМ / FOLLOW PLANS
++
++Input authority: `CFMD_PASS653_CONT773_SOURCE_ONLY_2026-11-05.zip`, SHA-256 `4410a3393f41a29a61cfdc2f52967766f3f0408e6f2067723bdc114c175375ae` (verified). Follow `PASS653_START_HERE.md`, global seven-gate roadmap, `GATE_RECOVERY.md`, `WORK_ITEMS.tsv`, `SEGMENTED_PROGRESS.md`, `CONT772_R01_R12_SEGMENT_AUDIT.md`, and CONT773 handoff. Offline Rust 1.98.1, no GitHub, no unused Legacy/Obsolete changes. 24-minute hard cutoff includes test execution and artifact delivery; incomplete tests are explicitly `INCOMPLETE`.
++
++## ТЕКУЩИЙ ПЛАН / CURRENT PLAN
++
++R01/R02/R05/R10 — strengthen first historical row-bearing 415 admission with **store-owned full checkpoint base**, without trust in public `SourceIssuedCheckpointRows` callbacks or token. Retain existing atomic publication and WAL. Do not claim initial handle/provenance authenticity from row membership. Then resume exact `(revision, relation, handle, row)` native birth proof, inherited detached-capsule chain, row-bearing selective 748 and new 42-SIGKILL matrix, R11, R12.
++
++## ПРОГРЕСС / PROGRESS — scoped R10 necessary condition
++
++**Production** (`crates/kernel-durability/src/descriptor/causal_checkpoint416.rs`, `store/checkpoint_publication.rs`): `certify_initial_base_rows774` is invoked before causal generation publication, when the store retains a full checkpoint base and the target revision follows that base under unchanged semantic Γ. It independently reads source rows from that store-owned checkpoint. For each historical event whose birth revision equals the checkpoint base, the candidate must consume an exact, canonically encoded row from the event's **own** Bag relation, within the base's recorded multiplicity. It rejects a correctly rehashed but alien row. The verifier also requires a recognized valid row-free or row-bearing Union 415 image in this scoped mode. Checks happen before changing `physical_checkpoint`, `causal_checkpoint416` or generation.
++
++**Scope:** This is a **necessary condition**, not a complete origin certificate. The checkpoint's logical Bag values do not authenticate `StableRowHandle(slot,generation)` or event chronology against native B1; intermediate birth revisions, changed Γ, rowless checkpoints, detached capsules, prior materialization authenticity and a malicious first issuer remain unproven. The verifier returns 0 matched births when no compatible trusted full-base source is available, and makes no positive claim in that case. It does not admit any new row-bearing 748 class. Existing CONT770 `kernel-plan` pinned-B1 certificate remains separate. No new WAL, shadow catalog, fallback, publisher or generic SQL layer.
++
++**New adversarial test:** existing native B1 fixture with historic right-relation `"model"` and live left-relation `"Model"`. The correct historic image passes base-row membership; a fully rehashed `"MODEL"` misattributed to the right relation passes the prior format audit but fails the new base-row check. Also tests rejection through the actual `rotate_checkpoint_with_causal_output416` preflight with preserved generation. A test that only checks syntax or the image's own SHA is insufficient.
++
++## Seven official PASS653 gates (unchanged)
++
++| Gate | Segments | Official |
++|---|---|---:|
++| Finite Ingress | `██████░` | 6/7 |
++| Recovery | `█░` | 1/2 |
++| Native Serving | `██░` | 2/3 |
++| Native Inverse | `██████████░` | 10/11 |
++| Replication | `███░` | 3/4 |
++| Default Database | `░` | 0/1 |
++| SQLite ≤1.5× | `░` | 0/1 |
++
++## Individual segment bars, Recovery R01–R12
++
++`■` bounded proven obligation; `◩` partially proven; `□` open. Every symbol refers to an individually named obligation in `docs/status/pass653/CONT772_R01_R12_SEGMENT_AUDIT.md`; these are not numerical readiness percentages.
++
++| Work item | Individual segments | Registry | Remaining proof |
++|---|---|---|---|
++| R01 — Dependency admission | `◩◩◩◩□□` | PARTIAL | General owner/alias/Plan/Forest and remote/inverse closure |
++| R02 — Trusted checkpoint | `◩◩□□` | PARTIAL | Exact first native B1 handle issuer and universal bridge |
++| R03 — Retry/shared epoch | `■■■■■◩` | PARTIAL | General mixed-epoch idempotence |
++| R04 — Historical raw closure | `■◩◩◩◩` | PARTIAL | Full original source closure and remote erasure |
++| R05 — Independent oracle | `◩◩◩□□` | PARTIAL | Exact birth handles and global Γ/remote oracle |
++| R06 — Atomic publisher | `■■■◩` | PARTIAL | Full lawful causal histories not yet admitted |
++| R07 — Compaction | `◩◩◩□` | PARTIAL | General pinned/remote non-resurrection |
++| R08 — First bounded cut | `■■■■■` | SCOPED CLOSED | Completed only for first bounded directory slice |
++| R09 — Selective SIGKILL | `■■■□` | PARTIAL | Row-bearing new-class 7×2×3 crash matrix |
++| R10 — Expanded histories | `■■■■■■◩□□` | PARTIAL | First exact B1 issuer, detached capsules and general histories |
++| R11 — Integration regression | `◩□□` | OPEN | All-class and cross-gate matrix |
++| R12 — Closure certificate | `□□□□` | OPEN | Independent complete Recovery 2/2 signoff |
++
++R00 audit scope `■` DONE. Overall R00–R12: `■◩◩◩◩◩◩◩■◩◩□□`. R10 detailed `■■■■■■◩□□`; this CONT strengthens part of R10.g only — not a new closed segment. **Official Recovery remains 1/2.**
++
++## REGRESSION / exact command evidence
++
++| Command | Outcome | Passed | Ignored | Failed |
++|---|---|---:|---:|---:|
++| `cargo test -p kernel-plan --lib cont414_gamma_equivalent_union_preserves_historical_representative_after_source_delete` (final source) | PASS | 1 | 0 | 0 |
++| `kernel-durability --lib` full suite | NOT RUN | — | — | — |
++| `kernel-plan --lib` full suite | NOT RUN | — | — | — |
++| New class 42 SIGKILL | NOT RUN | — | — | — |
++
++Hard clock evidence: final directed test complete: **True**. No other current CONT774 suite result is claimed. First prior directed run on interim source also passed, but is excluded from final totals.
++
++Tests omitted or interrupted for the 24-minute deadline must not be counted as PASS. Previous CONT773 had 1335/73 completed but those counts are historical and not attributable to CONT774. See `docs/status/pass653/evidence/CONT774_REGRESS_STATUS.tsv` and test logs inside the archive.
++
++## Remaining architecture / next CONT
++
++R10 first arbitrary issuer still accepts a self-rehashed 415 when its source epoch predates the available full base or only a rowless archive exists. Store-owned logical row membership cannot certify B1 slot/generation. Next implement an independently verifiable committed native birth witness at source *admission time* rather than a public callback; reject unknown provenance, explicitly preserve authenticated detached capsules, and run real publisher/double-cold and dedicated SIGKILL only after lawful admission. R11/R12 remain OPEN. Hard clock 24 minutes, exactly three external files.
+--- a/PASS653_START_HERE.md
++++ b/PASS653_START_HERE.md
+@@ -88,3 +88,5 @@
+ 
+ 
+ **CONT773 update:** `CONT773_PLAN_AUDIT.md`, `docs/status/pass653/CONT773_R10_IDENTITY_RD.md`, and `reports/CONT773_REPORT.md` describe the retained row-bearing Union identity guard: same materialization ID cannot silently adopt changed query or Γ while relying on previously published historical 415. Bounded preflight only. First 415 issuer proof, genuine row-bearing 748 admission, R11/R12 remain open; Recovery 1/2. See individual R01–R12 bars in `SEGMENTED_PROGRESS.md`.
++
++**CONT774 continuation:** read `docs/status/pass653/CONT774_FIRST_BASE_ROW_RD.md`, `reports/CONT774_REPORT.md`, and `docs/status/pass653/evidence/CONT774_REGRESS_STATUS.tsv`. First historical 415 base-row membership is a necessary check only; no exact original B1 handle ownership certificate or new row-bearing selective publication. All seven gates and R01–R12 segments unchanged. Hard wall-clock 24 minutes. Deliver only full ZIP, consolidated MD and NEXT_AGENT_PROMPT.md.
+--- a/crates/kernel-durability/src/descriptor/causal_checkpoint416.rs
++++ b/crates/kernel-durability/src/descriptor/causal_checkpoint416.rs
+@@ -221,6 +221,98 @@
+         }
+         if historical_total == 0 { return Err("415 has no historical row capsules"); }
+         Ok(historical_total)
++    }
++
++    /// Necessary first-issuance check for historical Bag Union rows whose
++    /// birth epoch is the still-retained full logical checkpoint base. Every
++    /// such capsule consumes one exact row of the original relation's Bag;
++    /// duplicates cannot claim the same source row more often than it existed.
++    /// This does NOT authenticate occurrence handles or births from another
++    /// epoch, and is not sufficient to admit row-bearing selective retention.
++    pub fn certify_initial_base_rows774(
++        &self,
++        physical: &DurablePhysicalCheckpointImage,
++        specs: &[DurableMaterializationSpec],
++        base: &kernel_revision::Revision,
++        target: &kernel_revision::Revision,
++        registry: &kernel_semantics::SemanticRegistry,
++    ) -> Result<usize, &'static str> {
++        if self.revision != target.id() {
++            return Err("historical base proof revision differs from target");
++        }
++        if self.revision <= base.id() || base.semantic_context() != target.semantic_context() {
++            return Ok(0);
++        }
++        self.validate416(physical, specs)?;
++        let context = base.semantic_context();
++        let mut available = std::collections::BTreeMap::<(u128, Vec<u8>), usize>::new();
++        let mut checked = 0usize;
++        for spec in specs {
++            available.clear();
++            let Some([left, right]) = Self::rowfree_bag_union_sources765(&spec.query, context)
++            else { continue; };
++            let Some(image) = self.images.iter().find(|image| image.materialization == spec.id)
++            else { continue; };
++            let singleton = [spec.clone()];
++            let isolated = Self {
++                revision: self.revision,
++                schema_revision: self.schema_revision,
++                physical_digest: self.physical_digest,
++                images: vec![image.clone()],
++            };
++            if isolated.audit_rowbearing_bag_union766(
++                physical, &singleton, context, registry,
++            ).is_err() {
++                if isolated.certify_rowfree_bag_union765(
++                    physical, &singleton, context, registry,
++                ).is_ok() {
++                    continue;
++                }
++                return Err("first Bag Union image is neither valid historical nor row-free chronology");
++            }
++            for relation in [left, right] {
++                if let Some(rows) = base.state().model.relations.get_shared(&relation) {
++                    for row in rows.iter() {
++                        let payload = crate::encode_checkpoint_rows(&[row.to_vec()])
++                            .map_err(|_| "base Bag row has no canonical encoding")?;
++                        *available.entry((relation.raw(), payload)).or_default() += 1;
++                    }
++                }
++            }
++            let bytes = &image.bytes;
++            let count = usize::try_from(u64::from_le_bytes(
++                bytes[72..80].try_into().map_err(|_| "invalid historical count")?,
++            )).map_err(|_| "historical count overflow")?;
++            let mut position = 80usize;
++            let end = bytes.len() - 32;
++            for _ in 0..count {
++                let event = &bytes[position..position + 49];
++                position += 49;
++                if event[48] == 1 {
++                    let size = usize::try_from(u64::from_le_bytes(
++                        bytes[position..position + 8].try_into()
++                            .map_err(|_| "invalid capsule size")?,
++                    )).map_err(|_| "capsule size overflow")?;
++                    position += 8;
++                    let row_end = position.checked_add(size).ok_or("capsule offset overflow")?;
++                    if u64::from_le_bytes(event[24..32].try_into()
++                        .map_err(|_| "invalid birth revision")?) == base.id().raw() {
++                        let relation = u128::from_le_bytes(event[8..24].try_into()
++                            .map_err(|_| "invalid birth relation")?);
++                        let remaining = available.get_mut(&(relation, bytes[position..row_end].to_vec()))
++                            .ok_or("historical capsule is absent from committed base Bag")?;
++                        if *remaining == 0 {
++                            return Err("historical capsule exceeds committed base Bag multiplicity");
++                        }
++                        *remaining -= 1;
++                        checked += 1;
++                    }
++                    position = row_end;
++                }
++            }
++            if position != end { return Err("historical capsule cursor differs"); }
++        }
++        Ok(checked)
+     }
+ 
+     /// A persisted historical capsule that survives with the same causal
+--- a/crates/kernel-durability/src/store/checkpoint_publication.rs
++++ b/crates/kernel-durability/src/store/checkpoint_publication.rs
+@@ -245,6 +245,11 @@
+                 offset: 0,
+                 reason: "causal publication does not match the committed semantic revision",
+             });
++        }
++        if let Ok(base) = self.checkpoint.full() {
++            causal.certify_initial_base_rows774(
++                physical, materialization_specs, base, revision, &self.semantic_registry,
++            ).map_err(|reason| DurabilityError::Protocol { offset: 0, reason })?;
+         }
+         if self.causal_checkpoint416.is_some() && !self.backend.is_volatile() {
+             self.certify_persisted_causal_source767()?;
+--- a/crates/kernel-plan/src/test_parts/segment_02.rs
++++ b/crates/kernel-plan/src/test_parts/segment_02.rs
+@@ -12760,6 +12760,7 @@
+     let current = cell.snapshot().unwrap();
+     assert_eq!(current.materialization(id).unwrap().output_value(&context, &registry).unwrap(), replay);
+     assert_eq!(old.materialization(id).unwrap().output_value(&context, &registry).unwrap(), original);
++    let original_base_774 = old.revision().clone();
+     drop(old);
+     assert_eq!(cell.snapshot().unwrap().materialization(id).unwrap()
+         .output_value(&context, &registry).unwrap(), replay);
+@@ -12931,6 +12932,25 @@
+     assert_eq!(forged.audit_rowbearing_bag_union766(
+         &source_physical, &specs, &context, &registry,
+     ), Ok(1), "unkeyed SHA-256 is not a source-authentication signature");
++    assert_eq!(issued.certify_initial_base_rows774(
++        &source_physical, &specs, &original_base_774, source_root.revision(), &registry,
++    ), Ok(1), "original historical value belongs to the committed base Bag");
++    assert!(forged.certify_initial_base_rows774(
++        &source_physical, &specs, &original_base_774, source_root.revision(), &registry,
++    ).is_err(), "rehashed historical value cannot cross into another base relation");
++    let first_path_774 = durable_test_dir("cont774-first-base-row-admission");
++    let mut first_store_774 = kernel_durability::DurableRevisionStore::create(
++        &first_path_774, &original_base_774, &registry,
++    ).unwrap();
++    let first_generation_774 = first_store_774.generation();
++    assert!(matches!(first_store_774.rotate_checkpoint_with_causal_output416(
++        source_root.revision(), &specs, &[], &[], &source_physical, &forged,
++    ), Err(kernel_durability::DurabilityError::Protocol {
++        reason: "historical capsule is absent from committed base Bag", ..
++    })), "first publisher must reject the forged historical payload before generation changes");
++    assert_eq!(first_store_774.generation(), first_generation_774);
++    drop(first_store_774);
++    std::fs::remove_dir_all(&first_path_774).unwrap();
+     let mut wrong_birth_handle = issued.clone();
+     let bytes = &mut wrong_birth_handle.images[0].bytes;
+     let body_end = bytes.len() - 32;
+--- /dev/null
++++ b/docs/status/pass653/CONT774_FIRST_BASE_ROW_RD.md
+@@ -0,0 +1,11 @@
++# CONT774 R&D — first historical Bag-row base bound
++
++## Statement (necessary, not sufficient)
++
++Let `B` be the full committed checkpoint revision held by `DurableRevisionStore`, and let `C` be a later checkpoint under identical Γ. For a row-bearing distinct-source Bag Union causal image, define the multiset of historical capsule values indexed by `(source_relation, canonical_row)` restricted to events with `source_revision == B.id`. Every such multiset count cannot exceed the corresponding count in `B.state().model.relations`.
++
++Proof of necessity: each historical event from `B` names one source occurrence in the original Bag at the claimed relation. Deleting source rows or changing the head later cannot create more distinct birth occurrences from `B`. Row equality is exact canonical byte equality, not Γ equivalence or current-head recomputation. Thus an event claiming a row absent from its original relation or too many copies contradicts the source checkpoint. The preflight rejects it before any generation mutation.
++
++Counterexample proving insufficiency: a malicious caller can choose a different unused `StableRowHandle` in the same relation with the same row, recompute 415 SHA-256, and satisfy the multiset bound. Also events from a different epoch or capsules detached before this base are not proven by this lemma. Authentic first issuance requires the original source-native ordered B1 handle mapping tied to committed WAL/Physical, or an already authenticated persisted chain. No forgeable trait/token or digest-only shortcut suffices.
++
++Implementation: `certify_initial_base_rows774` uses base-row canonical encoding and a per-materialization multiplicity map; `rotate_checkpoint_with_causal_output_and_hook416` invokes it only against a store-owned full base before modifying state. Source and head Γ equality is required. This check is independent of external B1 callback claims but does not establish an authoritatively issued full 415 image.
+--- a/docs/status/pass653/SEGMENTED_PROGRESS.md
++++ b/docs/status/pass653/SEGMENTED_PROGRESS.md
+@@ -260,3 +260,7 @@
+ | R12 · Certificate | `□□□□` | OPEN |
+ 
+ Official Recovery: `█░` 1/2. First-issuer and general row-bearing selective publication remain open.
++
++## CONT774 — R10.g first historical base-row necessary bound
++
++Original-epoch historical Bag Union 415 rows now receive a prepublication, store-owned full-checkpoint multiset-membership check when base birth epoch and stable Γ are available. A row from another relation with a valid rehashed 415 is denied. This does NOT prove exact native handle origin, other birth epochs, or detached capsules, and does not admit general row-bearing 748. R10 remains `■■■■■■◩□□`, R02/R05 unchanged, Recovery remains `█░` 1/2. Evidence: `CONT774_FIRST_BASE_ROW_RD.md` and `evidence/CONT774_REGRESS_STATUS.tsv`. Individual R01–R12 bars remain those named in `CONT772_R01_R12_SEGMENT_AUDIT.md`.
+--- /dev/null
++++ b/docs/status/pass653/evidence/CONT774_DIRECTED_TEST_TAIL.log
+@@ -0,0 +1,65 @@
++   --> crates/kernel-plan/src/storage_impl/advisor_runtime/relation_delta.rs:123:4
++    |
++123 | fn plan_installed_relation_delta_with_handles(
++    |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
++
++warning: methods `restore_durable_physical187`, `restore_durable_physical_checkpoint188`, and `restore_durable_physical_relations188` are never used
++  --> crates/kernel-plan/src/runtime_impl/bundle/occurrence_location.rs:48:19
++   |
++42 | impl RuntimeRevisionBundle {
++   | -------------------------- methods in this implementation
++...
++48 |     pub(crate) fn restore_durable_physical187(
++   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^
++...
++62 |     pub(crate) fn restore_durable_physical_checkpoint188(
++   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
++...
++76 |     fn restore_durable_physical_relations188(
++   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
++
++warning: method `affected_materializations` is never used
++   --> crates/kernel-plan/src/runtime_impl/bundle/revision_build.rs:144:8
++    |
++  1 | impl RuntimeRevisionBundle {
++    | -------------------------- method in this implementation
++...
++144 |     fn affected_materializations(
++    |        ^^^^^^^^^^^^^^^^^^^^^^^^^
++
++warning: function `physical_object_field_coordinate435` is never used
++    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:1667:4
++     |
++1667 | fn physical_object_field_coordinate435(value: &Value) -> Value {
++     |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
++
++warning: field `births` is never read
++    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:5254:16
++     |
++5251 | pub(crate) struct ColdWritableSingleFileCheckpoint556 {
++     |                   ----------------------------------- field in this struct
++...
++5254 |     pub(crate) births: CheckpointCarrierOrigins382,
++     |                ^^^^^^
++
++warning: function `transpose_value_rows` is never used
++    --> crates/kernel-plan/src/recovery.rs:2536:4
++     |
++2536 | fn transpose_value_rows(
++     |    ^^^^^^^^^^^^^^^^^^^^
++
++warning: function `recovered_native_relation` is never used
++    --> crates/kernel-plan/src/recovery.rs:2554:4
++     |
++2554 | fn recovered_native_relation(
++     |    ^^^^^^^^^^^^^^^^^^^^^^^^^
++
++warning: `kernel-plan` (lib test) generated 80 warnings (run `cargo fix --lib -p kernel-plan --tests` to apply 29 suggestions)
++    Finished `test` profile [unoptimized + debuginfo] target(s) in 4m 43s
++     Running unittests src/lib.rs (/mnt/data/cfmd770-target/debug/deps/kernel_plan-4089329ef0680ad4)
++
++running 1 test
++test tests::cont414_gamma_equivalent_union_preserves_historical_representative_after_source_delete ... ok
++
++test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 968 filtered out; finished in 0.11s
++
+--- /dev/null
++++ b/docs/status/pass653/evidence/CONT774_REGRESS_STATUS.tsv
+@@ -0,0 +1,5 @@
++command	status	passed	ignored	failed
++directed cont414 final	PASS	1	0	0
++kernel-durability full	NOT RUN	—	—	—
++kernel-plan full	NOT RUN	—	—	—
++row-bearing SIGKILL	NOT RUN	—	—	—
+--- /dev/null
++++ b/reports/CONT774_REPORT.md
+@@ -0,0 +1,67 @@
++# CONT774 — R10 first-issuance base-row necessary proof / PASS653 report and plan-audit
++
++## СЛЕДОВАТЬ ПЛАНАМ / FOLLOW PLANS
++
++Input authority: `CFMD_PASS653_CONT773_SOURCE_ONLY_2026-11-05.zip`, SHA-256 `4410a3393f41a29a61cfdc2f52967766f3f0408e6f2067723bdc114c175375ae` (verified). Follow `PASS653_START_HERE.md`, global seven-gate roadmap, `GATE_RECOVERY.md`, `WORK_ITEMS.tsv`, `SEGMENTED_PROGRESS.md`, `CONT772_R01_R12_SEGMENT_AUDIT.md`, and CONT773 handoff. Offline Rust 1.98.1, no GitHub, no unused Legacy/Obsolete changes. 24-minute hard cutoff includes test execution and artifact delivery; incomplete tests are explicitly `INCOMPLETE`.
++
++## ТЕКУЩИЙ ПЛАН / CURRENT PLAN
++
++R01/R02/R05/R10 — strengthen first historical row-bearing 415 admission with **store-owned full checkpoint base**, without trust in public `SourceIssuedCheckpointRows` callbacks or token. Retain existing atomic publication and WAL. Do not claim initial handle/provenance authenticity from row membership. Then resume exact `(revision, relation, handle, row)` native birth proof, inherited detached-capsule chain, row-bearing selective 748 and new 42-SIGKILL matrix, R11, R12.
++
++## ПРОГРЕСС / PROGRESS — scoped R10 necessary condition
++
++**Production** (`crates/kernel-durability/src/descriptor/causal_checkpoint416.rs`, `store/checkpoint_publication.rs`): `certify_initial_base_rows774` is invoked before causal generation publication, when the store retains a full checkpoint base and the target revision follows that base under unchanged semantic Γ. It independently reads source rows from that store-owned checkpoint. For each historical event whose birth revision equals the checkpoint base, the candidate must consume an exact, canonically encoded row from the event's **own** Bag relation, within the base's recorded multiplicity. It rejects a correctly rehashed but alien row. The verifier also requires a recognized valid row-free or row-bearing Union 415 image in this scoped mode. Checks happen before changing `physical_checkpoint`, `causal_checkpoint416` or generation.
++
++**Scope:** This is a **necessary condition**, not a complete origin certificate. The checkpoint's logical Bag values do not authenticate `StableRowHandle(slot,generation)` or event chronology against native B1; intermediate birth revisions, changed Γ, rowless checkpoints, detached capsules, prior materialization authenticity and a malicious first issuer remain unproven. The verifier returns 0 matched births when no compatible trusted full-base source is available, and makes no positive claim in that case. It does not admit any new row-bearing 748 class. Existing CONT770 `kernel-plan` pinned-B1 certificate remains separate. No new WAL, shadow catalog, fallback, publisher or generic SQL layer.
++
++**New adversarial test:** existing native B1 fixture with historic right-relation `"model"` and live left-relation `"Model"`. The correct historic image passes base-row membership; a fully rehashed `"MODEL"` misattributed to the right relation passes the prior format audit but fails the new base-row check. Also tests rejection through the actual `rotate_checkpoint_with_causal_output416` preflight with preserved generation. A test that only checks syntax or the image's own SHA is insufficient.
++
++## Seven official PASS653 gates (unchanged)
++
++| Gate | Segments | Official |
++|---|---|---:|
++| Finite Ingress | `██████░` | 6/7 |
++| Recovery | `█░` | 1/2 |
++| Native Serving | `██░` | 2/3 |
++| Native Inverse | `██████████░` | 10/11 |
++| Replication | `███░` | 3/4 |
++| Default Database | `░` | 0/1 |
++| SQLite ≤1.5× | `░` | 0/1 |
++
++## Individual segment bars, Recovery R01–R12
++
++`■` bounded proven obligation; `◩` partially proven; `□` open. Every symbol refers to an individually named obligation in `docs/status/pass653/CONT772_R01_R12_SEGMENT_AUDIT.md`; these are not numerical readiness percentages.
++
++| Work item | Individual segments | Registry | Remaining proof |
++|---|---|---|---|
++| R01 — Dependency admission | `◩◩◩◩□□` | PARTIAL | General owner/alias/Plan/Forest and remote/inverse closure |
++| R02 — Trusted checkpoint | `◩◩□□` | PARTIAL | Exact first native B1 handle issuer and universal bridge |
++| R03 — Retry/shared epoch | `■■■■■◩` | PARTIAL | General mixed-epoch idempotence |
++| R04 — Historical raw closure | `■◩◩◩◩` | PARTIAL | Full original source closure and remote erasure |
++| R05 — Independent oracle | `◩◩◩□□` | PARTIAL | Exact birth handles and global Γ/remote oracle |
++| R06 — Atomic publisher | `■■■◩` | PARTIAL | Full lawful causal histories not yet admitted |
++| R07 — Compaction | `◩◩◩□` | PARTIAL | General pinned/remote non-resurrection |
++| R08 — First bounded cut | `■■■■■` | SCOPED CLOSED | Completed only for first bounded directory slice |
++| R09 — Selective SIGKILL | `■■■□` | PARTIAL | Row-bearing new-class 7×2×3 crash matrix |
++| R10 — Expanded histories | `■■■■■■◩□□` | PARTIAL | First exact B1 issuer, detached capsules and general histories |
++| R11 — Integration regression | `◩□□` | OPEN | All-class and cross-gate matrix |
++| R12 — Closure certificate | `□□□□` | OPEN | Independent complete Recovery 2/2 signoff |
++
++R00 audit scope `■` DONE. Overall R00–R12: `■◩◩◩◩◩◩◩■◩◩□□`. R10 detailed `■■■■■■◩□□`; this CONT strengthens part of R10.g only — not a new closed segment. **Official Recovery remains 1/2.**
++
++## REGRESSION / exact command evidence
++
++| Command | Outcome | Passed | Ignored | Failed |
++|---|---|---:|---:|---:|
++| `cargo test -p kernel-plan --lib cont414_gamma_equivalent_union_preserves_historical_representative_after_source_delete` (final source) | PASS | 1 | 0 | 0 |
++| `kernel-durability --lib` full suite | NOT RUN | — | — | — |
++| `kernel-plan --lib` full suite | NOT RUN | — | — | — |
++| New class 42 SIGKILL | NOT RUN | — | — | — |
++
++Hard clock evidence: final directed test complete: **True**. No other current CONT774 suite result is claimed. First prior directed run on interim source also passed, but is excluded from final totals.
++
++Tests omitted or interrupted for the 24-minute deadline must not be counted as PASS. Previous CONT773 had 1335/73 completed but those counts are historical and not attributable to CONT774. See `docs/status/pass653/evidence/CONT774_REGRESS_STATUS.tsv` and test logs inside the archive.
++
++## Remaining architecture / next CONT
++
++R10 first arbitrary issuer still accepts a self-rehashed 415 when its source epoch predates the available full base or only a rowless archive exists. Store-owned logical row membership cannot certify B1 slot/generation. Next implement an independently verifiable committed native birth witness at source *admission time* rather than a public callback; reject unknown provenance, explicitly preserve authenticated detached capsules, and run real publisher/double-cold and dedicated SIGKILL only after lawful admission. R11/R12 remain OPEN. Hard clock 24 minutes, exactly three external files.

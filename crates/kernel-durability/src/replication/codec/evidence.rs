@@ -4,11 +4,11 @@ use kernel_auth::{KeyId, Sha256Digest, sha256};
 use sha2::{Digest as _, Sha256};
 
 use super::super::{
-    ReplicaId, ReplicationAuthenticationReceipt, ReplicationClusterId,
-    ReplicationJointMembershipAck, ReplicationMembership, ReplicationMembershipVote,
-    ReplicationPeerAuthPolicy, ReplicationPeerEvidence, ReplicationQuorumLoss,
-    ReplicationRecoveryAck, ReplicationRecoveryCertificate, SignedReplicationPeerEvidence,
-    protocol,
+    ReplicaId, ReplicationAuthenticationReceipt, ReplicationCheckpointInstallAck828,
+    ReplicationClusterId, ReplicationJointMembershipAck, ReplicationSourceIssue834, ReplicationInstalledSource835, ReplicationHistoricalOwnerAck923, ReplicationMembership,
+    ReplicationMembershipVote, ReplicationPeerAuthPolicy, ReplicationPeerEvidence,
+    ReplicationQuorumLoss, ReplicationRecoveryAck, ReplicationRecoveryCertificate,
+    SignedReplicationPeerEvidence, protocol,
 };
 use super::effects::decode_replica_set;
 use super::votes::{
@@ -28,6 +28,12 @@ const EVIDENCE_MEMBERSHIP_VOTE: u8 = 4;
 const EVIDENCE_DECISION_VOTE: u8 = 5;
 const EVIDENCE_JOINT_MEMBERSHIP_ACK: u8 = 6;
 const EVIDENCE_RECOVERY_ACK: u8 = 7;
+const EVIDENCE_CHECKPOINT_INSTALL_ACK: u8 = 8;
+const EVIDENCE_SOURCE_ISSUE: u8 = 9;
+const EVIDENCE_INSTALLED_SOURCE: u8 = 10;
+const EVIDENCE_HISTORICAL_OWNER_ACK923: u8 = 11;
+const EVIDENCE_READER_CAPABILITY970: u8 = 12;
+const EVIDENCE_READER_RELEASE970: u8 = 13;
 
 pub(in crate::replication) fn encode_peer_evidence(
     evidence: &ReplicationPeerEvidence,
@@ -57,6 +63,42 @@ pub(in crate::replication) fn encode_peer_evidence(
             push_u64(&mut out, value.leader.raw());
             out.extend_from_slice(&value.next_membership_digest.0);
             (EVIDENCE_JOINT_MEMBERSHIP_ACK, out)
+        }
+        ReplicationPeerEvidence::CheckpointInstallAck(value) => (
+            EVIDENCE_CHECKPOINT_INSTALL_ACK,
+            encode_checkpoint_install_ack828(value),
+        ),
+        ReplicationPeerEvidence::SourceIssue(value) => (
+            EVIDENCE_SOURCE_ISSUE,
+            encode_source_issue834(value),
+        ),
+        ReplicationPeerEvidence::InstalledSource(value) => (
+            EVIDENCE_INSTALLED_SOURCE,
+            encode_installed_source835(value),
+        ),
+        ReplicationPeerEvidence::HistoricalOwnerAck923(value) => {
+            let mut bytes = encode_source_issue834(&value.source);
+            push_u64(&mut bytes, value.installer.raw());
+            bytes.extend_from_slice(&value.effect.0.to_le_bytes());
+            push_u64(&mut bytes, value.source_revision.raw());
+            push_u64(&mut bytes, value.target_revision.raw());
+            bytes.extend_from_slice(&value.transfer_digest.0);
+            (EVIDENCE_HISTORICAL_OWNER_ACK923, bytes)
+        },
+        ReplicationPeerEvidence::ReaderCapability970(value) => {
+            let mut bytes = encode_source_issue834(&value.source);
+            push_u64(&mut bytes, value.reader.raw());
+            bytes.extend_from_slice(&value.birth_commitment.0);
+            bytes.extend_from_slice(&value.capability_id.0);
+            (EVIDENCE_READER_CAPABILITY970, bytes)
+        }
+        ReplicationPeerEvidence::ReaderRelease970(value) => {
+            let mut bytes = encode_source_issue834(&value.admission.source);
+            push_u64(&mut bytes, value.admission.reader.raw());
+            bytes.extend_from_slice(&value.admission.birth_commitment.0);
+            bytes.extend_from_slice(&value.admission.capability_id.0);
+            bytes.extend_from_slice(&value.handoff_digest.0);
+            (EVIDENCE_READER_RELEASE970, bytes)
         }
         ReplicationPeerEvidence::RecoveryAck(value) => {
             validate_lock_summaries(&value.locks)?;
@@ -110,6 +152,42 @@ fn decode_peer_evidence(tag: u8, bytes: &[u8]) -> Result<ReplicationPeerEvidence
                 },
             ))
         }
+        EVIDENCE_CHECKPOINT_INSTALL_ACK => decode_checkpoint_install_ack828(bytes)
+            .map(ReplicationPeerEvidence::CheckpointInstallAck),
+        EVIDENCE_SOURCE_ISSUE => decode_source_issue834(bytes)
+            .map(ReplicationPeerEvidence::SourceIssue),
+        EVIDENCE_INSTALLED_SOURCE => decode_installed_source835(bytes)
+            .map(ReplicationPeerEvidence::InstalledSource),
+        EVIDENCE_HISTORICAL_OWNER_ACK923 => {
+            if bytes.len() != 248 { return Err("historical owner ACK length mismatch"); }
+            let source = decode_source_issue834(&bytes[..176])?;
+            let mut c = Cursor::new(&bytes[176..]);
+            let installer = ReplicaId::new(c.u64()?);
+            let effect = kernel_change::RevisionEffectId(c.u128()?);
+            let source_revision = kernel_types::RevisionId::new(c.u64()?);
+            let target_revision = kernel_types::RevisionId::new(c.u64()?);
+            let transfer_digest = Sha256Digest(c.take(32)?.try_into().map_err(|_| "ACK digest")?);
+            c.finish()?;
+            Ok(ReplicationPeerEvidence::HistoricalOwnerAck923(ReplicationHistoricalOwnerAck923 {
+                source, installer, effect, source_revision, target_revision, transfer_digest,
+            }))
+        },
+        EVIDENCE_READER_CAPABILITY970 | EVIDENCE_READER_RELEASE970 => {
+            let mut c = Cursor::new(bytes);
+            let source = decode_source_issue834(c.take(176)?)?;
+            let reader = ReplicaId::new(c.u64()?);
+            let birth_commitment = Sha256Digest(c.take(32)?.try_into().map_err(|_| "reader birth digest")?);
+            let capability_id = Sha256Digest(c.take(32)?.try_into().map_err(|_| "reader capability id")?);
+            let admission = super::super::ReplicationReaderCapability970 { reader, source, birth_commitment, capability_id };
+            if tag == EVIDENCE_READER_CAPABILITY970 {
+                c.finish()?;
+                Ok(ReplicationPeerEvidence::ReaderCapability970(admission))
+            } else {
+                let handoff_digest = Sha256Digest(c.take(32)?.try_into().map_err(|_| "reader handoff digest")?);
+                c.finish()?;
+                Ok(ReplicationPeerEvidence::ReaderRelease970(super::super::ReplicationReaderRelease970 { admission, handoff_digest }))
+            }
+        }
         EVIDENCE_RECOVERY_ACK => {
             let mut cursor = Cursor::new(bytes);
             let value = ReplicationRecoveryAck {
@@ -135,7 +213,7 @@ fn recovery_ack_payload_len(ack: &ReplicationRecoveryAck) -> Result<usize, Durab
         .checked_add(
             ack.locks
                 .len()
-                .checked_mul(32)
+                .checked_mul(64)
                 .ok_or(CodecError::LengthOverflow)?,
         )
         .ok_or(CodecError::LengthOverflow.into())
@@ -191,6 +269,7 @@ fn update_recovery_ack_payload(hasher: &mut Sha256, ack: &ReplicationRecoveryAck
         hasher.update(lock.position.to_le_bytes());
         hasher.update(lock.term.to_le_bytes());
         hasher.update(lock.effect.0.to_le_bytes());
+        hasher.update(lock.effect_digest.0);
     }
 }
 
@@ -466,4 +545,112 @@ pub(in crate::replication) fn validate_acknowledgements(
         return Err(protocol(insufficient_reason));
     }
     Ok(())
+}
+
+pub(in crate::replication) fn encode_source_issue834(value: &ReplicationSourceIssue834) -> Vec<u8> {
+    let mut out = Vec::with_capacity(168);
+    push_u64(&mut out, value.origin.raw());
+    out.extend_from_slice(&value.branch.raw().to_le_bytes());
+    push_u64(&mut out, value.membership_epoch);
+    push_u64(&mut out, value.source_generation);
+    push_u64(&mut out, value.checkpoint_revision.raw());
+    out.extend_from_slice(&value.manifest_root.0);
+    out.extend_from_slice(&value.semantic_digest.0);
+    out.extend_from_slice(&value.physical_digest.0);
+    out.extend_from_slice(&value.retained_suffix_digest.0);
+    out
+}
+
+pub(in crate::replication) fn decode_source_issue834(bytes: &[u8]) -> Result<ReplicationSourceIssue834, &'static str> {
+    let mut c = Cursor::new(bytes);
+    let origin = ReplicaId::new(c.u64()?);
+    let branch = super::super::ReplicationBranchId::new(c.u128()?);
+    let membership_epoch = c.u64()?;
+    let source_generation = c.u64()?;
+    let checkpoint_revision = kernel_types::RevisionId::new(c.u64()?);
+    let mut digest = || -> Result<Sha256Digest, &'static str> {
+        Ok(Sha256Digest(c.take(32)?.try_into().map_err(|_| "source issue digest decode")?))
+    };
+    let manifest_root = digest()?;
+    let semantic_digest = digest()?;
+    let physical_digest = digest()?;
+    let retained_suffix_digest = digest()?;
+    c.finish()?;
+    Ok(ReplicationSourceIssue834 { origin, branch, membership_epoch, source_generation,
+        checkpoint_revision, manifest_root, semantic_digest, physical_digest, retained_suffix_digest })
+}
+
+pub(in crate::replication) fn encode_installed_source835(value: &ReplicationInstalledSource835) -> Vec<u8> {
+    let mut out = Vec::with_capacity(192);
+    push_u64(&mut out, value.installer.raw());
+    out.extend_from_slice(&encode_source_issue834(&value.source));
+    push_u64(&mut out, value.retention_floor.raw());
+    out
+}
+
+pub(in crate::replication) fn decode_installed_source835(bytes: &[u8]) -> Result<ReplicationInstalledSource835, &'static str> {
+    if bytes.len() != 192 { return Err("installed source payload length mismatch"); }
+    let mut c = Cursor::new(bytes);
+    let installer = ReplicaId::new(c.u64()?);
+    let source = decode_source_issue834(c.take(176)?)?;
+    let retention_floor = kernel_types::RevisionId::new(c.u64()?);
+    c.finish()?;
+    Ok(ReplicationInstalledSource835 { installer, source, retention_floor })
+}
+
+/// Canonical source-authenticated payload, reused unchanged by journal and
+/// semantic authority-carrier replay (no second ownership or encoding).
+pub(in crate::replication) fn encode_checkpoint_install_ack828(
+    ack: &ReplicationCheckpointInstallAck828,
+) -> Vec<u8> {
+    let mut out = Vec::with_capacity(136);
+    push_u64(&mut out, ack.voter.raw());
+    push_u64(&mut out, ack.membership_epoch);
+    push_u64(&mut out, ack.source_generation);
+    push_u64(&mut out, ack.checkpoint_revision.raw());
+    push_u64(&mut out, ack.retention_floor.raw());
+    out.extend_from_slice(&ack.semantic_digest.0);
+    out.extend_from_slice(&ack.physical_digest.0);
+    out.extend_from_slice(&ack.retained_suffix_digest.0);
+    out
+}
+
+pub(in crate::replication) fn decode_checkpoint_install_ack828(
+    bytes: &[u8],
+) -> Result<ReplicationCheckpointInstallAck828, &'static str> {
+    let mut cursor = Cursor::new(bytes);
+    let voter = ReplicaId::new(cursor.u64()?);
+    let membership_epoch = cursor.u64()?;
+    let source_generation = cursor.u64()?;
+    let checkpoint_revision = kernel_types::RevisionId::new(cursor.u64()?);
+    let retention_floor = kernel_types::RevisionId::new(cursor.u64()?);
+    let semantic_digest = Sha256Digest(
+        cursor
+            .take(32)?
+            .try_into()
+            .map_err(|_| "semantic digest decode")?,
+    );
+    let physical_digest = Sha256Digest(
+        cursor
+            .take(32)?
+            .try_into()
+            .map_err(|_| "physical digest decode")?,
+    );
+    let retained_suffix_digest = Sha256Digest(
+        cursor
+            .take(32)?
+            .try_into()
+            .map_err(|_| "suffix digest decode")?,
+    );
+    cursor.finish()?;
+    Ok(ReplicationCheckpointInstallAck828 {
+        voter,
+        membership_epoch,
+        source_generation,
+        checkpoint_revision,
+        retention_floor,
+        semantic_digest,
+        physical_digest,
+        retained_suffix_digest,
+    })
 }

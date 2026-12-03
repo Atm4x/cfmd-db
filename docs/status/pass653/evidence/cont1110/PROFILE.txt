@@ -1,0 +1,7 @@
+CFMD_ALLOC_PHASES=1 CFMD_HISTORY1055_AUDIT=1; debug nine durable fixtures. First nonzero sample per phase/domain; not whole-process allocations or p99.
+CONT1055_ALLOC_DOMAIN phase=cont1110_issue_delete_order domain=metadata elapsed_ns=13532 alloc=1 grow=0 shrink=0 free=0 requested=384 adopted=0 live_before=40 live_after=424 peak_absolute=262144 failures=0
+CONT1055_ALLOC_DOMAIN phase=cont1110_sparse_restore_order domain=history elapsed_ns=28380 alloc=1 grow=0 shrink=0 free=0 requested=80 adopted=0 live_before=508 live_after=588 peak_absolute=588 failures=0
+CONT1055_ALLOC_DOMAIN phase=cont1110_sparse_restore_order domain=history_scratch elapsed_ns=28380 alloc=4 grow=0 shrink=0 free=4 requested=328 adopted=0 live_before=264 live_after=264 peak_absolute=712 failures=0
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:18.20
+	Maximum resident set size (kbytes): 61464
+	Exit status: 0

@@ -1,0 +1,494 @@
+{
+  "check1106a": {
+    "exit": 0,
+    "tests": [],
+    "markers": [],
+    "failures": [],
+    "registered_ok": 0
+  },
+  "check1106b": {
+    "exit": 0,
+    "tests": [],
+    "markers": [],
+    "failures": [],
+    "registered_ok": 0
+  },
+  "query1106b": {
+    "exit": 101,
+    "tests": [
+      [
+        370,
+        1,
+        21
+      ]
+    ],
+    "markers": [],
+    "failures": [
+      "test relation_state::borrowed_certification_tests::cont1040_class_owner_is_shared_across_builders_and_deltas ... FAILED",
+      "thread 'relation_state::borrowed_certification_tests::cont1040_class_owner_is_shared_across_builders_and_deltas' (25715) panicked at crates/kernel-query/src/relation_state/borrowed_certification_tests.rs:1679:5:",
+      "error: test failed, to rerun pass `-p kernel-query --lib`"
+    ],
+    "registered_ok": 370
+  },
+  "query1106c": {
+    "exit": 0,
+    "tests": [
+      [
+        371,
+        0,
+        21
+      ]
+    ],
+    "markers": [],
+    "failures": [],
+    "registered_ok": 371
+  },
+  "private1106": {
+    "exit": 0,
+    "tests": [
+      [
+        1,
+        0,
+        0
+      ]
+    ],
+    "markers": [
+      "test direct_relation_root::cont1106_private_placement_tests::cont1106_private_graph_stable_placement_and_cold_fifo ... CONT1106_PRIVATE_PLACEMENT,transitions=210,middle=74,moves=20,removals=132,PASS"
+    ],
+    "failures": [],
+    "registered_ok": 0
+  },
+  "active1106": {
+    "exit": 0,
+    "tests": [
+      [
+        1,
+        0,
+        0
+      ]
+    ],
+    "markers": [
+      "test tests::cont1105_ordered_query_changed_dependencies ... CONT1105_QUERY_RETRY,0,false,two_retries,PASS",
+      "CONT1105_QUERY_RETRY,0,true,two_retries,PASS",
+      "CONT1105_QUERY_RETRY,1,false,two_retries,PASS",
+      "CONT1105_QUERY_RETRY,1,true,two_retries,PASS",
+      "CONT1105_QUERY_RETRY,2,false,two_retries,PASS",
+      "CONT1105_QUERY_RETRY,2,true,two_retries,PASS"
+    ],
+    "failures": [],
+    "registered_ok": 0
+  },
+  "durable1106a": {
+    "exit": 101,
+    "tests": [
+      [
+        0,
+        1,
+        0
+      ]
+    ],
+    "markers": [],
+    "failures": [
+      "thread 'tests::cont1106_nonlinear_middle_delete_reorder_durable' (27968) panicked at crates/kernel-plan/src/test_parts/segment_07.rs:23119:118:",
+      "called `Result::unwrap()` on an `Err` value: Runtime(Query(InconsistentIncrementalDelta))",
+      "error: test failed, to rerun pass `-p kernel-plan --lib`"
+    ],
+    "registered_ok": 0
+  },
+  "durable1106b": {
+    "exit": 0,
+    "tests": [
+      [
+        1,
+        0,
+        0
+      ]
+    ],
+    "markers": [
+      "test tests::cont1106_nonlinear_middle_delete_reorder_durable ... CONT1106_DURABLE,0,top=false,middle_delete_post_cutover,PASS",
+      "CONT1106_DURABLE,0,top=true,middle_delete_post_cutover,PASS",
+      "CONT1106_DURABLE,1,top=false,middle_delete_post_cutover,PASS",
+      "CONT1106_DURABLE,1,top=true,middle_delete_post_cutover,PASS",
+      "CONT1106_DURABLE,2,top=false,middle_delete_post_cutover,PASS",
+      "CONT1106_DURABLE,2,top=true,middle_delete_post_cutover,PASS"
+    ],
+    "failures": [],
+    "registered_ok": 0
+  },
+  "durable1106c": {
+    "exit": 0,
+    "tests": [
+      [
+        1,
+        0,
+        0
+      ]
+    ],
+    "markers": [
+      "test tests::cont1106_nonlinear_middle_delete_reorder_durable ... CONT1106_DURABLE,0,kind=0,middle_delete_post_cutover,PASS",
+      "CONT1106_DURABLE,0,kind=1,middle_delete_post_cutover,PASS",
+      "CONT1106_DURABLE,0,kind=2,middle_delete_post_cutover,PASS",
+      "CONT1106_DURABLE,1,kind=0,middle_delete_post_cutover,PASS",
+      "CONT1106_DURABLE,1,kind=1,middle_delete_post_cutover,PASS",
+      "CONT1106_DURABLE,1,kind=2,middle_delete_post_cutover,PASS",
+      "CONT1106_DURABLE,2,kind=0,middle_delete_post_cutover,PASS",
+      "CONT1106_DURABLE,2,kind=1,middle_delete_post_cutover,PASS",
+      "CONT1106_DURABLE,2,kind=2,middle_delete_post_cutover,PASS"
+    ],
+    "failures": [],
+    "registered_ok": 0
+  },
+  "reg1106-checkpoint_compaction": {
+    "exit": 0,
+    "tests": [
+      [
+        7,
+        0,
+        0
+      ]
+    ],
+    "markers": [],
+    "failures": [],
+    "registered_ok": 7
+  },
+  "reg1106-cont1104_arbitrary_query_dependency_lift": {
+    "exit": 0,
+    "tests": [
+      [
+        1,
+        0,
+        0
+      ]
+    ],
+    "markers": [],
+    "failures": [],
+    "registered_ok": 0
+  },
+  "reg1106-cont1105_ordered_query_changed_dependencies": {
+    "exit": 0,
+    "tests": [
+      [
+        1,
+        0,
+        0
+      ]
+    ],
+    "markers": [
+      "test tests::cont1105_ordered_query_changed_dependencies ... CONT1105_QUERY_RETRY,0,false,two_retries,PASS",
+      "CONT1105_QUERY_RETRY,0,true,two_retries,PASS",
+      "CONT1105_QUERY_RETRY,1,false,two_retries,PASS",
+      "CONT1105_QUERY_RETRY,1,true,two_retries,PASS",
+      "CONT1105_QUERY_RETRY,2,false,two_retries,PASS",
+      "CONT1105_QUERY_RETRY,2,true,two_retries,PASS"
+    ],
+    "failures": [],
+    "registered_ok": 0
+  },
+  "reg1106-cont1105_union_optimistic_staging_wal_crash": {
+    "exit": 0,
+    "tests": [
+      [
+        1,
+        0,
+        0
+      ]
+    ],
+    "markers": [
+      "CONT1105_UNION_CRASH,0,extent_reserved,PASS",
+      "CONT1105_UNION_CRASH,0,extent_partial,PASS",
+      "CONT1105_UNION_CRASH,0,extent_staged,PASS",
+      "CONT1105_UNION_CRASH,0,before_prepare,PASS",
+      "CONT1105_UNION_CRASH,0,after_prepare,PASS",
+      "CONT1105_UNION_CRASH,0,after_commit,PASS",
+      "CONT1105_UNION_CRASH,1,extent_reserved,PASS",
+      "CONT1105_UNION_CRASH,1,extent_partial,PASS",
+      "CONT1105_UNION_CRASH,1,extent_staged,PASS",
+      "CONT1105_UNION_CRASH,1,before_prepare,PASS",
+      "CONT1105_UNION_CRASH,1,after_prepare,PASS",
+      "CONT1105_UNION_CRASH,1,after_commit,PASS",
+      "CONT1105_UNION_CRASH,2,extent_reserved,PASS",
+      "CONT1105_UNION_CRASH,2,extent_partial,PASS",
+      "CONT1105_UNION_CRASH,2,extent_staged,PASS",
+      "CONT1105_UNION_CRASH,2,before_prepare,PASS",
+      "CONT1105_UNION_CRASH,2,after_prepare,PASS",
+      "CONT1105_UNION_CRASH,2,after_commit,PASS"
+    ],
+    "failures": [],
+    "registered_ok": 0
+  },
+  "reg1106-cont1106_private_graph": {
+    "exit": 0,
+    "tests": [
+      [
+        1,
+        0,
+        0
+      ]
+    ],
+    "markers": [
+      "test direct_relation_root::cont1106_private_placement_tests::cont1106_private_graph_stable_placement_and_cold_fifo ... CONT1106_PRIVATE_PLACEMENT,transitions=210,middle=74,moves=20,removals=132,PASS"
+    ],
+    "failures": [],
+    "registered_ok": 0
+  },
+  "reg1106-gamma": {
+    "exit": 0,
+    "tests": [
+      [
+        86,
+        0,
+        9
+      ]
+    ],
+    "markers": [
+      "test tests::cont1100_gamma_competing_writers_under_positive_lease ... CONT1100_FACTOR_GAMMA,0,4096,1,PASS",
+      "CONT1100_FACTOR_GAMMA,1,4096,1,PASS",
+      "CONT1100_FACTOR_GAMMA,2,4096,1,PASS",
+      "CONT1100_FACTOR_GAMMA,0,4096,4,PASS",
+      "CONT1100_FACTOR_GAMMA,1,4096,4,PASS",
+      "CONT1100_FACTOR_GAMMA,2,4096,4,PASS",
+      "CONT1100_FACTOR_GAMMA,0,4096,16,PASS",
+      "CONT1100_FACTOR_GAMMA,1,4096,16,PASS",
+      "CONT1100_FACTOR_GAMMA,2,4096,16,PASS",
+      "test tests::cont1100_gamma_factorized_positive_lease_all_profiles ... CONT1100_FACTOR_GAMMA,0,4096,0,PASS",
+      "CONT1100_FACTOR_GAMMA,1,4096,0,PASS",
+      "CONT1100_FACTOR_GAMMA,2,4096,0,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,extent_reserved,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,extent_partial,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,extent_staged,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,before_prepare,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,after_prepare,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,after_commit,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,extent_reserved,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,extent_partial,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,extent_staged,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,before_prepare,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,after_prepare,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,after_commit,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,extent_reserved,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,extent_partial,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,extent_staged,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,before_prepare,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,after_prepare,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,after_commit,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,extent_reserved,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,extent_partial,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,extent_staged,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,before_prepare,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,after_prepare,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,after_commit,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,extent_reserved,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,extent_partial,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,extent_staged,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,before_prepare,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,after_prepare,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,after_commit,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,extent_reserved,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,extent_partial,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,extent_staged,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,before_prepare,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,after_prepare,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,after_commit,parked=true,PASS"
+    ],
+    "failures": [],
+    "registered_ok": 81
+  },
+  "reg1106-inverse": {
+    "exit": 0,
+    "tests": [
+      [
+        36,
+        0,
+        0
+      ]
+    ],
+    "markers": [],
+    "failures": [],
+    "registered_ok": 36
+  },
+  "reg1106-kernel-model": {
+    "exit": 0,
+    "tests": [
+      [
+        38,
+        0,
+        1
+      ]
+    ],
+    "markers": [],
+    "failures": [],
+    "registered_ok": 38
+  },
+  "reg1106-kernel-query": {
+    "exit": 0,
+    "tests": [
+      [
+        371,
+        0,
+        21
+      ]
+    ],
+    "markers": [],
+    "failures": [],
+    "registered_ok": 371
+  },
+  "reg1106-kernel-transport": {
+    "exit": 0,
+    "tests": [
+      [
+        36,
+        0,
+        0
+      ]
+    ],
+    "markers": [],
+    "failures": [],
+    "registered_ok": 36
+  },
+  "reg1106-migration": {
+    "exit": 0,
+    "tests": [
+      [
+        25,
+        0,
+        0
+      ]
+    ],
+    "markers": [],
+    "failures": [],
+    "registered_ok": 24
+  },
+  "reg1106-retention": {
+    "exit": 0,
+    "tests": [
+      [
+        15,
+        0,
+        2
+      ]
+    ],
+    "markers": [],
+    "failures": [],
+    "registered_ok": 15
+  },
+  "reg1106-rowlocal": {
+    "exit": 0,
+    "tests": [
+      [
+        14,
+        0,
+        0
+      ]
+    ],
+    "markers": [],
+    "failures": [],
+    "registered_ok": 13
+  },
+  "final1106-alltargets": {
+    "exit": null,
+    "tests": [],
+    "markers": [],
+    "failures": [],
+    "registered_ok": 0
+  },
+  "final1106-checkpoint_compaction": {
+    "exit": 0,
+    "tests": [
+      [
+        7,
+        0,
+        0
+      ]
+    ],
+    "markers": [],
+    "failures": [],
+    "registered_ok": 7
+  },
+  "final1106-cont1105_ordered_query_changed_dependencies": {
+    "exit": 0,
+    "tests": [
+      [
+        1,
+        0,
+        0
+      ]
+    ],
+    "markers": [
+      "test tests::cont1105_ordered_query_changed_dependencies ... CONT1105_QUERY_RETRY,0,false,two_retries,PASS",
+      "CONT1105_QUERY_RETRY,0,true,two_retries,PASS",
+      "CONT1105_QUERY_RETRY,1,false,two_retries,PASS",
+      "CONT1105_QUERY_RETRY,1,true,two_retries,PASS",
+      "CONT1105_QUERY_RETRY,2,false,two_retries,PASS",
+      "CONT1105_QUERY_RETRY,2,true,two_retries,PASS"
+    ],
+    "failures": [],
+    "registered_ok": 0
+  },
+  "final1106-cont1106_private_graph": {
+    "exit": 0,
+    "tests": [
+      [
+        1,
+        0,
+        0
+      ]
+    ],
+    "markers": [
+      "test direct_relation_root::cont1106_private_placement_tests::cont1106_private_graph_stable_placement_and_cold_fifo ... CONT1106_PRIVATE_PLACEMENT,transitions=210,middle=74,moves=20,removals=132,PASS"
+    ],
+    "failures": [],
+    "registered_ok": 0
+  },
+  "final1106-inverse": {
+    "exit": 0,
+    "tests": [
+      [
+        36,
+        0,
+        0
+      ]
+    ],
+    "markers": [],
+    "failures": [],
+    "registered_ok": 36
+  },
+  "final1106-migration": {
+    "exit": 0,
+    "tests": [
+      [
+        25,
+        0,
+        0
+      ]
+    ],
+    "markers": [],
+    "failures": [],
+    "registered_ok": 24
+  },
+  "final1106-retention": {
+    "exit": 0,
+    "tests": [
+      [
+        15,
+        0,
+        2
+      ]
+    ],
+    "markers": [],
+    "failures": [],
+    "registered_ok": 15
+  },
+  "final1106-rowlocal": {
+    "exit": 0,
+    "tests": [
+      [
+        14,
+        0,
+        0
+      ]
+    ],
+    "markers": [],
+    "failures": [],
+    "registered_ok": 13
+  }
+}

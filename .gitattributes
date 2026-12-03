@@ -11,3 +11,7 @@
 vendor/** -text linguist-vendored
 artifacts/** linguist-generated
 docs/history/** linguist-documentation
+
+# Keep the original line endings of the imported probe summaries.
+tools/cfmd_grounded_stage12_probe/results/page_sweep_summary.csv -text
+tools/cfmd_grounded_stage13_probe/results/page_sweep_summary.csv -text

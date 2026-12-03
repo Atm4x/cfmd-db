@@ -1,0 +1,2077 @@
+warning: unused import: `encode_ordered_occurrence_key`
+ --> crates/kernel-semantics/src/certified_relation_coordinate.rs:9:55
+  |
+9 |     SemanticError, SemanticRegistry, domain_for_type, encode_ordered_occurrence_key,
+  |                                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: use of deprecated method `std::sync::atomic::Atomic::<u64>::fetch_update`: renamed to `try_update` for consistency
+  --> crates/kernel-semantics/src/observable.rs:89:14
+   |
+89 |             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+   |              ^^^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+help: replace the use of the deprecated method
+   |
+89 -             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+89 +             .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+   |
+
+warning: use of deprecated method `std::sync::atomic::Atomic::<u64>::fetch_update`: renamed to `try_update` for consistency
+  --> crates/kernel-semantics/src/semantic_class_catalog.rs:55:14
+   |
+55 |             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+   |              ^^^^^^^^^^^^
+   |
+help: replace the use of the deprecated method
+   |
+55 -             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+55 +             .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+   |
+
+warning: use of deprecated method `std::sync::atomic::Atomic::<u64>::fetch_update`: renamed to `try_update` for consistency
+   --> crates/kernel-semantics/src/semantic_class_catalog.rs:114:14
+    |
+114 |             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+    |              ^^^^^^^^^^^^
+    |
+help: replace the use of the deprecated method
+    |
+114 -             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+114 +             .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+    |
+
+warning: unused import: `SemanticRegistry`
+ --> crates/kernel-query/src/relation_state/historical_gamma_support.rs:8:45
+  |
+8 | use kernel_semantics::{CompiledEquivalence, SemanticRegistry};
+  |                                             ^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `state`
+    --> crates/kernel-query/src/maintained_plan.rs:1056:75
+     |
+1056 |                     let FlatMaintainedRelPlanNodeKind::PersistentFactor { state } = &cell.state.kind else {
+     |                                                                           ^^^^^ help: try ignoring the field: `state: _`
+     |
+     = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: type `OrderedHandleLookupCursor<'a>` is more private than the item `OrderedOccurrencePages::get_with_cursor`
+   --> crates/kernel-query/src/relation_state/ordered_pages.rs:125:5
+    |
+125 | /     pub fn get_with_cursor<'a>(
+126 | |         &'a self,
+127 | |         handle: &StableRowHandle,
+128 | |         cursor: &mut OrderedHandleLookupCursor<'a>,
+129 | |     ) -> Option<&'a CanonicalRowKey> {
+    | |____________________________________^ method `OrderedOccurrencePages::get_with_cursor` is reachable at visibility `pub(crate)`
+    |
+note: but type `OrderedHandleLookupCursor<'a>` is only usable at visibility `pub(in crate::relation_state)`
+   --> crates/kernel-query/src/relation_state/ordered_pages.rs:37:1
+    |
+ 37 | pub(super) struct OrderedHandleLookupCursor<'a> {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = note: `#[warn(private_interfaces)]` on by default
+
+warning: type `OrderedOccurrencePagesProbe` is more private than the item `OrderedOccurrencePages::unique_storage_probe_against`
+   --> crates/kernel-query/src/relation_state/ordered_pages.rs:461:5
+    |
+461 |     pub fn unique_storage_probe_against(&self, other: &Self) -> OrderedOccurrencePagesProbe {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ method `OrderedOccurrencePages::unique_storage_probe_against` is reachable at visibility `pub(crate)`
+    |
+note: but type `OrderedOccurrencePagesProbe` is only usable at visibility `pub(in crate::relation_state)`
+   --> crates/kernel-query/src/relation_state/ordered_pages.rs:21:1
+    |
+ 21 | pub(super) struct OrderedOccurrencePagesProbe {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: method `schema_binding` is never used
+   --> crates/kernel-query/src/factor_program/blocker.rs:863:19
+    |
+827 | impl PersistentFactorBlockerProjection {
+    | -------------------------------------- method in this implementation
+...
+863 |     pub(crate) fn schema_binding(&self) -> &kernel_semantics::SchemaBinding {
+    |                   ^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: methods `iter`, `remove`, `shares_storage_with`, and `shares_page_with` are never used
+   --> crates/kernel-query/src/relation_state.rs:103:8
+    |
+ 86 | impl OccurrenceHandles {
+    | ---------------------- methods in this implementation
+...
+103 |     fn iter(&self) -> OccurrenceHandlesIter<'_> {
+    |        ^^^^
+...
+133 |     fn remove(&mut self, index: usize) {
+    |        ^^^^^^
+...
+149 |     fn shares_storage_with(&self, other: &Self) -> bool {
+    |        ^^^^^^^^^^^^^^^^^^^
+...
+156 |     fn shares_page_with(&self, other: &Self, index: usize) -> bool {
+    |        ^^^^^^^^^^^^^^^^
+
+warning: methods `pop_front` and `remove_handle` are never used
+   --> crates/kernel-query/src/relation_state.rs:255:8
+    |
+213 | impl OccurrenceBucket {
+    | --------------------- methods in this implementation
+...
+255 |     fn pop_front(&mut self) -> Option<OccurrenceHandle> {
+    |        ^^^^^^^^^
+...
+275 |     fn remove_handle(&mut self, handle: OccurrenceHandle) -> bool {
+    |        ^^^^^^^^^^^^^
+
+warning: methods `is_empty`, `insert`, and `remove` are never used
+   --> crates/kernel-query/src/relation_state/class_pages.rs:107:12
+    |
+ 36 | impl CanonicalClassPages {
+    | ------------------------ methods in this implementation
+...
+107 |     pub fn is_empty(&self) -> bool {
+    |            ^^^^^^^^
+...
+139 |     pub fn insert(
+    |            ^^^^^^
+...
+150 |     pub fn remove(&mut self, key: &CanonicalRowKey) -> Option<OccurrenceBucket> {
+    |            ^^^^^^
+
+warning: methods `contains_key`, `insert`, `remove`, and `patch_sorted_unique_owned` are never used
+   --> crates/kernel-query/src/relation_state/ordered_pages.rs:155:12
+    |
+ 78 | impl OrderedOccurrencePages {
+    | --------------------------- methods in this implementation
+...
+155 |     pub fn contains_key(&self, handle: &StableRowHandle) -> bool {
+    |            ^^^^^^^^^^^^
+...
+198 |     pub fn insert(
+    |            ^^^^^^
+...
+217 |     pub fn remove(&mut self, handle: &StableRowHandle) -> Option<CanonicalRowKey> {
+    |            ^^^^^^
+...
+231 |     pub fn patch_sorted_unique_owned(
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: methods `rewind_exact`, `total_mass`, and `matches_gamma` are never used
+   --> crates/kernel-query/src/relation_state/historical_gamma_support.rs:145:19
+    |
+ 21 | impl CompactHistoricalGammaSupport {
+    | ---------------------------------- methods in this implementation
+...
+145 |     pub(super) fn rewind_exact(
+    |                   ^^^^^^^^^^^^
+...
+168 |     pub(super) fn total_mass(&self) -> usize {
+    |                   ^^^^^^^^^^
+...
+172 |     pub(super) fn matches_gamma(&self, witness: &RelationBaseWitness) -> bool {
+    |                   ^^^^^^^^^^^^^
+
+warning: struct `SupportTransition709` is never constructed
+  --> crates/kernel-query/src/support_transition_law709.rs:16:19
+   |
+16 | pub(crate) struct SupportTransition709 {
+   |                   ^^^^^^^^^^^^^^^^^^^^
+
+warning: method `compose` is never used
+  --> crates/kernel-query/src/support_transition_law709.rs:29:19
+   |
+25 | impl SupportTransition709 {
+   | ------------------------- method in this implementation
+...
+29 |     pub(crate) fn compose(&self, next: &Self) -> Option<Self> {
+   |                   ^^^^^^^
+
+warning: method `transition` is never used
+  --> crates/kernel-query/src/support_transition_law709.rs:74:19
+   |
+42 | impl SupportLaw709 {
+   | ------------------ method in this implementation
+...
+74 |     pub(crate) fn transition(
+   |                   ^^^^^^^^^^
+
+warning: method `successor_witnesses` is never used
+    --> crates/kernel-revision/src/lib.rs:1115:12
+     |
+1114 | impl ObjectCarrierCertificate543 {
+     | -------------------------------- method in this implementation
+1115 |     pub fn successor_witnesses(&self) -> &BTreeMap<kernel_types::SemanticId, kernel_query::RelationBaseWitness> {
+     |            ^^^^^^^^^^^^^^^^^^^
+     |
+     = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+   --> crates/kernel-durability/src/domain/transaction.rs:699:40
+    |
+699 |     pub fn apply_to_nonrelation(&self, mut state: kernel_model::ModelNonRelationMut<'_>) {
+    |                                        ----^^^^^
+    |                                        |
+    |                                        help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `crc32c_software` is never used
+   --> crates/kernel-durability/src/binary_codec.rs:698:4
+    |
+698 | fn crc32c_software(mut crc: u32, bytes: &[u8]) -> u32 {
+    |    ^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `InvalidNode`
+   --> crates/kernel-plan/src/native_storage/physical_page_directory121.rs:271:56
+    |
+271 |     use PhysicalDirectoryDiskError122::{InvalidAnchor, InvalidNode};
+    |                                                        ^^^^^^^^^^^
+    |
+    = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused imports: `PhysicalRecoveryInputs` and `UnifiedObservableAdvisorInputs`
+  --> crates/kernel-plan/src/runtime_impl.rs:27:27
+   |
+27 | use crate::storage_impl::{PhysicalRecoveryInputs, UnifiedObservableAdvisorInputs};
+   |                           ^^^^^^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `PhysicalStore`
+ --> crates/kernel-plan/src/recovery.rs:5:77
+  |
+5 |     PhysicalExecutionError, PhysicalRecoveryPolicy, PhysicalRecoveryReport, PhysicalStore,
+  |                                                                             ^^^^^^^^^^^^^
+
+warning: unused import: `crate::storage_impl::PhysicalRecoveryInputs`
+  --> crates/kernel-plan/src/recovery.rs:14:5
+   |
+14 | use crate::storage_impl::PhysicalRecoveryInputs;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: use of deprecated method `std::sync::atomic::Atomic::<u64>::fetch_update`: renamed to `try_update` for consistency
+    --> crates/kernel-plan/src/runtime_impl/types.rs:1165:10
+     |
+1165 |         .fetch_update(
+     |          ^^^^^^^^^^^^
+     |
+     = note: `#[warn(deprecated)]` on by default
+help: replace the use of the deprecated method
+     |
+1165 -         .fetch_update(
+1165 +         .try_update(
+     |
+
+warning: unused import: `Seek`
+   --> crates/kernel-plan/src/native_storage/physical_page_directory121.rs:470:19
+    |
+470 |     use std::io::{Seek, SeekFrom, Write};
+    |                   ^^^^
+
+warning: unused import: `Write`
+   --> crates/kernel-plan/src/native_storage/physical_page_directory121.rs:470:35
+    |
+470 |     use std::io::{Seek, SeekFrom, Write};
+    |                                   ^^^^^
+
+warning: unused import: `Seek`
+   --> crates/kernel-plan/src/native_storage/physical_page_directory121.rs:536:19
+    |
+536 |     use std::io::{Seek, SeekFrom, Write};
+    |                   ^^^^
+
+warning: unused import: `Write`
+   --> crates/kernel-plan/src/native_storage/physical_page_directory121.rs:536:35
+    |
+536 |     use std::io::{Seek, SeekFrom, Write};
+    |                                   ^^^^^
+
+warning: unused import: `Seek`
+   --> crates/kernel-plan/src/native_storage/physical_page_directory121.rs:560:19
+    |
+560 |     use std::io::{Seek, SeekFrom, Write};
+    |                   ^^^^
+
+warning: unused import: `Write`
+   --> crates/kernel-plan/src/native_storage/physical_page_directory121.rs:560:35
+    |
+560 |     use std::io::{Seek, SeekFrom, Write};
+    |                                   ^^^^^
+
+warning: unused import: `Seek`
+   --> crates/kernel-plan/src/native_storage/physical_page_directory121.rs:654:25
+    |
+654 |     use std::io::{Read, Seek, SeekFrom};
+    |                         ^^^^
+
+warning: unused import: `Read`
+   --> crates/kernel-plan/src/native_storage/physical_page_directory121.rs:654:19
+    |
+654 |     use std::io::{Read, Seek, SeekFrom};
+    |                   ^^^^
+
+warning: unused import: `Seek`
+   --> crates/kernel-plan/src/native_storage/physical_page_directory121.rs:697:25
+    |
+697 |     use std::io::{Read, Seek, SeekFrom};
+    |                         ^^^^
+
+warning: unused import: `Read`
+   --> crates/kernel-plan/src/native_storage/physical_page_directory121.rs:697:19
+    |
+697 |     use std::io::{Read, Seek, SeekFrom};
+    |                   ^^^^
+
+warning: unused variable: `source`
+    --> crates/kernel-plan/src/direct_relation_root.rs:2111:17
+     |
+2111 |             let source = self.source.relation(relation).ok_or(
+     |                 ^^^^^^ help: if this is intentional, prefix it with an underscore: `_source`
+     |
+     = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `physical_view`
+   --> crates/kernel-plan/src/runtime_impl/bundle/gamma_pair.rs:690:13
+    |
+690 |         let physical_view = PinnedDirectRelationRead::bind_with_expected_layouts(
+    |             ^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_physical_view`
+
+warning: variable does not need to be mutable
+   --> crates/kernel-plan/src/runtime_impl/bundle/revision_prepare.rs:508:23
+    |
+508 |             physical: mut candidate_store,
+    |                       ----^^^^^^^^^^^^^^^
+    |                       |
+    |                       help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+   --> crates/kernel-plan/src/runtime_impl/bundle/revision_prepare.rs:890:23
+    |
+890 |             physical: mut candidate_store,
+    |                       ----^^^^^^^^^^^^^^^
+    |                       |
+    |                       help: remove this `mut`
+
+warning: unused variable: `authority`
+    --> crates/kernel-plan/src/runtime_impl/bundle/revision_prepare.rs:2571:17
+     |
+2571 |             let authority = self.physical.relation_roots().get(relation).ok_or(
+     |                 ^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_authority`
+
+warning: variable does not need to be mutable
+   --> crates/kernel-plan/src/runtime_impl/bundle/rowless_durable370.rs:637:13
+    |
+637 |         let mut births = births;
+    |             ----^^^^^^
+    |             |
+    |             help: remove this `mut`
+
+warning: unused variable: `source`
+    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:2902:13
+     |
+2902 |         let source = {
+     |             ^^^^^^ help: if this is intentional, prefix it with an underscore: `_source`
+
+warning: unreachable pattern
+    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:6160:13
+     |
+6160 |             _ => return Err(PhysicalExecutionError::UnsupportedPhysicalPlan.into()),
+     |             ^ no value can reach this
+     |
+note: multiple earlier patterns match some of the same values
+    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:6160:13
+     |
+6142 |               kernel_durability::DurablePhysicalArtifactSpec::RelationLayout { .. } => {}
+     |               --------------------------------------------------------------------- matches some of the same values
+6143 | /             kernel_durability::DurablePhysicalArtifactSpec::I64Index { .. }
+6144 | |             | kernel_durability::DurablePhysicalArtifactSpec::SemanticQuotientFactor { .. }
+6145 | |             | kernel_durability::DurablePhysicalArtifactSpec::SemanticStatistics { .. }
+6146 | |             | kernel_durability::DurablePhysicalArtifactSpec::ObservableAtom { .. } => {
+     | |___________________________________________________________________________________- matches some of the same values
+...
+6160 |               _ => return Err(PhysicalExecutionError::UnsupportedPhysicalPlan.into()),
+     |               ^ collectively making this unreachable
+     = note: `#[warn(unreachable_patterns)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:9386:13
+     |
+9386 |         let mut prepared = cell.prepare_combined_volatile387(
+     |             ----^^^^^^^^
+     |             |
+     |             help: remove this `mut`
+
+warning: unused variable: `requirements`
+   --> crates/kernel-plan/src/runtime_impl/durable/source_historical_mixed_inverse676.rs:708:24
+    |
+708 |         let (semantic, requirements, forward, reverse, historical_guard, edits) = {
+    |                        ^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_requirements`
+
+warning: unused variable: `gamma_compiler`
+    --> crates/kernel-plan/src/recovery.rs:1115:5
+     |
+1115 |     gamma_compiler: RecoveryGammaCompiler,
+     |     ^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_gamma_compiler`
+
+warning: type `RuntimeRootIdentity` is more private than the item `RuntimeRevisionBundle::build_from_direct_transition191`
+   --> crates/kernel-plan/src/runtime_impl/bundle/revision_build.rs:395:5
+    |
+395 | /     pub(crate) fn build_from_direct_transition191(
+396 | |         revision: kernel_revision::Revision,
+397 | |         materialization_specs: &[RuntimeMaterializationSpec],
+398 | |         registry: &kernel_semantics::SemanticRegistry,
+399 | |         root_identity: RuntimeRootIdentity,
+400 | |         gamma_policy: GammaBuildPolicy,
+401 | |     ) -> Result<Self, PhysicalExecutionError> {
+    | |_____________________________________________^ associated function `RuntimeRevisionBundle::build_from_direct_transition191` is reachable at visibility `pub(crate)`
+    |
+note: but type `RuntimeRootIdentity` is only usable at visibility `pub(self)`
+   --> crates/kernel-plan/src/runtime_impl/types.rs:41:1
+    |
+ 41 | struct RuntimeRootIdentity {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = note: `#[warn(private_interfaces)]` on by default
+
+warning: type `GammaBuildPolicy` is more private than the item `RuntimeRevisionBundle::build_from_direct_transition191`
+   --> crates/kernel-plan/src/runtime_impl/bundle/revision_build.rs:395:5
+    |
+395 | /     pub(crate) fn build_from_direct_transition191(
+396 | |         revision: kernel_revision::Revision,
+397 | |         materialization_specs: &[RuntimeMaterializationSpec],
+398 | |         registry: &kernel_semantics::SemanticRegistry,
+399 | |         root_identity: RuntimeRootIdentity,
+400 | |         gamma_policy: GammaBuildPolicy,
+401 | |     ) -> Result<Self, PhysicalExecutionError> {
+    | |_____________________________________________^ associated function `RuntimeRevisionBundle::build_from_direct_transition191` is reachable at visibility `pub(crate)`
+    |
+note: but type `GammaBuildPolicy` is only usable at visibility `pub(self)`
+   --> crates/kernel-plan/src/runtime_impl/bundle/gamma_pair.rs:449:1
+    |
+449 | enum GammaBuildPolicy {
+    | ^^^^^^^^^^^^^^^^^^^^^
+
+warning: type `SourceIssuedSchemaReceipts410` is more private than the item `RuntimeRevisionBundle::prepare_mixed_revision_with_schema_receipts410`
+    --> crates/kernel-plan/src/runtime_impl/bundle/revision_prepare.rs:760:5
+     |
+ 760 | /     pub(crate) fn prepare_mixed_revision_with_schema_receipts410(
+ 761 | |         &self,
+ 762 | |         request: &MixedRevisionTransitionRequest<'_>,
+ 763 | |         schema_receipts: Option<&SourceIssuedSchemaReceipts410>,
+ 764 | |     ) -> Result<PreparedRuntimeRevisionTransition, PhysicalExecutionError> {
+     | |__________________________________________________________________________^ method `RuntimeRevisionBundle::prepare_mixed_revision_with_schema_receipts410` is reachable at visibility `pub(crate)`
+     |
+note: but type `SourceIssuedSchemaReceipts410` is only usable at visibility `pub(self)`
+    --> crates/kernel-plan/src/runtime_impl/types.rs:2246:1
+     |
+2246 | struct SourceIssuedSchemaReceipts410 {
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: trait `SourceCarrierIssuer397` is more private than the item `RuntimeRevisionBundle<R>`
+    --> crates/kernel-plan/src/runtime_impl/bundle/revision_prepare.rs:2283:1
+     |
+2283 | impl<R: kernel_revision::RevisionSemanticAuthority + SourceCarrierIssuer397> RuntimeRevisionBundle<R> {
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ implementation `RuntimeRevisionBundle<R>` is reachable at visibility `pub`
+     |
+note: but trait `SourceCarrierIssuer397` is only usable at visibility `pub(self)`
+    --> crates/kernel-plan/src/runtime_impl/bundle/revision_prepare.rs:2218:1
+     |
+2218 | trait SourceCarrierIssuer397 {
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     = note: `#[warn(private_bounds)]` on by default
+
+warning: type `SourceIssuedSchemaReceipts410` is more private than the item `RuntimeRevisionCell::<RowlessRevisionCandidate>::prepare_combined_volatile387`
+    --> crates/kernel-plan/src/runtime_impl/bundle/revision_prepare.rs:3484:5
+     |
+3484 | /     pub(crate) fn prepare_combined_volatile387(
+3485 | |         &self,
+3486 | |         mutations: &[RevisionRelationMutation<'_>],
+3487 | |         target_revision: RevisionId,
+...    |
+3490 | |         schema_receipts: Option<&SourceIssuedSchemaReceipts410>,
+3491 | |     ) -> Result<PreparedRowlessVolatilePublication369, PhysicalExecutionError> {
+     | |______________________________________________________________________________^ method `RuntimeRevisionCell::<RowlessRevisionCandidate>::prepare_combined_volatile387` is reachable at visibility `pub(crate)`
+     |
+note: but type `SourceIssuedSchemaReceipts410` is only usable at visibility `pub(self)`
+    --> crates/kernel-plan/src/runtime_impl/types.rs:2246:1
+     |
+2246 | struct SourceIssuedSchemaReceipts410 {
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: type `CheckpointCarrierOrigins382` is more private than the item `RuntimeRevisionCell::<RowlessRevisionCandidate>::commit_relation_data_rowless370`
+    --> crates/kernel-plan/src/runtime_impl/bundle/rowless_durable370.rs:327:5
+     |
+ 327 | /     pub fn commit_relation_data_rowless370<D: RevisionDurability>(
+ 328 | |         &self,
+ 329 | |         transaction_id: ClientTransactionId,
+ 330 | |         mutations: &[RevisionRelationMutation<'_>],
+...    |
+ 334 | |         births: Option<&mut CheckpointCarrierOrigins382>,
+ 335 | |     ) -> Result<DurableRuntimeCommitReceipt, DurableRuntimeCommitError> {
+     | |_______________________________________________________________________^ method `RuntimeRevisionCell::<RowlessRevisionCandidate>::commit_relation_data_rowless370` is reachable at visibility `pub`
+     |
+note: but type `CheckpointCarrierOrigins382` is only usable at visibility `pub(crate)`
+    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:7780:1
+     |
+7780 | pub(crate) struct CheckpointCarrierOrigins382 {
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: type `CheckpointCarrierOrigins382` is more private than the item `RuntimeRevisionCell::<RowlessRevisionCandidate>::commit_relation_data_retained807`
+    --> crates/kernel-plan/src/runtime_impl/bundle/rowless_durable370.rs:343:5
+     |
+ 343 | /     pub fn commit_relation_data_retained807<D: RevisionDurability>(
+ 344 | |         &self,
+ 345 | |         transaction_id: ClientTransactionId,
+ 346 | |         mutations: &[RevisionRelationMutation<'_>],
+...    |
+ 351 | |         births: Option<&mut CheckpointCarrierOrigins382>,
+ 352 | |     ) -> Result<DurableRuntimeCommitReceipt, DurableRuntimeCommitError> {
+     | |_______________________________________________________________________^ method `RuntimeRevisionCell::<RowlessRevisionCandidate>::commit_relation_data_retained807` is reachable at visibility `pub`
+     |
+note: but type `CheckpointCarrierOrigins382` is only usable at visibility `pub(crate)`
+    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:7780:1
+     |
+7780 | pub(crate) struct CheckpointCarrierOrigins382 {
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: type `CheckpointCarrierOrigins382` is more private than the item `RuntimeRevisionCell::<RowlessRevisionCandidate>::commit_combined_data_rowless408`
+    --> crates/kernel-plan/src/runtime_impl/bundle/rowless_durable370.rs:378:5
+     |
+ 378 | /     pub fn commit_combined_data_rowless408<D: RevisionDurability>(
+ 379 | |         &self,
+ 380 | |         transaction_id: ClientTransactionId,
+ 381 | |         mutations: &[RevisionRelationMutation<'_>],
+...    |
+ 386 | |         births: Option<&mut CheckpointCarrierOrigins382>,
+ 387 | |     ) -> Result<DurableRuntimeCommitReceipt, DurableRuntimeCommitError> {
+     | |_______________________________________________________________________^ method `RuntimeRevisionCell::<RowlessRevisionCandidate>::commit_combined_data_rowless408` is reachable at visibility `pub`
+     |
+note: but type `CheckpointCarrierOrigins382` is only usable at visibility `pub(crate)`
+    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:7780:1
+     |
+7780 | pub(crate) struct CheckpointCarrierOrigins382 {
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: type `SourceIssuedSchemaReceipts410` is more private than the item `RuntimeRevisionCell::<RowlessRevisionCandidate>::commit_combined_from_issued_source411`
+    --> crates/kernel-plan/src/runtime_impl/bundle/rowless_durable370.rs:394:5
+     |
+ 394 | /     pub(crate) fn commit_combined_from_issued_source411<D: RevisionDurability>(
+ 395 | |         &self,
+ 396 | |         transaction_id: ClientTransactionId,
+ 397 | |         mutations: &[RevisionRelationMutation<'_>],
+...    |
+ 406 | |         cascade: Option<(&kernel_durability::DurableCascadeOrigin, &DurableModelDelta)>,
+ 407 | |     ) -> Result<DurableRuntimeCommitReceipt, DurableRuntimeCommitError> {
+     | |_______________________________________________________________________^ method `RuntimeRevisionCell::<RowlessRevisionCandidate>::commit_combined_from_issued_source411` is reachable at visibility `pub(crate)`
+     |
+note: but type `SourceIssuedSchemaReceipts410` is only usable at visibility `pub(self)`
+    --> crates/kernel-plan/src/runtime_impl/types.rs:2246:1
+     |
+2246 | struct SourceIssuedSchemaReceipts410 {
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: type `SourceIssuedCausalAuthority432<'_>` is more private than the item `RuntimeRevisionCell::<RowlessRevisionCandidate>::commit_combined_from_issued_source411`
+    --> crates/kernel-plan/src/runtime_impl/bundle/rowless_durable370.rs:394:5
+     |
+ 394 | /     pub(crate) fn commit_combined_from_issued_source411<D: RevisionDurability>(
+ 395 | |         &self,
+ 396 | |         transaction_id: ClientTransactionId,
+ 397 | |         mutations: &[RevisionRelationMutation<'_>],
+...    |
+ 406 | |         cascade: Option<(&kernel_durability::DurableCascadeOrigin, &DurableModelDelta)>,
+ 407 | |     ) -> Result<DurableRuntimeCommitReceipt, DurableRuntimeCommitError> {
+     | |_______________________________________________________________________^ method `RuntimeRevisionCell::<RowlessRevisionCandidate>::commit_combined_from_issued_source411` is reachable at visibility `pub(crate)`
+     |
+note: but type `SourceIssuedCausalAuthority432<'_>` is only usable at visibility `pub(self)`
+    --> crates/kernel-plan/src/runtime_impl/types.rs:2238:1
+     |
+2238 | struct SourceIssuedCausalAuthority432<'a> {
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: type `SourceIssuedSchemaReceipts410` is more private than the item `RuntimeRevisionCell::<RowlessRevisionCandidate>::commit_combined_from_issued_source_with_adoption569`
+    --> crates/kernel-plan/src/runtime_impl/bundle/rowless_durable370.rs:414:5
+     |
+ 414 | /     pub(crate) fn commit_combined_from_issued_source_with_adoption569<D: RevisionDurability>(
+ 415 | |         &self,
+ 416 | |         transaction_id: ClientTransactionId,
+ 417 | |         mutations: &[RevisionRelationMutation<'_>],
+...    |
+ 427 | |         remote_adoption569: Option<kernel_durability::DurableRemoteAdoption566>,
+ 428 | |     ) -> Result<DurableRuntimeCommitReceipt, DurableRuntimeCommitError> {
+     | |_______________________________________________________________________^ method `RuntimeRevisionCell::<RowlessRevisionCandidate>::commit_combined_from_issued_source_with_adoption569` is reachable at visibility `pub(crate)`
+     |
+note: but type `SourceIssuedSchemaReceipts410` is only usable at visibility `pub(self)`
+    --> crates/kernel-plan/src/runtime_impl/types.rs:2246:1
+     |
+2246 | struct SourceIssuedSchemaReceipts410 {
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: type `SourceIssuedCausalAuthority432<'_>` is more private than the item `RuntimeRevisionCell::<RowlessRevisionCandidate>::commit_combined_from_issued_source_with_adoption569`
+    --> crates/kernel-plan/src/runtime_impl/bundle/rowless_durable370.rs:414:5
+     |
+ 414 | /     pub(crate) fn commit_combined_from_issued_source_with_adoption569<D: RevisionDurability>(
+ 415 | |         &self,
+ 416 | |         transaction_id: ClientTransactionId,
+ 417 | |         mutations: &[RevisionRelationMutation<'_>],
+...    |
+ 427 | |         remote_adoption569: Option<kernel_durability::DurableRemoteAdoption566>,
+ 428 | |     ) -> Result<DurableRuntimeCommitReceipt, DurableRuntimeCommitError> {
+     | |_______________________________________________________________________^ method `RuntimeRevisionCell::<RowlessRevisionCandidate>::commit_combined_from_issued_source_with_adoption569` is reachable at visibility `pub(crate)`
+     |
+note: but type `SourceIssuedCausalAuthority432<'_>` is only usable at visibility `pub(self)`
+    --> crates/kernel-plan/src/runtime_impl/types.rs:2238:1
+     |
+2238 | struct SourceIssuedCausalAuthority432<'a> {
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: type `SourceIssuedSchemaReceipts410` is more private than the item `DurableRuntime::commit_mixed_revision_residual_guarded_with_client_semantics_and_dependencies`
+    --> crates/kernel-plan/src/runtime_impl/durable/runtime_commit.rs:556:5
+     |
+ 556 | /     pub(crate) fn commit_mixed_revision_residual_guarded_with_client_semantics_and_dependencies(
+ 557 | |         &self,
+ 558 | |         transaction_id: ClientTransactionId,
+ 559 | |         request: &MixedRevisionTransitionRequest<'_>,
+...    |
+ 566 | |         source_receipts410: Option<&SourceIssuedSchemaReceipts410>,
+ 567 | |     ) -> Result<DurableRuntimeCommitOutcome, DurableRuntimeCommitError> {
+     | |_______________________________________________________________________^ method `DurableRuntime::commit_mixed_revision_residual_guarded_with_client_semantics_and_dependencies` is reachable at visibility `pub(crate)`
+     |
+note: but type `SourceIssuedSchemaReceipts410` is only usable at visibility `pub(self)`
+    --> crates/kernel-plan/src/runtime_impl/types.rs:2246:1
+     |
+2246 | struct SourceIssuedSchemaReceipts410 {
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: method `semantic_work_units_at` is never used
+   --> crates/kernel-plan/src/native_storage/column.rs:165:8
+    |
+ 24 | impl NativeColumn {
+    | ----------------- method in this implementation
+...
+165 |     fn semantic_work_units_at(&self, index: usize) -> Result<usize, PhysicalExecutionError> {
+    |        ^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: struct `RecoveryCandidate` is never constructed
+   --> crates/kernel-plan/src/advisor.rs:721:19
+    |
+721 | pub(crate) struct RecoveryCandidate<K: Ord, R: Ord, D> {
+    |                   ^^^^^^^^^^^^^^^^^
+
+warning: function `order_recovery_candidates` is never used
+   --> crates/kernel-plan/src/advisor.rs:736:15
+    |
+736 | pub(crate) fn order_recovery_candidates<K, R, D>(
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: method `semantic_work_units_at` is never used
+   --> crates/kernel-plan/src/algebraic_native/column_impl.rs:176:19
+    |
+  1 | impl AlgebraicNativeColumn {
+    | -------------------------- method in this implementation
+...
+176 |     pub(crate) fn semantic_work_units_at(
+    |                   ^^^^^^^^^^^^^^^^^^^^^^
+
+warning: field `value` is never read
+  --> crates/kernel-plan/src/native_storage/physical_page_directory121.rs:10:5
+   |
+ 8 | struct DirectoryNode121 {
+   |        ---------------- field in this struct
+ 9 |     children: Vec<(u8, Arc<Self>)>,
+10 |     value: Option<[u8; 32]>,
+   |     ^^^^^
+   |
+   = note: `DirectoryNode121` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: methods `digest_at` and `prove` are never used
+   --> crates/kernel-plan/src/native_storage/physical_page_directory121.rs:92:19
+    |
+ 83 | impl PhysicalPageDirectory121 {
+    | ----------------------------- methods in this implementation
+...
+ 92 |     pub(crate) fn digest_at(&self, kind: u8, index: u64) -> Option<[u8; 32]> {
+    |                   ^^^^^^^^^
+...
+102 |     pub(crate) fn prove(&self, kind: u8, index: u64) -> PhysicalPageProof121 {
+    |                   ^^^^^
+
+warning: struct `PhysicalPageProofStep121` is never constructed
+   --> crates/kernel-plan/src/native_storage/physical_page_directory121.rs:126:19
+    |
+126 | pub(crate) struct PhysicalPageProofStep121 {
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: struct `PhysicalPageProof121` is never constructed
+   --> crates/kernel-plan/src/native_storage/physical_page_directory121.rs:132:19
+    |
+132 | pub(crate) struct PhysicalPageProof121 {
+    |                   ^^^^^^^^^^^^^^^^^^^^
+
+warning: method `verify` is never used
+   --> crates/kernel-plan/src/native_storage/physical_page_directory121.rs:141:19
+    |
+140 | impl PhysicalPageProof121 {
+    | ------------------------- method in this implementation
+141 |     pub(crate) fn verify(&self, expected_root: [u8; 32]) -> bool {
+    |                   ^^^^^^
+
+warning: constant `DISK_MAGIC122` is never used
+   --> crates/kernel-plan/src/native_storage/physical_page_directory121.rs:226:7
+    |
+226 | const DISK_MAGIC122: [u8; 8] = *b"CFMDPD12";
+    |       ^^^^^^^^^^^^^
+
+warning: constant `DISK_HEADER122` is never used
+   --> crates/kernel-plan/src/native_storage/physical_page_directory121.rs:227:7
+    |
+227 | const DISK_HEADER122: usize = 8 + 4 + 1 + 1 + 1;
+    |       ^^^^^^^^^^^^^^
+
+warning: constant `DISK_CHILD122` is never used
+   --> crates/kernel-plan/src/native_storage/physical_page_directory121.rs:228:7
+    |
+228 | const DISK_CHILD122: usize = 1 + 8 + 32;
+    |       ^^^^^^^^^^^^^
+
+warning: struct `PhysicalDirectoryAnchor122` is never constructed
+   --> crates/kernel-plan/src/native_storage/physical_page_directory121.rs:231:19
+    |
+231 | pub(crate) struct PhysicalDirectoryAnchor122 {
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: struct `PhysicalPayloadRootAnchor124` is never constructed
+   --> crates/kernel-plan/src/native_storage/physical_page_directory121.rs:237:19
+    |
+237 | pub(crate) struct PhysicalPayloadRootAnchor124 {
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: struct `PagePayloadLocator124` is never constructed
+   --> crates/kernel-plan/src/native_storage/physical_page_directory121.rs:242:8
+    |
+242 | struct PagePayloadLocator124 {
+    |        ^^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `PAYLOAD_MAGIC124` is never used
+   --> crates/kernel-plan/src/native_storage/physical_page_directory121.rs:247:7
+    |
+247 | const PAYLOAD_MAGIC124: &[u8; 16] = b"CFMD/PAYLOAD/124";
+    |       ^^^^^^^^^^^^^^^^
+
+warning: constant `PAYLOAD_HEADER124` is never used
+   --> crates/kernel-plan/src/native_storage/physical_page_directory121.rs:248:7
+    |
+248 | const PAYLOAD_HEADER124: u64 = 16 + 1 + 8 + 4;
+    |       ^^^^^^^^^^^^^^^^^
+
+warning: constant `MAX_PAGE_BYTES124` is never used
+   --> crates/kernel-plan/src/native_storage/physical_page_directory121.rs:249:7
+    |
+249 | const MAX_PAGE_BYTES124: usize = 16 * 1024 * 1024;
+    |       ^^^^^^^^^^^^^^^^^
+
+warning: enum `PhysicalDirectoryDiskError122` is never used
+   --> crates/kernel-plan/src/native_storage/physical_page_directory121.rs:252:17
+    |
+252 | pub(crate) enum PhysicalDirectoryDiskError122 {
+    |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: struct `DecodedNode122` is never constructed
+   --> crates/kernel-plan/src/native_storage/physical_page_directory121.rs:259:8
+    |
+259 | struct DecodedNode122 {
+    |        ^^^^^^^^^^^^^^
+
+warning: function `read_node122` is never used
+   --> crates/kernel-plan/src/native_storage/physical_page_directory121.rs:266:4
+    |
+266 | fn read_node122(
+    |    ^^^^^^^^^^^^
+
+warning: function `decode_node_record122` is never used
+   --> crates/kernel-plan/src/native_storage/physical_page_directory121.rs:276:4
+    |
+276 | fn decode_node_record122(
+    |    ^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `append_node122` is never used
+   --> crates/kernel-plan/src/native_storage/physical_page_directory121.rs:368:4
+    |
+368 | fn append_node122(
+    |    ^^^^^^^^^^^^^^
+
+warning: function `write_node122` is never used
+   --> crates/kernel-plan/src/native_storage/physical_page_directory121.rs:398:4
+    |
+398 | fn write_node122(
+    |    ^^^^^^^^^^^^^
+
+warning: methods `persist_full122` and `persist_successor122` are never used
+   --> crates/kernel-plan/src/native_storage/physical_page_directory121.rs:440:19
+    |
+436 | impl PhysicalPageDirectory121 {
+    | ----------------------------- methods in this implementation
+...
+440 |     pub(crate) fn persist_full122(
+    |                   ^^^^^^^^^^^^^^^
+...
+447 |     pub(crate) fn persist_successor122(
+    |                   ^^^^^^^^^^^^^^^^^^^^
+
+warning: function `append_node_to_stream123` is never used
+   --> crates/kernel-plan/src/native_storage/physical_page_directory121.rs:464:4
+    |
+464 | fn append_node_to_stream123(
+    |    ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `write_node_to_stream123` is never used
+   --> crates/kernel-plan/src/native_storage/physical_page_directory121.rs:480:4
+    |
+480 | fn write_node_to_stream123(
+    |    ^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: methods `persist_full_to_stream123` and `persist_successor_to_stream123` are never used
+   --> crates/kernel-plan/src/native_storage/physical_page_directory121.rs:508:19
+    |
+507 | impl PhysicalPageDirectory121 {
+    | ----------------------------- methods in this implementation
+508 |     pub(crate) fn persist_full_to_stream123(
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+515 |     pub(crate) fn persist_successor_to_stream123(
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `append_payload124` is never used
+   --> crates/kernel-plan/src/native_storage/physical_page_directory121.rs:529:4
+    |
+529 | fn append_payload124(
+    |    ^^^^^^^^^^^^^^^^^
+
+warning: function `append_payload_leaf124` is never used
+   --> crates/kernel-plan/src/native_storage/physical_page_directory121.rs:553:4
+    |
+553 | fn append_payload_leaf124(
+    |    ^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `write_payload_tree124` is never used
+   --> crates/kernel-plan/src/native_storage/physical_page_directory121.rs:580:4
+    |
+580 | fn write_payload_tree124<F>(
+    |    ^^^^^^^^^^^^^^^^^^^^^
+
+warning: method `persist_payloads_to_stream124` is never used
+   --> crates/kernel-plan/src/native_storage/physical_page_directory121.rs:622:19
+    |
+621 | impl PhysicalPageDirectory121 {
+    | ----------------------------- method in this implementation
+622 |     pub(crate) fn persist_payloads_to_stream124<F>(
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `read_authenticated_physical_page124` is never used
+   --> crates/kernel-plan/src/native_storage/physical_page_directory121.rs:648:15
+    |
+648 | pub(crate) fn read_authenticated_physical_page124(
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `read_node_stream122` is never used
+   --> crates/kernel-plan/src/native_storage/physical_page_directory121.rs:692:4
+    |
+692 | fn read_node_stream122(
+    |    ^^^^^^^^^^^^^^^^^^^
+
+warning: function `persisted_page_digest_from_reader122` is never used
+   --> crates/kernel-plan/src/native_storage/physical_page_directory121.rs:711:15
+    |
+711 | pub(crate) fn persisted_page_digest_from_reader122(
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `persisted_page_digest122` is never used
+   --> crates/kernel-plan/src/native_storage/physical_page_directory121.rs:729:15
+    |
+729 | pub(crate) fn persisted_page_digest122(
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: struct `PageCursor125` is never constructed
+  --> crates/kernel-plan/src/native_storage/physical_row_reader125.rs:11:8
+   |
+11 | struct PageCursor125<'a> {
+   |        ^^^^^^^^^^^^^
+
+warning: multiple associated items are never used
+  --> crates/kernel-plan/src/native_storage/physical_row_reader125.rs:17:8
+   |
+16 | impl<'a> PageCursor125<'a> {
+   | -------------------------- associated items in this implementation
+17 |     fn new(bytes: &'a [u8], magic: &[u8]) -> Result<Self, PhysicalDirectoryDiskError122> {
+   |        ^^^
+...
+22 |     fn take(&mut self, count: usize) -> Result<&'a [u8], PhysicalDirectoryDiskError122> {
+   |        ^^^^
+...
+29 |     fn byte(&mut self) -> Result<u8, PhysicalDirectoryDiskError122> { Ok(self.take(1)?[0]) }
+   |        ^^^^
+30 |
+31 |     fn boolean(&mut self) -> Result<bool, PhysicalDirectoryDiskError122> {
+   |        ^^^^^^^
+...
+35 |     fn number(&mut self) -> Result<u64, PhysicalDirectoryDiskError122> {
+   |        ^^^^^^
+...
+39 |     fn usize(&mut self) -> Result<usize, PhysicalDirectoryDiskError122> {
+   |        ^^^^^
+...
+43 |     fn id(&mut self, allocated: usize) -> Result<Option<PhysicalRowId>, PhysicalDirectoryDiskError122> {
+   |        ^^
+...
+51 |     fn finish(&self) -> Result<(), PhysicalDirectoryDiskError122> {
+   |        ^^^^^^
+
+warning: struct `RootMetadata125` is never constructed
+  --> crates/kernel-plan/src/native_storage/physical_row_reader125.rs:57:8
+   |
+57 | struct RootMetadata125 {
+   |        ^^^^^^^^^^^^^^^
+
+warning: associated items `decode` and `accepts` are never used
+   --> crates/kernel-plan/src/native_storage/physical_row_reader125.rs:66:8
+    |
+ 65 | impl RootMetadata125 {
+    | -------------------- associated items in this implementation
+ 66 |     fn decode(bytes: &[u8]) -> Result<Self, PhysicalDirectoryDiskError122> {
+    |        ^^^^^^
+...
+100 |     fn accepts(&self, row: &kernel_query::Row) -> bool {
+    |        ^^^^^^^
+
+warning: struct `PinnedPhysicalPageView125` is never constructed
+   --> crates/kernel-plan/src/native_storage/physical_row_reader125.rs:116:19
+    |
+116 | pub(crate) struct PinnedPhysicalPageView125<'a, R> {
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: associated items `open`, `row`, and `live_count` are never used
+   --> crates/kernel-plan/src/native_storage/physical_row_reader125.rs:123:19
+    |
+122 | impl<'a, R: Read + Seek> PinnedPhysicalPageView125<'a, R> {
+    | --------------------------------------------------------- associated items in this implementation
+123 |     pub(crate) fn open(
+    |                   ^^^^
+...
+133 |     pub(crate) fn row(&mut self, id: PhysicalRowId)
+    |                   ^^^
+...
+173 |     pub(crate) fn live_count(&self) -> usize { self.metadata.live }
+    |                   ^^^^^^^^^^
+
+warning: function `read_pinned_physical_row125` is never used
+   --> crates/kernel-plan/src/native_storage/physical_row_reader125.rs:176:15
+    |
+176 | pub(crate) fn read_pinned_physical_row125(
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: methods `persist_page_directory122`, `persist_page_directory_to_stream123`, `persist_authenticated_physical_pages124`, and `page_proof121` are never used
+   --> crates/kernel-plan/src/native_storage/chunk_authority_cont62_rnd.rs:654:19
+    |
+591 | impl ChunkAuthority62 {
+    | --------------------- methods in this implementation
+...
+654 |     pub(crate) fn persist_page_directory122(
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+667 |     pub(crate) fn persist_page_directory_to_stream123(
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+680 |     pub(crate) fn persist_authenticated_physical_pages124(
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+703 |     pub(crate) fn page_proof121(&self, kind: u8, index: u64) -> PhysicalPageProof121 {
+    |                   ^^^^^^^^^^^^^
+
+warning: associated items `empty`, `from_native`, and `value` are never used
+    --> crates/kernel-plan/src/native_storage/chunk_authority_cont62_rnd.rs:1033:8
+     |
+1032 | impl ChunkAuthority62 {
+     | --------------------- associated items in this implementation
+1033 |     fn empty(columns: usize, codec: ChunkCodec) -> Self {
+     |        ^^^^^
+...
+1302 |     pub(crate) fn from_native(
+     |                   ^^^^^^^^^^^
+...
+1397 |     pub(crate) fn value(&self, id: PhysicalRowId, column: usize) -> Option<&Value> {
+     |                   ^^^^^
+
+warning: function `cont64_mixed_row` is never used
+    --> crates/kernel-plan/src/native_storage/chunk_authority_cont62_rnd.rs:2561:4
+     |
+2561 | fn cont64_mixed_row(i: usize) -> kernel_query::Row {
+     |    ^^^^^^^^^^^^^^^^
+
+warning: method `borrowed_cell_at` is never used
+    --> crates/kernel-plan/src/native_storage/chunk_authority_cont62_rnd.rs:2821:19
+     |
+2820 | impl ChunkAuthority62 {
+     | --------------------- method in this implementation
+2821 |     pub(crate) fn borrowed_cell_at(
+     |                   ^^^^^^^^^^^^^^^^
+
+warning: method `restore_durable_physical187` is never used
+   --> crates/kernel-plan/src/direct_relation_root.rs:433:19
+    |
+234 | impl DirectRelationRoot {
+    | ----------------------- method in this implementation
+...
+433 |     pub(crate) fn restore_durable_physical187(
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: field `update_advance648` is never read
+    --> crates/kernel-plan/src/direct_relation_root.rs:1206:5
+     |
+1200 | pub struct DirectRelationCandidate {
+     |            ----------------------- field in this struct
+...
+1206 |     update_advance648: Option<kernel_query::RelationBaseUpdateAdvance644>,
+     |     ^^^^^^^^^^^^^^^^^
+     |
+     = note: `DirectRelationCandidate` has a derived impl for the trait `Debug`, but this is intentionally ignored during dead code analysis
+
+warning: struct `DirectRelationSetCheckpoint158` is never constructed
+    --> crates/kernel-plan/src/direct_relation_root.rs:1627:19
+     |
+1627 | pub(crate) struct DirectRelationSetCheckpoint158 {
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: methods `source_issued_storage_updates648` and `storage_resolved_changes163` are never used
+    --> crates/kernel-plan/src/direct_relation_root.rs:1775:19
+     |
+1740 | impl DirectRelationSetCandidate {
+     | ------------------------------- methods in this implementation
+...
+1775 |     pub(crate) fn source_issued_storage_updates648(
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+2100 |     pub(crate) fn storage_resolved_changes163(
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: method `rebind_artifact_only580` is never used
+    --> crates/kernel-plan/src/direct_relation_root.rs:2229:19
+     |
+2218 | impl VerifiedRecoveryRoot327 {
+     | ---------------------------- method in this implementation
+...
+2229 |     pub(crate) fn rebind_artifact_only580(
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: method `admit_native_scan` is never used
+    --> crates/kernel-plan/src/direct_relation_root.rs:2344:19
+     |
+2337 | impl ProvisionalRecoveryRoot378 {
+     | ------------------------------- method in this implementation
+...
+2344 |     pub(crate) fn admit_native_scan(
+     |                   ^^^^^^^^^^^^^^^^^
+
+warning: multiple associated items are never used
+    --> crates/kernel-plan/src/direct_relation_root.rs:3522:19
+     |
+2484 | impl DirectRelationSetRoot {
+     | -------------------------- associated items in this implementation
+...
+3522 |     pub(crate) fn direct_i64_index_bindings165(&self) -> Vec<I64IndexBinding> {
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+3659 |     pub(crate) fn without_advisor_derivative585(
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+4450 |     pub(crate) fn encoded_class169(
+     |                   ^^^^^^^^^^^^^^^^
+...
+4467 |     pub(crate) fn encoded_column_count169(&self) -> usize {
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^
+...
+4811 |     pub(crate) fn checkpoint158(&self) -> DirectRelationSetCheckpoint158 {
+     |                   ^^^^^^^^^^^^^
+...
+4838 |     pub(crate) fn restore_durable_physical187(
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+4877 |     pub(crate) fn recover_checkpoint158(
+     |                   ^^^^^^^^^^^^^^^^^^^^^
+
+warning: fields `source` and `target` are never read
+    --> crates/kernel-plan/src/direct_relation_root.rs:5290:5
+     |
+5289 | pub(crate) struct SparseRelationCatalogEpoch312 {
+     |                   ----------------------------- fields in this struct
+5290 |     source: Arc<DirectRelationSetRoot>,
+     |     ^^^^^^
+5291 |     target: RevisionId,
+     |     ^^^^^^
+     |
+     = note: `SparseRelationCatalogEpoch312` has a derived impl for the trait `Debug`, but this is intentionally ignored during dead code analysis
+
+warning: struct `RootIssuedRelationReceipt328` is never constructed
+    --> crates/kernel-plan/src/direct_relation_root.rs:5299:19
+     |
+5299 | pub(crate) struct RootIssuedRelationReceipt328<'a> {
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: method `removed_handles` is never used
+    --> crates/kernel-plan/src/direct_relation_root.rs:5307:19
+     |
+5306 | impl RootIssuedRelationReceipt328<'_> {
+     | ------------------------------------- method in this implementation
+5307 |     pub(crate) fn removed_handles(&self) -> &[StableRowHandle] {
+     |                   ^^^^^^^^^^^^^^^
+
+warning: methods `occurrence_handles_in_logical_order`, `current_stamped_leaf`, and `shares_leaf_with` are never used
+    --> crates/kernel-plan/src/direct_relation_root.rs:5371:19
+     |
+5323 | impl<'a> RootRelativeRelationRead313<'a> {
+     | ---------------------------------------- methods in this implementation
+...
+5371 |     pub(crate) fn occurrence_handles_in_logical_order(&self) -> Vec<StableRowHandle> {
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+5407 |     fn current_stamped_leaf(
+     |        ^^^^^^^^^^^^^^^^^^^^
+...
+5454 |     pub(crate) fn shares_leaf_with(&self, other: &Arc<DirectRelationRoot>) -> bool {
+     |                   ^^^^^^^^^^^^^^^^
+
+warning: multiple methods are never used
+    --> crates/kernel-plan/src/direct_relation_root.rs:5567:8
+     |
+5561 | impl SparseRelationCatalogEpoch312 {
+     | ---------------------------------- methods in this implementation
+...
+5567 |     fn pin_relation_epoch328(
+     |        ^^^^^^^^^^^^^^^^^^^^^
+...
+5584 |     pub(crate) fn derive_root_issued_receipt328<'a>(
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+5607 |     pub(crate) fn prepare_from_root_receipt328(
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+5630 |     pub(crate) fn durable_physical_images324(
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+5646 |     fn materialize_stamped_publisher319(
+     |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+5694 |     pub(crate) fn certify_revision318(
+     |                   ^^^^^^^^^^^^^^^^^^^
+...
+5709 |     pub(crate) fn revision(&self) -> RevisionId {
+     |                   ^^^^^^^^
+...
+5713 |     pub(crate) fn relation_count(&self) -> usize {
+     |                   ^^^^^^^^^^^^^^
+...
+5717 |     pub(crate) fn admit_relation(
+     |                   ^^^^^^^^^^^^^^
+
+warning: field `relation_transition` is never read
+    --> crates/kernel-plan/src/direct_relation_root.rs:6181:5
+     |
+6177 | pub struct DirectGammaPairUpdateCandidate644 {
+     |            --------------------------------- field in this struct
+...
+6181 |     relation_transition: DirectRelationUpdateCandidate644,
+     |     ^^^^^^^^^^^^^^^^^^^
+     |
+     = note: `DirectGammaPairUpdateCandidate644` has a derived impl for the trait `Debug`, but this is intentionally ignored during dead code analysis
+
+warning: method `physical_read_relation161` is never used
+    --> crates/kernel-plan/src/direct_relation_root.rs:6528:19
+     |
+6514 | impl DirectRelationSetRoot {
+     | -------------------------- method in this implementation
+...
+6528 |     pub(crate) fn physical_read_relation161(
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: method `first` is never used
+  --> crates/kernel-plan/src/fused_i64_pair.rs:48:8
+   |
+29 | impl Fifo {
+   | --------- method in this implementation
+...
+48 |     fn first(&self) -> Option<StableRowHandle> {
+   |        ^^^^^
+
+warning: method `build_catalog_free_observable_atom_state_from_durable` is never used
+   --> crates/kernel-plan/src/storage_impl/relation_semantic_encoding.rs:479:8
+    |
+432 | impl PhysicalStore {
+    | ------------------ method in this implementation
+...
+479 |     fn build_catalog_free_observable_atom_state_from_durable(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: methods `class_for_row` and `columns_len` are never used
+   --> crates/kernel-plan/src/storage_impl/relation_semantic_encoding.rs:823:19
+    |
+584 | impl DirectSemanticEncodedAuthority169 {
+    | -------------------------------------- methods in this implementation
+...
+823 |     pub(crate) fn class_for_row(
+    |                   ^^^^^^^^^^^^^
+...
+865 |     pub(crate) fn columns_len(&self) -> usize { self.columns.len() }
+    |                   ^^^^^^^^^^^
+
+warning: struct `PhysicalRecoveryInputs` is never constructed
+ --> crates/kernel-plan/src/storage_impl/recovery_types.rs:1:19
+  |
+1 | pub(super) struct PhysicalRecoveryInputs<'a> {
+  |                   ^^^^^^^^^^^^^^^^^^^^^^
+
+warning: struct `PhysicalRebuildWorkEstimate` is never constructed
+  --> crates/kernel-plan/src/storage_impl/recovery_types.rs:13:8
+   |
+13 | struct PhysicalRebuildWorkEstimate {
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: multiple associated items are never used
+   --> crates/kernel-plan/src/storage_impl/physical_store/durable.rs:85:19
+    |
+  1 | impl PhysicalStore {
+    | ------------------ associated items in this implementation
+...
+ 85 |     pub(super) fn restore_durable_physical_artifacts(
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+108 |     fn try_admit_rehydrated_artifact(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+160 |     fn try_rebuild_scheduled_artifact(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+245 |     fn try_rehydrate_durable_physical_artifact(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+293 |     fn durable_artifact_capabilities(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+313 |     fn durable_spec_unified_artifact_id(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+371 |     fn schedule_durable_physical_artifact_rebuilds(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+423 |     fn durable_physical_artifact_rebuild_work(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+492 |     fn try_restore_durable_physical_artifact(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: method `advise_unified_observable_atoms` is never used
+   --> crates/kernel-plan/src/storage_impl/physical_store/semantic_advice.rs:115:19
+    |
+  1 | impl PhysicalStore {
+    | ------------------ method in this implementation
+...
+115 |     pub(crate) fn advise_unified_observable_atoms(
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: struct `ExactRelationDeltaRequest` is never constructed
+  --> crates/kernel-plan/src/storage_impl/physical_store/relation_delta.rs:50:19
+   |
+50 | pub(crate) struct ExactRelationDeltaRequest<'a> {
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: associated function `new` is never used
+  --> crates/kernel-plan/src/storage_impl/physical_store/relation_delta.rs:58:19
+   |
+57 | impl<'a> ExactRelationDeltaRequest<'a> {
+   | -------------------------------------- associated function in this implementation
+58 |     pub(crate) fn new(
+   |                   ^^^
+
+warning: methods `rebind_unpublished_candidate_revision` and `apply_relation_delta_with_exact_handles_deferred_support` are never used
+   --> crates/kernel-plan/src/storage_impl/physical_store/relation_delta.rs:301:19
+    |
+ 73 | impl PhysicalStore {
+    | ------------------ methods in this implementation
+...
+301 |     pub(super) fn rebind_unpublished_candidate_revision(
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+430 |     pub(super) fn apply_relation_delta_with_exact_handles_deferred_support(
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: associated items `binding171` and `build_from_durable_core` are never used
+  --> crates/kernel-plan/src/storage_impl/physical_indexes/observable_atom.rs:14:19
+   |
+13 | impl MaterializedObservableAtomState {
+   | ------------------------------------ associated items in this implementation
+14 |     pub(crate) fn binding171(&self) -> &SemanticIndexBinding {
+   |                   ^^^^^^^^^^
+...
+91 |     fn build_from_durable_core(
+   |        ^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: fields `key_cells` and `estimated_bytes` are never read
+ --> crates/kernel-plan/src/storage_impl/advisor_runtime/memory.rs:5:5
+  |
+2 | struct ObservableAtomAdviceObservation {
+  |        ------------------------------- fields in this struct
+...
+5 |     key_cells: usize,
+  |     ^^^^^^^^^
+6 |     estimated_bytes: usize,
+  |     ^^^^^^^^^^^^^^^
+  |
+  = note: `ObservableAtomAdviceObservation` has derived impls for the traits `Clone` and `Debug`, but these are intentionally ignored during dead code analysis
+
+warning: struct `ObservableAtomAdviceScore` is never constructed
+  --> crates/kernel-plan/src/storage_impl/advisor_runtime/memory.rs:10:8
+   |
+10 | struct ObservableAtomAdviceScore {
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: struct `UnifiedObservableAdvisorInputs` is never constructed
+ --> crates/kernel-plan/src/storage_impl/advisor_runtime/unified.rs:2:19
+  |
+2 | pub(super) struct UnifiedObservableAdvisorInputs<'a> {
+  |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: struct `UnifiedObservableAdvisorSelection` is never constructed
+ --> crates/kernel-plan/src/storage_impl/advisor_runtime/unified.rs:9:8
+  |
+9 | struct UnifiedObservableAdvisorSelection {
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `unified_observable_advisor_selection` is never used
+  --> crates/kernel-plan/src/storage_impl/advisor_runtime/unified.rs:14:4
+   |
+14 | fn unified_observable_advisor_selection(
+   |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `observable_binding_ids` is never used
+   --> crates/kernel-plan/src/storage_impl/advisor_runtime/unified.rs:116:4
+    |
+116 | fn observable_binding_ids(ids: Vec<UnifiedArtifactId>) -> Vec<SemanticIndexBinding> {
+    |    ^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `retire_advisor_legacy_for_observable` is never used
+   --> crates/kernel-plan/src/storage_impl/advisor_runtime/unified.rs:125:4
+    |
+125 | fn retire_advisor_legacy_for_observable(
+    |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `apply_unified_observable_selection` is never used
+   --> crates/kernel-plan/src/storage_impl/advisor_runtime/unified.rs:144:4
+    |
+144 | fn apply_unified_observable_selection(
+    |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `observable_atom_advice_scores` is never used
+ --> crates/kernel-plan/src/storage_impl/advisor_runtime/semantic_index.rs:1:4
+  |
+1 | fn observable_atom_advice_scores(
+  |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `semantic_index_filter_advice_observation` is never used
+  --> crates/kernel-plan/src/storage_impl/advisor_runtime/observations.rs:38:4
+   |
+38 | fn semantic_index_filter_advice_observation(
+   |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `semantic_index_advice_observations` is never used
+   --> crates/kernel-plan/src/storage_impl/advisor_runtime/observations.rs:155:4
+    |
+155 | fn semantic_index_advice_observations(
+    |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `collect_semantic_index_advice_observations` is never used
+   --> crates/kernel-plan/src/storage_impl/advisor_runtime/observations.rs:166:4
+    |
+166 | fn collect_semantic_index_advice_observations(
+    |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `pass652_diag_advisor_enabled` is never used
+ --> crates/kernel-plan/src/storage_impl/advisor_runtime/relation_delta.rs:1:4
+  |
+1 | fn pass652_diag_advisor_enabled() -> bool {
+  |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `plan_installed_relation_delta_with_handles` is never used
+   --> crates/kernel-plan/src/storage_impl/advisor_runtime/relation_delta.rs:123:4
+    |
+123 | fn plan_installed_relation_delta_with_handles(
+    |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `native_semantic_column_work_units` is never used
+   --> crates/kernel-plan/src/storage_impl/advisor_runtime/relation_delta.rs:297:4
+    |
+297 | fn native_semantic_column_work_units(
+    |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: methods `lift_row_local_bag_epoch873` and `certify_archived_b1_births779` are never used
+   --> crates/kernel-plan/src/runtime_impl/owner_types.rs:849:8
+    |
+736 | impl CausalOrderCheckpointImage415 {
+    | ---------------------------------- methods in this implementation
+...
+849 |     fn lift_row_local_bag_epoch873(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+947 |     fn certify_archived_b1_births779(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: method `compact_historical_sources415` is never used
+    --> crates/kernel-plan/src/runtime_impl/owner_types.rs:1395:8
+     |
+ 992 | impl CausalOutputOrderWitness414 {
+     | -------------------------------- method in this implementation
+...
+1395 |     fn compact_historical_sources415(
+     |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: methods `certify_source_witness_chronology785` and `certify_cold_archived_b1_issuer779` are never used
+    --> crates/kernel-plan/src/runtime_impl/owner_types.rs:1874:8
+     |
+1628 | impl RuntimeMaterializationState {
+     | -------------------------------- methods in this implementation
+...
+1874 |     fn certify_source_witness_chronology785(
+     |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+1925 |     pub(crate) fn certify_cold_archived_b1_issuer779(
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: struct `RootedRowlessRelationEndpoint` is never constructed
+    --> crates/kernel-plan/src/runtime_impl/types.rs:2274:19
+     |
+2274 | pub(crate) struct RootedRowlessRelationEndpoint {
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: methods `revision`, `source_root_matches`, `source_issued_effect`, and `source_issued_relation_count` are never used
+    --> crates/kernel-plan/src/runtime_impl/types.rs:2280:19
+     |
+2279 | impl RootedRowlessRelationEndpoint {
+     | ---------------------------------- methods in this implementation
+2280 |     pub(crate) fn revision(&self) -> &kernel_revision::RowlessRevisionCandidate {
+     |                   ^^^^^^^^
+...
+2284 |     pub(crate) fn source_root_matches(&self, source: &RuntimeRevisionBundle) -> bool {
+     |                   ^^^^^^^^^^^^^^^^^^^
+...
+2288 |     pub(crate) fn source_issued_effect(&self) -> Option<&kernel_semantics::CarrierCommitEffect> {
+     |                   ^^^^^^^^^^^^^^^^^^^^
+...
+2292 |     pub(crate) fn source_issued_relation_count(&self) -> usize {
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: field `ownership` is never read
+   --> crates/kernel-plan/src/runtime_impl/cascade_producer449.rs:246:16
+    |
+243 | pub(crate) struct SourceIssuedCascadePlan449 {
+    |                   -------------------------- field in this struct
+...
+246 |     pub(crate) ownership: SourceOwnershipReceipt439,
+    |                ^^^^^^^^^
+    |
+    = note: `SourceIssuedCascadePlan449` has derived impls for the traits `Clone` and `Debug`, but these are intentionally ignored during dead code analysis
+
+warning: methods `raw_relation_view` and `matches_original` are never used
+   --> crates/kernel-plan/src/runtime_impl/cascade_provenance452.rs:136:19
+    |
+ 41 | impl SourceCascadeProvenance452 {
+    | ------------------------------- methods in this implementation
+...
+136 |     pub(crate) fn raw_relation_view<'a>(
+    |                   ^^^^^^^^^^^^^^^^^
+...
+164 |     pub(crate) fn matches_original(
+    |                   ^^^^^^^^^^^^^^^^
+
+warning: methods `restore_durable_physical187`, `restore_durable_physical_checkpoint188`, `restore_durable_physical_relations188`, and `relation_bases_snapshot` are never used
+   --> crates/kernel-plan/src/runtime_impl/bundle/occurrence_location.rs:48:19
+    |
+ 42 | impl RuntimeRevisionBundle {
+    | -------------------------- methods in this implementation
+...
+ 48 |     pub(crate) fn restore_durable_physical187(
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+ 62 |     pub(crate) fn restore_durable_physical_checkpoint188(
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+ 76 |     fn restore_durable_physical_relations188(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+164 |     fn relation_bases_snapshot(&self) -> PersistentOrdMap<SemanticId, RelationBaseWitness> {
+    |        ^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `replay_mixed_operator_support_transcript706` is never used
+    --> crates/kernel-plan/src/runtime_impl/bundle/history_index.rs:2524:4
+     |
+2524 | fn replay_mixed_operator_support_transcript706(
+     |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: method `replay_count_exact_sum_history706` is never used
+    --> crates/kernel-plan/src/runtime_impl/bundle/history_index.rs:2553:19
+     |
+2552 | impl RuntimeHistoricalDerivedIndex {
+     | ---------------------------------- method in this implementation
+2553 |     pub(crate) fn replay_count_exact_sum_history706(
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: method `replay_count_exact_sum_history706` is never used
+    --> crates/kernel-plan/src/runtime_impl/bundle/history_index.rs:2580:19
+     |
+2579 | impl RuntimeRetainedEpochIndex {
+     | ------------------------------ method in this implementation
+2580 |     pub(crate) fn replay_count_exact_sum_history706(
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: method `affected_materializations` is never used
+   --> crates/kernel-plan/src/runtime_impl/bundle/revision_build.rs:144:8
+    |
+  1 | impl RuntimeRevisionBundle {
+    | -------------------------- method in this implementation
+...
+144 |     fn affected_materializations(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: method `materialization_state_source380` is never used
+   --> crates/kernel-plan/src/runtime_impl/bundle/revision_build.rs:689:19
+    |
+688 | impl<R> RuntimeRevisionBundle<R> {
+    | -------------------------------- method in this implementation
+689 |     pub(crate) fn materialization_state_source380(
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: method `prepare_rowless_relation_successor368` is never used
+    --> crates/kernel-plan/src/runtime_impl/bundle/revision_prepare.rs:2780:19
+     |
+2775 | impl RuntimeRevisionBundle<kernel_revision::RowlessRevisionCandidate> {
+     | --------------------------------------------------------------------- method in this implementation
+...
+2780 |     pub(crate) fn prepare_rowless_relation_successor368(
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: method `prepare_source_issued_update_volatile649` is never used
+    --> crates/kernel-plan/src/runtime_impl/bundle/revision_prepare.rs:3274:8
+     |
+3270 | impl RuntimeRevisionBundle<kernel_revision::RowlessRevisionCandidate> {
+     | --------------------------------------------------------------------- method in this implementation
+...
+3274 |     fn prepare_source_issued_update_volatile649(
+     |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: method `prepare_source_issued_update_volatile649` is never used
+    --> crates/kernel-plan/src/runtime_impl/bundle/revision_prepare.rs:3457:19
+     |
+3432 | impl RuntimeRevisionCell<kernel_revision::RowlessRevisionCandidate> {
+     | ------------------------------------------------------------------- method in this implementation
+...
+3457 |     pub(crate) fn prepare_source_issued_update_volatile649(
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: method `derive_rooted_rowless_relation_transition` is never used
+   --> crates/kernel-plan/src/runtime_impl/bundle/snapshot.rs:204:19
+    |
+177 | impl RuntimeRevisionSnapshot {
+    | ---------------------------- method in this implementation
+...
+204 |     pub(crate) fn derive_rooted_rowless_relation_transition(
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: methods `commit_source_issued_update650`, `commit_source_issued_mixed654`, and `commit_source_issued_finite655` are never used
+   --> crates/kernel-plan/src/runtime_impl/bundle/rowless_durable370.rs:462:19
+    |
+320 | impl RuntimeRevisionCell<kernel_revision::RowlessRevisionCandidate> {
+    | ------------------------------------------------------------------- methods in this implementation
+...
+462 |     pub(crate) fn commit_source_issued_update650<D: RevisionDurability>(
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+481 |     pub(crate) fn commit_source_issued_mixed654<D: RevisionDurability>(
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+505 |     pub(crate) fn commit_source_issued_finite655<D: RevisionDurability>(
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: methods `certify_issued_historical_epoch_binding625` and `issue_source_historical_epoch_binding625` are never used
+   --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:900:19
+    |
+897 | impl DurableRuntime<kernel_revision::RowlessRevisionCandidate> {
+    | -------------------------------------------------------------- methods in this implementation
+...
+900 |     pub(crate) fn certify_issued_historical_epoch_binding625(
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+921 |     pub(crate) fn issue_source_historical_epoch_binding625(
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: method `source_support_images662` is never used
+    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:1031:8
+     |
+1003 | impl SourceHistoricalEpochContent626 {
+     | ------------------------------------ method in this implementation
+...
+1031 |     fn source_support_images662(
+     |        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: multiple methods are never used
+    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:1588:19
+     |
+1587 | impl DurableRuntime<kernel_revision::RowlessRevisionCandidate> {
+     | -------------------------------------------------------------- methods in this implementation
+1588 |     pub(crate) fn issue_source_historical_epoch_content626(
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+1603 |     pub(crate) fn issue_source_historical_epoch_closures659(
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+1634 |     pub(crate) fn issue_source_historical_generation_metadata660(
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+1664 |     pub(crate) fn certify_source_historical_generation_metadata660(
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+1677 |     pub(crate) fn certify_source_historical_epoch_closures659(
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+1694 |     pub(crate) fn issue_source_historical_support_images662(
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+1700 |     pub(crate) fn certify_source_historical_support_images662(
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+1713 |     pub(crate) fn certify_issued_historical_epoch_content626(
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `physical_object_field_coordinate435` is never used
+    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:1783:4
+     |
+1783 | fn physical_object_field_coordinate435(value: &Value) -> Value {
+     |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: struct `SourceNativeRowLocalBridge717` is never constructed
+    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:2798:19
+     |
+2798 | pub(crate) struct SourceNativeRowLocalBridge717 {
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: method `prepare_source_native_row_local_bridge717` is never used
+    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:3154:19
+     |
+2830 | impl DurableRuntime<kernel_revision::RowlessRevisionCandidate> {
+     | -------------------------------------------------------------- method in this implementation
+...
+3154 |     pub(crate) fn prepare_source_native_row_local_bridge717(
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `recover_verified_checkpoint_native378` is never used
+    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:5714:15
+     |
+5714 | pub(crate) fn recover_verified_checkpoint_native378(
+     |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: struct `ColdWritableSingleFileCheckpoint556` is never constructed
+    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:5834:19
+     |
+5834 | pub(crate) struct ColdWritableSingleFileCheckpoint556 {
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `recover_writable_single_file_checkpoint556` is never used
+    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:5842:15
+     |
+5842 | pub(crate) fn recover_writable_single_file_checkpoint556(
+     |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `recover_checkpoint_bundle_native380` is never used
+    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:5968:15
+     |
+5968 | pub(crate) fn recover_checkpoint_bundle_native380(
+     |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `certify_causal_checkpoint_recovery415` is never used
+    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:5980:15
+     |
+5980 | pub(crate) fn certify_causal_checkpoint_recovery415(
+     |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `replay_native_relation_wal380` is never used
+    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:6409:15
+     |
+6409 | pub(crate) fn replay_native_relation_wal380(
+     |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `recover_native_relation_bundle381` is never used
+    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:6420:15
+     |
+6420 | pub(crate) fn recover_native_relation_bundle381(
+     |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `certify_cold_replayed_causal_head787` is never used
+    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:6432:15
+     |
+6432 | pub(crate) fn certify_cold_replayed_causal_head787(
+     |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `check_gamma_pair_inverse_shape802` is never used
+    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:6605:15
+     |
+6605 | pub(crate) fn check_gamma_pair_inverse_shape802(
+     |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: struct `GammaRetainedInverseCut803` is never constructed
+    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:6627:19
+     |
+6627 | pub(crate) struct GammaRetainedInverseCut803 {
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `audit_gamma_retained_inverse_cut_shape803` is never used
+    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:6638:4
+     |
+6638 | fn audit_gamma_retained_inverse_cut_shape803(
+     |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `replay_published_gamma_pair_chronology794` is never used
+    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:6723:15
+     |
+6723 | pub(crate) fn replay_published_gamma_pair_chronology794(
+     |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `replay_published_gamma_pair_locked797` is never used
+    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:6733:4
+     |
+6733 | fn replay_published_gamma_pair_locked797(
+     |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `certify_published_gamma_pair_chronology794` is never used
+    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:6875:15
+     |
+6875 | pub(crate) fn certify_published_gamma_pair_chronology794(
+     |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `replay_portable_gamma_pair_chronology796` is never used
+    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:7055:15
+     |
+7055 | pub(crate) fn replay_portable_gamma_pair_chronology796(
+     |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `audit_archived_gamma_retained_inverse_cut803` is never used
+    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:7070:15
+     |
+7070 | pub(crate) fn audit_archived_gamma_retained_inverse_cut803(
+     |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `audit_portable_gamma_retained_inverse_cut803` is never used
+    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:7083:15
+     |
+7083 | pub(crate) fn audit_portable_gamma_retained_inverse_cut803(
+     |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: struct `GammaRetainedRelationDataPreflight804` is never constructed
+    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:7098:19
+     |
+7098 | pub(crate) struct GammaRetainedRelationDataPreflight804 {
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `gamma_retained_relation_data_source804` is never used
+    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:7104:4
+     |
+7104 | fn gamma_retained_relation_data_source804(
+     |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `audit_archived_gamma_relation_data_preflight804` is never used
+    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:7177:15
+     |
+7177 | pub(crate) fn audit_archived_gamma_relation_data_preflight804(
+     |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `audit_portable_gamma_relation_data_preflight804` is never used
+    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:7190:15
+     |
+7190 | pub(crate) fn audit_portable_gamma_relation_data_preflight804(
+     |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `audit_published_gamma_policy_carriers807` is never used
+    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:7209:15
+     |
+7209 | pub(crate) fn audit_published_gamma_policy_carriers807(
+     |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `replay_archived_gamma_retained_only808` is never used
+    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:7284:15
+     |
+7284 | pub(crate) fn replay_archived_gamma_retained_only808(
+     |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `invert_retained_relation_data_rows804` is never used
+    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:7385:15
+     |
+7385 | pub(crate) fn invert_retained_relation_data_rows804(
+     |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `certify_original_gamma_relation_data_preflight804` is never used
+    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:7467:15
+     |
+7467 | pub(crate) fn certify_original_gamma_relation_data_preflight804(
+     |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `certify_published_gamma_candidate_origin797` is never used
+    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:7486:15
+     |
+7486 | pub(crate) fn certify_published_gamma_candidate_origin797(
+     |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `certify_portable_gamma_pair_chronology796` is never used
+    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:7527:15
+     |
+7527 | pub(crate) fn certify_portable_gamma_pair_chronology796(
+     |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `certify_archived_gamma_pair_chronology795` is never used
+    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:7541:15
+     |
+7541 | pub(crate) fn certify_archived_gamma_pair_chronology795(
+     |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `certify_cold_native_genesis_checkpoint791` is never used
+    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:7598:15
+     |
+7598 | pub(crate) fn certify_cold_native_genesis_checkpoint791(
+     |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `certify_archived_replayed_causal_head788` is never used
+    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:7644:15
+     |
+7644 | pub(crate) fn certify_archived_replayed_causal_head788(
+     |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `recover_native_relation_bundle_with_head_check787` is never used
+    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:7665:4
+     |
+7665 | fn recover_native_relation_bundle_with_head_check787(
+     |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: struct `SourceIssuedRuntimeUpdateReceipt649` is never constructed
+    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:7796:19
+     |
+7796 | pub(crate) struct SourceIssuedRuntimeUpdateReceipt649 {
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: methods `issue_runtime_update_receipt649`, `prepare_source_issued_updates645`, `prepare_source_issued_root_updates646`, and `source_issued_update_edits646` are never used
+    --> crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs:8141:19
+     |
+7803 | impl CheckpointCarrierOrigins382 {
+     | -------------------------------- methods in this implementation
+...
+8141 |     pub(crate) fn issue_runtime_update_receipt649(
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+8209 |     pub(crate) fn prepare_source_issued_updates645(
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+8230 |     pub(crate) fn prepare_source_issued_root_updates646(
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+8242 |     fn source_issued_update_edits646(
+     |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `GAMMA_PREFLIGHT_MAGIC663` is never used
+ --> crates/kernel-plan/src/runtime_impl/durable/source_gamma_preflight663.rs:1:7
+  |
+1 | const GAMMA_PREFLIGHT_MAGIC663: &[u8; 4] = b"GAC1";
+  |       ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `GAMMA_PREFLIGHT_MAX663` is never used
+ --> crates/kernel-plan/src/runtime_impl/durable/source_gamma_preflight663.rs:2:7
+  |
+2 | const GAMMA_PREFLIGHT_MAX663: usize = 512 * 1024 * 1024;
+  |       ^^^^^^^^^^^^^^^^^^^^^^
+
+warning: struct `SourceGammaEpochCoverage663` is never constructed
+ --> crates/kernel-plan/src/runtime_impl/durable/source_gamma_preflight663.rs:5:19
+  |
+5 | pub(crate) struct SourceGammaEpochCoverage663 {
+  |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: associated function `issue` is never used
+  --> crates/kernel-plan/src/runtime_impl/durable/source_gamma_preflight663.rs:13:8
+   |
+12 | impl SourceGammaEpochCoverage663 {
+   | -------------------------------- associated function in this implementation
+13 |     fn issue(
+   |        ^^^^^
+
+warning: struct `SourceGammaPreflight663` is never constructed
+  --> crates/kernel-plan/src/runtime_impl/durable/source_gamma_preflight663.rs:54:19
+   |
+54 | pub(crate) struct SourceGammaPreflight663 {
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: associated items `invalid`, `encode`, and `decode` are never used
+   --> crates/kernel-plan/src/runtime_impl/durable/source_gamma_preflight663.rs:62:8
+    |
+ 61 | impl SourceGammaPreflight663 {
+    | ---------------------------- associated items in this implementation
+ 62 |     fn invalid() -> DurabilityError {
+    |        ^^^^^^^
+...
+ 69 |     pub(crate) fn encode(&self) -> Result<Vec<u8>, DurabilityError> {
+    |                   ^^^^^^
+...
+124 |     pub(crate) fn decode(bytes: &[u8]) -> Result<Self, DurabilityError> {
+    |                   ^^^^^^
+
+warning: function `encode_gamma_len663` is never used
+   --> crates/kernel-plan/src/runtime_impl/durable/source_gamma_preflight663.rs:200:4
+    |
+200 | fn encode_gamma_len663(out: &mut Vec<u8>, len: usize) -> Result<(), DurabilityError> {
+    |    ^^^^^^^^^^^^^^^^^^^
+
+warning: function `encode_gamma_bytes663` is never used
+   --> crates/kernel-plan/src/runtime_impl/durable/source_gamma_preflight663.rs:209:4
+    |
+209 | fn encode_gamma_bytes663(out: &mut Vec<u8>, bytes: &[u8]) -> Result<(), DurabilityError> {
+    |    ^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `read_gamma_bytes663` is never used
+   --> crates/kernel-plan/src/runtime_impl/durable/source_gamma_preflight663.rs:223:4
+    |
+223 | fn read_gamma_bytes663<'a>(bytes: &'a [u8], at: &mut usize) -> Result<&'a [u8], DurabilityError> {
+    |    ^^^^^^^^^^^^^^^^^^^
+
+warning: function `read_gamma_len663` is never used
+   --> crates/kernel-plan/src/runtime_impl/durable/source_gamma_preflight663.rs:235:4
+    |
+235 | fn read_gamma_len663(bytes: &[u8], at: &mut usize) -> Result<usize, DurabilityError> {
+    |    ^^^^^^^^^^^^^^^^^
+
+warning: function `read_gamma_u64_663` is never used
+   --> crates/kernel-plan/src/runtime_impl/durable/source_gamma_preflight663.rs:239:4
+    |
+239 | fn read_gamma_u64_663(bytes: &[u8], at: &mut usize) -> Result<u64, DurabilityError> {
+    |    ^^^^^^^^^^^^^^^^^^
+
+warning: function `read_gamma_u128_663` is never used
+   --> crates/kernel-plan/src/runtime_impl/durable/source_gamma_preflight663.rs:252:4
+    |
+252 | fn read_gamma_u128_663(bytes: &[u8], at: &mut usize) -> Result<u128, DurabilityError> {
+    |    ^^^^^^^^^^^^^^^^^^^
+
+warning: methods `issue_source_gamma_preflight663` and `certify_source_gamma_preflight663` are never used
+   --> crates/kernel-plan/src/runtime_impl/durable/source_gamma_preflight663.rs:268:19
+    |
+265 | impl DurableRuntime<kernel_revision::RowlessRevisionCandidate> {
+    | -------------------------------------------------------------- methods in this implementation
+...
+268 |     pub(crate) fn issue_source_gamma_preflight663(&self) -> Result<Vec<u8>, DurabilityError> {
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+313 |     pub(crate) fn certify_source_gamma_preflight663(
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `RELATIONAL_SOURCE_MAGIC665` is never used
+ --> crates/kernel-plan/src/runtime_impl/durable/source_relational_identity665.rs:1:7
+  |
+1 | const RELATIONAL_SOURCE_MAGIC665: &[u8; 4] = b"RSI1";
+  |       ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `RELATIONAL_SOURCE_MAX665` is never used
+ --> crates/kernel-plan/src/runtime_impl/durable/source_relational_identity665.rs:2:7
+  |
+2 | const RELATIONAL_SOURCE_MAX665: usize = 64 * 1024 * 1024;
+  |       ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: struct `SourceRelationalIdentity665` is never constructed
+ --> crates/kernel-plan/src/runtime_impl/durable/source_relational_identity665.rs:5:8
+  |
+5 | struct SourceRelationalIdentity665 {
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: associated items `invalid`, `encode`, and `decode` are never used
+  --> crates/kernel-plan/src/runtime_impl/durable/source_relational_identity665.rs:15:8
+   |
+14 | impl SourceRelationalIdentity665 {
+   | -------------------------------- associated items in this implementation
+15 |     fn invalid() -> DurabilityError {
+   |        ^^^^^^^
+...
+22 |     fn encode(&self) -> Result<Vec<u8>, DurabilityError> {
+   |        ^^^^^^
+...
+57 |     fn decode(bytes: &[u8]) -> Result<Self, DurabilityError> {
+   |        ^^^^^^
+
+warning: function `read_gamma_u32_665` is never used
+  --> crates/kernel-plan/src/runtime_impl/durable/source_relational_identity665.rs:93:4
+   |
+93 | fn read_gamma_u32_665(bytes: &[u8], offset: &mut usize) -> Result<u32, DurabilityError> {
+   |    ^^^^^^^^^^^^^^^^^^
+
+warning: associated function `from_causal_source` is never used
+   --> crates/kernel-plan/src/runtime_impl/durable/source_relational_identity665.rs:107:8
+    |
+106 | impl SourceRelationalIdentity665 {
+    | -------------------------------- associated function in this implementation
+107 |     fn from_causal_source<'a>(
+    |        ^^^^^^^^^^^^^^^^^^
+
+warning: methods `source_relational_identity665`, `issue_source_relational_identity665`, and `certify_source_relational_identity665` are never used
+   --> crates/kernel-plan/src/runtime_impl/durable/source_relational_identity665.rs:137:8
+    |
+136 | impl RuntimeRevisionBundle<kernel_revision::RowlessRevisionCandidate> {
+    | --------------------------------------------------------------------- methods in this implementation
+137 |     fn source_relational_identity665(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+194 |     pub(crate) fn issue_source_relational_identity665(
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+204 |     pub(crate) fn certify_source_relational_identity665(
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: method `issue_certified_relational_identity665` is never used
+   --> crates/kernel-plan/src/runtime_impl/durable/source_relational_identity665.rs:221:19
+    |
+220 | impl DurableRuntime<kernel_revision::RowlessRevisionCandidate> {
+    | -------------------------------------------------------------- method in this implementation
+221 |     pub(crate) fn issue_certified_relational_identity665(
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `transpose_value_rows` is never used
+    --> crates/kernel-plan/src/recovery.rs:2685:4
+     |
+2685 | fn transpose_value_rows(
+     |    ^^^^^^^^^^^^^^^^^^^^
+
+warning: function `recovered_native_relation` is never used
+    --> crates/kernel-plan/src/recovery.rs:2703:4
+     |
+2703 | fn recovered_native_relation(
+     |    ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused dependency `kernel-retention`
+  --> crates/kernel-integration/Cargo.toml:17:1
+   |
+17 | kernel-retention = { path = "../kernel-retention" }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `kernel-retention`
+warning: unused dependency `storage-memory`
+  --> crates/kernel-integration/Cargo.toml:20:1
+   |
+20 | storage-memory = { path = "../storage-memory" }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: consider removing the dependency on `storage-memory`

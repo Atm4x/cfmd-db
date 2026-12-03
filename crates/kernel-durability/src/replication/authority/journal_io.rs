@@ -4,7 +4,7 @@ use super::{ReplicationAuthorityJournal, corruption};
 use crate::binary_codec::{crc32c, read_u16, read_u32};
 use crate::replication::codec::{FRAME_HEADER_LEN, REPLICATION_FORMAT_TAG, REPLICATION_MAGIC};
 use crate::runtime::{CodecError, DurabilityError};
-use crate::wal_frame::MAX_PAYLOAD_LEN;
+use crate::binary_codec::MAX_CANONICAL_PAYLOAD_LEN as MAX_PAYLOAD_LEN;
 
 pub(in crate::replication::authority) fn encode_replication_frame(
     kind: u8,
@@ -80,14 +80,29 @@ impl ReplicationAuthorityJournal {
             offset: 0,
             reason: "replication journal has no persistence backend",
         })?;
-        if let Err(error) = file.write_all(&encoded) {
-            self.poisoned = true;
-            return Err(DurabilityError::Io(error));
+        file.lock()?;
+        #[cfg(all(test, target_os = "linux"))]
+        if kind == crate::replication::codec::KIND_TRANSPORT_JOINT1018 {
+            super::joint_crash1018("directory-before");
         }
-        if let Err(error) = file.sync_data() {
+        let write_result = file.write_all(&encoded).and_then(|()| {
+            #[cfg(all(test, target_os = "linux"))]
+            if kind == crate::replication::codec::KIND_TRANSPORT_JOINT1018 {
+                super::joint_crash1018("directory-write");
+            }
+            file.sync_data()?;
+            #[cfg(all(test, target_os = "linux"))]
+            if kind == crate::replication::codec::KIND_TRANSPORT_JOINT1018 {
+                super::joint_crash1018("directory-sync");
+            }
+            Ok(())
+        });
+        let unlock_result = file.unlock();
+        if write_result.is_err() || unlock_result.is_err() {
             self.poisoned = true;
-            return Err(DurabilityError::Io(error));
         }
+        write_result?;
+        unlock_result?;
         Ok(())
     }
 

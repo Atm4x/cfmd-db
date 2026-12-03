@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 
 use kernel_types::{SemanticEnvId, SemanticId, SemanticRevision};
 
@@ -7,23 +7,32 @@ use crate::Schema;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ModuleDigest(pub [u8; 32]);
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct SemanticEnvironment {
     pub revision: SemanticEnvId,
-    modules: BTreeMap<SemanticId, ModuleDigest>,
+    modules: Arc<BTreeMap<SemanticId, ModuleDigest>>,
 }
+
+impl PartialEq for SemanticEnvironment {
+    fn eq(&self, other: &Self) -> bool {
+        self.revision == other.revision
+            && (Arc::ptr_eq(&self.modules, &other.modules) || self.modules == other.modules)
+    }
+}
+
+impl Eq for SemanticEnvironment {}
 
 impl SemanticEnvironment {
     #[must_use]
     pub fn new(revision: SemanticEnvId) -> Self {
         Self {
             revision,
-            modules: BTreeMap::new(),
+            modules: Arc::new(BTreeMap::new()),
         }
     }
 
     pub fn pin_module(&mut self, module: SemanticId, digest: ModuleDigest) {
-        self.modules.insert(module, digest);
+        Arc::make_mut(&mut self.modules).insert(module, digest);
     }
 
     #[must_use]
@@ -41,16 +50,24 @@ impl SemanticEnvironment {
         self.modules.contains_key(&module)
     }
 
-    pub fn modules(&self) -> impl Iterator<Item = (SemanticId, ModuleDigest)> + '_ {
+    pub fn modules(&self) -> impl ExactSizeIterator<Item = (SemanticId, ModuleDigest)> + '_ {
         self.modules.iter().map(|(&id, &digest)| (id, digest))
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct SemanticContext {
     pub schema: Schema,
     pub environment: SemanticEnvironment,
 }
+
+impl PartialEq for SemanticContext {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self, other) || (self.schema == other.schema && self.environment == other.environment)
+    }
+}
+
+impl Eq for SemanticContext {}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ContextError {

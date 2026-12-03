@@ -1,0 +1,1 @@
+STAGE11_VERIFY_SMALL PASS states=66000 structural_patches=8400 cow_snapshots=66000 exact_witness_rank_stats_and_full_live_oracle=PASS

@@ -1,0 +1,400 @@
+[
+  {
+    "campaign": "query1111",
+    "exit": 0,
+    "completed_utc": "2026-11-28T07:22:23.866129+00:00",
+    "summary": [
+      1,
+      0,
+      0
+    ],
+    "markers": [
+      "CONT1105_ORDERED_GRAPH,18 expressions,70 two-source transitions,PASS"
+    ],
+    "failures": []
+  },
+  {
+    "campaign": "queryall1111",
+    "exit": 0,
+    "completed_utc": "2026-11-28T07:22:53.433460+00:00",
+    "summary": [
+      374,
+      0,
+      21
+    ],
+    "markers": [
+      "CONT1110_ORDER_ORACLE,checked=3584,cold_collapsed=1976,PASS",
+      "CONT1111_GROUP_JOIN,side=true,pairs=16777216,groups=16,bootstrap_units=32864,edit_units=118,bound=49168,PASS",
+      "CONT1105_ORDERED_GRAPH,23 expressions,70 two-source transitions,PASS",
+      "CONT1111_GROUP_JOIN,side=false,pairs=16777216,groups=16,bootstrap_units=32864,edit_units=118,bound=49168,PASS"
+    ],
+    "failures": []
+  },
+  {
+    "campaign": "durable1111",
+    "exit": 0,
+    "completed_utc": "2026-11-28T07:25:12.382363+00:00",
+    "summary": [
+      1,
+      0,
+      0
+    ],
+    "markers": [
+      "CONT1111_COUNT_JOIN_DURABLE,0,group=Some(0),pairs=590592,edit_units=8,cold_compact,PASS",
+      "CONT1111_COUNT_JOIN_DURABLE,1,group=Some(0),pairs=590592,edit_units=8,cold_compact,PASS",
+      "CONT1111_COUNT_JOIN_DURABLE,2,group=Some(0),pairs=590592,edit_units=8,cold_compact,PASS",
+      "CONT1111_COUNT_JOIN_DURABLE,0,group=Some(1),pairs=590592,edit_units=10,cold_compact,PASS",
+      "CONT1111_COUNT_JOIN_DURABLE,1,group=Some(1),pairs=590592,edit_units=10,cold_compact,PASS",
+      "CONT1111_COUNT_JOIN_DURABLE,2,group=Some(1),pairs=590592,edit_units=10,cold_compact,PASS"
+    ],
+    "failures": []
+  },
+  {
+    "campaign": "querygeneral1111",
+    "exit": 0,
+    "completed_utc": "2026-11-28T07:25:41.828061+00:00",
+    "summary": [
+      375,
+      0,
+      21
+    ],
+    "markers": [
+      "CONT1110_ORDER_ORACLE,checked=3584,cold_collapsed=1976,PASS",
+      "CONT1105_ORDERED_GRAPH,28 expressions,70 two-source transitions,PASS",
+      "CONT1111_GROUP_JOIN,side=true,pairs=16777216,groups=16,bootstrap_units=32880,edit_units=120,bound=49180,PASS",
+      "CONT1111_TWO_SIDED_GROUP,pairs=16777216,groups=256,bootstrap_units=34560,edit_units=115,PASS",
+      "CONT1111_GROUP_JOIN,side=false,pairs=16777216,groups=16,bootstrap_units=32880,edit_units=120,bound=49180,PASS"
+    ],
+    "failures": []
+  },
+  {
+    "campaign": "planfinal1111",
+    "exit": 101,
+    "completed_utc": "2026-11-28T07:31:27.930279+00:00",
+    "summary": null,
+    "markers": [
+      "CONT1111_COUNT_JOIN_DURABLE,1,group=[0],pairs=590592,edit_units=10,cold_compact,PASS",
+      "CONT1111_COUNT_JOIN_DURABLE,2,group=[0],pairs=590592,edit_units=10,cold_compact,PASS",
+      "CONT1111_COUNT_JOIN_DURABLE,0,group=[1],pairs=590592,edit_units=10,cold_compact,PASS",
+      "CONT1111_COUNT_JOIN_DURABLE,1,group=[1],pairs=590592,edit_units=10,cold_compact,PASS",
+      "CONT1111_COUNT_JOIN_DURABLE,2,group=[1],pairs=590592,edit_units=10,cold_compact,PASS",
+      "CONT1111_COUNT_JOIN_DURABLE,0,group=[1, 0],pairs=590592,edit_units=10,cold_compact,PASS",
+      "CONT1111_COUNT_JOIN_DURABLE,1,group=[1, 0],pairs=590592,edit_units=10,cold_compact,PASS",
+      "CONT1111_COUNT_JOIN_DURABLE,2,group=[1, 0],pairs=590592,edit_units=10,cold_compact,PASS"
+    ],
+    "failures": [
+      "test tests::cont1111_text_payload_fanout_parks ... error: test failed, to rerun pass `-p kernel-plan --lib`"
+    ]
+  },
+  {
+    "campaign": "querycold1111",
+    "exit": 0,
+    "completed_utc": "2026-11-28T07:30:32.339674+00:00",
+    "summary": [
+      375,
+      0,
+      21
+    ],
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "profilequery1111",
+    "exit": 0,
+    "completed_utc": "2026-11-28T07:30:40.242141+00:00",
+    "summary": [
+      2,
+      0,
+      0
+    ],
+    "markers": [
+      "CONT1111_GROUP_JOIN,side=true,pairs=16777216,groups=16,bootstrap_units=32880,edit_units=120,bound=49180,PASS",
+      "CONT1111_GROUP_JOIN,side=false,pairs=16777216,groups=16,bootstrap_units=32880,edit_units=120,bound=49180,PASS",
+      "CONT1111_TWO_SIDED_GROUP,pairs=16777216,groups=256,bootstrap_units=34560,edit_units=115,PASS"
+    ],
+    "failures": []
+  },
+  {
+    "campaign": "plancold1111",
+    "exit": 0,
+    "completed_utc": "2026-11-28T07:33:37.141916+00:00",
+    "summary": [
+      3,
+      0,
+      0
+    ],
+    "markers": [
+      "CONT1111_COUNT_JOIN_DURABLE,1,group=[0],pairs=590592,edit_units=10,cold_compact,PASS",
+      "CONT1111_COUNT_JOIN_DURABLE,2,group=[0],pairs=590592,edit_units=10,cold_compact,PASS",
+      "CONT1111_COUNT_JOIN_DURABLE,0,group=[1],pairs=590592,edit_units=10,cold_compact,PASS",
+      "CONT1111_COUNT_JOIN_DURABLE,1,group=[1],pairs=590592,edit_units=10,cold_compact,PASS",
+      "CONT1111_COUNT_JOIN_DURABLE,2,group=[1],pairs=590592,edit_units=10,cold_compact,PASS",
+      "CONT1111_COUNT_JOIN_DURABLE,0,group=[1, 0],pairs=590592,edit_units=10,cold_compact,PASS",
+      "CONT1111_COUNT_JOIN_DURABLE,1,group=[1, 0],pairs=590592,edit_units=10,cold_compact,PASS",
+      "CONT1111_COUNT_JOIN_DURABLE,2,group=[1, 0],pairs=590592,edit_units=10,cold_compact,PASS",
+      "CONT1111_TEXT_FANOUT,1,output=9,payload_bytes=9437274,parked,cold,PASS",
+      "CONT1111_TEXT_FANOUT,2,output=9,payload_bytes=9437274,parked,cold,PASS",
+      "CONT1111_TEXT_BOOTSTRAP,1,boot_bytes=13333,exact_bytes=25020,cold_compact,PASS",
+      "CONT1111_TEXT_BOOTSTRAP,2,boot_bytes=13333,exact_bytes=25020,cold_compact,PASS"
+    ],
+    "failures": []
+  },
+  {
+    "campaign": "planextra_compile1111",
+    "exit": 101,
+    "completed_utc": "2026-11-28T07:35:08.907638+00:00",
+    "summary": null,
+    "markers": [],
+    "failures": [
+      "error: could not compile `kernel-plan` (lib test) due to 1 previous error; 38 warnings emitted"
+    ]
+  },
+  {
+    "campaign": "planextra_fixture1111",
+    "exit": 101,
+    "completed_utc": "2026-11-28T07:37:06.034573+00:00",
+    "summary": [
+      2,
+      1,
+      0
+    ],
+    "markers": [
+      "CONT1111_COUNT_JOIN_DURABLE,1,group=[0],pairs=590592,edit_units=10,cold_compact,PASS",
+      "CONT1111_COUNT_JOIN_DURABLE,2,group=[0],pairs=590592,edit_units=10,cold_compact,PASS",
+      "CONT1111_COUNT_JOIN_DURABLE,0,group=[1],pairs=590592,edit_units=10,cold_compact,PASS",
+      "CONT1111_COUNT_JOIN_DURABLE,1,group=[1],pairs=590592,edit_units=10,cold_compact,PASS",
+      "CONT1111_COUNT_JOIN_DURABLE,2,group=[1],pairs=590592,edit_units=10,cold_compact,PASS",
+      "CONT1111_COUNT_JOIN_DURABLE,0,group=[1, 0],pairs=590592,edit_units=10,cold_compact,PASS",
+      "CONT1111_COUNT_JOIN_DURABLE,1,group=[1, 0],pairs=590592,edit_units=10,cold_compact,PASS",
+      "CONT1111_COUNT_JOIN_DURABLE,2,group=[1, 0],pairs=590592,edit_units=10,cold_compact,PASS",
+      "CONT1111_TEXT_FANOUT,1,output=9,payload_bytes=9437274,parked,cold,PASS",
+      "CONT1111_TEXT_FANOUT,2,output=9,payload_bytes=9437274,parked,cold,PASS"
+    ],
+    "failures": [
+      "thread 'tests::cont1111_text_query_bootstrap_and_exact_payload' (14752) panicked at crates/kernel-plan/src/test_parts/segment_07.rs:23597:84:",
+      "error: test failed, to rerun pass `-p kernel-plan --lib`"
+    ]
+  },
+  {
+    "campaign": "planverified1111",
+    "exit": 0,
+    "completed_utc": "2026-11-28T07:38:31.430673+00:00",
+    "summary": [
+      1,
+      0,
+      0
+    ],
+    "markers": [
+      "CONT1111_TEXT_BOOTSTRAP,1,boot_bytes=13333,exact_bytes=25020,update_delete_bytes=19327,cold_compact,PASS",
+      "CONT1111_TEXT_BOOTSTRAP,2,boot_bytes=13333,exact_bytes=25020,update_delete_bytes=19327,cold_compact,PASS"
+    ],
+    "failures": []
+  },
+  {
+    "campaign": "profileplan1111",
+    "exit": 0,
+    "completed_utc": "2026-11-28T07:33:52.327310+00:00",
+    "summary": [
+      1,
+      0,
+      0
+    ],
+    "markers": [
+      "CONT1111_TEXT_BOOTSTRAP,0,boot_bytes=13333,exact_bytes=25020,cold_compact,PASS",
+      "CONT1111_TEXT_BOOTSTRAP,1,boot_bytes=13333,exact_bytes=25020,cold_compact,PASS",
+      "CONT1111_TEXT_BOOTSTRAP,2,boot_bytes=13333,exact_bytes=25020,cold_compact,PASS"
+    ],
+    "failures": []
+  },
+  {
+    "campaign": "alltargets1111",
+    "exit": 0,
+    "completed_utc": "2026-11-28T07:37:17.369039+00:00",
+    "summary": null,
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "public1111",
+    "exit": 0,
+    "completed_utc": "2026-11-28T07:35:47.037227+00:00",
+    "summary": [
+      9,
+      0,
+      0
+    ],
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "reg1111-cont1107",
+    "exit": 0,
+    "completed_utc": "2026-11-28T07:33:30.695364+00:00",
+    "summary": [
+      6,
+      0,
+      0
+    ],
+    "markers": [
+      "CONT1107_FANOUT,1,accepted=1,parked_output=1025,exact=false,PASS",
+      "CONT1107_FANOUT,2,accepted=1,parked_output=1025,exact=false,PASS"
+    ],
+    "failures": []
+  },
+  {
+    "campaign": "reg1111-cont1108",
+    "exit": 0,
+    "completed_utc": "2026-11-28T07:34:15.732228+00:00",
+    "summary": [
+      4,
+      0,
+      0
+    ],
+    "markers": [
+      "CONT1107_FANOUT,1,accepted=1,parked_output=1025,exact=true,PASS",
+      "CONT1107_FANOUT,2,accepted=1,parked_output=1025,exact=true,PASS",
+      "CONT1108_ROLLING,0,n=4096,three_exact_prefixes,cold_compact,PASS",
+      "CONT1108_ROLLING,1,n=4096,three_exact_prefixes,cold_compact,PASS",
+      "CONT1108_ROLLING,2,n=4096,three_exact_prefixes,cold_compact,PASS",
+      "CONT1111_COUNT_JOIN_DURABLE,1,group=[],pairs=590592,edit_units=6,cold_compact,PASS",
+      "CONT1111_COUNT_JOIN_DURABLE,2,group=[],pairs=590592,edit_units=6,cold_compact,PASS",
+      "CONT1108_CRASH_PARKED,0,source_head=1139001,PASS",
+      "CONT1108_CRASH_PARKED,0,source_head=1139101,PASS",
+      "CONT1108_CRASH_PARKED,0,source_head=1139201,PASS",
+      "CONT1108_CRASH_PARKED,0,source_head=1139301,PASS",
+      "CONT1108_CRASH_PARKED,0,source_head=1139401,PASS",
+      "CONT1108_CRASH_PARKED,0,source_head=1139501,PASS",
+      "CONT1108_CRASH_PARKED,1,source_head=1140001,PASS",
+      "CONT1108_CRASH_PARKED,1,source_head=1140101,PASS",
+      "CONT1108_CRASH_PARKED,1,source_head=1140201,PASS",
+      "CONT1108_CRASH_PARKED,1,source_head=1140301,PASS",
+      "CONT1108_CRASH_PARKED,1,source_head=1140401,PASS",
+      "CONT1108_CRASH_PARKED,1,source_head=1140501,PASS",
+      "CONT1108_CRASH_PARKED,2,source_head=1141001,PASS",
+      "CONT1108_CRASH_PARKED,2,source_head=1141101,PASS",
+      "CONT1108_CRASH_PARKED,2,source_head=1141201,PASS",
+      "CONT1108_CRASH_PARKED,2,source_head=1141301,PASS",
+      "CONT1108_CRASH_PARKED,2,source_head=1141401,PASS",
+      "CONT1108_CRASH_PARKED,2,source_head=1141501,PASS"
+    ],
+    "failures": [
+      "thread 'tests::cont1108_exact_ingress_rolling_certified_prefixes' (13207) panicked at crates/kernel-plan/src/test_parts/segment_07.rs:23383:25:",
+      "thread 'tests::cont1108_exact_ingress_rolling_certified_prefixes' (13207) panicked at crates/kernel-plan/src/test_parts/segment_07.rs:23407:25:",
+      "thread 'tests::cont1108_exact_ingress_rolling_certified_prefixes' (13207) panicked at crates/kernel-plan/src/test_parts/segment_07.rs:23383:25:",
+      "thread 'tests::cont1108_exact_ingress_rolling_certified_prefixes' (13207) panicked at crates/kernel-plan/src/test_parts/segment_07.rs:23407:25:",
+      "thread 'tests::cont1108_exact_ingress_rolling_certified_prefixes' (13207) panicked at crates/kernel-plan/src/test_parts/segment_07.rs:23383:25:",
+      "thread 'tests::cont1108_exact_ingress_rolling_certified_prefixes' (13207) panicked at crates/kernel-plan/src/test_parts/segment_07.rs:23407:25:"
+    ]
+  },
+  {
+    "campaign": "reg1111-cont1109",
+    "exit": 0,
+    "completed_utc": "2026-11-28T07:34:21.423981+00:00",
+    "summary": [
+      1,
+      0,
+      0
+    ],
+    "markers": [
+      "CONT1109_CHAIN,base=1116000,PASS",
+      "CONT1109_CHAIN,base=1116100,PASS",
+      "CONT1109_CHAIN,base=1116200,PASS"
+    ],
+    "failures": []
+  },
+  {
+    "campaign": "reg1111-cont1110",
+    "exit": 0,
+    "completed_utc": "2026-11-28T07:34:27.563715+00:00",
+    "summary": [
+      1,
+      0,
+      0
+    ],
+    "markers": [
+      "CONT1110_FORGED_PREDECESSOR,base=1116000,PASS",
+      "CONT1110_DURABLE_HISTORY,base=1116000,endpoints=5,cold_compacted,PASS",
+      "CONT1110_FORGED_PREDECESSOR,base=1116010,PASS",
+      "CONT1110_DURABLE_HISTORY,base=1116010,endpoints=5,cold_compacted,PASS",
+      "CONT1110_FORGED_PREDECESSOR,base=1116020,PASS",
+      "CONT1110_DURABLE_HISTORY,base=1116020,endpoints=5,cold_compacted,PASS",
+      "CONT1110_FORGED_PREDECESSOR,base=1116100,PASS",
+      "CONT1110_DURABLE_HISTORY,base=1116100,endpoints=5,cold_compacted,PASS",
+      "CONT1110_FORGED_PREDECESSOR,base=1116110,PASS",
+      "CONT1110_DURABLE_HISTORY,base=1116110,endpoints=5,cold_compacted,PASS",
+      "CONT1110_FORGED_PREDECESSOR,base=1116120,PASS",
+      "CONT1110_DURABLE_HISTORY,base=1116120,endpoints=5,cold_compacted,PASS",
+      "CONT1110_FORGED_PREDECESSOR,base=1116200,PASS",
+      "CONT1110_DURABLE_HISTORY,base=1116200,endpoints=5,cold_compacted,PASS",
+      "CONT1110_FORGED_PREDECESSOR,base=1116210,PASS",
+      "CONT1110_DURABLE_HISTORY,base=1116210,endpoints=5,cold_compacted,PASS",
+      "CONT1110_FORGED_PREDECESSOR,base=1116220,PASS",
+      "CONT1110_DURABLE_HISTORY,base=1116220,endpoints=5,cold_compacted,PASS"
+    ],
+    "failures": []
+  },
+  {
+    "campaign": "reg1111-inverse",
+    "exit": 0,
+    "completed_utc": "2026-11-28T07:34:34.871393+00:00",
+    "summary": [
+      36,
+      0,
+      0
+    ],
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "reg1111-migration",
+    "exit": 0,
+    "completed_utc": "2026-11-28T07:34:38.459235+00:00",
+    "summary": [
+      25,
+      0,
+      0
+    ],
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "reg1111-checkpoint_compaction",
+    "exit": 0,
+    "completed_utc": "2026-11-28T07:34:46.542880+00:00",
+    "summary": [
+      7,
+      0,
+      0
+    ],
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "reg1111-gamma",
+    "exit": 0,
+    "completed_utc": "2026-11-28T07:36:16.338929+00:00",
+    "summary": [
+      86,
+      0,
+      9
+    ],
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "reg1111-rowlocal",
+    "exit": 0,
+    "completed_utc": "2026-11-28T07:36:54.413285+00:00",
+    "summary": [
+      15,
+      0,
+      0
+    ],
+    "markers": [
+      "CONT1109_CHAIN,base=1116000,PASS",
+      "CONT1109_CHAIN,base=1116100,PASS",
+      "CONT1109_CHAIN,base=1116200,PASS"
+    ],
+    "failures": []
+  }
+]

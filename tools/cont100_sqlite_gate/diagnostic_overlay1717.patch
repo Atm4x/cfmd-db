@@ -1,0 +1,375 @@
+--- a/crates/cfmd-allocator/src/payload.rs
++++ b/crates/cfmd-allocator/src/payload.rs
+@@ -133,6 +133,13 @@
+         unsafe { p.as_ptr().cast::<u8>().add(offset).cast::<T>() }
+     }
+     pub fn capacity(&self) -> usize { self.ptr.map_or(0, |p| unsafe { p.as_ref().cap }) }
++    /// Independent layout geometry of this observable, live payload.
++    #[doc(hidden)]
++    pub fn owned_request_layout1717(&self)->usize{
++        if self.observed1301(){Self::observed_requested_layout1301(self.capacity()).unwrap()}
++        else{Self::requested_layout_bytes(self.capacity()).unwrap()}
++    }
++
+     pub fn as_slice(&self) -> &[T] {
+         match self.ptr { None => &[], Some(p) => unsafe { slice::from_raw_parts(Self::data(p), p.as_ref().len) } }
+     }
+--- a/crates/cfmd-runtime/src/runtime.rs
++++ b/crates/cfmd-runtime/src/runtime.rs
+@@ -2090,6 +2090,13 @@
+ impl Database<kernel_revision::RowlessRevisionCandidate> {
+     /// Read-only migration planning pinned to the single Physical/B1 authority.
+     /// No full semantic row owner is instantiated.
++    #[doc(hidden)]
++    pub fn audit_live_owner_geometry1717(&self)->Result<([usize;7],[usize;5],[usize;4],[usize;6])>{
++        self.runtime.audit_live_owner_geometry1717().map_err(|error|
++            Error::new(ErrorKind::Recovery,format!("diagnostic exact owner geometry unavailable: {error:?}")))
++    }
++
++    /// Read-only migration planning pinned to the single Physical/B1 authority.
+     pub fn plan_migration(&self, model: &crate::MigrationModel) -> Result<crate::MigrationPlan> {
+         let source = self.snapshot_source_native466()?;
+         Ok(crate::MigrationPlan::from_model(
+--- a/crates/kernel-durability/src/native_causal_journal.rs
++++ b/crates/kernel-durability/src/native_causal_journal.rs
+@@ -1869,6 +1869,23 @@
+             self.state.generation, self.state.base_revision, first_lsn, &encoded, &initial,
+         );
+         Ok(())
++    }
++
++    /// Structural receipt/descriptor pages from the native WAL itself.
++    pub(crate) fn census_wal_requested1717(&self,seen:&mut std::collections::BTreeSet<usize>)->[usize;2]{
++        let mut pages=self.state.committed.census_vec_requested1717(seen)
++            +self.state.committed_bindings.census_vec_requested1717(seen);
++        let mut descriptors=0;
++        for binding in self.state.committed_bindings.iter(){
++            if seen.insert(Arc::as_ptr(&binding.descriptor).addr()){
++                descriptors+=std::mem::size_of::<DurableRevisionDescriptor>();
++            }
++        }
++        // Native prefix index uses a std map in this diagnostic source.
++        // Count only embedded K/V slots, not unmeasured BTreeMap node geometry.
++        pages+=self.state.physical_prefix_roots.len()
++            *(std::mem::size_of::<u64>()+std::mem::size_of::<[u8;32]>());
++        [pages,descriptors]
+     }
+ 
+     pub(crate) fn pin_replay_range_h0006(&self) -> Result<NativeReplayRangeH0006, DurabilityError> {
+--- a/crates/kernel-durability/src/store/causal_ledger.rs
++++ b/crates/kernel-durability/src/store/causal_ledger.rs
+@@ -823,6 +823,44 @@
+     }
+ 
+     #[must_use]
++    #[doc(hidden)]
++    pub fn census_durable_owners1717(&self,seen:&mut std::collections::BTreeSet<usize>)->[usize;6]{
++        use crate::{DurableModelDelta,DurableRevisionChange as C,DurableTransactionIntent as I};
++        let pages=self.revision_effects.audit_requested_owners1665(seen,|_|true)
++            +self.revision_effect_frontiers.audit_requested_owners1665(seen,|_|true);
++        let mut inline=0;
++        let mut delta_headers=0;
++        let mut typed_rosters=0;
++        let mut census_delta=|delta:&DurableModelDelta,seen:&mut std::collections::BTreeSet<usize>|{
++            if delta.is_empty(){return;}
++            let delta_data=std::ops::Deref::deref(delta);
++            if seen.insert(std::ptr::from_ref(delta_data).addr()){
++                delta_headers+=cfmd_allocator::PayloadVec::<crate::DurableModelDeltaFields>::requested_layout_bytes(1).unwrap();
++            }
++            let mut roster=|r:&cfmd_allocator::PayloadVec<kernel_types::EntityId>|{
++                if r.capacity()!=0&&seen.insert(r.as_ptr().addr()){
++                    typed_rosters+=cfmd_allocator::PayloadVec::<kernel_types::EntityId>::requested_layout_bytes(r.capacity()).unwrap();
++                }
++            };
++            for r in [&delta.lifecycle_entities_inserted,&delta.lifecycle_entities_removed,
++                &delta.lifecycle_roots_inserted,&delta.lifecycle_roots_removed]{roster(r);}
++            for c in &delta.carriers {roster(&c.inserted);roster(&c.removed);}
++        };
++        for receipt in self.revision_effects.values(){
++            if seen.insert(std::sync::Arc::as_ptr(receipt).addr()){
++                // Lower bound: exact object body, not an estimate of Arc overhead.
++                inline+=std::mem::size_of::<DurableRevisionEffectRecord>();
++            }
++            if let I::MixedRevision{model_delta,..}=&receipt.intent{census_delta(model_delta,seen);}
++            if let C::MixedRevision{model_delta,model_complement,..}=&receipt.change{
++                census_delta(model_delta,seen);
++                if let Some(inverse)=model_complement {census_delta(inverse,seen);}
++            }
++        }
++        let [wal,descriptors]=self.wal.native_ref().map_or([0;2],|w|w.census_wal_requested1717(seen));
++        [pages,inline,delta_headers,typed_rosters,wal,descriptors]
++    }
++
+     pub fn revision_effect_record(
+         &self,
+         id: RevisionEffectId,
+--- a/crates/kernel-model/src/storage.rs
++++ b/crates/kernel-model/src/storage.rs
+@@ -1605,6 +1605,19 @@
+ }
+ 
+ impl ModelFields {
++    /// Diagnostic subset: exact native pages and embedded leaf contents of
++    /// the distinct standard BTreeMap. Standard node headers and child Value
++    /// payloads are intentionally excluded.
++    #[doc(hidden)]
++    pub fn census_field_requested1717(&self,seen:&mut std::collections::BTreeSet<usize>)->[usize;2]{
++        let pages=self.delta.audit_requested_owners1665(seen,|_|true)
++            +self.entity_incidence.audit_requested_owners1665(seen,|_|true)
++            +self.owner_coordinates.audit_requested_owners1665(seen,|_|true);
++        let base=if seen.insert(Arc::as_ptr(&self.base).addr()){
++            self.base.len()*(std::mem::size_of::<ModelFieldKey>()+std::mem::size_of::<Value>())
++        }else{0};
++        [pages,base]
++    }
+     /// Distinct owners of retained field coordinates, without reading field values.
+     pub fn field_owners(&self) -> impl Iterator<Item = &kernel_types::EntityId> {
+         self.owner_coordinates.keys()
+--- a/crates/kernel-persistent/src/ordered.rs
++++ b/crates/kernel-persistent/src/ordered.rs
+@@ -2453,6 +2453,13 @@
+     }
+ 
+     #[must_use]
++
++    /// Diagnostic set-page layout shares the same actual page identity table.
++    #[doc(hidden)]
++    pub fn census_set_requested1717(&self,seen:&mut std::collections::BTreeSet<usize>)->usize{
++        self.entries.audit_requested_owners1665(seen,|_|true)
++    }
++
+     pub fn estimated_heap_bytes(&self) -> usize {
+         self.entries.estimated_heap_bytes()
+     }
+--- a/crates/kernel-persistent/src/vector.rs
++++ b/crates/kernel-persistent/src/vector.rs
+@@ -850,6 +850,24 @@
+         let mut level=nodes;
+         while level>1{level=level.div_ceil(BRANCH);nodes=nodes.checked_add(level)?;}
+         leaf.checked_mul(leaves)?.checked_add(branch.checked_mul(nodes)?)
++    }
++
++    #[doc(hidden)]
++    pub fn census_vec_requested1717(&self,seen:&mut std::collections::BTreeSet<usize>)->usize{
++        use std::{alloc::Layout,sync::atomic::AtomicUsize};
++        let arc=Layout::new::<(AtomicUsize,AtomicUsize)>()
++            .extend(Layout::new::<Node<T>>()).unwrap().0.pad_to_align().size();
++        fn measure<T>(node:&Arc<Node<T>>,arc:usize,seen:&mut std::collections::BTreeSet<usize>)->usize{
++            if !seen.insert(Arc::as_ptr(node).addr()){return 0;}
++            match node.as_ref(){
++                Node::Leaf(items)=>arc+std::mem::size_of::<T>()*items.capacity(),
++                Node::Branch(children)=>{
++                    let base=arc+std::mem::size_of::<Option<Arc<Node<T>>>>()*children.capacity();
++                    base+children.iter().flatten().map(|child|measure(child,arc,seen)).sum::<usize>()
++                }
++            }
++        }
++        measure(&self.root,arc,seen)
+     }
+ 
+     pub fn radix_requested_layout1396(&self)->Option<usize>{
+--- a/crates/kernel-plan/src/direct_relation_root.rs
++++ b/crates/kernel-plan/src/direct_relation_root.rs
+@@ -5728,6 +5728,23 @@
+         })
+     }
+ 
++    #[doc(hidden)]
++    pub(crate) fn census_b1_requested1717(&self,seen:&mut std::collections::BTreeSet<usize>)->[usize;7]{
++        let mut totals=[0;7];
++        totals[0]=self.relations.audit_requested_owners1665(seen,|_|true)
++            +self.i64_indexes.audit_requested_owners1665(seen,|_|true)
++            +self.quotient_factors.audit_requested_owners1665(seen,|_|true)
++            +self.semantic_statistics.audit_requested_owners1665(seen,|_|true);
++        for leaf in self.relations.values(){
++            totals[5]+=leaf.locations.audit_requested_owners1665(seen,|_|true);
++            totals[6]+=leaf.physical.census_physical_fixed_requested1717(seen);
++            for (to,x) in totals[1..5].iter_mut().zip(leaf.occurrence.census_b1_requested1717(seen)){
++                *to+=x;
++            }
++        }
++        totals
++    }
++
+     pub fn relation(&self, id: SemanticId) -> Option<&Arc<DirectRelationRoot>> {
+         self.relations.get(&id)
+     }
+--- a/crates/kernel-plan/src/native_storage/chunk_authority_cont62_rnd.rs
++++ b/crates/kernel-plan/src/native_storage/chunk_authority_cont62_rnd.rs
+@@ -2546,6 +2546,18 @@
+                 )
+             })
+             .collect()
++    }
++
++    /// Exact owned fixed buffers. Child payload and checkpoint frame Arcs
++    /// are intentionally excluded; never credit a shared chunk twice.
++    pub(crate) fn census_physical_fixed_requested1717(&self,seen:&mut BTreeSet<usize>)->usize{
++        let mut bytes=self.chunks.census_vec_requested1717(seen)+self.free.census_vec_requested1717(seen);
++        for chunk in self.chunks.iter(){
++            if seen.insert(Arc::as_ptr(chunk).addr()){
++                bytes+=chunk.fixed_layout1541(false).expect("live immutable chunk has an allocated fixed layout");
++            }
++        }
++        bytes
+     }
+ 
+     pub(crate) fn estimated_retained_bytes(&self) -> usize {
+--- a/crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs
++++ b/crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs
+@@ -7556,6 +7556,43 @@
+ 
+     /// Only the checkpoint-admitted advisor set for this unchanged head may
+     /// resume. A commit, root swap, or durable-generation rotation expires it.
++    /// Diagnostic build only. A single pinned exact source root plus the
++    /// existing durability lock. No write, cache refresh, or source reissue.
++    #[doc(hidden)]
++    pub fn audit_live_owner_geometry1717(&self)->Result<([usize;7],[usize;5],[usize;4],[usize;6]),DurabilityError>{
++        let store=self.durability.lock().map_err(|_|DurabilityError::Poisoned)?;
++        let snap=self.snapshot().map_err(|_|DurabilityError::Protocol{offset:0,reason:"diagnostic root unavailable"})?;
++        let root=snap.root();
++        if store.requires_recovery()||store.durable_head()!=root.revision.id(){
++            return Err(DurabilityError::Protocol{offset:0,reason:"diagnostic root is not the durable HEAD"});
++        }
++        let mut seen=std::collections::BTreeSet::new();
++        let physical=root.physical.census_b1_requested1717(&mut seen);
++        let mut history=[0;5];
++        let h=&root.historical;
++        let [fixed,other,short]=h.writes.census_history_requested1717(&mut seen);
++        history[0]=fixed;history[1]=other;history[2]=short;
++        history[3]=h.exact_effects.audit_requested_owners1665(&mut seen,|_|true)
++            +h.carrier_effects.audit_requested_owners1665(&mut seen,|_|true)
++            +h.relation_supports.audit_requested_owners1665(&mut seen,|_|true)
++            +h.relation_supports.values().map(|w|w.updates.audit_requested_owners1665(&mut seen,|_|true)).sum::<usize>()
++            +h.relation_deltas.audit_requested_owners1665(&mut seen,|_|true)
++            +h.relation_deltas.values().map(|w|w.audit_requested_owners1665(&mut seen,|_|true)).sum::<usize>();
++        for timeline in h.relation_supports.values().chain(h.retained_schema_epochs.values().flat_map(|epoch|epoch.index.relation_supports.values())){
++            for support in timeline.floor.as_deref().into_iter().chain(timeline.updates.values()){
++                history[4]+=support.census_held_gamma_pages1717(&mut seen);
++            }
++        }
++        let model=root.revision.non_relation_view();
++        let carriers=model.carriers.values().map(|m|m.census_set_requested1717(&mut seen)).sum::<usize>();
++        let lifecycle=model.lifecycle.entities.census_set_requested1717(&mut seen)
++            +model.lifecycle.roots.census_set_requested1717(&mut seen)
++            +model.lifecycle.keeps_alive.audit_requested_owners1665(&mut seen,|_|true)
++            +model.lifecycle.keeps_alive.values().map(|m|m.census_set_requested1717(&mut seen)).sum::<usize>();
++        let [fields,field_base]=model.fields.census_field_requested1717(&mut seen);
++        Ok((physical,history,[carriers,lifecycle,fields,field_base],store.census_durable_owners1717(&mut seen)))
++    }
++
+     pub fn resume_verified_deferred_advisor589(
+         &self,
+         policy: PhysicalRecoveryPolicy,
+--- a/crates/kernel-plan/src/runtime_impl/owner_types.rs
++++ b/crates/kernel-plan/src/runtime_impl/owner_types.rs
+@@ -99,6 +99,26 @@
+ }
+ 
+ impl RuntimeHistoryWrites1703{
++    fn census_history_requested1717(&self,seen:&mut std::collections::BTreeSet<usize>)->[usize;3]{
++        let fixed=self.fixed.audit_requested_owners1665(seen,|_|true)
++            +self.fixed.values().map(|m|m.audit_requested_owners1665(seen,|_|true)).sum::<usize>();
++        let mut dynamic=self.edges.audit_requested_owners1665(seen,|_|true)
++            +self.relations.audit_requested_owners1665(seen,|_|true)
++            +self.relations.values().map(|m|m.audit_requested_owners1665(seen,|_|true)).sum::<usize>();
++        let mut short=0;
++        for timeline in self.timelines1703(){
++            match timeline {
++                RuntimeIndexedHistoryTimeline::Many(m)=>dynamic+=m.audit_requested_owners1665(seen,|_|true),
++                RuntimeIndexedHistoryTimeline::Short(rows)
++                    if seen.insert(Arc::as_ptr(rows).addr())=>{
++                        // Exact element backing capacity. Arc header excluded.
++                        short+=rows.capacity()*std::mem::size_of::<(RevisionId,PackedHistoryAction1064)>();
++                    }
++                _=>{}
++            }
++        }
++        [fixed,dynamic,short]
++    }
+     fn get(&self,coordinate:&RuntimeHistoryCoordinate)->Option<&RuntimeIndexedHistoryTimeline>{
+         match HistoryLane1703::from(coordinate){
+             HistoryLane1703::Relation(r,k)=>self.relations.get(&r)?.get(k),
+--- a/crates/kernel-query/src/relation_state/historical_gamma_support.rs
++++ b/crates/kernel-query/src/relation_state/historical_gamma_support.rs
+@@ -25,6 +25,10 @@
+ }
+ 
+ impl CompactHistoricalGammaSupport {
++    pub(super) fn census_held_gamma_pages1717(&self,seen:&mut std::collections::BTreeSet<usize>)->usize{
++        self.masses.audit_requested_owners1665(seen,|_|true)
++    }
++
+     pub(super) const fn source_revision662(&self) -> RevisionId { self.revision }
+ 
+     pub(super) fn source_masses662(&self) -> impl Iterator<Item = (&CanonicalRowKey, usize)> {
+--- a/crates/kernel-query/src/relation_state/ordered_pages.rs
++++ b/crates/kernel-query/src/relation_state/ordered_pages.rs
+@@ -333,6 +333,15 @@
+     }
+     /// Apply a batch of order-key changes simultaneously. Moving one identity
+     /// never changes another identity's key, even across large rank shifts.
++    /// Diagnostic-only allocation geometry, no paid coverage enumeration.
++    pub(super) fn census_b1_order1717(&self,seen:&mut std::collections::BTreeSet<usize>)->usize{
++        let pages=self.pages.audit_requested_owners1665(seen,|_|true);
++        pages+self.explicit.as_ref().map_or(0,|order|
++            order.keys.audit_requested_owners1665(seen,|_|true)
++            +order.order.audit_requested_owners1665(seen,|_|true)
++            +order.class_order.audit_requested_owners1665(seen,|_|true))
++    }
++
+     pub(super) fn query_order_index_requested1671(&self,credit:&crate::CoveredPreviewBudget1252)->usize{
+         let Some(order)=&self.explicit else{return 0;};
+         let mut seen=std::collections::BTreeSet::new();
+--- a/crates/kernel-query/src/relation_state.rs
++++ b/crates/kernel-query/src/relation_state.rs
+@@ -1916,6 +1916,19 @@
+         }
+     }
+ 
++    /// Historical page geometry only; never walks the full key set of
++    /// every retained version. Already credited structural pages stop at
++    /// shared identity, including those also in the current B1.
++    #[doc(hidden)]
++    pub fn census_held_gamma_pages1717(&self,seen:&mut std::collections::BTreeSet<usize>)->usize{
++        match self {
++            Self::Current(w)=>w.occurrences.audit_requested_owners1665(seen,|_|true)
++                +w.ordered_occurrences.census_b1_order1717(seen)
++                +w.entity_postings.coordinates.audit_requested_owners1665(seen,|_|true),
++            Self::Historical(w)=>w.census_held_gamma_pages1717(seen),
++        }
++    }
++
+     pub fn advance_exact(
+         &self,
+         target_revision: kernel_types::RevisionId,
+@@ -2497,6 +2510,29 @@
+ 
+     /// Exact edit of the private graph's order metadata after the same B1
+     /// identities have been admitted by a raw mixed transition.
++    #[doc(hidden)]
++    pub fn census_b1_requested1717(&self,seen:&mut std::collections::BTreeSet<usize>)->[usize;4]{
++        let mut classes=self.occurrences.audit_requested_owners1665(seen,|_|true);
++        for b in self.occurrences.values(){
++            if let OccurrenceHandles::Ordered(map)=&b.handles{
++                classes+=map.audit_requested_owners1665(seen,|_|true);
++            }
++        }
++        let mut postings=self.entity_postings.coordinates.audit_requested_owners1665(seen,|_|true);
++        for group in self.entity_postings.coordinates.values(){
++            if let CompactTypeBuckets::Many(types)=&group.types{
++                postings+=types.audit_requested_owners1665(seen,|_|true);
++            }
++            for b in group.types.values(){
++                if let OccurrenceHandles::Ordered(map)=&b.handles{
++                    postings+=map.audit_requested_owners1665(seen,|_|true);
++                }
++            }
++        }
++        let keys=self.occurrences.keys().filter(|k|k.capacity()!=0&&seen.insert(k.as_ptr().addr()))
++            .map(|k|k.owned_request_layout1717()).sum();
++        [classes,postings,self.ordered_occurrences.census_b1_order1717(seen),keys]
++    }
+     #[doc(hidden)]
+     pub fn private_query_class_index_requested1681(&self,credit:&crate::CoveredPreviewBudget1252)->usize{
+         let mut seen=std::collections::BTreeSet::new();

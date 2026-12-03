@@ -1,0 +1,5807 @@
+{
+  "matched": {
+    "runs": [
+      {
+        "arm": "candidate",
+        "pair": 0,
+        "workers": 1,
+        "limit": 64,
+        "kind": "ordinary",
+        "exit": 0,
+        "sha256_log": "17f6f94b68ab1cd0a02a1786ac446d4c4f539226acb46da0c4ecd3b4e45b3de8",
+        "argv": [
+          "/usr/bin/time",
+          "-f",
+          "RESOURCE,%M,%U,%S",
+          "taskset",
+          "-c",
+          "0",
+          "/tmp/admission1097-release.bin",
+          "/tmp/cf1097-probe-tq4x3iyk/db",
+          "4096",
+          "1",
+          "64",
+          "ordinary"
+        ],
+        "oracle": true,
+        "status": "none",
+        "wall_ns": 40581665,
+        "migration_ns": 0,
+        "cutover": 0,
+        "before": 0,
+        "after": 0,
+        "final_rev": 97,
+        "count": 64,
+        "write_ns": {
+          "0.5": 629223,
+          "0.99": 908897,
+          "1": 908897
+        },
+        "read_ns": {
+          "0.5": null,
+          "0.99": null,
+          "1": null
+        },
+        "read_count": 0,
+        "stale_retries": 0,
+        "read_epochs": [],
+        "alloc": {
+          "heap": {
+            "alloc": 20550,
+            "grow": 867,
+            "requested": 4318432,
+            "live_before": 6300749,
+            "live_after": 6986629,
+            "peak_absolute": 7016437,
+            "adopted_bytes": 0
+          },
+          "persistent": {
+            "alloc": 4045,
+            "grow": 291,
+            "requested": 1048888,
+            "live_before": 1746400,
+            "live_after": 1977256,
+            "peak_absolute": 1988376,
+            "adopted_bytes": 0
+          },
+          "native": {
+            "alloc": 390,
+            "grow": 124,
+            "requested": 277936,
+            "live_before": 331880,
+            "live_after": 339400,
+            "peak_absolute": 344656,
+            "adopted_bytes": 0
+          },
+          "physical": {
+            "alloc": 225,
+            "grow": 64,
+            "requested": 75888,
+            "live_before": 1208,
+            "live_after": 1232,
+            "peak_absolute": 3237,
+            "adopted_bytes": 0
+          },
+          "metadata": {
+            "alloc": 128,
+            "grow": 0,
+            "requested": 6144,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 10240,
+            "adopted_bytes": 0
+          },
+          "history": {
+            "alloc": 64,
+            "grow": 0,
+            "requested": 1600,
+            "live_before": 102400,
+            "live_after": 104000,
+            "peak_absolute": 104000,
+            "adopted_bytes": 0
+          },
+          "history_scratch": {
+            "alloc": 64,
+            "grow": 0,
+            "requested": 6144,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 12288,
+            "adopted_bytes": 0
+          },
+          "journal": {
+            "alloc": 128,
+            "grow": 258,
+            "requested": 132608,
+            "live_before": 256,
+            "live_after": 1024,
+            "peak_absolute": 16640,
+            "adopted_bytes": 0
+          },
+          "codec": {
+            "alloc": 64,
+            "grow": 128,
+            "requested": 3584,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 65536,
+            "adopted_bytes": 0
+          },
+          "value": {
+            "alloc": 192,
+            "grow": 0,
+            "requested": 21504,
+            "live_before": 335872,
+            "live_after": 357376,
+            "peak_absolute": 357376,
+            "adopted_bytes": 0
+          }
+        },
+        "throughput": 1577.0668847618745,
+        "rss_cpu": [
+          "23200",
+          "0.03",
+          "0.02"
+        ]
+      },
+      {
+        "arm": "baseline",
+        "pair": 0,
+        "workers": 1,
+        "limit": 64,
+        "kind": "ordinary",
+        "exit": 0,
+        "sha256_log": "b671b85bf0897d4293c5510011abdf958e1d3392393af1cb94605ac1c492489a",
+        "argv": [
+          "/usr/bin/time",
+          "-f",
+          "RESOURCE,%M,%U,%S",
+          "taskset",
+          "-c",
+          "0",
+          "/tmp/admission1096-release.bin",
+          "/tmp/cf1097-probe-gyt9u1e4/db",
+          "4096",
+          "1",
+          "64",
+          "ordinary"
+        ],
+        "oracle": true,
+        "status": "none",
+        "wall_ns": 38195836,
+        "migration_ns": 0,
+        "cutover": 0,
+        "before": 0,
+        "after": 0,
+        "final_rev": 97,
+        "count": 64,
+        "write_ns": {
+          "0.5": 586499,
+          "0.99": 878430,
+          "1": 878430
+        },
+        "read_ns": {
+          "0.5": null,
+          "0.99": null,
+          "1": null
+        },
+        "read_count": 0,
+        "stale_retries": 0,
+        "read_epochs": [],
+        "alloc": {
+          "heap": {
+            "alloc": 20550,
+            "grow": 867,
+            "requested": 4318432,
+            "live_before": 6300373,
+            "live_after": 6986253,
+            "peak_absolute": 7016061,
+            "adopted_bytes": 0
+          },
+          "persistent": {
+            "alloc": 4045,
+            "grow": 291,
+            "requested": 1048888,
+            "live_before": 1746144,
+            "live_after": 1977000,
+            "peak_absolute": 1988120,
+            "adopted_bytes": 0
+          },
+          "native": {
+            "alloc": 390,
+            "grow": 124,
+            "requested": 277936,
+            "live_before": 331880,
+            "live_after": 339400,
+            "peak_absolute": 344656,
+            "adopted_bytes": 0
+          },
+          "physical": {
+            "alloc": 225,
+            "grow": 64,
+            "requested": 75888,
+            "live_before": 1208,
+            "live_after": 1232,
+            "peak_absolute": 3237,
+            "adopted_bytes": 0
+          },
+          "metadata": {
+            "alloc": 128,
+            "grow": 0,
+            "requested": 6144,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 10240,
+            "adopted_bytes": 0
+          },
+          "history": {
+            "alloc": 64,
+            "grow": 0,
+            "requested": 1600,
+            "live_before": 102400,
+            "live_after": 104000,
+            "peak_absolute": 104000,
+            "adopted_bytes": 0
+          },
+          "history_scratch": {
+            "alloc": 64,
+            "grow": 0,
+            "requested": 6144,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 12288,
+            "adopted_bytes": 0
+          },
+          "journal": {
+            "alloc": 128,
+            "grow": 258,
+            "requested": 132608,
+            "live_before": 256,
+            "live_after": 1024,
+            "peak_absolute": 16640,
+            "adopted_bytes": 0
+          },
+          "codec": {
+            "alloc": 64,
+            "grow": 128,
+            "requested": 3584,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 65536,
+            "adopted_bytes": 0
+          },
+          "value": {
+            "alloc": 192,
+            "grow": 0,
+            "requested": 21504,
+            "live_before": 335872,
+            "live_after": 357376,
+            "peak_absolute": 357376,
+            "adopted_bytes": 0
+          }
+        },
+        "throughput": 1675.5753166392276,
+        "rss_cpu": [
+          "22788",
+          "0.05",
+          "0.00"
+        ]
+      },
+      {
+        "arm": "baseline",
+        "pair": 1,
+        "workers": 1,
+        "limit": 64,
+        "kind": "ordinary",
+        "exit": 0,
+        "sha256_log": "196045918c8b8e0401d8a17ef81e424846d7c4dea042445e22816a641ee1864f",
+        "argv": [
+          "/usr/bin/time",
+          "-f",
+          "RESOURCE,%M,%U,%S",
+          "taskset",
+          "-c",
+          "0",
+          "/tmp/admission1096-release.bin",
+          "/tmp/cf1097-probe-t6ioozns/db",
+          "4096",
+          "1",
+          "64",
+          "ordinary"
+        ],
+        "oracle": true,
+        "status": "none",
+        "wall_ns": 41896776,
+        "migration_ns": 0,
+        "cutover": 0,
+        "before": 0,
+        "after": 0,
+        "final_rev": 97,
+        "count": 64,
+        "write_ns": {
+          "0.5": 646669,
+          "0.99": 1157382,
+          "1": 1157382
+        },
+        "read_ns": {
+          "0.5": null,
+          "0.99": null,
+          "1": null
+        },
+        "read_count": 0,
+        "stale_retries": 0,
+        "read_epochs": [],
+        "alloc": {
+          "heap": {
+            "alloc": 20550,
+            "grow": 867,
+            "requested": 4318432,
+            "live_before": 6300373,
+            "live_after": 6986253,
+            "peak_absolute": 7016061,
+            "adopted_bytes": 0
+          },
+          "persistent": {
+            "alloc": 4045,
+            "grow": 291,
+            "requested": 1048888,
+            "live_before": 1746144,
+            "live_after": 1977000,
+            "peak_absolute": 1988120,
+            "adopted_bytes": 0
+          },
+          "native": {
+            "alloc": 390,
+            "grow": 124,
+            "requested": 277936,
+            "live_before": 331880,
+            "live_after": 339400,
+            "peak_absolute": 344656,
+            "adopted_bytes": 0
+          },
+          "physical": {
+            "alloc": 225,
+            "grow": 64,
+            "requested": 75888,
+            "live_before": 1208,
+            "live_after": 1232,
+            "peak_absolute": 3237,
+            "adopted_bytes": 0
+          },
+          "metadata": {
+            "alloc": 128,
+            "grow": 0,
+            "requested": 6144,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 10240,
+            "adopted_bytes": 0
+          },
+          "history": {
+            "alloc": 64,
+            "grow": 0,
+            "requested": 1600,
+            "live_before": 102400,
+            "live_after": 104000,
+            "peak_absolute": 104000,
+            "adopted_bytes": 0
+          },
+          "history_scratch": {
+            "alloc": 64,
+            "grow": 0,
+            "requested": 6144,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 12288,
+            "adopted_bytes": 0
+          },
+          "journal": {
+            "alloc": 128,
+            "grow": 258,
+            "requested": 132608,
+            "live_before": 256,
+            "live_after": 1024,
+            "peak_absolute": 16640,
+            "adopted_bytes": 0
+          },
+          "codec": {
+            "alloc": 64,
+            "grow": 128,
+            "requested": 3584,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 65536,
+            "adopted_bytes": 0
+          },
+          "value": {
+            "alloc": 192,
+            "grow": 0,
+            "requested": 21504,
+            "live_before": 335872,
+            "live_after": 357376,
+            "peak_absolute": 357376,
+            "adopted_bytes": 0
+          }
+        },
+        "throughput": 1527.563839279662,
+        "rss_cpu": [
+          "22812",
+          "0.06",
+          "0.00"
+        ]
+      },
+      {
+        "arm": "candidate",
+        "pair": 1,
+        "workers": 1,
+        "limit": 64,
+        "kind": "ordinary",
+        "exit": 0,
+        "sha256_log": "4cb5934e2ea8166b27ddf853d4edb16076bc3eeb225c7ce9ea22331dbfae50be",
+        "argv": [
+          "/usr/bin/time",
+          "-f",
+          "RESOURCE,%M,%U,%S",
+          "taskset",
+          "-c",
+          "0",
+          "/tmp/admission1097-release.bin",
+          "/tmp/cf1097-probe-rbpnwyzh/db",
+          "4096",
+          "1",
+          "64",
+          "ordinary"
+        ],
+        "oracle": true,
+        "status": "none",
+        "wall_ns": 39411954,
+        "migration_ns": 0,
+        "cutover": 0,
+        "before": 0,
+        "after": 0,
+        "final_rev": 97,
+        "count": 64,
+        "write_ns": {
+          "0.5": 591726,
+          "0.99": 1173166,
+          "1": 1173166
+        },
+        "read_ns": {
+          "0.5": null,
+          "0.99": null,
+          "1": null
+        },
+        "read_count": 0,
+        "stale_retries": 0,
+        "read_epochs": [],
+        "alloc": {
+          "heap": {
+            "alloc": 20550,
+            "grow": 867,
+            "requested": 4318432,
+            "live_before": 6300749,
+            "live_after": 6986629,
+            "peak_absolute": 7016437,
+            "adopted_bytes": 0
+          },
+          "persistent": {
+            "alloc": 4045,
+            "grow": 291,
+            "requested": 1048888,
+            "live_before": 1746400,
+            "live_after": 1977256,
+            "peak_absolute": 1988376,
+            "adopted_bytes": 0
+          },
+          "native": {
+            "alloc": 390,
+            "grow": 124,
+            "requested": 277936,
+            "live_before": 331880,
+            "live_after": 339400,
+            "peak_absolute": 344656,
+            "adopted_bytes": 0
+          },
+          "physical": {
+            "alloc": 225,
+            "grow": 64,
+            "requested": 75888,
+            "live_before": 1208,
+            "live_after": 1232,
+            "peak_absolute": 3237,
+            "adopted_bytes": 0
+          },
+          "metadata": {
+            "alloc": 128,
+            "grow": 0,
+            "requested": 6144,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 10240,
+            "adopted_bytes": 0
+          },
+          "history": {
+            "alloc": 64,
+            "grow": 0,
+            "requested": 1600,
+            "live_before": 102400,
+            "live_after": 104000,
+            "peak_absolute": 104000,
+            "adopted_bytes": 0
+          },
+          "history_scratch": {
+            "alloc": 64,
+            "grow": 0,
+            "requested": 6144,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 12288,
+            "adopted_bytes": 0
+          },
+          "journal": {
+            "alloc": 128,
+            "grow": 258,
+            "requested": 132608,
+            "live_before": 256,
+            "live_after": 1024,
+            "peak_absolute": 16640,
+            "adopted_bytes": 0
+          },
+          "codec": {
+            "alloc": 64,
+            "grow": 128,
+            "requested": 3584,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 65536,
+            "adopted_bytes": 0
+          },
+          "value": {
+            "alloc": 192,
+            "grow": 0,
+            "requested": 21504,
+            "live_before": 335872,
+            "live_after": 357376,
+            "peak_absolute": 357376,
+            "adopted_bytes": 0
+          }
+        },
+        "throughput": 1623.8727975781155,
+        "rss_cpu": [
+          "23264",
+          "0.04",
+          "0.01"
+        ]
+      },
+      {
+        "arm": "candidate",
+        "pair": 2,
+        "workers": 1,
+        "limit": 64,
+        "kind": "ordinary",
+        "exit": 0,
+        "sha256_log": "60198e9ec809225451b18e0f9c0037e446d3f846fbb6283681e6441fcc098e1a",
+        "argv": [
+          "/usr/bin/time",
+          "-f",
+          "RESOURCE,%M,%U,%S",
+          "taskset",
+          "-c",
+          "0",
+          "/tmp/admission1097-release.bin",
+          "/tmp/cf1097-probe-hbvc874i/db",
+          "4096",
+          "1",
+          "64",
+          "ordinary"
+        ],
+        "oracle": true,
+        "status": "none",
+        "wall_ns": 38489878,
+        "migration_ns": 0,
+        "cutover": 0,
+        "before": 0,
+        "after": 0,
+        "final_rev": 97,
+        "count": 64,
+        "write_ns": {
+          "0.5": 576112,
+          "0.99": 938241,
+          "1": 938241
+        },
+        "read_ns": {
+          "0.5": null,
+          "0.99": null,
+          "1": null
+        },
+        "read_count": 0,
+        "stale_retries": 0,
+        "read_epochs": [],
+        "alloc": {
+          "heap": {
+            "alloc": 20550,
+            "grow": 867,
+            "requested": 4318432,
+            "live_before": 6300749,
+            "live_after": 6986629,
+            "peak_absolute": 7016437,
+            "adopted_bytes": 0
+          },
+          "persistent": {
+            "alloc": 4045,
+            "grow": 291,
+            "requested": 1048888,
+            "live_before": 1746400,
+            "live_after": 1977256,
+            "peak_absolute": 1988376,
+            "adopted_bytes": 0
+          },
+          "native": {
+            "alloc": 390,
+            "grow": 124,
+            "requested": 277936,
+            "live_before": 331880,
+            "live_after": 339400,
+            "peak_absolute": 344656,
+            "adopted_bytes": 0
+          },
+          "physical": {
+            "alloc": 225,
+            "grow": 64,
+            "requested": 75888,
+            "live_before": 1208,
+            "live_after": 1232,
+            "peak_absolute": 3237,
+            "adopted_bytes": 0
+          },
+          "metadata": {
+            "alloc": 128,
+            "grow": 0,
+            "requested": 6144,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 10240,
+            "adopted_bytes": 0
+          },
+          "history": {
+            "alloc": 64,
+            "grow": 0,
+            "requested": 1600,
+            "live_before": 102400,
+            "live_after": 104000,
+            "peak_absolute": 104000,
+            "adopted_bytes": 0
+          },
+          "history_scratch": {
+            "alloc": 64,
+            "grow": 0,
+            "requested": 6144,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 12288,
+            "adopted_bytes": 0
+          },
+          "journal": {
+            "alloc": 128,
+            "grow": 258,
+            "requested": 132608,
+            "live_before": 256,
+            "live_after": 1024,
+            "peak_absolute": 16640,
+            "adopted_bytes": 0
+          },
+          "codec": {
+            "alloc": 64,
+            "grow": 128,
+            "requested": 3584,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 65536,
+            "adopted_bytes": 0
+          },
+          "value": {
+            "alloc": 192,
+            "grow": 0,
+            "requested": 21504,
+            "live_before": 335872,
+            "live_after": 357376,
+            "peak_absolute": 357376,
+            "adopted_bytes": 0
+          }
+        },
+        "throughput": 1662.774820954226,
+        "rss_cpu": [
+          "23188",
+          "0.04",
+          "0.01"
+        ]
+      },
+      {
+        "arm": "baseline",
+        "pair": 2,
+        "workers": 1,
+        "limit": 64,
+        "kind": "ordinary",
+        "exit": 0,
+        "sha256_log": "98cdcaf27075384193161c9e4dd09d42e7cc8afc665e08e1ea590a7217f164a0",
+        "argv": [
+          "/usr/bin/time",
+          "-f",
+          "RESOURCE,%M,%U,%S",
+          "taskset",
+          "-c",
+          "0",
+          "/tmp/admission1096-release.bin",
+          "/tmp/cf1097-probe-4g2wdt5j/db",
+          "4096",
+          "1",
+          "64",
+          "ordinary"
+        ],
+        "oracle": true,
+        "status": "none",
+        "wall_ns": 85756189,
+        "migration_ns": 0,
+        "cutover": 0,
+        "before": 0,
+        "after": 0,
+        "final_rev": 97,
+        "count": 64,
+        "write_ns": {
+          "0.5": 608131,
+          "0.99": 12510905,
+          "1": 12510905
+        },
+        "read_ns": {
+          "0.5": null,
+          "0.99": null,
+          "1": null
+        },
+        "read_count": 0,
+        "stale_retries": 0,
+        "read_epochs": [],
+        "alloc": {
+          "heap": {
+            "alloc": 20550,
+            "grow": 867,
+            "requested": 4318432,
+            "live_before": 6300373,
+            "live_after": 6986253,
+            "peak_absolute": 7016061,
+            "adopted_bytes": 0
+          },
+          "persistent": {
+            "alloc": 4045,
+            "grow": 291,
+            "requested": 1048888,
+            "live_before": 1746144,
+            "live_after": 1977000,
+            "peak_absolute": 1988120,
+            "adopted_bytes": 0
+          },
+          "native": {
+            "alloc": 390,
+            "grow": 124,
+            "requested": 277936,
+            "live_before": 331880,
+            "live_after": 339400,
+            "peak_absolute": 344656,
+            "adopted_bytes": 0
+          },
+          "physical": {
+            "alloc": 225,
+            "grow": 64,
+            "requested": 75888,
+            "live_before": 1208,
+            "live_after": 1232,
+            "peak_absolute": 3237,
+            "adopted_bytes": 0
+          },
+          "metadata": {
+            "alloc": 128,
+            "grow": 0,
+            "requested": 6144,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 10240,
+            "adopted_bytes": 0
+          },
+          "history": {
+            "alloc": 64,
+            "grow": 0,
+            "requested": 1600,
+            "live_before": 102400,
+            "live_after": 104000,
+            "peak_absolute": 104000,
+            "adopted_bytes": 0
+          },
+          "history_scratch": {
+            "alloc": 64,
+            "grow": 0,
+            "requested": 6144,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 12288,
+            "adopted_bytes": 0
+          },
+          "journal": {
+            "alloc": 128,
+            "grow": 258,
+            "requested": 132608,
+            "live_before": 256,
+            "live_after": 1024,
+            "peak_absolute": 16640,
+            "adopted_bytes": 0
+          },
+          "codec": {
+            "alloc": 64,
+            "grow": 128,
+            "requested": 3584,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 65536,
+            "adopted_bytes": 0
+          },
+          "value": {
+            "alloc": 192,
+            "grow": 0,
+            "requested": 21504,
+            "live_before": 335872,
+            "live_after": 357376,
+            "peak_absolute": 357376,
+            "adopted_bytes": 0
+          }
+        },
+        "throughput": 746.3018208516705,
+        "rss_cpu": [
+          "22444",
+          "0.04",
+          "0.01"
+        ]
+      },
+      {
+        "arm": "baseline",
+        "pair": 3,
+        "workers": 1,
+        "limit": 64,
+        "kind": "ordinary",
+        "exit": 0,
+        "sha256_log": "df705a90dabf131c66501b32c9c1b6b710453fa87869fc26079c5e06fb257d3e",
+        "argv": [
+          "/usr/bin/time",
+          "-f",
+          "RESOURCE,%M,%U,%S",
+          "taskset",
+          "-c",
+          "0",
+          "/tmp/admission1096-release.bin",
+          "/tmp/cf1097-probe-1hp42cmd/db",
+          "4096",
+          "1",
+          "64",
+          "ordinary"
+        ],
+        "oracle": true,
+        "status": "none",
+        "wall_ns": 38639363,
+        "migration_ns": 0,
+        "cutover": 0,
+        "before": 0,
+        "after": 0,
+        "final_rev": 97,
+        "count": 64,
+        "write_ns": {
+          "0.5": 581981,
+          "0.99": 1297135,
+          "1": 1297135
+        },
+        "read_ns": {
+          "0.5": null,
+          "0.99": null,
+          "1": null
+        },
+        "read_count": 0,
+        "stale_retries": 0,
+        "read_epochs": [],
+        "alloc": {
+          "heap": {
+            "alloc": 20550,
+            "grow": 867,
+            "requested": 4318432,
+            "live_before": 6300373,
+            "live_after": 6986253,
+            "peak_absolute": 7016061,
+            "adopted_bytes": 0
+          },
+          "persistent": {
+            "alloc": 4045,
+            "grow": 291,
+            "requested": 1048888,
+            "live_before": 1746144,
+            "live_after": 1977000,
+            "peak_absolute": 1988120,
+            "adopted_bytes": 0
+          },
+          "native": {
+            "alloc": 390,
+            "grow": 124,
+            "requested": 277936,
+            "live_before": 331880,
+            "live_after": 339400,
+            "peak_absolute": 344656,
+            "adopted_bytes": 0
+          },
+          "physical": {
+            "alloc": 225,
+            "grow": 64,
+            "requested": 75888,
+            "live_before": 1208,
+            "live_after": 1232,
+            "peak_absolute": 3237,
+            "adopted_bytes": 0
+          },
+          "metadata": {
+            "alloc": 128,
+            "grow": 0,
+            "requested": 6144,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 10240,
+            "adopted_bytes": 0
+          },
+          "history": {
+            "alloc": 64,
+            "grow": 0,
+            "requested": 1600,
+            "live_before": 102400,
+            "live_after": 104000,
+            "peak_absolute": 104000,
+            "adopted_bytes": 0
+          },
+          "history_scratch": {
+            "alloc": 64,
+            "grow": 0,
+            "requested": 6144,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 12288,
+            "adopted_bytes": 0
+          },
+          "journal": {
+            "alloc": 128,
+            "grow": 258,
+            "requested": 132608,
+            "live_before": 256,
+            "live_after": 1024,
+            "peak_absolute": 16640,
+            "adopted_bytes": 0
+          },
+          "codec": {
+            "alloc": 64,
+            "grow": 128,
+            "requested": 3584,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 65536,
+            "adopted_bytes": 0
+          },
+          "value": {
+            "alloc": 192,
+            "grow": 0,
+            "requested": 21504,
+            "live_before": 335872,
+            "live_after": 357376,
+            "peak_absolute": 357376,
+            "adopted_bytes": 0
+          }
+        },
+        "throughput": 1656.3420054310936,
+        "rss_cpu": [
+          "22480",
+          "0.04",
+          "0.01"
+        ]
+      },
+      {
+        "arm": "candidate",
+        "pair": 3,
+        "workers": 1,
+        "limit": 64,
+        "kind": "ordinary",
+        "exit": 0,
+        "sha256_log": "663180d49fcb32915e0976ac6f54c41f4c63582b518120521a3e594f1882820c",
+        "argv": [
+          "/usr/bin/time",
+          "-f",
+          "RESOURCE,%M,%U,%S",
+          "taskset",
+          "-c",
+          "0",
+          "/tmp/admission1097-release.bin",
+          "/tmp/cf1097-probe-xku17tz0/db",
+          "4096",
+          "1",
+          "64",
+          "ordinary"
+        ],
+        "oracle": true,
+        "status": "none",
+        "wall_ns": 38772425,
+        "migration_ns": 0,
+        "cutover": 0,
+        "before": 0,
+        "after": 0,
+        "final_rev": 97,
+        "count": 64,
+        "write_ns": {
+          "0.5": 571025,
+          "0.99": 1208029,
+          "1": 1208029
+        },
+        "read_ns": {
+          "0.5": null,
+          "0.99": null,
+          "1": null
+        },
+        "read_count": 0,
+        "stale_retries": 0,
+        "read_epochs": [],
+        "alloc": {
+          "heap": {
+            "alloc": 20550,
+            "grow": 867,
+            "requested": 4318432,
+            "live_before": 6300749,
+            "live_after": 6986629,
+            "peak_absolute": 7016437,
+            "adopted_bytes": 0
+          },
+          "persistent": {
+            "alloc": 4045,
+            "grow": 291,
+            "requested": 1048888,
+            "live_before": 1746400,
+            "live_after": 1977256,
+            "peak_absolute": 1988376,
+            "adopted_bytes": 0
+          },
+          "native": {
+            "alloc": 390,
+            "grow": 124,
+            "requested": 277936,
+            "live_before": 331880,
+            "live_after": 339400,
+            "peak_absolute": 344656,
+            "adopted_bytes": 0
+          },
+          "physical": {
+            "alloc": 225,
+            "grow": 64,
+            "requested": 75888,
+            "live_before": 1208,
+            "live_after": 1232,
+            "peak_absolute": 3237,
+            "adopted_bytes": 0
+          },
+          "metadata": {
+            "alloc": 128,
+            "grow": 0,
+            "requested": 6144,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 10240,
+            "adopted_bytes": 0
+          },
+          "history": {
+            "alloc": 64,
+            "grow": 0,
+            "requested": 1600,
+            "live_before": 102400,
+            "live_after": 104000,
+            "peak_absolute": 104000,
+            "adopted_bytes": 0
+          },
+          "history_scratch": {
+            "alloc": 64,
+            "grow": 0,
+            "requested": 6144,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 12288,
+            "adopted_bytes": 0
+          },
+          "journal": {
+            "alloc": 128,
+            "grow": 258,
+            "requested": 132608,
+            "live_before": 256,
+            "live_after": 1024,
+            "peak_absolute": 16640,
+            "adopted_bytes": 0
+          },
+          "codec": {
+            "alloc": 64,
+            "grow": 128,
+            "requested": 3584,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 65536,
+            "adopted_bytes": 0
+          },
+          "value": {
+            "alloc": 192,
+            "grow": 0,
+            "requested": 21504,
+            "live_before": 335872,
+            "live_after": 357376,
+            "peak_absolute": 357376,
+            "adopted_bytes": 0
+          }
+        },
+        "throughput": 1650.6576516686796,
+        "rss_cpu": [
+          "23272",
+          "0.03",
+          "0.01"
+        ]
+      },
+      {
+        "arm": "candidate",
+        "pair": 0,
+        "workers": 4,
+        "limit": 64,
+        "kind": "ordinary",
+        "exit": 0,
+        "sha256_log": "148dc450b39dcde29bb2805bcce6b453e344e222a0403c19b7133213b4de16bf",
+        "argv": [
+          "/usr/bin/time",
+          "-f",
+          "RESOURCE,%M,%U,%S",
+          "taskset",
+          "-c",
+          "0-3",
+          "/tmp/admission1097-release.bin",
+          "/tmp/cf1097-probe-69b5sxuh/db",
+          "4096",
+          "4",
+          "64",
+          "ordinary"
+        ],
+        "oracle": true,
+        "status": "none",
+        "wall_ns": 189051265,
+        "migration_ns": 0,
+        "cutover": 0,
+        "before": 0,
+        "after": 0,
+        "final_rev": 289,
+        "count": 256,
+        "write_ns": {
+          "0.5": 746470,
+          "0.99": 52030613,
+          "1": 123429145
+        },
+        "read_ns": {
+          "0.5": null,
+          "0.99": null,
+          "1": null
+        },
+        "read_count": 0,
+        "stale_retries": 552,
+        "read_epochs": [],
+        "alloc": {
+          "heap": {
+            "alloc": 126857,
+            "grow": 4825,
+            "requested": 25417176,
+            "live_before": 6301373,
+            "live_after": 9608197,
+            "peak_absolute": 9636981,
+            "adopted_bytes": 0
+          },
+          "persistent": {
+            "alloc": 25470,
+            "grow": 2527,
+            "requested": 7489184,
+            "live_before": 1746400,
+            "live_after": 3250584,
+            "peak_absolute": 3260104,
+            "adopted_bytes": 0
+          },
+          "native": {
+            "alloc": 1560,
+            "grow": 496,
+            "requested": 1111648,
+            "live_before": 331880,
+            "live_after": 354952,
+            "peak_absolute": 360208,
+            "adopted_bytes": 0
+          },
+          "physical": {
+            "alloc": 993,
+            "grow": 256,
+            "requested": 310080,
+            "live_before": 1208,
+            "live_after": 1280,
+            "peak_absolute": 3237,
+            "adopted_bytes": 0
+          },
+          "metadata": {
+            "alloc": 1606,
+            "grow": 0,
+            "requested": 77088,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 10240,
+            "adopted_bytes": 0
+          },
+          "history": {
+            "alloc": 256,
+            "grow": 0,
+            "requested": 6400,
+            "live_before": 102400,
+            "live_after": 108800,
+            "peak_absolute": 108800,
+            "adopted_bytes": 0
+          },
+          "history_scratch": {
+            "alloc": 256,
+            "grow": 0,
+            "requested": 24576,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 12288,
+            "adopted_bytes": 0
+          },
+          "journal": {
+            "alloc": 512,
+            "grow": 1028,
+            "requested": 531968,
+            "live_before": 256,
+            "live_after": 4096,
+            "peak_absolute": 16640,
+            "adopted_bytes": 0
+          },
+          "codec": {
+            "alloc": 256,
+            "grow": 512,
+            "requested": 14336,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 65536,
+            "adopted_bytes": 0
+          },
+          "value": {
+            "alloc": 1315,
+            "grow": 0,
+            "requested": 129776,
+            "live_before": 335872,
+            "live_after": 421888,
+            "peak_absolute": 421888,
+            "adopted_bytes": 0
+          }
+        },
+        "throughput": 1354.1300556756391,
+        "rss_cpu": [
+          "26636",
+          "0.10",
+          "0.03"
+        ]
+      },
+      {
+        "arm": "baseline",
+        "pair": 0,
+        "workers": 4,
+        "limit": 64,
+        "kind": "ordinary",
+        "exit": 0,
+        "sha256_log": "26db2bdbcd2b06258d2cc6dff7e8fc36fb2c6703f39f34948378575a26d2f0fb",
+        "argv": [
+          "/usr/bin/time",
+          "-f",
+          "RESOURCE,%M,%U,%S",
+          "taskset",
+          "-c",
+          "0-3",
+          "/tmp/admission1096-release.bin",
+          "/tmp/cf1097-probe-jjaq0xbd/db",
+          "4096",
+          "4",
+          "64",
+          "ordinary"
+        ],
+        "oracle": true,
+        "status": "none",
+        "wall_ns": 190873960,
+        "migration_ns": 0,
+        "cutover": 0,
+        "before": 0,
+        "after": 0,
+        "final_rev": 289,
+        "count": 256,
+        "write_ns": {
+          "0.5": 763326,
+          "0.99": 52538522,
+          "1": 56396835
+        },
+        "read_ns": {
+          "0.5": null,
+          "0.99": null,
+          "1": null
+        },
+        "read_count": 0,
+        "stale_retries": 468,
+        "read_epochs": [],
+        "alloc": {
+          "heap": {
+            "alloc": 118829,
+            "grow": 4495,
+            "requested": 24000360,
+            "live_before": 6300997,
+            "live_after": 9606485,
+            "peak_absolute": 9636373,
+            "adopted_bytes": 0
+          },
+          "persistent": {
+            "alloc": 23364,
+            "grow": 2197,
+            "requested": 6819280,
+            "live_before": 1746144,
+            "live_after": 3247928,
+            "peak_absolute": 3258312,
+            "adopted_bytes": 0
+          },
+          "native": {
+            "alloc": 1560,
+            "grow": 496,
+            "requested": 1111648,
+            "live_before": 331880,
+            "live_after": 354952,
+            "peak_absolute": 360208,
+            "adopted_bytes": 0
+          },
+          "physical": {
+            "alloc": 993,
+            "grow": 256,
+            "requested": 310080,
+            "live_before": 1208,
+            "live_after": 1280,
+            "peak_absolute": 3237,
+            "adopted_bytes": 0
+          },
+          "metadata": {
+            "alloc": 1442,
+            "grow": 0,
+            "requested": 69216,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 10240,
+            "adopted_bytes": 0
+          },
+          "history": {
+            "alloc": 256,
+            "grow": 0,
+            "requested": 6400,
+            "live_before": 102400,
+            "live_after": 108800,
+            "peak_absolute": 108800,
+            "adopted_bytes": 0
+          },
+          "history_scratch": {
+            "alloc": 256,
+            "grow": 0,
+            "requested": 24576,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 12288,
+            "adopted_bytes": 0
+          },
+          "journal": {
+            "alloc": 512,
+            "grow": 1028,
+            "requested": 531968,
+            "live_before": 256,
+            "live_after": 4096,
+            "peak_absolute": 16640,
+            "adopted_bytes": 0
+          },
+          "codec": {
+            "alloc": 256,
+            "grow": 512,
+            "requested": 14336,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 65536,
+            "adopted_bytes": 0
+          },
+          "value": {
+            "alloc": 1233,
+            "grow": 0,
+            "requested": 123216,
+            "live_before": 335872,
+            "live_after": 421888,
+            "peak_absolute": 421888,
+            "adopted_bytes": 0
+          }
+        },
+        "throughput": 1341.1991871494677,
+        "rss_cpu": [
+          "26664",
+          "0.08",
+          "0.05"
+        ]
+      },
+      {
+        "arm": "baseline",
+        "pair": 1,
+        "workers": 4,
+        "limit": 64,
+        "kind": "ordinary",
+        "exit": 0,
+        "sha256_log": "10334d75da7090e98357856018ba33aa40637c20082a5c69d4a5a7a6f9a68083",
+        "argv": [
+          "/usr/bin/time",
+          "-f",
+          "RESOURCE,%M,%U,%S",
+          "taskset",
+          "-c",
+          "0-3",
+          "/tmp/admission1096-release.bin",
+          "/tmp/cf1097-probe-poupas44/db",
+          "4096",
+          "4",
+          "64",
+          "ordinary"
+        ],
+        "oracle": true,
+        "status": "none",
+        "wall_ns": 190544461,
+        "migration_ns": 0,
+        "cutover": 0,
+        "before": 0,
+        "after": 0,
+        "final_rev": 289,
+        "count": 256,
+        "write_ns": {
+          "0.5": 764517,
+          "0.99": 52027913,
+          "1": 58465437
+        },
+        "read_ns": {
+          "0.5": null,
+          "0.99": null,
+          "1": null
+        },
+        "read_count": 0,
+        "stale_retries": 565,
+        "read_epochs": [],
+        "alloc": {
+          "heap": {
+            "alloc": 130096,
+            "grow": 5047,
+            "requested": 25742528,
+            "live_before": 6300997,
+            "live_after": 9608013,
+            "peak_absolute": 9636941,
+            "adopted_bytes": 0
+          },
+          "persistent": {
+            "alloc": 26766,
+            "grow": 2749,
+            "requested": 7640960,
+            "live_before": 1746144,
+            "live_after": 3249416,
+            "peak_absolute": 3258880,
+            "adopted_bytes": 0
+          },
+          "native": {
+            "alloc": 1560,
+            "grow": 496,
+            "requested": 1111648,
+            "live_before": 331880,
+            "live_after": 354952,
+            "peak_absolute": 360208,
+            "adopted_bytes": 0
+          },
+          "physical": {
+            "alloc": 993,
+            "grow": 256,
+            "requested": 310080,
+            "live_before": 1208,
+            "live_after": 1280,
+            "peak_absolute": 3237,
+            "adopted_bytes": 0
+          },
+          "metadata": {
+            "alloc": 1634,
+            "grow": 0,
+            "requested": 78432,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 10240,
+            "adopted_bytes": 0
+          },
+          "history": {
+            "alloc": 256,
+            "grow": 0,
+            "requested": 6400,
+            "live_before": 102400,
+            "live_after": 108800,
+            "peak_absolute": 108800,
+            "adopted_bytes": 0
+          },
+          "history_scratch": {
+            "alloc": 256,
+            "grow": 0,
+            "requested": 24576,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 12288,
+            "adopted_bytes": 0
+          },
+          "journal": {
+            "alloc": 512,
+            "grow": 1028,
+            "requested": 531968,
+            "live_before": 256,
+            "live_after": 4096,
+            "peak_absolute": 16640,
+            "adopted_bytes": 0
+          },
+          "codec": {
+            "alloc": 256,
+            "grow": 512,
+            "requested": 14336,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 65536,
+            "adopted_bytes": 0
+          },
+          "value": {
+            "alloc": 1329,
+            "grow": 0,
+            "requested": 130896,
+            "live_before": 335872,
+            "live_after": 421888,
+            "peak_absolute": 421888,
+            "adopted_bytes": 0
+          }
+        },
+        "throughput": 1343.5184557792,
+        "rss_cpu": [
+          "27004",
+          "0.08",
+          "0.05"
+        ]
+      },
+      {
+        "arm": "candidate",
+        "pair": 1,
+        "workers": 4,
+        "limit": 64,
+        "kind": "ordinary",
+        "exit": 0,
+        "sha256_log": "3918be1baeab46d349c577a5086842b371a13b30eba6a5cc8963a43fdc344276",
+        "argv": [
+          "/usr/bin/time",
+          "-f",
+          "RESOURCE,%M,%U,%S",
+          "taskset",
+          "-c",
+          "0-3",
+          "/tmp/admission1097-release.bin",
+          "/tmp/cf1097-probe-7j9taklm/db",
+          "4096",
+          "4",
+          "64",
+          "ordinary"
+        ],
+        "oracle": true,
+        "status": "none",
+        "wall_ns": 189790365,
+        "migration_ns": 0,
+        "cutover": 0,
+        "before": 0,
+        "after": 0,
+        "final_rev": 289,
+        "count": 256,
+        "write_ns": {
+          "0.5": 756906,
+          "0.99": 74550155,
+          "1": 115616779
+        },
+        "read_ns": {
+          "0.5": null,
+          "0.99": null,
+          "1": null
+        },
+        "read_count": 0,
+        "stale_retries": 540,
+        "read_epochs": [],
+        "alloc": {
+          "heap": {
+            "alloc": 127097,
+            "grow": 5003,
+            "requested": 25383328,
+            "live_before": 6301373,
+            "live_after": 9611421,
+            "peak_absolute": 9643229,
+            "adopted_bytes": 0
+          },
+          "persistent": {
+            "alloc": 25791,
+            "grow": 2705,
+            "requested": 7494552,
+            "live_before": 1746400,
+            "live_after": 3252304,
+            "peak_absolute": 3264480,
+            "adopted_bytes": 0
+          },
+          "native": {
+            "alloc": 1560,
+            "grow": 496,
+            "requested": 1111648,
+            "live_before": 331880,
+            "live_after": 354952,
+            "peak_absolute": 360208,
+            "adopted_bytes": 0
+          },
+          "physical": {
+            "alloc": 993,
+            "grow": 256,
+            "requested": 310080,
+            "live_before": 1208,
+            "live_after": 1280,
+            "peak_absolute": 3237,
+            "adopted_bytes": 0
+          },
+          "metadata": {
+            "alloc": 1592,
+            "grow": 0,
+            "requested": 76416,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 10240,
+            "adopted_bytes": 0
+          },
+          "history": {
+            "alloc": 256,
+            "grow": 0,
+            "requested": 6400,
+            "live_before": 102400,
+            "live_after": 108800,
+            "peak_absolute": 108800,
+            "adopted_bytes": 0
+          },
+          "history_scratch": {
+            "alloc": 256,
+            "grow": 0,
+            "requested": 24576,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 12288,
+            "adopted_bytes": 0
+          },
+          "journal": {
+            "alloc": 512,
+            "grow": 1028,
+            "requested": 531968,
+            "live_before": 256,
+            "live_after": 4096,
+            "peak_absolute": 16640,
+            "adopted_bytes": 0
+          },
+          "codec": {
+            "alloc": 256,
+            "grow": 512,
+            "requested": 14336,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 65536,
+            "adopted_bytes": 0
+          },
+          "value": {
+            "alloc": 1308,
+            "grow": 0,
+            "requested": 129216,
+            "live_before": 335872,
+            "live_after": 421888,
+            "peak_absolute": 421888,
+            "adopted_bytes": 0
+          }
+        },
+        "throughput": 1348.8566714121657,
+        "rss_cpu": [
+          "27048",
+          "0.15",
+          "0.07"
+        ]
+      },
+      {
+        "arm": "candidate",
+        "pair": 2,
+        "workers": 4,
+        "limit": 64,
+        "kind": "ordinary",
+        "exit": 0,
+        "sha256_log": "0e2b518cfab8595be14bbd737084b6cc3d436487806eb1009863536f861718d4",
+        "argv": [
+          "/usr/bin/time",
+          "-f",
+          "RESOURCE,%M,%U,%S",
+          "taskset",
+          "-c",
+          "0-3",
+          "/tmp/admission1097-release.bin",
+          "/tmp/cf1097-probe-7pbiqvfo/db",
+          "4096",
+          "4",
+          "64",
+          "ordinary"
+        ],
+        "oracle": true,
+        "status": "none",
+        "wall_ns": 212781101,
+        "migration_ns": 0,
+        "cutover": 0,
+        "before": 0,
+        "after": 0,
+        "final_rev": 289,
+        "count": 256,
+        "write_ns": {
+          "0.5": 810398,
+          "0.99": 46240655,
+          "1": 104908178
+        },
+        "read_ns": {
+          "0.5": null,
+          "0.99": null,
+          "1": null
+        },
+        "read_count": 0,
+        "stale_retries": 518,
+        "read_epochs": [],
+        "alloc": {
+          "heap": {
+            "alloc": 124052,
+            "grow": 4694,
+            "requested": 24786872,
+            "live_before": 6301373,
+            "live_after": 9608149,
+            "peak_absolute": 9638261,
+            "adopted_bytes": 0
+          },
+          "persistent": {
+            "alloc": 24790,
+            "grow": 2396,
+            "requested": 7134920,
+            "live_before": 1746400,
+            "live_after": 3249552,
+            "peak_absolute": 3260064,
+            "adopted_bytes": 0
+          },
+          "native": {
+            "alloc": 1560,
+            "grow": 496,
+            "requested": 1111648,
+            "live_before": 331880,
+            "live_after": 354952,
+            "peak_absolute": 360208,
+            "adopted_bytes": 0
+          },
+          "physical": {
+            "alloc": 993,
+            "grow": 256,
+            "requested": 310080,
+            "live_before": 1208,
+            "live_after": 1280,
+            "peak_absolute": 3237,
+            "adopted_bytes": 0
+          },
+          "metadata": {
+            "alloc": 1544,
+            "grow": 0,
+            "requested": 74112,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 10240,
+            "adopted_bytes": 0
+          },
+          "history": {
+            "alloc": 256,
+            "grow": 0,
+            "requested": 6400,
+            "live_before": 102400,
+            "live_after": 108800,
+            "peak_absolute": 108800,
+            "adopted_bytes": 0
+          },
+          "history_scratch": {
+            "alloc": 256,
+            "grow": 0,
+            "requested": 24576,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 12288,
+            "adopted_bytes": 0
+          },
+          "journal": {
+            "alloc": 512,
+            "grow": 1028,
+            "requested": 531968,
+            "live_before": 256,
+            "live_after": 4096,
+            "peak_absolute": 16640,
+            "adopted_bytes": 0
+          },
+          "codec": {
+            "alloc": 256,
+            "grow": 512,
+            "requested": 14336,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 65536,
+            "adopted_bytes": 0
+          },
+          "value": {
+            "alloc": 1284,
+            "grow": 0,
+            "requested": 127296,
+            "live_before": 335872,
+            "live_after": 421888,
+            "peak_absolute": 421888,
+            "adopted_bytes": 0
+          }
+        },
+        "throughput": 1203.1143686957423,
+        "rss_cpu": [
+          "26776",
+          "0.13",
+          "0.02"
+        ]
+      },
+      {
+        "arm": "baseline",
+        "pair": 2,
+        "workers": 4,
+        "limit": 64,
+        "kind": "ordinary",
+        "exit": 0,
+        "sha256_log": "0f7f2d93e9e387c79ad84d9f759a5a845df7bb2afdeb21abbec46633ddf5e0d3",
+        "argv": [
+          "/usr/bin/time",
+          "-f",
+          "RESOURCE,%M,%U,%S",
+          "taskset",
+          "-c",
+          "0-3",
+          "/tmp/admission1096-release.bin",
+          "/tmp/cf1097-probe-6kegcwa6/db",
+          "4096",
+          "4",
+          "64",
+          "ordinary"
+        ],
+        "oracle": true,
+        "status": "none",
+        "wall_ns": 197256455,
+        "migration_ns": 0,
+        "cutover": 0,
+        "before": 0,
+        "after": 0,
+        "final_rev": 289,
+        "count": 256,
+        "write_ns": {
+          "0.5": 809466,
+          "0.99": 28952444,
+          "1": 98514992
+        },
+        "read_ns": {
+          "0.5": null,
+          "0.99": null,
+          "1": null
+        },
+        "read_count": 0,
+        "stale_retries": 451,
+        "read_epochs": [],
+        "alloc": {
+          "heap": {
+            "alloc": 117075,
+            "grow": 4352,
+            "requested": 23846904,
+            "live_before": 6300997,
+            "live_after": 9608813,
+            "peak_absolute": 9643277,
+            "adopted_bytes": 0
+          },
+          "persistent": {
+            "alloc": 22902,
+            "grow": 2054,
+            "requested": 6832776,
+            "live_before": 1746144,
+            "live_after": 3250176,
+            "peak_absolute": 3262032,
+            "adopted_bytes": 0
+          },
+          "native": {
+            "alloc": 1560,
+            "grow": 496,
+            "requested": 1111648,
+            "live_before": 331880,
+            "live_after": 354952,
+            "peak_absolute": 360208,
+            "adopted_bytes": 0
+          },
+          "physical": {
+            "alloc": 993,
+            "grow": 256,
+            "requested": 310080,
+            "live_before": 1208,
+            "live_after": 1280,
+            "peak_absolute": 3237,
+            "adopted_bytes": 0
+          },
+          "metadata": {
+            "alloc": 1406,
+            "grow": 0,
+            "requested": 67488,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 10240,
+            "adopted_bytes": 0
+          },
+          "history": {
+            "alloc": 256,
+            "grow": 0,
+            "requested": 6400,
+            "live_before": 102400,
+            "live_after": 108800,
+            "peak_absolute": 108800,
+            "adopted_bytes": 0
+          },
+          "history_scratch": {
+            "alloc": 256,
+            "grow": 0,
+            "requested": 24576,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 12288,
+            "adopted_bytes": 0
+          },
+          "journal": {
+            "alloc": 512,
+            "grow": 1028,
+            "requested": 531968,
+            "live_before": 256,
+            "live_after": 4096,
+            "peak_absolute": 16640,
+            "adopted_bytes": 0
+          },
+          "codec": {
+            "alloc": 256,
+            "grow": 512,
+            "requested": 14336,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 65536,
+            "adopted_bytes": 0
+          },
+          "value": {
+            "alloc": 1215,
+            "grow": 0,
+            "requested": 121776,
+            "live_before": 335872,
+            "live_after": 421888,
+            "peak_absolute": 421888,
+            "adopted_bytes": 0
+          }
+        },
+        "throughput": 1297.8029033321116,
+        "rss_cpu": [
+          "26496",
+          "0.10",
+          "0.04"
+        ]
+      },
+      {
+        "arm": "baseline",
+        "pair": 3,
+        "workers": 4,
+        "limit": 64,
+        "kind": "ordinary",
+        "exit": 0,
+        "sha256_log": "f9d227aa448c6c913a167fb95b1f8a067cb5cfd3b80089ac710d1a583f15ae3d",
+        "argv": [
+          "/usr/bin/time",
+          "-f",
+          "RESOURCE,%M,%U,%S",
+          "taskset",
+          "-c",
+          "0-3",
+          "/tmp/admission1096-release.bin",
+          "/tmp/cf1097-probe-dlrz3hj3/db",
+          "4096",
+          "4",
+          "64",
+          "ordinary"
+        ],
+        "oracle": true,
+        "status": "none",
+        "wall_ns": 217123626,
+        "migration_ns": 0,
+        "cutover": 0,
+        "before": 0,
+        "after": 0,
+        "final_rev": 289,
+        "count": 256,
+        "write_ns": {
+          "0.5": 926764,
+          "0.99": 48770405,
+          "1": 57680343
+        },
+        "read_ns": {
+          "0.5": null,
+          "0.99": null,
+          "1": null
+        },
+        "read_count": 0,
+        "stale_retries": 562,
+        "read_epochs": [],
+        "alloc": {
+          "heap": {
+            "alloc": 121308,
+            "grow": 4445,
+            "requested": 24511408,
+            "live_before": 6304021,
+            "live_after": 9607869,
+            "peak_absolute": 9641613,
+            "adopted_bytes": 0
+          },
+          "persistent": {
+            "alloc": 23408,
+            "grow": 2147,
+            "requested": 6997288,
+            "live_before": 1746144,
+            "live_after": 3249152,
+            "peak_absolute": 3260288,
+            "adopted_bytes": 0
+          },
+          "native": {
+            "alloc": 1560,
+            "grow": 496,
+            "requested": 1111648,
+            "live_before": 331880,
+            "live_after": 354952,
+            "peak_absolute": 362840,
+            "adopted_bytes": 0
+          },
+          "physical": {
+            "alloc": 993,
+            "grow": 256,
+            "requested": 310080,
+            "live_before": 1208,
+            "live_after": 1280,
+            "peak_absolute": 3381,
+            "adopted_bytes": 0
+          },
+          "metadata": {
+            "alloc": 1512,
+            "grow": 0,
+            "requested": 72576,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 10240,
+            "adopted_bytes": 0
+          },
+          "history": {
+            "alloc": 256,
+            "grow": 0,
+            "requested": 6400,
+            "live_before": 102400,
+            "live_after": 108800,
+            "peak_absolute": 108800,
+            "adopted_bytes": 0
+          },
+          "history_scratch": {
+            "alloc": 256,
+            "grow": 0,
+            "requested": 24576,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 12288,
+            "adopted_bytes": 0
+          },
+          "journal": {
+            "alloc": 512,
+            "grow": 1028,
+            "requested": 531968,
+            "live_before": 256,
+            "live_after": 4096,
+            "peak_absolute": 16640,
+            "adopted_bytes": 0
+          },
+          "codec": {
+            "alloc": 256,
+            "grow": 512,
+            "requested": 14336,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 65536,
+            "adopted_bytes": 0
+          },
+          "value": {
+            "alloc": 1268,
+            "grow": 0,
+            "requested": 126016,
+            "live_before": 335872,
+            "live_after": 421888,
+            "peak_absolute": 421888,
+            "adopted_bytes": 0
+          }
+        },
+        "throughput": 1179.0517905223267,
+        "rss_cpu": [
+          "26288",
+          "0.10",
+          "0.04"
+        ]
+      },
+      {
+        "arm": "candidate",
+        "pair": 3,
+        "workers": 4,
+        "limit": 64,
+        "kind": "ordinary",
+        "exit": 0,
+        "sha256_log": "dbe410b5ba44c770a312748ab1590a852175f263fc98e9b776b71e89a4c1aef8",
+        "argv": [
+          "/usr/bin/time",
+          "-f",
+          "RESOURCE,%M,%U,%S",
+          "taskset",
+          "-c",
+          "0-3",
+          "/tmp/admission1097-release.bin",
+          "/tmp/cf1097-probe-bjvlwz9b/db",
+          "4096",
+          "4",
+          "64",
+          "ordinary"
+        ],
+        "oracle": true,
+        "status": "none",
+        "wall_ns": 211195689,
+        "migration_ns": 0,
+        "cutover": 0,
+        "before": 0,
+        "after": 0,
+        "final_rev": 289,
+        "count": 256,
+        "write_ns": {
+          "0.5": 833092,
+          "0.99": 52528657,
+          "1": 113166379
+        },
+        "read_ns": {
+          "0.5": null,
+          "0.99": null,
+          "1": null
+        },
+        "read_count": 0,
+        "stale_retries": 453,
+        "read_epochs": [],
+        "alloc": {
+          "heap": {
+            "alloc": 113184,
+            "grow": 4152,
+            "requested": 23046512,
+            "live_before": 6301373,
+            "live_after": 9609261,
+            "peak_absolute": 9639261,
+            "adopted_bytes": 0
+          },
+          "persistent": {
+            "alloc": 21563,
+            "grow": 1854,
+            "requested": 6346000,
+            "live_before": 1746400,
+            "live_after": 3250464,
+            "peak_absolute": 3260912,
+            "adopted_bytes": 0
+          },
+          "native": {
+            "alloc": 1560,
+            "grow": 496,
+            "requested": 1111648,
+            "live_before": 331880,
+            "live_after": 354952,
+            "peak_absolute": 362840,
+            "adopted_bytes": 0
+          },
+          "physical": {
+            "alloc": 993,
+            "grow": 256,
+            "requested": 310080,
+            "live_before": 1208,
+            "live_after": 1280,
+            "peak_absolute": 3381,
+            "adopted_bytes": 0
+          },
+          "metadata": {
+            "alloc": 1334,
+            "grow": 0,
+            "requested": 64032,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 10240,
+            "adopted_bytes": 0
+          },
+          "history": {
+            "alloc": 256,
+            "grow": 0,
+            "requested": 6400,
+            "live_before": 102400,
+            "live_after": 108800,
+            "peak_absolute": 108800,
+            "adopted_bytes": 0
+          },
+          "history_scratch": {
+            "alloc": 256,
+            "grow": 0,
+            "requested": 24576,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 12288,
+            "adopted_bytes": 0
+          },
+          "journal": {
+            "alloc": 512,
+            "grow": 1028,
+            "requested": 531968,
+            "live_before": 256,
+            "live_after": 4096,
+            "peak_absolute": 16640,
+            "adopted_bytes": 0
+          },
+          "codec": {
+            "alloc": 256,
+            "grow": 512,
+            "requested": 14336,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 65536,
+            "adopted_bytes": 0
+          },
+          "value": {
+            "alloc": 1179,
+            "grow": 0,
+            "requested": 118896,
+            "live_before": 335872,
+            "live_after": 421888,
+            "peak_absolute": 421888,
+            "adopted_bytes": 0
+          }
+        },
+        "throughput": 1212.1459543617864,
+        "rss_cpu": [
+          "27036",
+          "0.10",
+          "0.05"
+        ]
+      },
+      {
+        "arm": "candidate",
+        "pair": 0,
+        "workers": 4,
+        "limit": 512,
+        "kind": "migration",
+        "exit": 0,
+        "sha256_log": "0afa845f57a621e0ba88cd9b3ec8b7decbebb9958391e4be35a19b0ecb3e7b58",
+        "argv": [
+          "/usr/bin/time",
+          "-f",
+          "RESOURCE,%M,%U,%S",
+          "taskset",
+          "-c",
+          "0-3",
+          "/tmp/admission1097-release.bin",
+          "/tmp/cf1097-probe-s6nlhoxv/db",
+          "4096",
+          "4",
+          "512",
+          "migration"
+        ],
+        "oracle": true,
+        "status": "committed",
+        "wall_ns": 19111822,
+        "migration_ns": 11811257,
+        "cutover": 45,
+        "before": 4,
+        "after": 11,
+        "final_rev": 49,
+        "count": 15,
+        "write_ns": {
+          "0.5": 1179216,
+          "0.99": 18269286,
+          "1": 18269286
+        },
+        "read_ns": {
+          "0.5": 330,
+          "0.99": 344522,
+          "1": 344522
+        },
+        "read_count": 48,
+        "stale_retries": 41,
+        "read_epochs": [
+          1,
+          2
+        ],
+        "alloc": {
+          "heap": {
+            "alloc": 8255,
+            "grow": 354,
+            "requested": 2691874,
+            "live_before": 6378487,
+            "live_after": 5989189,
+            "peak_absolute": 7288383,
+            "adopted_bytes": 0
+          },
+          "persistent": {
+            "alloc": 1328,
+            "grow": 139,
+            "requested": 306208,
+            "live_before": 1746400,
+            "live_after": 1172248,
+            "peak_absolute": 1803376,
+            "adopted_bytes": 0
+          },
+          "native": {
+            "alloc": 102,
+            "grow": 31,
+            "requested": 39296,
+            "live_before": 331880,
+            "live_after": 335728,
+            "peak_absolute": 338264,
+            "adopted_bytes": 0
+          },
+          "physical": {
+            "alloc": 190,
+            "grow": 15,
+            "requested": 245929,
+            "live_before": 1208,
+            "live_after": 234103,
+            "peak_absolute": 235766,
+            "adopted_bytes": 0
+          },
+          "metadata": {
+            "alloc": 107,
+            "grow": 0,
+            "requested": 5360,
+            "live_before": 0,
+            "live_after": 272,
+            "peak_absolute": 10240,
+            "adopted_bytes": 0
+          },
+          "history": {
+            "alloc": 15,
+            "grow": 0,
+            "requested": 375,
+            "live_before": 102400,
+            "live_after": 102775,
+            "peak_absolute": 102775,
+            "adopted_bytes": 0
+          },
+          "history_scratch": {
+            "alloc": 15,
+            "grow": 0,
+            "requested": 1440,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 12288,
+            "adopted_bytes": 0
+          },
+          "journal": {
+            "alloc": 51,
+            "grow": 125,
+            "requested": 996330,
+            "live_before": 256,
+            "live_after": 512,
+            "peak_absolute": 469250,
+            "adopted_bytes": 0
+          },
+          "codec": {
+            "alloc": 15,
+            "grow": 30,
+            "requested": 840,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 65536,
+            "adopted_bytes": 0
+          },
+          "value": {
+            "alloc": 83,
+            "grow": 0,
+            "requested": 8080,
+            "live_before": 335872,
+            "live_after": 340912,
+            "peak_absolute": 340912,
+            "adopted_bytes": 0
+          }
+        },
+        "throughput": 784.8545261671022,
+        "rss_cpu": [
+          "23824",
+          "0.05",
+          "0.01"
+        ]
+      },
+      {
+        "arm": "baseline",
+        "pair": 0,
+        "workers": 4,
+        "limit": 512,
+        "kind": "migration",
+        "exit": 0,
+        "sha256_log": "52a58b8453bacefc652ff474a2e340c55f64224a04683e12a14dee1377ed8e82",
+        "argv": [
+          "/usr/bin/time",
+          "-f",
+          "RESOURCE,%M,%U,%S",
+          "taskset",
+          "-c",
+          "0-3",
+          "/tmp/admission1096-release.bin",
+          "/tmp/cf1097-probe-f8druniq/db",
+          "4096",
+          "4",
+          "512",
+          "migration"
+        ],
+        "oracle": true,
+        "status": "committed",
+        "wall_ns": 51200606,
+        "migration_ns": 40054336,
+        "cutover": 47,
+        "before": 5,
+        "after": 13,
+        "final_rev": 51,
+        "count": 17,
+        "write_ns": {
+          "0.5": 3580953,
+          "0.99": 50606696,
+          "1": 50606696
+        },
+        "read_ns": {
+          "0.5": 330,
+          "0.99": 191480,
+          "1": 220964
+        },
+        "read_count": 103,
+        "stale_retries": 49,
+        "read_epochs": [
+          1,
+          2
+        ],
+        "alloc": {
+          "heap": {
+            "alloc": 47582,
+            "grow": 429,
+            "requested": 10554061,
+            "live_before": 6304479,
+            "live_after": 7208583,
+            "peak_absolute": 10173562,
+            "adopted_bytes": 0
+          },
+          "persistent": {
+            "alloc": 3806,
+            "grow": 152,
+            "requested": 1512544,
+            "live_before": 1746144,
+            "live_after": 1618352,
+            "peak_absolute": 2947888,
+            "adopted_bytes": 0
+          },
+          "native": {
+            "alloc": 509,
+            "grow": 35,
+            "requested": 395019,
+            "live_before": 331880,
+            "live_after": 670728,
+            "peak_absolute": 676773,
+            "adopted_bytes": 0
+          },
+          "physical": {
+            "alloc": 220,
+            "grow": 21,
+            "requested": 270527,
+            "live_before": 1208,
+            "live_after": 235327,
+            "peak_absolute": 246083,
+            "adopted_bytes": 0
+          },
+          "metadata": {
+            "alloc": 125,
+            "grow": 6,
+            "requested": 16144,
+            "live_before": 0,
+            "live_after": 272,
+            "peak_absolute": 10240,
+            "adopted_bytes": 0
+          },
+          "history": {
+            "alloc": 17,
+            "grow": 0,
+            "requested": 425,
+            "live_before": 102400,
+            "live_after": 102825,
+            "peak_absolute": 102825,
+            "adopted_bytes": 0
+          },
+          "history_scratch": {
+            "alloc": 17,
+            "grow": 0,
+            "requested": 1632,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 12288,
+            "adopted_bytes": 0
+          },
+          "journal": {
+            "alloc": 55,
+            "grow": 133,
+            "requested": 1000426,
+            "live_before": 256,
+            "live_after": 512,
+            "peak_absolute": 468226,
+            "adopted_bytes": 0
+          },
+          "codec": {
+            "alloc": 17,
+            "grow": 34,
+            "requested": 952,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 65536,
+            "adopted_bytes": 0
+          },
+          "value": {
+            "alloc": 8305,
+            "grow": 0,
+            "requested": 666032,
+            "live_before": 335872,
+            "live_after": 670304,
+            "peak_absolute": 997120,
+            "adopted_bytes": 0
+          }
+        },
+        "throughput": 332.02732014539043,
+        "rss_cpu": [
+          "26612",
+          "0.04",
+          "0.02"
+        ]
+      },
+      {
+        "arm": "baseline",
+        "pair": 1,
+        "workers": 4,
+        "limit": 512,
+        "kind": "migration",
+        "exit": 0,
+        "sha256_log": "7d9f565c87da7e105391d938f4596c6951804bf76382c79af30140e74cfc0c8d",
+        "argv": [
+          "/usr/bin/time",
+          "-f",
+          "RESOURCE,%M,%U,%S",
+          "taskset",
+          "-c",
+          "0-3",
+          "/tmp/admission1096-release.bin",
+          "/tmp/cf1097-probe-1lhp8dze/db",
+          "4096",
+          "4",
+          "512",
+          "migration"
+        ],
+        "oracle": true,
+        "status": "committed",
+        "wall_ns": 25641685,
+        "migration_ns": 19193951,
+        "cutover": 50,
+        "before": 4,
+        "after": 16,
+        "final_rev": 54,
+        "count": 20,
+        "write_ns": {
+          "0.5": 1062829,
+          "0.99": 25504779,
+          "1": 25504779
+        },
+        "read_ns": {
+          "0.5": 140,
+          "0.99": 350631,
+          "1": 350631
+        },
+        "read_count": 70,
+        "stale_retries": 55,
+        "read_epochs": [
+          1
+        ],
+        "alloc": {
+          "heap": {
+            "alloc": 49083,
+            "grow": 486,
+            "requested": 10809984,
+            "live_before": 6329007,
+            "live_after": 7239898,
+            "peak_absolute": 10231773,
+            "adopted_bytes": 0
+          },
+          "persistent": {
+            "alloc": 4063,
+            "grow": 179,
+            "requested": 1564528,
+            "live_before": 1746144,
+            "live_after": 1629424,
+            "peak_absolute": 2965384,
+            "adopted_bytes": 0
+          },
+          "native": {
+            "alloc": 527,
+            "grow": 44,
+            "requested": 410628,
+            "live_before": 331880,
+            "live_after": 671688,
+            "peak_absolute": 679248,
+            "adopted_bytes": 0
+          },
+          "physical": {
+            "alloc": 229,
+            "grow": 24,
+            "requested": 274366,
+            "live_before": 1208,
+            "live_after": 235495,
+            "peak_absolute": 246227,
+            "adopted_bytes": 0
+          },
+          "metadata": {
+            "alloc": 149,
+            "grow": 6,
+            "requested": 17296,
+            "live_before": 0,
+            "live_after": 272,
+            "peak_absolute": 10240,
+            "adopted_bytes": 0
+          },
+          "history": {
+            "alloc": 20,
+            "grow": 0,
+            "requested": 500,
+            "live_before": 102400,
+            "live_after": 102900,
+            "peak_absolute": 102900,
+            "adopted_bytes": 0
+          },
+          "history_scratch": {
+            "alloc": 20,
+            "grow": 0,
+            "requested": 1920,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 12288,
+            "adopted_bytes": 0
+          },
+          "journal": {
+            "alloc": 61,
+            "grow": 145,
+            "requested": 1006570,
+            "live_before": 256,
+            "live_after": 512,
+            "peak_absolute": 469250,
+            "adopted_bytes": 0
+          },
+          "codec": {
+            "alloc": 20,
+            "grow": 40,
+            "requested": 1120,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 65536,
+            "adopted_bytes": 0
+          },
+          "value": {
+            "alloc": 8324,
+            "grow": 0,
+            "requested": 667840,
+            "live_before": 335872,
+            "live_after": 671552,
+            "peak_absolute": 998448,
+            "adopted_bytes": 0
+          }
+        },
+        "throughput": 779.9799428157704,
+        "rss_cpu": [
+          "26072",
+          "0.04",
+          "0.02"
+        ]
+      },
+      {
+        "arm": "candidate",
+        "pair": 1,
+        "workers": 4,
+        "limit": 512,
+        "kind": "migration",
+        "exit": 0,
+        "sha256_log": "b32d0b8c72095e3ee5a4d3d984dfeab88add0cf1298ff16be8b7b44ee0bb985d",
+        "argv": [
+          "/usr/bin/time",
+          "-f",
+          "RESOURCE,%M,%U,%S",
+          "taskset",
+          "-c",
+          "0-3",
+          "/tmp/admission1097-release.bin",
+          "/tmp/cf1097-probe-hrbgt0wq/db",
+          "4096",
+          "4",
+          "512",
+          "migration"
+        ],
+        "oracle": true,
+        "status": "committed",
+        "wall_ns": 40307935,
+        "migration_ns": 26068016,
+        "cutover": 46,
+        "before": 4,
+        "after": 12,
+        "final_rev": 50,
+        "count": 16,
+        "write_ns": {
+          "0.5": 2597934,
+          "0.99": 39825394,
+          "1": 39825394
+        },
+        "read_ns": {
+          "0.5": 411,
+          "0.99": 951851,
+          "1": 951851
+        },
+        "read_count": 84,
+        "stale_retries": 46,
+        "read_epochs": [
+          1,
+          2
+        ],
+        "alloc": {
+          "heap": {
+            "alloc": 8291,
+            "grow": 346,
+            "requested": 2697528,
+            "live_before": 6403063,
+            "live_after": 5998790,
+            "peak_absolute": 7296288,
+            "adopted_bytes": 0
+          },
+          "persistent": {
+            "alloc": 1253,
+            "grow": 120,
+            "requested": 298560,
+            "live_before": 1746400,
+            "live_after": 1174312,
+            "peak_absolute": 1805296,
+            "adopted_bytes": 0
+          },
+          "native": {
+            "alloc": 108,
+            "grow": 33,
+            "requested": 43352,
+            "live_before": 331880,
+            "live_after": 336048,
+            "peak_absolute": 338744,
+            "adopted_bytes": 0
+          },
+          "physical": {
+            "alloc": 193,
+            "grow": 16,
+            "requested": 247078,
+            "live_before": 1208,
+            "live_after": 234159,
+            "peak_absolute": 236012,
+            "adopted_bytes": 0
+          },
+          "metadata": {
+            "alloc": 105,
+            "grow": 0,
+            "requested": 5264,
+            "live_before": 0,
+            "live_after": 272,
+            "peak_absolute": 10240,
+            "adopted_bytes": 0
+          },
+          "history": {
+            "alloc": 16,
+            "grow": 0,
+            "requested": 400,
+            "live_before": 102400,
+            "live_after": 102800,
+            "peak_absolute": 102800,
+            "adopted_bytes": 0
+          },
+          "history_scratch": {
+            "alloc": 16,
+            "grow": 0,
+            "requested": 1536,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 12288,
+            "adopted_bytes": 0
+          },
+          "journal": {
+            "alloc": 53,
+            "grow": 129,
+            "requested": 998378,
+            "live_before": 256,
+            "live_after": 512,
+            "peak_absolute": 469250,
+            "adopted_bytes": 0
+          },
+          "codec": {
+            "alloc": 16,
+            "grow": 32,
+            "requested": 896,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 65536,
+            "adopted_bytes": 0
+          },
+          "value": {
+            "alloc": 84,
+            "grow": 0,
+            "requested": 8256,
+            "live_before": 335872,
+            "live_after": 341248,
+            "peak_absolute": 341248,
+            "adopted_bytes": 0
+          }
+        },
+        "throughput": 396.94417488764924,
+        "rss_cpu": [
+          "23728",
+          "0.09",
+          "0.00"
+        ]
+      },
+      {
+        "arm": "candidate",
+        "pair": 2,
+        "workers": 4,
+        "limit": 512,
+        "kind": "migration",
+        "exit": 0,
+        "sha256_log": "2173e2e30447999cce247570a3ec8decd174c076f14df32a42dc5caea4c4e464",
+        "argv": [
+          "/usr/bin/time",
+          "-f",
+          "RESOURCE,%M,%U,%S",
+          "taskset",
+          "-c",
+          "0-3",
+          "/tmp/admission1097-release.bin",
+          "/tmp/cf1097-probe-l2hbe_eg/db",
+          "4096",
+          "4",
+          "512",
+          "migration"
+        ],
+        "oracle": true,
+        "status": "committed",
+        "wall_ns": 18145124,
+        "migration_ns": 10999011,
+        "cutover": 43,
+        "before": 4,
+        "after": 9,
+        "final_rev": 47,
+        "count": 13,
+        "write_ns": {
+          "0.5": 1226677,
+          "0.99": 17285147,
+          "1": 17285147
+        },
+        "read_ns": {
+          "0.5": 270,
+          "0.99": 320055,
+          "1": 320055
+        },
+        "read_count": 46,
+        "stale_retries": 37,
+        "read_epochs": [
+          1,
+          2
+        ],
+        "alloc": {
+          "heap": {
+            "alloc": 7132,
+            "grow": 315,
+            "requested": 2528782,
+            "live_before": 6329407,
+            "live_after": 5967123,
+            "peak_absolute": 7278534,
+            "adopted_bytes": 0
+          },
+          "persistent": {
+            "alloc": 1112,
+            "grow": 118,
+            "requested": 254328,
+            "live_before": 1746400,
+            "live_after": 1166016,
+            "peak_absolute": 1796424,
+            "adopted_bytes": 0
+          },
+          "native": {
+            "alloc": 90,
+            "grow": 27,
+            "requested": 31904,
+            "live_before": 331880,
+            "live_after": 335088,
+            "peak_absolute": 337520,
+            "adopted_bytes": 0
+          },
+          "physical": {
+            "alloc": 184,
+            "grow": 13,
+            "requested": 243799,
+            "live_before": 1208,
+            "live_after": 233991,
+            "peak_absolute": 235566,
+            "adopted_bytes": 0
+          },
+          "metadata": {
+            "alloc": 89,
+            "grow": 0,
+            "requested": 4496,
+            "live_before": 0,
+            "live_after": 272,
+            "peak_absolute": 10240,
+            "adopted_bytes": 0
+          },
+          "history": {
+            "alloc": 13,
+            "grow": 0,
+            "requested": 325,
+            "live_before": 102400,
+            "live_after": 102725,
+            "peak_absolute": 102725,
+            "adopted_bytes": 0
+          },
+          "history_scratch": {
+            "alloc": 13,
+            "grow": 0,
+            "requested": 1248,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 12288,
+            "adopted_bytes": 0
+          },
+          "journal": {
+            "alloc": 47,
+            "grow": 117,
+            "requested": 992234,
+            "live_before": 256,
+            "live_after": 512,
+            "peak_absolute": 468226,
+            "adopted_bytes": 0
+          },
+          "codec": {
+            "alloc": 13,
+            "grow": 26,
+            "requested": 728,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 65536,
+            "adopted_bytes": 0
+          },
+          "value": {
+            "alloc": 70,
+            "grow": 0,
+            "requested": 6848,
+            "live_before": 335872,
+            "live_after": 340240,
+            "peak_absolute": 340240,
+            "adopted_bytes": 0
+          }
+        },
+        "throughput": 716.4459168204087,
+        "rss_cpu": [
+          "23660",
+          "0.04",
+          "0.01"
+        ]
+      },
+      {
+        "arm": "baseline",
+        "pair": 2,
+        "workers": 4,
+        "limit": 512,
+        "kind": "migration",
+        "exit": 0,
+        "sha256_log": "5c1b2e87fc1d2148313d6a7ef2dc786d02dd18071f78a194d584cca764f02b7c",
+        "argv": [
+          "/usr/bin/time",
+          "-f",
+          "RESOURCE,%M,%U,%S",
+          "taskset",
+          "-c",
+          "0-3",
+          "/tmp/admission1096-release.bin",
+          "/tmp/cf1097-probe-v2_j4cfs/db",
+          "4096",
+          "4",
+          "512",
+          "migration"
+        ],
+        "oracle": true,
+        "status": "committed",
+        "wall_ns": 32537105,
+        "migration_ns": 23442561,
+        "cutover": 48,
+        "before": 4,
+        "after": 14,
+        "final_rev": 52,
+        "count": 18,
+        "write_ns": {
+          "0.5": 1256423,
+          "0.99": 32391764,
+          "1": 32391764
+        },
+        "read_ns": {
+          "0.5": 241,
+          "0.99": 493342,
+          "1": 493342
+        },
+        "read_count": 82,
+        "stale_retries": 52,
+        "read_epochs": [
+          1,
+          2
+        ],
+        "alloc": {
+          "heap": {
+            "alloc": 48352,
+            "grow": 473,
+            "requested": 10641842,
+            "live_before": 6328983,
+            "live_after": 7218952,
+            "peak_absolute": 10208499,
+            "adopted_bytes": 0
+          },
+          "persistent": {
+            "alloc": 4027,
+            "grow": 185,
+            "requested": 1543088,
+            "live_before": 1746144,
+            "live_after": 1622080,
+            "peak_absolute": 2956408,
+            "adopted_bytes": 0
+          },
+          "native": {
+            "alloc": 515,
+            "grow": 40,
+            "requested": 400834,
+            "live_before": 331880,
+            "live_after": 671048,
+            "peak_absolute": 676614,
+            "adopted_bytes": 0
+          },
+          "physical": {
+            "alloc": 223,
+            "grow": 22,
+            "requested": 271676,
+            "live_before": 1208,
+            "live_after": 235383,
+            "peak_absolute": 246027,
+            "adopted_bytes": 0
+          },
+          "metadata": {
+            "alloc": 133,
+            "grow": 6,
+            "requested": 16528,
+            "live_before": 0,
+            "live_after": 272,
+            "peak_absolute": 10240,
+            "adopted_bytes": 0
+          },
+          "history": {
+            "alloc": 18,
+            "grow": 0,
+            "requested": 450,
+            "live_before": 102400,
+            "live_after": 102850,
+            "peak_absolute": 102850,
+            "adopted_bytes": 0
+          },
+          "history_scratch": {
+            "alloc": 18,
+            "grow": 0,
+            "requested": 1728,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 12288,
+            "adopted_bytes": 0
+          },
+          "journal": {
+            "alloc": 57,
+            "grow": 137,
+            "requested": 1002474,
+            "live_before": 256,
+            "live_after": 512,
+            "peak_absolute": 468226,
+            "adopted_bytes": 0
+          },
+          "codec": {
+            "alloc": 18,
+            "grow": 36,
+            "requested": 1008,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 65536,
+            "adopted_bytes": 0
+          },
+          "value": {
+            "alloc": 8310,
+            "grow": 0,
+            "requested": 666528,
+            "live_before": 335872,
+            "live_after": 670720,
+            "peak_absolute": 997616,
+            "adopted_bytes": 0
+          }
+        },
+        "throughput": 553.2145530464373,
+        "rss_cpu": [
+          "25856",
+          "0.06",
+          "0.02"
+        ]
+      },
+      {
+        "arm": "baseline",
+        "pair": 3,
+        "workers": 4,
+        "limit": 512,
+        "kind": "migration",
+        "exit": 0,
+        "sha256_log": "c789e7ea84090ed0aabba8fab028c728d26732344d77f34cde879dffd0fde602",
+        "argv": [
+          "/usr/bin/time",
+          "-f",
+          "RESOURCE,%M,%U,%S",
+          "taskset",
+          "-c",
+          "0-3",
+          "/tmp/admission1096-release.bin",
+          "/tmp/cf1097-probe-8kvvi2jg/db",
+          "4096",
+          "4",
+          "512",
+          "migration"
+        ],
+        "oracle": true,
+        "status": "committed",
+        "wall_ns": 22336368,
+        "migration_ns": 16253348,
+        "cutover": 48,
+        "before": 4,
+        "after": 14,
+        "final_rev": 52,
+        "count": 18,
+        "write_ns": {
+          "0.5": 913393,
+          "0.99": 19858652,
+          "1": 19858652
+        },
+        "read_ns": {
+          "0.5": 231,
+          "0.99": 284000,
+          "1": 284000
+        },
+        "read_count": 61,
+        "stale_retries": 52,
+        "read_epochs": [
+          1
+        ],
+        "alloc": {
+          "heap": {
+            "alloc": 48277,
+            "grow": 457,
+            "requested": 10590698,
+            "live_before": 6378111,
+            "live_after": 7216864,
+            "peak_absolute": 10204083,
+            "adopted_bytes": 0
+          },
+          "persistent": {
+            "alloc": 3933,
+            "grow": 170,
+            "requested": 1527376,
+            "live_before": 1746144,
+            "live_after": 1622360,
+            "peak_absolute": 2956608,
+            "adopted_bytes": 0
+          },
+          "native": {
+            "alloc": 515,
+            "grow": 40,
+            "requested": 400834,
+            "live_before": 331880,
+            "live_after": 671048,
+            "peak_absolute": 676614,
+            "adopted_bytes": 0
+          },
+          "physical": {
+            "alloc": 223,
+            "grow": 22,
+            "requested": 271676,
+            "live_before": 1208,
+            "live_after": 235383,
+            "peak_absolute": 246027,
+            "adopted_bytes": 0
+          },
+          "metadata": {
+            "alloc": 139,
+            "grow": 6,
+            "requested": 16816,
+            "live_before": 0,
+            "live_after": 272,
+            "peak_absolute": 10240,
+            "adopted_bytes": 0
+          },
+          "history": {
+            "alloc": 18,
+            "grow": 0,
+            "requested": 450,
+            "live_before": 102400,
+            "live_after": 102850,
+            "peak_absolute": 102850,
+            "adopted_bytes": 0
+          },
+          "history_scratch": {
+            "alloc": 18,
+            "grow": 0,
+            "requested": 1728,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 12288,
+            "adopted_bytes": 0
+          },
+          "journal": {
+            "alloc": 57,
+            "grow": 137,
+            "requested": 1002474,
+            "live_before": 256,
+            "live_after": 512,
+            "peak_absolute": 469250,
+            "adopted_bytes": 0
+          },
+          "codec": {
+            "alloc": 18,
+            "grow": 36,
+            "requested": 1008,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 65536,
+            "adopted_bytes": 0
+          },
+          "value": {
+            "alloc": 8313,
+            "grow": 0,
+            "requested": 666768,
+            "live_before": 335872,
+            "live_after": 670720,
+            "peak_absolute": 997616,
+            "adopted_bytes": 0
+          }
+        },
+        "throughput": 805.8606484277122,
+        "rss_cpu": [
+          "25988",
+          "0.05",
+          "0.01"
+        ]
+      },
+      {
+        "arm": "candidate",
+        "pair": 3,
+        "workers": 4,
+        "limit": 512,
+        "kind": "migration",
+        "exit": 0,
+        "sha256_log": "84346e72f8a2ad36ac575524c70f44dda7b0c7fd49c4b9675f54582f0868cddc",
+        "argv": [
+          "/usr/bin/time",
+          "-f",
+          "RESOURCE,%M,%U,%S",
+          "taskset",
+          "-c",
+          "0-3",
+          "/tmp/admission1097-release.bin",
+          "/tmp/cf1097-probe-bnez2i1n/db",
+          "4096",
+          "4",
+          "512",
+          "migration"
+        ],
+        "oracle": true,
+        "status": "committed",
+        "wall_ns": 18585661,
+        "migration_ns": 10703507,
+        "cutover": 45,
+        "before": 4,
+        "after": 11,
+        "final_rev": 49,
+        "count": 15,
+        "write_ns": {
+          "0.5": 1395833,
+          "0.99": 14977267,
+          "1": 14977267
+        },
+        "read_ns": {
+          "0.5": 230,
+          "0.99": 247745,
+          "1": 247745
+        },
+        "read_count": 33,
+        "stale_retries": 43,
+        "read_epochs": [
+          1
+        ],
+        "alloc": {
+          "heap": {
+            "alloc": 8556,
+            "grow": 372,
+            "requested": 2794242,
+            "live_before": 6304855,
+            "live_after": 5986925,
+            "peak_absolute": 7296088,
+            "adopted_bytes": 0
+          },
+          "persistent": {
+            "alloc": 1433,
+            "grow": 156,
+            "requested": 315696,
+            "live_before": 1746400,
+            "live_after": 1171552,
+            "peak_absolute": 1803768,
+            "adopted_bytes": 0
+          },
+          "native": {
+            "alloc": 102,
+            "grow": 31,
+            "requested": 39296,
+            "live_before": 331880,
+            "live_after": 335728,
+            "peak_absolute": 338264,
+            "adopted_bytes": 0
+          },
+          "physical": {
+            "alloc": 190,
+            "grow": 15,
+            "requested": 245929,
+            "live_before": 1208,
+            "live_after": 234103,
+            "peak_absolute": 235900,
+            "adopted_bytes": 0
+          },
+          "metadata": {
+            "alloc": 111,
+            "grow": 0,
+            "requested": 5552,
+            "live_before": 0,
+            "live_after": 272,
+            "peak_absolute": 10240,
+            "adopted_bytes": 0
+          },
+          "history": {
+            "alloc": 15,
+            "grow": 0,
+            "requested": 375,
+            "live_before": 102400,
+            "live_after": 102775,
+            "peak_absolute": 102775,
+            "adopted_bytes": 0
+          },
+          "history_scratch": {
+            "alloc": 15,
+            "grow": 0,
+            "requested": 1440,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 12288,
+            "adopted_bytes": 0
+          },
+          "journal": {
+            "alloc": 51,
+            "grow": 125,
+            "requested": 996330,
+            "live_before": 256,
+            "live_after": 512,
+            "peak_absolute": 468290,
+            "adopted_bytes": 0
+          },
+          "codec": {
+            "alloc": 15,
+            "grow": 30,
+            "requested": 840,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 65536,
+            "adopted_bytes": 0
+          },
+          "value": {
+            "alloc": 85,
+            "grow": 0,
+            "requested": 8240,
+            "live_before": 335872,
+            "live_after": 340912,
+            "peak_absolute": 340912,
+            "adopted_bytes": 0
+          }
+        },
+        "throughput": 807.0737973752991,
+        "rss_cpu": [
+          "23800",
+          "0.04",
+          "0.01"
+        ]
+      }
+    ],
+    "binaries": {
+      "candidate": "0f88c5538b852122f6f7fcf51e260bba0666f01963a8f96dec07a5a7a88c4ca4",
+      "baseline": "2df46c189eb2d51a12415a19c762d1740acd9781b6e8ed97bab81b48d7242217"
+    }
+  },
+  "ordinary_scalar": {
+    "configuration": {
+      "sizes": [
+        4096
+      ],
+      "pairs": 4,
+      "cycles": 8,
+      "warmup": 2,
+      "cpu": 0,
+      "timeout_s": 300
+    },
+    "runs": [
+      {
+        "n": 4096,
+        "pair": 0,
+        "engine": "A",
+        "order": "AB",
+        "records": 10637,
+        "peak_rss_kib": 33000,
+        "user_s": 0.23,
+        "system_s": 0.03,
+        "wall_s": 0.3307083719992079,
+        "after_close_bytes": 1288008,
+        "files": {
+          "db": 1288008
+        }
+      },
+      {
+        "n": 4096,
+        "pair": 0,
+        "engine": "B",
+        "order": "AB",
+        "records": 10637,
+        "peak_rss_kib": 32924,
+        "user_s": 0.22,
+        "system_s": 0.02,
+        "wall_s": 0.30654737999975623,
+        "after_close_bytes": 1288008,
+        "files": {
+          "db": 1288008
+        }
+      },
+      {
+        "n": 4096,
+        "pair": 1,
+        "engine": "B",
+        "order": "BA",
+        "records": 10637,
+        "peak_rss_kib": 32992,
+        "user_s": 0.24,
+        "system_s": 0.02,
+        "wall_s": 0.33018473599986464,
+        "after_close_bytes": 1288008,
+        "files": {
+          "db": 1288008
+        }
+      },
+      {
+        "n": 4096,
+        "pair": 1,
+        "engine": "A",
+        "order": "BA",
+        "records": 10637,
+        "peak_rss_kib": 32896,
+        "user_s": 0.22,
+        "system_s": 0.02,
+        "wall_s": 0.300397521999912,
+        "after_close_bytes": 1288008,
+        "files": {
+          "db": 1288008
+        }
+      },
+      {
+        "n": 4096,
+        "pair": 2,
+        "engine": "A",
+        "order": "AB",
+        "records": 10637,
+        "peak_rss_kib": 32804,
+        "user_s": 0.25,
+        "system_s": 0.03,
+        "wall_s": 0.35451541600014025,
+        "after_close_bytes": 1288008,
+        "files": {
+          "db": 1288008
+        }
+      },
+      {
+        "n": 4096,
+        "pair": 2,
+        "engine": "B",
+        "order": "AB",
+        "records": 10637,
+        "peak_rss_kib": 33044,
+        "user_s": 0.22,
+        "system_s": 0.02,
+        "wall_s": 0.3043614849993901,
+        "after_close_bytes": 1288008,
+        "files": {
+          "db": 1288008
+        }
+      },
+      {
+        "n": 4096,
+        "pair": 3,
+        "engine": "B",
+        "order": "BA",
+        "records": 10637,
+        "peak_rss_kib": 33100,
+        "user_s": 0.23,
+        "system_s": 0.01,
+        "wall_s": 0.3056251580001117,
+        "after_close_bytes": 1288008,
+        "files": {
+          "db": 1288008
+        }
+      },
+      {
+        "n": 4096,
+        "pair": 3,
+        "engine": "A",
+        "order": "BA",
+        "records": 10637,
+        "peak_rss_kib": 32908,
+        "user_s": 0.22,
+        "system_s": 0.02,
+        "wall_s": 0.30299107499922684,
+        "after_close_bytes": 1288008,
+        "files": {
+          "db": 1288008
+        }
+      }
+    ],
+    "failures": [],
+    "summary": [
+      {
+        "n": 4096,
+        "op": "point",
+        "pairs": 4,
+        "ratio_paired": 1.0282759576701057,
+        "pair_min": 0.9343684908161333,
+        "pair_max": 1.0792262907594208,
+        "A": {
+          "count": 24,
+          "p50_ns": 24998.0,
+          "p95_ns": 73812,
+          "min_ns": 17947,
+          "max_ns": 181024
+        },
+        "B": {
+          "count": 24,
+          "p50_ns": 24426.5,
+          "p95_ns": 49084,
+          "min_ns": 22124,
+          "max_ns": 63817
+        },
+        "ratio_pooled_p50": 1.0233967207745687,
+        "bootstrap_95": [
+          0.9343684908161333,
+          1.0792262907594208
+        ]
+      },
+      {
+        "n": 4096,
+        "op": "filter",
+        "pairs": 4,
+        "ratio_paired": 1.0466894241816838,
+        "pair_min": 0.9202903034941727,
+        "pair_max": 1.1475678140880763,
+        "A": {
+          "count": 24,
+          "p50_ns": 443566.5,
+          "p95_ns": 543323,
+          "min_ns": 402670,
+          "max_ns": 587860
+        },
+        "B": {
+          "count": 24,
+          "p50_ns": 440927.0,
+          "p95_ns": 556883,
+          "min_ns": 402209,
+          "max_ns": 1871123
+        },
+        "ratio_pooled_p50": 1.005986251692457,
+        "bootstrap_95": [
+          0.9202903034941727,
+          1.1475678140880763
+        ]
+      },
+      {
+        "n": 4096,
+        "op": "top",
+        "pairs": 4,
+        "ratio_paired": 0.9511295137789584,
+        "pair_min": 0.8311225360861442,
+        "pair_max": 0.9642550570225096,
+        "A": {
+          "count": 24,
+          "p50_ns": 338493.0,
+          "p95_ns": 415179,
+          "min_ns": 314877,
+          "max_ns": 416010
+        },
+        "B": {
+          "count": 24,
+          "p50_ns": 353090.0,
+          "p95_ns": 520599,
+          "min_ns": 318973,
+          "max_ns": 687751
+        },
+        "ratio_pooled_p50": 0.9586592653431136,
+        "bootstrap_95": [
+          0.8311225360861442,
+          0.9642550570225096
+        ]
+      },
+      {
+        "n": 4096,
+        "op": "insert",
+        "pairs": 4,
+        "ratio_paired": 0.9062202508051244,
+        "pair_min": 0.8391761377842228,
+        "pair_max": 1.3678983015007244,
+        "A": {
+          "count": 24,
+          "p50_ns": 836757.5,
+          "p95_ns": 1045032,
+          "min_ns": 676445,
+          "max_ns": 1085013
+        },
+        "B": {
+          "count": 24,
+          "p50_ns": 857649.0,
+          "p95_ns": 1122950,
+          "min_ns": 670926,
+          "max_ns": 3705913
+        },
+        "ratio_pooled_p50": 0.9756409673421178,
+        "bootstrap_95": [
+          0.8391761377842228,
+          1.3678983015007244
+        ]
+      },
+      {
+        "n": 4096,
+        "op": "update",
+        "pairs": 4,
+        "ratio_paired": 0.9995987092262573,
+        "pair_min": 0.8864115116451565,
+        "pair_max": 1.3265765734656922,
+        "A": {
+          "count": 24,
+          "p50_ns": 787517.5,
+          "p95_ns": 1030701,
+          "min_ns": 646369,
+          "max_ns": 1258596
+        },
+        "B": {
+          "count": 24,
+          "p50_ns": 771488.0,
+          "p95_ns": 1001026,
+          "min_ns": 598977,
+          "max_ns": 1239738
+        },
+        "ratio_pooled_p50": 1.0207773808536231,
+        "bootstrap_95": [
+          0.8864115116451565,
+          1.3265765734656922
+        ]
+      },
+      {
+        "n": 4096,
+        "op": "mixed",
+        "pairs": 4,
+        "ratio_paired": 1.029520100743776,
+        "pair_min": 0.8124894969207443,
+        "pair_max": 1.2733208075546203,
+        "A": {
+          "count": 24,
+          "p50_ns": 1009984.5,
+          "p95_ns": 1365448,
+          "min_ns": 757126,
+          "max_ns": 1598120
+        },
+        "B": {
+          "count": 24,
+          "p50_ns": 947490.5,
+          "p95_ns": 1163141,
+          "min_ns": 771097,
+          "max_ns": 3090050
+        },
+        "ratio_pooled_p50": 1.0659573895463859,
+        "bootstrap_95": [
+          0.8124894969207443,
+          1.2733208075546203
+        ]
+      },
+      {
+        "n": 4096,
+        "op": "delete",
+        "pairs": 4,
+        "ratio_paired": 1.0333050154372634,
+        "pair_min": 0.8816797734589631,
+        "pair_max": 1.350991507430998,
+        "A": {
+          "count": 24,
+          "p50_ns": 817958.5,
+          "p95_ns": 1147268,
+          "min_ns": 660891,
+          "max_ns": 1186236
+        },
+        "B": {
+          "count": 24,
+          "p50_ns": 753606.5,
+          "p95_ns": 873613,
+          "min_ns": 601100,
+          "max_ns": 931230
+        },
+        "ratio_pooled_p50": 1.0853920447872996,
+        "bootstrap_95": [
+          0.8816797734589631,
+          1.350991507430998
+        ]
+      },
+      {
+        "n": 4096,
+        "op": "retry",
+        "pairs": 4,
+        "ratio_paired": 1.0276002998023204,
+        "pair_min": 0.9496518711923412,
+        "pair_max": 1.1257012020606754,
+        "A": {
+          "count": 24,
+          "p50_ns": 22203.5,
+          "p95_ns": 24958,
+          "min_ns": 20841,
+          "max_ns": 25519
+        },
+        "B": {
+          "count": 24,
+          "p50_ns": 21963.5,
+          "p95_ns": 26640,
+          "min_ns": 20592,
+          "max_ns": 93121
+        },
+        "ratio_pooled_p50": 1.0109272201607211,
+        "bootstrap_95": [
+          0.9496518711923412,
+          1.1257012020606754
+        ]
+      },
+      {
+        "n": 4096,
+        "op": "inverse",
+        "pairs": 4,
+        "ratio_paired": 0.9968080337325256,
+        "pair_min": 0.9186701469155322,
+        "pair_max": 1.2623502664695798,
+        "A": {
+          "count": 24,
+          "p50_ns": 834574.0,
+          "p95_ns": 1034076,
+          "min_ns": 661061,
+          "max_ns": 1359068
+        },
+        "B": {
+          "count": 24,
+          "p50_ns": 801999.5,
+          "p95_ns": 1022148,
+          "min_ns": 650194,
+          "max_ns": 2842114
+        },
+        "ratio_pooled_p50": 1.0406166088632225,
+        "bootstrap_95": [
+          0.9186701469155322,
+          1.2623502664695798
+        ]
+      },
+      {
+        "n": 4096,
+        "op": "redo",
+        "pairs": 4,
+        "ratio_paired": 1.0126971449443323,
+        "pair_min": 0.8876840134627779,
+        "pair_max": 1.257196042385735,
+        "A": {
+          "count": 24,
+          "p50_ns": 900469.0,
+          "p95_ns": 1492571,
+          "min_ns": 643264,
+          "max_ns": 1547263
+        },
+        "B": {
+          "count": 24,
+          "p50_ns": 806261.0,
+          "p95_ns": 1024552,
+          "min_ns": 650755,
+          "max_ns": 1281901
+        },
+        "ratio_pooled_p50": 1.1168455376112698,
+        "bootstrap_95": [
+          0.8876840134627779,
+          1.257196042385735
+        ]
+      },
+      {
+        "n": 4096,
+        "op": "seed",
+        "pairs": 4,
+        "ratio_paired": 0.9737954641410624,
+        "pair_min": 0.904935867944945,
+        "pair_max": 1.11911966228186,
+        "A": {
+          "count": 4,
+          "p50_ns": 185428478.0,
+          "p95_ns": 207685523,
+          "min_ns": 181938860,
+          "max_ns": 207685523
+        },
+        "B": {
+          "count": 4,
+          "p50_ns": 189538432.5,
+          "p95_ns": 202943598,
+          "min_ns": 185579371,
+          "max_ns": 202943598
+        },
+        "ratio_pooled_p50": 0.9783159834879398,
+        "bootstrap_95": [
+          0.904935867944945,
+          1.11911966228186
+        ]
+      },
+      {
+        "n": 4096,
+        "op": "watch_init",
+        "pairs": 4,
+        "ratio_paired": 0.9003640173503953,
+        "pair_min": 0.80314516448621,
+        "pair_max": 1.5397261015179715,
+        "A": {
+          "count": 4,
+          "p50_ns": 2422678.5,
+          "p95_ns": 3870080,
+          "min_ns": 2254854,
+          "max_ns": 3870080
+        },
+        "B": {
+          "count": 4,
+          "p50_ns": 2649041.5,
+          "p95_ns": 2901915,
+          "min_ns": 2513486,
+          "max_ns": 2901915
+        },
+        "ratio_pooled_p50": 0.91454909256801,
+        "bootstrap_95": [
+          0.80314516448621,
+          1.5397261015179715
+        ]
+      },
+      {
+        "n": 4096,
+        "op": "history_point",
+        "pairs": 4,
+        "ratio_paired": 1.1515229574636257,
+        "pair_min": 0.677322226838093,
+        "pair_max": 1.7913637791593913,
+        "A": {
+          "count": 4,
+          "p50_ns": 268136.5,
+          "p95_ns": 490393,
+          "min_ns": 190759,
+          "max_ns": 490393
+        },
+        "B": {
+          "count": 4,
+          "p50_ns": 262066.5,
+          "p95_ns": 281637,
+          "min_ns": 210249,
+          "max_ns": 281637
+        },
+        "ratio_pooled_p50": 1.0231620600114857,
+        "bootstrap_95": [
+          0.677322226838093,
+          1.7913637791593913
+        ]
+      },
+      {
+        "n": 4096,
+        "op": "reopen",
+        "pairs": 4,
+        "ratio_paired": 1.021482773537965,
+        "pair_min": 0.9894661327523618,
+        "pair_max": 1.060622468301404,
+        "A": {
+          "count": 4,
+          "p50_ns": 32846403.5,
+          "p95_ns": 33161228,
+          "min_ns": 30979585,
+          "max_ns": 33161228
+        },
+        "B": {
+          "count": 4,
+          "p50_ns": 31715514.0,
+          "p95_ns": 32189446,
+          "min_ns": 31265817,
+          "max_ns": 32189446
+        },
+        "ratio_pooled_p50": 1.035657296930455,
+        "bootstrap_95": [
+          0.9894661327523618,
+          1.060622468301404
+        ]
+      },
+      {
+        "n": 4096,
+        "op": "history",
+        "pairs": 4,
+        "ratio_paired": 1.01136508611302,
+        "pair_min": 0.9809964901608063,
+        "pair_max": 1.109496701243118,
+        "A": {
+          "count": 4,
+          "p50_ns": 830898.0,
+          "p95_ns": 936869,
+          "min_ns": 811049,
+          "max_ns": 936869
+        },
+        "B": {
+          "count": 4,
+          "p50_ns": 841964.5,
+          "p95_ns": 844409,
+          "min_ns": 787412,
+          "max_ns": 844409
+        },
+        "ratio_pooled_p50": 0.9868563342041143,
+        "bootstrap_95": [
+          0.9809964901608063,
+          1.109496701243118
+        ]
+      },
+      {
+        "n": 4096,
+        "op": "delta",
+        "pairs": 4,
+        "ratio_paired": 1.048888420294168,
+        "pair_min": 0.9823153066151618,
+        "pair_max": 1.1296738585047668,
+        "A": {
+          "count": 144,
+          "p50_ns": 25403.5,
+          "p95_ns": 47061,
+          "min_ns": 21132,
+          "max_ns": 106401
+        },
+        "B": {
+          "count": 144,
+          "p50_ns": 24432.0,
+          "p95_ns": 33601,
+          "min_ns": 20522,
+          "max_ns": 63345
+        },
+        "ratio_pooled_p50": 1.0397634250163719,
+        "bootstrap_95": [
+          0.9823153066151618,
+          1.1296738585047668
+        ]
+      }
+    ],
+    "scope": "linear scalar effect/receipt and scan delta parity, no general Bag/Gamma/Watch semantics or crash equivalence; no gate promotion",
+    "mode": "effects"
+  },
+  "scale": {
+    "runs": [
+      {
+        "arm": "candidate",
+        "rows": 16384,
+        "pair": 0,
+        "workers": 4,
+        "limit": 512,
+        "kind": "migration",
+        "exit": 0,
+        "sha256_log": "0ad11f673064261b1a803ace6ca6d22bf41a668d93517a03c9aff3239effa511",
+        "argv": [
+          "/usr/bin/time",
+          "-f",
+          "RESOURCE,%M,%U,%S",
+          "taskset",
+          "-c",
+          "0-3",
+          "/tmp/admission1097-release.bin",
+          "/tmp/cf1097-probe-3szm2hzz/db",
+          "16384",
+          "4",
+          "512",
+          "migration"
+        ],
+        "oracle": true,
+        "status": "committed",
+        "wall_ns": 32998494,
+        "migration_ns": 26454135,
+        "cutover": 156,
+        "before": 4,
+        "after": 27,
+        "final_rev": 161,
+        "count": 31,
+        "write_ns": {
+          "0.5": 990811,
+          "0.99": 28158074,
+          "1": 28158074
+        },
+        "read_ns": {
+          "0.5": 340,
+          "0.99": 501890,
+          "1": 501890
+        },
+        "read_count": 94,
+        "stale_retries": 90,
+        "read_epochs": [
+          1,
+          2
+        ],
+        "alloc": {
+          "heap": {
+            "alloc": 21098,
+            "grow": 772,
+            "requested": 8264034,
+            "live_before": 25216096,
+            "live_after": 23596886,
+            "peak_absolute": 28511864,
+            "adopted_bytes": 0
+          },
+          "persistent": {
+            "alloc": 4195,
+            "grow": 393,
+            "requested": 822920,
+            "live_before": 7042456,
+            "live_after": 4669384,
+            "peak_absolute": 7162384,
+            "adopted_bytes": 0
+          },
+          "native": {
+            "alloc": 198,
+            "grow": 69,
+            "requested": 136832,
+            "live_before": 1327208,
+            "live_after": 1336016,
+            "peak_absolute": 1341112,
+            "adopted_bytes": 0
+          },
+          "physical": {
+            "alloc": 649,
+            "grow": 31,
+            "requested": 969041,
+            "live_before": 4488,
+            "live_after": 934367,
+            "peak_absolute": 940284,
+            "adopted_bytes": 0
+          },
+          "metadata": {
+            "alloc": 241,
+            "grow": 0,
+            "requested": 12560,
+            "live_before": 0,
+            "live_after": 1040,
+            "peak_absolute": 10240,
+            "adopted_bytes": 0
+          },
+          "history": {
+            "alloc": 31,
+            "grow": 0,
+            "requested": 775,
+            "live_before": 409600,
+            "live_after": 410375,
+            "peak_absolute": 410375,
+            "adopted_bytes": 0
+          },
+          "history_scratch": {
+            "alloc": 31,
+            "grow": 0,
+            "requested": 2976,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 12288,
+            "adopted_bytes": 0
+          },
+          "journal": {
+            "alloc": 83,
+            "grow": 197,
+            "requested": 3847658,
+            "live_before": 1024,
+            "live_after": 2048,
+            "peak_absolute": 1869058,
+            "adopted_bytes": 0
+          },
+          "codec": {
+            "alloc": 31,
+            "grow": 62,
+            "requested": 1736,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 65536,
+            "adopted_bytes": 0
+          },
+          "value": {
+            "alloc": 182,
+            "grow": 0,
+            "requested": 17536,
+            "live_before": 1343488,
+            "live_after": 1353904,
+            "peak_absolute": 1353904,
+            "adopted_bytes": 0
+          }
+        },
+        "throughput": 939.4368118738994,
+        "rss_cpu": [
+          "47692",
+          "0.18",
+          "0.02"
+        ]
+      },
+      {
+        "arm": "baseline",
+        "rows": 16384,
+        "pair": 0,
+        "workers": 4,
+        "limit": 512,
+        "kind": "migration",
+        "exit": 0,
+        "sha256_log": "d872bd2740ea5577634c3e350434dca5cccea4c993f28bcb46bc8bfcc2cdcb1f",
+        "argv": [
+          "/usr/bin/time",
+          "-f",
+          "RESOURCE,%M,%U,%S",
+          "taskset",
+          "-c",
+          "0-3",
+          "/tmp/admission1096-release.bin",
+          "/tmp/cf1097-probe-0yiqlvfk/db",
+          "16384",
+          "4",
+          "512",
+          "migration"
+        ],
+        "oracle": true,
+        "status": "committed",
+        "wall_ns": 236771508,
+        "migration_ns": 228426133,
+        "cutover": 192,
+        "before": 4,
+        "after": 65,
+        "final_rev": 199,
+        "count": 69,
+        "write_ns": {
+          "0.5": 925882,
+          "0.99": 236652708,
+          "1": 236652708
+        },
+        "read_ns": {
+          "0.5": 110,
+          "0.99": 332844,
+          "1": 593819
+        },
+        "read_count": 773,
+        "stale_retries": 203,
+        "read_epochs": [
+          1,
+          2
+        ],
+        "alloc": {
+          "heap": {
+            "alloc": 194921,
+            "grow": 1481,
+            "requested": 42574681,
+            "live_before": 25264800,
+            "live_after": 28822457,
+            "peak_absolute": 40461081,
+            "adopted_bytes": 0
+          },
+          "persistent": {
+            "alloc": 17438,
+            "grow": 703,
+            "requested": 6541992,
+            "live_before": 7042200,
+            "live_after": 6581872,
+            "peak_absolute": 11917872,
+            "adopted_bytes": 0
+          },
+          "native": {
+            "alloc": 1982,
+            "grow": 144,
+            "requested": 1674866,
+            "live_before": 1327208,
+            "live_after": 2669960,
+            "peak_absolute": 2694982,
+            "adopted_bytes": 0
+          },
+          "physical": {
+            "alloc": 879,
+            "grow": 73,
+            "requested": 1078712,
+            "live_before": 4488,
+            "live_after": 940852,
+            "peak_absolute": 976568,
+            "adopted_bytes": 0
+          },
+          "metadata": {
+            "alloc": 535,
+            "grow": 10,
+            "requested": 42736,
+            "live_before": 0,
+            "live_after": 1040,
+            "peak_absolute": 10240,
+            "adopted_bytes": 0
+          },
+          "history": {
+            "alloc": 69,
+            "grow": 0,
+            "requested": 1725,
+            "live_before": 409600,
+            "live_after": 411325,
+            "peak_absolute": 411325,
+            "adopted_bytes": 0
+          },
+          "history_scratch": {
+            "alloc": 69,
+            "grow": 0,
+            "requested": 6624,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 12288,
+            "adopted_bytes": 0
+          },
+          "journal": {
+            "alloc": 159,
+            "grow": 350,
+            "requested": 3936810,
+            "live_before": 1024,
+            "live_after": 2048,
+            "peak_absolute": 1870082,
+            "adopted_bytes": 0
+          },
+          "codec": {
+            "alloc": 69,
+            "grow": 138,
+            "requested": 3864,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 65536,
+            "adopted_bytes": 0
+          },
+          "value": {
+            "alloc": 33237,
+            "grow": 0,
+            "requested": 2665584,
+            "live_before": 1343488,
+            "live_after": 2682352,
+            "peak_absolute": 3991200,
+            "adopted_bytes": 0
+          }
+        },
+        "throughput": 291.42019908915734,
+        "rss_cpu": [
+          "57920",
+          "0.34",
+          "0.12"
+        ]
+      },
+      {
+        "arm": "baseline",
+        "rows": 16384,
+        "pair": 1,
+        "workers": 4,
+        "limit": 512,
+        "kind": "migration",
+        "exit": 0,
+        "sha256_log": "e108b425f704d3ec87a1be484d102bb134824cb3358797002730f40669f991cf",
+        "argv": [
+          "/usr/bin/time",
+          "-f",
+          "RESOURCE,%M,%U,%S",
+          "taskset",
+          "-c",
+          "0-3",
+          "/tmp/admission1096-release.bin",
+          "/tmp/cf1097-probe-eltlhpl6/db",
+          "16384",
+          "4",
+          "512",
+          "migration"
+        ],
+        "oracle": true,
+        "status": "committed",
+        "wall_ns": 60106347,
+        "migration_ns": 53330067,
+        "cutover": 173,
+        "before": 4,
+        "after": 44,
+        "final_rev": 178,
+        "count": 48,
+        "write_ns": {
+          "0.5": 927474,
+          "0.99": 53873850,
+          "1": 53873850
+        },
+        "read_ns": {
+          "0.5": 180,
+          "0.99": 383370,
+          "1": 527599
+        },
+        "read_count": 180,
+        "stale_retries": 138,
+        "read_epochs": [
+          1,
+          2
+        ],
+        "alloc": {
+          "heap": {
+            "alloc": 182301,
+            "grow": 1049,
+            "requested": 40222608,
+            "live_before": 25191168,
+            "live_after": 28551244,
+            "peak_absolute": 40227430,
+            "adopted_bytes": 0
+          },
+          "persistent": {
+            "alloc": 14699,
+            "grow": 461,
+            "requested": 5829168,
+            "live_before": 7042200,
+            "live_after": 6493848,
+            "peak_absolute": 11838224,
+            "adopted_bytes": 0
+          },
+          "native": {
+            "alloc": 1853,
+            "grow": 104,
+            "requested": 1567311,
+            "live_before": 1327208,
+            "live_after": 2666088,
+            "peak_absolute": 2687371,
+            "adopted_bytes": 0
+          },
+          "physical": {
+            "alloc": 795,
+            "grow": 52,
+            "requested": 1049599,
+            "live_before": 4488,
+            "live_after": 939780,
+            "peak_absolute": 975448,
+            "adopted_bytes": 0
+          },
+          "metadata": {
+            "alloc": 373,
+            "grow": 10,
+            "requested": 34960,
+            "live_before": 0,
+            "live_after": 1040,
+            "peak_absolute": 10240,
+            "adopted_bytes": 0
+          },
+          "history": {
+            "alloc": 48,
+            "grow": 0,
+            "requested": 1200,
+            "live_before": 409600,
+            "live_after": 410800,
+            "peak_absolute": 410800,
+            "adopted_bytes": 0
+          },
+          "history_scratch": {
+            "alloc": 48,
+            "grow": 0,
+            "requested": 4608,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 12288,
+            "adopted_bytes": 0
+          },
+          "journal": {
+            "alloc": 117,
+            "grow": 266,
+            "requested": 3893802,
+            "live_before": 1024,
+            "live_after": 2048,
+            "peak_absolute": 1869058,
+            "adopted_bytes": 0
+          },
+          "codec": {
+            "alloc": 48,
+            "grow": 96,
+            "requested": 2688,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 65536,
+            "adopted_bytes": 0
+          },
+          "value": {
+            "alloc": 33095,
+            "grow": 0,
+            "requested": 2652208,
+            "live_before": 1343488,
+            "live_after": 2673776,
+            "peak_absolute": 3983456,
+            "adopted_bytes": 0
+          }
+        },
+        "throughput": 798.5845488164504,
+        "rss_cpu": [
+          "58448",
+          "0.19",
+          "0.05"
+        ]
+      },
+      {
+        "arm": "candidate",
+        "rows": 16384,
+        "pair": 1,
+        "workers": 4,
+        "limit": 512,
+        "kind": "migration",
+        "exit": 0,
+        "sha256_log": "7baa64e2df08ee60bec3e8d333139560142d49dd8e47985031c777fdf33d8aef",
+        "argv": [
+          "/usr/bin/time",
+          "-f",
+          "RESOURCE,%M,%U,%S",
+          "taskset",
+          "-c",
+          "0-3",
+          "/tmp/admission1097-release.bin",
+          "/tmp/cf1097-probe-niab3k0h/db",
+          "16384",
+          "4",
+          "512",
+          "migration"
+        ],
+        "oracle": true,
+        "status": "committed",
+        "wall_ns": 42679711,
+        "migration_ns": 35861041,
+        "cutover": 164,
+        "before": 4,
+        "after": 35,
+        "final_rev": 169,
+        "count": 39,
+        "write_ns": {
+          "0.5": 929227,
+          "0.99": 42562634,
+          "1": 42562634
+        },
+        "read_ns": {
+          "0.5": 310,
+          "0.99": 315828,
+          "1": 337532
+        },
+        "read_count": 120,
+        "stale_retries": 115,
+        "read_epochs": [
+          1,
+          2
+        ],
+        "alloc": {
+          "heap": {
+            "alloc": 25051,
+            "grow": 845,
+            "requested": 9029831,
+            "live_before": 25265200,
+            "live_after": 23681523,
+            "peak_absolute": 28604256,
+            "adopted_bytes": 0
+          },
+          "persistent": {
+            "alloc": 4787,
+            "grow": 396,
+            "requested": 1027368,
+            "live_before": 7042456,
+            "live_after": 4699536,
+            "peak_absolute": 7195096,
+            "adopted_bytes": 0
+          },
+          "native": {
+            "alloc": 249,
+            "grow": 83,
+            "requested": 158280,
+            "live_before": 1327208,
+            "live_after": 1331088,
+            "peak_absolute": 1338304,
+            "adopted_bytes": 0
+          },
+          "physical": {
+            "alloc": 682,
+            "grow": 39,
+            "requested": 975942,
+            "live_before": 4488,
+            "live_after": 934868,
+            "peak_absolute": 939675,
+            "adopted_bytes": 0
+          },
+          "metadata": {
+            "alloc": 305,
+            "grow": 0,
+            "requested": 15632,
+            "live_before": 0,
+            "live_after": 1040,
+            "peak_absolute": 10240,
+            "adopted_bytes": 0
+          },
+          "history": {
+            "alloc": 39,
+            "grow": 0,
+            "requested": 975,
+            "live_before": 409600,
+            "live_after": 410575,
+            "peak_absolute": 410575,
+            "adopted_bytes": 0
+          },
+          "history_scratch": {
+            "alloc": 39,
+            "grow": 0,
+            "requested": 3744,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 12288,
+            "adopted_bytes": 0
+          },
+          "journal": {
+            "alloc": 99,
+            "grow": 230,
+            "requested": 3875370,
+            "live_before": 1024,
+            "live_after": 2048,
+            "peak_absolute": 1869122,
+            "adopted_bytes": 0
+          },
+          "codec": {
+            "alloc": 39,
+            "grow": 78,
+            "requested": 2184,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 65536,
+            "adopted_bytes": 0
+          },
+          "value": {
+            "alloc": 230,
+            "grow": 0,
+            "requested": 22144,
+            "live_before": 1343488,
+            "live_after": 1356592,
+            "peak_absolute": 1356592,
+            "adopted_bytes": 0
+          }
+        },
+        "throughput": 913.7831322241146,
+        "rss_cpu": [
+          "48056",
+          "0.18",
+          "0.05"
+        ]
+      },
+      {
+        "arm": "candidate",
+        "rows": 16384,
+        "pair": 2,
+        "workers": 4,
+        "limit": 512,
+        "kind": "migration",
+        "exit": 0,
+        "sha256_log": "37a81c71bb81427f40eb553d0be5e7e9cd86bd11cc46b331f227492a8163ee7d",
+        "argv": [
+          "/usr/bin/time",
+          "-f",
+          "RESOURCE,%M,%U,%S",
+          "taskset",
+          "-c",
+          "0-3",
+          "/tmp/admission1097-release.bin",
+          "/tmp/cf1097-probe-xir8c5wd/db",
+          "16384",
+          "4",
+          "512",
+          "migration"
+        ],
+        "oracle": true,
+        "status": "committed",
+        "wall_ns": 36061761,
+        "migration_ns": 29762021,
+        "cutover": 159,
+        "before": 4,
+        "after": 30,
+        "final_rev": 164,
+        "count": 34,
+        "write_ns": {
+          "0.5": 864810,
+          "0.99": 35236501,
+          "1": 35236501
+        },
+        "read_ns": {
+          "0.5": 221,
+          "0.99": 295167,
+          "1": 300244
+        },
+        "read_count": 103,
+        "stale_retries": 94,
+        "read_epochs": [
+          1,
+          2
+        ],
+        "alloc": {
+          "heap": {
+            "alloc": 21021,
+            "grow": 686,
+            "requested": 8387892,
+            "live_before": 25289752,
+            "live_after": 23627129,
+            "peak_absolute": 28547003,
+            "adopted_bytes": 0
+          },
+          "persistent": {
+            "alloc": 3746,
+            "grow": 280,
+            "requested": 847224,
+            "live_before": 7042456,
+            "live_after": 4679688,
+            "peak_absolute": 7173752,
+            "adopted_bytes": 0
+          },
+          "native": {
+            "alloc": 219,
+            "grow": 73,
+            "requested": 151200,
+            "live_before": 1327208,
+            "live_after": 1334616,
+            "peak_absolute": 1342264,
+            "adopted_bytes": 0
+          },
+          "physical": {
+            "alloc": 660,
+            "grow": 34,
+            "requested": 973400,
+            "live_before": 4488,
+            "live_after": 934551,
+            "peak_absolute": 940620,
+            "adopted_bytes": 0
+          },
+          "metadata": {
+            "alloc": 255,
+            "grow": 0,
+            "requested": 13232,
+            "live_before": 0,
+            "live_after": 1040,
+            "peak_absolute": 10240,
+            "adopted_bytes": 0
+          },
+          "history": {
+            "alloc": 34,
+            "grow": 0,
+            "requested": 850,
+            "live_before": 409600,
+            "live_after": 410450,
+            "peak_absolute": 410450,
+            "adopted_bytes": 0
+          },
+          "history_scratch": {
+            "alloc": 34,
+            "grow": 0,
+            "requested": 3264,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 12288,
+            "adopted_bytes": 0
+          },
+          "journal": {
+            "alloc": 89,
+            "grow": 210,
+            "requested": 3865082,
+            "live_before": 1024,
+            "live_after": 2048,
+            "peak_absolute": 1869122,
+            "adopted_bytes": 0
+          },
+          "codec": {
+            "alloc": 34,
+            "grow": 68,
+            "requested": 1904,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 65536,
+            "adopted_bytes": 0
+          },
+          "value": {
+            "alloc": 195,
+            "grow": 0,
+            "requested": 18864,
+            "live_before": 1343488,
+            "live_after": 1354912,
+            "peak_absolute": 1354912,
+            "adopted_bytes": 0
+          }
+        },
+        "throughput": 942.8269462492417,
+        "rss_cpu": [
+          "47824",
+          "0.18",
+          "0.02"
+        ]
+      },
+      {
+        "arm": "baseline",
+        "rows": 16384,
+        "pair": 2,
+        "workers": 4,
+        "limit": 512,
+        "kind": "migration",
+        "exit": 0,
+        "sha256_log": "6b6f3167ca18cb9e360a61bf06682d4e45c298d4f034928ce0e93843723eaa8a",
+        "argv": [
+          "/usr/bin/time",
+          "-f",
+          "RESOURCE,%M,%U,%S",
+          "taskset",
+          "-c",
+          "0-3",
+          "/tmp/admission1096-release.bin",
+          "/tmp/cf1097-probe-31_4d_sk/db",
+          "16384",
+          "4",
+          "512",
+          "migration"
+        ],
+        "oracle": true,
+        "status": "committed",
+        "wall_ns": 64928847,
+        "migration_ns": 58170061,
+        "cutover": 174,
+        "before": 4,
+        "after": 46,
+        "final_rev": 180,
+        "count": 50,
+        "write_ns": {
+          "0.5": 857158,
+          "0.99": 63216143,
+          "1": 63216143
+        },
+        "read_ns": {
+          "0.5": 300,
+          "0.99": 389971,
+          "1": 490082
+        },
+        "read_count": 190,
+        "stale_retries": 148,
+        "read_epochs": [
+          1,
+          2
+        ],
+        "alloc": {
+          "heap": {
+            "alloc": 183409,
+            "grow": 1087,
+            "requested": 40454661,
+            "live_before": 25215696,
+            "live_after": 28578382,
+            "peak_absolute": 40239983,
+            "adopted_bytes": 0
+          },
+          "persistent": {
+            "alloc": 14816,
+            "grow": 480,
+            "requested": 5900272,
+            "live_before": 7042200,
+            "live_after": 6504448,
+            "peak_absolute": 11844552,
+            "adopted_bytes": 0
+          },
+          "native": {
+            "alloc": 1865,
+            "grow": 108,
+            "requested": 1576144,
+            "live_before": 1327208,
+            "live_after": 2666568,
+            "peak_absolute": 2687532,
+            "adopted_bytes": 0
+          },
+          "physical": {
+            "alloc": 803,
+            "grow": 54,
+            "requested": 1051945,
+            "live_before": 4488,
+            "live_after": 939836,
+            "peak_absolute": 975504,
+            "adopted_bytes": 0
+          },
+          "metadata": {
+            "alloc": 397,
+            "grow": 10,
+            "requested": 36112,
+            "live_before": 0,
+            "live_after": 1040,
+            "peak_absolute": 10240,
+            "adopted_bytes": 0
+          },
+          "history": {
+            "alloc": 50,
+            "grow": 0,
+            "requested": 1250,
+            "live_before": 409600,
+            "live_after": 410850,
+            "peak_absolute": 410850,
+            "adopted_bytes": 0
+          },
+          "history_scratch": {
+            "alloc": 50,
+            "grow": 0,
+            "requested": 4800,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 12288,
+            "adopted_bytes": 0
+          },
+          "journal": {
+            "alloc": 121,
+            "grow": 274,
+            "requested": 3897898,
+            "live_before": 1024,
+            "live_after": 2048,
+            "peak_absolute": 1869122,
+            "adopted_bytes": 0
+          },
+          "codec": {
+            "alloc": 50,
+            "grow": 100,
+            "requested": 2800,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 65536,
+            "adopted_bytes": 0
+          },
+          "value": {
+            "alloc": 33112,
+            "grow": 0,
+            "requested": 2653760,
+            "live_before": 1343488,
+            "live_after": 2674528,
+            "peak_absolute": 3983872,
+            "adopted_bytes": 0
+          }
+        },
+        "throughput": 770.0737393349985,
+        "rss_cpu": [
+          "57604",
+          "0.21",
+          "0.05"
+        ]
+      },
+      {
+        "arm": "candidate",
+        "rows": 32768,
+        "pair": 0,
+        "workers": 4,
+        "limit": 512,
+        "kind": "migration",
+        "exit": 0,
+        "sha256_log": "001e9801e82b218d6489f1be60b9a47fbf8c005ec74a5410eb9e14f6ae750e52",
+        "argv": [
+          "/usr/bin/time",
+          "-f",
+          "RESOURCE,%M,%U,%S",
+          "taskset",
+          "-c",
+          "0-3",
+          "/tmp/admission1097-release.bin",
+          "/tmp/cf1097-probe-2ncsl_gw/db",
+          "32768",
+          "4",
+          "512",
+          "migration"
+        ],
+        "oracle": true,
+        "status": "committed",
+        "wall_ns": 105431188,
+        "migration_ns": 97816016,
+        "cutover": 310,
+        "before": 4,
+        "after": 56,
+        "final_rev": 318,
+        "count": 60,
+        "write_ns": {
+          "0.5": 1509035,
+          "0.99": 79485987,
+          "1": 79485987
+        },
+        "read_ns": {
+          "0.5": 190,
+          "0.99": 786492,
+          "1": 941776
+        },
+        "read_count": 295,
+        "stale_retries": 178,
+        "read_epochs": [
+          1,
+          2
+        ],
+        "alloc": {
+          "heap": {
+            "alloc": 40554,
+            "grow": 1353,
+            "requested": 16238749,
+            "live_before": 50400096,
+            "live_after": 47202296,
+            "peak_absolute": 56881001,
+            "adopted_bytes": 0
+          },
+          "persistent": {
+            "alloc": 8075,
+            "grow": 703,
+            "requested": 1646304,
+            "live_before": 14121008,
+            "live_after": 9394504,
+            "peak_absolute": 14352896,
+            "adopted_bytes": 0
+          },
+          "native": {
+            "alloc": 375,
+            "grow": 128,
+            "requested": 258656,
+            "live_before": 2654312,
+            "live_after": 2664272,
+            "peak_absolute": 2672960,
+            "adopted_bytes": 0
+          },
+          "physical": {
+            "alloc": 1312,
+            "grow": 60,
+            "requested": 1935183,
+            "live_before": 8856,
+            "live_after": 1868516,
+            "peak_absolute": 1878777,
+            "adopted_bytes": 0
+          },
+          "metadata": {
+            "alloc": 455,
+            "grow": 0,
+            "requested": 23856,
+            "live_before": 0,
+            "live_after": 2064,
+            "peak_absolute": 10240,
+            "adopted_bytes": 0
+          },
+          "history": {
+            "alloc": 60,
+            "grow": 0,
+            "requested": 1500,
+            "live_before": 819200,
+            "live_after": 820700,
+            "peak_absolute": 820700,
+            "adopted_bytes": 0
+          },
+          "history_scratch": {
+            "alloc": 60,
+            "grow": 0,
+            "requested": 5760,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 12288,
+            "adopted_bytes": 0
+          },
+          "journal": {
+            "alloc": 141,
+            "grow": 318,
+            "requested": 7676458,
+            "live_before": 2048,
+            "live_after": 4096,
+            "peak_absolute": 3736834,
+            "adopted_bytes": 0
+          },
+          "codec": {
+            "alloc": 60,
+            "grow": 120,
+            "requested": 3360,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 65536,
+            "adopted_bytes": 0
+          },
+          "value": {
+            "alloc": 347,
+            "grow": 0,
+            "requested": 33520,
+            "live_before": 2686976,
+            "live_after": 2707136,
+            "peak_absolute": 2707136,
+            "adopted_bytes": 0
+          }
+        },
+        "throughput": 569.0915670987223,
+        "rss_cpu": [
+          "78264",
+          "0.42",
+          "0.08"
+        ]
+      },
+      {
+        "arm": "baseline",
+        "rows": 32768,
+        "pair": 0,
+        "workers": 4,
+        "limit": 512,
+        "kind": "migration",
+        "exit": 0,
+        "sha256_log": "7d44db41f965198925db7d0f06f97e159ba83808b1fbcdb7f0e5f39f99a8bfac",
+        "argv": [
+          "/usr/bin/time",
+          "-f",
+          "RESOURCE,%M,%U,%S",
+          "taskset",
+          "-c",
+          "0-3",
+          "/tmp/admission1096-release.bin",
+          "/tmp/cf1097-probe-5jmma6x2/db",
+          "32768",
+          "4",
+          "512",
+          "migration"
+        ],
+        "oracle": true,
+        "status": "committed",
+        "wall_ns": 123945379,
+        "migration_ns": 117415521,
+        "cutover": 344,
+        "before": 4,
+        "after": 89,
+        "final_rev": 351,
+        "count": 93,
+        "write_ns": {
+          "0.5": 874204,
+          "0.99": 85734008,
+          "1": 85734008
+        },
+        "read_ns": {
+          "0.5": 161,
+          "0.99": 303519,
+          "1": 496688
+        },
+        "read_count": 389,
+        "stale_retries": 276,
+        "read_epochs": [
+          1,
+          2
+        ],
+        "alloc": {
+          "heap": {
+            "alloc": 369482,
+            "grow": 2455,
+            "requested": 80804766,
+            "live_before": 50448824,
+            "live_after": 57136430,
+            "peak_absolute": 80352614,
+            "adopted_bytes": 0
+          },
+          "persistent": {
+            "alloc": 32363,
+            "grow": 1446,
+            "requested": 12211216,
+            "live_before": 14120752,
+            "live_after": 13072736,
+            "peak_absolute": 23750032,
+            "adopted_bytes": 0
+          },
+          "native": {
+            "alloc": 3665,
+            "grow": 195,
+            "requested": 3161778,
+            "live_before": 2654312,
+            "live_after": 5329320,
+            "peak_absolute": 5372326,
+            "adopted_bytes": 0
+          },
+          "physical": {
+            "alloc": 1590,
+            "grow": 97,
+            "requested": 2099829,
+            "live_before": 8856,
+            "live_after": 1879241,
+            "peak_absolute": 1948341,
+            "adopted_bytes": 0
+          },
+          "metadata": {
+            "alloc": 735,
+            "grow": 12,
+            "requested": 61552,
+            "live_before": 0,
+            "live_after": 2064,
+            "peak_absolute": 10240,
+            "adopted_bytes": 0
+          },
+          "history": {
+            "alloc": 93,
+            "grow": 0,
+            "requested": 2325,
+            "live_before": 819200,
+            "live_after": 821525,
+            "peak_absolute": 821525,
+            "adopted_bytes": 0
+          },
+          "history_scratch": {
+            "alloc": 93,
+            "grow": 0,
+            "requested": 8928,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 12288,
+            "adopted_bytes": 0
+          },
+          "journal": {
+            "alloc": 207,
+            "grow": 451,
+            "requested": 7744730,
+            "live_before": 2048,
+            "live_after": 4096,
+            "peak_absolute": 3737858,
+            "adopted_bytes": 0
+          },
+          "codec": {
+            "alloc": 93,
+            "grow": 186,
+            "requested": 5208,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 65536,
+            "adopted_bytes": 0
+          },
+          "value": {
+            "alloc": 66177,
+            "grow": 0,
+            "requested": 5303088,
+            "live_before": 2686976,
+            "live_after": 5346544,
+            "peak_absolute": 7966032,
+            "adopted_bytes": 0
+          }
+        },
+        "throughput": 750.3305145406026,
+        "rss_cpu": [
+          "101096",
+          "0.44",
+          "0.07"
+        ]
+      },
+      {
+        "arm": "baseline",
+        "rows": 32768,
+        "pair": 1,
+        "workers": 4,
+        "limit": 512,
+        "kind": "migration",
+        "exit": 0,
+        "sha256_log": "1763d7d4a02074594baf5ec2425414c39adff55061d57688251af02fe36daf16",
+        "argv": [
+          "/usr/bin/time",
+          "-f",
+          "RESOURCE,%M,%U,%S",
+          "taskset",
+          "-c",
+          "0-3",
+          "/tmp/admission1096-release.bin",
+          "/tmp/cf1097-probe-gn46v1_1/db",
+          "32768",
+          "4",
+          "512",
+          "migration"
+        ],
+        "oracle": true,
+        "status": "committed",
+        "wall_ns": 121785198,
+        "migration_ns": 115521413,
+        "cutover": 342,
+        "before": 4,
+        "after": 90,
+        "final_rev": 352,
+        "count": 94,
+        "write_ns": {
+          "0.5": 947455,
+          "0.99": 105209912,
+          "1": 105209912
+        },
+        "read_ns": {
+          "0.5": 260,
+          "0.99": 315608,
+          "1": 378203
+        },
+        "read_count": 353,
+        "stale_retries": 280,
+        "read_epochs": [
+          1,
+          2
+        ],
+        "alloc": {
+          "heap": {
+            "alloc": 367034,
+            "grow": 2122,
+            "requested": 80723786,
+            "live_before": 50424248,
+            "live_after": 57153207,
+            "peak_absolute": 80312604,
+            "adopted_bytes": 0
+          },
+          "persistent": {
+            "alloc": 30937,
+            "grow": 1104,
+            "requested": 12096152,
+            "live_before": 14120752,
+            "live_after": 13080888,
+            "peak_absolute": 23735056,
+            "adopted_bytes": 0
+          },
+          "native": {
+            "alloc": 3671,
+            "grow": 197,
+            "requested": 3169192,
+            "live_before": 2654312,
+            "live_after": 5329160,
+            "peak_absolute": 5368732,
+            "adopted_bytes": 0
+          },
+          "physical": {
+            "alloc": 1594,
+            "grow": 98,
+            "requested": 2101586,
+            "live_before": 8856,
+            "live_after": 1879129,
+            "peak_absolute": 1948149,
+            "adopted_bytes": 0
+          },
+          "metadata": {
+            "alloc": 741,
+            "grow": 12,
+            "requested": 61840,
+            "live_before": 0,
+            "live_after": 2064,
+            "peak_absolute": 10240,
+            "adopted_bytes": 0
+          },
+          "history": {
+            "alloc": 94,
+            "grow": 0,
+            "requested": 2350,
+            "live_before": 819200,
+            "live_after": 821550,
+            "peak_absolute": 821550,
+            "adopted_bytes": 0
+          },
+          "history_scratch": {
+            "alloc": 94,
+            "grow": 0,
+            "requested": 9024,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 12288,
+            "adopted_bytes": 0
+          },
+          "journal": {
+            "alloc": 209,
+            "grow": 455,
+            "requested": 7746778,
+            "live_before": 2048,
+            "live_after": 4096,
+            "peak_absolute": 3737858,
+            "adopted_bytes": 0
+          },
+          "codec": {
+            "alloc": 94,
+            "grow": 188,
+            "requested": 5264,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 65536,
+            "adopted_bytes": 0
+          },
+          "value": {
+            "alloc": 66180,
+            "grow": 0,
+            "requested": 5303424,
+            "live_before": 2686976,
+            "live_after": 5346720,
+            "peak_absolute": 7965120,
+            "adopted_bytes": 0
+          }
+        },
+        "throughput": 771.850779435445,
+        "rss_cpu": [
+          "101284",
+          "0.41",
+          "0.10"
+        ]
+      },
+      {
+        "arm": "candidate",
+        "rows": 32768,
+        "pair": 1,
+        "workers": 4,
+        "limit": 512,
+        "kind": "migration",
+        "exit": 0,
+        "sha256_log": "11b4cb539d17c5cc9df16445ac2518d9d55908e38472989ed59dd73da6f87d9b",
+        "argv": [
+          "/usr/bin/time",
+          "-f",
+          "RESOURCE,%M,%U,%S",
+          "taskset",
+          "-c",
+          "0-3",
+          "/tmp/admission1097-release.bin",
+          "/tmp/cf1097-probe-nz4ppxdw/db",
+          "32768",
+          "4",
+          "512",
+          "migration"
+        ],
+        "oracle": true,
+        "status": "committed",
+        "wall_ns": 203082598,
+        "migration_ns": 194707285,
+        "cutover": 316,
+        "before": 4,
+        "after": 64,
+        "final_rev": 326,
+        "count": 68,
+        "write_ns": {
+          "0.5": 2092669,
+          "0.99": 188702827,
+          "1": 188702827
+        },
+        "read_ns": {
+          "0.5": 170,
+          "0.99": 540969,
+          "1": 2987584
+        },
+        "read_count": 544,
+        "stale_retries": 202,
+        "read_epochs": [
+          1,
+          2
+        ],
+        "alloc": {
+          "heap": {
+            "alloc": 43181,
+            "grow": 1310,
+            "requested": 17026933,
+            "live_before": 50400096,
+            "live_after": 47308256,
+            "peak_absolute": 56946262,
+            "adopted_bytes": 0
+          },
+          "persistent": {
+            "alloc": 8053,
+            "grow": 588,
+            "requested": 1833744,
+            "live_before": 14121008,
+            "live_after": 9428408,
+            "peak_absolute": 14381088,
+            "adopted_bytes": 0
+          },
+          "native": {
+            "alloc": 426,
+            "grow": 142,
+            "requested": 297384,
+            "live_before": 2654312,
+            "live_after": 2663984,
+            "peak_absolute": 2671480,
+            "adopted_bytes": 0
+          },
+          "physical": {
+            "alloc": 1344,
+            "grow": 68,
+            "requested": 1946143,
+            "live_before": 8856,
+            "live_after": 1868860,
+            "peak_absolute": 1879505,
+            "adopted_bytes": 0
+          },
+          "metadata": {
+            "alloc": 513,
+            "grow": 0,
+            "requested": 26640,
+            "live_before": 0,
+            "live_after": 2064,
+            "peak_absolute": 10240,
+            "adopted_bytes": 0
+          },
+          "history": {
+            "alloc": 68,
+            "grow": 0,
+            "requested": 1700,
+            "live_before": 819200,
+            "live_after": 820900,
+            "peak_absolute": 820900,
+            "adopted_bytes": 0
+          },
+          "history_scratch": {
+            "alloc": 68,
+            "grow": 0,
+            "requested": 6528,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 12288,
+            "adopted_bytes": 0
+          },
+          "journal": {
+            "alloc": 157,
+            "grow": 350,
+            "requested": 7692842,
+            "live_before": 2048,
+            "live_after": 4096,
+            "peak_absolute": 3736834,
+            "adopted_bytes": 0
+          },
+          "codec": {
+            "alloc": 68,
+            "grow": 136,
+            "requested": 3808,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 65536,
+            "adopted_bytes": 0
+          },
+          "value": {
+            "alloc": 392,
+            "grow": 0,
+            "requested": 37888,
+            "live_before": 2686976,
+            "live_after": 2709824,
+            "peak_absolute": 2709824,
+            "adopted_bytes": 0
+          }
+        },
+        "throughput": 334.83912787052293,
+        "rss_cpu": [
+          "80184",
+          "0.52",
+          "0.09"
+        ]
+      },
+      {
+        "arm": "candidate",
+        "rows": 32768,
+        "pair": 2,
+        "workers": 4,
+        "limit": 512,
+        "kind": "migration",
+        "exit": 0,
+        "sha256_log": "08d30fc618a6d3fd4babc57466b34297adbbfdc4d2ec89ae16ef222946fcd62c",
+        "argv": [
+          "/usr/bin/time",
+          "-f",
+          "RESOURCE,%M,%U,%S",
+          "taskset",
+          "-c",
+          "0-3",
+          "/tmp/admission1097-release.bin",
+          "/tmp/cf1097-probe-n1y2y5kh/db",
+          "32768",
+          "4",
+          "512",
+          "migration"
+        ],
+        "oracle": true,
+        "status": "committed",
+        "wall_ns": 64332173,
+        "migration_ns": 56750712,
+        "cutover": 304,
+        "before": 4,
+        "after": 48,
+        "final_rev": 310,
+        "count": 52,
+        "write_ns": {
+          "0.5": 982148,
+          "0.99": 64214816,
+          "1": 64214816
+        },
+        "read_ns": {
+          "0.5": 261,
+          "0.99": 346604,
+          "1": 1264786
+        },
+        "read_count": 182,
+        "stale_retries": 154,
+        "read_epochs": [
+          1,
+          2
+        ],
+        "alloc": {
+          "heap": {
+            "alloc": 35170,
+            "grow": 1063,
+            "requested": 15357469,
+            "live_before": 50498304,
+            "live_after": 47103032,
+            "peak_absolute": 56823516,
+            "adopted_bytes": 0
+          },
+          "persistent": {
+            "alloc": 6549,
+            "grow": 486,
+            "requested": 1474072,
+            "live_before": 14121008,
+            "live_after": 9361512,
+            "peak_absolute": 14331912,
+            "adopted_bytes": 0
+          },
+          "native": {
+            "alloc": 327,
+            "grow": 112,
+            "requested": 209888,
+            "live_before": 2654312,
+            "live_after": 2662032,
+            "peak_absolute": 2665408,
+            "adopted_bytes": 0
+          },
+          "physical": {
+            "alloc": 1280,
+            "grow": 52,
+            "requested": 1922423,
+            "live_before": 8856,
+            "live_after": 1868180,
+            "peak_absolute": 1877993,
+            "adopted_bytes": 0
+          },
+          "metadata": {
+            "alloc": 411,
+            "grow": 0,
+            "requested": 21744,
+            "live_before": 0,
+            "live_after": 2064,
+            "peak_absolute": 10240,
+            "adopted_bytes": 0
+          },
+          "history": {
+            "alloc": 52,
+            "grow": 0,
+            "requested": 1300,
+            "live_before": 819200,
+            "live_after": 820500,
+            "peak_absolute": 820500,
+            "adopted_bytes": 0
+          },
+          "history_scratch": {
+            "alloc": 52,
+            "grow": 0,
+            "requested": 4992,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 12288,
+            "adopted_bytes": 0
+          },
+          "journal": {
+            "alloc": 125,
+            "grow": 286,
+            "requested": 7660074,
+            "live_before": 2048,
+            "live_after": 4096,
+            "peak_absolute": 3737858,
+            "adopted_bytes": 0
+          },
+          "codec": {
+            "alloc": 52,
+            "grow": 104,
+            "requested": 2912,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 65536,
+            "adopted_bytes": 0
+          },
+          "value": {
+            "alloc": 309,
+            "grow": 0,
+            "requested": 29712,
+            "live_before": 2686976,
+            "live_after": 2704448,
+            "peak_absolute": 2704448,
+            "adopted_bytes": 0
+          }
+        },
+        "throughput": 808.3047342423828,
+        "rss_cpu": [
+          "78452",
+          "0.37",
+          "0.07"
+        ]
+      },
+      {
+        "arm": "baseline",
+        "rows": 32768,
+        "pair": 2,
+        "workers": 4,
+        "limit": 512,
+        "kind": "migration",
+        "exit": 0,
+        "sha256_log": "0696ba8b3757db816215f7701a07ae8d0e9aede7f93cd76fa0f264b57c9a6040",
+        "argv": [
+          "/usr/bin/time",
+          "-f",
+          "RESOURCE,%M,%U,%S",
+          "taskset",
+          "-c",
+          "0-3",
+          "/tmp/admission1096-release.bin",
+          "/tmp/cf1097-probe-cep815o6/db",
+          "32768",
+          "4",
+          "512",
+          "migration"
+        ],
+        "oracle": true,
+        "status": "committed",
+        "wall_ns": 119114635,
+        "migration_ns": 112367296,
+        "cutover": 339,
+        "before": 4,
+        "after": 87,
+        "final_rev": 349,
+        "count": 91,
+        "write_ns": {
+          "0.5": 957189,
+          "0.99": 68982361,
+          "1": 68982361
+        },
+        "read_ns": {
+          "0.5": 230,
+          "0.99": 402499,
+          "1": 1069620
+        },
+        "read_count": 347,
+        "stale_retries": 266,
+        "read_epochs": [
+          1,
+          2
+        ],
+        "alloc": {
+          "heap": {
+            "alloc": 364515,
+            "grow": 1994,
+            "requested": 80373677,
+            "live_before": 50399696,
+            "live_after": 57110204,
+            "peak_absolute": 80269201,
+            "adopted_bytes": 0
+          },
+          "persistent": {
+            "alloc": 30343,
+            "grow": 1002,
+            "requested": 12030592,
+            "live_before": 14120752,
+            "live_after": 13061424,
+            "peak_absolute": 23716424,
+            "adopted_bytes": 0
+          },
+          "native": {
+            "alloc": 3653,
+            "grow": 191,
+            "requested": 3147661,
+            "live_before": 2654312,
+            "live_after": 5328200,
+            "peak_absolute": 5368249,
+            "adopted_bytes": 0
+          },
+          "physical": {
+            "alloc": 1582,
+            "grow": 95,
+            "requested": 2095979,
+            "live_before": 8856,
+            "live_after": 1878961,
+            "peak_absolute": 1947981,
+            "adopted_bytes": 0
+          },
+          "metadata": {
+            "alloc": 703,
+            "grow": 12,
+            "requested": 60016,
+            "live_before": 0,
+            "live_after": 2064,
+            "peak_absolute": 10240,
+            "adopted_bytes": 0
+          },
+          "history": {
+            "alloc": 91,
+            "grow": 0,
+            "requested": 2275,
+            "live_before": 819200,
+            "live_after": 821475,
+            "peak_absolute": 821475,
+            "adopted_bytes": 0
+          },
+          "history_scratch": {
+            "alloc": 91,
+            "grow": 0,
+            "requested": 8736,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 12288,
+            "adopted_bytes": 0
+          },
+          "journal": {
+            "alloc": 203,
+            "grow": 443,
+            "requested": 7740634,
+            "live_before": 2048,
+            "live_after": 4096,
+            "peak_absolute": 3736898,
+            "adopted_bytes": 0
+          },
+          "codec": {
+            "alloc": 91,
+            "grow": 182,
+            "requested": 5096,
+            "live_before": 0,
+            "live_after": 0,
+            "peak_absolute": 65536,
+            "adopted_bytes": 0
+          },
+          "value": {
+            "alloc": 66152,
+            "grow": 0,
+            "requested": 5300896,
+            "live_before": 2686976,
+            "live_after": 5345472,
+            "peak_absolute": 7963872,
+            "adopted_bytes": 0
+          }
+        },
+        "throughput": 763.9699353484147,
+        "rss_cpu": [
+          "100440",
+          "0.42",
+          "0.07"
+        ]
+      }
+    ],
+    "binaries": {
+      "candidate": "0f88c5538b852122f6f7fcf51e260bba0666f01963a8f96dec07a5a7a88c4ca4",
+      "baseline": "2df46c189eb2d51a12415a19c762d1740acd9781b6e8ed97bab81b48d7242217"
+    }
+  },
+  "baseline_note": "Original shipped CONT1096 release binary, hash verified; no source modifications. Migration probe is passthrough; actual RowLocal measured separately."
+}

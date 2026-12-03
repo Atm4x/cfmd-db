@@ -141,12 +141,18 @@ impl DurableFactorizedReadSnapshot {
                 .roots
                 .extend(delta.lifecycle_roots_inserted.iter().copied());
             for patch in &delta.lifecycle_keeps_alive {
-                let children = lifecycle.keeps_alive.entry(patch.parent).or_default();
-                for child in &patch.removed {
-                    children.remove(child);
-                }
-                children.extend(patch.inserted.iter().copied());
-                if !patch.target_present {
+                if patch.target_present {
+                    let mut children = lifecycle
+                        .keeps_alive
+                        .get(&patch.parent)
+                        .cloned()
+                        .unwrap_or_default();
+                    for child in &patch.removed {
+                        children.remove(child);
+                    }
+                    children.extend(patch.inserted.iter().copied());
+                    lifecycle.keeps_alive.insert(patch.parent, children);
+                } else {
                     lifecycle.keeps_alive.remove(&patch.parent);
                 }
             }
@@ -1629,7 +1635,7 @@ mod tests {
 
 #[cfg(test)]
 mod pass549_packed_sum_tests {
-    use std::collections::{BTreeMap, BTreeSet};
+    use std::collections::BTreeMap;
 
     use kernel_model::{DatabaseState, Value};
     use kernel_realization::{PhysicalAtomPayload, realize_database_state_factorized};
@@ -1662,7 +1668,7 @@ mod pass549_packed_sum_tests {
             environment: SemanticEnvironment::new(SemanticEnvId::new(549)),
         };
         let mut state = DatabaseState::default();
-        state.model.carriers.insert(owner, BTreeSet::new());
+        state.model.carriers.insert(owner, Default::default());
         for index in 0..32_u128 {
             let entity = EntityId::new(index + 1);
             state.lifecycle.entities.insert(entity);
@@ -1672,7 +1678,7 @@ mod pass549_packed_sum_tests {
                 (field, entity),
                 Value::Variant {
                     tag: if index % 2 == 0 { idle } else { running },
-                    value: Box::new(if index % 2 == 0 {
+                    value: kernel_model::PayloadBox::new(if index % 2 == 0 {
                         Value::Unit
                     } else {
                         Value::I64(i64::try_from(index).expect("fixture index fits i64"))

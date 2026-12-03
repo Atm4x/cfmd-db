@@ -1,0 +1,705 @@
+[
+  {
+    "campaign": "build1113",
+    "exit": null,
+    "summary": null,
+    "completed_utc": null,
+    "markers": [],
+    "failures": [
+      "error: could not compile `kernel-plan` (lib test); 85 warnings emitted",
+      "  process didn't exit successfully: `rustc --crate-name kernel_plan --edition=2024 crates/kernel-plan/src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat,unused-externs-silent --emit=dep-info,link -C embed-bitcode=no -C debuginfo=2 '--deny=clippy::pedantic' '--deny=clippy::all' --forbid=unsafe_code '--allow=clippy::module_name_repetitions' '--allow=clippy::missing_panics_doc' '--allow=clippy::missing_errors_doc' --test --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values(\"allocation-probe\", \"crash-injection-test\", \"test-crash697\"))' -C metadata=7"
+    ]
+  },
+  {
+    "campaign": "dur1113",
+    "exit": 0,
+    "summary": null,
+    "completed_utc": "2026-11-28T08:18:03.229805+00:00",
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "durtests1113",
+    "exit": 0,
+    "summary": [
+      8,
+      0,
+      0
+    ],
+    "completed_utc": "2026-11-28T08:18:30.876416+00:00",
+    "markers": [
+      "CONT1113_NATIVE_BUDGET n=32768 bounded_pack=163772 negative_limits=5 PASS",
+      "CONT1092_EXTENT_CRASH,0,reservation-geometry,PASS",
+      "CONT1092_EXTENT_CRASH,0,extent-first-chunk,PASS",
+      "CONT1092_EXTENT_CRASH,0,extent-synced,PASS",
+      "CONT1092_EXTENT_CRASH,0,reference-synced,PASS",
+      "CONT1092_EXTENT_CRASH,0,commit-synced,PASS",
+      "CONT1092_EXTENT_CRASH,1,reservation-metadata,PASS",
+      "CONT1092_EXTENT_CRASH,1,reservation-geometry,PASS",
+      "CONT1092_EXTENT_CRASH,1,extent-first-chunk,PASS",
+      "CONT1092_EXTENT_CRASH,1,extent-synced,PASS",
+      "CONT1092_EXTENT_CRASH,1,reference-synced,PASS",
+      "CONT1092_EXTENT_CRASH,1,commit-synced,PASS",
+      "CONT1092_EXTENT_CRASH,2,reservation-metadata,PASS",
+      "CONT1092_EXTENT_CRASH,2,reservation-geometry,PASS",
+      "CONT1092_EXTENT_CRASH,2,extent-first-chunk,PASS",
+      "CONT1092_EXTENT_CRASH,2,extent-synced,PASS",
+      "CONT1092_EXTENT_CRASH,2,reference-synced,PASS",
+      "CONT1092_EXTENT_CRASH,2,commit-synced,PASS",
+      "CONT1093_PACK,profile=1,first=666207,second=198370,final=67122,new=65536,reused=598205",
+      "CONT1093_PACK,profile=2,first=666241,second=198404,final=67156,new=65536,reused=598205"
+    ],
+    "failures": []
+  },
+  {
+    "campaign": "plan1113-arc",
+    "exit": 101,
+    "summary": null,
+    "completed_utc": "2026-11-28T08:19:23.393543+00:00",
+    "markers": [],
+    "failures": [
+      "error[E0658]: use of unstable library feature `allocator_ext`",
+      "error[E0277]: the trait bound `MetadataAllocation: AllocatorClone` is not satisfied",
+      "error[E0658]: use of unstable library feature `allocator_ext`",
+      "error[E0658]: use of unstable library feature `allocator_ext`",
+      "error[E0308]: mismatched types",
+      "error: could not compile `kernel-plan` (lib test) due to 5 previous errors; 38 warnings emitted"
+    ]
+  },
+  {
+    "campaign": "plan1113",
+    "exit": 0,
+    "summary": null,
+    "completed_utc": "2026-11-28T08:21:32.428460+00:00",
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "plan1113b",
+    "exit": 0,
+    "summary": null,
+    "completed_utc": "2026-11-28T08:24:08.392770+00:00",
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "plan1113c",
+    "exit": 0,
+    "summary": null,
+    "completed_utc": "2026-11-28T08:29:55.305540+00:00",
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "alltargets1113",
+    "exit": 0,
+    "summary": null,
+    "completed_utc": "2026-11-28T08:26:02.775650+00:00",
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "public1113",
+    "exit": 0,
+    "summary": [
+      9,
+      0,
+      0
+    ],
+    "completed_utc": "2026-11-28T08:28:58.667996+00:00",
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "native1113",
+    "exit": 0,
+    "summary": [
+      1,
+      0,
+      0
+    ],
+    "completed_utc": "2026-11-28T08:26:28.206537+00:00",
+    "markers": [
+      "CONT1112_CREDIT mode=0 attempt=0 records=256 graph=65536",
+      "CONT1112_CREDIT mode=0 attempt=1 records=166 graph=64996",
+      "CONT1112_CREDIT mode=0 attempt=2 records=166 graph=64996",
+      "CONT1112_CREDIT mode=0 attempt=3 records=166 graph=64996",
+      "CONT1112_CREDIT mode=0 attempt=4 records=76 graph=64456",
+      "CONT1112_LEASE closed_ns=6402348 max_holder_ns=6227725 p99_holder_ns=6227725 holder_turns=17 retired_records=180 outstanding_records=180",
+      "CONT1112_WRITER mode=0 samples=360 median_ns=4173990 p99_ns=20166629 max_ns=43364371",
+      "CONT1112_ROLLING_GROUP mode=0 commits=360 cold_compact=PASS",
+      "CONT1112_CREDIT mode=1 attempt=0 records=256 graph=65536",
+      "CONT1112_CREDIT mode=1 attempt=1 records=166 graph=64996",
+      "CONT1112_CREDIT mode=1 attempt=2 records=166 graph=64996",
+      "CONT1112_CREDIT mode=1 attempt=3 records=166 graph=64996",
+      "CONT1112_CREDIT mode=1 attempt=4 records=76 graph=64456",
+      "CONT1112_LEASE closed_ns=7405957 max_holder_ns=7231112 p99_holder_ns=7231112 holder_turns=17 retired_records=180 outstanding_records=180",
+      "CONT1112_WRITER mode=1 samples=360 median_ns=4202358 p99_ns=8773553 max_ns=42973363",
+      "CONT1112_ROLLING_GROUP mode=1 commits=360 cold_compact=PASS",
+      "CONT1112_CREDIT mode=2 attempt=0 records=256 graph=65536",
+      "CONT1112_CREDIT mode=2 attempt=1 records=166 graph=64996",
+      "CONT1112_CREDIT mode=2 attempt=2 records=166 graph=64996",
+      "CONT1112_CREDIT mode=2 attempt=3 records=166 graph=64996",
+      "CONT1112_CREDIT mode=2 attempt=4 records=76 graph=64456",
+      "CONT1112_LEASE closed_ns=22705182 max_holder_ns=22499563 p99_holder_ns=22499563 holder_turns=17 retired_records=180 outstanding_records=180",
+      "CONT1112_WRITER mode=2 samples=360 median_ns=4083807 p99_ns=27447701 max_ns=72809414",
+      "CONT1112_ROLLING_GROUP mode=2 commits=360 cold_compact=PASS"
+    ],
+    "failures": []
+  },
+  {
+    "campaign": "reg1113-checkpoint_compaction",
+    "exit": 0,
+    "summary": [
+      7,
+      0,
+      0
+    ],
+    "completed_utc": "2026-11-28T08:24:27.315853+00:00",
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "reg1113-cont1107",
+    "exit": 0,
+    "summary": [
+      6,
+      0,
+      0
+    ],
+    "completed_utc": "2026-11-28T08:23:14.199123+00:00",
+    "markers": [
+      "CONT1107_RESIDUAL_CRASH,0,extent_reserved,parked=false,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,extent_partial,parked=false,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,extent_staged,parked=false,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,before_prepare,parked=false,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,after_prepare,parked=false,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,after_commit,parked=false,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,extent_reserved,parked=false,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,extent_partial,parked=false,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,extent_staged,parked=false,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,before_prepare,parked=false,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,after_prepare,parked=false,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,after_commit,parked=false,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,extent_reserved,parked=false,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,extent_partial,parked=false,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,extent_staged,parked=false,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,before_prepare,parked=false,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,after_prepare,parked=false,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,after_commit,parked=false,rolling=false,PASS"
+    ],
+    "failures": []
+  },
+  {
+    "campaign": "reg1113-cont1108",
+    "exit": 0,
+    "summary": [
+      4,
+      0,
+      0
+    ],
+    "completed_utc": "2026-11-28T08:22:53.275870+00:00",
+    "markers": [
+      "CONT1107_RESIDUAL_CRASH,0,extent_reserved,parked=true,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,extent_partial,parked=true,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,extent_staged,parked=true,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,before_prepare,parked=true,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,after_prepare,parked=true,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,after_commit,parked=true,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,extent_reserved,parked=true,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,extent_partial,parked=true,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,extent_staged,parked=true,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,before_prepare,parked=true,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,after_prepare,parked=true,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,after_commit,parked=true,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,extent_reserved,parked=true,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,extent_partial,parked=true,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,extent_staged,parked=true,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,before_prepare,parked=true,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,after_prepare,parked=true,rolling=false,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,after_commit,parked=true,rolling=false,PASS"
+    ],
+    "failures": [
+      "thread 'tests::cont1108_exact_ingress_rolling_certified_prefixes' (26495) panicked at crates/kernel-plan/src/test_parts/segment_07.rs:23402:25:",
+      "thread 'tests::cont1108_exact_ingress_rolling_certified_prefixes' (26495) panicked at crates/kernel-plan/src/test_parts/segment_07.rs:23426:25:",
+      "thread 'tests::cont1108_exact_ingress_rolling_certified_prefixes' (26495) panicked at crates/kernel-plan/src/test_parts/segment_07.rs:23402:25:",
+      "thread 'tests::cont1108_exact_ingress_rolling_certified_prefixes' (26495) panicked at crates/kernel-plan/src/test_parts/segment_07.rs:23426:25:",
+      "thread 'tests::cont1108_exact_ingress_rolling_certified_prefixes' (26495) panicked at crates/kernel-plan/src/test_parts/segment_07.rs:23402:25:",
+      "thread 'tests::cont1108_exact_ingress_rolling_certified_prefixes' (26495) panicked at crates/kernel-plan/src/test_parts/segment_07.rs:23426:25:"
+    ]
+  },
+  {
+    "campaign": "reg1113-cont1109",
+    "exit": 0,
+    "summary": [
+      1,
+      0,
+      0
+    ],
+    "completed_utc": "2026-11-28T08:24:05.156826+00:00",
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "reg1113-cont1110",
+    "exit": 0,
+    "summary": [
+      1,
+      0,
+      0
+    ],
+    "completed_utc": "2026-11-28T08:23:58.197128+00:00",
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "reg1113-cont1111",
+    "exit": 0,
+    "summary": [
+      3,
+      0,
+      0
+    ],
+    "completed_utc": "2026-11-28T08:23:48.929548+00:00",
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "reg1113-cont1112",
+    "exit": 0,
+    "summary": [
+      2,
+      0,
+      0
+    ],
+    "completed_utc": "2026-11-28T08:22:08.598372+00:00",
+    "markers": [
+      "CONT1112_CREDIT mode=0 attempt=1 records=166 graph=64996",
+      "CONT1112_CREDIT mode=0 attempt=2 records=166 graph=64996",
+      "CONT1112_CREDIT mode=0 attempt=3 records=166 graph=64996",
+      "CONT1112_CREDIT mode=0 attempt=4 records=76 graph=64456",
+      "CONT1112_WRITER mode=0 samples=360 median_ns=3347735 p99_ns=12607351 max_ns=32895278",
+      "CONT1112_ROLLING_GROUP mode=0 commits=360 cold_compact=PASS",
+      "CONT1112_CREDIT mode=1 attempt=0 records=256 graph=65536",
+      "CONT1112_CREDIT mode=1 attempt=1 records=166 graph=64996",
+      "CONT1112_CREDIT mode=1 attempt=2 records=166 graph=64996",
+      "CONT1112_CREDIT mode=1 attempt=3 records=166 graph=64996",
+      "CONT1112_CREDIT mode=1 attempt=4 records=76 graph=64456",
+      "CONT1112_WRITER mode=1 samples=360 median_ns=3251087 p99_ns=11779341 max_ns=17764756",
+      "CONT1112_ROLLING_GROUP mode=1 commits=360 cold_compact=PASS",
+      "CONT1112_CREDIT mode=2 attempt=0 records=256 graph=65536",
+      "CONT1112_CREDIT mode=2 attempt=1 records=166 graph=64996",
+      "CONT1112_CREDIT mode=2 attempt=2 records=166 graph=64996",
+      "CONT1112_CREDIT mode=2 attempt=3 records=166 graph=64996",
+      "CONT1112_CREDIT mode=2 attempt=4 records=76 graph=64456",
+      "CONT1112_WRITER mode=2 samples=360 median_ns=4077281 p99_ns=17615848 max_ns=36763488",
+      "CONT1112_ROLLING_GROUP mode=2 commits=360 cold_compact=PASS",
+      "CONT1112_TYPED_COMPOUND mode=1 exact_bytes=13289 cold_historical=PASS",
+      "CONT1112_TYPED_COMPOUND mode=2 exact_bytes=13289 cold_historical=PASS"
+    ],
+    "failures": []
+  },
+  {
+    "campaign": "reg1113-cont1113",
+    "exit": 0,
+    "summary": [
+      1,
+      0,
+      0
+    ],
+    "completed_utc": "2026-11-28T08:21:45.708023+00:00",
+    "markers": [
+      "CONT1107_RESIDUAL_CRASH,0,extent_staged,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,before_credit_refund,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,after_credit_refund,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,before_prepare,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,after_prepare,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,after_commit,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,extent_staged,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,before_credit_refund,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,after_credit_refund,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,before_prepare,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,after_prepare,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,after_commit,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,extent_staged,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,before_credit_refund,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,after_credit_refund,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,before_prepare,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,after_prepare,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,after_commit,parked=false,rolling=true,PASS"
+    ],
+    "failures": []
+  },
+  {
+    "campaign": "reg1113-extra-cont1098",
+    "exit": 0,
+    "summary": [
+      2,
+      0,
+      0
+    ],
+    "completed_utc": "2026-11-28T08:27:21.136220+00:00",
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "reg1113-extra-cont1106_private_graph_stable_placement_and_cold_fifo",
+    "exit": 0,
+    "summary": [
+      1,
+      0,
+      0
+    ],
+    "completed_utc": "2026-11-28T08:27:20.540246+00:00",
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "reg1113-extra-retention",
+    "exit": 0,
+    "summary": [
+      15,
+      0,
+      2
+    ],
+    "completed_utc": "2026-11-28T08:27:19.636286+00:00",
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "reg1113-extra-row_local",
+    "exit": 0,
+    "summary": [
+      6,
+      0,
+      0
+    ],
+    "completed_utc": "2026-11-28T08:27:19.292709+00:00",
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "reg1113-gamma",
+    "exit": 0,
+    "summary": [
+      86,
+      0,
+      9
+    ],
+    "completed_utc": "2026-11-28T08:26:02.231674+00:00",
+    "markers": [
+      "CONT1100_GAMMA_LEASE_CRASH,0,extent_reserved,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,extent_partial,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,extent_staged,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,before_prepare,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,after_prepare,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,after_commit,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,extent_reserved,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,extent_partial,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,extent_staged,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,before_prepare,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,after_prepare,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,after_commit,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,extent_reserved,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,extent_partial,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,extent_staged,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,before_prepare,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,after_prepare,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,after_commit,parked=false,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,extent_reserved,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,extent_partial,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,extent_staged,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,before_prepare,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,after_prepare,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,0,after_commit,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,extent_reserved,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,extent_partial,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,extent_staged,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,before_prepare,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,after_prepare,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,1,after_commit,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,extent_reserved,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,extent_partial,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,extent_staged,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,before_prepare,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,after_prepare,parked=true,PASS",
+      "CONT1100_GAMMA_LEASE_CRASH,2,after_commit,parked=true,PASS"
+    ],
+    "failures": []
+  },
+  {
+    "campaign": "reg1113-inverse",
+    "exit": 0,
+    "summary": [
+      36,
+      0,
+      0
+    ],
+    "completed_utc": "2026-11-28T08:24:14.370165+00:00",
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "reg1113-migration",
+    "exit": 0,
+    "summary": [
+      25,
+      0,
+      0
+    ],
+    "completed_utc": "2026-11-28T08:24:18.120251+00:00",
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "reg1113b-cont1113",
+    "exit": 101,
+    "summary": [
+      1,
+      1,
+      0
+    ],
+    "completed_utc": "2026-11-28T08:24:25.823914+00:00",
+    "markers": [
+      "CONT1113_FAILED_STAGE_RETRY,0,source=2,attempts=2,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,extent_staged,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,before_credit_refund,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,after_credit_refund,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,before_prepare,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,after_prepare,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,after_commit,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,extent_staged,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,before_credit_refund,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,after_credit_refund,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,before_prepare,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,after_prepare,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,after_commit,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,extent_staged,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,before_credit_refund,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,after_credit_refund,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,before_prepare,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,after_prepare,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,after_commit,parked=false,rolling=true,PASS"
+    ],
+    "failures": [
+      "thread 'tests::cont1113_failed_stage_does_not_promote_private_prefix' (27016) panicked at crates/kernel-plan/src/test_parts/segment_07.rs:23339:871:"
+    ]
+  },
+  {
+    "campaign": "reg1113c-cont1113",
+    "exit": 0,
+    "summary": [
+      2,
+      0,
+      0
+    ],
+    "completed_utc": "2026-11-28T08:30:12.684792+00:00",
+    "markers": [
+      "CONT1113_FAILED_STAGE_RETRY,0,source=2,attempts=2,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,stage_failure,parked=false,rolling=true,PASS",
+      "CONT1113_FAILED_STAGE_RETRY,1,source=2,attempts=2,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,stage_failure,parked=false,rolling=true,PASS",
+      "CONT1113_FAILED_STAGE_RETRY,2,source=2,attempts=2,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,stage_failure,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,extent_staged,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,before_credit_refund,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,after_credit_refund,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,before_prepare,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,after_prepare,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,0,after_commit,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,extent_staged,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,before_credit_refund,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,after_credit_refund,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,before_prepare,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,after_prepare,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,1,after_commit,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,extent_staged,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,before_credit_refund,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,after_credit_refund,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,before_prepare,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,after_prepare,parked=false,rolling=true,PASS",
+      "CONT1107_RESIDUAL_CRASH,2,after_commit,parked=false,rolling=true,PASS"
+    ],
+    "failures": []
+  },
+  {
+    "campaign": "after-typed.callgrind",
+    "exit": 0,
+    "summary": [
+      1,
+      0,
+      0
+    ],
+    "completed_utc": "2026-11-28T08:23:42.013859+00:00",
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "after.flame",
+    "exit": 0,
+    "summary": null,
+    "completed_utc": "2026-11-28T08:22:47.288150+00:00",
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "after.heap",
+    "exit": 0,
+    "summary": [
+      1,
+      0,
+      0
+    ],
+    "completed_utc": "2026-11-28T08:21:57.698113+00:00",
+    "markers": [
+      "CONT1112_CREDIT mode=0 attempt=0 records=256 graph=65536",
+      "CONT1112_CREDIT mode=0 attempt=1 records=166 graph=64996",
+      "CONT1112_CREDIT mode=0 attempt=2 records=166 graph=64996",
+      "CONT1112_CREDIT mode=0 attempt=3 records=166 graph=64996",
+      "CONT1112_CREDIT mode=0 attempt=4 records=76 graph=64456",
+      "CONT1112_WRITER mode=0 samples=360 median_ns=3810997 p99_ns=21540283 max_ns=40040369",
+      "CONT1112_ROLLING_GROUP mode=0 commits=360 cold_compact=PASS",
+      "CONT1112_CREDIT mode=1 attempt=0 records=256 graph=65536",
+      "CONT1112_CREDIT mode=1 attempt=1 records=166 graph=64996",
+      "CONT1112_CREDIT mode=1 attempt=2 records=166 graph=64996",
+      "CONT1112_CREDIT mode=1 attempt=3 records=166 graph=64996",
+      "CONT1112_CREDIT mode=1 attempt=4 records=76 graph=64456",
+      "CONT1112_WRITER mode=1 samples=360 median_ns=3686179 p99_ns=6694883 max_ns=8464673",
+      "CONT1112_ROLLING_GROUP mode=1 commits=360 cold_compact=PASS",
+      "CONT1112_CREDIT mode=2 attempt=0 records=256 graph=65536",
+      "CONT1112_CREDIT mode=2 attempt=1 records=166 graph=64996",
+      "CONT1112_CREDIT mode=2 attempt=2 records=166 graph=64996",
+      "CONT1112_CREDIT mode=2 attempt=3 records=166 graph=64996",
+      "CONT1112_CREDIT mode=2 attempt=4 records=76 graph=64456",
+      "CONT1112_WRITER mode=2 samples=360 median_ns=4688159 p99_ns=11965940 max_ns=42807127",
+      "CONT1112_ROLLING_GROUP mode=2 commits=360 cold_compact=PASS"
+    ],
+    "failures": []
+  },
+  {
+    "campaign": "after.stat",
+    "exit": 0,
+    "summary": [
+      1,
+      0,
+      0
+    ],
+    "completed_utc": "2026-11-28T08:27:37.592498+00:00",
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "after.strace",
+    "exit": 0,
+    "summary": [
+      1,
+      0,
+      0
+    ],
+    "completed_utc": "2026-11-28T08:22:18.781829+00:00",
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "before-user.perf",
+    "exit": 255,
+    "summary": null,
+    "completed_utc": "2026-11-28T08:12:39.124923+00:00",
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "before.flame",
+    "exit": 0,
+    "summary": null,
+    "completed_utc": "2026-11-28T08:22:44.648324+00:00",
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "before.heap",
+    "exit": 0,
+    "summary": [
+      1,
+      0,
+      0
+    ],
+    "completed_utc": "2026-11-28T08:12:39.971026+00:00",
+    "markers": [
+      "CONT1112_CREDIT mode=0 attempt=0 records=256 graph=65536",
+      "CONT1112_CREDIT mode=0 attempt=1 records=166 graph=64996",
+      "CONT1112_CREDIT mode=0 attempt=2 records=166 graph=64996",
+      "CONT1112_CREDIT mode=0 attempt=3 records=166 graph=64996",
+      "CONT1112_CREDIT mode=0 attempt=4 records=76 graph=64456",
+      "CONT1112_WRITER mode=0 samples=360 median_ns=4390708 p99_ns=26550034 max_ns=36276592",
+      "CONT1112_ROLLING_GROUP mode=0 commits=360 cold_compact=PASS",
+      "CONT1112_CREDIT mode=1 attempt=0 records=256 graph=65536",
+      "CONT1112_CREDIT mode=1 attempt=1 records=166 graph=64996",
+      "CONT1112_CREDIT mode=1 attempt=2 records=166 graph=64996",
+      "CONT1112_CREDIT mode=1 attempt=3 records=166 graph=64996",
+      "CONT1112_CREDIT mode=1 attempt=4 records=76 graph=64456",
+      "CONT1112_WRITER mode=1 samples=360 median_ns=6154915 p99_ns=30872774 max_ns=37242754",
+      "CONT1112_ROLLING_GROUP mode=1 commits=360 cold_compact=PASS",
+      "CONT1112_CREDIT mode=2 attempt=0 records=256 graph=65536",
+      "CONT1112_CREDIT mode=2 attempt=1 records=166 graph=64996",
+      "CONT1112_CREDIT mode=2 attempt=2 records=166 graph=64996",
+      "CONT1112_CREDIT mode=2 attempt=3 records=166 graph=64996",
+      "CONT1112_CREDIT mode=2 attempt=4 records=76 graph=64456",
+      "CONT1112_WRITER mode=2 samples=360 median_ns=4047140 p99_ns=12092571 max_ns=31533392",
+      "CONT1112_ROLLING_GROUP mode=2 commits=360 cold_compact=PASS"
+    ],
+    "failures": []
+  },
+  {
+    "campaign": "before.perf",
+    "exit": 255,
+    "summary": null,
+    "completed_utc": "2026-11-28T08:12:04.064189+00:00",
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "before.stat",
+    "exit": 0,
+    "summary": [
+      1,
+      0,
+      0
+    ],
+    "completed_utc": "2026-11-28T08:28:09.961682+00:00",
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "before.strace",
+    "exit": 0,
+    "summary": [
+      1,
+      0,
+      0
+    ],
+    "completed_utc": "2026-11-28T08:13:05.453927+00:00",
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "runner",
+    "exit": null,
+    "summary": null,
+    "completed_utc": null,
+    "markers": [],
+    "failures": []
+  },
+  {
+    "campaign": "typed.callgrind",
+    "exit": 0,
+    "summary": [
+      1,
+      0,
+      0
+    ],
+    "completed_utc": "2026-11-28T08:13:59.764494+00:00",
+    "markers": [],
+    "failures": []
+  }
+]

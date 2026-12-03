@@ -14,8 +14,8 @@ use cfmd_protocol::{
     },
 };
 use cfmd_runtime::{
-    Database, EquivalenceId, Permission, PermissionSet, PrimitiveEquivalence, PrincipalId,
-    RelationId, RelationSchema, Schema, Session, Type,
+    EquivalenceId, Permission, PermissionSet, PrimitiveEquivalence, PrincipalId, RelationId,
+    RelationSchema, Schema, Session, Type, native::Database,
 };
 
 fn fixture() -> (std::path::PathBuf, Database, RelationId) {

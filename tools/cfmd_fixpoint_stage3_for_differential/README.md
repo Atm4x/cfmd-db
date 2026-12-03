@@ -1,0 +1,1 @@
+Differential reference, copied from CFMD CONT880 before Stage3 change; not a production crate or candidate implementation. Used solely for 1920 deterministic randomized comparisons and same-process A/B perf tests. Do not modify or ship as application dependency.

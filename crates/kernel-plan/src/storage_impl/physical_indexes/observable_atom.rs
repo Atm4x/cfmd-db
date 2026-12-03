@@ -11,9 +11,13 @@ pub struct MaterializedObservableAtomState {
 }
 
 impl MaterializedObservableAtomState {
+    pub(crate) fn binding171(&self) -> &SemanticIndexBinding {
+        &self.binding
+    }
+
     fn build_from_semantic_columns(
         binding: SemanticIndexBinding,
-        relation: &InstalledRelation,
+        relation: &impl crate::OrderedPhysicalIdSource,
         semantic_class_catalog: Arc<
             kernel_semantics::semantic_class_catalog::RevisionSemanticClassCatalog,
         >,
@@ -50,31 +54,24 @@ impl MaterializedObservableAtomState {
                 dependencies,
                 structural_definitions,
             );
-        let mut fabric = kernel_semantics::support_atom::SemanticSupportFabric::new(
-            context.revision(),
-            binding.key_parts.len(),
-        );
-        for position in relation.scan_positions() {
-            let row_id = relation.row_id_at(position)?;
-            let signature = encoded_columns
-                .iter()
-                .map(|column| {
-                    column
-                        .row_classes
-                        .get(&row_id)
-                        .copied()
-                        .ok_or(RelQueryError::InconsistentIncrementalDelta.into())
-                })
-                .collect::<Result<Vec<_>, PhysicalExecutionError>>()?;
-            for class in &signature {
-                if semantic_class_catalog.class_key(*class).is_none() {
+        let mut physical_ids = Vec::new();
+        let mut flat_classes = Vec::new();
+        for row_id in relation.ordered_physical_ids() {
+            let row_id = row_id?;
+            for column in encoded_columns {
+                let class = column.row_classes.get(&row_id).copied()
+                    .ok_or(RelQueryError::InconsistentIncrementalDelta)?;
+                if semantic_class_catalog.class_key(class).is_none() {
                     return Err(RelQueryError::InconsistentIncrementalDelta.into());
                 }
+                flat_classes.push(class);
             }
-            fabric
-                .insert(row_id, &signature)
-                .map_err(semantic_support_fabric_error_to_physical)?;
+            physical_ids.push(row_id);
         }
+        let fabric = kernel_semantics::support_atom::SemanticSupportFabric::from_rows_bulk_flat(
+            context.revision(), binding.key_parts.len(), physical_ids, flat_classes,
+        )
+        .map_err(semantic_support_fabric_error_to_physical)?;
         Ok(Self {
             binding,
             key_binding,
@@ -85,7 +82,7 @@ impl MaterializedObservableAtomState {
 
     fn build_from_durable_core(
         binding: SemanticIndexBinding,
-        relation: &InstalledRelation,
+        relation: &impl crate::OrderedPhysicalIdSource,
         encoded_keys_by_ordinal: &[Vec<u8>],
         semantic_class_catalog: Arc<
             kernel_semantics::semantic_class_catalog::RevisionSemanticClassCatalog,
@@ -102,12 +99,14 @@ impl MaterializedObservableAtomState {
             context,
             registry,
         )?;
-        let positions = relation.scan_positions().collect::<Vec<_>>();
-        if positions.len() != encoded_keys_by_ordinal.len() {
-            return Err(PhysicalExecutionError::PhysicalTypeMismatch);
-        }
-        for (position, durable) in positions.into_iter().zip(encoded_keys_by_ordinal) {
-            let row_id = relation.row_id_at(position)?;
+        // CONT28: durable ordinals remain ordered, but neither durable
+        // validation nor semantic fabric construction requires a dense index
+        // or a temporary Vec of positions. Check both end conditions exactly.
+        let mut ids = relation.ordered_physical_ids();
+        for durable in encoded_keys_by_ordinal {
+            let row_id = ids
+                .next()
+                .ok_or(PhysicalExecutionError::PhysicalTypeMismatch)??;
             let keys = state
                 .canonical_key_tuple_for_row(row_id)
                 .ok_or(PhysicalExecutionError::PhysicalTypeMismatch)?;
@@ -115,18 +114,21 @@ impl MaterializedObservableAtomState {
                 return Err(PhysicalExecutionError::PhysicalTypeMismatch);
             }
         }
+        if ids.next().transpose()?.is_some() {
+            return Err(PhysicalExecutionError::PhysicalTypeMismatch);
+        }
         Ok(state)
     }
 
-    fn durable_core(
+    pub(crate) fn durable_core(
         &self,
         source_revision: RevisionId,
-        relation: &InstalledRelation,
+        relation: &impl crate::OrderedPhysicalIdSource,
     ) -> Result<DurableArtifactCore, PhysicalExecutionError> {
         let encoded_keys_by_ordinal = relation
-            .scan_positions()
-            .map(|position| {
-                let row_id = relation.row_id_at(position)?;
+            .ordered_physical_ids()
+            .map(|row_id| {
+                let row_id = row_id?;
                 let keys = self
                     .canonical_key_tuple_for_row(row_id)
                     .ok_or(PhysicalExecutionError::PhysicalTypeMismatch)?;
@@ -197,6 +199,27 @@ impl MaterializedObservableAtomState {
             row_count: self.row_count(),
             distinct_key_count: self.distinct_key_count(),
         }
+    }
+
+    fn visit_joint_masses(
+        &self,
+        scratch: &mut Vec<kernel_semantics::CanonicalEqKey>,
+        visitor: &mut impl FnMut(&[kernel_semantics::CanonicalEqKey], usize),
+    ) -> Result<(), PhysicalExecutionError> {
+        for (signature, mass) in self.fabric.atom_masses() {
+            scratch.clear();
+            scratch.reserve(signature.len());
+            for class in signature {
+                scratch.push(
+                    self.semantic_class_catalog
+                        .class_key(*class)
+                        .cloned()
+                        .ok_or(RelQueryError::InconsistentIncrementalDelta)?,
+                );
+            }
+            visitor(scratch, mass);
+        }
+        Ok(())
     }
 
     fn canonical_key_tuple_for_row(
@@ -320,7 +343,7 @@ impl MaterializedObservableAtomState {
         Ok(self.fabric.joint_fiber(classes))
     }
 
-    fn probe_values(
+    pub(crate) fn probe_values(
         &self,
         values: &[&Value],
         context: &kernel_schema::SemanticContext,
@@ -378,6 +401,57 @@ impl MaterializedObservableAtomState {
         self.fabric
             .projected_count(slot, class)
             .map_err(semantic_support_fabric_error_to_physical)
+    }
+
+    /// SAMF atom IDs are reconstructible local routing tokens. Compare the
+    /// authoritative EqClassId signatures for every physical generation,
+    /// instead of requiring independently rebuilt local atom-number parity.
+    pub(crate) fn semantically_equal170(
+        &self,
+        other: &Self,
+        ids: impl IntoIterator<Item = PhysicalRowId>,
+    ) -> bool {
+        if self.binding != other.binding
+            || self.key_binding != other.key_binding
+            || self.semantic_class_catalog != other.semantic_class_catalog
+            || self.row_count() != other.row_count()
+            || self.atom_count() != other.atom_count()
+        {
+            return false;
+        }
+        let mut seen = 0_usize;
+        for id in ids {
+            if self.fabric.row_signature(&id).is_none()
+                || self.fabric.row_signature(&id) != other.fabric.row_signature(&id)
+            {
+                return false;
+            }
+            seen += 1;
+        }
+        seen == self.row_count()
+    }
+
+    pub(crate) fn advance_direct170(
+        &self,
+        delta: Option<&PhysicalRelationDelta>,
+        successor_encoding: &crate::storage_impl::DirectSemanticEncodedAuthority169,
+        context: &kernel_schema::SemanticContext,
+        registry: &kernel_semantics::SemanticRegistry,
+    ) -> Result<Self, PhysicalExecutionError> {
+        let mut next = self.clone();
+        if let Some(delta) = delta {
+            self.validate_physical_delta(delta, context, registry)?;
+            next.remove_delta_rows(delta)?;
+            let columns = successor_encoding.observable_columns170(&self.binding)?;
+            next.insert_delta_rows_from_columns(delta, &columns)?;
+        }
+        // Even an untouched relation must use the successor class catalog:
+        // other relations may retain/release atomic EqClassId references.
+        next.refresh_semantic_catalog(Arc::clone(successor_encoding.catalog170()));
+        if !next.compatible_with(context, registry)? {
+            return Err(PhysicalExecutionError::SemanticContextTransitionRequiresRebuild);
+        }
+        Ok(next)
     }
 
     fn validate_physical_delta(

@@ -1,10 +1,18 @@
 [package]
 name = "kernel-plan"
+autoexamples = false
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+allocation-probe = []
+test-crash697 = ["kernel-durability/test-crash697"]
+crash-injection-test = ["kernel-durability/crash-injection-test"]
+
 [dependencies]
+cfmd-allocator = { path = "../cfmd-allocator" }
+kernel-auth = { path = "../kernel-auth" }
 kernel-persistent = { path = "../kernel-persistent" }
 kernel-fixpoint = { path = "../kernel-fixpoint" }
 kernel-change = { path = "../kernel-change" }
@@ -12,6 +20,7 @@ kernel-identity = { path = "../kernel-identity" }
 kernel-grounded-closure = { path = "../kernel-grounded-closure" }
 kernel-durability = { path = "../kernel-durability" }
 kernel-aggregate = { path = "../kernel-aggregate" }
+kernel-exact = { path = "../kernel-exact" }
 kernel-model = { path = "../kernel-model" }
 kernel-proof = { path = "../kernel-proof" }
 kernel-query = { path = "../kernel-query" }
@@ -24,8 +33,17 @@ kernel-transport = { path = "../kernel-transport" }
 kernel-validation = { path = "../kernel-validation" }
 kernel-violation = { path = "../kernel-violation" }
 
+sha2 = { version = "=0.11.0", default-features = false }
+
+ed25519-dalek = { version = "=3.0.0", default-features = false, features = ["zeroize"] }
+
 [dev-dependencies]
+kernel-durability = { path = "../kernel-durability", features = ["test-crash697", "legacy-testkit"] }
 kernel-lens = { path = "../kernel-lens" }
 
 [lints]
 workspace = true
+
+[[example]]
+name = "cont1058_rank_validation_probe"
+path = "examples/cont1058_rank_validation_probe.rs"

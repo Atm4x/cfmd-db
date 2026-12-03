@@ -1,5 +1,5 @@
 pub(super) const REPLICATION_MAGIC: [u8; 4] = *b"CFRP";
-pub(super) const REPLICATION_FORMAT_TAG: u16 = 0xC469;
+pub(super) const REPLICATION_FORMAT_TAG: u16 = 0xC46A;
 pub(super) const FRAME_HEADER_LEN: usize = 16;
 pub(super) const KIND_INGEST: u8 = 1;
 pub(super) const KIND_RETIRE: u8 = 2;
@@ -26,6 +26,21 @@ pub(super) const KIND_AUTHENTICATED_RECOVERY_ACK_REF: u8 = 22;
 pub(super) const KIND_SEMANTIC_AUTHORITY_BASE_BEGIN: u8 = 23;
 pub(super) const KIND_SEMANTIC_AUTHORITY_BASE_RECORD: u8 = 24;
 pub(super) const KIND_SEMANTIC_AUTHORITY_BASE_END: u8 = 25;
+pub(super) const KIND_NATIVE_SOURCE_BIRTH: u8 = 26;
+pub(super) const KIND_HISTORICAL_TRUST_ANCHOR: u8 = 27;
+pub(super) const KIND_HISTORICAL_TRUST_TRANSITION: u8 = 28;
+pub(super) const KIND_TRANSPORT_COMMIT913: u8 = 29;
+pub(super) const KIND_HISTORICAL_REPLACEMENT922: u8 = 30;
+pub(super) const KIND_REMOTE_SOURCE_FLOOR925: u8 = 31;
+pub(super) const KIND_SOURCE_RETIREMENT_PREPARE968: u8 = 32;
+pub(super) const KIND_SOURCE_OWNER_ROSTER969: u8 = 33;
+pub(super) const KIND_RECEIVER_EXTERNAL_ENROLLMENT976: u8 = 34;
+pub(super) const KIND_OBSERVED_EXTERNAL_FLOOR978: u8 = 35;
+pub(super) const KIND_RECEIVER_WITNESS_ENROLLMENT980: u8 = 36;
+pub(super) const KIND_TRANSPORT_SLOT1012: u8 = 37;
+pub(super) const KIND_TRANSPORT_LANE1015: u8 = 38;
+pub(super) const KIND_TRANSPORT_ANCHORED1015: u8 = 39;
+pub(super) const KIND_TRANSPORT_JOINT1018: u8 = 40;
 
 mod effects;
 mod evidence;
@@ -42,9 +57,10 @@ pub(super) use effects::{
     decode_retire, encode_ingest, encode_membership_change, encode_quorum_certificate,
 };
 pub(super) use evidence::{
-    authentication_receipt, decode_peer_auth_policy, decode_quorum_loss,
-    decode_recovery_certificate, encode_peer_auth_policy, encode_peer_evidence, encode_quorum_loss,
-    encode_recovery_certificate, validate_acknowledgements,
+    authentication_receipt, decode_checkpoint_install_ack828, decode_peer_auth_policy,
+    decode_quorum_loss, decode_recovery_certificate, encode_checkpoint_install_ack828,
+    encode_peer_auth_policy, encode_peer_evidence, encode_quorum_loss, encode_recovery_certificate,
+    validate_acknowledgements,
 };
 pub(super) use votes::{
     decode_decision_lock, decode_decision_vote, decode_effect_vote,
@@ -78,3 +94,5 @@ pub(crate) use votes::{
     recovery_lock_frontier_digest as transport_recovery_lock_frontier_digest,
     validate_lock_summaries as transport_validate_lock_summaries,
 };
+
+pub(in crate::replication) use evidence::{encode_source_issue834, decode_source_issue834};

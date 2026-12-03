@@ -1,0 +1,20 @@
+{
+  "input": "CFMD_PASS653_CONT1101_NATIVE_RANK_FINITE_ISSUER_SOURCE_ONLY_RUST100_2026-11-27.zip",
+  "input_sha256": "6ad4d92d44ed2d2c4a478929af96ffe9833427b0f72040ddba01ddd2617179d9",
+  "input_manifest_entries": 4620,
+  "input_crc": "PASS",
+  "source_patch_forward_reverse": "PASS",
+  "modified": [
+    "PASS653_START_HERE.md",
+    "crates/kernel-plan/src/direct_relation_root.rs",
+    "crates/kernel-plan/src/runtime_impl/bundle/rowless_durable370.rs",
+    "crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs",
+    "crates/kernel-plan/src/test_parts/segment_07.rs",
+    "crates/kernel-transport/src/tests.rs",
+    "crates/kernel-transport/src/typed.rs"
+  ],
+  "added_evidence_count_including_integrity": 22,
+  "removed": [],
+  "normative_files_unchanged": true,
+  "legacy_obsolete_unchanged": true
+}

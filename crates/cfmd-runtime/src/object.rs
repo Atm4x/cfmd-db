@@ -1,6 +1,7 @@
+use crate::runtime::ReadContext;
 use crate::{
-    Error, ErrorKind, Field, GroupKey, Plan, PrimitiveEquivalence, PrimitiveOrdering, Projection,
-    Query, ReadContext, Relation, RelationColumnId, RelationId, RelationQuery, Result, RowCodec,
+    Error, ErrorKind, Field, GroupKey, PrimitiveEquivalence, PrimitiveOrdering, Projection,
+    Query, Relation, RelationColumnId, RelationId, RelationQuery, Result, RowCodec,
     RuleValueExpr, SchemaBuilder, SemanticRuleExpr, TextPattern, Type, TypedQuery, Value,
     ValueCodec,
 };
@@ -63,8 +64,7 @@ pub(crate) fn exact_f64_sum_ordering_id() -> crate::OrderingId {
     ))
 }
 
-fn execute_exact_count(context: &ReadContext, query: Query) -> Result<usize> {
-    let result = context.execute(&query.count(count_equivalence_id()))?;
+pub(crate) fn decode_exact_count471(result: &crate::RelationResult) -> Result<usize> {
     let [row] = result.rows() else {
         return Err(Error::new(
             ErrorKind::InvariantViolation,
@@ -87,6 +87,9 @@ fn execute_exact_count(context: &ReadContext, query: Query) -> Result<usize> {
 
 /// A Rust value that can appear as an object field with a default CFMD semantic equality.
 pub trait ObjectValue: ValueCodec {
+    /// Opt in only when all schema descriptor methods are invariant.
+    #[doc(hidden)]
+    const __STATIC_SCHEMA1076: bool = false;
     fn object_type() -> Type;
     fn equivalence() -> ObjectEquivalence;
     #[must_use]
@@ -117,6 +120,7 @@ pub trait OrderedObjectValue: ObjectValue + Sized {
 macro_rules! scalar_object_value {
     ($rust:ty, $type_expr:expr, $equivalence:expr, $ordering:expr, $bound:expr) => {
         impl ObjectValue for $rust {
+            const __STATIC_SCHEMA1076: bool = true;
             fn object_type() -> Type {
                 $type_expr
             }
@@ -186,65 +190,47 @@ pub enum ObjectRelationshipCardinality {
 /// Merely accessing the field performs no I/O; [`Many::query`] and [`Many::load`] make reads
 /// explicit and therefore keep accidental N+1 behavior visible in application code.
 pub struct Many<T> {
-    binding: Option<ManyBinding>,
+    source_binding470: Option<SourceManyBinding470>,
+    speculative_binding492: Option<SpeculativeManyBinding492>,
     pending: Option<Vec<T>>,
 }
 
-#[derive(Clone)]
-struct ManyBinding {
-    context: ReadContext,
-    relation: RelationId,
+/// Read-only source-issued owner of a virtual Many relationship. The erased
+/// source type is represented by a monomorphized loader, not a full Revision.
+struct SpeculativeManyBinding492 {
+    reader: crate::SourceScopedRead488,
     source_id: u128,
-    source_type: crate::TypeId,
-    source_equivalence: crate::EquivalenceId,
-    target_equivalence: crate::EquivalenceId,
+    field: &'static str,
+    selector: fn(&crate::SourceScopedRead488, u128, &str) -> Result<Vec<u128>>,
+    query_selector: fn(&crate::SourceScopedRead488, u128, &str) -> Result<Query>,
 }
 
-mod scoped_relationship_sealed {
-    pub trait Sealed {}
+struct SourceManyBinding470 {
+    reader: crate::DetachedReadContext468,
+    source_id: u128,
+    field: &'static str,
+    selector: fn(&crate::DetachedReadContext468, u128, &str) -> Result<Query>,
 }
 
-/// Context-owned mutation capability for a concrete many-valued relationship.
-///
-/// Application code normally reaches this only through `Context::{attach,detach,move_*}`;
-/// the trait is public solely so those generic methods remain callable across crate boundaries.
-#[doc(hidden)]
-pub trait ScopedRelationship<T: Object>: scoped_relationship_sealed::Sealed {
-    #[doc(hidden)]
-    fn __scoped_attach_plan(&self, context: &ReadContext, target: crate::Id<T>) -> Result<Plan>;
-    #[doc(hidden)]
-    fn __scoped_detach_plan(&self, context: &ReadContext, target: crate::Id<T>) -> Result<Plan>;
-    #[doc(hidden)]
-    fn __scoped_move_to_plan(
-        &self,
-        context: &ReadContext,
-        target: crate::Id<T>,
-        destination: &Self,
-    ) -> Result<Plan>;
-    #[doc(hidden)]
-    fn __scoped_move_all_to_plan(&self, context: &ReadContext, destination: &Self) -> Result<Plan>;
-    #[doc(hidden)]
-    fn __scoped_detach_all_plan(&self, context: &ReadContext) -> Result<Plan>;
-    #[doc(hidden)]
-    fn __scoped_detach_ids_plan(
-        &self,
-        context: &ReadContext,
-        ids: Vec<crate::Id<T>>,
-    ) -> Result<Plan>;
-    #[doc(hidden)]
-    fn __scoped_move_ids_to_plan(
-        &self,
-        context: &ReadContext,
-        ids: Vec<crate::Id<T>>,
-        destination: &Self,
-    ) -> Result<Plan>;
+impl Clone for SpeculativeManyBinding492 {
+    fn clone(&self) -> Self {
+        Self { reader: self.reader.clone(), source_id: self.source_id,
+            field: self.field, selector: self.selector, query_selector: self.query_selector }
+    }
+}
+
+impl Clone for SourceManyBinding470 {
+    fn clone(&self) -> Self {
+        Self { reader: self.reader.clone(), source_id: self.source_id,
+            field: self.field, selector: self.selector }
+    }
 }
 
 impl<T> std::fmt::Debug for Many<T> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("Many")
-            .field("bound", &self.binding.is_some())
+            .field("bound", &(self.source_binding470.is_some() || self.speculative_binding492.is_some()))
             .finish_non_exhaustive()
     }
 }
@@ -252,7 +238,8 @@ impl<T> std::fmt::Debug for Many<T> {
 impl<T: Clone> Clone for Many<T> {
     fn clone(&self) -> Self {
         Self {
-            binding: self.binding.clone(),
+            source_binding470: self.source_binding470.clone(),
+            speculative_binding492: self.speculative_binding492.clone(),
             pending: self.pending.clone(),
         }
     }
@@ -267,15 +254,19 @@ impl<T> Default for Many<T> {
 impl<T: PartialEq> PartialEq for Many<T> {
     fn eq(&self, other: &Self) -> bool {
         self.pending == other.pending
-            && match (&self.binding, &other.binding) {
+            && match (&self.speculative_binding492, &other.speculative_binding492) {
                 (None, None) => true,
-                (Some(left), Some(right)) => {
-                    left.relation == right.relation
-                        && left.source_id == right.source_id
-                        && left.context.revision() == right.context.revision()
-                }
+                (Some(a), Some(b)) => a.source_id == b.source_id && a.field == b.field
+                    && a.reader.same_view492(&b.reader),
                 _ => false,
             }
+            && match (&self.source_binding470, &other.source_binding470) {
+                (None, None) => true,
+                (Some(a), Some(b)) => a.source_id == b.source_id && a.field == b.field
+                    && a.reader.revision() == b.reader.revision(),
+                _ => false,
+            }
+
     }
 }
 
@@ -286,7 +277,8 @@ impl<T> Many<T> {
     #[must_use]
     pub const fn __new() -> Self {
         Self {
-            binding: None,
+            source_binding470: None,
+            speculative_binding492: None,
             pending: None,
         }
     }
@@ -295,7 +287,8 @@ impl<T> Many<T> {
     #[must_use]
     pub fn new(values: impl IntoIterator<Item = T>) -> Self {
         Self {
-            binding: None,
+            source_binding470: None,
+            speculative_binding492: None,
             pending: Some(values.into_iter().collect()),
         }
     }
@@ -306,9 +299,30 @@ impl<T> Many<T> {
         Self::new(std::iter::empty())
     }
 
+    /// Certify that no explicit detached child would be lost by a flat
+    /// source-native object birth. A bound value is never a detached graph.
+    #[doc(hidden)]
+    pub fn __source_empty483(&self) -> Result<()> {
+        if self.source_binding470.is_some() || self.speculative_binding492.is_some()
+            || self.pending.as_ref().is_some_and(|values| !values.is_empty())
+        {
+            Err(Error::new(ErrorKind::InvalidPlan,
+                "source-native birth requires an empty, unbound Many relationship"))
+        } else { Ok(()) }
+    }
+
+    #[doc(hidden)]
+    pub fn __graph_pending942(&self) -> Result<&[T]> {
+        if self.is_bound() {
+            return Err(Error::new(ErrorKind::InvalidPlan,
+                "graph reservation cannot inspect a snapshot-bound relationship"));
+        }
+        Ok(self.pending.as_deref().unwrap_or(&[]))
+    }
+
     #[doc(hidden)]
     pub fn __into_pending(self) -> Result<Vec<T>> {
-        if self.binding.is_some() {
+        if self.source_binding470.is_some() || self.speculative_binding492.is_some() {
             return Err(Error::new(
                 ErrorKind::InvalidPlan,
                 "cannot insert a snapshot-bound Many<T> as a detached object graph",
@@ -318,108 +332,111 @@ impl<T> Many<T> {
     }
 
     #[doc(hidden)]
-    pub fn __bind(
-        &mut self,
-        context: ReadContext,
-        relation: RelationId,
-        source_id: u128,
-        source_type: crate::TypeId,
-        source_equivalence: crate::EquivalenceId,
-        target_equivalence: crate::EquivalenceId,
+    #[doc(hidden)]
+    #[must_use]
+    pub fn is_bound(&self) -> bool {
+        self.source_binding470.is_some() || self.speculative_binding492.is_some()
+    }
+}
+
+fn select_source_many471<S: Object, T: Object>(
+    reader: &crate::DetachedReadContext468, source_id: u128, field: &str,
+) -> Result<Query> {
+    let owner = reader.source_objects469::<S>()?.get(crate::Id::new(source_id))?
+        .ok_or_else(|| Error::new(ErrorKind::Cardinality,
+            "source-bound Many<T> owner is absent from pinned Physical root"))?;
+    owner.many_query471::<T>(field)?.into_raw()
+}
+
+fn select_speculative_many492<S: Object, T: Object>(
+    reader: &crate::SourceScopedRead488, source_id: u128, field: &str,
+) -> Result<Vec<u128>> {
+    Ok(reader.many_targets_lazy493::<S, T>(crate::Id::new(source_id), field)?
+        .into_iter().map(crate::Id::raw).collect())
+}
+
+fn select_speculative_many_query942<S: Object, T: Object>(
+    reader: &crate::SourceScopedRead488, source_id: u128, field: &str,
+) -> Result<Query> {
+    reader.many_query942::<S, T>(crate::Id::new(source_id), field)
+}
+
+impl<T: Object> Many<T> {
+    /// Bind a virtual Many field to a source-issued detached reader; schema and
+    /// edge validation are performed by the *same* SourceObject469 traversal.
+    #[doc(hidden)]
+    pub fn __bind_source_native470<S: Object>(
+        &mut self, reader: crate::DetachedReadContext468,
+        source_id: u128, field: &'static str,
     ) {
-        self.binding = Some(ManyBinding {
-            context,
-            relation,
-            source_id,
-            source_type,
-            source_equivalence,
-            target_equivalence,
+        self.speculative_binding492 = None;
+        self.source_binding470 = Some(SourceManyBinding470 {
+            reader, source_id, field, selector: select_source_many471::<S, T>,
         });
         self.pending = None;
     }
 
+    /// Bind a declared Many/OwnedMany edge to the immutable speculative view.
     #[doc(hidden)]
-    pub fn __preserves_binding(
-        &self,
-        context: &ReadContext,
-        relation: RelationId,
-        source_id: u128,
-    ) -> Result<bool> {
-        let Some(binding) = &self.binding else {
-            return Ok(false);
-        };
-        if binding.relation != relation
-            || binding.source_id != source_id
-            || !binding.context.same_snapshot(context)
-        {
-            return Err(Error::new(
-                ErrorKind::InvalidPlan,
-                "cannot reuse a Many<T> relationship value from a different owner or snapshot",
-            ));
+    pub fn __bind_speculative492<S: Object>(
+        &mut self, reader: crate::SourceScopedRead488, source_id: u128, field: &'static str,
+    ) {
+        self.source_binding470 = None;
+        self.speculative_binding492 = Some(SpeculativeManyBinding492 {
+            reader, source_id, field,
+            selector: select_speculative_many492::<S, T>,
+            query_selector: select_speculative_many_query942::<S, T>,
+        });
+        self.pending = None;
+    }
+
+    /// A typed read-only selector bound to the exact immutable Physical/B1 source.
+    pub fn source_query471(&self) -> Result<crate::SourceObjectQuery471<T>> {
+        if self.speculative_binding492.is_some() {
+            return Err(Error::new(ErrorKind::InvalidPlan,
+                "speculative Many cannot construct a pinned SourceObjectQuery; use load()"));
         }
-        Ok(true)
+        let binding = self.source_binding470.as_ref().ok_or_else(|| Error::new(
+            ErrorKind::InvalidPlan, "Many<T> has no source-native read binding"))?;
+        crate::SourceObjectQuery471::new(binding.reader.clone(),
+            (binding.selector)(&binding.reader, binding.source_id, binding.field)?)
     }
 
-    #[must_use]
-    pub fn is_bound(&self) -> bool {
-        self.binding.is_some()
-    }
-}
-
-impl<T: Object> Many<T> {
     /// Builds an object query for this concrete relationship value. No I/O occurs until the
     /// returned query is evaluated.
-    pub fn query(&self) -> Result<ObjectQuery<T>> {
-        let binding = self.binding.as_ref().ok_or_else(|| {
-            Error::new(
-                ErrorKind::InvalidPlan,
-                "Many<T> is not bound to a database snapshot; materialize its owner through CFMD before querying the relationship",
-            )
-        })?;
-        let set = binding.context.objects::<T>()?;
-        let target_identity = T::identity_column().ok_or_else(|| {
-            Error::new(
-                ErrorKind::InvalidSchema,
-                format!("relationship target {} has no identity", T::KEY),
-            )
-        })?;
-        let edges = Query::scan(binding.relation).filter_eq(
-            0,
-            Value::HistoricalEntityRef(crate::EntityRef {
-                entity_type: binding.source_type,
-                id: binding.source_id,
-            }),
-            binding.source_equivalence,
-        );
-        let target = Query::scan(T::relation_id())
-            .join_eq(edges, target_identity, 1, binding.target_equivalence)
-            .project((0..set.relation.width()).collect::<Vec<_>>());
-        Ok(ObjectQuery {
-            context: binding.context.clone(),
-            relation: set.relation.clone(),
-            inner: RelationQuery::__from_raw(set.relation.clone(), target),
-            exact_shape: set.exact_shape,
-        })
+    /// Resolve this Many relationship on its pinned Carrier-native Physical/B1 source.
+    pub fn query(&self) -> Result<crate::SourceObjectQuery471<T>> {
+        if let Some(binding) = &self.speculative_binding492 {
+            return crate::SourceObjectQuery471::new_scoped942(
+                binding.reader.clone(),
+                (binding.query_selector)(&binding.reader, binding.source_id, binding.field)?,
+            );
+        }
+        self.source_query471()
     }
 
+    /// Relationship-local query against the native source.
     /// Narrows this concrete relationship using ordinary object-first predicates. The returned
     /// selection remains a relationship value: it can be read or mutated without materializing
     /// target objects merely to discover their identities.
-    pub fn where_<F, P>(&self, predicate: F) -> Result<ManySelection<T>>
+    pub fn where_<F, P>(&self, predicate: F) -> Result<crate::SourceObjectQuery471<T>>
     where
         F: FnOnce(&T::Proxy) -> P,
         P: crate::ObjectPredicate<T>,
     {
-        let binding = many_binding(self)?.clone();
-        Ok(ManySelection {
-            binding,
-            query: self.query()?.where_(predicate),
-        })
+        Ok(self.query()?.where_(predicate))
     }
 
     /// Explicitly materializes this relationship at the owner's snapshot.
     pub fn load(&self) -> Result<Vec<T>> {
-        self.query()?.all()
+        if let Some(bound) = &self.speculative_binding492 {
+            return bound.reader.load_many_atomic493::<T>(
+                bound.source_id, bound.field, bound.selector);
+        }
+        if self.source_binding470.is_some() {
+            return self.source_query471()?.all();
+        }
+        Err(Error::new(ErrorKind::InvalidPlan, "Many<T> requires a pinned Carrier Native source"))
     }
 
     /// Object-first alias for explicit full relationship materialization.
@@ -428,331 +445,40 @@ impl<T: Object> Many<T> {
     }
 
     pub fn first_or_none(&self) -> Result<Option<T>> {
-        self.query()?.first_or_none()
+        if self.source_binding470.is_some() || self.speculative_binding492.is_some() { return Ok(self.load()?.into_iter().next()); }
+        Ok(self.load()?.into_iter().next())
     }
 
     pub fn one_or_none(&self) -> Result<Option<T>> {
-        self.query()?.one_or_none()
+        if self.source_binding470.is_some() || self.speculative_binding492.is_some() {
+            let mut values = self.load()?;
+            return match values.len() {
+                0 => Ok(None),
+                1 => Ok(values.pop()),
+                _ => Err(Error::new(ErrorKind::Cardinality,
+                    "expected at most one source-native Many target")),
+            };
+        }
+        Err(Error::new(ErrorKind::InvalidPlan, "Many<T> requires a pinned Carrier Native source"))
     }
 
     pub fn one(&self) -> Result<T> {
-        self.query()?.one()
+        if self.source_binding470.is_some() || self.speculative_binding492.is_some() {
+            let mut values = self.load()?;
+            if values.len() != 1 { return Err(Error::new(ErrorKind::Cardinality,
+                "source-native Many requires exactly one target")); }
+            return Ok(values.remove(0));
+        }
+        Err(Error::new(ErrorKind::InvalidPlan, "Many<T> requires a pinned Carrier Native source"))
     }
 
     /// Counts relationship edges without materializing target objects.
     pub fn count(&self) -> Result<usize> {
-        let binding = self.binding.as_ref().ok_or_else(|| {
-            Error::new(
-                ErrorKind::InvalidPlan,
-                "Many<T> is not bound to a database snapshot",
-            )
-        })?;
-        let query = Query::scan(binding.relation).filter_eq(
-            0,
-            Value::HistoricalEntityRef(crate::EntityRef {
-                entity_type: binding.source_type,
-                id: binding.source_id,
-            }),
-            binding.source_equivalence,
-        );
-        execute_exact_count(&binding.context, query)
-    }
-}
-
-/// A snapshot-bound subset of one concrete `Many<T>` relationship.
-///
-/// Selection evaluation is identity-first: edge mutation methods project only target identities
-/// and never construct target Rust objects. Object materialization remains explicit through
-/// [`ManySelection::all`] or [`ManySelection::load`].
-pub struct ManySelection<T: Object> {
-    binding: ManyBinding,
-    query: ObjectQuery<T>,
-}
-
-impl<T: Object> std::fmt::Debug for ManySelection<T> {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("ManySelection")
-            .field("relation", &self.binding.relation)
-            .field("source_id", &self.binding.source_id)
-            .field("node_id", &self.query.node_id())
-            .finish_non_exhaustive()
-    }
-}
-
-impl<T: Object> ManySelection<T> {
-    #[must_use]
-    pub fn query(&self) -> ObjectQuery<T> {
-        ObjectQuery {
-            context: self.query.context.clone(),
-            relation: self.query.relation.clone(),
-            inner: self.query.inner.clone(),
-            exact_shape: self.query.exact_shape,
+        if let Some(bound) = &self.speculative_binding492 {
+            return Ok((bound.selector)(&bound.reader, bound.source_id, bound.field)?.len());
         }
-    }
-
-    /// Returns selected identities without decoding/materializing target objects.
-    pub fn ids(&self) -> Result<Vec<crate::Id<T>>> {
-        self.query.identity_ids()
-    }
-
-    pub fn count(&self) -> Result<usize> {
-        self.query.count()
-    }
-
-    pub fn load(&self) -> Result<Vec<T>> {
-        self.query.all()
-    }
-
-    pub fn all(&self) -> Result<Vec<T>> {
-        self.load()
-    }
-
-    pub fn first_or_none(&self) -> Result<Option<T>> {
-        self.query.first_or_none()
-    }
-
-    pub fn one_or_none(&self) -> Result<Option<T>> {
-        self.query.one_or_none()
-    }
-
-    pub fn one(&self) -> Result<T> {
-        self.query.one()
-    }
-
-    fn journal_binding(&self, transaction: &mut crate::IntentJournal) -> Result<ManyBinding> {
-        let context = transaction.operation_context(&self.binding.context)?;
-        let mut binding = self.binding.clone();
-        binding.context = context;
-        Ok(binding)
-    }
-
-    fn ids_in_context(&self, context: &ReadContext) -> Result<Vec<crate::Id<T>>> {
-        ObjectQuery {
-            context: context.clone(),
-            relation: self.query.relation.clone(),
-            inner: self.query.inner.clone(),
-            exact_shape: self.query.exact_shape,
-        }
-        .identity_ids()
-    }
-
-    /// Removes all selected relationship edges while leaving target objects alive.
-    pub fn detach_all(&self, transaction: &mut crate::IntentJournal) -> Result<()> {
-        let plan = self.detach_all_plan_in(transaction)?;
-        transaction.add_plan(plan)
-    }
-
-    /// Atomically moves all selected edges to another owner of the same relationship.
-    pub fn move_to(
-        &self,
-        transaction: &mut crate::IntentJournal,
-        destination: &Many<T>,
-    ) -> Result<()> {
-        let plan = self.move_to_plan_in(transaction, destination)?;
-        transaction.add_plan(plan)
-    }
-
-    /// Deletes selected target objects. CFMD reads exact stored rows but does not materialize
-    /// Rust target objects; lifecycle normalization removes every now-dangling relationship edge.
-    pub fn delete_all(&self, transaction: &mut crate::IntentJournal) -> Result<()> {
-        let plan = self.delete_all_plan_in(transaction)?;
-        transaction.add_plan(plan)
-    }
-
-    /// Advanced exact-plan construction for tooling/bindings.
-    pub fn detach_all_plan(&self) -> Result<Plan> {
-        plan_detach_ids::<T>(&self.binding, self.ids()?)
-    }
-
-    /// Advanced exact-plan construction for tooling/bindings.
-    pub fn move_to_plan(&self, destination: &Many<T>) -> Result<Plan> {
-        let dest = many_binding(destination)?;
-        plan_move_ids::<T>(&self.binding, dest, self.ids()?)
-    }
-
-    /// Advanced exact-plan construction for tooling/bindings.
-    pub fn delete_all_plan(&self) -> Result<Plan> {
-        self.delete_all_plan_with_context(&self.binding.context)
-    }
-
-    fn detach_all_plan_in(&self, transaction: &mut crate::IntentJournal) -> Result<Plan> {
-        let binding = self.journal_binding(transaction)?;
-        plan_detach_ids::<T>(&binding, self.ids_in_context(&binding.context)?)
-    }
-
-    fn move_to_plan_in(
-        &self,
-        transaction: &mut crate::IntentJournal,
-        destination: &Many<T>,
-    ) -> Result<Plan> {
-        let source = self.journal_binding(transaction)?;
-        let destination = journal_many_binding(transaction, destination)?;
-        plan_move_ids::<T>(&source, &destination, self.ids_in_context(&source.context)?)
-    }
-
-    fn delete_all_plan_in(&self, transaction: &mut crate::IntentJournal) -> Result<Plan> {
-        let binding = self.journal_binding(transaction)?;
-        self.delete_all_plan_with_context(&binding.context)
-    }
-
-    fn delete_all_plan_with_context(&self, context: &ReadContext) -> Result<Plan> {
-        let rows = context
-            .execute(&self.query.inner.clone().raw())?
-            .rows()
-            .to_vec();
-        let mut plan = context.plan()?;
-        if let Some(contract) = object_contract::<T>()? {
-            plan.register_object_contract(contract);
-        }
-        register_object_relationship_contracts::<T>(&mut plan)?;
-        for row in rows {
-            plan.remove_semantic(
-                T::relation_id(),
-                row,
-                crate::plan::MutationAction::ObjectDelete,
-            );
-        }
-        Ok(plan)
-    }
-}
-
-/// Ownership-preserving counterpart of [`ManySelection`].
-pub struct OwnedManySelection<T: Object> {
-    inner: ManySelection<T>,
-    orphan_policy: crate::plan::OrphanPolicy,
-}
-
-impl<T: Object> std::fmt::Debug for OwnedManySelection<T> {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("OwnedManySelection")
-            .field("selection", &self.inner)
-            .field("orphan_policy", &self.orphan_policy)
-            .finish()
-    }
-}
-
-impl<T: Object> OwnedManySelection<T> {
-    #[must_use]
-    pub fn query(&self) -> ObjectQuery<T> {
-        self.inner.query()
-    }
-    pub fn ids(&self) -> Result<Vec<crate::Id<T>>> {
-        self.inner.ids()
-    }
-    pub fn count(&self) -> Result<usize> {
-        self.inner.count()
-    }
-    pub fn load(&self) -> Result<Vec<T>> {
-        self.inner.load()
-    }
-    pub fn all(&self) -> Result<Vec<T>> {
-        self.inner.all()
-    }
-    pub fn first_or_none(&self) -> Result<Option<T>> {
-        self.inner.first_or_none()
-    }
-    pub fn one_or_none(&self) -> Result<Option<T>> {
-        self.inner.one_or_none()
-    }
-    pub fn one(&self) -> Result<T> {
-        self.inner.one()
-    }
-    pub fn detach_all(&self, transaction: &mut crate::IntentJournal) -> Result<()> {
-        let plan = self.detach_all_plan_in(transaction)?;
-        transaction.add_plan(plan)
-    }
-    pub fn move_to(
-        &self,
-        transaction: &mut crate::IntentJournal,
-        destination: &OwnedMany<T>,
-    ) -> Result<()> {
-        let plan = self.move_to_plan_in(transaction, destination)?;
-        transaction.add_plan(plan)
-    }
-    pub fn delete_all(&self, transaction: &mut crate::IntentJournal) -> Result<()> {
-        let plan = self.delete_all_plan_in(transaction)?;
-        transaction.add_plan(plan)
-    }
-
-    /// Advanced exact-plan construction for tooling/bindings.
-    pub fn detach_all_plan(&self) -> Result<Plan> {
-        let mut plan = self.inner.detach_all_plan()?;
-        __register_owned_contract::<T>(
-            &many_from_binding::<T>(&self.inner.binding),
-            &mut plan,
-            self.orphan_policy,
-        )?;
-        Ok(plan)
-    }
-
-    /// Advanced exact-plan construction for tooling/bindings.
-    pub fn move_to_plan(&self, destination: &OwnedMany<T>) -> Result<Plan> {
-        let mut plan = self.inner.move_to_plan(&destination.inner)?;
-        __register_owned_contract::<T>(&destination.inner, &mut plan, self.orphan_policy)?;
-        Ok(plan)
-    }
-
-    /// Advanced exact-plan construction for tooling/bindings.
-    pub fn delete_all_plan(&self) -> Result<Plan> {
-        let mut plan = self.inner.delete_all_plan()?;
-        __register_owned_contract::<T>(
-            &many_from_binding::<T>(&self.inner.binding),
-            &mut plan,
-            self.orphan_policy,
-        )?;
-        Ok(plan)
-    }
-
-    fn detach_all_plan_in(&self, transaction: &mut crate::IntentJournal) -> Result<Plan> {
-        let binding = self.inner.journal_binding(transaction)?;
-        let mut plan =
-            plan_detach_ids::<T>(&binding, self.inner.ids_in_context(&binding.context)?)?;
-        __register_owned_contract::<T>(
-            &many_from_binding::<T>(&binding),
-            &mut plan,
-            self.orphan_policy,
-        )?;
-        Ok(plan)
-    }
-
-    fn move_to_plan_in(
-        &self,
-        transaction: &mut crate::IntentJournal,
-        destination: &OwnedMany<T>,
-    ) -> Result<Plan> {
-        let source = self.inner.journal_binding(transaction)?;
-        let destination_binding = journal_many_binding(transaction, &destination.inner)?;
-        let mut plan = plan_move_ids::<T>(
-            &source,
-            &destination_binding,
-            self.inner.ids_in_context(&source.context)?,
-        )?;
-        __register_owned_contract::<T>(
-            &many_from_binding::<T>(&destination_binding),
-            &mut plan,
-            self.orphan_policy,
-        )?;
-        Ok(plan)
-    }
-
-    fn delete_all_plan_in(&self, transaction: &mut crate::IntentJournal) -> Result<Plan> {
-        let binding = self.inner.journal_binding(transaction)?;
-        let mut plan = self.inner.delete_all_plan_with_context(&binding.context)?;
-        __register_owned_contract::<T>(
-            &many_from_binding::<T>(&binding),
-            &mut plan,
-            self.orphan_policy,
-        )?;
-        Ok(plan)
-    }
-}
-
-fn many_from_binding<T>(binding: &ManyBinding) -> Many<T> {
-    Many {
-        binding: Some(binding.clone()),
-        pending: None,
+        if self.source_binding470.is_some() { return self.source_query471()?.count(); }
+        Err(Error::new(ErrorKind::InvalidPlan, "Many<T> requires a pinned Carrier Native source"))
     }
 }
 
@@ -828,60 +554,52 @@ impl<T> OwnedMany<T> {
     }
 
     #[doc(hidden)]
+    pub fn __source_empty483(&self) -> Result<()> { self.inner.__source_empty483() }
+
+    #[doc(hidden)]
+    pub fn __graph_pending942(&self) -> Result<&[T]> {
+        self.inner.__graph_pending942()
+    }
+
+    #[doc(hidden)]
     pub fn __into_pending(self) -> Result<Vec<T>> {
         self.inner.__into_pending()
     }
 
     #[doc(hidden)]
-    pub fn __bind(
-        &mut self,
-        context: ReadContext,
-        relation: RelationId,
-        source_id: u128,
-        source_type: crate::TypeId,
-        source_equivalence: crate::EquivalenceId,
-        target_equivalence: crate::EquivalenceId,
-    ) {
-        self.inner.__bind(
-            context,
-            relation,
-            source_id,
-            source_type,
-            source_equivalence,
-            target_equivalence,
-        );
-    }
-
     #[doc(hidden)]
     pub fn __set_orphan_policy(&mut self, orphan_policy: crate::plan::OrphanPolicy) {
         self.orphan_policy = orphan_policy;
     }
 
-    #[doc(hidden)]
-    pub fn __preserves_binding(
-        &self,
-        context: &ReadContext,
-        relation: RelationId,
-        source_id: u128,
-    ) -> Result<bool> {
-        self.inner.__preserves_binding(context, relation, source_id)
-    }
 }
 
 impl<T: Object> OwnedMany<T> {
-    pub fn query(&self) -> Result<ObjectQuery<T>> {
+    #[doc(hidden)]
+    pub fn __bind_speculative492<S: Object>(
+        &mut self, reader: crate::SourceScopedRead488, source_id: u128, field: &'static str,
+    ) { self.inner.__bind_speculative492::<S>(reader, source_id, field); }
+
+    #[doc(hidden)]
+    pub fn __bind_source_native470<S: Object>(
+        &mut self, reader: crate::DetachedReadContext468,
+        source_id: u128, field: &'static str,
+    ) {
+        self.inner.__bind_source_native470::<S>(reader, source_id, field);
+    }
+
+    pub fn query(&self) -> Result<crate::SourceObjectQuery471<T>> {
         self.inner.query()
     }
-    pub fn where_<F, P>(&self, predicate: F) -> Result<OwnedManySelection<T>>
+
+    pub fn where_<F, P>(&self, predicate: F) -> Result<crate::SourceObjectQuery471<T>>
     where
         F: FnOnce(&T::Proxy) -> P,
         P: crate::ObjectPredicate<T>,
     {
-        Ok(OwnedManySelection {
-            inner: self.inner.where_(predicate)?,
-            orphan_policy: self.orphan_policy,
-        })
+        self.inner.where_(predicate)
     }
+
     pub fn load(&self) -> Result<Vec<T>> {
         self.inner.load()
     }
@@ -901,203 +619,7 @@ impl<T: Object> OwnedMany<T> {
         self.inner.count()
     }
 
-    /// Attaches an existing target as part of `transaction`. Candidate construction/commit still
-    /// enforces exclusive ownership and the configured orphan policy.
-    pub fn attach(
-        &self,
-        transaction: &mut crate::IntentJournal,
-        target: crate::Id<T>,
-    ) -> Result<()> {
-        let plan = self.attach_plan_in(transaction, target)?;
-        transaction.add_plan(plan)
-    }
 
-    pub fn detach(
-        &self,
-        transaction: &mut crate::IntentJournal,
-        target: crate::Id<T>,
-    ) -> Result<()> {
-        let plan = self.detach_plan_in(transaction, target)?;
-        transaction.add_plan(plan)
-    }
-
-    /// Atomically transfers one target from this owner to `destination` without rewriting the
-    /// target object row.
-    pub fn move_to(
-        &self,
-        transaction: &mut crate::IntentJournal,
-        target: crate::Id<T>,
-        destination: &Self,
-    ) -> Result<()> {
-        let plan = self.move_to_plan_in(transaction, target, destination)?;
-        transaction.add_plan(plan)
-    }
-
-    /// Atomically transfers every edge owned by this object. Only edge rows are read; target
-    /// objects are not materialized into Rust.
-    pub fn move_all_to(
-        &self,
-        transaction: &mut crate::IntentJournal,
-        destination: &Self,
-    ) -> Result<()> {
-        let plan = self.move_all_to_plan_in(transaction, destination)?;
-        transaction.add_plan(plan)
-    }
-    pub fn detach_all(&self, transaction: &mut crate::IntentJournal) -> Result<()> {
-        let plan = self.detach_all_plan_in(transaction)?;
-        transaction.add_plan(plan)
-    }
-    pub fn detach_ids(
-        &self,
-        transaction: &mut crate::IntentJournal,
-        ids: impl IntoIterator<Item = crate::Id<T>>,
-    ) -> Result<()> {
-        let plan = self.detach_ids_plan_in(transaction, ids)?;
-        transaction.add_plan(plan)
-    }
-    pub fn move_ids_to(
-        &self,
-        transaction: &mut crate::IntentJournal,
-        ids: impl IntoIterator<Item = crate::Id<T>>,
-        destination: &Self,
-    ) -> Result<()> {
-        let plan = self.move_ids_to_plan_in(transaction, ids, destination)?;
-        transaction.add_plan(plan)
-    }
-
-    /// Advanced exact-plan construction for tooling/bindings.
-    pub fn attach_plan(&self, target: crate::Id<T>) -> Result<Plan> {
-        let mut plan = self.inner.attach_plan(target)?;
-        __register_owned_contract::<T>(&self.inner, &mut plan, self.orphan_policy)?;
-        Ok(plan)
-    }
-
-    /// Advanced exact-plan construction for tooling/bindings.
-    pub fn detach_plan(&self, target: crate::Id<T>) -> Result<Plan> {
-        let mut plan = self.inner.detach_plan(target)?;
-        __register_owned_contract::<T>(&self.inner, &mut plan, self.orphan_policy)?;
-        Ok(plan)
-    }
-
-    /// Advanced exact-plan construction for tooling/bindings.
-    pub fn move_to_plan(&self, target: crate::Id<T>, destination: &Self) -> Result<Plan> {
-        let mut plan = self.inner.move_to_plan(target, &destination.inner)?;
-        __register_owned_contract::<T>(&self.inner, &mut plan, self.orphan_policy)?;
-        Ok(plan)
-    }
-
-    /// Advanced exact-plan construction for tooling/bindings.
-    pub fn move_all_to_plan(&self, destination: &Self) -> Result<Plan> {
-        let mut plan = self.inner.move_all_to_plan(&destination.inner)?;
-        __register_owned_contract::<T>(&self.inner, &mut plan, self.orphan_policy)?;
-        Ok(plan)
-    }
-
-    /// Advanced exact-plan construction for tooling/bindings.
-    pub fn detach_all_plan(&self) -> Result<Plan> {
-        let mut plan = self.inner.detach_all_plan()?;
-        __register_owned_contract::<T>(&self.inner, &mut plan, self.orphan_policy)?;
-        Ok(plan)
-    }
-
-    /// Advanced exact-plan construction for tooling/bindings.
-    pub fn detach_ids_plan(&self, ids: impl IntoIterator<Item = crate::Id<T>>) -> Result<Plan> {
-        let mut plan = self.inner.detach_ids_plan(ids)?;
-        __register_owned_contract::<T>(&self.inner, &mut plan, self.orphan_policy)?;
-        Ok(plan)
-    }
-
-    /// Advanced exact-plan construction for tooling/bindings.
-    pub fn move_ids_to_plan(
-        &self,
-        ids: impl IntoIterator<Item = crate::Id<T>>,
-        destination: &Self,
-    ) -> Result<Plan> {
-        let mut plan = self.inner.move_ids_to_plan(ids, &destination.inner)?;
-        __register_owned_contract::<T>(&self.inner, &mut plan, self.orphan_policy)?;
-        Ok(plan)
-    }
-
-    fn register_owned_plan_in(
-        &self,
-        transaction: &mut crate::IntentJournal,
-        mut plan: Plan,
-    ) -> Result<Plan> {
-        let binding = journal_many_binding(transaction, &self.inner)?;
-        __register_owned_contract::<T>(
-            &many_from_binding::<T>(&binding),
-            &mut plan,
-            self.orphan_policy,
-        )?;
-        Ok(plan)
-    }
-
-    fn attach_plan_in(
-        &self,
-        transaction: &mut crate::IntentJournal,
-        target: crate::Id<T>,
-    ) -> Result<Plan> {
-        let plan = self.inner.attach_plan_in(transaction, target)?;
-        self.register_owned_plan_in(transaction, plan)
-    }
-
-    fn detach_plan_in(
-        &self,
-        transaction: &mut crate::IntentJournal,
-        target: crate::Id<T>,
-    ) -> Result<Plan> {
-        let plan = self.inner.detach_plan_in(transaction, target)?;
-        self.register_owned_plan_in(transaction, plan)
-    }
-
-    fn move_to_plan_in(
-        &self,
-        transaction: &mut crate::IntentJournal,
-        target: crate::Id<T>,
-        destination: &Self,
-    ) -> Result<Plan> {
-        let plan = self
-            .inner
-            .move_to_plan_in(transaction, target, &destination.inner)?;
-        self.register_owned_plan_in(transaction, plan)
-    }
-
-    fn move_all_to_plan_in(
-        &self,
-        transaction: &mut crate::IntentJournal,
-        destination: &Self,
-    ) -> Result<Plan> {
-        let plan = self
-            .inner
-            .move_all_to_plan_in(transaction, &destination.inner)?;
-        self.register_owned_plan_in(transaction, plan)
-    }
-
-    fn detach_all_plan_in(&self, transaction: &mut crate::IntentJournal) -> Result<Plan> {
-        let plan = self.inner.detach_all_plan_in(transaction)?;
-        self.register_owned_plan_in(transaction, plan)
-    }
-
-    fn detach_ids_plan_in(
-        &self,
-        transaction: &mut crate::IntentJournal,
-        ids: impl IntoIterator<Item = crate::Id<T>>,
-    ) -> Result<Plan> {
-        let plan = self.inner.detach_ids_plan_in(transaction, ids)?;
-        self.register_owned_plan_in(transaction, plan)
-    }
-
-    fn move_ids_to_plan_in(
-        &self,
-        transaction: &mut crate::IntentJournal,
-        ids: impl IntoIterator<Item = crate::Id<T>>,
-        destination: &Self,
-    ) -> Result<Plan> {
-        let plan = self
-            .inner
-            .move_ids_to_plan_in(transaction, ids, &destination.inner)?;
-        self.register_owned_plan_in(transaction, plan)
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1138,7 +660,6 @@ pub struct ObjectManyFieldSchema {
     source_live_equivalence: crate::EquivalenceId,
     target_live_equivalence: crate::EquivalenceId,
     ownership: Option<crate::plan::OrphanPolicy>,
-    register_owned: Option<fn(&ObjectManyFieldSchema, &mut Plan) -> Result<()>>,
     validate: fn() -> Result<()>,
 }
 
@@ -1182,7 +703,6 @@ impl ObjectManyFieldSchema {
                 name,
             )),
             ownership: None,
-            register_owned: None,
             validate: validate_many_field::<S, T>,
         }
     }
@@ -1194,7 +714,6 @@ impl ObjectManyFieldSchema {
     ) -> Self {
         let mut value = Self::new::<S, T>(name);
         value.ownership = Some(orphan_policy);
-        value.register_owned = Some(register_owned_schema::<S, T>);
         value
     }
 
@@ -1206,13 +725,6 @@ impl ObjectManyFieldSchema {
     #[must_use]
     pub const fn is_owned(&self) -> bool {
         self.ownership.is_some()
-    }
-
-    pub(crate) fn register_contract(&self, plan: &mut Plan) -> Result<()> {
-        if let Some(register) = self.register_owned {
-            register(self, plan)?;
-        }
-        Ok(())
     }
 
     #[must_use]
@@ -1284,26 +796,6 @@ pub fn __identity_equivalence_id<E: Object>() -> Result<crate::EquivalenceId> {
         E::KEY,
         field.semantic_name(),
     )))
-}
-
-fn register_owned_schema<S: Object, T: Object>(
-    schema: &ObjectManyFieldSchema,
-    plan: &mut Plan,
-) -> Result<()> {
-    let policy = schema.ownership.ok_or_else(|| {
-        Error::new(
-            ErrorKind::Internal,
-            "owned relationship registration lost its policy",
-        )
-    })?;
-    __register_owned_many::<S, T>(plan, schema.name, policy)
-}
-
-pub(crate) fn register_object_relationship_contracts<E: Object>(plan: &mut Plan) -> Result<()> {
-    for relationship in E::many_fields() {
-        relationship.register_contract(plan)?;
-    }
-    Ok(())
 }
 
 fn validate_many_field<S: Object, T: Object>() -> Result<()> {
@@ -1397,6 +889,16 @@ pub trait Object: RowCodec + Sized + 'static {
 
     const KEY: &'static str;
 
+    /// Generated field descriptors are invariant for the lifetime of a typed collection.
+    #[doc(hidden)]
+    const __STATIC_READ_BINDING1076: bool = false;
+
+    /// Identity type, relation and column must be invariant.
+    #[doc(hidden)]
+    const __STATIC_IDENTITY1076: bool = false;
+    #[doc(hidden)]
+    const __STATIC_DECLARATION1076: bool = false;
+
     fn fields() -> Vec<ObjectFieldSchema>;
 
     #[must_use]
@@ -1404,10 +906,43 @@ pub trait Object: RowCodec + Sized + 'static {
         Vec::new()
     }
 
+    /// Source-native lifecycle admission: certify that all declared detached
+    /// relationship fields contain no pending objects and are not snapshot-bound.
+    /// Macro-generated implementations inspect the *explicit* Rust fields;
+    /// row encoding alone cannot certify this because Many is stored in edges.
     #[doc(hidden)]
-    fn __bind_relations(&mut self, _context: &ReadContext) -> Result<()> {
-        Ok(())
+    fn __source_empty_relationships483(&self) -> Result<()> {
+        if Self::many_fields().is_empty() { Ok(()) } else {
+            Err(Error::new(ErrorKind::InvalidPlan,
+                "source lifecycle requires an explicit empty-relationship certificate"))
+        }
     }
+
+    #[doc(hidden)]
+    fn __reserve_source_graph942(&self, plan: &mut crate::SourcePlan479) -> Result<()> {
+        plan.reserve_graph_birth942::<Self>(crate::Id::new(self.__identity_raw()?)).map(|_| ())
+    }
+
+    #[doc(hidden)]
+    fn __stage_source_graph941(self, plan: &mut crate::SourcePlan479) -> Result<()> {
+        plan.create_flat481(self).map(|_| ())
+    }
+
+    #[doc(hidden)]
+
+
+    /// Binds decoded Ref/Many fields to exactly one immutable Physical/B1
+    /// snapshot. Does not grant mutation or hold a durable writer.
+    #[doc(hidden)]
+    fn __bind_source_relations470(
+        &mut self, _reader: &crate::DetachedReadContext468,
+    ) -> Result<()> { Ok(()) }
+
+    /// Bind all explicit relationships lazily to the same staged Physical view.
+    #[doc(hidden)]
+    fn __bind_speculative_relations492(
+        &mut self, _reader: &crate::SourceScopedRead488,
+    ) -> Result<()> { Ok(()) }
 
     #[doc(hidden)]
     fn __identity_raw(&self) -> Result<u128> {
@@ -1421,24 +956,13 @@ pub trait Object: RowCodec + Sized + 'static {
     }
 
     #[doc(hidden)]
-    fn __append_relationships(&mut self, _context: &ReadContext, _plan: &mut Plan) -> Result<()> {
-        Ok(())
-    }
+
 
     #[doc(hidden)]
-    fn __append_update_relationships(
-        &mut self,
-        _context: &ReadContext,
-        _plan: &mut Plan,
-    ) -> Result<()> {
-        Ok(())
-    }
+
 
     #[doc(hidden)]
-    fn __append_insert(mut self, context: &ReadContext, plan: &mut Plan) -> Result<()> {
-        self.__append_relationships(context, plan)?;
-        __append_flat_insert(context, plan, self)
-    }
+
 
     fn proxy(relation: Relation<Self>) -> Self::Proxy;
 
@@ -2272,6 +1796,9 @@ pub(crate) fn register_object<E: Object>(mut builder: SchemaBuilder) -> SchemaBu
             equivalences,
         ))
         .__entity_type(E::type_id());
+    if let Some(identity) = E::identity_column() {
+        builder = builder.__object(E::relation_id(), E::type_id(), identity);
+    }
     for field in &fields {
         if matches!(
             field.role(),
@@ -2388,6 +1915,10 @@ pub(crate) fn register_object<E: Object>(mut builder: SchemaBuilder) -> SchemaBu
             builder = builder.__owned_relationship(
                 many.relation(),
                 many.target_relation(),
+                crate::RelationColumnId::new(__semantic_id(
+                    "cfmd.object.many-column.v1", E::KEY,
+                    &format!("{}:target-historical", many.name()),
+                )),
                 orphan_policy,
             );
         }
@@ -2437,731 +1968,13 @@ fn register_object_field_semantics<E: Object>(
 }
 
 #[doc(hidden)]
-pub fn __append_flat_insert<E: Object>(
-    context: &ReadContext,
-    plan: &mut Plan,
-    value: E,
-) -> Result<()> {
-    let relation = context.relation::<E>(E::relation_id())?;
-    if let Some(contract) = object_contract::<E>()? {
-        plan.register_object_contract(contract);
-    }
-    register_object_relationship_contracts::<E>(plan)?;
-    let row = relation.encode_row(value)?;
-    plan.insert_semantic(
-        relation.id(),
-        row,
-        crate::plan::MutationAction::ObjectCreate,
-    );
-    Ok(())
-}
+
 
 #[doc(hidden)]
-pub fn __append_many_edge<S: Object, T: Object>(
-    plan: &mut Plan,
-    name: &str,
-    source_id: u128,
-    target_id: u128,
-) -> Result<()> {
-    __identity_equivalence_id::<S>()?;
-    __identity_equivalence_id::<T>()?;
-    plan.insert_semantic(
-        __many_relation_id::<S>(name),
-        vec![
-            Value::HistoricalEntityRef(crate::EntityRef {
-                entity_type: S::type_id(),
-                id: source_id,
-            }),
-            Value::HistoricalEntityRef(crate::EntityRef {
-                entity_type: T::type_id(),
-                id: target_id,
-            }),
-            Value::LiveEntityRef(crate::EntityRef {
-                entity_type: S::type_id(),
-                id: crate::runtime::lifecycle_entity_id(S::type_id(), source_id).raw(),
-            }),
-            Value::LiveEntityRef(crate::EntityRef {
-                entity_type: T::type_id(),
-                id: crate::runtime::lifecycle_entity_id(T::type_id(), target_id).raw(),
-            }),
-        ],
-        crate::plan::MutationAction::RelationshipAttach,
-    );
-    Ok(())
-}
+
 
 #[doc(hidden)]
-pub fn __append_remove_many_edges<E: Object>(
-    context: &ReadContext,
-    plan: &mut Plan,
-    name: &str,
-    source_id: u128,
-) -> Result<()> {
-    let many = E::many_fields()
-        .into_iter()
-        .find(|field| field.name() == name)
-        .ok_or_else(|| {
-            Error::new(
-                ErrorKind::InvalidSchema,
-                format!("object {} has no Many field {name}", E::KEY),
-            )
-        })?;
-    let query = Query::scan(many.relation()).filter_eq(
-        0,
-        Value::HistoricalEntityRef(crate::EntityRef {
-            entity_type: E::type_id(),
-            id: source_id,
-        }),
-        many.source_equivalence(),
-    );
-    for row in context.execute_for_mutation(&query)?.rows() {
-        plan.remove_semantic(
-            many.relation(),
-            row.clone(),
-            crate::plan::MutationAction::RelationshipDetach,
-        );
-    }
-    Ok(())
-}
 
-fn many_binding<T>(many: &Many<T>) -> Result<&ManyBinding> {
-    many.binding.as_ref().ok_or_else(|| {
-        Error::new(
-            ErrorKind::InvalidPlan,
-            "relationship value is not bound to a database snapshot",
-        )
-    })
-}
-
-fn journal_many_binding<T>(
-    transaction: &mut crate::IntentJournal,
-    many: &Many<T>,
-) -> Result<ManyBinding> {
-    let binding = many_binding(many)?;
-    let context = transaction.operation_context(&binding.context)?;
-    let mut rebound = binding.clone();
-    rebound.context = context;
-    Ok(rebound)
-}
-
-fn scoped_many_binding<T>(context: &ReadContext, many: &Many<T>) -> Result<ManyBinding> {
-    let binding = many_binding(many)?;
-    if binding.context.database_identity() != context.database_identity()
-        || binding.context.authority != context.authority
-    {
-        return Err(Error::new(
-            ErrorKind::InvalidPlan,
-            "scoped Context cannot mutate a relationship from another database/session authority",
-        ));
-    }
-    let mut rebound = binding.clone();
-    rebound.context = context.without_intent_relational_causal_capture();
-    Ok(rebound)
-}
-
-fn edge_row<T: Object>(binding: &ManyBinding, target: crate::Id<T>) -> crate::Row {
-    vec![
-        Value::HistoricalEntityRef(crate::EntityRef {
-            entity_type: binding.source_type,
-            id: binding.source_id,
-        }),
-        Value::HistoricalEntityRef(crate::EntityRef {
-            entity_type: T::type_id(),
-            id: target.raw(),
-        }),
-        Value::LiveEntityRef(crate::EntityRef {
-            entity_type: binding.source_type,
-            id: crate::runtime::lifecycle_entity_id(binding.source_type, binding.source_id).raw(),
-        }),
-        Value::LiveEntityRef(crate::EntityRef {
-            entity_type: T::type_id(),
-            id: crate::runtime::lifecycle_entity_id(T::type_id(), target.raw()).raw(),
-        }),
-    ]
-}
-
-fn same_relationship(source: &ManyBinding, destination: &ManyBinding) -> Result<()> {
-    if source.relation != destination.relation
-        || !source.context.same_snapshot(&destination.context)
-    {
-        return Err(Error::new(
-            ErrorKind::InvalidPlan,
-            "relationship mutation requires the same relationship and snapshot",
-        ));
-    }
-    Ok(())
-}
-
-fn bound_target_ids<T: Object>(binding: &ManyBinding) -> Result<std::collections::BTreeSet<u128>> {
-    let query = Query::scan(binding.relation).filter_eq(
-        0,
-        Value::HistoricalEntityRef(crate::EntityRef {
-            entity_type: binding.source_type,
-            id: binding.source_id,
-        }),
-        binding.source_equivalence,
-    );
-    binding
-        .context
-        .execute_for_mutation(&query)?
-        .rows()
-        .iter()
-        .map(|row| match row.get(1) {
-            Some(Value::HistoricalEntityRef(reference))
-                if reference.entity_type == T::type_id() =>
-            {
-                Ok(reference.id)
-            }
-            _ => Err(Error::new(
-                ErrorKind::InvariantViolation,
-                "relationship edge target has invalid shape",
-            )),
-        })
-        .collect()
-}
-
-fn plan_detach_ids<T: Object>(
-    binding: &ManyBinding,
-    ids: impl IntoIterator<Item = crate::Id<T>>,
-) -> Result<Plan> {
-    let ids = ids.into_iter().collect::<Vec<_>>();
-    let existing = bound_target_ids::<T>(binding)?;
-    if let Some(missing) = ids.iter().find(|id| !existing.contains(&id.raw())) {
-        return Err(Error::new(
-            ErrorKind::NotFound,
-            format!(
-                "relationship target {} is not attached to this owner",
-                missing.raw()
-            ),
-        ));
-    }
-    let mut plan = binding.context.plan()?;
-    for id in ids {
-        plan.remove_semantic(
-            binding.relation,
-            edge_row(binding, id),
-            crate::plan::MutationAction::RelationshipDetach,
-        );
-    }
-    Ok(plan)
-}
-
-fn plan_move_ids<T: Object>(
-    source: &ManyBinding,
-    destination: &ManyBinding,
-    ids: impl IntoIterator<Item = crate::Id<T>>,
-) -> Result<Plan> {
-    same_relationship(source, destination)?;
-    let ids = ids.into_iter().collect::<Vec<_>>();
-    let existing = bound_target_ids::<T>(source)?;
-    if let Some(missing) = ids.iter().find(|id| !existing.contains(&id.raw())) {
-        return Err(Error::new(
-            ErrorKind::NotFound,
-            format!(
-                "relationship target {} is not attached to the source owner",
-                missing.raw()
-            ),
-        ));
-    }
-    let mut plan = source.context.plan()?;
-    for id in ids {
-        plan.remove_semantic(
-            source.relation,
-            edge_row(source, id),
-            crate::plan::MutationAction::RelationshipMove,
-        );
-        plan.insert_semantic(
-            destination.relation,
-            edge_row(destination, id),
-            crate::plan::MutationAction::RelationshipMove,
-        );
-    }
-    Ok(plan)
-}
-
-impl<T: Object> Many<T> {
-    #[doc(hidden)]
-    pub fn __attach(&self, target: crate::Id<T>) -> Result<Plan> {
-        let binding = many_binding(self)?;
-        let mut plan = binding.context.plan()?;
-        plan.insert_semantic(
-            binding.relation,
-            edge_row(binding, target),
-            crate::plan::MutationAction::RelationshipAttach,
-        );
-        Ok(plan)
-    }
-
-    #[doc(hidden)]
-    pub fn __detach(&self, target: crate::Id<T>) -> Result<Plan> {
-        let binding = many_binding(self)?;
-        let mut plan = binding.context.plan()?;
-        let row = edge_row(binding, target);
-        let exists = binding
-            .context
-            .execute_for_mutation(&Query::scan(binding.relation))?
-            .rows()
-            .contains(&row);
-        if !exists {
-            return Err(Error::new(
-                ErrorKind::NotFound,
-                "relationship edge is not present",
-            ));
-        }
-        plan.remove_semantic(
-            binding.relation,
-            row,
-            crate::plan::MutationAction::RelationshipDetach,
-        );
-        Ok(plan)
-    }
-
-    #[doc(hidden)]
-    pub fn __move_to(&self, target: crate::Id<T>, destination: &Self) -> Result<Plan> {
-        let source = many_binding(self)?;
-        let dest = many_binding(destination)?;
-        if source.relation != dest.relation || !source.context.same_snapshot(&dest.context) {
-            return Err(Error::new(
-                ErrorKind::InvalidPlan,
-                "relationship move requires the same relationship and snapshot",
-            ));
-        }
-        plan_move_ids::<T>(source, dest, [target])
-    }
-
-    #[doc(hidden)]
-    pub fn __move_all_to(&self, destination: &Self) -> Result<Plan> {
-        let source = many_binding(self)?;
-        let dest = many_binding(destination)?;
-        if source.relation != dest.relation || !source.context.same_snapshot(&dest.context) {
-            return Err(Error::new(
-                ErrorKind::InvalidPlan,
-                "relationship move requires the same relationship and snapshot",
-            ));
-        }
-        let query = Query::scan(source.relation).filter_eq(
-            0,
-            Value::HistoricalEntityRef(crate::EntityRef {
-                entity_type: source.source_type,
-                id: source.source_id,
-            }),
-            source.source_equivalence,
-        );
-        let rows = source.context.execute_for_mutation(&query)?.rows().to_vec();
-        let mut plan = source.context.plan()?;
-        for row in rows {
-            let target_id = match row.get(1) {
-                Some(Value::HistoricalEntityRef(reference))
-                    if reference.entity_type == T::type_id() =>
-                {
-                    reference.id
-                }
-                _ => {
-                    return Err(Error::new(
-                        ErrorKind::InvariantViolation,
-                        "relationship edge target has invalid shape",
-                    ));
-                }
-            };
-            plan.remove_semantic(
-                source.relation,
-                row,
-                crate::plan::MutationAction::RelationshipMove,
-            );
-            plan.insert_semantic(
-                dest.relation,
-                edge_row(dest, crate::Id::<T>::new(target_id)),
-                crate::plan::MutationAction::RelationshipMove,
-            );
-        }
-        Ok(plan)
-    }
-
-    pub fn attach(
-        &self,
-        transaction: &mut crate::IntentJournal,
-        target: crate::Id<T>,
-    ) -> Result<()> {
-        let plan = self.attach_plan_in(transaction, target)?;
-        transaction.add_plan(plan)
-    }
-    pub fn detach(
-        &self,
-        transaction: &mut crate::IntentJournal,
-        target: crate::Id<T>,
-    ) -> Result<()> {
-        let plan = self.detach_plan_in(transaction, target)?;
-        transaction.add_plan(plan)
-    }
-    pub fn move_to(
-        &self,
-        transaction: &mut crate::IntentJournal,
-        target: crate::Id<T>,
-        destination: &Self,
-    ) -> Result<()> {
-        let plan = self.move_to_plan_in(transaction, target, destination)?;
-        transaction.add_plan(plan)
-    }
-    pub fn move_all_to(
-        &self,
-        transaction: &mut crate::IntentJournal,
-        destination: &Self,
-    ) -> Result<()> {
-        let plan = self.move_all_to_plan_in(transaction, destination)?;
-        transaction.add_plan(plan)
-    }
-    pub fn detach_all(&self, transaction: &mut crate::IntentJournal) -> Result<()> {
-        let plan = self.detach_all_plan_in(transaction)?;
-        transaction.add_plan(plan)
-    }
-    pub fn detach_ids(
-        &self,
-        transaction: &mut crate::IntentJournal,
-        ids: impl IntoIterator<Item = crate::Id<T>>,
-    ) -> Result<()> {
-        let plan = self.detach_ids_plan_in(transaction, ids)?;
-        transaction.add_plan(plan)
-    }
-    pub fn move_ids_to(
-        &self,
-        transaction: &mut crate::IntentJournal,
-        ids: impl IntoIterator<Item = crate::Id<T>>,
-        destination: &Self,
-    ) -> Result<()> {
-        let plan = self.move_ids_to_plan_in(transaction, ids, destination)?;
-        transaction.add_plan(plan)
-    }
-
-    /// Advanced exact-plan construction for tooling/bindings.
-    pub fn attach_plan(&self, target: crate::Id<T>) -> Result<Plan> {
-        self.__attach(target)
-    }
-    /// Advanced exact-plan construction for tooling/bindings.
-    pub fn detach_plan(&self, target: crate::Id<T>) -> Result<Plan> {
-        self.__detach(target)
-    }
-    /// Advanced exact-plan construction for tooling/bindings.
-    pub fn move_to_plan(&self, target: crate::Id<T>, destination: &Self) -> Result<Plan> {
-        self.__move_to(target, destination)
-    }
-    /// Advanced exact-plan construction for tooling/bindings.
-    pub fn move_all_to_plan(&self, destination: &Self) -> Result<Plan> {
-        self.__move_all_to(destination)
-    }
-    /// Advanced exact-plan construction for tooling/bindings.
-    pub fn detach_all_plan(&self) -> Result<Plan> {
-        let binding = many_binding(self)?;
-        let ids = bound_target_ids::<T>(binding)?
-            .into_iter()
-            .map(crate::Id::<T>::new);
-        plan_detach_ids::<T>(binding, ids)
-    }
-    /// Advanced exact-plan construction for tooling/bindings.
-    pub fn detach_ids_plan(&self, ids: impl IntoIterator<Item = crate::Id<T>>) -> Result<Plan> {
-        plan_detach_ids::<T>(many_binding(self)?, ids)
-    }
-    /// Advanced exact-plan construction for tooling/bindings.
-    pub fn move_ids_to_plan(
-        &self,
-        ids: impl IntoIterator<Item = crate::Id<T>>,
-        destination: &Self,
-    ) -> Result<Plan> {
-        plan_move_ids::<T>(many_binding(self)?, many_binding(destination)?, ids)
-    }
-
-    fn attach_plan_in(
-        &self,
-        transaction: &mut crate::IntentJournal,
-        target: crate::Id<T>,
-    ) -> Result<Plan> {
-        let binding = journal_many_binding(transaction, self)?;
-        let mut plan = binding.context.plan()?;
-        plan.insert_semantic(
-            binding.relation,
-            edge_row(&binding, target),
-            crate::plan::MutationAction::RelationshipAttach,
-        );
-        Ok(plan)
-    }
-
-    fn detach_plan_in(
-        &self,
-        transaction: &mut crate::IntentJournal,
-        target: crate::Id<T>,
-    ) -> Result<Plan> {
-        let binding = journal_many_binding(transaction, self)?;
-        plan_detach_ids::<T>(&binding, [target])
-    }
-
-    fn move_to_plan_in(
-        &self,
-        transaction: &mut crate::IntentJournal,
-        target: crate::Id<T>,
-        destination: &Self,
-    ) -> Result<Plan> {
-        let source = journal_many_binding(transaction, self)?;
-        let destination = journal_many_binding(transaction, destination)?;
-        plan_move_ids::<T>(&source, &destination, [target])
-    }
-
-    fn move_all_to_plan_in(
-        &self,
-        transaction: &mut crate::IntentJournal,
-        destination: &Self,
-    ) -> Result<Plan> {
-        let source = journal_many_binding(transaction, self)?;
-        let destination = journal_many_binding(transaction, destination)?;
-        let ids = bound_target_ids::<T>(&source)?
-            .into_iter()
-            .map(crate::Id::<T>::new);
-        plan_move_ids::<T>(&source, &destination, ids)
-    }
-
-    fn detach_all_plan_in(&self, transaction: &mut crate::IntentJournal) -> Result<Plan> {
-        let binding = journal_many_binding(transaction, self)?;
-        let ids = bound_target_ids::<T>(&binding)?
-            .into_iter()
-            .map(crate::Id::<T>::new);
-        plan_detach_ids::<T>(&binding, ids)
-    }
-
-    fn detach_ids_plan_in(
-        &self,
-        transaction: &mut crate::IntentJournal,
-        ids: impl IntoIterator<Item = crate::Id<T>>,
-    ) -> Result<Plan> {
-        let binding = journal_many_binding(transaction, self)?;
-        plan_detach_ids::<T>(&binding, ids)
-    }
-
-    fn move_ids_to_plan_in(
-        &self,
-        transaction: &mut crate::IntentJournal,
-        ids: impl IntoIterator<Item = crate::Id<T>>,
-        destination: &Self,
-    ) -> Result<Plan> {
-        let source = journal_many_binding(transaction, self)?;
-        let destination = journal_many_binding(transaction, destination)?;
-        plan_move_ids::<T>(&source, &destination, ids)
-    }
-}
-
-impl<T: Object> scoped_relationship_sealed::Sealed for Many<T> {}
-
-impl<T: Object> ScopedRelationship<T> for Many<T> {
-    fn __scoped_attach_plan(&self, context: &ReadContext, target: crate::Id<T>) -> Result<Plan> {
-        let binding = scoped_many_binding(context, self)?;
-        let mut plan = binding.context.plan()?;
-        plan.insert_semantic(
-            binding.relation,
-            edge_row(&binding, target),
-            crate::plan::MutationAction::RelationshipAttach,
-        );
-        Ok(plan)
-    }
-
-    fn __scoped_detach_plan(&self, context: &ReadContext, target: crate::Id<T>) -> Result<Plan> {
-        let binding = scoped_many_binding(context, self)?;
-        plan_detach_ids::<T>(&binding, [target])
-    }
-
-    fn __scoped_move_to_plan(
-        &self,
-        context: &ReadContext,
-        target: crate::Id<T>,
-        destination: &Self,
-    ) -> Result<Plan> {
-        let source = scoped_many_binding(context, self)?;
-        let destination = scoped_many_binding(context, destination)?;
-        plan_move_ids::<T>(&source, &destination, [target])
-    }
-
-    fn __scoped_move_all_to_plan(&self, context: &ReadContext, destination: &Self) -> Result<Plan> {
-        let source = scoped_many_binding(context, self)?;
-        let destination = scoped_many_binding(context, destination)?;
-        let ids = bound_target_ids::<T>(&source)?
-            .into_iter()
-            .map(crate::Id::<T>::new);
-        plan_move_ids::<T>(&source, &destination, ids)
-    }
-
-    fn __scoped_detach_all_plan(&self, context: &ReadContext) -> Result<Plan> {
-        let binding = scoped_many_binding(context, self)?;
-        let ids = bound_target_ids::<T>(&binding)?
-            .into_iter()
-            .map(crate::Id::<T>::new);
-        plan_detach_ids::<T>(&binding, ids)
-    }
-
-    fn __scoped_detach_ids_plan(
-        &self,
-        context: &ReadContext,
-        ids: Vec<crate::Id<T>>,
-    ) -> Result<Plan> {
-        let binding = scoped_many_binding(context, self)?;
-        plan_detach_ids::<T>(&binding, ids)
-    }
-
-    fn __scoped_move_ids_to_plan(
-        &self,
-        context: &ReadContext,
-        ids: Vec<crate::Id<T>>,
-        destination: &Self,
-    ) -> Result<Plan> {
-        let source = scoped_many_binding(context, self)?;
-        let destination = scoped_many_binding(context, destination)?;
-        plan_move_ids::<T>(&source, &destination, ids)
-    }
-}
-
-impl<T: Object> scoped_relationship_sealed::Sealed for OwnedMany<T> {}
-
-impl<T: Object> ScopedRelationship<T> for OwnedMany<T> {
-    fn __scoped_attach_plan(&self, context: &ReadContext, target: crate::Id<T>) -> Result<Plan> {
-        let mut plan = self.inner.__scoped_attach_plan(context, target)?;
-        let binding = scoped_many_binding(context, &self.inner)?;
-        __register_owned_contract::<T>(
-            &many_from_binding::<T>(&binding),
-            &mut plan,
-            self.orphan_policy,
-        )?;
-        Ok(plan)
-    }
-
-    fn __scoped_detach_plan(&self, context: &ReadContext, target: crate::Id<T>) -> Result<Plan> {
-        let mut plan = self.inner.__scoped_detach_plan(context, target)?;
-        let binding = scoped_many_binding(context, &self.inner)?;
-        __register_owned_contract::<T>(
-            &many_from_binding::<T>(&binding),
-            &mut plan,
-            self.orphan_policy,
-        )?;
-        Ok(plan)
-    }
-
-    fn __scoped_move_to_plan(
-        &self,
-        context: &ReadContext,
-        target: crate::Id<T>,
-        destination: &Self,
-    ) -> Result<Plan> {
-        let mut plan = self
-            .inner
-            .__scoped_move_to_plan(context, target, &destination.inner)?;
-        let destination_binding = scoped_many_binding(context, &destination.inner)?;
-        __register_owned_contract::<T>(
-            &many_from_binding::<T>(&destination_binding),
-            &mut plan,
-            self.orphan_policy,
-        )?;
-        Ok(plan)
-    }
-
-    fn __scoped_move_all_to_plan(&self, context: &ReadContext, destination: &Self) -> Result<Plan> {
-        let mut plan = self
-            .inner
-            .__scoped_move_all_to_plan(context, &destination.inner)?;
-        let destination_binding = scoped_many_binding(context, &destination.inner)?;
-        __register_owned_contract::<T>(
-            &many_from_binding::<T>(&destination_binding),
-            &mut plan,
-            self.orphan_policy,
-        )?;
-        Ok(plan)
-    }
-
-    fn __scoped_detach_all_plan(&self, context: &ReadContext) -> Result<Plan> {
-        let mut plan = self.inner.__scoped_detach_all_plan(context)?;
-        let binding = scoped_many_binding(context, &self.inner)?;
-        __register_owned_contract::<T>(
-            &many_from_binding::<T>(&binding),
-            &mut plan,
-            self.orphan_policy,
-        )?;
-        Ok(plan)
-    }
-
-    fn __scoped_detach_ids_plan(
-        &self,
-        context: &ReadContext,
-        ids: Vec<crate::Id<T>>,
-    ) -> Result<Plan> {
-        let mut plan = self.inner.__scoped_detach_ids_plan(context, ids)?;
-        let binding = scoped_many_binding(context, &self.inner)?;
-        __register_owned_contract::<T>(
-            &many_from_binding::<T>(&binding),
-            &mut plan,
-            self.orphan_policy,
-        )?;
-        Ok(plan)
-    }
-
-    fn __scoped_move_ids_to_plan(
-        &self,
-        context: &ReadContext,
-        ids: Vec<crate::Id<T>>,
-        destination: &Self,
-    ) -> Result<Plan> {
-        let mut plan = self
-            .inner
-            .__scoped_move_ids_to_plan(context, ids, &destination.inner)?;
-        let destination_binding = scoped_many_binding(context, &destination.inner)?;
-        __register_owned_contract::<T>(
-            &many_from_binding::<T>(&destination_binding),
-            &mut plan,
-            self.orphan_policy,
-        )?;
-        Ok(plan)
-    }
-}
-
-fn __register_owned_contract<T: Object>(
-    many: &Many<T>,
-    plan: &mut Plan,
-    orphan_policy: crate::plan::OrphanPolicy,
-) -> Result<()> {
-    let binding = many_binding(many)?;
-    let identity = T::identity_column().ok_or_else(|| {
-        Error::new(
-            ErrorKind::InvalidSchema,
-            format!("owned target {} has no identity", T::KEY),
-        )
-    })?;
-    if let Some(contract) = object_contract::<T>()? {
-        plan.register_object_contract(contract);
-    }
-    plan.register_owned_relation(crate::plan::OwnedRelationContract {
-        relation: binding.relation,
-        target_relation: T::relation_id(),
-        target_identity_column: identity,
-        orphan_policy,
-    });
-    Ok(())
-}
-
-#[doc(hidden)]
-pub fn __register_owned_many<S: Object, T: Object>(
-    plan: &mut Plan,
-    name: &str,
-    orphan_policy: crate::plan::OrphanPolicy,
-) -> Result<()> {
-    let identity = T::identity_column().ok_or_else(|| {
-        Error::new(
-            ErrorKind::InvalidSchema,
-            format!("owned target {} has no identity", T::KEY),
-        )
-    })?;
-    if let Some(contract) = object_contract::<T>()? {
-        plan.register_object_contract(contract);
-    }
-    plan.register_owned_relation(crate::plan::OwnedRelationContract {
-        relation: __many_relation_id::<S>(name),
-        target_relation: T::relation_id(),
-        target_identity_column: identity,
-        orphan_policy,
-    });
-    Ok(())
-}
 
 pub(crate) fn object_contract<E: Object>() -> Result<Option<crate::plan::ObjectContract>> {
     let fields = E::fields();
@@ -3221,82 +2034,6 @@ pub(crate) fn object_contract<E: Object>() -> Result<Option<crate::plan::ObjectC
         identity_type: E::type_id(),
         references,
     }))
-}
-
-fn persisted_object_contract<E: Object>(
-    context: &ReadContext,
-    persisted: &Relation<E>,
-) -> Result<crate::plan::ObjectContract> {
-    let identity_local = E::identity_column().ok_or_else(|| {
-        Error::new(
-            ErrorKind::InvalidSchema,
-            format!("object {} has no identity", E::KEY),
-        )
-    })?;
-    let identity_name = E::fields()
-        .get(identity_local)
-        .ok_or_else(|| Error::new(ErrorKind::InvalidSchema, "identity field is out of bounds"))?
-        .semantic_name();
-    let identity_equivalence = crate::EquivalenceId::new(__semantic_id(
-        "cfmd.object.field-equivalence.v1",
-        E::KEY,
-        identity_name,
-    ));
-    let matching_columns = persisted
-        .equivalences()
-        .iter()
-        .enumerate()
-        .filter_map(|(column, equivalence)| {
-            (*equivalence == identity_equivalence).then_some(column)
-        })
-        .collect::<Vec<_>>();
-    let [identity_column] = matching_columns.as_slice() else {
-        return Err(Error::new(
-            ErrorKind::InvalidSchema,
-            if matching_columns.is_empty() {
-                format!("persisted object {} has no semantic identity field", E::KEY)
-            } else {
-                format!(
-                    "persisted object {} has duplicate semantic identity fields",
-                    E::KEY
-                )
-            },
-        ));
-    };
-    let column_ids = context.relation_column_ids(persisted.id())?;
-    if column_ids.len() != persisted.width() {
-        return Err(Error::new(
-            ErrorKind::InvalidSchema,
-            "persisted object relation lost stable column identity",
-        ));
-    }
-    let mut references = Vec::new();
-    for (column, ty) in persisted.column_types().iter().enumerate() {
-        if column == *identity_column {
-            continue;
-        }
-        let (target_type, optional) = match ty {
-            Type::Scalar(crate::ScalarType::HistoricalEntityRef(target)) => (*target, false),
-            Type::Option(inner) => match inner.as_ref() {
-                Type::Scalar(crate::ScalarType::HistoricalEntityRef(target)) => (*target, true),
-                _ => continue,
-            },
-            _ => continue,
-        };
-        references.push(crate::plan::ReferenceContract {
-            column,
-            field: crate::FieldId::new(column_ids[column].raw()),
-            target_type,
-            optional,
-        });
-    }
-    Ok(crate::plan::ObjectContract {
-        relation: persisted.id(),
-        entity_type: E::type_id(),
-        identity_column: *identity_column,
-        identity_type: E::type_id(),
-        references,
-    })
 }
 
 pub(crate) fn symbolic_relation<E: Object>() -> Relation<E> {
@@ -3399,966 +2136,6 @@ impl<E: Object> ObjectProxy<E> {
     }
 }
 
-#[derive(Debug, Clone)]
-pub struct ObjectSet<E: Object> {
-    context: ReadContext,
-    relation: Relation<E>,
-    projection: Option<Vec<usize>>,
-    exact_shape: bool,
-}
-
-impl<E: Object> ObjectSet<E> {
-    pub(crate) fn new(context: ReadContext, relation: Relation<E>) -> Result<Self> {
-        let fields = E::fields();
-        if relation.width() != fields.len() || !E::accepts(relation.column_types()) {
-            return Err(Error::new(
-                ErrorKind::TypeMismatch,
-                format!(
-                    "stored relation for object {} does not match its Rust object shape",
-                    E::KEY
-                ),
-            ));
-        }
-        for (index, field) in fields.iter().enumerate() {
-            let expected = crate::EquivalenceId::new(__semantic_id(
-                "cfmd.object.field-equivalence.v1",
-                E::KEY,
-                field.semantic_name(),
-            ));
-            if relation.equivalence_at(index) != Some(expected) {
-                return Err(Error::new(
-                    ErrorKind::InvalidSchema,
-                    format!(
-                        "stored relation for object {} has incompatible semantics for field {}",
-                        E::KEY,
-                        field.name()
-                    ),
-                ));
-            }
-        }
-        Ok(Self {
-            context,
-            relation,
-            projection: None,
-            exact_shape: true,
-        })
-    }
-
-    #[allow(
-        clippy::needless_pass_by_value,
-        reason = "Preserve the value-taking projected relation boundary."
-    )]
-    pub(crate) fn new_projected(context: ReadContext, persisted: Relation<E>) -> Result<Self> {
-        let fields = E::fields();
-        let mut projection = Vec::with_capacity(fields.len());
-        let mut columns = Vec::with_capacity(fields.len());
-        let mut equivalences = Vec::with_capacity(fields.len());
-
-        for field in &fields {
-            let expected = crate::EquivalenceId::new(__semantic_id(
-                "cfmd.object.field-equivalence.v1",
-                E::KEY,
-                field.semantic_name(),
-            ));
-            let matches = persisted
-                .equivalences()
-                .iter()
-                .enumerate()
-                .filter_map(|(index, equivalence)| (*equivalence == expected).then_some(index))
-                .collect::<Vec<_>>();
-            let [column] = matches.as_slice() else {
-                return Err(Error::new(
-                    ErrorKind::InvalidSchema,
-                    format!(
-                        "stored relation for object {} does not expose exactly one semantic field {}",
-                        E::KEY,
-                        field.name()
-                    ),
-                ));
-            };
-            let stored_type = persisted.column_types().get(*column).ok_or_else(|| {
-                Error::new(
-                    ErrorKind::InvalidSchema,
-                    "semantic field column is out of bounds",
-                )
-            })?;
-            if stored_type != field.ty() {
-                return Err(Error::new(
-                    ErrorKind::TypeMismatch,
-                    format!(
-                        "stored field {}.{} is incompatible with the local Rust field type",
-                        E::KEY,
-                        field.name()
-                    ),
-                ));
-            }
-            projection.push(*column);
-            columns.push(stored_type.clone());
-            equivalences.push(expected);
-        }
-
-        if !E::accepts(&columns) {
-            return Err(Error::new(
-                ErrorKind::TypeMismatch,
-                format!(
-                    "stored relation for object {} cannot materialize the local contract",
-                    E::KEY
-                ),
-            ));
-        }
-        let exact_shape = persisted.width() == projection.len()
-            && projection.iter().copied().eq(0..persisted.width());
-        let relation = Relation::from_parts(persisted.id(), columns, equivalences);
-        Ok(Self {
-            context,
-            relation,
-            projection: (!exact_shape).then_some(projection),
-            exact_shape,
-        })
-    }
-
-    #[must_use]
-    pub const fn relation(&self) -> &Relation<E> {
-        &self.relation
-    }
-
-    #[track_caller]
-    #[must_use]
-    pub fn query(&self) -> ObjectQuery<E> {
-        let inner = if let Some(columns) = &self.projection {
-            RelationQuery::__from_raw(
-                self.relation.clone(),
-                Query::scan(self.relation.id()).project(columns.clone()),
-            )
-        } else {
-            self.relation.query()
-        };
-        ObjectQuery {
-            context: self.context.clone(),
-            relation: self.relation.clone(),
-            inner,
-            exact_shape: self.exact_shape,
-        }
-    }
-
-    #[track_caller]
-    #[must_use]
-    pub fn where_<F, P>(&self, predicate: F) -> ObjectQuery<E>
-    where
-        F: FnOnce(&E::Proxy) -> P,
-        P: crate::ObjectPredicate<E>,
-    {
-        self.query().where_(predicate)
-    }
-
-    #[track_caller]
-    #[must_use]
-    pub fn top<F, V>(&self, k: usize, field: F) -> ObjectQuery<E>
-    where
-        F: FnOnce(&E::Proxy) -> Field<E, V>,
-        V: OrderedObjectValue,
-    {
-        self.query().top(k, field)
-    }
-
-    #[track_caller]
-    #[must_use]
-    pub fn bottom<F, V>(&self, k: usize, field: F) -> ObjectQuery<E>
-    where
-        F: FnOnce(&E::Proxy) -> Field<E, V>,
-        V: OrderedObjectValue,
-    {
-        self.query().bottom(k, field)
-    }
-
-    #[track_caller]
-    #[must_use]
-    pub fn select<F, P>(&self, projection: F) -> ObjectProjectionQuery<E, P>
-    where
-        F: FnOnce(&E::Proxy) -> P,
-        P: Projection<E>,
-    {
-        self.query().select(projection)
-    }
-
-    #[track_caller]
-    #[must_use]
-    pub fn group_by<F, G>(&self, key: F) -> ObjectGroupQuery<E, G>
-    where
-        F: FnOnce(&E::Proxy) -> G,
-        G: GroupKey<E>,
-    {
-        self.query().group_by(key)
-    }
-
-    pub fn all(&self) -> Result<Vec<E>> {
-        self.query().all()
-    }
-
-    pub fn count(&self) -> Result<usize> {
-        self.query().count()
-    }
-
-    pub fn get(&self, id: crate::Id<E>) -> Result<Option<E>> {
-        let column = E::identity_column().ok_or_else(|| {
-            Error::new(
-                ErrorKind::InvalidSchema,
-                format!("object {} has no identity field", E::KEY),
-            )
-        })?;
-        let equivalence = self.relation.equivalence_at(column).ok_or_else(|| {
-            Error::new(
-                ErrorKind::InvalidSchema,
-                format!("object {} identity has no equivalence", E::KEY),
-            )
-        })?;
-        let field = Field::<E, crate::Id<E>>::__from_parts(self.relation.id(), column, equivalence);
-        let mut query = self.query();
-        query.inner = query.inner.filter(field.eq(id));
-        query.one_or_none()
-    }
-
-    pub fn require(&self, id: crate::Id<E>) -> Result<E> {
-        self.get(id)?.ok_or_else(|| {
-            Error::new(
-                ErrorKind::NotFound,
-                format!("{} identity {} was not found", E::KEY, id.raw()),
-            )
-        })
-    }
-
-    /// Patches one persisted scalar/reference field while preserving every persisted field omitted
-    /// by this local entity contract. Reference patches also update the exact mirrored live-field
-    /// authority; identity remains immutable.
-    #[allow(
-        clippy::too_many_lines,
-        reason = "Keep certified object field patch validation and lowering together."
-    )]
-    pub fn set<V, F, P>(
-        &self,
-        transaction: &mut crate::IntentJournal,
-        id: crate::Id<E>,
-        field: F,
-        value: V,
-    ) -> Result<()>
-    where
-        V: ObjectValue,
-        F: FnOnce(&E::Proxy) -> P,
-        P: ObjectPatchField<E, V>,
-    {
-        let local_field = field(&E::proxy(self.relation.clone())).into_patch_field()?;
-        if local_field.relation_id() != self.relation.id() {
-            return Err(Error::new(
-                ErrorKind::InvalidPlan,
-                "patch field belongs to a different entity relation",
-            ));
-        }
-        let local_column = local_field.column();
-        let fields = E::fields();
-        let schema_field = fields.get(local_column).ok_or_else(|| {
-            Error::new(
-                ErrorKind::InvalidSchema,
-                "patch field is outside the local entity contract",
-            )
-        })?;
-        if matches!(schema_field.role(), ObjectFieldRole::Identity(_)) {
-            return Err(Error::new(
-                ErrorKind::InvalidPlan,
-                "object identity cannot be patched",
-            ));
-        }
-
-        let context = transaction.operation_context(&self.context)?;
-        let persisted = context.relation::<E>(E::relation_id())?;
-        let find_column = |name: &str| -> Result<usize> {
-            let expected = crate::EquivalenceId::new(__semantic_id(
-                "cfmd.object.field-equivalence.v1",
-                E::KEY,
-                name,
-            ));
-            let mut matches = persisted
-                .equivalences()
-                .iter()
-                .enumerate()
-                .filter_map(|(index, equivalence)| (*equivalence == expected).then_some(index));
-            let column = matches.next().ok_or_else(|| {
-                Error::new(
-                    ErrorKind::InvalidSchema,
-                    format!("persisted object {} has no semantic field {name}", E::KEY),
-                )
-            })?;
-            if matches.next().is_some() {
-                return Err(Error::new(
-                    ErrorKind::InvalidSchema,
-                    format!(
-                        "persisted object {} has duplicate semantic field {name}",
-                        E::KEY
-                    ),
-                ));
-            }
-            Ok(column)
-        };
-        let target_column = find_column(schema_field.semantic_name())?;
-        let target_type = persisted.column_types().get(target_column).ok_or_else(|| {
-            Error::new(
-                ErrorKind::InvalidSchema,
-                "persisted patch column is out of bounds",
-            )
-        })?;
-        if !V::accepts(target_type) {
-            return Err(Error::new(
-                ErrorKind::TypeMismatch,
-                "patch value is incompatible with the persisted semantic field",
-            ));
-        }
-        let identity_local = E::identity_column().ok_or_else(|| {
-            Error::new(
-                ErrorKind::InvalidSchema,
-                format!("object {} has no identity", E::KEY),
-            )
-        })?;
-        let identity_name = fields
-            .get(identity_local)
-            .ok_or_else(|| Error::new(ErrorKind::InvalidSchema, "identity field is out of bounds"))?
-            .semantic_name();
-        let identity_column = find_column(identity_name)?;
-        let identity_equivalence = persisted.equivalence_at(identity_column).ok_or_else(|| {
-            Error::new(
-                ErrorKind::InvalidSchema,
-                "persisted identity has no equivalence",
-            )
-        })?;
-        let query = Query::scan(persisted.id()).filter_eq(
-            identity_column,
-            id.into_value(),
-            identity_equivalence,
-        );
-        let result = context.execute_for_mutation(&query)?;
-        let [row] = result.rows() else {
-            return match result.rows().len() {
-                0 => Err(Error::new(
-                    ErrorKind::NotFound,
-                    format!("{} identity {} was not found", E::KEY, id.raw()),
-                )),
-                count => Err(Error::new(
-                    ErrorKind::Cardinality,
-                    format!("{} identity {} matched {count} rows", E::KEY, id.raw()),
-                )),
-            };
-        };
-        let encoded_value = value.into_value();
-        if row.get(target_column) == Some(&encoded_value) {
-            return Ok(());
-        }
-        let identity_value = row.get(identity_column).cloned().ok_or_else(|| {
-            Error::new(
-                ErrorKind::InvalidSchema,
-                "persisted identity column is outside the object row",
-            )
-        })?;
-        let target_relation = context.bridged_relation_identity(persisted.id())?;
-        let mut plan = context.plan()?;
-        let owner = crate::runtime::lifecycle_entity_id(E::type_id(), id.raw());
-        let source_semantic_field = kernel_types::SemanticId::new(__semantic_id(
-            "cfmd.object.kernel-field.v1",
-            E::KEY,
-            schema_field.semantic_name(),
-        ));
-        let semantic_field = context.bridged_field_identity(source_semantic_field)?;
-        plan.patch_object_field(
-            target_relation,
-            id.raw(),
-            identity_column,
-            identity_value,
-            target_column,
-            encoded_value.clone(),
-            owner,
-            semantic_field,
-        )?;
-
-        match schema_field.role() {
-            ObjectFieldRole::Reference { target_type, .. }
-            | ObjectFieldRole::OptionalReference { target_type, .. } => {
-                let optional = matches!(
-                    schema_field.role(),
-                    ObjectFieldRole::OptionalReference { .. }
-                );
-                let mirrored = crate::runtime::mirrored_reference_value_for_role(
-                    &encoded_value,
-                    target_type,
-                    optional,
-                )?;
-                plan.patch_model_field(semantic_field, owner, Some(mirrored))?;
-            }
-            ObjectFieldRole::Value => {}
-            ObjectFieldRole::Identity(_) => unreachable!("identity patches fail before planning"),
-        }
-        transaction.add_plan(plan)
-    }
-
-    /// Adds one entity to this collection as part of `transaction`.
-    ///
-    /// The collection names the database resource, `transaction` names the atomic change set, and
-    /// `value` is the payload. Plan construction remains internal to the ordinary CRUD path.
-    #[doc(hidden)]
-    pub fn add(&self, transaction: &mut crate::IntentJournal, value: E) -> Result<()> {
-        if !self.exact_shape {
-            return Err(Error::new(
-                ErrorKind::InvalidPlan,
-                "partial entity contracts cannot create or replace persisted rows; use semantic field patches",
-            ));
-        }
-        let context = transaction.operation_context(&self.context)?;
-        let collection = context.objects::<E>()?;
-        transaction.add_plan(collection.insert_plan(value)?)
-    }
-
-    /// Removes one exact entity value as part of `transaction`.
-    #[doc(hidden)]
-    pub fn remove(&self, transaction: &mut crate::IntentJournal, value: E) -> Result<()> {
-        if !self.exact_shape {
-            return Err(Error::new(
-                ErrorKind::InvalidPlan,
-                "partial entity contracts cannot remove persisted rows by truncated value",
-            ));
-        }
-        let context = transaction.operation_context(&self.context)?;
-        let collection = context.objects::<E>()?;
-        transaction.add_plan(collection.remove_plan(value)?)
-    }
-
-    /// Removes one object by stable identity without requiring the consumer contract to materialize
-    /// every persisted field. The canonical row is read only through the mutation-internal path;
-    /// hidden fields never become observable consumer data.
-    #[doc(hidden)]
-    pub fn remove_id(
-        &self,
-        transaction: &mut crate::IntentJournal,
-        id: crate::Id<E>,
-    ) -> Result<()> {
-        let context = transaction.operation_context(&self.context)?;
-        let persisted = context.relation::<E>(E::relation_id())?;
-        let contract = persisted_object_contract::<E>(&context, &persisted)?;
-        let identity_column = contract.identity_column;
-        let identity_equivalence = persisted.equivalence_at(identity_column).ok_or_else(|| {
-            Error::new(
-                ErrorKind::InvalidSchema,
-                "persisted identity has no equivalence",
-            )
-        })?;
-        let query = Query::scan(persisted.id()).filter_eq(
-            identity_column,
-            id.into_value(),
-            identity_equivalence,
-        );
-        let result = context.execute_for_mutation(&query)?;
-        let [row] = result.rows() else {
-            return match result.rows().len() {
-                0 => Err(Error::new(
-                    ErrorKind::NotFound,
-                    format!("{} identity {} was not found", E::KEY, id.raw()),
-                )),
-                count => Err(Error::new(
-                    ErrorKind::Cardinality,
-                    format!("{} identity {} matched {count} rows", E::KEY, id.raw()),
-                )),
-            };
-        };
-
-        let mut plan = context.plan()?;
-        plan.register_object_contract(contract);
-        crate::object::register_object_relationship_contracts::<E>(&mut plan)?;
-        plan.remove_semantic(
-            persisted.id(),
-            row.clone(),
-            crate::plan::MutationAction::ObjectDelete,
-        );
-        transaction.add_plan(context.bridge_plan_exact(plan)?)
-    }
-
-    /// Advanced exact-plan construction for tooling/bindings. Normal application code should use
-    /// [`ObjectSet::add`].
-    #[doc(hidden)]
-    pub fn insert(&self, value: E) -> Result<Plan> {
-        self.insert_plan(value)
-    }
-
-    /// Advanced exact-plan construction for tooling/bindings.
-    #[doc(hidden)]
-    pub fn insert_plan(&self, value: E) -> Result<Plan> {
-        let mut plan = self.context.plan()?;
-        E::__append_insert(value, &self.context, &mut plan)?;
-        self.context.bridge_plan_exact(plan)
-    }
-
-    /// Advanced exact-plan construction for tooling/bindings.
-    #[doc(hidden)]
-    pub fn remove_plan(&self, value: E) -> Result<Plan> {
-        let mut plan = self.context.plan()?;
-        if let Some(contract) = crate::object::object_contract::<E>()? {
-            plan.register_object_contract(contract);
-        }
-        crate::object::register_object_relationship_contracts::<E>(&mut plan)?;
-        let row = self.relation.encode_row(value)?;
-        plan.remove_semantic(
-            self.relation.id(),
-            row,
-            crate::plan::MutationAction::ObjectDelete,
-        );
-        self.context.bridge_plan_exact(plan)
-    }
-}
-
-#[derive(Debug, Clone)]
-pub struct ObjectQuery<E: Object> {
-    pub(crate) context: ReadContext,
-    relation: Relation<E>,
-    pub(crate) inner: RelationQuery<E>,
-    exact_shape: bool,
-}
-
-impl<E: Object> ObjectQuery<E> {
-    pub fn watch(&self) -> Result<crate::ObjectWatch<E>> {
-        crate::ObjectWatch::new(self)
-    }
-
-    #[track_caller]
-    #[must_use]
-    pub fn where_<F, P>(mut self, predicate: F) -> Self
-    where
-        F: FnOnce(&E::Proxy) -> P,
-        P: crate::ObjectPredicate<E>,
-    {
-        let proxy = E::proxy(self.relation.clone());
-        self.inner = self.inner.filter(predicate(&proxy));
-        self
-    }
-
-    #[track_caller]
-    #[must_use]
-    pub fn top<F, V>(mut self, k: usize, field: F) -> Self
-    where
-        F: FnOnce(&E::Proxy) -> Field<E, V>,
-        V: OrderedObjectValue,
-    {
-        let proxy = E::proxy(self.relation.clone());
-        self.inner = self.inner.top(field(&proxy), k);
-        self
-    }
-
-    #[track_caller]
-    #[must_use]
-    pub fn bottom<F, V>(mut self, k: usize, field: F) -> Self
-    where
-        F: FnOnce(&E::Proxy) -> Field<E, V>,
-        V: OrderedObjectValue,
-    {
-        let proxy = E::proxy(self.relation.clone());
-        self.inner = self.inner.bottom(field(&proxy), k);
-        self
-    }
-
-    #[track_caller]
-    #[must_use]
-    pub fn select<F, P>(self, projection: F) -> ObjectProjectionQuery<E, P>
-    where
-        F: FnOnce(&E::Proxy) -> P,
-        P: Projection<E>,
-    {
-        let proxy = E::proxy(self.relation.clone());
-        ObjectProjectionQuery {
-            context: self.context,
-            inner: self.inner.select(projection(&proxy)),
-        }
-    }
-
-    #[track_caller]
-    #[must_use]
-    pub fn group_by<F, G>(self, key: F) -> ObjectGroupQuery<E, G>
-    where
-        F: FnOnce(&E::Proxy) -> G,
-        G: GroupKey<E>,
-    {
-        let proxy = E::proxy(self.relation.clone());
-        let key = key(&proxy);
-        let error = (!key.belongs_to(self.relation.id())).then(|| {
-            Error::new(
-                ErrorKind::InvalidPlan,
-                "group key belongs to a different relation handle",
-            )
-        });
-        ObjectGroupQuery {
-            context: self.context,
-            relation: self.relation,
-            inner: self.inner.raw(),
-            key,
-            error,
-        }
-    }
-
-    #[must_use]
-    pub const fn node_id(&self) -> crate::QueryNodeId {
-        self.inner.node_id()
-    }
-
-    #[must_use]
-    pub fn source(&self) -> crate::QuerySource {
-        self.inner.source()
-    }
-
-    pub(crate) fn identity_ids(&self) -> Result<Vec<crate::Id<E>>> {
-        let identity = E::identity_column().ok_or_else(|| {
-            Error::new(
-                ErrorKind::InvalidSchema,
-                format!("object {} has no identity field", E::KEY),
-            )
-        })?;
-        let query = self.inner.clone().raw().project(vec![identity]);
-        self.context
-            .execute(&query)?
-            .rows()
-            .iter()
-            .map(|row| {
-                let value = row.first().ok_or_else(|| {
-                    Error::new(
-                        ErrorKind::InvariantViolation,
-                        "identity projection returned an empty row",
-                    )
-                })?;
-                crate::Id::<E>::from_value(value)
-            })
-            .collect()
-    }
-
-    pub fn all(&self) -> Result<Vec<E>> {
-        let result = self.context.execute(&self.inner.clone().raw())?;
-        result
-            .rows()
-            .iter()
-            .map(|row| {
-                let mut value = E::from_row(row)?;
-                value.__bind_relations(&self.context)?;
-                Ok(value)
-            })
-            .collect()
-    }
-
-    pub fn count(&self) -> Result<usize> {
-        execute_exact_count(&self.context, self.inner.clone().raw())
-    }
-
-    pub fn first_or_none(&self) -> Result<Option<E>> {
-        let mut values = self.all()?;
-        Ok(values.drain(..).next())
-    }
-
-    pub fn one_or_none(&self) -> Result<Option<E>> {
-        match self.count()? {
-            0 => Ok(None),
-            1 => {
-                let mut values = self.all()?;
-                Ok(values.pop())
-            }
-            count => Err(Error::new(
-                ErrorKind::Cardinality,
-                format!("expected at most one object, query returned {count}"),
-            )),
-        }
-    }
-
-    pub fn one(&self) -> Result<E> {
-        self.one_or_none()?.ok_or_else(|| {
-            Error::new(
-                ErrorKind::Cardinality,
-                "expected exactly one object, query returned none",
-            )
-        })
-    }
-
-    /// Deletes every object selected by this exact query as part of `transaction`.
-    #[doc(hidden)]
-    pub fn delete(&self, transaction: &mut crate::IntentJournal) -> Result<()> {
-        let context = transaction.operation_context(&self.context)?;
-        let query = ObjectQuery {
-            context: context.clone(),
-            relation: context.relation::<E>(E::relation_id())?,
-            inner: self.inner.clone(),
-            exact_shape: self.exact_shape,
-        };
-        transaction.add_plan(query.delete_plan_in(&context)?)
-    }
-
-    /// Rewrites every object selected by this exact query as part of `transaction`.
-    #[doc(hidden)]
-    pub fn update<F>(&self, transaction: &mut crate::IntentJournal, rewrite: F) -> Result<()>
-    where
-        F: FnMut(E) -> E,
-        E: Clone,
-    {
-        let context = transaction.operation_context(&self.context)?;
-        if !self.exact_shape {
-            return Err(Error::new(
-                ErrorKind::InvalidPlan,
-                "partial entity queries cannot perform full-row rewrites; use semantic field patches",
-            ));
-        }
-        let query = ObjectQuery {
-            context: context.clone(),
-            relation: context.relation::<E>(E::relation_id())?,
-            inner: self.inner.clone(),
-            exact_shape: true,
-        };
-        transaction.add_plan(query.update_plan(rewrite)?)
-    }
-
-    /// Advanced exact-plan construction for query deletion.
-    #[doc(hidden)]
-    pub fn delete_plan(&self) -> Result<Plan> {
-        self.delete_plan_in(&self.context)
-    }
-
-    fn delete_plan_in(&self, context: &ReadContext) -> Result<Plan> {
-        if E::identity_column().is_none() {
-            if !self.exact_shape {
-                return Err(Error::new(
-                    ErrorKind::InvalidPlan,
-                    "partial value-object queries cannot delete without semantic identity",
-                ));
-            }
-            let rows = context
-                .execute_for_mutation(&self.inner.clone().raw())?
-                .rows()
-                .to_vec();
-            let mut plan = context.plan()?;
-            for row in rows {
-                plan.remove(self.relation.id(), row);
-            }
-            return context.bridge_plan_exact(plan);
-        }
-
-        let ids = ObjectQuery {
-            context: context.clone(),
-            relation: self.relation.clone(),
-            inner: self.inner.clone(),
-            exact_shape: self.exact_shape,
-        }
-        .identity_ids()?;
-        let mut ids = ids.into_iter().map(crate::Id::<E>::raw).collect::<Vec<_>>();
-        ids.sort_unstable();
-        ids.dedup();
-
-        let persisted = context.relation::<E>(E::relation_id())?;
-        let contract = persisted_object_contract::<E>(context, &persisted)?;
-        let identity_column = contract.identity_column;
-        let identity_equivalence = persisted.equivalence_at(identity_column).ok_or_else(|| {
-            Error::new(
-                ErrorKind::InvalidSchema,
-                "persisted identity has no equivalence",
-            )
-        })?;
-
-        let mut plan = context.plan()?;
-        plan.register_object_contract(contract);
-        crate::object::register_object_relationship_contracts::<E>(&mut plan)?;
-        if ids.is_empty() {
-            return context.bridge_plan_exact(plan);
-        }
-
-        let mut selected_rows = ids.iter().copied().map(|raw| {
-            Query::scan(persisted.id()).filter_eq(
-                identity_column,
-                crate::Id::<E>::new(raw).into_value(),
-                identity_equivalence,
-            )
-        });
-        let mut row_query = selected_rows
-            .next()
-            .expect("non-empty identities have a first query");
-        for selected in selected_rows {
-            row_query = row_query.union(selected);
-        }
-        let rows = context.execute_for_mutation(&row_query)?.rows().to_vec();
-        if rows.len() != ids.len() {
-            return Err(Error::new(
-                ErrorKind::InvariantViolation,
-                format!(
-                    "selected {} identities resolved to {} canonical object rows",
-                    ids.len(),
-                    rows.len(),
-                ),
-            ));
-        }
-        for row in rows {
-            plan.remove_semantic(
-                persisted.id(),
-                row,
-                crate::plan::MutationAction::ObjectDelete,
-            );
-        }
-        context.bridge_plan_exact(plan)
-    }
-
-    /// Advanced exact-plan construction for query rewrite.
-    #[doc(hidden)]
-    pub fn update_plan<F>(&self, mut rewrite: F) -> Result<Plan>
-    where
-        F: FnMut(E) -> E,
-        E: Clone,
-    {
-        if !self.exact_shape {
-            return Err(Error::new(
-                ErrorKind::InvalidPlan,
-                "partial entity query cannot build a full-row rewrite plan",
-            ));
-        }
-        let values = self.all()?;
-        let mut plan = self.context.plan()?;
-        if let Some(contract) = crate::object::object_contract::<E>()? {
-            plan.register_object_contract(contract);
-        }
-        for old in values {
-            let mut new = rewrite(old.clone());
-            let old_row = self.relation.encode_row(old)?;
-            let new_row = self.relation.encode_row(new.clone())?;
-            let stored_changed = old_row != new_row;
-            if stored_changed {
-                plan.remove(self.relation.id(), old_row);
-            }
-            new.__append_update_relationships(&self.context, &mut plan)?;
-            if stored_changed {
-                plan.insert(self.relation.id(), new_row);
-            }
-        }
-        Ok(plan)
-    }
-}
-
-#[derive(Debug, Clone)]
-pub struct ObjectGroupQuery<E: Object, G: GroupKey<E>> {
-    context: ReadContext,
-    relation: Relation<E>,
-    inner: Query,
-    key: G,
-    error: Option<Error>,
-}
-
-impl<E: Object, G: GroupKey<E>> ObjectGroupQuery<E, G> {
-    #[must_use]
-    pub fn count(self) -> GroupedAggregateQuery<G::Output, usize> {
-        let key_width = self.key.columns().len();
-        let query = self.inner.clone().group_count(
-            self.key.columns(),
-            self.key.equivalences(),
-            count_equivalence_id(),
-        );
-        GroupedAggregateQuery {
-            context: self.context,
-            inner: query,
-            decode: decode_group_count_row::<E, G>,
-            aggregate_column: key_width,
-            ordering: count_ordering_id(),
-            error: self.error,
-        }
-    }
-
-    #[must_use]
-    pub fn sum<F>(self, value: F) -> GroupedAggregateQuery<G::Output, f64>
-    where
-        F: FnOnce(&E::Proxy) -> Field<E, f64>,
-    {
-        let proxy = E::proxy(self.relation.clone());
-        let value = value(&proxy);
-        let error = self.error.or_else(|| {
-            (value.relation_id() != self.relation.id()).then(|| {
-                Error::new(
-                    ErrorKind::InvalidPlan,
-                    "group aggregate field belongs to a different relation handle",
-                )
-            })
-        });
-        let key_width = self.key.columns().len();
-        let query = self.inner.clone().group_exact_f64_sum(
-            self.key.columns(),
-            self.key.equivalences(),
-            value.column(),
-            value.equivalence(),
-        );
-        GroupedAggregateQuery {
-            context: self.context,
-            inner: query,
-            decode: decode_group_sum_row::<E, G>,
-            aggregate_column: key_width,
-            ordering: exact_f64_sum_ordering_id(),
-            error,
-        }
-    }
-}
-
-#[derive(Debug, Clone)]
-pub struct GroupedAggregateQuery<K, A> {
-    context: ReadContext,
-    inner: Query,
-    decode: fn(&crate::Row) -> Result<(K, A)>,
-    aggregate_column: usize,
-    ordering: crate::OrderingId,
-    error: Option<Error>,
-}
-
-impl<K, A> GroupedAggregateQuery<K, A> {
-    #[track_caller]
-    #[must_use]
-    pub fn top(mut self, k: usize) -> Self {
-        self.inner = self.inner.top_k_with_ties(
-            self.aggregate_column,
-            self.ordering,
-            crate::OrderDirection::Descending,
-            k,
-        );
-        self
-    }
-
-    #[track_caller]
-    #[must_use]
-    pub fn bottom(mut self, k: usize) -> Self {
-        self.inner = self.inner.top_k_with_ties(
-            self.aggregate_column,
-            self.ordering,
-            crate::OrderDirection::Ascending,
-            k,
-        );
-        self
-    }
-
-    pub fn all(&self) -> Result<Vec<(K, A)>> {
-        if let Some(error) = &self.error {
-            return Err(error.clone());
-        }
-        self.context
-            .execute(&self.inner)?
-            .rows()
-            .iter()
-            .map(self.decode)
-            .collect()
-    }
-
-    pub fn watch(&self) -> Result<crate::GroupedAggregateWatch<K, A>> {
-        if let Some(error) = &self.error {
-            return Err(error.clone());
-        }
-        crate::GroupedAggregateWatch::new(&self.context, &self.inner, self.decode)
-    }
-
-    #[must_use]
-    pub const fn node_id(&self) -> crate::QueryNodeId {
-        self.inner.node_id()
-    }
-
-    #[must_use]
-    pub fn source(&self) -> crate::QuerySource {
-        self.inner.source()
-    }
-}
-
 pub(crate) fn decode_group_count_row<E: Object, G: GroupKey<E>>(
     row: &crate::Row,
 ) -> Result<(G::Output, usize)> {
@@ -4399,64 +2176,6 @@ pub(crate) fn decode_group_sum_row<E: Object, G: GroupKey<E>>(
         ));
     };
     Ok((G::decode(key)?, f64::from_bits(*bits)))
-}
-
-#[derive(Debug, Clone)]
-pub struct ObjectProjectionQuery<E: Object, P: Projection<E>> {
-    pub(crate) context: ReadContext,
-    pub(crate) inner: TypedQuery<E, P>,
-}
-
-impl<E: Object, P: Projection<E>> ObjectProjectionQuery<E, P> {
-    #[must_use]
-    pub fn distinct(mut self) -> Self {
-        self.inner = self.inner.distinct();
-        self
-    }
-
-    #[must_use]
-    pub const fn node_id(&self) -> crate::QueryNodeId {
-        self.inner.node_id()
-    }
-
-    #[must_use]
-    pub fn source(&self) -> crate::QuerySource {
-        self.inner.source()
-    }
-
-    pub fn watch(&self) -> Result<crate::ProjectionWatch<E, P>> {
-        crate::ProjectionWatch::new(&self.context, &self.inner)
-    }
-
-    pub fn all(&self) -> Result<Vec<P::Output>> {
-        self.inner.all(&self.context)
-    }
-
-    pub fn count(&self) -> Result<usize> {
-        execute_exact_count(&self.context, self.inner.raw().clone())
-    }
-
-    pub fn first_or_none(&self) -> Result<Option<P::Output>> {
-        self.inner.first_or_none(&self.context)
-    }
-
-    pub fn one_or_none(&self) -> Result<Option<P::Output>> {
-        match self.count()? {
-            0 => Ok(None),
-            1 => {
-                let mut values = self.all()?;
-                Ok(values.pop())
-            }
-            count => Err(Error::new(
-                ErrorKind::Cardinality,
-                format!("expected at most one projection, query returned {count}"),
-            )),
-        }
-    }
-
-    pub fn one(&self) -> Result<P::Output> {
-        self.inner.one(&self.context)
-    }
 }
 
 #[doc(hidden)]
@@ -4672,6 +2391,7 @@ macro_rules! cfmd_entity {
         impl $crate::Object for $name {
             type Proxy = $proxy;
             const KEY: &'static str = $key;
+            fn identity_column() -> Option<usize> { Some(0) }
             fn fields() -> Vec<$crate::ObjectFieldSchema> {
                 vec![
                     $crate::ObjectFieldSchema::of::<$crate::Id<$name>>(stringify!($id_field)),
@@ -4686,6 +2406,21 @@ macro_rules! cfmd_entity {
                         stringify!($many_field),
                     ), )*
                 ]
+            }
+            fn __bind_source_relations470(&mut self, reader: &$crate::DetachedReadContext468) -> $crate::Result<()> {
+                let _ = reader;
+                $( self.$ref_field.__bind_source_native470(reader.clone()); )*
+                $( if let Some(reference) = self.$opt_field.as_mut() {
+                    reference.__bind_source_native470(reader.clone());
+                } )*
+                Ok(())
+            }
+            fn __bind_speculative_relations492(&mut self, reader: &$crate::SourceScopedRead488) -> $crate::Result<()> {
+                $( self.$ref_field.__bind_speculative492(reader.clone()); )*
+                $( if let Some(reference) = self.$opt_field.as_mut() {
+                    reference.__bind_speculative492(reader.clone());
+                } )*
+                Ok(())
             }
             fn proxy(relation: $crate::Relation<Self>) -> Self::Proxy {
                 $proxy { inner: $crate::ObjectProxy::__new(relation) }

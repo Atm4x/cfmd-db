@@ -1,0 +1,4 @@
+# MAIN CONT1138
+Canonical source CONT1137. Do not wait for I/H or accumulate MAIN patches.
+
+Continue Query Rewrite: general bilateral multi-origin Difference (right class domain no longer bounded by one role). Reuse the rank-cut suffix law but do not enumerate output-class products. A factorized conditional rank operator or a symbolic quotient over local signatures is needed; guard evaluation must preserve ordered physical coordinates, exact canceled prefix, and net FIFO history. Existing sparse exception trie handles only right-input-bounded class domains. Also optimize general signature interaction and complete any incomplete regression/crash matrices in REPORT.md. Continue typed equivalence and Set/aggregate compositions. No fallback or obsolete edits. Rust 1.100 offline locked, allocator aware. Source-only ZIP, actual checks. PASS653 6/7, zero downtime 13/17; last SQLite CONT1125.

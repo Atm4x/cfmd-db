@@ -49,6 +49,30 @@ impl PhysicalStore {
         source_revision: RevisionId,
     ) -> Result<Vec<DurableArtifactCore>, PhysicalExecutionError> {
         let mut cores = Vec::new();
+        for binding in self.i64_indexes.keys() {
+            let relation = self.installed(binding.relation, binding.layout)?;
+            let keys_by_ordinal = relation.ordered_rows_with_positions().map(|item| {
+                let (_, position) = item?;
+                match native_value_at(&relation.data, binding.key_column, position)? {
+                    Value::I64(value) => Ok(value),
+                    _ => Err(PhysicalExecutionError::PhysicalTypeMismatch),
+                }
+            }).collect::<Result<Vec<_>, _>>()?;
+            cores.push(DurableArtifactCore::I64Index {
+                source_revision,
+                relation: binding.relation,
+                key_column: binding.key_column,
+                equivalence: binding.equivalence,
+                keys_by_ordinal,
+            });
+        }
+        for (_, state) in &self.semantic_quotient_factors {
+            cores.push(state.durable_core_from_source583(source_revision, self)?);
+        }
+        for (binding, state) in &self.semantic_statistics {
+            let relation = self.installed(binding.relation, binding.layout)?;
+            cores.push(state.durable_core_native582(source_revision, relation)?);
+        }
         for (binding, state) in &self.observable_atom_states {
             let relation = self.installed(binding.relation, binding.layout)?;
             cores.push(state.durable_core(source_revision, relation)?);
@@ -504,10 +528,9 @@ impl PhysicalStore {
                     PhysicalExecutionError::MissingRuntimeRelationBinding(*relation),
                 )?;
                 let binding = recovered_semantic_index_binding(*relation, layout, key_parts)?;
-                let relation_state = self.installed(binding.relation, binding.layout)?;
                 let state = MaterializedSemanticQuotientFactorState::build(
                     binding.clone(),
-                    relation_state,
+                    self,
                     context,
                     registry,
                 )?;

@@ -1,0 +1,413 @@
+--- a/crates/kernel-persistent/src/vector.rs
++++ b/crates/kernel-persistent/src/vector.rs
+@@ -124,38 +124,34 @@
+     }
+ 
+     pub fn remove(&mut self, index: usize) -> T {
+-        self.clear_cache();
+         assert!(index < self.len, "persistent vector index out of bounds");
+-
++        self.clear_cache();
+         let removed = self[index].clone();
+         let first_page = index / PAGE_SIZE;
+-        let first_offset = index % PAGE_SIZE;
+         let last_page = (self.len - 1) / PAGE_SIZE;
+-
+-        for page_index in first_page..=last_page {
+-            let mut page = self
+-                .page(page_index)
+-                .expect("existing persistent page")
+-                .clone();
+-            if page_index == first_page {
+-                page.remove(first_offset);
+-            } else {
+-                page.remove(0);
++        let last_page_is_singleton = self.len % PAGE_SIZE == 1;
++        let shifted_end = if last_page_is_singleton {
++            last_page.checked_sub(1)
++        } else {
++            Some(last_page)
++        };
++        if let Some(end) = shifted_end {
++            for page_index in first_page..=end {
++                let successor = (page_index < last_page).then(|| {
++                    self.page(page_index + 1)
++                        .and_then(|page| page.first())
++                        .expect("successor persistent page")
++                        .clone()
++                });
++                let page = mutable_page(&mut self.root, self.levels, page_index);
++                page.remove(if page_index == first_page { index % PAGE_SIZE } else { 0 });
++                if let Some(value) = successor {
++                    page.push(value);
++                }
+             }
+-            if page_index < last_page {
+-                let successor = self
+-                    .page(page_index + 1)
+-                    .and_then(|next| next.first())
+-                    .expect("successor persistent page")
+-                    .clone();
+-                page.push(successor);
+-            }
+-            self.root = set_page(
+-                &self.root,
+-                self.levels,
+-                page_index,
+-                (!page.is_empty()).then_some(page),
+-            );
++        }
++        if last_page_is_singleton {
++            prune_suffix(&mut self.root, self.levels, last_page);
+         }
+         self.len -= 1;
+         removed
+@@ -170,60 +166,34 @@
+             return;
+         }
+         self.clear_cache();
+-
+-        let left_page_index = left / PAGE_SIZE;
+-        let right_page_index = right / PAGE_SIZE;
+-        let left_offset = left % PAGE_SIZE;
+-        let right_offset = right % PAGE_SIZE;
+-        if left_page_index == right_page_index {
+-            let mut page = self
+-                .page(left_page_index)
+-                .expect("existing persistent page")
+-                .clone();
+-            page.swap(left_offset, right_offset);
+-            self.root = set_page(&self.root, self.levels, left_page_index, Some(page));
+-            return;
++        if left / PAGE_SIZE == right / PAGE_SIZE {
++            mutable_page(&mut self.root, self.levels, left / PAGE_SIZE)
++                .swap(left % PAGE_SIZE, right % PAGE_SIZE);
++        } else {
++            let left_value = self[left].clone();
++            let right_value = self[right].clone();
++            self.set(left, right_value);
++            self.set(right, left_value);
+         }
+-
+-        let mut left_page = self
+-            .page(left_page_index)
+-            .expect("existing persistent page")
+-            .clone();
+-        let mut right_page = self
+-            .page(right_page_index)
+-            .expect("existing persistent page")
+-            .clone();
+-        std::mem::swap(&mut left_page[left_offset], &mut right_page[right_offset]);
+-        self.root = set_page(&self.root, self.levels, left_page_index, Some(left_page));
+-        self.root = set_page(&self.root, self.levels, right_page_index, Some(right_page));
+     }
+ 
+     pub fn swap_remove(&mut self, index: usize) -> T {
+-        self.clear_cache();
+         assert!(index < self.len, "persistent vector index out of bounds");
+         let last_index = self.len - 1;
+         if index == last_index {
+             return self.pop_last();
+         }
+-
++        self.clear_cache();
+         let removed = self[index].clone();
+-        let page_index = index / PAGE_SIZE;
+-        let last_page_index = last_index / PAGE_SIZE;
+-        if page_index == last_page_index {
+-            let mut page = self
+-                .page(page_index)
+-                .expect("existing persistent page")
+-                .clone();
+-            let last = page.pop().expect("non-empty persistent page");
+-            page[index % PAGE_SIZE] = last;
+-            self.root = set_page(&self.root, self.levels, page_index, Some(page));
++        if index / PAGE_SIZE == last_index / PAGE_SIZE {
++            mutable_page(&mut self.root, self.levels, index / PAGE_SIZE)
++                .swap_remove(index % PAGE_SIZE);
+             self.len -= 1;
+-            return removed;
++        } else {
++            let last = self[last_index].clone();
++            self.set(index, last);
++            self.pop_last();
+         }
+-
+-        let last = self[last_index].clone();
+-        self.set(index, last);
+-        self.pop_last();
+         removed
+     }
+ 
+@@ -253,13 +223,9 @@
+         self.clear_cache();
+         if !self.len.is_multiple_of(PAGE_SIZE) {
+             let page_index = self.len / PAGE_SIZE;
+-            let mut page = self
+-                .page(page_index)
+-                .expect("existing persistent page")
+-                .clone();
+-            let added = (PAGE_SIZE - page.len()).min(new_len - self.len);
+-            page.extend((0..added).map(|_| f()));
+-            self.root = set_page(&self.root, self.levels, page_index, Some(page));
++            let added = (PAGE_SIZE - self.len % PAGE_SIZE).min(new_len - self.len);
++            let appended: Vec<T> = (0..added).map(|_| f()).collect();
++            mutable_page(&mut self.root, self.levels, page_index).extend(appended);
+             self.len += added;
+         }
+ 
+@@ -286,45 +252,42 @@
+         }
+         self.clear_cache();
+         if new_len == 0 {
+-            self.root = Arc::new(Node::Branch(vec![None; BRANCH]));
++            if let Some(Node::Branch(children)) = Arc::get_mut(&mut self.root) {
++                for child in children.iter_mut() {
++                    *child = None;
++                }
++            } else {
++                self.root = Arc::new(Node::Branch(vec![None; BRANCH]));
++            }
+             self.levels = 1;
+             self.len = 0;
+             return;
+         }
+-
+-        let old_last_page = (self.len - 1) / PAGE_SIZE;
+-        let kept_last_page = (new_len - 1) / PAGE_SIZE;
+-        let kept_tail_len = new_len % PAGE_SIZE;
+-        if kept_tail_len != 0 {
+-            let mut page = self
+-                .page(kept_last_page)
+-                .expect("existing persistent page")
+-                .clone();
+-            page.truncate(kept_tail_len);
+-            self.root = set_page(&self.root, self.levels, kept_last_page, Some(page));
++        let retained_pages = new_len.div_ceil(PAGE_SIZE);
++        if new_len % PAGE_SIZE != 0 {
++            mutable_page(&mut self.root, self.levels, retained_pages - 1)
++                .truncate(new_len % PAGE_SIZE);
+         }
+-        for page_index in kept_last_page + 1..=old_last_page {
+-            self.root = set_page(&self.root, self.levels, page_index, None);
++        if retained_pages < self.len.div_ceil(PAGE_SIZE) {
++            prune_suffix(&mut self.root, self.levels, retained_pages);
+         }
+         self.len = new_len;
+     }
+ 
+     fn pop_last(&mut self) -> T {
+-        self.clear_cache();
+         assert!(self.len > 0, "cannot pop empty persistent vector");
++        self.clear_cache();
+         let last_index = self.len - 1;
+         let page_index = last_index / PAGE_SIZE;
+-        let mut page = self
+-            .page(page_index)
+-            .expect("existing persistent page")
+-            .clone();
+-        let value = page.pop().expect("non-empty persistent page");
+-        self.root = set_page(
+-            &self.root,
+-            self.levels,
+-            page_index,
+-            (!page.is_empty()).then_some(page),
+-        );
++        let value = if last_index % PAGE_SIZE == 0 {
++            let last = self[last_index].clone();
++            prune_suffix(&mut self.root, self.levels, page_index);
++            last
++        } else {
++            mutable_page(&mut self.root, self.levels, page_index)
++                .pop()
++                .expect("non-empty persistent page")
++        };
+         self.len -= 1;
+         value
+     }
+@@ -915,31 +878,90 @@
+     }
+ }
+ 
+-fn set_page<T>(
+-    node: &Arc<Node<T>>,
++/// Provides an exclusive leaf with the same COW rules as indexed mutation.
++fn mutable_page<T: Clone>(
++    node: &mut Arc<Node<T>>,
+     levels: usize,
+     page_index: usize,
+-    page: Option<Vec<T>>,
+-) -> Arc<Node<T>> {
+-    let Node::Branch(existing) = node.as_ref() else {
++) -> &mut Vec<T> {
++    mutable_page_path(node, levels, page_index, true)
++}
++
++fn mutable_page_path<T: Clone>(
++    node: &mut Arc<Node<T>>,
++    levels: usize,
++    page_index: usize,
++    at_root: bool,
++) -> &mut Vec<T> {
++    if Arc::strong_count(node) > 1 {
++        if at_root {
++            diagnostics::vec_root_cow();
++        } else {
++            diagnostics::vec_child_cow();
++        }
++    }
++    let Node::Branch(children) = Arc::make_mut(node) else {
+         unreachable!("persistent vector root must be a branch")
+     };
+-    let mut children = existing.clone();
+     let divisor = page_capacity(levels.saturating_sub(1));
+     let child_index = (page_index / divisor) % BRANCH;
++    let child = children[child_index]
++        .as_mut()
++        .expect("existing persistent page path");
+     if levels == 1 {
+-        children[child_index] = page.map(|page| {
+-            diagnostics::vec_leaf_node_allocated();
+-            Arc::new(Node::Leaf(page))
+-        });
++        if Arc::strong_count(child) > 1 {
++            diagnostics::vec_child_cow();
++        }
++        let Node::Leaf(values) = Arc::make_mut(child) else {
++            unreachable!("persistent vector leaf must be terminal")
++        };
++        values
+     } else {
+-        let child = children[child_index]
+-            .clone()
+-            .unwrap_or_else(|| Arc::new(Node::Branch(vec![None; BRANCH])));
+-        children[child_index] = Some(set_page(&child, levels - 1, page_index % divisor, page));
++        mutable_page_path(child, levels - 1, page_index % divisor, false)
++    }
++}
++
++/// Drops an entire suffix of radix leaves in one depth-bounded traversal.
++/// Whole subtrees are detached, while a shared boundary path is COW-copied.
++fn prune_suffix<T: Clone>(
++    node: &mut Arc<Node<T>>,
++    levels: usize,
++    first_removed_page: usize,
++) {
++    prune_suffix_path(node, levels, first_removed_page, true);
++}
++
++fn prune_suffix_path<T: Clone>(
++    node: &mut Arc<Node<T>>,
++    levels: usize,
++    first_removed_page: usize,
++    at_root: bool,
++) {
++    if first_removed_page >= page_capacity(levels) {
++        return;
++    }
++    if Arc::strong_count(node) > 1 {
++        if at_root {
++            diagnostics::vec_root_cow();
++        } else {
++            diagnostics::vec_child_cow();
++        }
++    }
++    let Node::Branch(children) = Arc::make_mut(node) else {
++        unreachable!("persistent vector radix node must be a branch")
++    };
++    let divisor = page_capacity(levels.saturating_sub(1));
++    let boundary = first_removed_page / divisor;
++    let remainder = first_removed_page % divisor;
++    if remainder != 0 && levels > 1 {
++        if let Some(child) = children[boundary].as_mut() {
++            prune_suffix_path(child, levels - 1, remainder, false);
++        }
++    }
++    let discard_from = boundary + usize::from(remainder != 0);
++    for child in children.iter_mut().skip(discard_from) {
++        *child = None;
+     }
+-    diagnostics::vec_branch_node_allocated();
+-    Arc::new(Node::Branch(children))
+ }
+ 
+ #[cfg(test)]
+@@ -1048,3 +1070,78 @@
+         assert_eq!(original.as_slice().len(), 255);
+     }
+ }
++
++#[cfg(test)]
++mod stage21_suffix_prune_tests {
++    use super::{PersistentVecStorage, leaf_arc};
++    use std::sync::Arc;
++
++    #[test]
++    fn exclusive_leaf_updates_preserve_addresses_and_snapshots() {
++        let mut values = PersistentVecStorage::<usize, 8>::from_vec((0..90).collect());
++        let root_ptr = Arc::as_ptr(&values.root);
++        let leaf_ptr = Arc::as_ptr(leaf_arc(&values.root, values.levels, 0).unwrap());
++        values.swap(1, 2);
++        values.swap_remove(7);
++        assert_eq!(root_ptr, Arc::as_ptr(&values.root));
++        assert_eq!(leaf_ptr, Arc::as_ptr(leaf_arc(&values.root, values.levels, 0).unwrap()));
++        let snapshot = values.clone();
++        values.swap(1, 33);
++        assert_eq!(snapshot[1], 2);
++        assert_eq!(snapshot[33], 33);
++        assert!(values.shares_page_with(&snapshot, 72));
++        assert!(!values.shares_page_with(&snapshot, 1));
++        assert!(!values.shares_page_with(&snapshot, 33));
++    }
++
++    #[test]
++    fn bulk_suffix_prune_preserves_shared_roots_across_radix_levels() {
++        let mut values = PersistentVecStorage::<usize, 8>::from_vec((0..9_000).collect());
++        let original = values.clone();
++        let root_ptr = Arc::as_ptr(&values.root);
++        values.resize(255, 9_999);
++        assert_eq!(values.len(), 255);
++        assert_eq!(original.len(), 9_000);
++        assert_eq!(original[8_999], 8_999);
++        assert_eq!(values[254], 254);
++        assert!(values.is_exact_prefix_of(&original));
++        assert!(values.shares_page_with(&original, 0));
++        values.resize(8_400, 7_777);
++        assert_eq!(values[8_399], 7_777);
++        assert_eq!(original[8_399], 8_399);
++        let lone_root = Arc::as_ptr(&values.root);
++        values.resize(8_193, 0);
++        assert_eq!(lone_root, Arc::as_ptr(&values.root));
++        assert_ne!(root_ptr, Arc::as_ptr(&values.root));
++        assert_eq!(values[8_192], 7_777);
++    }
++
++    #[test]
++    fn mixed_removals_crossing_pages_agree_with_dense_oracle() {
++        for initial in [1, 7, 8, 9, 31, 64, 65, 255, 256, 257, 513, 8193] {
++            let mut actual = PersistentVecStorage::<usize, 8>::from_vec((0..initial).collect());
++            let initial_snapshot = actual.clone();
++            let mut oracle: Vec<usize> = (0..initial).collect();
++            for step in 0..initial.min(72) {
++                let index = (step * 73 + 5) % oracle.len();
++                match step % 4 {
++                    0 => assert_eq!(actual.remove(index), oracle.remove(index)),
++                    1 => assert_eq!(actual.swap_remove(index), oracle.swap_remove(index)),
++                    2 => {
++                        let other = (step * 17 + 7) % oracle.len();
++                        actual.swap(index, other);
++                        oracle.swap(index, other);
++                        assert_eq!(actual.pop(), oracle.pop());
++                    }
++                    _ => {
++                        actual.resize(oracle.len() - 1, 0);
++                        oracle.pop();
++                    }
++                }
++                assert_eq!(actual.iter().copied().collect::<Vec<_>>(), oracle);
++                assert_eq!(initial_snapshot.len(), initial);
++                assert_eq!(initial_snapshot[initial - 1], initial - 1);
++            }
++        }
++    }
++}

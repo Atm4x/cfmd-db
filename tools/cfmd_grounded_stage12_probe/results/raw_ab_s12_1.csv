@@ -1,0 +1,4 @@
+scenario,n,old_p50_ns,new_p50_ns,old_p95_ns,new_p95_ns,old_allocs,new_allocs,old_bytes,new_bytes,old_peak,new_peak
+sparse_8,8192,29613,20965,59838,32597,0,0,0,0,0,0
+sparse_16,16384,18117,126618,220971,271345,0,0,0,0,0,0
+sparse_8,32768,11521,80333,410556,667317,0,0,0,0,0,0

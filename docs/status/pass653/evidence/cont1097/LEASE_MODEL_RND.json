@@ -1,0 +1,7 @@
+{
+  "status": "PASS isolated finite atomic-transition model, not production",
+  "command": "rustc --edition=2024 -O lease_model1093.rs; ./lease_model1093",
+  "output": "states=2204 transitions=5598 terminal=52 parked_publication=95 positive_publication=159 DAG=true all_reach_terminal=true\nabort-charged=369\ncancel=1157\ncharge=123\ncharge-after-release=190\ncommit-after-release=190\ncommit-charged=369\nenqueue=1054\nfence=272\npark-for-ready=95\npark-oversize=257\npublish=272\nready=395\nstale-or-no-effect=380\nvalidate-head=475\nPASS finite abstract one-lease model only\n",
+  "source_sha256": "8c9a2d7b94f337389ce3f9b9482488e78d3c607784f13caf9034ec8e70dfa7e2",
+  "binary_sha256": "bfc028c7aa54e2e313b1f034735e9de6576e234f61ce04d6d6d9cee8d7afced0"
+}

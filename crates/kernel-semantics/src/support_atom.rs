@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use kernel_persistent::{PersistentOrdMap, PersistentOrdSet};
 use kernel_types::{EqClassId, RevisionObservableId, SemanticRevision};
@@ -379,6 +379,154 @@ impl<RowId: Ord + Clone> SemanticSupportFabric<RowId> {
             row_to_atom: PersistentOrdMap::default(),
             inverse: vec![PersistentOrdMap::default(); arity],
         }
+    }
+
+    /// Builds a complete fabric without repeatedly path-copying persistent
+    /// maps for every recovered row. Atom ids preserve first-occurrence order,
+    /// matching repeated `insert` construction over the same row stream.
+    pub fn from_rows_bulk(
+        revision: SemanticRevision,
+        arity: usize,
+        rows: Vec<(RowId, Vec<EqClassId>)>,
+    ) -> Result<Self, SemanticSupportFabricError<RowId>> {
+        Self::from_rows_bulk_iter(revision, arity, rows)
+    }
+
+    /// Builds the same semantic partition from a contiguous row-major class matrix.
+    /// Reuses the existing authority and preserves first-occurrence atom numbering
+    /// without allocating a separate signature vector for every physical row.
+    pub fn from_rows_bulk_flat(
+        revision: SemanticRevision,
+        arity: usize,
+        rows: Vec<RowId>,
+        classes: Vec<EqClassId>,
+    ) -> Result<Self, SemanticSupportFabricError<RowId>> {
+        let expected = rows.len().checked_mul(arity)
+            .ok_or(SemanticSupportFabricError::ArityMismatch {
+                expected: arity, actual: usize::MAX,
+            })?;
+        if expected != classes.len() {
+            return Err(SemanticSupportFabricError::ArityMismatch {
+                expected, actual: classes.len(),
+            });
+        }
+        if arity == 0 {
+            return Self::from_rows_bulk_iter(
+                revision, arity, rows.into_iter().map(|row| (row, &[][..])),
+            );
+        }
+        Self::from_rows_bulk_iter(
+            revision, arity, rows.into_iter().zip(classes.chunks_exact(arity)),
+        )
+    }
+
+    fn from_rows_bulk_iter<I, S>(
+        revision: SemanticRevision,
+        arity: usize,
+        rows: I,
+    ) -> Result<Self, SemanticSupportFabricError<RowId>>
+    where
+        I: IntoIterator<Item = (RowId, S)>,
+        S: AsRef<[EqClassId]>,
+    {
+        let mut signature_ids = HashMap::<Vec<EqClassId>, SemanticSupportAtomId>::new();
+        let mut atom_rows =
+            BTreeMap::<SemanticSupportAtomId, (Vec<EqClassId>, Vec<RowId>)>::new();
+        let mut row_to_atom = Vec::<(RowId, SemanticSupportAtomId)>::new();
+        let mut inverse =
+            vec![BTreeMap::<EqClassId, BTreeSet<SemanticSupportAtomId>>::new(); arity];
+        let mut next_atom = 1u64;
+
+        for (row, signature) in rows {
+            let signature = signature.as_ref();
+            if signature.len() != arity {
+                let mut seen = BTreeSet::new();
+                for (previous_row, _) in &row_to_atom {
+                    if !seen.insert(previous_row) {
+                        return Err(SemanticSupportFabricError::DuplicateRow(
+                            (*previous_row).clone(),
+                        ));
+                    }
+                }
+                return Err(SemanticSupportFabricError::ArityMismatch {
+                    expected: arity,
+                    actual: signature.len(),
+                });
+            }
+            let atom_id = if let Some(atom_id) = signature_ids.get(signature).copied() {
+                atom_id
+            } else {
+                let atom_id = SemanticSupportAtomId(next_atom);
+                next_atom = next_atom
+                    .checked_add(1)
+                    .ok_or(SemanticSupportFabricError::AtomIdExhausted)?;
+                for (slot, class) in signature.iter().copied().enumerate() {
+                    inverse[slot].entry(class).or_default().insert(atom_id);
+                }
+                signature_ids.insert(signature.to_vec(), atom_id);
+                atom_rows.insert(atom_id, (signature.to_vec(), Vec::new()));
+                atom_id
+            };
+            atom_rows
+                .get_mut(&atom_id)
+                .expect("newly assigned semantic support atom exists")
+                .1
+                .push(row.clone());
+            row_to_atom.push((row, atom_id));
+        }
+
+        row_to_atom.sort_unstable_by(|left, right| left.0.cmp(&right.0));
+        if let Some((row, _)) = row_to_atom.windows(2).find_map(|window| {
+            (window[0].0 == window[1].0).then_some(&window[1])
+        }) {
+            return Err(SemanticSupportFabricError::DuplicateRow(row.clone()));
+        }
+        let row_to_atom = PersistentOrdMap::from_sorted_unique_owned(row_to_atom)
+            .expect("duplicate row IDs were rejected before freeze");
+        let mut ordered_signatures = signature_ids.into_iter().collect::<Vec<_>>();
+        ordered_signatures.sort_unstable_by(|left, right| left.0.cmp(&right.0));
+        let signature_to_atom =
+            PersistentOrdMap::from_sorted_unique_owned(ordered_signatures)
+                .expect("temporary signature lookup contains unique keys");
+        let atoms = PersistentOrdMap::from_sorted_unique_owned(
+            atom_rows
+                .into_iter()
+                .map(|(id, (signature, mut rows))| {
+                    rows.sort_unstable();
+                    let rows = PersistentOrdSet::from_sorted_unique(rows)
+                        .expect("the row-to-atom directory rejects duplicates");
+                    (id, SemanticSupportAtom { signature, rows })
+                })
+                .collect(),
+        )
+        .expect("BTreeMap entries are sorted and unique");
+        let inverse = inverse
+            .into_iter()
+            .map(|classes| {
+                PersistentOrdMap::from_sorted_unique_owned(
+                    classes
+                        .into_iter()
+                        .map(|(class, atoms)| {
+                            let atoms =
+                                PersistentOrdSet::from_sorted_unique(atoms.into_iter().collect())
+                                    .expect("BTreeSet atom ids are sorted and unique");
+                            (class, atoms)
+                        })
+                        .collect(),
+                )
+                .expect("BTreeMap entries are sorted and unique")
+            })
+            .collect();
+
+        Ok(Self {
+            revision,
+            arity,
+            next_atom,
+            signature_to_atom,
+            atoms,
+            row_to_atom,
+            inverse,
+        })
     }
 
     #[must_use]
@@ -770,6 +918,100 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "CONT889 isolated Release A/B for fabric construction"]
+    fn cont889_fabric_flat_release_ab() {
+        use std::hint::black_box;
+        use std::time::Instant;
+
+        fn median(mut values: Vec<f64>) -> f64 {
+            values.sort_by(f64::total_cmp);
+            values[values.len() / 2]
+        }
+        let (context, _, _, _) = fixture();
+        for (count, arity, distinct) in [
+            (8192usize, 1usize, 32usize),
+            (8192, 1, 8192),
+            (8192, 4, 32),
+            (32768, 1, 32),
+        ] {
+            let source = (0..count)
+                .map(|i| (i as u64 + 1, (0..arity)
+                    .map(|slot| EqClassId::new(u128::from((i % distinct + slot * 100_003 + 1) as u64)))
+                    .collect::<Vec<_>>()))
+                .collect::<Vec<_>>();
+            let flat_rows = source.iter().map(|(id, _)| *id).collect::<Vec<_>>();
+            let flat_classes = source.iter().flat_map(|(_, signature)| signature.iter().copied())
+                .collect::<Vec<_>>();
+            let mut old = Vec::new();
+            let mut new = Vec::new();
+            for iteration in 0..9 {
+                for flat_first in [iteration % 2 == 0, iteration % 2 != 0] {
+                    let start = Instant::now();
+                    if flat_first {
+                        let fabric = SemanticSupportFabric::from_rows_bulk_flat(
+                            context.revision(), arity, flat_rows.clone(), flat_classes.clone(),
+                        ).unwrap();
+                        black_box(fabric.row_count());
+                        new.push(start.elapsed().as_secs_f64() * 1_000_000.0);
+                    } else {
+                        let fabric = SemanticSupportFabric::from_rows_bulk(
+                            context.revision(), arity, source.clone(),
+                        ).unwrap();
+                        black_box(fabric.row_count());
+                        old.push(start.elapsed().as_secs_f64() * 1_000_000.0);
+                    }
+                }
+            }
+            let left = median(old);
+            let right = median(new);
+            println!("CONT889_FABRIC rows={count} arity={arity} distinct={distinct} legacy_us={left:.3} flat_us={right:.3} speedup={:.3}",left/right);
+        }
+    }
+
+    #[test]
+    fn cont889_flat_bulk_matches_legacy_full_fabric_across_bag_and_arity() {
+        let (context, _, _, _) = fixture();
+        for arity in [0usize, 1, 2, 4, 16] {
+            for rows in [0usize, 1, 2, 97, 1_024] {
+                let original = (0..rows)
+                    .map(|position| {
+                        let signature = (0..arity)
+                            .map(|slot| EqClassId::new(u128::from((position % 7 + slot * 17 + 1) as u64)))
+                            .collect::<Vec<_>>();
+                        (position as u64 * 2 + 1, signature)
+                    })
+                    .collect::<Vec<_>>();
+                let original_fabric = SemanticSupportFabric::from_rows_bulk(
+                    context.revision(), arity, original.clone(),
+                ).unwrap();
+                let row_ids = original.iter().map(|(row, _)| *row).collect();
+                let classes = original.into_iter().flat_map(|(_, signature)| signature).collect();
+                let flat_fabric = SemanticSupportFabric::from_rows_bulk_flat(
+                    context.revision(), arity, row_ids, classes,
+                ).unwrap();
+                assert_eq!(original_fabric, flat_fabric, "arity={arity} rows={rows}");
+            }
+        }
+    }
+
+    #[test]
+    fn cont889_flat_bulk_rejects_malformed_matrix_and_duplicate_rows() {
+        let (context, _, _, _) = fixture();
+        assert!(matches!(
+            SemanticSupportFabric::from_rows_bulk_flat(
+                context.revision(), 2, vec![1u64, 2], vec![EqClassId::new(1)],
+            ),
+            Err(SemanticSupportFabricError::ArityMismatch { .. })
+        ));
+        assert!(matches!(
+            SemanticSupportFabric::from_rows_bulk_flat(
+                context.revision(), 1, vec![1u64, 1], vec![EqClassId::new(1), EqClassId::new(1)],
+            ),
+            Err(SemanticSupportFabricError::DuplicateRow(1))
+        ));
+    }
+
+    #[test]
     fn support_atoms_are_product_classes_and_factor_projected_fibers() {
         let (context, registry, left_eq, right_eq) = fixture();
         let mut catalog = RevisionObservableCatalog::new(&context).unwrap();
@@ -982,6 +1224,154 @@ mod tests {
         assert_eq!(fabric.remove(&4_u64).unwrap(), vec![left_a, right_x]);
         assert_eq!(fabric.atom_count(), 2);
         assert!(fabric.joint_fiber(&[left_a, right_x]).is_none());
+    }
+
+    #[test]
+    fn cont892_bulk_permuted_rows_and_snapshot_match_incremental_authority() {
+        let (context, _, _, _) = fixture();
+        for arity in [0usize, 1, 4] {
+            for distinct in [1usize, 13, 4096] {
+                let rows = (0..4096usize)
+                    .map(|ordinal| {
+                        let physical = ((ordinal * 353) % 4096) as u64;
+                        let classes = (0..arity)
+                            .map(|slot| EqClassId::new((1 + (ordinal % distinct) * arity + slot) as u128))
+                            .collect::<Vec<_>>();
+                        (physical, classes)
+                    })
+                    .collect::<Vec<_>>();
+                let mut reference = SemanticSupportFabric::new(context.revision(), arity);
+                for (row, classes) in &rows {
+                    reference.insert(*row, classes).unwrap();
+                }
+                let flat = SemanticSupportFabric::from_rows_bulk_flat(
+                    context.revision(), arity,
+                    rows.iter().map(|(row, _)| *row).collect(),
+                    rows.iter().flat_map(|(_, classes)| classes.iter().copied()).collect(),
+                ).unwrap();
+                assert_eq!(flat, reference, "arity={arity} distinct={distinct}");
+                let pinned = flat.clone();
+                let mut mutated = flat;
+                for (row, _) in rows.iter().take(16) {
+                    assert_eq!(mutated.remove(row).unwrap(), reference.remove(row).unwrap());
+                }
+                assert_ne!(mutated.row_count(), pinned.row_count());
+                assert_eq!(pinned.row_count(), 4096);
+            }
+        }
+    }
+
+    #[test]
+    fn cont893_bulk_error_precedence_matches_streaming_validation() {
+        let (context, _, _, _) = fixture();
+        let class = EqClassId::new(893_001);
+        let duplicate_first = vec![
+            (9_u64, vec![class]),
+            (9, vec![class]),
+            (17, vec![class, class]),
+        ];
+        assert!(matches!(
+            SemanticSupportFabric::from_rows_bulk(context.revision(), 1, duplicate_first),
+            Err(SemanticSupportFabricError::DuplicateRow(9))
+        ));
+        let arity_first = vec![
+            (9_u64, vec![class]),
+            (9, vec![class, class]),
+            (9, vec![class]),
+        ];
+        assert!(matches!(
+            SemanticSupportFabric::from_rows_bulk(context.revision(), 1, arity_first),
+            Err(SemanticSupportFabricError::ArityMismatch { expected: 1, actual: 2 })
+        ));
+    }
+
+    #[test]
+    fn semantic_support_fabric_bulk_build_matches_incremental_insert_exactly() {
+        let (context, _, _, _) = fixture();
+        let classes = [
+            EqClassId::new(30_001),
+            EqClassId::new(30_002),
+            EqClassId::new(40_001),
+            EqClassId::new(40_002),
+        ];
+        let rows = (0..4096_u64)
+            .map(|row| {
+                let signature = vec![
+                    classes[usize::try_from(row).expect("test row fits usize") & 1],
+                    classes[2 + ((usize::try_from(row).expect("test row fits usize") / 3) & 1)],
+                ];
+                (row, signature)
+            })
+            .collect::<Vec<_>>();
+
+        let mut incremental = SemanticSupportFabric::new(context.revision(), 2);
+        for (row, signature) in &rows {
+            incremental.insert(*row, signature).unwrap();
+        }
+        let bulk = SemanticSupportFabric::from_rows_bulk(context.revision(), 2, rows).unwrap();
+
+        assert_eq!(bulk, incremental);
+        assert_eq!(
+            bulk.projected_class_count(),
+            incremental.projected_class_count()
+        );
+        assert_eq!(
+            bulk.projection_atom_reference_count(),
+            incremental.projection_atom_reference_count()
+        );
+    }
+
+    #[test]
+    fn semantic_support_fabric_bulk_preserves_first_unused_and_rejects_invalid_inputs() {
+        let (context, _, _, _) = fixture();
+        let class_a = EqClassId::new(50_001);
+        let class_b = EqClassId::new(50_002);
+        let rows = vec![
+            (9_u64, vec![class_a]),
+            (2, vec![class_b]),
+            (7, vec![class_a]),
+        ];
+        let mut reference = SemanticSupportFabric::new(context.revision(), 1);
+        for (row, signature) in &rows {
+            reference.insert(*row, signature).unwrap();
+        }
+        let mut bulk = SemanticSupportFabric::from_rows_bulk(context.revision(), 1, rows).unwrap();
+        let retained = bulk.clone();
+        assert_eq!(bulk, reference);
+        assert_eq!(
+            bulk.remove(&9_u64).unwrap(),
+            reference.remove(&9_u64).unwrap()
+        );
+        assert_eq!(bulk, reference);
+        assert_eq!(
+            bulk.remove(&7_u64).unwrap(),
+            reference.remove(&7_u64).unwrap()
+        );
+        assert_eq!(bulk, reference);
+        bulk.insert(11, &[class_a]).unwrap();
+        reference.insert(11, &[class_a]).unwrap();
+        assert_eq!(bulk, reference);
+        assert_eq!(retained.row_count(), 3);
+
+        assert!(matches!(
+            SemanticSupportFabric::from_rows_bulk(
+                context.revision(),
+                1,
+                vec![(1_u64, vec![class_a]), (1, vec![class_b])]
+            ),
+            Err(SemanticSupportFabricError::DuplicateRow(1))
+        ));
+        assert!(matches!(
+            SemanticSupportFabric::from_rows_bulk(
+                context.revision(),
+                1,
+                vec![(1_u64, vec![class_a, class_b])]
+            ),
+            Err(SemanticSupportFabricError::ArityMismatch {
+                expected: 1,
+                actual: 2
+            })
+        ));
     }
 
     #[test]

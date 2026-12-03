@@ -9,5 +9,10 @@ license.workspace = true
 cfmd-runtime = { path = "../cfmd-runtime" }
 cfmd-protocol = { path = "../cfmd-protocol" }
 
+[dev-dependencies]
+kernel-auth = { path = "../kernel-auth" }
+kernel-durability = { path = "../kernel-durability" }
+ed25519-dalek = { version = "=3.0.0", default-features = false, features = ["zeroize"] }
+
 [lints]
 workspace = true

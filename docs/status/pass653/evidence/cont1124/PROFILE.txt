@@ -1,0 +1,32 @@
+hot-group:
+total runtime: 16.66s.
+calls to allocation functions: 3171215 (190371/s)
+temporary memory allocations: 219103 (13153/s)
+peak heap memory consumption: 10.27M
+peak RSS (including heaptrack overhead): 107.13M
+total memory leaked: 964B
+
+  4.40    0.013536           6      2198           fdatasync
+  0.52    0.001591          13       115           fsync
+
+bag-large:
+total runtime: 10.58s.
+calls to allocation functions: 3029318 (286297/s)
+temporary memory allocations: 120383 (11377/s)
+peak heap memory consumption: 16.30M
+peak RSS (including heaptrack overhead): 107.33M
+total memory leaked: 964B
+
+  1.14    0.001524          23        66           fsync
+  0.07    0.000099           4        22           fdatasync
+
+baseline-bag-large:
+total runtime: 11.26s.
+calls to allocation functions: 3074374 (272938/s)
+temporary memory allocations: 120374 (10686/s)
+peak heap memory consumption: 16.30M
+peak RSS (including heaptrack overhead): 106.81M
+total memory leaked: 964B
+
+  0.36    0.000409          18        22           fdatasync
+  0.32    0.000371           5        66           fsync

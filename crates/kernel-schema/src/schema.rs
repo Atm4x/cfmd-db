@@ -1,34 +1,76 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 use kernel_types::{SchemaRevisionId, SemanticId};
 
 use crate::{
-    CapabilityDef, ExactAggregateMeasureExpr, FieldDef, FieldRule, ModelRuleExpr,
+    CapabilityDef, ExactAggregateMeasureExpr, FieldDef, FieldRule, ModelRuleExpr, ObjectDef,
     OwnedRelationshipDef, PermissionCoordinate, RelationDef, RelationSemantics, RuleValueExpr,
     SchemaAccess, SemanticRuleExpr, SemanticRuleTypeError, StructuralEquivalenceDef,
     StructuralOrderingDef, SubtypeClosure, Symbol, TypeError, TypeExpr,
 };
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct Schema {
     pub revision: SchemaRevisionId,
-    symbols: BTreeMap<SemanticId, Symbol>,
-    types: BTreeMap<SemanticId, TypeExpr>,
-    capabilities: BTreeMap<SemanticId, CapabilityDef>,
-    access: SchemaAccess,
-    fields: BTreeMap<SemanticId, FieldDef>,
-    field_rules: BTreeMap<SemanticId, Vec<FieldRule>>,
-    relation_column_rules: BTreeMap<(SemanticId, SemanticId), Vec<FieldRule>>,
-    entity_rules: BTreeMap<SemanticId, Vec<SemanticRuleExpr>>,
-    model_rules: Vec<ModelRuleExpr>,
-    relation_column_ids: BTreeMap<SemanticId, Vec<SemanticId>>,
-    relations: BTreeMap<SemanticId, RelationDef>,
-    owned_relationships: BTreeMap<SemanticId, OwnedRelationshipDef>,
-    structural_equivalences: BTreeMap<SemanticId, StructuralEquivalenceDef>,
-    structural_orderings: BTreeMap<SemanticId, StructuralOrderingDef>,
-    inclusions: BTreeSet<(SemanticId, SemanticId)>,
-    subtype_closure: SubtypeClosure,
+    symbols: Arc<BTreeMap<SemanticId, Symbol>>,
+    types: Arc<BTreeMap<SemanticId, TypeExpr>>,
+    capabilities: Arc<BTreeMap<SemanticId, CapabilityDef>>,
+    access: Arc<SchemaAccess>,
+    fields: Arc<BTreeMap<SemanticId, FieldDef>>,
+    field_rules: Arc<BTreeMap<SemanticId, Vec<FieldRule>>>,
+    relation_column_rules: Arc<BTreeMap<(SemanticId, SemanticId), Vec<FieldRule>>>,
+    entity_rules: Arc<BTreeMap<SemanticId, Vec<SemanticRuleExpr>>>,
+    model_rules: Arc<Vec<ModelRuleExpr>>,
+    relation_column_ids: Arc<BTreeMap<SemanticId, Vec<SemanticId>>>,
+    relations: Arc<BTreeMap<SemanticId, RelationDef>>,
+    objects: Arc<BTreeMap<SemanticId, ObjectDef>>,
+    owned_relationships: Arc<BTreeMap<SemanticId, OwnedRelationshipDef>>,
+    structural_equivalences: Arc<BTreeMap<SemanticId, StructuralEquivalenceDef>>,
+    structural_orderings: Arc<BTreeMap<SemanticId, StructuralOrderingDef>>,
+    inclusions: Arc<BTreeSet<(SemanticId, SemanticId)>>,
+    subtype_closure: Arc<SubtypeClosure>,
 }
+
+impl PartialEq for Schema {
+    fn eq(&self, other: &Self) -> bool {
+        self.revision == other.revision
+            && (Arc::ptr_eq(&self.symbols, &other.symbols) || self.symbols == other.symbols)
+            && (Arc::ptr_eq(&self.types, &other.types) || self.types == other.types)
+            && (Arc::ptr_eq(&self.capabilities, &other.capabilities)
+                || self.capabilities == other.capabilities)
+            && (Arc::ptr_eq(&self.access, &other.access) || self.access == other.access)
+            && (Arc::ptr_eq(&self.fields, &other.fields) || self.fields == other.fields)
+            && (Arc::ptr_eq(&self.field_rules, &other.field_rules)
+                || self.field_rules == other.field_rules)
+            && (Arc::ptr_eq(&self.relation_column_rules, &other.relation_column_rules)
+                || self.relation_column_rules == other.relation_column_rules)
+            && (Arc::ptr_eq(&self.entity_rules, &other.entity_rules)
+                || self.entity_rules == other.entity_rules)
+            && (Arc::ptr_eq(&self.model_rules, &other.model_rules)
+                || self.model_rules == other.model_rules)
+            && (Arc::ptr_eq(&self.relation_column_ids, &other.relation_column_ids)
+                || self.relation_column_ids == other.relation_column_ids)
+            && (Arc::ptr_eq(&self.relations, &other.relations) || self.relations == other.relations)
+            && (Arc::ptr_eq(&self.objects, &other.objects) || self.objects == other.objects)
+            && (Arc::ptr_eq(&self.owned_relationships, &other.owned_relationships)
+                || self.owned_relationships == other.owned_relationships)
+            && (Arc::ptr_eq(
+                &self.structural_equivalences,
+                &other.structural_equivalences,
+            ) || self.structural_equivalences == other.structural_equivalences)
+            && (Arc::ptr_eq(&self.structural_orderings, &other.structural_orderings)
+                || self.structural_orderings == other.structural_orderings)
+            && (Arc::ptr_eq(&self.inclusions, &other.inclusions)
+                || self.inclusions == other.inclusions)
+            && (Arc::ptr_eq(&self.subtype_closure, &other.subtype_closure)
+                || self.subtype_closure == other.subtype_closure)
+    }
+}
+
+impl Eq for Schema {}
 
 fn validate_field_rule_type(rule: &FieldRule, ty: &TypeExpr) -> Result<(), SchemaError> {
     match rule.expression().validate_for_input(ty) {
@@ -144,27 +186,31 @@ impl Schema {
     pub fn new(revision: SchemaRevisionId) -> Self {
         Self {
             revision,
-            symbols: BTreeMap::new(),
-            types: BTreeMap::new(),
-            capabilities: BTreeMap::new(),
-            access: SchemaAccess::default(),
-            fields: BTreeMap::new(),
-            field_rules: BTreeMap::new(),
-            relation_column_rules: BTreeMap::new(),
-            entity_rules: BTreeMap::new(),
-            model_rules: Vec::new(),
-            relation_column_ids: BTreeMap::new(),
-            relations: BTreeMap::new(),
-            owned_relationships: BTreeMap::new(),
-            structural_equivalences: BTreeMap::new(),
-            structural_orderings: BTreeMap::new(),
-            inclusions: BTreeSet::new(),
-            subtype_closure: SubtypeClosure::default(),
+            symbols: Arc::new(BTreeMap::new()),
+            types: Arc::new(BTreeMap::new()),
+            capabilities: Arc::new(BTreeMap::new()),
+            access: Arc::new(SchemaAccess::default()),
+            fields: Arc::new(BTreeMap::new()),
+            field_rules: Arc::new(BTreeMap::new()),
+            relation_column_rules: Arc::new(BTreeMap::new()),
+            entity_rules: Arc::new(BTreeMap::new()),
+            model_rules: Arc::new(Vec::new()),
+            relation_column_ids: Arc::new(BTreeMap::new()),
+            relations: Arc::new(BTreeMap::new()),
+            objects: Arc::new(BTreeMap::new()),
+            owned_relationships: Arc::new(BTreeMap::new()),
+            structural_equivalences: Arc::new(BTreeMap::new()),
+            structural_orderings: Arc::new(BTreeMap::new()),
+            inclusions: Arc::new(BTreeSet::new()),
+            subtype_closure: Arc::new(SubtypeClosure::default()),
         }
     }
 
     pub fn define(&mut self, symbol: Symbol) -> Result<(), SchemaError> {
-        if self.symbols.insert(symbol.id, symbol).is_some() {
+        if Arc::make_mut(&mut self.symbols)
+            .insert(symbol.id, symbol)
+            .is_some()
+        {
             return Err(SchemaError::DuplicateSemanticId);
         }
         Ok(())
@@ -172,7 +218,10 @@ impl Schema {
 
     pub fn define_type(&mut self, id: SemanticId, definition: TypeExpr) -> Result<(), SchemaError> {
         definition.validate().map_err(SchemaError::InvalidType)?;
-        if self.types.insert(id, definition).is_some() {
+        if Arc::make_mut(&mut self.types)
+            .insert(id, definition)
+            .is_some()
+        {
             return Err(SchemaError::DuplicateTypeDefinition);
         }
         Ok(())
@@ -180,7 +229,10 @@ impl Schema {
 
     pub fn define_field(&mut self, field: FieldDef) -> Result<(), SchemaError> {
         field.value.validate().map_err(SchemaError::InvalidType)?;
-        if self.fields.insert(field.id, field).is_some() {
+        if Arc::make_mut(&mut self.fields)
+            .insert(field.id, field)
+            .is_some()
+        {
             return Err(SchemaError::DuplicateField);
         }
         Ok(())
@@ -196,7 +248,10 @@ impl Schema {
             .get(&field)
             .ok_or(SchemaError::UnknownFieldForRule(field))?;
         validate_field_rule_type(&rule, &definition.value)?;
-        self.field_rules.entry(field).or_default().push(rule);
+        Arc::make_mut(&mut self.field_rules)
+            .entry(field)
+            .or_default()
+            .push(rule);
         Ok(())
     }
 
@@ -237,7 +292,10 @@ impl Schema {
         rule: SemanticRuleExpr,
     ) -> Result<(), SchemaError> {
         self.validate_entity_rule(owner, &rule)?;
-        self.entity_rules.entry(owner).or_default().push(rule);
+        Arc::make_mut(&mut self.entity_rules)
+            .entry(owner)
+            .or_default()
+            .push(rule);
         Ok(())
     }
 
@@ -270,7 +328,7 @@ impl Schema {
                 self.validate_group_coordinates(relation, group_columns, group_equivalences)?;
             }
         }
-        self.model_rules.push(rule);
+        Arc::make_mut(&mut self.model_rules).push(rule);
         Ok(())
     }
 
@@ -553,7 +611,7 @@ impl Schema {
             .relation_column_type(relation, column)
             .ok_or(SchemaError::UnknownRelationColumnForRule { relation, column })?;
         validate_field_rule_type(&rule, ty)?;
-        self.relation_column_rules
+        Arc::make_mut(&mut self.relation_column_rules)
             .entry((relation, column))
             .or_default()
             .push(rule);
@@ -594,8 +652,8 @@ impl Schema {
         if self.relations.contains_key(&id) {
             return Err(SchemaError::DuplicateRelation);
         }
-        self.relation_column_ids.insert(id, column_ids);
-        self.relations.insert(id, relation);
+        Arc::make_mut(&mut self.relation_column_ids).insert(id, column_ids);
+        Arc::make_mut(&mut self.relations).insert(id, relation);
         Ok(())
     }
 
@@ -624,8 +682,19 @@ impl Schema {
                 definition.target_relation,
             ));
         }
-        if self
-            .owned_relationships
+        let edge = self.relations.get(&definition.relation).ok_or(
+            SchemaError::UnknownOwnedRelationshipRelation(definition.relation)
+        )?;
+        let ordinal = self.relation_column_ordinal(definition.relation, definition.target_column)
+            .ok_or(SchemaError::InvalidOwnedTargetColumn(definition.relation))?;
+        if let Some(object) = self.objects.get(&definition.target_relation) {
+            if edge.columns.get(ordinal) != Some(&TypeExpr::Scalar(
+                crate::ScalarType::HistoricalEntityId(object.entity_type),
+            )) {
+                return Err(SchemaError::InvalidOwnedTargetColumn(definition.relation));
+            }
+        }
+        if Arc::make_mut(&mut self.owned_relationships)
             .insert(definition.relation, definition)
             .is_some()
         {
@@ -634,23 +703,97 @@ impl Schema {
         Ok(())
     }
 
+    pub fn define_object(&mut self, definition: ObjectDef) -> Result<(), SchemaError> {
+        let relation = self
+            .relations
+            .get(&definition.relation)
+            .ok_or(SchemaError::UnknownObjectRelation(definition.relation))?;
+        if !matches!(relation.semantics, RelationSemantics::Set { .. }) {
+            return Err(SchemaError::InvalidObjectIdentity(definition.relation));
+        }
+        let columns = self
+            .relation_column_ids
+            .get(&definition.relation)
+            .ok_or(SchemaError::InvalidObjectIdentity(definition.relation))?;
+        let identity = columns
+            .iter()
+            .position(|id| *id == definition.identity_column)
+            .ok_or(SchemaError::InvalidObjectIdentity(definition.relation))?;
+        if relation.columns.get(identity)
+            != Some(&TypeExpr::Scalar(crate::ScalarType::HistoricalEntityId(
+                definition.entity_type,
+            )))
+        {
+            return Err(SchemaError::InvalidObjectIdentity(definition.relation));
+        }
+        if self
+            .objects
+            .values()
+            .any(|existing| existing.entity_type == definition.entity_type)
+        {
+            return Err(SchemaError::DuplicateObjectEntityType(
+                definition.entity_type,
+            ));
+        }
+        for owned in self.owned_relationships.values()
+            .filter(|owned| owned.target_relation == definition.relation)
+        {
+            let ordinal = self.relation_column_ordinal(owned.relation, owned.target_column)
+                .ok_or(SchemaError::InvalidOwnedTargetColumn(owned.relation))?;
+            let valid = self.relation(owned.relation)
+                .and_then(|relation| relation.columns.get(ordinal))
+                == Some(&TypeExpr::Scalar(crate::ScalarType::HistoricalEntityId(definition.entity_type)));
+            if !valid {
+                return Err(SchemaError::InvalidOwnedTargetColumn(owned.relation));
+            }
+        }
+        if Arc::make_mut(&mut self.objects)
+            .insert(definition.relation, definition)
+            .is_some()
+        {
+            return Err(SchemaError::DuplicateObjectRelation);
+        }
+        Ok(())
+    }
+
+    #[must_use]
+    pub fn object(&self, relation: SemanticId) -> Option<&ObjectDef> {
+        self.objects.get(&relation)
+    }
+
+    pub fn objects(&self) -> impl ExactSizeIterator<Item = &ObjectDef> {
+        self.objects.values()
+    }
+
     #[must_use]
     pub fn owned_relationship(&self, relation: SemanticId) -> Option<&OwnedRelationshipDef> {
         self.owned_relationships.get(&relation)
     }
 
-    pub fn owned_relationships(&self) -> impl Iterator<Item = &OwnedRelationshipDef> {
+    pub fn owned_relationships(&self) -> impl ExactSizeIterator<Item = &OwnedRelationshipDef> {
         self.owned_relationships.values()
+    }
+
+    pub fn owned_target_column_binding(
+        &self,
+        owned: &OwnedRelationshipDef,
+    ) -> Option<(usize, SemanticId)> {
+        let object = self.object(owned.target_relation)?;
+        let relation = self.relation(owned.relation)?;
+        let column = self.relation_column_ordinal(owned.relation, owned.target_column)?;
+        (relation.columns.get(column)
+            == Some(&TypeExpr::Scalar(crate::ScalarType::HistoricalEntityId(object.entity_type))))
+            .then_some((column, object.entity_type))
     }
 
     pub fn set_schema_access(&mut self, policy: SchemaAccess) -> Result<(), SchemaError> {
         validate_schema_access(self, &policy)?;
-        self.access = policy;
+        self.access = Arc::new(policy);
         Ok(())
     }
 
     #[must_use]
-    pub const fn schema_access(&self) -> &SchemaAccess {
+    pub fn schema_access(&self) -> &SchemaAccess {
         &self.access
     }
 
@@ -687,8 +830,7 @@ impl Schema {
         for field_type in capability.required_fields.values() {
             field_type.validate().map_err(SchemaError::InvalidType)?;
         }
-        if self
-            .capabilities
+        if Arc::make_mut(&mut self.capabilities)
             .insert(capability.id, capability)
             .is_some()
         {
@@ -705,8 +847,8 @@ impl Schema {
         if subtype == supertype || self.is_subtype(supertype, subtype) {
             return Err(SchemaError::SubtypeCycle { subtype, supertype });
         }
-        if self.inclusions.insert((subtype, supertype)) {
-            self.subtype_closure.include(subtype, supertype);
+        if Arc::make_mut(&mut self.inclusions).insert((subtype, supertype)) {
+            Arc::make_mut(&mut self.subtype_closure).include(subtype, supertype);
         }
         Ok(())
     }
@@ -717,7 +859,7 @@ impl Schema {
     }
 
     #[must_use]
-    pub const fn subtype_closure(&self) -> &SubtypeClosure {
+    pub fn subtype_closure(&self) -> &SubtypeClosure {
         &self.subtype_closure
     }
 
@@ -726,8 +868,7 @@ impl Schema {
         id: SemanticId,
         new_name: impl Into<String>,
     ) -> Result<(), SchemaError> {
-        let symbol = self
-            .symbols
+        let symbol = Arc::make_mut(&mut self.symbols)
             .get_mut(&id)
             .ok_or(SchemaError::UnknownSemanticId)?;
         symbol.presentation_name = new_name.into();
@@ -739,7 +880,7 @@ impl Schema {
         self.symbols.get(&id)
     }
 
-    pub fn symbols(&self) -> impl Iterator<Item = &Symbol> {
+    pub fn symbols(&self) -> impl ExactSizeIterator<Item = &Symbol> {
         self.symbols.values()
     }
 
@@ -748,7 +889,7 @@ impl Schema {
         self.types.get(&id)
     }
 
-    pub fn type_definitions(&self) -> impl Iterator<Item = (SemanticId, &TypeExpr)> {
+    pub fn type_definitions(&self) -> impl ExactSizeIterator<Item = (SemanticId, &TypeExpr)> {
         self.types.iter().map(|(&id, definition)| (id, definition))
     }
 
@@ -757,7 +898,7 @@ impl Schema {
         self.capabilities.get(&id)
     }
 
-    pub fn capabilities(&self) -> impl Iterator<Item = &CapabilityDef> {
+    pub fn capabilities(&self) -> impl ExactSizeIterator<Item = &CapabilityDef> {
         self.capabilities.values()
     }
 
@@ -766,7 +907,7 @@ impl Schema {
         self.fields.get(&id)
     }
 
-    pub fn fields(&self) -> impl Iterator<Item = &FieldDef> {
+    pub fn fields(&self) -> impl ExactSizeIterator<Item = &FieldDef> {
         self.fields.values()
     }
 
@@ -847,7 +988,7 @@ impl Schema {
         self.relations.get(&id)
     }
 
-    pub fn relations(&self) -> impl Iterator<Item = &RelationDef> {
+    pub fn relations(&self) -> impl ExactSizeIterator<Item = &RelationDef> {
         self.relations.values()
     }
 
@@ -856,8 +997,7 @@ impl Schema {
         id: SemanticId,
         definition: StructuralEquivalenceDef,
     ) -> Result<(), SchemaError> {
-        if self
-            .structural_equivalences
+        if Arc::make_mut(&mut self.structural_equivalences)
             .insert(id, definition)
             .is_some()
         {
@@ -873,7 +1013,7 @@ impl Schema {
 
     pub fn structural_equivalences(
         &self,
-    ) -> impl Iterator<Item = (SemanticId, &StructuralEquivalenceDef)> {
+    ) -> impl ExactSizeIterator<Item = (SemanticId, &StructuralEquivalenceDef)> {
         self.structural_equivalences
             .iter()
             .map(|(id, definition)| (*id, definition))
@@ -884,7 +1024,10 @@ impl Schema {
         id: SemanticId,
         definition: StructuralOrderingDef,
     ) -> Result<(), SchemaError> {
-        if self.structural_orderings.insert(id, definition).is_some() {
+        if Arc::make_mut(&mut self.structural_orderings)
+            .insert(id, definition)
+            .is_some()
+        {
             return Err(SchemaError::DuplicateStructuralOrdering);
         }
         Ok(())
@@ -897,7 +1040,7 @@ impl Schema {
 
     pub fn structural_orderings(
         &self,
-    ) -> impl Iterator<Item = (SemanticId, &StructuralOrderingDef)> {
+    ) -> impl ExactSizeIterator<Item = (SemanticId, &StructuralOrderingDef)> {
         self.structural_orderings
             .iter()
             .map(|(id, definition)| (*id, definition))
@@ -908,7 +1051,7 @@ impl Schema {
         self.inclusions.contains(&(subtype, supertype))
     }
 
-    pub fn inclusions(&self) -> impl Iterator<Item = (SemanticId, SemanticId)> + '_ {
+    pub fn inclusions(&self) -> impl ExactSizeIterator<Item = (SemanticId, SemanticId)> + '_ {
         self.inclusions.iter().copied()
     }
 
@@ -981,6 +1124,7 @@ impl Schema {
             && self.capabilities == other.capabilities
             && self.relations == other.relations
             && self.owned_relationships == other.owned_relationships
+            && self.objects == other.objects
             && self.structural_equivalences == other.structural_equivalences
             && self.structural_orderings == other.structural_orderings
             && self.inclusions == other.inclusions
@@ -993,6 +1137,7 @@ impl Schema {
             && self.access == other.access
             && self.fields == other.fields
             && self.owned_relationships == other.owned_relationships
+            && self.objects == other.objects
             && self.structural_equivalences == other.structural_equivalences
             && self.structural_orderings == other.structural_orderings
             && self.inclusions == other.inclusions
@@ -1007,6 +1152,17 @@ impl Schema {
     pub fn migration_base_equivalent(&self, other: &Self) -> bool {
         self.types == other.types
             && self.capabilities == other.capabilities
+            && self.structural_equivalences == other.structural_equivalences
+            && self.structural_orderings == other.structural_orderings
+            && self.inclusions == other.inclusions
+    }
+
+    /// Membership and canonical scalar authority are unchanged. A migration
+    /// may separately re-certify changed capability required-field contracts.
+    #[must_use]
+    pub fn migration_membership_equivalent_i0010(&self, other: &Self) -> bool {
+        self.types == other.types
+            && self.capabilities.keys().eq(other.capabilities.keys())
             && self.structural_equivalences == other.structural_equivalences
             && self.structural_orderings == other.structural_orderings
             && self.inclusions == other.inclusions
@@ -1032,6 +1188,7 @@ impl Schema {
             && self.entity_rules == other.entity_rules
             && self.relations == other.relations
             && self.owned_relationships == other.owned_relationships
+            && self.objects == other.objects
             && self.structural_equivalences == other.structural_equivalences
             && self.structural_orderings == other.structural_orderings
             && self.inclusions == other.inclusions
@@ -1076,9 +1233,14 @@ pub enum SchemaError {
     InvalidExactOrderStatistic,
     EntityRuleTypeMismatch,
     DuplicateRelation,
+    UnknownObjectRelation(SemanticId),
+    InvalidObjectIdentity(SemanticId),
+    DuplicateObjectEntityType(SemanticId),
+    DuplicateObjectRelation,
     DuplicateOwnedRelationship,
     UnknownOwnedRelationshipRelation(SemanticId),
     UnknownOwnedRelationshipTarget(SemanticId),
+    InvalidOwnedTargetColumn(SemanticId),
     DuplicateStructuralEquivalence,
     DuplicateStructuralOrdering,
     RelationEquivalenceArityMismatch,

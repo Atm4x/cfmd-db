@@ -1,0 +1,37 @@
+## old-binary
+CONT1055_ALLOC_DOMAIN phase=direct_join_bag1126_seed_runs domain=persistent elapsed_ns=32103860 alloc=47718 grow=1242 shrink=0 free=46350 requested=7187048 adopted=0 live_before=2109952 live_after=2596552 peak_absolute=2597704 failures=0
+CONT1055_ALLOC_DOMAIN phase=direct_join_bag1126_seed_runs domain=metadata elapsed_ns=32103860 alloc=0 grow=0 shrink=0 free=0 requested=0 adopted=0 live_before=98304 live_after=98304 peak_absolute=98304 failures=0
+total runtime: 3.97s.
+calls to allocation functions: 1094827 (275914/s)
+temporary memory allocations: 45400 (11441/s)
+peak heap memory consumption: 9.19M
+peak RSS (including heaptrack overhead): 84.23M
+total memory leaked: 964B
+  2.13    0.001435          24        58           fsync
+  0.00    0.000000           0         4           fdatasync
+100.00    0.067441          17      3877        29 total
+## new-binary
+CONT1055_ALLOC_DOMAIN phase=key_product1127_seed_runs domain=persistent elapsed_ns=1741105 alloc=623 grow=0 shrink=0 free=0 requested=238704 adopted=0 live_before=2109952 live_after=2348656 peak_absolute=2392816 failures=0
+CONT1055_ALLOC_DOMAIN phase=key_product1127_seed_runs domain=metadata elapsed_ns=1741105 alloc=4 grow=18 shrink=0 free=4 requested=262128 adopted=0 live_before=98304 live_after=98304 peak_absolute=327728 failures=0
+total runtime: 2.71s.
+calls to allocation functions: 468056 (172969/s)
+temporary memory allocations: 78567 (29034/s)
+peak heap memory consumption: 9.19M
+peak RSS (including heaptrack overhead): 83.51M
+total memory leaked: 964B
+  2.34    0.000987          17        58           fsync
+  1.17    0.000494         123         4           fdatasync
+100.00    0.042214          10      3879        29 total
+## triple
+CONT1055_ALLOC_DOMAIN phase=key_product1127_seed_runs domain=persistent elapsed_ns=1171046 alloc=623 grow=0 shrink=0 free=0 requested=238704 adopted=0 live_before=2109952 live_after=2348656 peak_absolute=2392816 failures=0
+CONT1055_ALLOC_DOMAIN phase=key_product1127_seed_runs domain=metadata elapsed_ns=1171046 alloc=4 grow=18 shrink=0 free=4 requested=262128 adopted=0 live_before=98304 live_after=98304 peak_absolute=327728 failures=0
+total runtime: 2.79s.
+calls to allocation functions: 472166 (169417/s)
+temporary memory allocations: 78773 (28264/s)
+peak heap memory consumption: 9.19M
+peak RSS (including heaptrack overhead): 83.95M
+total memory leaked: 964B
+  1.04    0.000640          11        58           fsync
+  0.00    0.000003           0         4           fdatasync
+100.00    0.061301          15      3874        29 total
+Allocation counts are fixture-specific. Profiles use CPU0; overlapping public integration tests pinned CPU1–3. Latency is diagnostic, not isolated A/B or SQLite acceptance. Bulk seed 47718 -> 623 persistent allocations, 7187048 -> 238704 requested bytes. Recovery median of two phases 47724.5 -> 624.5 allocations; successor median of five phases 14 -> 16 allocations, 2440 -> 2320 requested bytes. PHASE_COMPACT.json in raw evidence contains all domain medians. Heaptrack top allocation stack includes CheckpointCarrierOrigins382::from_admitted389 (8193 empty Arc allocations in one stack), and new successor still captures both old/new input census.

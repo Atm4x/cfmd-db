@@ -1,0 +1,69 @@
+bag-large.report
+total runtime: 12.38s.
+calls to allocation functions: 3536820 (285734/s)
+temporary memory allocations: 353700 (28574/s)
+peak heap memory consumption: 16.30M
+peak RSS (including heaptrack overhead): 108.11M
+total memory leaked: 964B
+
+
+hot-group.report
+total runtime: 17.36s.
+calls to allocation functions: 3171215 (182726/s)
+temporary memory allocations: 219103 (12624/s)
+peak heap memory consumption: 10.27M
+peak RSS (including heaptrack overhead): 109.12M
+total memory leaked: 964B
+
+
+bag-large.strace
+  0.57    0.000788          11        68           fsync
+  0.04    0.000050           2        22           fdatasync
+
+hot-group.strace
+  4.70    0.018603           8      2198           fdatasync
+  0.54    0.002120          18       115           fsync
+
+bag-large-print.exit: 0
+
+bag-large-stack-report.exit: 0
+
+bag-large-strace.exit: 0
+
+bag-large.exit: 0
+
+hot-group-print.exit: 0
+
+hot-group-strace.exit: 0
+
+hot-group.exit: 0
+
+Large Bag inclusive allocation stacks:
+{
+  "total_stack_allocation_weight": 3536820,
+  "inclusive_overlapping_stack_counts": {
+    "successor_weighted1122": 384,
+    "remove_weighted1122": 36,
+    "insert_weighted1122": 76,
+    "append_row_run1122": 85,
+    "seed_lazy_antijoin1122": 14,
+    "CausalBaseline1122": 258345,
+    "advance_migration1119": 47,
+    "plan_signed_rows1122": 212,
+    "materialize_weighted_output1122": 45126,
+    "checkpoint_image415": 110777,
+    "from_checkpoint_image415": 49271,
+    "materialize_exact_delta_view": 45094
+  },
+  "interpretation": "Inclusive weights, may overlap; optimized/inlined symbols may be absent. No exclusive or CPU interpretation."
+}
+
+
+Profiler package SHA256 74ce93964ce3830164f2fad0c3eb8e6d7b0703df753684922361ade209de4e4f
+
+Binary hashes:
+10f90b8929d386c31428bb8dc1cca36074abe851d95fd61dbb197d8fefbd9526  /tmp/kp1121-final
+551fe96947726a5bb374de87beff18610d1ce4a1dfb9ad3f1547098445f3c33e  /tmp/kp1122-a
+2b529fc9fd1f2528c363d77427157deac61895dd1ddb239f28640d511fc2b934  /tmp/kp1122-final
+8851ee7788614f6970a2bce54c397e632cda68fee9dd58005ef66899f85c1075  /tmp/cont1122-scalar
+835cda1824fc0361c24d7221b2405ce977fc98598dacf8446d7e3763289b705c  /tmp/cont1122-gamma

@@ -27,6 +27,12 @@ impl SubtypeClosure {
         )
     }
 
+    pub fn descendants(&self, supertype: SemanticId) -> impl Iterator<Item = SemanticId> + '_ {
+        std::iter::once(supertype).chain(
+            self.descendants.get(&supertype).into_iter().flat_map(|descendants| descendants.iter().copied()),
+        )
+    }
+
     pub(super) fn include(&mut self, subtype: SemanticId, supertype: SemanticId) {
         let lower = std::iter::once(subtype)
             .chain(

@@ -1,0 +1,1265 @@
+--- a/PASS653_START_HERE.md
++++ b/PASS653_START_HERE.md
+@@ -1,3 +1,7 @@
++# CFMD PASS653 — CONT1119: transformed producer and admitted lifecycle derivatives
++
++Main 6/7; diagnostics 13/17; B00–B12 unchanged. Exact target signed B1 delta advances Linear/direct global Join Count and existing compiled Gamma I64 AntiJoin/Count frame under guarded Query leases. Identity field coordinates and admitted lifecycle graph deltas share the source nonrelation root and update target dense coordinates. See actual campaign statuses in docs/status/pass653/evidence/cont1119/. No arbitrary Query, object-schema, complete crash or bounded-pause closure.
++
+ # CFMD PASS653 — CONT1118: source-bound mixed lifecycle and retained observations
+ 
+ Main 6/7; B00–B12 unchanged. Flat lifecycle mixed commits share the native prepared publisher, exact forward/inverse model delta and lease guard; rule witness update uses pinned native derivative. Independent Linear/direct global Join Count observation rebind under unchanged passthrough dependencies. See actual campaign statuses below and docs/status/pass653/evidence/cont1118/. No general arbitrary Query or bounded-pause closure. New typed Count causal checkpoint image; no general compatibility guarantee.
+--- a/crates/kernel-lifecycle/src/lib.rs
++++ b/crates/kernel-lifecycle/src/lib.rs
+@@ -65,7 +65,7 @@
+ pub struct DenseLifecycleProjection {
+     ids: Arc<DenseEntityIds>,
+     roots: DenseEntitySet,
+-    keeps_alive: PersistentOrdMap<LocalEntityId, Vec<LocalEntityId>>,
++    keeps_alive: PersistentOrdMap<LocalEntityId, PersistentOrdSet<LocalEntityId>>,
+ }
+ 
+ #[derive(Debug, Clone, PartialEq, Eq)]
+@@ -92,7 +92,7 @@
+         let mut kept_by = vec![Vec::new(); projection.ids.len()];
+         let mut keeps_alive = vec![Vec::new(); projection.ids.len()];
+         for (&parent, children) in &projection.keeps_alive {
+-            keeps_alive[parent.index()].clone_from(children);
++            keeps_alive[parent.index()].extend(children.iter().copied());
+             for &child in children {
+                 kept_by[child.index()].push(parent);
+             }
+@@ -271,7 +271,7 @@
+             let mapped = children
+                 .iter()
+                 .filter_map(|child| ids.local(*child))
+-                .collect::<Vec<_>>();
++                .collect::<PersistentOrdSet<_>>();
+             if !mapped.is_empty() {
+                 keeps_alive.insert(parent, mapped);
+             }
+@@ -348,6 +348,40 @@
+         }
+         result.roots.apply_distinct_changes1058(&mut local_changes)?;
+         Some(result)
++    }
++
++    /// Exact derivative of an already admitted canonical external graph.
++    /// Dense IDs retain their source slots; changed parent sets share untouched
++    /// persistent pages instead of copying all children of a touched parent.
++    pub fn with_admitted_graph_changes1119<A: std::alloc::Allocator>(
++        &self, source: &LifecycleGraph, target: &LifecycleGraph, ids: Arc<DenseEntityIds>, allocator: A,
++    ) -> Option<Self> {
++        let mut result = self.clone();
++        result.ids = ids;
++        let mut valid = true;
++        let mut roots = Vec::new_in(allocator);
++        target.roots.visit_exact_changes(&source.roots, |entity, present, old| {
++            let Some(local) = result.ids.local(*entity) else { valid = false; return; };
++            if result.roots.contains(local) != old || (present && !target.entities.contains(entity)) { valid = false; return; }
++            roots.push((local, present));
++        });
++        result.roots.apply_distinct_changes1058(&mut roots)?;
++        target.keeps_alive.visit_exact_changes(&source.keeps_alive, |parent, after, before| {
++            let Some(local) = result.ids.local(*parent) else { valid = false; return; };
++            if after.is_some() && !target.entities.contains(parent) { valid = false; return; }
++            let empty = PersistentOrdSet::default();
++            let mut children = result.keeps_alive.get(&local).cloned().unwrap_or_default();
++            if children.len() != before.map_or(0, PersistentOrdSet::len) { valid = false; return; }
++            after.unwrap_or(&empty).visit_exact_changes(before.unwrap_or(&empty), |child, present, old| {
++                let Some(child_local) = result.ids.local(*child) else { valid = false; return; };
++                if children.contains(&child_local) != old || (present && !target.entities.contains(child)) { valid = false; return; }
++                if present { children.insert(child_local); } else { children.remove(&child_local); }
++            });
++            if children.len() != after.map_or(0, PersistentOrdSet::len) { valid = false; return; }
++            if children.is_empty() { result.keeps_alive.remove(&local); }
++            else { result.keeps_alive.insert(local, children); }
++        });
++        valid.then_some(result)
+     }
+ 
+     pub fn remove_root(&mut self, entity: EntityId) -> bool {
+@@ -1017,6 +1051,26 @@
+     }
+ 
+     #[test]
++    fn cont1119_admitted_graph_derivative_matches_full_projection_at_high_degree() {
++        let mut source = LifecycleGraph::default();
++        source.entities.extend((1..=4097).map(id));
++        source.roots.insert(id(1));
++        for child in 2..=4097 { assert!(source.insert_keeps_alive(id(1),id(child))); }
++        let ids = Arc::new(DenseEntityIds::compile_ordered(source.entities.iter()).unwrap());
++        let initial = DenseLifecycleProjection::compile_with_shared_ids(&source, Arc::clone(&ids));
++        let mut next = source.clone();
++        assert!(next.remove_keeps_alive(id(1),id(2)));
++        assert!(next.roots.insert(id(2)));
++        assert!(next.insert_keeps_alive(id(2),id(3)));
++        let advanced = initial.with_admitted_graph_changes1119(&source,&next,Arc::clone(&ids),std::alloc::Global).unwrap();
++        assert_eq!(advanced,DenseLifecycleProjection::compile_with_shared_ids(&next,Arc::clone(&ids)));
++        assert_eq!(advanced.live_entities(),next.live_entities());
++        let restored=advanced.with_admitted_graph_changes1119(&next,&source,Arc::clone(&ids),std::alloc::Global).unwrap();
++        assert_eq!(restored,initial);
++        assert_eq!(initial,DenseLifecycleProjection::compile_with_shared_ids(&source,ids));
++    }
++
++    #[test]
+     fn contradictory_fact_edits_are_typed_conflicts() {
+         let mut left = LifecycleIntent::default();
+         let mut right = LifecycleIntent::default();
+--- a/crates/kernel-plan/src/direct_relation_root.rs
++++ b/crates/kernel-plan/src/direct_relation_root.rs
+@@ -1643,6 +1643,24 @@
+     #[must_use]
+     pub fn row(&self, handle: StableRowHandle) -> Option<Row> {
+         self.physical.row(*self.locations.get(&handle)?)
++    }
++
++    /// Borrow only certified removed preimages of the private migration edge.
++    pub(crate) fn visit_migration_ranks1119(&self, ranks: &[usize],
++        mut visit: impl FnMut(&[kernel_model::Value]) -> Result<(), kernel_query::RelQueryError>,
++    ) -> Result<(), kernel_query::RelQueryError> {
++        let invalid = || kernel_query::RelQueryError::InconsistentIncrementalDelta;
++        let mut scratch = Vec::new_in(cfmd_allocator::NativeAllocation);
++        let mut previous = None;
++        for &rank in ranks {
++            if previous.is_some_and(|p| p >= rank) { return Err(invalid()); }
++            let handle = self.occurrence.occurrence_handle_at_position(rank).ok_or_else(invalid)?;
++            let id = self.physical_id(handle).ok_or_else(invalid)?;
++            self.physical.visit_row_at1053(id, &mut scratch, |row| visit(row).map_err(PhysicalExecutionError::Query))
++                .map_err(|error| match error { PhysicalExecutionError::Query(error) => error, _ => invalid() })?;
++            previous = Some(rank);
++        }
++        Ok(())
+     }
+ 
+     /// Compare an exact source occurrence through its generational locator.
+--- a/crates/kernel-plan/src/runtime_impl/bundle/revision_build.rs
++++ b/crates/kernel-plan/src/runtime_impl/bundle/revision_build.rs
+@@ -711,6 +711,18 @@
+                         if let Some(successor) = view.rebind_migration1118(&source.physical, &physical,
+                             transport, semantic.schema_binding(), registry)? {
+                             materializations.insert(id, RuntimeMaterializationState::DeferredPhysicalObservation(Arc::new(successor)));
++                        }
++                    }
++                }
++            }
++        }
++        if let Some((prior, transport, Some(delta), _)) = migration_prior {
++            if prior.materialization_specs == materialization_specs && transport.target() == semantic.semantic_context() {
++                for (&id, state) in &prior.materializations {
++                    if materializations.contains_key(&id) { continue; }
++                    if let RuntimeMaterializationState::DeferredPhysicalObservation(view) = state {
++                        if let Some(next) = view.advance_migration1119(&prior.physical, &physical, delta, semantic.schema_binding(), registry)? {
++                            materializations.insert(id, RuntimeMaterializationState::DeferredPhysicalObservation(Arc::new(next)));
+                         }
+                     }
+                 }
+--- a/crates/kernel-plan/src/runtime_impl/durable/admission1090.rs
++++ b/crates/kernel-plan/src/runtime_impl/durable/admission1090.rs
+@@ -60,6 +60,7 @@
+     transport: kernel_transport::SchemaMigrationTransport,
+     targets: BTreeMap<SemanticId, Vec<SemanticId>>,
+     query_plans: BTreeMap<SemanticId, kernel_transport::BagOccurrenceQuery1104>,
++    materialization_work1119: usize,
+ }
+ impl PointwiseAdmission1116 {
+     fn preview(&self, effect: &kernel_semantics::CarrierCommitEffect,
+@@ -105,7 +106,7 @@
+                 if present {
+                     cost.coordinates = cost.coordinates.checked_add(4)?;
+                     cost.bytes = cost.bytes.checked_add(u64::try_from(width).ok()?.checked_mul(32)?.checked_add(128)?)?;
+-                    cost.work = cost.work.checked_add(width.checked_mul(2)?.checked_add(4)?)?;
++                    cost.work = cost.work.checked_add(width.checked_mul(2)?.checked_add(4)?.checked_add(self.materialization_work1119)?)?;
+                     if !cost.fits(AdmissionCost1098::capacity1112()) { return None; }
+                 }
+             }
+@@ -120,7 +121,8 @@
+     plans: Arc<Vec<NonlinearTargetPlan1111>>,
+     pointwise1116: Option<Arc<PointwiseAdmission1116>>,
+     graph_work_left: usize,
+-    flat_lifecycle_work1118: Option<usize>,
++    lifecycle_work1119: Option<usize>,
++    materialization_work1119: usize,
+     // Monotone upper bound on a canonical encoded source variable-size cell. Initial
+     // bound uses existing immutable physical checkpoint size, without scans.
+     source_cell_bytes1112: Option<u64>,
+@@ -168,11 +170,8 @@
+     source_cell_bytes1112: Option<u64>,
+     step: Option<(Arc<crate::direct_relation_root::OrderedQueryLeaseStep1107>, crate::direct_relation_root::OrderedPhysicalDebt1114)>,
+ }
+-fn flat_lifecycle_delta1118(delta: &DurableModelDelta) -> bool {
++fn migration_lifecycle_delta1119(delta: &DurableModelDelta) -> bool {
+     !delta.is_empty()
+-        && delta.fields.is_empty() && delta.lifecycle_keeps_alive.is_empty()
+-        && delta.lifecycle_entities_inserted == delta.lifecycle_roots_inserted
+-        && delta.lifecycle_entities_removed == delta.lifecycle_roots_removed
+         && delta.carriers.iter().all(|patch| patch.target_present
+             && patch.inserted.iter().all(|entity| delta.lifecycle_entities_inserted.binary_search(entity).is_ok())
+             && patch.removed.iter().all(|entity| delta.lifecycle_entities_removed.binary_search(entity).is_ok()))
+@@ -188,12 +187,12 @@
+         let effect = match &record.change {
+             DurableRevisionChange::RelationData { carrier_effect: Some(effect), .. } => effect,
+             DurableRevisionChange::MixedRevision { carrier_effect: Some(effect), model_delta, model_complement: Some(reverse), .. } => {
+-                let multiplier = self.flat_lifecycle_work1118?;
++                let multiplier = self.lifecycle_work1119?;
+                 let prepared = prepared?;
+                 if !Arc::ptr_eq(&self.plans, &prepared.plans) || prepared.revision != self.revision
+                     || prepared.exact1116 != self.exact.is_some()
+                     || !prepared.mixed1118.as_ref().is_some_and(|(delta, complement)| delta == model_delta && complement == reverse.as_ref())
+-                    || !flat_lifecycle_delta1118(model_delta) || !flat_lifecycle_delta1118(reverse) {
++                    || !migration_lifecycle_delta1119(model_delta) || !migration_lifecycle_delta1119(reverse) {
+                     return None;
+                 }
+                 let coordinates = migration_model_coordinates1090(model_delta).checked_add(migration_model_coordinates1090(reverse))?;
+@@ -262,7 +261,7 @@
+                 source_cell_bytes1112?.checked_mul(u64::try_from(target.variable_columns).ok()?)?.checked_mul(2)?.checked_mul(u64::try_from(output).ok()?)?
+             };
+             cost.bytes = cost.bytes.checked_add(fixed_bytes)?.checked_add(variable_bytes)?;
+-            cost.work = cost.work.checked_add(output.checked_mul(4)?)?;
++            cost.work = cost.work.checked_add(output.checked_mul(4usize.checked_add(self.materialization_work1119)?)?)?;
+         }
+         if graph_work > self.graph_work_left { return None; }
+         cost.work = cost.work.checked_add(graph_work)?;
+@@ -675,7 +674,7 @@
+         let lease = lane.lease.as_ref()?;
+         let owner = lease.nonlinear.as_ref()?;
+         let graph = owner.exact.as_ref().map(|replay| replay.graph_pin1112());
+-        if graph.is_none() && owner.pointwise1116.is_none() && !(mixed && owner.flat_lifecycle_work1118.is_some()) { return None; }
++        if graph.is_none() && owner.pointwise1116.is_none() && !(mixed && owner.lifecycle_work1119.is_some()) { return None; }
+         Some(FiniteQueryPreviewPin1107 { plans: Arc::clone(&owner.plans), graph,
+             revision: owner.revision, pointwise1116: owner.pointwise1116.clone(),
+             registry: owner.registry.clone(), limit: owner.graph_work_left.min(lease.remaining.work) })
+@@ -690,7 +689,7 @@
+         let lane = self._turn.owner.lane1098();
+         if let Some(owner) = lane.lease.as_ref().and_then(|l| l.nonlinear.as_ref()).filter(|o|
+             o.exact.is_some() || o.pointwise1116.is_some()
+-                || (mixed && o.flat_lifecycle_work1118.is_some())) {
++                || (mixed && o.lifecycle_work1119.is_some())) {
+             if !prepared.as_ref().is_some_and(|p| Arc::ptr_eq(&owner.plans, &p.plans) && owner.revision == p.revision
+                 && owner.exact.is_some() == p.exact1116) { return false; }
+             self.finite_query_preview1107 = prepared;
+@@ -724,7 +723,7 @@
+                 migration_record_cost1098(record, fanout)?
+             } else if matches!(&record.change, DurableRevisionChange::MixedRevision { carrier_effect: Some(_), .. })
+                 && prepared.is_some_and(|p| p.mixed1118.is_some())
+-                && owner.lane1098().lease.as_ref().and_then(|l| l.nonlinear.as_ref()).is_some_and(|o| o.flat_lifecycle_work1118.is_some()) {
++                && owner.lane1098().lease.as_ref().and_then(|l| l.nonlinear.as_ref()).is_some_and(|o| o.lifecycle_work1119.is_some()) {
+                 migration_record_cost1098(record, fanout)?
+             } else { None };
+             let mut lane = owner.lane1098();
+--- a/crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs
++++ b/crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs
+@@ -3637,13 +3637,13 @@
+             .saturating_add(program.target().schema.model_rules().len().saturating_mul(2))
+     }
+ 
+-    fn flat_lifecycle_transport1118(
+-        transport: &kernel_transport::SchemaMigrationTransport,
+-        source: kernel_model::ModelNonRelationView<'_>,
+-    ) -> bool {
+-        source.lifecycle.keeps_alive.is_empty() && source.fields.is_empty()
++    fn migration_lifecycle_transport1119(transport: &kernel_transport::SchemaMigrationTransport) -> bool {
++        transport.preserves_field_coordinates1119()
++            && transport.source().schema.all_field_rules().eq(transport.target().schema.all_field_rules())
++            && (transport.source().schema.fields().next().is_none()
++                || transport.source().environment.definitionally_equivalent(&transport.target().environment))
+             && [transport.source(), transport.target()].into_iter().all(|context|
+-                context.schema.fields().next().is_none() && context.schema.objects().next().is_none()
++                context.schema.objects().next().is_none() && context.schema.owned_relationships().next().is_none()
+                     && context.schema.capabilities().next().is_none() && context.schema.all_entity_rules().next().is_none())
+             && transport.target().schema.relations().all(|def| matches!(transport.relation_slice(def.id),
+                 Some(kernel_transport::MigrationRelationSlice::Passthrough { .. } | kernel_transport::MigrationRelationSlice::Query { .. })))
+@@ -3655,7 +3655,7 @@
+         registry: &kernel_semantics::SemanticRegistry,
+     ) -> Option<Option<NonlinearAdmission1107>> {
+         let relation_only = |schema: &kernel_schema::Schema| {
+-            schema.fields().next().is_none() && schema.objects().next().is_none()
++            schema.objects().next().is_none()
+                 && schema.relations().all(|relation|relation.columns.iter().all(|ty|ty.validate().is_ok()))
+         };
+         if !(source.root().durable_physical_artifact_specs().iter().all(|a| matches!(a, DurablePhysicalArtifactSpec::RelationLayout { .. }))
+@@ -3663,6 +3663,9 @@
+             && relation_only(&program.target().schema)
+             && program.field_rewrites().is_empty()) { return None; }
+         let Ok(transport) = program.verify(source.source_semantic_context460(), registry) else { return None; };
++        if transport.source().schema.fields().next().is_some() || transport.target().schema.fields().next().is_some() {
++            if !Self::migration_lifecycle_transport1119(&transport) { return None; }
++        }
+         let variable_columns=|relation:&kernel_schema::RelationDef|relation.columns.iter().filter(|ty|!matches!(ty,kernel_schema::TypeExpr::Scalar(
+             kernel_schema::ScalarType::Unit|kernel_schema::ScalarType::Bool|kernel_schema::ScalarType::I64|kernel_schema::ScalarType::F64))).count();
+         let variable=transport.source().schema.relations().any(|r|variable_columns(r)!=0)||transport.target().schema.relations().any(|r|variable_columns(r)!=0);
+@@ -3678,10 +3681,8 @@
+             for (&id, state) in source.root().materializations() {
+                 if let RuntimeMaterializationState::DeferredPhysicalObservation(view) = state {
+                     if view.causal_order.is_some() || view.static_owner.semantic_context.context() != transport.source()
+-                        || !view.static_owner.query.scan_relations().into_iter().all(|relation|
+-                            matches!(transport.relation_slice(relation), Some(kernel_transport::MigrationRelationSlice::Passthrough { relation: original }) if original == relation))
+-                        || !matches!(view.observation_plan.rebind_passthrough_schema1118(&view.static_owner.query,
+-                            transport.source(), transport.target(), registry, RevisionId::new(source.revision_id().raw().checked_add(1)?)), Ok(Some(_))) {
++                        || !matches!(view.observation_plan.certifies_migration_derivative1119(&view.static_owner.query,
++                            transport.target(), registry), Ok(true)) {
+                         return None;
+                     }
+                     continue;
+@@ -3693,10 +3694,8 @@
+                     || !view.frame.authoritative_views().is_some_and(|views| views.iter().all(|v| v.physical_backed404())) {
+                     return None;
+                 }
+-                if expanded_query1116 && !view.frame.relations().into_iter().all(|relation|
+-                    matches!(transport.relation_slice(relation), Some(kernel_transport::MigrationRelationSlice::Passthrough { relation: original }) if original == relation)) {
+-                    return None;
+-                }
++                // Exact target stable-handle changes feed the existing native Γ support
++                // derivative. The relation classifier below guards every target slice.
+                 if view.kind == GammaPrimaryViewKind::AntiJoin {
+                     let anti = &view.static_owner.query;
+                     let gamma = &peer.static_owner.query;
+@@ -3712,6 +3711,12 @@
+ 
+         // A changed Passthrough canonicalizer requires an initial B1 scan even
+         // on retry. Do not admit that class to the residual fence.
++        let materialization_work1119 = source.root().materializations().values().filter(|state| {
++            state.query().scan_relations().into_iter().any(|relation|
++                !matches!(transport.relation_slice(relation), Some(kernel_transport::MigrationRelationSlice::Passthrough { relation: original }) if original == relation))
++        }).count().checked_mul(8)?;
++        let charged_pointwise1119 = variable || materialization_work1119 != 0
++            || transport.source().schema.fields().next().is_some();
+         let mut plans = Vec::new();
+         let mut counts = BTreeMap::new();
+         let mut pointwise_targets = BTreeMap::<SemanticId, Vec<SemanticId>>::new();
+@@ -3727,15 +3732,15 @@
+                     };
+                     if !eqs.iter().all(|id| registry.compile_equivalence(transport.source(), *id).ok()
+                         .zip(registry.compile_equivalence(transport.target(), *id).ok()).is_some_and(|(a,b)| a == b)) { return None; }
+-                    if variable { pointwise_targets.entry(relation).or_default().push(definition.id); }
++                    if charged_pointwise1119 { pointwise_targets.entry(relation).or_default().push(definition.id); }
+                 }
+                 kernel_transport::MigrationRelationSlice::RowLocal { source_relation, .. } => {
+-                    if variable { pointwise_targets.entry(source_relation).or_default().push(definition.id); }
++                    if charged_pointwise1119 { pointwise_targets.entry(source_relation).or_default().push(definition.id); }
+                 },
+                 kernel_transport::MigrationRelationSlice::Query { source_relations, .. } => {
+                     if let Some(plan) = transport.bag_occurrence_query1104(definition.id) {
+                         // B1 supplies the order of reappearing private handles.
+-                        if variable { pointwise_targets.entry(plan.source_relation()).or_default().push(definition.id); pointwise_query_plans.insert(definition.id, plan); }
++                        if charged_pointwise1119 { pointwise_targets.entry(plan.source_relation()).or_default().push(definition.id); pointwise_query_plans.insert(definition.id, plan); }
+                         continue;
+                     }
+                     // The frozen nonrelation contract above and exact B1 handle
+@@ -3766,17 +3771,18 @@
+                 *bound=(*bound).max(u64::try_from(bytes).ok()?);
+             }
+         }
+-        let flat_lifecycle_work1118 = (expanded_query1116 && Self::flat_lifecycle_transport1118(&transport, source.root().revision.non_relation_view()))
++        let lifecycle_work1119 = (expanded_query1116 && Self::migration_lifecycle_transport1119(&transport))
+             .then(|| {
+                 let kinds = source.root().revision.non_relation_view().carriers.len().saturating_add(1);
+                 let types = transport.target().schema.type_definitions().count().saturating_add(1);
+                 kinds.saturating_mul(types).saturating_add(kinds)
++                    .saturating_add(transport.target().schema.fields().count())
+             });
+         let pointwise1116 = (!pointwise_targets.is_empty()).then(|| Arc::new(PointwiseAdmission1116 {
+-            transport, targets: pointwise_targets, query_plans: pointwise_query_plans,
++            transport, targets: pointwise_targets, query_plans: pointwise_query_plans, materialization_work1119,
+         }));
+         Some(if plans.is_empty() && pointwise1116.is_none() { None } else { Some(NonlinearAdmission1107 {
+-            revision: source.revision_id(), counts, plans: Arc::new(plans), pointwise1116, graph_work_left: 65_536, flat_lifecycle_work1118,
++            revision: source.revision_id(), counts, plans: Arc::new(plans), pointwise1116, graph_work_left: 65_536, lifecycle_work1119, materialization_work1119,
+             source_cell_bytes1112, registry: registry.clone(), exact: None,
+             #[cfg(test)]
+             physical_rejected1114: std::cell::Cell::new(false),
+@@ -4412,8 +4418,12 @@
+         }
+         let non_relation = source.source_non_relation_state462()
+             .ok_or(PhysicalExecutionError::InvalidRevisionTransition)?;
+-        let non_relation = transport.transport_non_relation_state(&non_relation)
+-            .map_err(DurableRuntimeCommitError::MigrationTransport)?;
++        let non_relation = if transport.preserves_field_coordinates1119() {
++            non_relation
++        } else {
++            transport.transport_non_relation_state(&non_relation)
++                .map_err(DurableRuntimeCommitError::MigrationTransport)?
++        };
+         let artifacts = source.root().durable_physical_artifact_specs();
+         let (images, physical, reuse1086) = crate::DirectRelationSetRoot::issue_verified_migration_images1086(
+             &source.root().physical,
+@@ -4429,20 +4439,19 @@
+         let reader = PinnedDirectRelationRead::bind(physical.as_ref(), target_revision)
+             .map_err(PhysicalExecutionError::from)?;
+         let semantic_phase = cfmd_allocator::AllocationPhase::start("migration1089_semantic_checkpoint");
+-        let flat_mixed1118 = previous.is_some_and(|prior| {
++        let admitted_mixed1119 = previous.is_some_and(|prior| {
+             prior.target.revision.clone_non_relation_state() != non_relation
+-                && Self::flat_lifecycle_transport1118(&transport, prior.target.revision.non_relation_view())
+-                && Self::flat_lifecycle_transport1118(&transport, non_relation.view())
++                && Self::migration_lifecycle_transport1119(&transport)
+                 && suffix.is_some_and(|records| records.iter().all(|record| match &record.change {
+                     DurableRevisionChange::RelationData { carrier_effect: Some(_), .. } => true,
+                     DurableRevisionChange::MixedRevision { carrier_effect: Some(_), model_delta, model_complement: Some(reverse), .. } =>
+-                        flat_lifecycle_delta1118(model_delta) && flat_lifecycle_delta1118(reverse),
++                        migration_lifecycle_delta1119(model_delta) && migration_lifecycle_delta1119(reverse),
+                     _ => false,
+                 }))
+         });
+         let delta = match (previous, suffix) {
+             (Some(prior), Some(records)) if prior.target.revision.semantic_context() == transport.target()
+-                && (prior.target.revision.clone_non_relation_state() == non_relation || flat_mixed1118) => {
++                && (prior.target.revision.clone_non_relation_state() == non_relation || admitted_mixed1119) => {
+                 reuse1086.semantic_delta_from_prior1089(&prior.physical, records)?
+             }
+             _ => None,
+@@ -4461,9 +4470,10 @@
+             }));
+             let prior_reader = PinnedDirectRelationRead::bind(prior.target.physical.as_ref(), prior.target.revision.id())
+                 .map_err(PhysicalExecutionError::from)?;
+-            let semantic = if flat_mixed1118 {
+-                prior.target.revision.derive_flat_mixed_successor_from_source1118(
+-                    target_revision, &self.registry, &non_relation, &changes, &prior_reader, &reader,
++            let semantic = if admitted_mixed1119 {
++                source.root().violation_state().require_zero()?;
++                prior.target.revision.derive_admitted_migration_mixed_successor1119(
++                    target_revision, &self.registry, &source.root().revision, &changes, &prior_reader, &reader,
+                 ).map_err(|_| PhysicalExecutionError::InvalidRevisionTransition)?
+                     .ok_or(DurableRuntimeCommitError::SchemaAwareTransitionUnavailable { revision: source_revision })?
+             } else {
+@@ -4475,7 +4485,7 @@
+                 return Err(PhysicalExecutionError::InvalidRevisionTransition.into());
+             }
+             let measure = prior.target.rowless_successor_measure1051(
+-                &semantic, &changes, &reader, &self.registry, flat_mixed1118, flat_mixed1118,
++                &semantic, &changes, &reader, &self.registry, admitted_mixed1119, admitted_mixed1119,
+             )?;
+             let vmf = RuntimeViolationState {
+                 revision: target_revision,
+--- a/crates/kernel-plan/src/runtime_impl/owner_types.rs
++++ b/crates/kernel-plan/src/runtime_impl/owner_types.rs
+@@ -1696,6 +1696,8 @@
+ }
+ 
+ impl DeferredPhysicalObservation413 {
++    #[cfg(test)]
++    pub(crate) fn test_static_owner_identity1119(&self) -> usize { Arc::as_ptr(&self.static_owner) as usize }
+     fn rebind_migration1118(&self,
+         source: &crate::DirectRelationSetRoot, target: &crate::DirectRelationSetRoot,
+         transport: &kernel_transport::SchemaMigrationTransport,
+@@ -1721,6 +1723,42 @@
+             exact_successor_capability: observation_plan.supports_exact_successor(),
+         }), sources, observation_plan, causal_order: None, revision: target.revision(),
+             transition_epoch: self.transition_epoch.checked_add(1).ok_or(PhysicalExecutionError::InvalidRevisionTransition)? }))
++    }
++
++    fn advance_migration1119(&self, prior: &crate::DirectRelationSetRoot,
++        target: &crate::DirectRelationSetRoot, delta: &[crate::direct_relation_root::MigrationSemanticDelta1089],
++        binding: &kernel_semantics::SchemaBinding, registry: &kernel_semantics::SemanticRegistry,
++    ) -> Result<Option<Self>, PhysicalExecutionError> {
++        let context = binding.context();
++        if self.causal_order.is_some() || self.static_owner.semantic_context.context() != context
++            || prior.semantic_context() != context || target.semantic_context() != context
++            || self.observation_plan.bound_revision() != Some(self.revision) || self.revision > prior.revision()
++            || prior.revision() >= target.revision() { return Ok(None); }
++        let invalid = || PhysicalExecutionError::InvalidRevisionTransition;
++        let mut sources = BTreeMap::new();
++        for (&relation, retained) in &self.sources {
++            let old = prior.relation(relation).ok_or_else(invalid)?;
++            let new = target.relation(relation).ok_or_else(invalid)?;
++            if !old.shares_passthrough_content1118(retained) { return Ok(None); }
++            if !delta.iter().any(|edit| edit.relation == relation) && !new.shares_passthrough_content1118(old) { return Ok(None); }
++            sources.insert(relation, Arc::clone(new));
++        }
++        if sources.len() != self.static_owner.query.scan_relations().len() { return Ok(None); }
++        let mut plan = self.observation_plan.clone();
++        if self.revision != prior.revision() { plan.certify_dependency_frontier_rebind(self.revision, prior.revision())?; }
++        let _phase = cfmd_allocator::AllocationPhase::start("migration1119_observation_derivative");
++        let Some(observation_plan) = plan.advance_migration_rows1119(&self.static_owner.query,
++            prior.revision(), target.revision(), context, registry, |visit| {
++                for edit in delta {
++                    let Some(old) = self.sources.get(&edit.relation) else { continue; };
++                    old.visit_migration_ranks1119(&edit.removed, |row| visit(edit.relation, false, row))?;
++                    for row in &edit.inserted { visit(edit.relation, true, row)?; }
++                }
++                Ok(())
++            })? else { return Ok(None); };
++        Ok(Some(Self { static_owner: Arc::clone(&self.static_owner), sources, observation_plan,
++            causal_order: None, revision: target.revision(),
++            transition_epoch: self.transition_epoch.checked_add(1).ok_or_else(invalid)? }))
+     }
+ 
+     fn output_value(
+--- a/crates/kernel-plan/src/test_parts/segment_07.rs
++++ b/crates/kernel-plan/src/test_parts/segment_07.rs
+@@ -24826,7 +24826,7 @@
+ fn cont1118_live_lifecycle_query_case(mode: u64, kind: u64, bootstrap: bool, race: bool, file_override:Option<&std::path::Path>) {
+     use crate::SourceIssuedFiniteRelationEdit657;
+     let base = 1_318_000_u64 + mode*10_000 + kind*100 + u64::from(bootstrap)*40;
+-    let shape=kind%7;let nested=kind>=7;
++    let shape=kind%7;let nested=kind%14>=7;let with_fields=kind>=14;let with_graph=kind>=28;
+     let (left, right, output, entity_kind, eq, eq_ref, ordering) =
+         (sid(base+1), sid(base+2), sid(base+3), sid(base+4), sid(base+5), sid(base+6), sid(base+7));
+     let mut registry = SemanticRegistry::default();
+@@ -24851,6 +24851,13 @@
+         schema.add_model_rule(ModelRuleExpr::RelationExactMeasure { constraint: measure() }).unwrap();
+         schema.add_model_rule(ModelRuleExpr::RelationGroupedExactMeasure { group_columns: vec![column], group_equivalences: vec![equivalence], constraint: measure() }).unwrap();
+     };
++    let field_ref=sid(base+50); let field_score=sid(base+51);
++    let define_fields=|schema:&mut Schema|{
++        schema.define_field(kernel_schema::FieldDef{id:field_ref,owner:entity_kind,value:TypeExpr::Scalar(ScalarType::LiveEntityRef(entity_kind))}).unwrap();
++        schema.define_field(kernel_schema::FieldDef{id:field_score,owner:entity_kind,value:TypeExpr::Scalar(ScalarType::I64)}).unwrap();
++        schema.add_field_rule(field_score,kernel_schema::FieldRule::I64Range{min:Some(0),max:Some(100)}).unwrap();
++    };
++    if with_fields{define_fields(&mut schema);}
+     let group_column = schema.relation_column_id(left, 0).unwrap();
+     add_rules(&mut schema, left, group_column, eq);
+     let context = SemanticContext { schema, environment };
+@@ -24868,6 +24875,7 @@
+     let mut target = context.clone();
+     target.schema = Schema::new(SchemaRevisionId::new(base+1));
+     target.environment.revision = SemanticEnvId::new(base+1);
++    if with_fields{define_fields(&mut target.schema);}
+     if nested {target.schema.define_structural_equivalence(seq_eq,kernel_schema::StructuralEquivalenceDef::Seq{element:eq_ref}).unwrap();}
+     let ty = expr.typecheck(&context, &registry).unwrap();
+     target.schema.define_relation(RelationDef { id: output, columns: ty.columns, semantics: ty.semantics }).unwrap();
+@@ -24887,6 +24895,16 @@
+         state.lifecycle.entities.insert(entity); state.lifecycle.roots.insert(entity);
+         state.model.carriers.entry(entity_kind).or_default().insert(entity);
+     }
++    if with_graph {
++        state.lifecycle.roots.remove(&entities[1]);state.lifecycle.roots.remove(&entities[2]);
++        state.lifecycle.insert_keeps_alive(entities[0],entities[1]);
++        state.lifecycle.insert_keeps_alive(entities[1],entities[2]);
++        state.lifecycle.insert_keeps_alive(entities[2],entities[1]);
++    }
++    if with_fields{for (i,entity) in entities.into_iter().enumerate(){
++        state.model.fields.insert((field_ref,entity),reference(i));
++        state.model.fields.insert((field_score,entity),Value::I64(i as i64));
++    }}
+     let mut physical = PhysicalStore::default(); let mut layouts = BTreeMap::new();
+     for (relation, rows) in [(left,left_rows.clone()),(right,right_rows.clone())] {
+         state.model.relations.insert(relation, rows.clone());
+@@ -24912,9 +24930,13 @@
+         let reader=PinnedDirectRelationRead::bind(bundle.physical_direct_root(),semantic.id()).unwrap();
+         let independent=kernel_revision::RowlessRevisionCandidate::build_checkpoint_from_admitted_source(semantic.id(),semantic.semantic_context(),&registry,semantic.clone_non_relation_state(),&reader).unwrap();
+         assert!(semantic.dense_type_extents().equivalent_memberships1052(independent.dense_type_extents()));
++        if with_graph {
++            assert_eq!(semantic.dense_lifecycle1119().live_entities(),independent.dense_lifecycle1119().live_entities());
++            assert_eq!(semantic.dense_lifecycle1119().live_entities(),semantic.non_relation_view().lifecycle.entities.iter().copied().collect());
++        }
+         assert_eq!(semantic.model_rule_witnesses(),independent.model_rule_witnesses());
+         assert!(!refs.has_unresolved_targets());assert!(bundle.violation_state().is_zero());
+-        let mut finite=kernel_model::FiniteModel::default();finite.relations.insert(output,expected.clone());
++        let mut finite=kernel_model::FiniteModel::default();finite.relations.insert(output,expected.clone());finite.fields=semantic.non_relation_view().fields.clone();
+         assert!(refs.observationally_equivalent832(&kernel_model::LiveRefSensitivityIndex::compile(&finite,&ids),&ids));
+         for idx in 0..ids.len() {
+             let entity=ids.external_at(idx).unwrap();let local=ids.local(entity).unwrap();
+@@ -24931,16 +24953,49 @@
+     let change = |entity:EntityId, create:bool, tx:u64| {
+         let head=native.snapshot().unwrap();let revision=head.revision_id();
+         let mut state=head.rowless_revision().clone_non_relation_state();
++        let child=EntityId::new(entity.raw()+100);
+         {let view=state.non_relation_mut();if create{
+-            assert!(view.lifecycle.entities.insert(entity));assert!(view.lifecycle.roots.insert(entity));assert!(view.carriers.get_mut(&entity_kind).unwrap().insert(entity));
++            assert!(view.lifecycle.entities.insert(entity));assert!(view.carriers.get_mut(&entity_kind).unwrap().insert(entity));
++            if with_graph {
++                assert!(view.lifecycle.entities.insert(child));assert!(view.carriers.get_mut(&entity_kind).unwrap().insert(child));
++                assert!(view.lifecycle.roots.insert(entities[1]));
++                assert!(view.lifecycle.insert_keeps_alive(entities[0],entity));
++                assert!(view.lifecycle.insert_keeps_alive(entity,child));
++                assert!(view.lifecycle.insert_keeps_alive(child,entity));
++            }else{assert!(view.lifecycle.roots.insert(entity));}
+         }else{
+-            assert!(view.lifecycle.entities.remove(&entity));assert!(view.lifecycle.roots.remove(&entity));assert!(view.carriers.get_mut(&entity_kind).unwrap().remove(&entity));
++            assert!(view.lifecycle.entities.remove(&entity));assert!(view.carriers.get_mut(&entity_kind).unwrap().remove(&entity));
++            if with_graph {
++                assert!(view.lifecycle.entities.remove(&child));assert!(view.carriers.get_mut(&entity_kind).unwrap().remove(&child));
++                assert!(view.lifecycle.roots.remove(&entities[1]));
++                assert!(view.lifecycle.remove_keeps_alive(entities[0],entity));
++                assert!(view.lifecycle.remove_keeps_alive(entity,child));
++                assert!(view.lifecycle.remove_keeps_alive(child,entity));
++            }else{assert!(view.lifecycle.roots.remove(&entity));}
+         }}
++        if with_fields {
++            let view=state.non_relation_mut();
++            if create{
++                view.fields.insert((field_ref,entity),Value::LiveEntityRef{entity_type:entity_kind,id:entity});
++                view.fields.insert((field_score,entity),Value::I64(42));
++                if with_graph {
++                    view.fields.insert((field_ref,entity),Value::LiveEntityRef{entity_type:entity_kind,id:child});
++                    view.fields.insert((field_ref,child),Value::LiveEntityRef{entity_type:entity_kind,id:entity});
++                    view.fields.insert((field_score,child),Value::I64(43));
++                }
++                view.fields.insert((field_ref,entities[0]),Value::LiveEntityRef{entity_type:entity_kind,id:entity});
++            }else{
++                view.fields.remove(&(field_ref,entity));view.fields.remove(&(field_score,entity));
++                if with_graph{view.fields.remove(&(field_ref,child));view.fields.remove(&(field_score,child));}
++                view.fields.insert((field_ref,entities[0]),reference(0));
++            }
++            view.fields.insert((field_score,entities[0]),Value::I64(if create{50}else{10}));
++        }
+         let delta=DurableModelDelta::between_nonrelation(head.rowless_revision().non_relation_view(),state.view());
+         let inverse=delta.complement_from_nonrelation(head.rowless_revision().non_relation_view());
+-        let new_ref=Value::LiveEntityRef{entity_type:entity_kind,id:entity};
+-        let cell=if nested{Value::Seq(vec![new_ref.clone(),reference(0),new_ref].into())}else{new_ref};
+-        let rows=[vec![Value::I64(1),Value::I64(80),cell.clone()],vec![Value::I64(1),Value::I64(81),cell]];
++        let cell=|id|{let new_ref=Value::LiveEntityRef{entity_type:entity_kind,id};
++            if nested{Value::Seq(vec![new_ref.clone(),reference(0),new_ref].into())}else{new_ref}};
++        let rows=[vec![Value::I64(1),Value::I64(80),cell(entity)],vec![Value::I64(1),Value::I64(81),cell(if with_graph{child}else{entity})]];
+         let mut edits=Vec::new();
+         for (relation,row) in [left,right].into_iter().zip(rows) {
+             let leaf=head.physical_direct_root().relation(relation).unwrap();
+@@ -24952,6 +25007,11 @@
+             edits.push(edit);
+         }
+         let before=native.test_lease_remaining1098().unwrap();
++        if with_fields && create {
++            let mut invalid=state.clone();invalid.non_relation_mut().fields.insert((field_score,entity),Value::I64(101));
++            let bad=DurableModelDelta::between_nonrelation(head.rowless_revision().non_relation_view(),invalid.view());let undo=bad.complement_from_nonrelation(head.rowless_revision().non_relation_view());
++            assert!(native.issue_source_issued_finite_effect_with_model675(revision,RevisionId::new(revision.raw()+1),&edits,Some((&bad,&undo))).is_err());assert_eq!(native.test_lease_remaining1098(),Some(before));
++        }
+         if !create {
+             assert!(native.issue_source_issued_finite_effect_with_model675(revision,RevisionId::new(revision.raw()+1),&edits[..1],Some((&delta,&inverse))).is_err());
+             assert_eq!(native.test_lease_remaining1098(),Some(before));
+@@ -25107,12 +25167,20 @@
+ 
+ #[test]
+ #[cfg(target_os="linux")]
+-fn cont1118_mixed_crash_matrix(){
+-    for mode in 0..3_u64 {for kind in [0_u64,10] {for (source_fault,bootstrap,point) in
++fn cont1118_mixed_crash_matrix(){cont1119_mixed_crash_cases(&[0,10]);}
++
++#[test]
++#[cfg(target_os="linux")]
++fn cont1119_graph_mixed_crash_matrix(){cont1119_mixed_crash_cases(&[28,38]);}
++
++#[cfg(target_os="linux")]
++fn cont1119_mixed_crash_cases(kinds:&[u64]){
++    for mode in 0..3_u64 {for &kind in kinds {for (source_fault,bootstrap,point) in
+         [(true,true,"before_prepare"),(true,true,"after_prepare"),(true,true,"after_commit"),
+          (true,false,"before_prepare"),(true,false,"after_prepare"),(true,false,"after_commit"),
+          (false,false,"extent_reserved"),(false,false,"extent_staged"),(false,false,"before_prepare"),(false,false,"after_prepare"),(false,false,"after_commit")] {
+         let base=1_318_000+mode*10_000+kind*100+u64::from(bootstrap)*40;
++        let nested=kind%14>=7;let with_graph=kind>=28;let with_fields=kind>=14;
+         let (left,right,output,entity_kind)=(sid(base+1),sid(base+2),sid(base+3),sid(base+4));
+         let dir=durable_test_dir(&format!("cont1118-crash-{mode}-{kind}-{source_fault}-{bootstrap}-{point}"));
+         let file=if mode==0{dir.clone()}else{dir.with_extension("cfmd")};let marker=dir.with_extension("marker1118");
+@@ -25133,17 +25201,32 @@
+         let fresh=EntityId::new(u128::from(base+70));let fresh2=EntityId::new(u128::from(base+71));
+         let lifecycle=head.rowless_revision().non_relation_view().lifecycle;
+         assert_eq!(lifecycle.entities.contains(&fresh),prefix==1);assert_eq!(lifecycle.entities.contains(&fresh2),prefix==3);
+-        let reference=|i:u64|Value::LiveEntityRef{entity_type:entity_kind,id:EntityId::new(u128::from(base+10+i))};
+-        let cell=|i:u64|if kind==0{reference(i)}else{Value::Seq(vec![reference(i),reference((i+1)%3),reference(i)].into())};
++        let entity=|i:u64|EntityId::new(u128::from(base+10+i));
++        let ref_id=|id|Value::LiveEntityRef{entity_type:entity_kind,id};
++        let reference=|i:u64|ref_id(entity(i));
++        let cell=|i:u64|if !nested{reference(i)}else{Value::Seq(vec![reference(i),reference((i+1)%3),reference(i)].into())};
++        let active=(prefix!=0).then_some(if prefix==1{fresh}else{fresh2});
++        if with_graph {
++            let mut expected=(**lifecycle).clone();expected.entities=Default::default();expected.roots=Default::default();expected.keeps_alive=Default::default();
++            expected.entities.extend((0..3).map(entity));expected.roots.insert(entity(0));
++            expected.insert_keeps_alive(entity(0),entity(1));expected.insert_keeps_alive(entity(1),entity(2));expected.insert_keeps_alive(entity(2),entity(1));
++            if let Some(id)=active{let child=EntityId::new(id.raw()+100);expected.entities.insert(id);expected.entities.insert(child);expected.roots.insert(entity(1));expected.insert_keeps_alive(entity(0),id);expected.insert_keeps_alive(id,child);expected.insert_keeps_alive(child,id);}
++            assert_eq!(&**lifecycle,&expected);
++        }
+         let row=|key,score,i|vec![Value::I64(key),Value::I64(score),cell(i)];
+         let mut left_rows=vec![row(1,10,0),row(0,11,1),row(1,12,2)];
+         let mut right_rows=vec![row(1,20,1),row(1,21,2),row(0,22,0)];
+-        if prefix!=0 {let reference=Value::LiveEntityRef{entity_type:entity_kind,id:if prefix==1{fresh}else{fresh2}};
+-            let cell=if kind==0{reference}else{Value::Seq(vec![reference.clone(),Value::LiveEntityRef{entity_type:entity_kind,id:EntityId::new(u128::from(base+10))},reference].into())};
+-            left_rows.push(vec![Value::I64(1),Value::I64(80),cell.clone()]);right_rows.push(vec![Value::I64(1),Value::I64(81),cell]);}
++        if let Some(id)=active {let cell=|id|{let r=ref_id(id);if !nested{r}else{Value::Seq(vec![r.clone(),reference(0),r].into())}};
++            left_rows.push(vec![Value::I64(1),Value::I64(80),cell(id)]);right_rows.push(vec![Value::I64(1),Value::I64(81),cell(if with_graph{EntityId::new(id.raw()+100)}else{id})]);}
+         let mut finite=kernel_model::FiniteModel::default();
++        if with_fields {
++            let field_ref=sid(base+50);let field_score=sid(base+51);
++            for i in 0..3 {finite.fields.insert((field_ref,entity(i)),reference(i));finite.fields.insert((field_score,entity(i)),Value::I64(i as i64));}
++            if let Some(id)=active {let child=EntityId::new(id.raw()+100);finite.fields.insert((field_ref,id),ref_id(if with_graph{child}else{id}));finite.fields.insert((field_score,id),Value::I64(42));finite.fields.insert((field_ref,entity(0)),ref_id(id));finite.fields.insert((field_score,entity(0)),Value::I64(50));if with_graph{finite.fields.insert((field_ref,child),ref_id(id));finite.fields.insert((field_score,child),Value::I64(43));}}
++            assert_eq!(head.rowless_revision().non_relation_view().fields,&finite.fields);
++        }
+         if migrated {
+-            let expected=if kind==0 {left_rows.iter().filter(|r|r[0]==Value::I64(1)).map(|r|vec![r[1].clone(),r[2].clone(),r[2].clone()]).collect::<Vec<_>>()}
++            let expected=if kind%7==0 {left_rows.iter().filter(|r|r[0]==Value::I64(1)).map(|r|vec![r[1].clone(),r[2].clone(),r[2].clone()]).collect::<Vec<_>>()}
+                 else{let mut rows=[left_rows.clone(),right_rows.clone()].concat();rows.sort_by_key(|r|match r[1]{Value::I64(v)=>std::cmp::Reverse(v),_=>unreachable!()});rows.truncate(4);rows};
+             finite.relations.insert(output,expected);
+         }else{finite.relations.insert(left,left_rows);finite.relations.insert(right,right_rows);}
+@@ -25154,6 +25237,7 @@
+             sem.id(),sem.semantic_context(),cold.semantic_registry(),sem.clone_non_relation_state(),&reader).unwrap();
+         assert!(sem.dense_type_extents().equivalent_memberships1052(independent.dense_type_extents()));
+         assert_eq!(sem.model_rule_witnesses(),independent.model_rule_witnesses());
++        assert_eq!(sem.dense_lifecycle1119().live_entities(),independent.dense_lifecycle1119().live_entities());
+         for index in 0..ids.len(){let entity=ids.external_at(index).unwrap();
+             assert_eq!(ids.local(entity).and_then(|local|sem.live_ref_sensitivity().consumers(local)),
+                 independent.dense_entity_ids().local(entity).and_then(|local|independent.live_ref_sensitivity().consumers(local)));}
+@@ -25170,3 +25254,112 @@
+         println!("CONT1118_MIXED_RACE mode={mode} bootstrap={bootstrap} duplicate_and_stale PASS");
+     }}
+ }
++
++fn cont1119_transformed_observation_case(mode:u64,n:usize,staged:bool,paired:bool) {
++    use crate::SourceIssuedFiniteRelationEdit657;
++    let base=1_519_000+mode*1000+u64::from(staged)*100+u64::from(paired)*200;
++    let (context,registry,left,right,eq)=two_relation_context();
++    let row=|key|vec![Value::I64(key)];
++    let filter=|id|RelExpr::FilterEqConst{input:Box::new(RelExpr::Scan(id)),column:0,value:Value::I64(7),equivalence:eq};
++    let left_transform=filter(left);
++    let right_transform=RelExpr::Union{left:Box::new(RelExpr::Scan(right)),right:Box::new(RelExpr::Scan(right))};
++    let count=|a,b|RelExpr::Group{input:Box::new(RelExpr::JoinEq{left:Box::new(RelExpr::Scan(a)),right:Box::new(RelExpr::Scan(b)),left_column:0,right_column:0,equivalence:eq}),group_columns:vec![],group_equivalences:vec![],aggregate:AggregateSpec::Count{result_equivalence:eq}};
++    let (scan_id,filter_id,count_id,self_id)=(kernel_types::MaterializationId::new(u128::from(base+1)),kernel_types::MaterializationId::new(u128::from(base+2)),kernel_types::MaterializationId::new(u128::from(base+3)),kernel_types::MaterializationId::new(u128::from(base+4)));
++    let anti_id=kernel_types::MaterializationId::new(u128::from(base+7));
++    let anti=RelExpr::AntiJoin{left:Box::new(RelExpr::Scan(left)),right:Box::new(RelExpr::Scan(right)),left_column:0,right_column:0,equivalence:eq};
++    let mut specs=[(scan_id,RelExpr::Scan(left)),(filter_id,filter(right)),(count_id,count(left,right)),(self_id,count(right,right))].into_iter().map(|(id,query)|RuntimeMaterializationSpec{id,query}).collect::<Vec<_>>();
++    if paired{specs.push(RuntimeMaterializationSpec{id:anti_id,query:anti});}
++    let mut target=context.clone();target.schema=Schema::new(SchemaRevisionId::new(base+5));
++    for relation in [left,right] {target.schema.define_relation_with_column_ids(context.schema.relation(relation).unwrap().clone(),vec![sid(base+6)]).unwrap();}
++    let program=kernel_transport::SchemaMigrationProgram::new(target.clone(),vec![],[(left,left_transform.clone()),(right,right_transform.clone())].into_iter().map(|(target_relation,transform)|kernel_transport::MigrationRelationRewrite::Query(kernel_transport::RelationRewrite{target_relation,transform})).collect());
++    assert!(program.verify(&context,&registry).unwrap().bag_occurrence_query1104(left).is_some());
++    let mut state=kernel_model::DatabaseState::default();let mut physical=PhysicalStore::default();let mut layouts=BTreeMap::new();
++    for relation in [left,right] {let rows=if paired && relation==right{[vec![row(8);n],vec![row(7)]].concat()}else{[vec![row(7);n],vec![row(8)]].concat()};state.model.relations.insert(relation,rows.clone());physical.install(relation,LayoutBinding::RECOVERY_ROW_STORE,NativeRelation::row_store(rows)).unwrap();layouts.insert(relation,LayoutBinding::RECOVERY_ROW_STORE);}
++    let revision=kernel_revision::Revision::build(RevisionId::new(base),&context,&registry,state).unwrap();
++    let bundle=if paired{RuntimeRevisionBundle::build_with_compiled_exact_i64_gamma_pairs(revision,physical,layouts,&specs,&registry).unwrap()}else{RuntimeRevisionBundle::build(revision,physical,layouts,&specs,&registry).unwrap()};
++    for id in [scan_id,filter_id,count_id,self_id]{assert!(matches!(bundle.materialization(id),Some(RuntimeMaterializationState::DeferredPhysicalObservation(_))) || paired && id==count_id && matches!(bundle.materialization(id),Some(RuntimeMaterializationState::GammaPrimary(_))));}
++    if paired{assert!(matches!(bundle.materialization(anti_id),Some(RuntimeMaterializationState::GammaPrimary(_))));}
++    let dir=durable_test_dir(&format!("cont1119-transformed-{mode}-{n}-{staged}-{paired}"));let file=if mode==0{dir.clone()}else{dir.with_extension("cfmd")};
++    let storage=RuntimeStorageOptions::new(if mode==0{RuntimeDurabilityBackend::Directory}else{RuntimeDurabilityBackend::SingleFile}).with_encryption(cont1115_bootstrap_encryption(mode));
++    let full=DurableRuntime::create_with_storage_options(bundle,&file,&registry,&storage).unwrap();full.checkpoint().unwrap();let native=full.into_rowless_authority().unwrap();
++    let complement=DurableMigrationComplement::from_capsule(kernel_lens::ComplementCapsule{source_schema:context.schema.revision,target_schema:target.schema.revision,lens_spec:kernel_lens::LensSpecId(sid(base+8)),semantic_pins:kernel_lens::SemanticManifestId(sid(base+9)),encoding_version:1,complement:Value::Unit},kernel_lens::ComplementRetention::Forever);
++    let old=native.snapshot().unwrap();
++    let verify=|bundle:&RuntimeRevisionBundle<kernel_revision::RowlessRevisionCandidate>,expected:Option<(&[Vec<Value>],&[Vec<Value>])>|{
++        let rows=|id|bundle.physical_direct_root().relation(id).unwrap().ordered().unwrap().into_iter().map(|(_,r)|r).collect::<Vec<_>>();
++        let left_rows=rows(left);let right_rows=rows(right);
++        if let Some((l,r))=expected{assert_eq!(left_rows,l);assert_eq!(right_rows,r);}
++        let keys=|rows:&[Vec<Value>]| {let mut out=BTreeMap::<i64,i64>::new();for r in rows {let Value::I64(key)=r[0] else{unreachable!()};*out.entry(key).or_default()+=1;}out};
++        let l=keys(&left_rows);let r=keys(&right_rows);
++        let expected_count=l.iter().map(|(k,n)|n*r.get(k).copied().unwrap_or(0)).sum::<i64>();
++        let expected_self=r.values().map(|n|n*n).sum::<i64>();
++        assert_eq!(bundle.materialization(scan_id).unwrap().output_value(&target,&registry).unwrap().rows(),left_rows);
++        assert_eq!(bundle.materialization(filter_id).unwrap().output_value(&target,&registry).unwrap().rows(),right_rows.iter().filter(|r|**r==row(7)).cloned().collect::<Vec<_>>());
++        for (id,c) in [(count_id,expected_count),(self_id,expected_self)]{assert_eq!(bundle.materialization(id).unwrap().output_value(&target,&registry).unwrap().rows(),&[row(c)]);}
++        if paired {
++            let expected_anti=left_rows.iter().filter(|row|{let Value::I64(key)=row[0] else{unreachable!()};!r.contains_key(&key)}).cloned().collect::<Vec<_>>();
++            assert_eq!(bundle.materialization(anti_id).unwrap().output_value(&target,&registry).unwrap().rows(),expected_anti);
++            let (Some(RuntimeMaterializationState::GammaPrimary(a)),Some(RuntimeMaterializationState::GammaPrimary(g)))=(bundle.materialization(anti_id),bundle.materialization(count_id))else{panic!("lost Γ primary pair")};
++            assert!(Arc::ptr_eq(&a.frame,&g.frame));
++        }
++        assert!(bundle.violation_state().is_zero());
++    };
++    let mut attempts=0;let mut retained=BTreeMap::new();let mut expected=None;
++    native.test_migrate_schema_progress_mode1115(ClientTransactionId::new(u128::from(base+10)),&context,&program,&complement,4,staged,|attempt,candidate|{
++        attempts+=1;assert!(native.test_nonlinear_lease1107().unwrap().2);
++        let source_reader=PinnedDirectRelationRead::bind(candidate.source.physical_direct_root(),candidate.source.revision_id()).unwrap();
++        let l=left_transform.evaluate(&source_reader,&context,&registry).unwrap().into_rows();let r=right_transform.evaluate(&source_reader,&context,&registry).unwrap().into_rows();
++        verify(&candidate.target,Some((&l,&r)));if paired{assert_eq!(candidate.target.materialization(anti_id).unwrap().output_value(&target,&registry).unwrap().rows().is_empty(),attempt!=1);}expected=Some((l,r));
++        for id in [scan_id,filter_id,count_id,self_id] {
++            if paired && id==count_id{continue;}
++            let RuntimeMaterializationState::DeferredPhysicalObservation(view)=candidate.target.materialization(id).unwrap() else{panic!("deferred target producer")};
++            if let Some(prev)=retained.insert(id,view.test_static_owner_identity1119()){assert_eq!(prev,view.test_static_owner_identity1119(),"target producer was rebuilt");}
++            let state=candidate.target.materialization(id).unwrap();assert_eq!(state.transition_epoch(),attempt as u64+1);assert_eq!(state.revision(),Some(candidate.target.revision_id()));
++        }
++        if attempt>=2 {return;}
++        let head=native.snapshot().unwrap();let rev=head.revision_id();let get=|relation:SemanticId,key:i64|{
++            let leaf=head.physical_direct_root().relation(relation).unwrap();leaf.occurrence().iter_occurrence_handles_in_logical_order().find(|h|leaf.row(*h)==Some(row(key))).unwrap()
++        };
++        let edits=if attempt==0{
++            vec![SourceIssuedFiniteRelationEdit657{relation:left,removed:vec![],updated:vec![(get(left,7),row(7),row(8))],created:vec![row(7)]},SourceIssuedFiniteRelationEdit657{relation:right,removed:vec![(get(right,7),row(7))],updated:vec![(get(right,8),row(8),row(if paired{9}else{7}))],created:vec![row(9)]}]
++        }else{
++            vec![SourceIssuedFiniteRelationEdit657{relation:left,removed:vec![(get(left,7),row(7))],updated:vec![(get(left,8),row(8),row(7))],created:vec![]},SourceIssuedFiniteRelationEdit657{relation:right,removed:vec![],updated:vec![(get(right,if paired{8}else{7}),row(if paired{8}else{7}),row(if paired{7}else{8}))],created:vec![row(7),row(7)]}]
++        };
++        let before=native.test_lease_remaining1098().unwrap();let effect=native.issue_source_issued_finite_effect657(rev,RevisionId::new(rev.raw()+1),&edits).unwrap();drop(head);
++        assert!(matches!(native.commit_source_issued_finite655(ClientTransactionId::new(u128::from(base+11+attempt as u64)),&effect).unwrap(),DurableRuntimeCommitOutcome::Committed(_)));
++        let after=native.test_lease_remaining1098().unwrap();assert_eq!(after.0,before.0-1);assert!(after.3<before.3);
++    }).unwrap();assert_eq!(attempts,3);
++    let (l,r)=expected.unwrap();verify(native.snapshot().unwrap().root(),Some((&l,&r)));assert_eq!(old.revision_id(),RevisionId::new(base));drop(old);drop(native);
++    let cold=cont1115_bootstrap_open(&file,mode);verify(cold.snapshot().unwrap().root(),Some((&l,&r)));
++    let revision=cold.snapshot().unwrap().revision_id();let effect=cold.issue_source_issued_finite_effect657(revision,RevisionId::new(revision.raw()+1),&[SourceIssuedFiniteRelationEdit657{relation:right,removed:vec![],updated:vec![],created:vec![row(7)]}]).unwrap();
++    cold.commit_source_issued_finite655(ClientTransactionId::new(u128::from(base+20)),&effect).unwrap();verify(cold.snapshot().unwrap().root(),None);
++    cold.checkpoint_rowless458().unwrap();cold.compact_obsolete_generations_rowless456().unwrap();drop(cold);let cold=cont1115_bootstrap_open(&file,mode);verify(cold.snapshot().unwrap().root(),None);drop(cold);
++    if mode==0{std::fs::remove_dir_all(&file).unwrap()}else{std::fs::remove_file(&file).unwrap()};
++    println!("CONT1119_TRANSFORMED_OBSERVATIONS mode={mode} n={n} staged={staged} paired={paired} retries=2 cross_self_count cold PASS");
++}
++
++#[test]
++fn cont1119_transformed_observation_lease(){
++    for mode in 0..3{for staged in [false,true]{cont1119_transformed_observation_case(mode,32,staged,false);}}
++}
++
++#[test]
++fn cont1119_large_transformed_count_lease(){cont1119_transformed_observation_case(0,4096,true,false);}
++
++#[test]
++fn cont1119_transformed_gamma_primary_lease(){
++    for mode in 0..3{for staged in [false,true]{cont1119_transformed_observation_case(mode,32,staged,true);}}
++}
++
++#[test]
++fn cont1119_field_lifecycle_query_lease(){
++    for mode in 0..3_u64 {for kind in [14,15,17,20,21,23,26,27] {for bootstrap in [true,false] {
++        cont1118_live_lifecycle_query_case(mode,kind,bootstrap,false,None);
++    }}}
++}
++
++#[test]
++fn cont1119_graph_lifecycle_query_lease(){
++    for mode in 0..3_u64 {for kind in [28,29,31,34,35,37,40,41] {for bootstrap in [true,false] {
++        cont1118_live_lifecycle_query_case(mode,kind,bootstrap,false,None);
++    }}}
++}
+--- a/crates/kernel-query/src/carrier_observation.rs
++++ b/crates/kernel-query/src/carrier_observation.rs
+@@ -348,7 +348,7 @@
+     fn key_for(
+         &self,
+         binding: usize,
+-        row: &Row,
++        row: &[kernel_model::Value],
+         context: &kernel_schema::SemanticContext,
+         registry: &kernel_semantics::SemanticRegistry,
+     ) -> Result<kernel_semantics::CanonicalEqKey, RelQueryError> {
+@@ -389,140 +389,31 @@
+         Ok(())
+     }
+ 
+-    fn capture_touched_row(
+-        &self,
+-        touched: &mut BTreeMap<kernel_semantics::CanonicalEqKey, ExactNatural>,
+-        relation: SemanticId,
+-        row: &Row,
++    fn apply_signed_rows1119(
++        &mut self,
+         context: &kernel_schema::SemanticContext,
+         registry: &kernel_semantics::SemanticRegistry,
++        visit: impl FnOnce(&mut dyn FnMut(SemanticId, bool, &[kernel_model::Value]) -> Result<(), RelQueryError>) -> Result<(), RelQueryError>,
+     ) -> Result<(), RelQueryError> {
+-        for binding in 0..self.bindings.len() {
+-            if self.bindings[binding].relation == relation {
++        let mut touched = BTreeMap::new();
++        visit(&mut |relation, insert, row| {
++            // A binding update only changes its own key's contribution, so
++            // first touch also works when a self-join binds different columns.
++            for binding in 0..self.bindings.len() {
++                if self.bindings[binding].relation != relation { continue; }
+                 let key = self.key_for(binding, row, context, registry)?;
+-                touched
+-                    .entry(key.clone())
+-                    .or_insert_with(|| Self::contribution(&self.bindings, &key));
+-            }
+-        }
+-        Ok(())
+-    }
+-
+-    fn apply_row_delta(
+-        &mut self,
+-        relation: SemanticId,
+-        row: &Row,
+-        insert: bool,
+-        context: &kernel_schema::SemanticContext,
+-        registry: &kernel_semantics::SemanticRegistry,
+-    ) -> Result<(), RelQueryError> {
+-        for binding in 0..self.bindings.len() {
+-            if self.bindings[binding].relation == relation {
+-                let key = self.key_for(binding, row, context, registry)?;
++                if !touched.contains_key(&key) {
++                    touched.insert(key.clone(), Self::contribution(&self.bindings, &key));
++                }
+                 self.adjust_binding(binding, key, insert)?;
+             }
+-        }
+-        Ok(())
+-    }
+-
+-    fn capture_touched(
+-        &self,
+-        commit: &CarrierCommitEffect,
+-        context: &kernel_schema::SemanticContext,
+-        registry: &kernel_semantics::SemanticRegistry,
+-    ) -> Result<BTreeMap<kernel_semantics::CanonicalEqKey, ExactNatural>, RelQueryError> {
+-        let mut touched = BTreeMap::new();
+-        for mutation in commit.mutations() {
+-            match mutation {
+-                CarrierMutation::Create { new } => {
+-                    if let CarrierOwner::Relation(relation) = new.owner() {
+-                        self.capture_touched_row(
+-                            &mut touched,
+-                            relation,
+-                            new.relation_row().ok_or(RelQueryError::TypeMismatch)?,
+-                            context,
+-                            registry,
+-                        )?;
+-                    }
+-                }
+-                CarrierMutation::Update { source, old, new } => {
+-                    if let CarrierOwner::Relation(relation) = source.owner {
+-                        for carrier in [old, new] {
+-                            self.capture_touched_row(
+-                                &mut touched,
+-                                relation,
+-                                carrier.relation_row().ok_or(RelQueryError::TypeMismatch)?,
+-                                context,
+-                                registry,
+-                            )?;
+-                        }
+-                    }
+-                }
+-                CarrierMutation::Delete { source, old } => {
+-                    if let CarrierOwner::Relation(relation) = source.owner {
+-                        self.capture_touched_row(
+-                            &mut touched,
+-                            relation,
+-                            old.relation_row().ok_or(RelQueryError::TypeMismatch)?,
+-                            context,
+-                            registry,
+-                        )?;
+-                    }
+-                }
++            Ok(())
++        })?;
++        for (key, old_contribution) in &touched {
++            if !self.total.checked_sub_assign(old_contribution) {
++                return Err(RelQueryError::InconsistentIncrementalDelta);
+             }
+-        }
+-        Ok(touched)
+-    }
+-
+-    fn apply_commit_rows(
+-        &mut self,
+-        commit: &CarrierCommitEffect,
+-        context: &kernel_schema::SemanticContext,
+-        registry: &kernel_semantics::SemanticRegistry,
+-    ) -> Result<(), RelQueryError> {
+-        for mutation in commit.mutations() {
+-            match mutation {
+-                CarrierMutation::Create { new } => {
+-                    if let CarrierOwner::Relation(relation) = new.owner() {
+-                        self.apply_row_delta(
+-                            relation,
+-                            new.relation_row().ok_or(RelQueryError::TypeMismatch)?,
+-                            true,
+-                            context,
+-                            registry,
+-                        )?;
+-                    }
+-                }
+-                CarrierMutation::Update { source, old, new } => {
+-                    if let CarrierOwner::Relation(relation) = source.owner {
+-                        self.apply_row_delta(
+-                            relation,
+-                            old.relation_row().ok_or(RelQueryError::TypeMismatch)?,
+-                            false,
+-                            context,
+-                            registry,
+-                        )?;
+-                        self.apply_row_delta(
+-                            relation,
+-                            new.relation_row().ok_or(RelQueryError::TypeMismatch)?,
+-                            true,
+-                            context,
+-                            registry,
+-                        )?;
+-                    }
+-                }
+-                CarrierMutation::Delete { source, old } => {
+-                    if let CarrierOwner::Relation(relation) = source.owner {
+-                        self.apply_row_delta(
+-                            relation,
+-                            old.relation_row().ok_or(RelQueryError::TypeMismatch)?,
+-                            false,
+-                            context,
+-                            registry,
+-                        )?;
+-                    }
+-                }
+-            }
++            self.total.add_assign(&Self::contribution(&self.bindings, key));
+         }
+         Ok(())
+     }
+@@ -534,16 +425,18 @@
+         registry: &kernel_semantics::SemanticRegistry,
+     ) -> Result<CarrierObservationEffect, RelQueryError> {
+         let old_total = self.total.clone();
+-        let touched = self.capture_touched(commit, context, registry)?;
+-        self.apply_commit_rows(commit, context, registry)?;
+-
+-        for (key, old_contribution) in &touched {
+-            if !self.total.checked_sub_assign(old_contribution) {
+-                return Err(RelQueryError::InconsistentIncrementalDelta);
++        self.apply_signed_rows1119(context, registry, |visit| {
++            for mutation in commit.mutations() {
++                let CarrierOwner::Relation(relation) = mutation.owner() else { continue; };
++                if let Some(old) = mutation.previous() {
++                    visit(relation, false, old.relation_row().ok_or(RelQueryError::TypeMismatch)?)?;
++                }
++                if let Some(new) = mutation.replacement() {
++                    visit(relation, true, new.relation_row().ok_or(RelQueryError::TypeMismatch)?)?;
++                }
+             }
+-            self.total
+-                .add_assign(&Self::contribution(&self.bindings, key));
+-        }
++            Ok(())
++        })?;
+         if self.total == old_total {
+             return Ok(CarrierObservationEffect {
+                 inserted: Vec::new(),
+@@ -820,6 +713,51 @@
+         }
+     }
+ 
++    fn matches_migration_producer1119(&self, expression: &RelExpr) -> bool {
++        match &self.producer {
++            WorkloadSelectedObservationProducer::Linear(retained) => retained == expression,
++            WorkloadSelectedObservationProducer::SharedGamma(gamma) => {
++                let RelExpr::Group { input, group_columns, group_equivalences, aggregate: crate::AggregateSpec::Count { .. } } = expression else { return false; };
++                let RelExpr::JoinEq { left, right, left_column, right_column, equivalence } = input.as_ref() else { return false; };
++                group_columns.is_empty() && group_equivalences.is_empty() && *equivalence == gamma.equivalence
++                    && *left_column == gamma.bindings[0].column && *right_column == gamma.bindings[1].column
++                    && matches!(left.as_ref(), RelExpr::Scan(id) if *id == gamma.bindings[0].relation)
++                    && matches!(right.as_ref(), RelExpr::Scan(id) if *id == gamma.bindings[1].relation)
++            }
++            _ => false,
++        }
++    }
++
++    /// An initially rebuilt target producer must be closed under exact target
++    /// B1 deltas. This is a static capability check, not a bootstrap scan.
++    pub fn certifies_migration_derivative1119(&self, expression: &RelExpr,
++        target: &kernel_schema::SemanticContext, registry: &kernel_semantics::SemanticRegistry,
++    ) -> Result<bool, RelQueryError> {
++        if !self.matches_migration_producer1119(expression) { return Ok(false); }
++        expression.typecheck(target, registry)?;
++        if matches!(&self.producer, WorkloadSelectedObservationProducer::Linear(_))
++            && !linear_expression_supported(expression, target, registry)? { return Ok(false); }
++        self.certifies_deferred_output_order413(expression, target, registry)
++    }
++
++    /// Consume the cloned, already target-schema-bound plan and the exact B1
++    /// row stream. The caller pins the same semantic authority and dependencies.
++    /// No fictitious Carrier birth or output delta materialization is needed.
++    pub fn advance_migration_rows1119(mut self, expression: &RelExpr,
++        source_revision: kernel_types::RevisionId, target_revision: kernel_types::RevisionId,
++        context: &kernel_schema::SemanticContext, registry: &kernel_semantics::SemanticRegistry,
++        visit: impl FnOnce(&mut dyn FnMut(SemanticId, bool, &[kernel_model::Value]) -> Result<(), RelQueryError>) -> Result<(), RelQueryError>,
++    ) -> Result<Option<Self>, RelQueryError> {
++        if self.semantic_revision != context.revision() || self.bound_revision != Some(source_revision)
++            || source_revision >= target_revision || !self.matches_migration_producer1119(expression) { return Ok(None); }
++        if let WorkloadSelectedObservationProducer::SharedGamma(gamma) = &mut self.producer {
++            gamma.apply_signed_rows1119(context, registry, visit)?;
++            GammaJoinCountProducer::count_row(&gamma.total)?;
++        }
++        self.bound_revision = Some(target_revision);
++        Ok(Some(self))
++    }
++
+     /// Only producers whose retained state is independent of the schema binding.
+     /// The runtime must also certify unchanged source payloads and dependency frontier.
+     pub fn rebind_passthrough_schema1118(&self, expression: &RelExpr,
+@@ -836,24 +774,7 @@
+             || expression.typecheck(target, registry)? != self.result_type {
+             return Ok(None);
+         }
+-        let same_expression = match &self.producer {
+-            WorkloadSelectedObservationProducer::Linear(retained) => retained == expression,
+-            WorkloadSelectedObservationProducer::SharedGamma(retained) => match expression {
+-                RelExpr::Group { input, group_columns, group_equivalences, aggregate: crate::AggregateSpec::Count { .. } }
+-                    if group_columns.is_empty() && group_equivalences.is_empty() => match input.as_ref() {
+-                        RelExpr::JoinEq { left, right, left_column, right_column, equivalence } => {
+-                            *equivalence == retained.equivalence && *left_column == retained.bindings[0].column
+-                                && *right_column == retained.bindings[1].column
+-                                && matches!(left.as_ref(), RelExpr::Scan(id) if *id == retained.bindings[0].relation)
+-                                && matches!(right.as_ref(), RelExpr::Scan(id) if *id == retained.bindings[1].relation)
+-                        }
+-                        _ => false,
+-                    },
+-                _ => false,
+-            },
+-            _ => false,
+-        };
+-        if !same_expression { return Ok(None); }
++        if !self.matches_migration_producer1119(expression) { return Ok(None); }
+         let mut successor = self.clone();
+         successor.semantic_revision = target.revision();
+         successor.bound_revision = Some(target_revision);
+@@ -2359,6 +2280,52 @@
+         assert_eq!(effect.inserted[0].row().unwrap(), &vec![Value::I64(4)]);
+     }
+     #[test]
++    fn cont1119_signed_migration_self_join_distinct_alias_columns() {
++        use kernel_schema::{RelationDef, RelationSemantics, ScalarType, TypeExpr};
++        let (mut context, registry, eq, _, mut model) = factor_fixture();
++        let relation = SemanticId::new(8_801_199);
++        context.schema.define_relation(RelationDef {
++            id: relation, columns: vec![TypeExpr::Scalar(ScalarType::I64); 2],
++            semantics: RelationSemantics::Bag { column_equivalences: vec![eq; 2] },
++        }).unwrap();
++        let row = |a,b| vec![Value::I64(a),Value::I64(b)];
++        let query = RelExpr::Group {
++            input: Box::new(RelExpr::JoinEq {
++                left: Box::new(RelExpr::Scan(relation)), right: Box::new(RelExpr::Scan(relation)),
++                left_column: 0, right_column: 1, equivalence: eq,
++            }), group_columns: vec![], group_equivalences: vec![],
++            aggregate: crate::AggregateSpec::Count { result_equivalence: eq },
++        };
++        let mut rows = vec![row(1,2),row(2,1),row(2,2),row(3,1)];
++        model.relations.insert(relation, rows.clone());
++        let mut plan = WorkloadSelectedObservationPlan::compile_workload_selected(&query,&model,&context,&registry).unwrap().unwrap();
++        let mut revision = RevisionId::new(1);
++        plan.bind_revision(revision).unwrap();
++        assert!(plan.certifies_migration_derivative1119(&query,&context,&registry).unwrap());
++        for (removed, inserted) in [
++            (vec![row(1,2),row(2,2)],vec![row(1,1),row(3,2),row(3,3)]),
++            (vec![row(2,1),row(3,1),row(1,1)],vec![row(4,5),row(5,4),row(4,4)]),
++            (vec![row(3,2),row(3,3)],vec![row(4,4),row(5,5)]),
++        ] {
++            let prior = plan.clone();
++            let prior_value = query.evaluate(&model,&context,&registry).unwrap();
++            let next = RevisionId::new(revision.raw()+1);
++            plan = plan.advance_migration_rows1119(&query,revision,next,&context,&registry,|visit| {
++                for row in &removed { visit(relation,false,row)?; }
++                for row in &inserted { visit(relation,true,row)?; }
++                Ok(())
++            }).unwrap().unwrap();
++            for row in &removed { rows.remove(rows.iter().position(|r|r==row).unwrap()); }
++            rows.extend(inserted);
++            model.relations.insert(relation,rows.clone());
++            assert_eq!(plan.retained_count_output1118(&context).unwrap().unwrap(),query.evaluate(&model,&context,&registry).unwrap());
++            assert_eq!(prior.retained_count_output1118(&context).unwrap().unwrap(),prior_value);
++            assert_eq!(plan.bound_revision(),Some(next));
++            revision=next;
++        }
++    }
++
++    #[test]
+     fn workload_selected_difference_blocker_consumes_carrier_commit_and_preserves_rollback() {
+         let (context, registry, _eq, relations, mut model) = factor_fixture();
+         model
+--- a/crates/kernel-revision/src/lib.rs
++++ b/crates/kernel-revision/src/lib.rs
+@@ -817,9 +817,15 @@
+     pub fn derive_flat_membership_basis1057<A: std::alloc::Allocator + Copy>(
+         &self, view: kernel_model::ModelNonRelationView<'_>, allocator: A,
+     ) -> Result<Option<FlatMembershipBasis1057<A>>, RevisionError> {
++        self.derive_membership_basis1119(view, allocator, false)
++    }
++
++    fn derive_membership_basis1119<A: std::alloc::Allocator + Copy>(
++        &self, view: kernel_model::ModelNonRelationView<'_>, allocator: A, admitted_graph: bool,
++    ) -> Result<Option<FlatMembershipBasis1057<A>>, RevisionError> {
+         let source = self.non_relation_view();
+         let invalid = RevisionError::InvalidRelationOnlyTransition;
+-        if !source.lifecycle.keeps_alive.is_empty() || !view.lifecycle.keeps_alive.is_empty()
++        if (!admitted_graph && (!source.lifecycle.keeps_alive.is_empty() || !view.lifecycle.keeps_alive.is_empty()))
+             || !source.carriers.keys().eq(view.carriers.keys()) { return Ok(None); }
+         let mut entities = Vec::new_in(allocator);
+         view.lifecycle.entities.visit_exact_changes(&source.lifecycle.entities, |e, present, old| {
+@@ -828,7 +834,7 @@
+         // Ordered exact diff already emits every changed coordinate once.
+         // Equal immutable roots at both endpoints certify the identical diff.
+         // Otherwise compare the ordered root stream without a second buffer.
+-        if !(source.lifecycle.roots.shares_root_with(&source.lifecycle.entities)
++        if !admitted_graph && !(source.lifecycle.roots.shares_root_with(&source.lifecycle.entities)
+             && view.lifecycle.roots.shares_root_with(&view.lifecycle.entities)) {
+             let mut expected = entities.iter();
+             let mut equal = true;
+@@ -887,7 +893,7 @@
+         changes: &[RowlessRelationChange1052<'_>],
+         target: &impl RelationRuleSource,
+     ) -> Result<Option<Self>, RevisionError> {
+-        self.derive_flat_mixed_successor_impl1118(id, registry, target_state, changes, None, target)
++        self.derive_mixed_successor_impl1119(id, registry, target_state, changes, None, target, false)
+     }
+ 
+     pub fn derive_flat_mixed_successor_from_source1118(
+@@ -900,34 +906,62 @@
+         if source.source_revision() != self.id || target.source_revision() != id {
+             return Err(RevisionError::InvalidRelationOnlyTransition);
+         }
+-        self.derive_flat_mixed_successor_impl1118(id, registry, target_state, changes, Some(source), target)
+-    }
+-
+-    fn derive_flat_mixed_successor_impl1118(
++        self.derive_mixed_successor_impl1119(id, registry, target_state, changes, Some(source), target, false)
++    }
++
++    /// Source semantic authority already admitted the complete nonrelation graph.
++    /// Migration preserves those definitions and shares that immutable state,
++    /// so only the target's dense coordinates and relation proofs need updating.
++    pub fn derive_admitted_migration_mixed_successor1119(
++        &self, id: RevisionId, registry: &SemanticRegistry,
++        admitted_source: &Self, changes: &[RowlessRelationChange1052<'_>],
++        source: &(impl RelationRuleSource + RelationMutationSource),
++        target: &(impl RelationRuleSource + RelationMutationSource),
++    ) -> Result<Option<Self>, RevisionError> {
++        let a = admitted_source.semantic_context(); let b = self.semantic_context();
++        if source.source_revision() != self.id || target.source_revision() != id
++            || admitted_source.id.raw().checked_add(1) != Some(id.raw()) || self.id >= id
++            || !a.schema.migration_base_equivalent(&b.schema)
++            || !a.schema.fields().eq(b.schema.fields())
++            || !a.schema.all_field_rules().eq(b.schema.all_field_rules())
++            || (a.schema.fields().next().is_some() && !a.environment.definitionally_equivalent(&b.environment))
++            || [a,b].into_iter().any(|context| context.schema.objects().next().is_some()
++                || context.schema.owned_relationships().next().is_some()
++                || context.schema.capabilities().next().is_some() || context.schema.all_entity_rules().next().is_some())
++        { return Ok(None); }
++        self.derive_mixed_successor_impl1119(id, registry, &admitted_source.non_relation_state,
++            changes, Some(source), target, true)
++    }
++
++    fn derive_mixed_successor_impl1119(
+         &self, id: RevisionId, registry: &SemanticRegistry,
+         target_state: &kernel_model::ModelNonRelationState,
+         changes: &[RowlessRelationChange1052<'_>],
+         relation_source: Option<&dyn RelationRuleSource>,
+         target: &impl RelationRuleSource,
++        admitted_graph: bool,
+     ) -> Result<Option<Self>, RevisionError> {
+         let source = self.non_relation_view();
+         let view = target_state.view();
+         let context = self.semantic_context();
+-        if !source.lifecycle.keeps_alive.is_empty() || !view.lifecycle.keeps_alive.is_empty()
++        if (!admitted_graph && (!source.lifecycle.keeps_alive.is_empty() || !view.lifecycle.keeps_alive.is_empty()))
+             || context.schema.capabilities().next().is_some()
+             || context.schema.all_entity_rules().next().is_some()
+             || !source.carriers.keys().eq(view.carriers.keys())
+         { return Ok(None); }
+         if id == self.id { return Err(RevisionError::InvalidRelationOnlyTransition); }
+         let invalid = RevisionError::InvalidRelationOnlyTransition;
+-        let Some(basis) = self.derive_flat_membership_basis1057(view, cfmd_allocator::MetadataAllocation)? else {
++        let Some(basis) = self.derive_membership_basis1119(view, cfmd_allocator::MetadataAllocation, admitted_graph)? else {
+             return Ok(None);
+         };
+         let FlatMembershipBasis1057 { ids, extents, entity_changes, losses, .. } = basis;
+         let lifecycle_phase = cfmd_allocator::AllocationPhase::start("membership1059_lifecycle");
+-        let lifecycle = self.dense_basis.lifecycle.with_flat_root_changes1058(
+-            Arc::clone(&ids), entity_changes.iter().copied(), cfmd_allocator::MetadataAllocation,
+-        ).ok_or_else(|| invalid.clone())?;
++        let lifecycle = if admitted_graph {
++            self.dense_basis.lifecycle.with_admitted_graph_changes1119(source.lifecycle, view.lifecycle,
++                Arc::clone(&ids), cfmd_allocator::MetadataAllocation)
++        } else {
++            self.dense_basis.lifecycle.with_flat_root_changes1058(Arc::clone(&ids), entity_changes.iter().copied(), cfmd_allocator::MetadataAllocation)
++        }.ok_or_else(|| invalid.clone())?;
+         drop(lifecycle_phase);
+         let refs_phase = cfmd_allocator::AllocationPhase::start("membership1059_refs");
+         let (refs, _) = self.advance_rowless_relation_refs1052(registry, &extents, &ids, changes, target)?;
+@@ -1121,6 +1155,9 @@
+             schema_binding: self.schema_binding.clone(),
+         }
+     }
++
++    #[must_use]
++    pub fn dense_lifecycle1119(&self) -> &DenseLifecycleProjection { &self.dense_basis.lifecycle }
+ 
+     #[must_use]
+     pub fn dense_entity_ids(&self) -> Arc<DenseEntityIds> {
+--- a/crates/kernel-transport/src/typed.rs
++++ b/crates/kernel-transport/src/typed.rs
+@@ -2494,6 +2494,13 @@
+             (field, owner, pre, post)).collect())
+     }
+ 
++    /// Exact identity of every field coordinate, for an already admitted source.
++    pub fn preserves_field_coordinates1119(&self) -> bool {
++        self.field_rewrites.is_empty()
++            && self.source().schema.fields().all(|f| self.field_passthrough.contains(&f.id))
++            && self.target().schema.fields().all(|f| self.field_passthrough.contains(&f.id))
++    }
++
+     /// Transport the non-relation coordinates using the same compiled field
+     /// rewrites as `transport_state`, without allocating any relation payload.
+     /// This operation does not certify relation transport or a target Revision.

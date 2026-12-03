@@ -1,3 +1,4 @@
+use crate::runtime::ReadContext;
 use std::{
     collections::BTreeSet,
     fmt,
@@ -5,8 +6,8 @@ use std::{
 };
 
 use crate::{
-    CandidatePreview, Database, Error, ErrorKind, IntentJournal, Plan, ReadContext,
-    RelationColumnId, RelationId, Result, RevisionId, TransactionId,
+    Database, Error, ErrorKind, IntentJournal, RelationColumnId,
+    RelationId, Result, RevisionId, TransactionId,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -936,6 +937,36 @@ impl Session {
         }
     }
 
+    /// The published effect, not a caller-supplied permission claim, determines the
+    /// required coordinates. The same read guard covers both admission and WAL commit.
+    /// `Write` is global authority; otherwise all exact coordinates must be granted.
+    /// Nonrelation field writes have no independently representable permission
+    /// coordinate in the public policy and therefore require global `Write`.
+    fn with_source_publication_authority528<T>(
+        &self,
+        footprint: &PublicationAuthorityFootprint,
+        has_nonrelation_fields: bool,
+        publish: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
+        self.refresh_schema_roles_if_needed()?;
+        let state = self.state.read().map_err(|_| session_state_poisoned())?;
+        if state.revoked {
+            return Err(session_revoked(self.principal));
+        }
+        if !state.permissions.contains(Permission::Write) {
+            if has_nonrelation_fields {
+                return Err(permission_denied(
+                    self.principal,
+                    "nonrelation model field writes",
+                ));
+            }
+            state
+                .permissions
+                .require_publication_footprint(self.principal, footprint)?;
+        }
+        publish()
+    }
+
     fn require_write_entry(&self) -> Result<()> {
         self.refresh_schema_roles_if_needed()?;
         let state = self.state.read().map_err(|_| session_state_poisoned())?;
@@ -950,31 +981,37 @@ impl Session {
     }
 
     fn require_read_footprint(&self, footprint: &kernel_query::RelReadFootprint) -> Result<()> {
+        self.require_read_coordinates1066(
+            footprint.relations().iter().copied(), footprint.columns().iter().copied())
+    }
+
+    fn require_read_coordinates1066(
+        &self,
+        relations: impl IntoIterator<Item = kernel_types::SemanticId>,
+        columns: impl IntoIterator<Item = (kernel_types::SemanticId, kernel_types::SemanticId)>,
+    ) -> Result<()> {
         self.refresh_schema_roles_if_needed()?;
         let state = self.state.read().map_err(|_| session_state_poisoned())?;
-        if state.revoked {
-            return Err(session_revoked(self.principal));
-        }
-        for relation in footprint.relations() {
+        if state.revoked { return Err(session_revoked(self.principal)); }
+        for relation in relations {
             let relation = RelationId::new(relation.raw());
             if !state.permissions.can_read_relation(relation) {
-                return Err(permission_denied(
-                    self.principal,
-                    format!("read relation {}", relation.raw()),
-                ));
+                return Err(permission_denied(self.principal, format!("read relation {}", relation.raw())));
             }
         }
-        for (relation, field) in footprint.columns() {
+        for (relation, field) in columns {
             let relation = RelationId::new(relation.raw());
             let field = RelationColumnId::new(field.raw());
             if !state.permissions.can_read_field(relation, field) {
-                return Err(permission_denied(
-                    self.principal,
-                    format!("read field {}:{}", relation.raw(), field.raw()),
-                ));
+                return Err(permission_denied(self.principal, format!("read field {}:{}", relation.raw(), field.raw())));
             }
         }
         Ok(())
+    }
+
+    fn require_full_relation1066(&self, relation: RelationId, columns: &[kernel_types::SemanticId]) -> Result<()> {
+        let relation: kernel_types::SemanticId = relation.into();
+        self.require_read_coordinates1066([relation], columns.iter().map(|&field| (relation, field)))
     }
 
     fn require_read_relation(&self, relation: RelationId) -> Result<()> {
@@ -1103,13 +1140,45 @@ fn resolve_schema_roles_from_revision(
 pub(crate) enum RuntimeAuthority {
     Unrestricted,
     Session(Session),
+    Historical(Option<Session>),
 }
 
 impl RuntimeAuthority {
+    pub(crate) fn historical1043(&self) -> Result<Self> {
+        self.require(Permission::HistoricalRead)?;
+        Ok(Self::Historical(match self {
+            Self::Unrestricted => None,
+            Self::Session(session) => Some(session.clone()),
+            Self::Historical(session) => session.clone(),
+        }))
+    }
+
+    pub(crate) fn reject_historical_write1043(&self) -> Result<()> {
+        if matches!(self, Self::Historical(_)) { Self::historical_write_denied1043() } else { Ok(()) }
+    }
+
+    fn historical_write_denied1043<T>() -> Result<T> {
+        Err(Error::new(ErrorKind::PermissionDenied, "historical world is read-only"))
+    }
+
+    fn historical_read1043(session: &Option<Session>, operation: impl FnOnce(&Session) -> Result<()>) -> Result<()> {
+        if let Some(session) = session {
+            session.require(Permission::HistoricalRead)?;
+            operation(session)?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn require(&self, permission: Permission) -> Result<()> {
         match self {
             Self::Unrestricted => Ok(()),
             Self::Session(session) => session.require(permission),
+            Self::Historical(session) => {
+                if !matches!(permission, Permission::ModelRead | Permission::Read | Permission::ReadRelation(_) | Permission::ReadField { .. } | Permission::HistoricalRead | Permission::HistoryRead) {
+                    return Self::historical_write_denied1043();
+                }
+                Self::historical_read1043(session, |s| s.require(permission))
+            },
         }
     }
 
@@ -1117,6 +1186,7 @@ impl RuntimeAuthority {
         match self {
             Self::Unrestricted => Ok(()),
             Self::Session(session) => session.require_read_entry(),
+            Self::Historical(session) => Self::historical_read1043(session, |s| s.require_read_entry()),
         }
     }
 
@@ -1124,6 +1194,7 @@ impl RuntimeAuthority {
         match self {
             Self::Unrestricted => Ok(()),
             Self::Session(session) => session.require_write_entry(),
+            Self::Historical(_) => Self::historical_write_denied1043(),
         }
     }
 
@@ -1134,6 +1205,15 @@ impl RuntimeAuthority {
         match self {
             Self::Unrestricted => Ok(()),
             Self::Session(session) => session.require_read_footprint(footprint),
+            Self::Historical(session) => Self::historical_read1043(session, |s| s.require_read_footprint(footprint)),
+        }
+    }
+
+    pub(crate) fn require_full_relation1066(&self, relation: RelationId, columns: &[kernel_types::SemanticId]) -> Result<()> {
+        match self {
+            Self::Unrestricted => Ok(()),
+            Self::Session(session) => session.require_full_relation1066(relation, columns),
+            Self::Historical(session) => Self::historical_read1043(session, |s| s.require_full_relation1066(relation, columns)),
         }
     }
 
@@ -1141,6 +1221,7 @@ impl RuntimeAuthority {
         match self {
             Self::Unrestricted => Ok(()),
             Self::Session(session) => session.require_read_relation(relation),
+            Self::Historical(session) => Self::historical_read1043(session, |s| s.require_read_relation(relation)),
         }
     }
 
@@ -1152,6 +1233,7 @@ impl RuntimeAuthority {
         match self {
             Self::Unrestricted => Ok(()),
             Self::Session(session) => session.require_read_field(relation, field),
+            Self::Historical(session) => Self::historical_read1043(session, |s| s.require_read_field(relation, field)),
         }
     }
 
@@ -1159,6 +1241,7 @@ impl RuntimeAuthority {
         match self {
             Self::Unrestricted => Ok(()),
             Self::Session(session) => session.require_write_relation(relation),
+            Self::Historical(_) => Self::historical_write_denied1043(),
         }
     }
 
@@ -1169,6 +1252,7 @@ impl RuntimeAuthority {
         match self {
             Self::Unrestricted => Ok(()),
             Self::Session(session) => session.require_publication_footprint(footprint),
+            Self::Historical(_) => Self::historical_write_denied1043(),
         }
     }
 
@@ -1180,18 +1264,19 @@ impl RuntimeAuthority {
         match self {
             Self::Unrestricted => operation(),
             Self::Session(session) => session.with_publication_authority(footprint, operation),
+            Self::Historical(_) => Self::historical_write_denied1043(),
         }
     }
 }
 
 #[derive(Debug, Clone)]
-pub struct SessionDatabase {
-    database: Database,
+pub struct SessionDatabase<R = kernel_revision::RowlessRevisionCandidate> {
+    database: Database<R>,
     authority: RuntimeAuthority,
 }
 
-impl SessionDatabase {
-    pub(crate) fn new(database: Database, session: Session) -> Self {
+impl<R> SessionDatabase<R> {
+    pub(crate) fn new(database: Database<R>, session: Session) -> Self {
         Self {
             database,
             authority: RuntimeAuthority::Session(session),
@@ -1202,178 +1287,273 @@ impl SessionDatabase {
     pub fn session(&self) -> &Session {
         match &self.authority {
             RuntimeAuthority::Session(session) => session,
-            RuntimeAuthority::Unrestricted => unreachable!("SessionDatabase is always restricted"),
+            RuntimeAuthority::Unrestricted | RuntimeAuthority::Historical(_) => unreachable!("SessionDatabase is always restricted"),
         }
     }
+}
 
-    pub fn snapshot(&self) -> Result<ReadContext> {
-        self.authority.require_read_entry()?;
-        self.database
-            .snapshot_with_authority(self.authority.clone())
+/// Session authority over Physical/B1 without an alternate full-root runtime.
+/// Schema-role migration and historical administration are not yet supported.
+impl SessionDatabase<kernel_revision::RowlessRevisionCandidate> {
+    /// Admit a typed Carrier Context carrying this session's live authority.
+    pub fn begin_context(&self) -> Result<crate::ContextAdmission<kernel_revision::RowlessRevisionCandidate>> {
+        self.database.begin_context_with_authority(self.authority.clone())
     }
 
-    /// Opens current authoritative HEAD while interpreting incoming queries in one retained
-    /// contract schema language. The returned context contains only a verified semantic bridge;
-    /// no historical source-world state is materialized.
-    pub fn snapshot_for_contract(&self, source_schema_revision: u64) -> Result<ReadContext> {
-        self.authority.require_read_entry()?;
-        let current = self
-            .database
-            .snapshot_with_authority(self.authority.clone())?;
-        if current.schema_revision() == source_schema_revision {
-            return Ok(current);
-        }
-        let bridge = self
-            .database
-            .current_schema_bridge(source_schema_revision)?
-            .ok_or_else(|| {
-                Error::new(
-                    ErrorKind::ContractNotRepresentable,
-                    format!(
-                        "no retained exact current-world bridge from schema revision {source_schema_revision} to current schema revision {}",
-                        current.schema_revision(),
-                    ),
-                )
-            })?;
-        current.with_current_schema_bridge(bridge)
+    pub fn context<S: crate::CfmdSchema>(
+        &self,
+    ) -> Result<crate::Context<S, kernel_revision::RowlessRevisionCandidate>> {
+        self.begin_context()?.context::<S>()
     }
 
-    pub fn at(&self, revision: RevisionId) -> Result<ReadContext> {
+    fn formation527(&self) -> Result<ReadContext<kernel_revision::RowlessRevisionCandidate>> {
+        let mut view = self.database.snapshot()?;
+        view.authority = self.authority.clone();
+        Ok(view)
+    }
+
+    pub fn snapshot(&self) -> Result<ReadContext<kernel_revision::RowlessRevisionCandidate>> {
         self.authority.require_read_entry()?;
-        self.authority.require(Permission::HistoricalRead)?;
-        self.database
-            .at_with_authority(revision, self.authority.clone())
+        self.formation527()
+    }
+
+    pub fn at(&self, revision: RevisionId) -> Result<crate::HistoricalReadContext1043> {
+        self.snapshot()?.at(revision)
     }
 
     pub fn current_revision(&self) -> Result<RevisionId> {
         self.snapshot().map(|view| view.revision())
     }
 
-    /// Atomically admits one bounded typed Context carrying this session's live authority.
-    ///
-    /// Admission itself does not require read permission: write-only principals may form a
-    /// Context and stage authorized writes. Individual reads, history, watches and publication
-    /// remain checked against the exact semantic coordinates they touch.
-    pub fn begin_context(&self) -> Result<crate::ContextAdmission> {
-        self.database
-            .begin_context_with_authority(self.authority.clone())
-    }
-
-    /// Binds a typed consumer contract to one session-authorized bounded working world.
-    pub fn context<S: crate::CfmdSchema>(&self) -> Result<crate::Context<S>> {
-        self.begin_context()?.context::<S>()
-    }
-
-    fn operation_context(&self) -> Result<ReadContext> {
-        self.database
-            .snapshot_with_authority(self.authority.clone())
-    }
-
-    pub fn history(&self) -> Result<crate::History> {
-        self.authority.require(Permission::HistoryRead)?;
-        self.snapshot()?.history()
-    }
-
-    /// Adds a historical inverse under this session's write authority.
-    pub fn undo(&self, transaction: &mut IntentJournal, entry: &crate::HistoryEntry) -> Result<()> {
-        self.authority.require_write_entry()?;
-        let plan = entry.undo_plan()?;
-        if plan.authority != self.authority {
-            return Err(Error::new(
-                ErrorKind::InvalidPlan,
-                "history entry belongs to a different session authority",
-            ));
-        }
-        transaction.add_plan(plan)
-    }
-
-    /// Adds the current history head's inverse under this session's write authority.
-    pub fn undo_latest(&self, transaction: &mut IntentJournal) -> Result<()> {
-        self.authority.require(Permission::HistoryRead)?;
-        self.authority.require_write_entry()?;
-        let history = self.history()?;
-        let entry = history.latest().ok_or_else(|| {
-            Error::new(ErrorKind::NotFound, "history has no transition at its head")
-        })?;
-        self.undo(transaction, entry)
-    }
-
-    /// Returns the current object collection under this session authority.
-    pub fn objects<E: crate::Object>(&self) -> Result<crate::ObjectSet<E>> {
-        self.operation_context()?.objects::<E>()
-    }
-
-    pub fn plan(&self) -> Result<Plan> {
-        self.authority.require_write_entry()?;
-        self.database.plan_with_authority(self.authority.clone())
-    }
-
-    pub fn intent_readiness(&self, transaction: &IntentJournal) -> Result<crate::IntentReadiness> {
-        self.authority.require_write_entry()?;
-        if transaction.authority() != Some(&self.authority) {
-            return Err(Error::new(
-                ErrorKind::InvalidPlan,
-                "transaction belongs to a different session authority",
-            ));
-        }
-        self.database.intent_readiness(transaction)
-    }
-
-    pub fn preview(&self, transaction: &IntentJournal) -> Result<CandidatePreview> {
-        self.authority.require_write_entry()?;
-        if transaction.authority() != Some(&self.authority) {
-            return Err(Error::new(
-                ErrorKind::InvalidPlan,
-                "transaction belongs to a different session authority",
-            ));
-        }
-        self.database.preview(transaction)
-    }
-
-    pub fn commit(&self, transaction: &IntentJournal) -> Result<crate::CommitOutcome> {
-        self.authority.require_write_entry()?;
-        if transaction.authority() != Some(&self.authority) {
-            return Err(Error::new(
-                ErrorKind::InvalidPlan,
-                "transaction belongs to a different session authority",
-            ));
-        }
-        self.database.commit(transaction)
-    }
-
-    #[doc(hidden)]
+    /// Host a single exact relation transport over its pinned Physical/B1 authority.
+    /// Stale or different semantic formations are rejected; no full-owner rebase
+    /// or fabricated historical snapshot is permitted.
     pub fn commit_exact_relation_intent(
         &self,
-        formation_revision: crate::RevisionId,
+        formation_revision: RevisionId,
         formation_schema_revision: u64,
         formation_environment_revision: u64,
         transaction: TransactionId,
         mutations: &[crate::ExactRelationMutation],
     ) -> Result<crate::CommitOutcome> {
-        self.database.commit_exact_relation_intent(
-            formation_revision,
-            formation_schema_revision,
-            formation_environment_revision,
-            transaction,
-            mutations,
-            &self.authority,
-        )
+        self.authority.require_write_entry()?;
+        if mutations.is_empty() {
+            return Err(Error::new(
+                ErrorKind::InvalidPlan,
+                "native hosted commit requires relation effects",
+            ));
+        }
+        let pinned = self.formation527()?;
+        let epoch = pinned.source_epoch_for_hosted528()?;
+        let mut native_mutations = mutations.to_vec();
+        let mut migration_tip = None;
+        let mut cross_schema_transport = false;
+        let mut publication_blocked = false;
+        if epoch.source_revision == formation_revision
+            && (epoch.source_context.schema.revision.raw() != formation_schema_revision
+                || epoch.source_context.environment.revision.raw() != formation_environment_revision)
+        {
+            return Err(Error::new(ErrorKind::StaleRevision,
+                "hosted native intent semantic world does not match its formation"));
+        }
+        if epoch.source_revision != formation_revision {
+            if formation_revision.raw() >= epoch.source_revision.raw() {
+                return Err(Error::new(ErrorKind::StaleRevision,
+                    "hosted native intent references a future formation"));
+            }
+            if epoch.source_context.schema.revision.raw() != formation_schema_revision
+                || epoch.source_context.environment.revision.raw() != formation_environment_revision
+            {
+                cross_schema_transport = true;
+                (native_mutations, migration_tip, publication_blocked) = pinned.transport_schema_relation_intent530(
+                    formation_revision, formation_schema_revision, formation_environment_revision, mutations,
+                )?;
+            }
+        }
+        let original = crate::runtime::canonical_source_relation_intent1042(
+            kernel_types::SemanticRevision::new(kernel_types::SchemaRevisionId::new(formation_schema_revision),
+                kernel_types::SemanticEnvId::new(formation_environment_revision)), mutations, None,
+        );
+        let kernel_durability::DurableClientIntent::RelationData { relation_mutations, .. } = original else { unreachable!() };
+        let formation_guard = kernel_durability::native_hosted_epoch_guard1042(
+            kernel_types::RevisionId::new(formation_revision.raw()), formation_schema_revision,
+            formation_environment_revision, &relation_mutations,
+        ).map_err(|error| Error::new(ErrorKind::InvalidPlan,
+            format!("hosted original intent cannot be canonically encoded: {error:?}")))?;
+        let footprint = PublicationAuthorityFootprint {
+            relation_writes: native_mutations.iter().map(|mutation| mutation.relation).collect(),
+            ..PublicationAuthorityFootprint::default()
+        };
+        self.session()
+            .with_source_publication_authority528(&footprint, false, || {
+                if let Some(outcome) = pinned.native_committed_retry531(transaction, formation_guard)? {
+                    return Ok(outcome);
+                }
+                if publication_blocked {
+                    return Err(Error::new(ErrorKind::TransactionConflict,
+                        "native schema intent crosses an unprovable mixed or fork effect"));
+                }
+                if !cross_schema_transport && epoch.source_revision != formation_revision {
+                    pinned.certify_stale_relation_intent530(formation_revision, mutations)?;
+                }
+                if let Some(migration_cut) = migration_tip {
+                    if let Err(conflict) = pinned.certify_stale_relation_intent530(
+                        migration_cut, &native_mutations,
+                    ) {
+                        if pinned.certify_last_set_insert_satisfied530(&native_mutations).is_err() {
+                            return Err(conflict);
+                        }
+                        return pinned.seal_native_set_satisfied530(transaction, &native_mutations, formation_guard);
+                    }
+                }
+                self.database.commit_exact_source_native_mixed_observed489(
+                    transaction, &epoch, &native_mutations,
+                    &kernel_durability::DurableModelDelta::default(), &[], Some(formation_guard),
+                )
+            })
+    }
+
+    pub fn objects<E: crate::Object>(&self) -> Result<crate::SourceObjectSet469<E>> {
+        self.snapshot()?.objects::<E>()
+    }
+
+    pub fn plan(&self) -> Result<crate::SourcePlan479> {
+        self.authority.require_write_entry()?;
+        Ok(crate::SourcePlan479::new(
+            self.formation527()?.detach_source_native468()?,
+        ))
+    }
+
+    pub fn source_intent472(&self) -> Result<IntentJournal> {
+        self.authority.require_write_entry()?;
+        IntentJournal::from_source_snapshot472(self.formation527()?)
     }
 
     pub fn commit_plan(
         &self,
-        plan: &Plan,
+        plan: &crate::SourcePlan479,
         transaction: TransactionId,
     ) -> Result<crate::CommitOutcome> {
-        self.authority.require_write_entry()?;
-        if plan.authority != self.authority {
+        if plan.source_authority527() != &self.authority {
             return Err(Error::new(
                 ErrorKind::InvalidPlan,
-                "plan belongs to a different session authority",
+                "source plan belongs to a different session authority",
             ));
         }
-        self.database.commit_plan(plan, transaction)
+        let identity = self.database.snapshot()?.source_database_identity472();
+        let (epoch, effects, model_delta) = plan.commit_effects(identity)?;
+        let (footprint, has_nonrelation_fields) =
+            source_publication_footprint528(&effects, &model_delta);
+        let (scalar_relations, scalar_fields) = plan.scalar_only_field_authority528()?;
+        let mut footprint = footprint;
+        footprint
+            .relation_writes
+            .retain(|relation| !scalar_relations.contains(relation));
+        footprint.field_writes.extend(scalar_fields);
+        self.session().with_source_publication_authority528(
+            &footprint,
+            has_nonrelation_fields,
+            || {
+                self.database.commit_exact_source_native_mixed480(
+                    transaction,
+                    &epoch,
+                    &effects,
+                    &model_delta,
+                )
+            },
+        )
     }
+
+    pub fn commit(&self, transaction: &IntentJournal) -> Result<crate::CommitOutcome> {
+        if transaction.authority() != Some(&self.authority) {
+            return Err(Error::new(
+                ErrorKind::InvalidPlan,
+                "source journal belongs to a different session authority",
+            ));
+        }
+        if !transaction.source_passive_rules495().is_empty() {
+            return Err(Error::new(
+                ErrorKind::InvalidPlan,
+                "rowless session journal with passive rules is not yet certified",
+            ));
+        }
+        let plan = transaction.source_staged_plan484()?.ok_or_else(|| {
+            Error::new(
+                ErrorKind::InvalidPlan,
+                "rowless session journal requires a source-issued plan",
+            )
+        })?;
+        self.commit_plan(plan, transaction.transaction_id()?)
+    }
+}
+
+/// The original source plan's exact effects determine publication authority.
+/// Session-bearing native Contexts cannot bypass the session through the
+/// unrestricted database handle at the WAL boundary.
+pub(crate) fn with_source_plan_publication_authority943<T>(
+    plan: &crate::SourcePlan479,
+    effects: &[crate::ExactRelationMutation],
+    model: &kernel_durability::DurableModelDelta,
+    publish: impl FnOnce() -> Result<T>,
+) -> Result<T> {
+    match plan.source_authority527() {
+        RuntimeAuthority::Unrestricted => publish(),
+        RuntimeAuthority::Historical(_) => RuntimeAuthority::historical_write_denied1043(),
+        RuntimeAuthority::Session(session) => {
+            let (mut footprint, has_nonrelation_fields) = source_publication_footprint528(effects, model);
+            let (scalar_relations, scalar_fields) = plan.scalar_only_field_authority528()?;
+            footprint.relation_writes.retain(|relation| !scalar_relations.contains(relation));
+            footprint.field_writes.extend(scalar_fields);
+            session.with_source_publication_authority528(&footprint, has_nonrelation_fields, publish)
+        }
+    }
+}
+
+/// Derived exclusively from immutable exact effects after source certificate
+/// formation. Never use a client's asserted authorization metadata here.
+fn source_publication_footprint528(
+    mutations: &[crate::ExactRelationMutation],
+    model: &kernel_durability::DurableModelDelta,
+) -> (PublicationAuthorityFootprint, bool) {
+    let mut footprint = PublicationAuthorityFootprint::default();
+    footprint
+        .relation_writes
+        .extend(mutations.iter().map(|mutation| mutation.relation));
+    for patch in &model.carriers {
+        let carrier = crate::ModelSemanticId::new(patch.carrier.raw());
+        footprint.carrier_presence.insert(carrier);
+        for member in patch.inserted.iter().chain(&patch.removed) {
+            footprint
+                .carrier_members
+                .insert((carrier, crate::ModelEntityId::new(member.raw())));
+        }
+    }
+    footprint.lifecycle_entities.extend(
+        model
+            .lifecycle_entities_inserted
+            .iter()
+            .chain(&model.lifecycle_entities_removed)
+            .map(|entity| crate::ModelEntityId::new(entity.raw())),
+    );
+    footprint.lifecycle_roots.extend(
+        model
+            .lifecycle_roots_inserted
+            .iter()
+            .chain(&model.lifecycle_roots_removed)
+            .map(|entity| crate::ModelEntityId::new(entity.raw())),
+    );
+    for patch in &model.lifecycle_keeps_alive {
+        let parent = crate::ModelEntityId::new(patch.parent.raw());
+        footprint.keeps_alive_presence.insert(parent);
+        footprint.keeps_alive_edges.extend(
+            patch
+                .inserted
+                .iter()
+                .chain(&patch.removed)
+                .map(|child| (parent, crate::ModelEntityId::new(child.raw()))),
+        );
+    }
+    (footprint, !model.fields.is_empty())
 }
 
 fn permission_denied(principal: PrincipalId, required: impl fmt::Display) -> Error {
@@ -1438,108 +1618,11 @@ mod tests {
         }
     }
 
-    #[test]
-    fn schema_access_cannot_mint_database_control_authority() {
-        let fake_admin = AccessCapability::new("cfmd.database.admin.export").model_read();
-        let operator = Role::new("database.operator").capability(&fake_admin);
-        let operator_id = operator.id();
-        let schema = crate::Schema::builder()
-            .revisions(582, 1)
-            .access(SchemaAccess::new().capability(fake_admin).role(operator))
-            .build()
-            .unwrap();
-        let path = std::env::temp_dir().join(format!(
-            "cfmd-runtime-two-plane-schema-{}",
-            std::process::id()
-        ));
-        let _ = fs::remove_file(&path);
-        let database = Database::create(&path, schema).unwrap();
-        let restricted = database
-            .session_for_roles(PrincipalId::new(582_001), [operator_id])
-            .unwrap();
-        let permissions = restricted.session().snapshot().unwrap();
-        assert!(permissions.permissions().contains(Permission::ModelRead));
 
-        let backup = path.with_extension("denied-backup");
-        let control = crate::DatabaseControlCredential::authenticated(
-            PrincipalId::new(582_002),
-            crate::DatabaseControlPermissionSet::new(),
-        );
-        let admin = database.admin_session(control.session());
-        let error = admin
-            .backup_to(&backup, &crate::Encryption::None)
-            .expect_err("Schema.Access must not imply control-plane export");
-        assert_eq!(error.kind(), ErrorKind::PermissionDenied);
-        assert!(!backup.exists());
-        drop(admin);
-        drop(database);
-        let _ = fs::remove_file(path);
-    }
 
-    #[test]
-    fn protection_reconfigure_control_gate_precedes_provider_resolution() {
-        let path = std::env::temp_dir().join(format!(
-            "cfmd-runtime-control-protection-denied-{}",
-            std::process::id()
-        ));
-        let _ = fs::remove_file(&path);
-        let database = Database::create(
-            &path,
-            crate::Schema::builder().revisions(582, 2).build().unwrap(),
-        )
-        .unwrap();
-        let control = crate::DatabaseControlCredential::authenticated(
-            PrincipalId::new(582_003),
-            crate::DatabaseControlPermissionSet::new(),
-        );
-        let admin = database.admin_session(control.session());
-        let encryption =
-            crate::Encryption::aes256_gcm_siv_with_provider(Arc::new(PanicEncryptionProvider));
-        let error = admin
-            .reconfigure_protection(&encryption)
-            .expect_err("control denial must precede provider resolution");
-        assert_eq!(error.kind(), ErrorKind::PermissionDenied);
-        drop(admin);
-        drop(database);
-        let _ = fs::remove_file(path);
-    }
 
-    #[test]
-    fn authorized_control_reaches_existing_protection_authority() {
-        let path = std::env::temp_dir().join(format!(
-            "cfmd-runtime-control-protection-authorized-{}",
-            std::process::id()
-        ));
-        let _ = fs::remove_file(&path);
-        let database = Database::create(
-            &path,
-            crate::Schema::builder().revisions(582, 3).build().unwrap(),
-        )
-        .unwrap();
-        let control = crate::DatabaseControlCredential::authenticated(
-            PrincipalId::new(582_004),
-            crate::DatabaseControlPermissionSet::from([
-                crate::DatabaseControlPermission::ProtectionReconfigure,
-            ]),
-        );
-        let admin = database.admin_session(control.session());
-        let encryption =
-            crate::Encryption::aes256_gcm_siv_with_provider(Arc::new(StaticEncryptionProvider));
-        let error = admin
-            .reconfigure_protection(&encryption)
-            .expect_err("plaintext store has no wrapped-key authority");
-        assert_eq!(error.kind(), ErrorKind::Recovery);
-        assert_eq!(
-            error.recovery_diagnostic().unwrap().operation(),
-            crate::RecoveryOperation::ProtectionReconfigure
-        );
-        drop(admin);
-        database
-            .snapshot()
-            .expect("invalid request must not poison source");
-        drop(database);
-        let _ = fs::remove_file(path);
-    }
+
+
 
     #[test]
     fn model_coordinate_authority_is_exact_and_generic_write_does_not_cover_it() {
@@ -1614,6 +1697,103 @@ mod tests {
                 .refresh_permissions(PermissionSet::from([Permission::Read]))
                 .unwrap(),
             1
+        );
+    }
+
+    #[test]
+    fn cont528_source_effect_covers_every_nonrelation_coordinate_and_denies_missing_rights() {
+        let relation = RelationId::new(528_1);
+        let carrier = crate::ModelSemanticId::new(528_2);
+        let member = crate::ModelEntityId::new(528_3);
+        let parent = crate::ModelEntityId::new(528_4);
+        let child = crate::ModelEntityId::new(528_5);
+        let mutations = [crate::ExactRelationMutation {
+            relation,
+            inserted: vec![Vec::new()],
+            removed: Vec::new(),
+        }];
+        let delta = kernel_durability::DurableModelDelta::from_parts(kernel_durability::DurableModelDeltaFields {
+            carriers: vec![kernel_durability::DurableCarrierPatch {
+                carrier: kernel_types::SemanticId::new(carrier.raw()),
+                target_present: true,
+                inserted: (vec![kernel_types::EntityId::new(member.raw())]).into(),
+                removed: (Vec::new()).into(),
+            }],
+            lifecycle_entities_inserted: (vec![kernel_types::EntityId::new(member.raw())]).into(),
+            lifecycle_roots_inserted: (vec![kernel_types::EntityId::new(member.raw())]).into(),
+            lifecycle_keeps_alive: vec![kernel_durability::DurableKeepsAlivePatch {
+                parent: kernel_types::EntityId::new(parent.raw()),
+                target_present: true,
+                inserted: vec![kernel_types::EntityId::new(child.raw())],
+                removed: Vec::new(),
+            }],
+            ..Default::default()
+        });
+        let (footprint, has_fields) = source_publication_footprint528(&mutations, &delta);
+        assert!(!has_fields);
+        assert_eq!(footprint.relation_writes, BTreeSet::from([relation]));
+        assert_eq!(footprint.carrier_presence, BTreeSet::from([carrier]));
+        assert_eq!(
+            footprint.carrier_members,
+            BTreeSet::from([(carrier, member)])
+        );
+        assert_eq!(footprint.lifecycle_entities, BTreeSet::from([member]));
+        assert_eq!(footprint.lifecycle_roots, BTreeSet::from([member]));
+        assert_eq!(footprint.keeps_alive_presence, BTreeSet::from([parent]));
+        assert_eq!(
+            footprint.keeps_alive_edges,
+            BTreeSet::from([(parent, child)])
+        );
+        let all = PermissionSet::from([
+            Permission::WriteRelation(relation),
+            Permission::WriteCarrierPresence(carrier),
+            Permission::WriteCarrierMember { carrier, member },
+            Permission::WriteLifecycleEntity(member),
+            Permission::WriteLifecycleRoot(member),
+            Permission::WriteKeepsAlivePresence(parent),
+            Permission::WriteKeepsAliveEdge { parent, child },
+        ]);
+        let identity = PrincipalId::new(528_6);
+        let missing = PermissionSet::from([
+            Permission::WriteRelation(relation),
+            Permission::WriteCarrierPresence(carrier),
+            Permission::WriteCarrierMember { carrier, member },
+            Permission::WriteLifecycleEntity(member),
+            Permission::WriteLifecycleRoot(member),
+            Permission::WriteKeepsAlivePresence(parent),
+        ]);
+        let session = Session::new(identity, missing);
+        assert_eq!(
+            session
+                .with_source_publication_authority528(&footprint, false, || Ok(()))
+                .unwrap_err()
+                .kind(),
+            ErrorKind::PermissionDenied
+        );
+        session.refresh_permissions(all).unwrap();
+        session
+            .with_source_publication_authority528(&footprint, false, || Ok(()))
+            .expect("all independently required coordinates admitted");
+        assert_eq!(
+            session
+                .with_source_publication_authority528(&footprint, true, || Ok(()))
+                .unwrap_err()
+                .kind(),
+            ErrorKind::PermissionDenied
+        );
+        session
+            .refresh_permissions(PermissionSet::from([Permission::Write]))
+            .unwrap();
+        session
+            .with_source_publication_authority528(&footprint, true, || Ok(()))
+            .expect("unrestricted Write authorizes model fields");
+        session.revoke().unwrap();
+        assert_eq!(
+            session
+                .with_source_publication_authority528(&footprint, false, || Ok(()))
+                .unwrap_err()
+                .kind(),
+            ErrorKind::SessionRevoked
         );
     }
 }

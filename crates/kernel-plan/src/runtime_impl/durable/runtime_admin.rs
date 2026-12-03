@@ -147,9 +147,9 @@ impl DurableRuntime {
                     )
             }) {
                 let mut next = snapshot.clone();
-                let mut valid =
-                    !effect.relation_mutations.is_empty() || effect.model_delta.is_some();
-                for mutation in &effect.relation_mutations {
+                let relation_mutations = effect.relation_mutations_view();
+                let mut valid = !relation_mutations.is_empty() || effect.model_delta.is_some();
+                for mutation in relation_mutations.iter() {
                     let Ok(result_type) = RelExpr::Scan(mutation.relation)
                         .typecheck(next.semantic_context(), &self.registry)
                     else {
@@ -676,18 +676,33 @@ impl DurableRuntime {
         &self,
         revision: RevisionId,
     ) -> Result<Option<Vec<RuntimeHistoryEffect>>, DurabilityError> {
-        let durability = self
-            .durability
-            .lock()
-            .map_err(|_| DurabilityError::Poisoned)?;
-        Ok(durability
-            .revision_effect_records_for_revision(revision)?
-            .map(|records| {
-                records
-                    .iter()
-                    .map(RuntimeHistoryEffect::from_durable)
-                    .collect()
-            }))
+        let history = {
+            let durability = self
+                .durability
+                .lock_supported1098()
+                .map_err(|_| DurabilityError::Poisoned)?;
+            durability.pin_causal_history1239()
+        };
+        let records = history.read1239().revision_effect_records_for_revision(revision)?;
+        let Some(records) = records else {
+            return Ok(None);
+        };
+        let snapshot = self.snapshot().ok();
+        Ok(Some(
+            records
+                .iter()
+                .map(|record| {
+                    let carrier_effect = snapshot.as_ref().and_then(|snapshot| {
+                        snapshot
+                            .root()
+                            .historical
+                            .carrier_effect_at(record.target_revision)
+                            .cloned()
+                    });
+                    RuntimeHistoryEffect::from_durable(record).with_carrier_effect(carrier_effect)
+                })
+                .collect(),
+        ))
     }
 
 
@@ -792,6 +807,42 @@ impl DurableRuntime {
         self.cell.checkpoint_durable(&mut durability).map(Some)
     }
 
+    pub fn durable_semantic_compiler_policy(
+        &self,
+    ) -> Result<kernel_durability::DurableSemanticCompilerPolicy, DurabilityError> {
+        let durability = self.durability.lock().map_err(|_| DurabilityError::Poisoned)?;
+        Ok(durability.semantic_compiler_policy())
+    }
+
+    /// Persists a semantic compiler recipe in a checkpoint. The live runtime
+    /// representation remains immutable; the recipe is recompiled on reopen.
+    pub fn checkpoint_semantic_compiler_policy(
+        &self,
+        policy: kernel_durability::DurableSemanticCompilerPolicy,
+    ) -> Result<DurableGenerationReceipt, DurableRuntimeCheckpointError> {
+        let mut durability = self.durability.lock().map_err(|_| {
+            let _ = self.cell.force_recovery_required();
+            DurableRuntimeCheckpointError::DurabilityUncertain(DurabilityError::Poisoned)
+        })?;
+        let snapshot = self.cell.snapshot().map_err(DurableRuntimeCheckpointError::Runtime)?;
+        let exact = snapshot.durable_physical_checkpoint188()?;
+        let result = durability.rotate_checkpoint_with_semantic_policy_and_exact_physical188(
+            snapshot.revision(), policy,
+            &snapshot.durable_materialization_specs(),
+            &snapshot.durable_physical_artifact_specs(),
+            &snapshot.durable_artifact_cores()?,
+            &exact,
+        );
+        match result {
+            Ok(receipt) => Ok(receipt),
+            Err(error) if durability.requires_recovery() => {
+                let _ = self.cell.force_recovery_required();
+                Err(DurableRuntimeCheckpointError::DurabilityUncertain(error))
+            }
+            Err(error) => Err(DurableRuntimeCheckpointError::Durability(error)),
+        }
+    }
+
     pub fn checkpoint(&self) -> Result<DurableGenerationReceipt, DurableRuntimeCheckpointError> {
         let mut durability = self.durability.lock().map_err(|_| {
             let _ = self.cell.force_recovery_required();
@@ -830,6 +881,7 @@ impl DurableRuntime {
             .snapshot()
             .map_err(DurableRuntimeCheckpointError::Runtime)?;
         let revision = snapshot.revision().clone();
+        let physical = snapshot.durable_physical_checkpoint188()?;
         drop(snapshot);
         let mut durability = self.durability.lock().map_err(|_| {
             let _ = self.cell.force_recovery_required();
@@ -839,9 +891,10 @@ impl DurableRuntime {
             .historical_epoch_anchors()
             .contains_key(&kernel_change::RevisionEffectId(effect_id));
         let receipt = durability
-            .release_historical_epoch_authority(
+            .release_historical_epoch_authority_with_exact_physical189(
                 &revision,
                 kernel_change::RevisionEffectId(effect_id),
+                &physical,
             )
             .map_err(|error| {
                 if durability.requires_recovery() {
@@ -873,13 +926,14 @@ impl DurableRuntime {
             .snapshot()
             .map_err(DurableRuntimeCheckpointError::Runtime)?;
         let revision = snapshot.revision().clone();
+        let physical = snapshot.durable_physical_checkpoint188()?;
         drop(snapshot);
         let mut durability = self.durability.lock().map_err(|_| {
             let _ = self.cell.force_recovery_required();
             DurableRuntimeCheckpointError::DurabilityUncertain(DurabilityError::Poisoned)
         })?;
         let receipt = durability
-            .release_causal_history_before_head(&revision)
+            .release_causal_history_with_exact_physical193(&revision, &physical)
             .map_err(|error| {
                 if durability.requires_recovery() {
                     let _ = self.cell.force_recovery_required();
@@ -911,6 +965,7 @@ impl DurableRuntime {
         index: I64IndexBinding,
         registry: &kernel_semantics::SemanticRegistry,
     ) -> Result<(), PhysicalExecutionError> {
+        let _publication = self.admit_reconstructible_root1090()?;
         self.cell.install_i64_index(index, registry)
     }
 
@@ -918,6 +973,7 @@ impl DurableRuntime {
         &self,
         binding: SemanticIndexBinding,
     ) -> Result<(), PhysicalExecutionError> {
+        let _publication = self.admit_reconstructible_root1090()?;
         self.cell
             .install_observable_atom_state(binding, &self.registry)
     }
@@ -927,6 +983,7 @@ impl DurableRuntime {
         workload: &[SemanticIndexWorkloadSample],
         policy: PhysicalArtifactAdvisorPolicy,
     ) -> Result<I64IndexAdvisorReport, PhysicalExecutionError> {
+        let _publication = self.admit_reconstructible_root1090()?;
         self.cell
             .advise_i64_indexes(workload, policy, &self.registry)
     }
@@ -938,6 +995,7 @@ impl DurableRuntime {
         pressure_policy: PhysicalPressurePolicy,
         pressure_sample: PhysicalPressureSample,
     ) -> Result<UnifiedObservableAdvisorReport, PhysicalExecutionError> {
+        let _publication = self.admit_reconstructible_root1090()?;
         self.cell.advise_unified_observable_atoms(
             workload,
             telemetry,
@@ -1110,6 +1168,26 @@ impl RuntimeRevisionSnapshot {
         ))
     }
 
+
+}
+
+impl<R: kernel_revision::RevisionSemanticAuthority> RuntimeRevisionSnapshot<R> {
+    pub fn certify_relational_observations_stable511(
+        &self,
+        observations: &[RuntimeRelationalCausalObservation],
+        registry: &kernel_semantics::SemanticRegistry,
+    ) -> Result<(), DurableRuntimeCommitError> {
+        let head = self.source_revision_id460();
+        let historical = &self.root().historical;
+        certify_relational_capsules_against_history511(
+            observations, head, self.source_semantic_context460(), registry,
+            |source, boundary, relations| historical.relation_deltas_between511(
+                source, boundary, relations,
+            ),
+            |revision| historical.exact_effects.get(&revision).copied(),
+        )
+    }
+
     /// Certifies that every passive guard/read dependency remained untouched
     /// between `source_revision` and this exact immutable snapshot. Unlike
     /// write/write rebase, any later action on a dependency invalidates the
@@ -1124,18 +1202,18 @@ impl RuntimeRevisionSnapshot {
     ) -> Result<RuntimeTransitionRebaseOutcome, RuntimeHistoricalSnapshotError> {
         let source_revision = observation.source_revision();
         let dependencies = observation.coordinates();
-        let head = self.revision();
+        let head_id = self.source_revision_id460();
         let historical = &self.root().historical;
-        if source_revision == head.id() {
+        if source_revision == head_id {
             return Ok(RuntimeTransitionRebaseOutcome::Certified(
                 RuntimeTransitionRebaseCertificate {
                     source_revision,
-                    current_revision: head.id(),
+                    current_revision: head_id,
                     intervening_effect_count: 0,
                 },
             ));
         }
-        if source_revision > head.id() {
+        if source_revision > head_id {
             return Err(RuntimeHistoricalSnapshotError::Unavailable {
                 revision: source_revision,
             });
@@ -1152,7 +1230,7 @@ impl RuntimeRevisionSnapshot {
             return Ok(RuntimeTransitionRebaseOutcome::Conflict(
                 RuntimeTransitionRebaseConflict {
                     source_revision,
-                    current_revision: head.id(),
+                    current_revision: head_id,
                     conflicting_effects: Vec::new(),
                     coordination_effects: Vec::new(),
                     coordinates: dependencies.to_vec(),
@@ -1178,7 +1256,7 @@ impl RuntimeRevisionSnapshot {
             return Ok(RuntimeTransitionRebaseOutcome::Conflict(
                 RuntimeTransitionRebaseConflict {
                     source_revision,
-                    current_revision: head.id(),
+                    current_revision: head_id,
                     conflicting_effects: conflicting_effects.into_iter().collect(),
                     coordination_effects: Vec::new(),
                     coordinates: conflict_coordinates.into_iter().collect(),
@@ -1189,7 +1267,7 @@ impl RuntimeRevisionSnapshot {
         Ok(RuntimeTransitionRebaseOutcome::Certified(
             RuntimeTransitionRebaseCertificate {
                 source_revision,
-                current_revision: head.id(),
+                current_revision: head_id,
                 intervening_effect_count: historical.exact_effect_count_after(source_revision),
             },
         ))
@@ -1260,7 +1338,7 @@ fn apply_runtime_history_effect(
     }
 
     let mut state = source.state().clone();
-    for mutation in &effect.relation_mutations {
+    for mutation in effect.relation_mutations_view().iter() {
         let relation = RelExpr::Scan(mutation.relation);
         let result_type = relation
             .typecheck(source.semantic_context(), registry)
@@ -1290,7 +1368,7 @@ fn apply_runtime_history_effect(
             .insert(mutation.relation, next.into_rows());
     }
     if let Some(model_delta) = model_delta {
-        model_delta.apply_to(&mut state);
+        model_delta.apply_to_nonrelation(state.non_relation_mut());
     }
     Ok(kernel_revision::Revision::build(
         target_revision,
@@ -1322,7 +1400,9 @@ pub(super) fn proposed_transition_footprint(
                     kernel_change::RewriteActionLaw::Opaque,
                 );
             }
-            continue;
+            if !mutation.authorization.relation_write {
+                continue;
+            }
         }
         let footprint = mutation
             .delta
@@ -1342,7 +1422,7 @@ pub(super) fn proposed_transition_footprint(
                 &mut proposed.writes,
                 RuntimeHistoryCoordinate::RelationClass {
                     relation: *relation,
-                    canonical_key: canonical_key.clone(),
+                    canonical_key: HistoryCanonicalKey1064::from_bytes(canonical_key),
                 },
                 action.clone(),
             );
@@ -1359,8 +1439,18 @@ fn runtime_history_effect_footprint(
     semantic_context: &kernel_schema::SemanticContext,
     registry: &kernel_semantics::SemanticRegistry,
 ) -> Result<RuntimeHistoryFootprint, RuntimeHistoricalSnapshotError> {
+    let view = effect.relation_mutations_view();
+    runtime_history_effect_footprint_borrowed(effect, &view, semantic_context, registry)
+}
+
+fn runtime_history_effect_footprint_borrowed(
+    effect: &RuntimeHistoryEffect,
+    mutations: &[RuntimeHistoryRelationMutation],
+    semantic_context: &kernel_schema::SemanticContext,
+    registry: &kernel_semantics::SemanticRegistry,
+) -> Result<RuntimeHistoryFootprint, RuntimeHistoricalSnapshotError> {
     let mut writes = BTreeMap::new();
-    for mutation in &effect.relation_mutations {
+    for mutation in mutations {
         if !mutation.object_field_writes.is_empty() {
             for write in &mutation.object_field_writes {
                 insert_runtime_history_action(
@@ -1373,45 +1463,32 @@ fn runtime_history_effect_footprint(
                     kernel_change::RewriteActionLaw::Opaque,
                 );
             }
-            continue;
+            if !mutation.authorization.relation_write {
+                continue;
+            }
         }
         let relation = RelExpr::Scan(mutation.relation);
         let result_type = relation
             .typecheck(semantic_context, registry)
             .map_err(PhysicalExecutionError::from)?;
-        let delta = RelationDelta {
-            inserted: mutation.inserted.clone(),
-            removed: mutation.removed.clone(),
-            result_type,
-        };
-        let footprint = delta
-            .rewrite_footprint(mutation.relation, semantic_context, registry)
-            .map_err(PhysicalExecutionError::from)?;
-        for (coordinate, action) in &footprint.writes {
-            match coordinate {
-                kernel_change::SemanticWriteCoordinate::RelationClass {
-                    relation,
-                    canonical_key,
-                } => {
-                    insert_runtime_history_action(
-                        &mut writes,
-                        RuntimeHistoryCoordinate::RelationClass {
-                            relation: *relation,
-                            canonical_key: canonical_key.clone(),
-                        },
-                        action.clone(),
-                    );
-                }
-                // RelationDelta::rewrite_footprint currently emits only class
-                // coordinates. Treat any future widening as unavailable rather
-                // than accidentally weakening the certificate.
-                _ => {
-                    return Err(RuntimeHistoricalSnapshotError::EffectUnavailable {
-                        effect_id: effect.effect_id,
-                    });
-                }
-            }
-        }
+        RelationDelta::for_each_rewrite_class_action_bytes1064(
+            &mutation.removed,
+            &mutation.inserted,
+            &result_type,
+            semantic_context,
+            registry,
+            |canonical_key, action| {
+                insert_runtime_history_action(
+                    &mut writes,
+                    RuntimeHistoryCoordinate::RelationClass {
+                        relation: mutation.relation,
+                        canonical_key: HistoryCanonicalKey1064::from_bytes(canonical_key),
+                    },
+                    action,
+                );
+            },
+        )
+        .map_err(PhysicalExecutionError::from)?;
     }
 
     if let Some(delta) = &effect.model_delta {
@@ -1420,26 +1497,71 @@ fn runtime_history_effect_footprint(
     Ok(RuntimeHistoryFootprint { writes })
 }
 
-fn insert_runtime_history_action(
-    writes: &mut BTreeMap<RuntimeHistoryCoordinate, kernel_change::RewriteActionLaw>,
-    coordinate: RuntimeHistoryCoordinate,
-    action: kernel_change::RewriteActionLaw,
-) {
-    use std::collections::btree_map::Entry;
+type RuntimeHistoryAction1060 = (RuntimeHistoryCoordinate, kernel_change::RewriteActionLaw);
+type RuntimeHistoryActions1067 = Vec<RuntimeHistoryAction1060, cfmd_allocator::HistoryScratchAllocation>;
 
-    match writes.entry(coordinate) {
-        Entry::Vacant(entry) => {
-            entry.insert(action);
+trait RuntimeHistoryActionSink1060 {
+    fn add_action(&mut self, coordinate: RuntimeHistoryCoordinate, action: kernel_change::RewriteActionLaw);
+}
+
+impl RuntimeHistoryActionSink1060 for BTreeMap<RuntimeHistoryCoordinate, kernel_change::RewriteActionLaw> {
+    fn add_action(&mut self, coordinate: RuntimeHistoryCoordinate, action: kernel_change::RewriteActionLaw) {
+        use std::collections::btree_map::Entry;
+        match self.entry(coordinate) {
+            Entry::Vacant(entry) => { entry.insert(action); }
+            Entry::Occupied(mut entry) if entry.get() != &action => {
+                entry.insert(kernel_change::RewriteActionLaw::Opaque);
+            }
+            Entry::Occupied(_) => {}
         }
-        Entry::Occupied(mut entry) if entry.get() != &action => {
-            entry.insert(kernel_change::RewriteActionLaw::Opaque);
-        }
-        Entry::Occupied(_) => {}
     }
 }
 
+/// Operation-local action staging; the persistent history index owns the final
+/// coordinates, not this buffer. The collision fold is order-independent.
+struct RuntimeHistoryActionBatch1060(RuntimeHistoryActions1067);
+impl RuntimeHistoryActionBatch1060 {
+    #[cfg(test)]
+    fn new() -> Self { Self::with_capacity(0) }
+    fn with_capacity(capacity: usize) -> Self {
+        Self(Vec::with_capacity_in(capacity, cfmd_allocator::HistoryScratchAllocation))
+    }
+    fn finish(mut self) -> RuntimeHistoryActions1067 {
+        self.0.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        self.0.dedup_by(|later, first| {
+            if later.0 != first.0 { return false; }
+            if later.1 != first.1 { first.1 = kernel_change::RewriteActionLaw::Opaque; }
+            true
+        });
+        self.0
+    }
+}
+impl RuntimeHistoryActionSink1060 for RuntimeHistoryActionBatch1060 {
+    fn add_action(&mut self, coordinate: RuntimeHistoryCoordinate, action: kernel_change::RewriteActionLaw) {
+        self.0.push((coordinate, action));
+    }
+}
+
+fn insert_runtime_history_action(
+    writes: &mut impl RuntimeHistoryActionSink1060,
+    coordinate: RuntimeHistoryCoordinate,
+    action: kernel_change::RewriteActionLaw,
+) {
+    writes.add_action(coordinate, action);
+}
+
+// Capacity is a sizing hint for the actual emitter below, not a proof or a
+// second footprint: collisions still fold only the emitted exact actions.
+fn model_history_action_count1067(delta: &DurableModelDelta) -> usize {
+    delta.fields.len()
+        + delta.lifecycle_entities_inserted.len() + delta.lifecycle_entities_removed.len()
+        + delta.lifecycle_roots_inserted.len() + delta.lifecycle_roots_removed.len()
+        + delta.carriers.iter().map(|p| 1 + p.inserted.len() + p.removed.len()).sum::<usize>()
+        + delta.lifecycle_keeps_alive.iter().map(|p| 1 + p.inserted.len() + p.removed.len()).sum::<usize>()
+}
+
 fn add_model_delta_footprint(
-    writes: &mut BTreeMap<RuntimeHistoryCoordinate, kernel_change::RewriteActionLaw>,
+    writes: &mut impl RuntimeHistoryActionSink1060,
     delta: &DurableModelDelta,
     complement: Option<&DurableModelDelta>,
 ) {
@@ -1449,7 +1571,7 @@ fn add_model_delta_footprint(
 }
 
 fn add_carrier_delta_footprint(
-    writes: &mut BTreeMap<RuntimeHistoryCoordinate, kernel_change::RewriteActionLaw>,
+    writes: &mut impl RuntimeHistoryActionSink1060,
     delta: &DurableModelDelta,
     _complement: Option<&DurableModelDelta>,
 ) {
@@ -1489,7 +1611,7 @@ fn add_carrier_delta_footprint(
 }
 
 fn add_field_and_lifecycle_delta_footprint(
-    writes: &mut BTreeMap<RuntimeHistoryCoordinate, kernel_change::RewriteActionLaw>,
+    writes: &mut impl RuntimeHistoryActionSink1060,
     delta: &DurableModelDelta,
 ) {
     for patch in &delta.fields {
@@ -1541,7 +1663,7 @@ fn add_field_and_lifecycle_delta_footprint(
 }
 
 fn add_keeps_alive_delta_footprint(
-    writes: &mut BTreeMap<RuntimeHistoryCoordinate, kernel_change::RewriteActionLaw>,
+    writes: &mut impl RuntimeHistoryActionSink1060,
     delta: &DurableModelDelta,
     _complement: Option<&DurableModelDelta>,
 ) {

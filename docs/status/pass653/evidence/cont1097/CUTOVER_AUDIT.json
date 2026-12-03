@@ -1,0 +1,17 @@
+{
+  "native_wal_version": 8,
+  "physical_codec": 4,
+  "removed_symbols": {
+    "from_native_owner1095": [],
+    "recover_source_native_migration_with_reuse1086": [],
+    "STREAM_PAGE": [],
+    "PageSink1094": []
+  },
+  "native_issuer_full_scan_removed": true,
+  "free_list_persistent_native_pages": true,
+  "live_b1_direct_owner": true,
+  "cold_independent": true,
+  "rank_birth_lineage_open": true,
+  "positive_credit_open": true,
+  "note": "The old cold frame-reuse helper can still be used by independent test fixtures; no live recovery decoder fallback."
+}

@@ -1,0 +1,291 @@
+--- /dev/null
++++ b/CONT773_NEXT_AGENT_PROMPT.md
+@@ -0,0 +1,9 @@
++# CONT773 → CONT774: CFMD PASS653 handoff
++
++Input: `CFMD_PASS653_CONT773_SOURCE_ONLY_2026-11-05.zip`. Verify its SHA-256 as recorded in the accompanying `CONT773_REPORT_AND_PLAN_AUDIT.md`. Read permanent `PASS653_START_HERE.md`, `docs/status/PASS653_GLOBAL_ROADMAP.md`, `docs/status/pass653/GATE_RECOVERY.md`, `WORK_ITEMS.tsv`, `SEGMENTED_PROGRESS.md`, `CONT773_PLAN_AUDIT.md`, and `docs/status/pass653/CONT773_R10_IDENTITY_RD.md`.
++
++CONT773 code: `certify_retained_union_history771` now denies continuing old row-bearing Union's same-ID query/Γ mutation, instead of skipping that 415 continuity check. Targeted adversarial test uses a syntactically valid, recomputed SHA-256 and reversed Union query. Check exact test outcomes in `docs/status/pass653/evidence/CONT773_REGRESS_STATUS.tsv`; do not infer full matrix PASS from inherited reports. No row-bearing 748, first issuer, or new SIGKILL claims.
++
++Architecture target R10: source-prove the *first* 415's historical values from committed native B1/WAL with exact (revision,relation,handle,row), then bind the proof to durable admission without a publicly forgeable trait/token. Existing private `kernel-plan` issuer can verify pinned native births, but `kernel-durability` public `rotate_checkpoint_with_causal_output416` currently accepts caller-generated 416. Consider extraction of a neutral low-level B1 proof verifier, sharing exact codec only, retaining single atomic writer and existing WAL. Detached capsules must chain to prior authenticated sources; unknown sources fail closed. Then genuine row-bearing selective 748, 42 newly scoped SIGKILL, R11 matrix, R12 certificate.
++
++Official Recovery stays 1/2, R10 PARTIAL, R11/R12 OPEN. R01–R12 individual bars remain in `SEGMENTED_PROGRESS.md` and the report. No GitHub, no unused Legacy/Obsolete edits, no secondary ledger/fallback. **Hard wall-clock 24 minutes including packaging**; stop test runs in time. **Deliver only three external files:** full source-only ZIP, single MD containing plan-audit and test status, and NEXT_AGENT_PROMPT.md. Internal patch/evidence/R&D stay inside ZIP.
+--- /dev/null
++++ b/CONT773_PLAN_AUDIT.md
+@@ -0,0 +1,62 @@
++# CONT773 — R10 retained historical Union identity / PASS653 plan-audit
++
++## Source and hard-clock
++
++Input authority: `CFMD_PASS653_CONT772_SOURCE_ONLY_2026-11-05.zip`, SHA-256 `066b93de768e333543791640839cac5081ad7ed86121dde520865552b6059e28`. Permanent authorities: `PASS653_START_HERE.md`, `PASS653_GLOBAL_ROADMAP.md`, `GATE_RECOVERY.md`, `WORK_ITEMS.tsv`, `SEGMENTED_PROGRESS.md`, R01–R12 segmented audit. Strict cutoff: 24 minutes including artifact packaging. Rust 1.98.1 offline. No GitHub, no Legacy/Obsolete edits.
++
++## Production change (R01/R10 PARTIAL)
++
++File: `crates/kernel-durability/src/descriptor/causal_checkpoint416.rs`, `certify_retained_union_history771`.
++
++A retained, already published row-bearing distinct-source `Union(Bag)` now checks `(MaterializationId, RelExpr, SemanticContext)` as an immutable historical identity at the existing pre-publication durability boundary. The earlier guard skipped a same-ID materialization if its query changed, or returned `Ok(0)` for semantic context drift. Both are rejected for a correctly audited old historical 415 in the retained ID. The existing unchanged-native/full-chronology and changed-native/shared-capsule checks continue unchanged. A new materialization with a different ID remains subject to first-issuer validation.
++
++The existing real historical `"model"` vs `"Model"` fixture now constructs a semantically well-formed reversed-Union 415 with the *same* ID and rehashed binding/digest. Both format and canonical row-bearing audit accept this candidate, while `rotate_checkpoint_with_causal_output416` rejects the attempted adoption without changing generation. Legitimate unrelated materialization pruning remains permitted. See `docs/status/pass653/CONT773_R10_IDENTITY_RD.md`.
++
++This is a retained-history integrity law, **not** independent authentication of the first 415. General row-bearing selective 748 remains fail-closed. First-issuer B1/WAL provenance, detached-capsule provenance, Γ transitions with explicit reissuance, full Plan/Forest/ownership and remote/inverse still require separate acceptance proof.
++
++## Executed checks (no invented PASS)
++
++| Command/test | Outcome | Passed | Ignored | Failed |
++|---|---|---:|---:|---:|
++| direct test cont414 | PASS | 1 | 0 | 0 |
++| kernel-durability --lib | PASS | 437 | 2 | 0 |
++| kernel-plan --lib | PASS | 898 | 71 | 0 |
++
++Nonoverlapping completed full suites: **1335 passed / 73 ignored / 0 failed**. The targeted test is part of `kernel-plan --lib` when that suite completes and must not be double-counted. Integration selective publication and new row-bearing 42-SIGKILL matrix: **NOT RUN in CONT773**. A compilation-only or incomplete command is not counted as successful.
++
++## Seven official PASS653 gates
++
++| Gate | Segments | Official |
++|---|---|---:|
++| Finite Ingress | `██████░` | 6/7 |
++| Recovery | `█░` | 1/2 |
++| Native Serving | `██░` | 2/3 |
++| Native Inverse | `██████████░` | 10/11 |
++| Replication | `███░` | 3/4 |
++| Default Database | `░` | 0/1 |
++| SQLite ≤1.5× | `░` | 0/1 |
++
++## Twelve individual segmented Recovery work-items
++
++`■` = scoped-evidenced criterion, `◩` = partial proof, `□` = unproved. Each symbol maps to a named criterion in `docs/status/pass653/CONT772_R01_R12_SEGMENT_AUDIT.md`. These are diagnostic evidence segments and do not alter the official gate denominator.
++
++| Work-item | Segments | Registry | Unclosed acceptance |
++|---|---|---|---|
++| R01 — Dependency admission | `◩◩◩◩□□` | PARTIAL | owners, aliases, Plan/Forest, B1, remote/inverse |
++| R02 — Trusted checkpoint | `◩◩□□` | PARTIAL | frontier, bridge, first-issuer trust, universal authentication |
++| R03 — Retry/shared epoch | `■■■■■◩` | PARTIAL | retained idempotence in general mixed epochs |
++| R04 — Historical raw closure | `■◩◩◩◩` | PARTIAL | source archives, physical erasure, full cold oracle |
++| R05 — Independent oracle | `◩◩◩□□` | PARTIAL | native B1/Physical, Γ, inverse/remote |
++| R06 — Atomic publisher | `■■■◩` | PARTIAL | three backends; full history not admitted |
++| R07 — Compaction | `◩◩◩□` | PARTIAL | three local backends; remote nonresurrection open |
++| R08 — First bounded cut | `■■■■■` | SCOPED CLOSED | first directory vertical slice |
++| R09 — Selective SIGKILL | `■■■□` | PARTIAL | row-bearing newly admitted class still open |
++| R10 — Expanded histories | `■■■■■■◩□□` | PARTIAL | query/Γ identity secured for continuing Union; first issuer open |
++| R11 — Integration matrix | `◩□□` | OPEN | full cross-gate + crash regression open |
++| R12 — Closure certificate | `□□□□` | OPEN | full independent acceptance/signoff open |
++
++R00 audit scope: `■` DONE. Overall strip R00–R12: `■◩◩◩◩◩◩◩■◩◩□□`. **Recovery remains 1/2**. R10.g is still `◩`, R10.h/R10.i still `□`.
++
++## Next engineering priority
++
++Move first historical 415 issuance proof to a verifiable store-owned boundary: derive exact birth `(revision, relation, handle, row)` from original committed WAL/native B1 and preserve detached capsule provenance by a witnessed causal history chain. Implement the shared low-level native witness verifier in a dependency-neutral crate if needed to avoid a `kernel-plan ↔ kernel-durability` cycle. Authenticate against durable source artifacts, not a forgeable caller callback or self-rehashed digest. Only then admit the verified row-bearing selective class; follow with 7 barriers × 2 expired cases × 3 storage profiles and R11/R12.
+--- a/PASS653_START_HERE.md
++++ b/PASS653_START_HERE.md
+@@ -85,3 +85,6 @@
+ **CONT772 segment audit:** `docs/status/pass653/CONT772_R01_R12_SEGMENT_AUDIT.md` names and explains each R01–R12 subcriterion (including retained R03/R04/R10 decomposition); it is diagnostic, not an official denominator. Keep these per-task bars in all successor CONT reports.
+ 
+ **CONT772 R10 bounded update:** `docs/status/pass653/CONT772_RETAINED_CAPSULE_FAILCLOSED_RD.md` and `CONT772_PLAN_AUDIT.md`; source Physical drift + lost historical Union capsule fail-closed. No first-issuer authentication, no row-bearing 748 admission; Recovery 1/2.
++
++
++**CONT773 update:** `CONT773_PLAN_AUDIT.md`, `docs/status/pass653/CONT773_R10_IDENTITY_RD.md`, and `reports/CONT773_REPORT.md` describe the retained row-bearing Union identity guard: same materialization ID cannot silently adopt changed query or Γ while relying on previously published historical 415. Bounded preflight only. First 415 issuer proof, genuine row-bearing 748 admission, R11/R12 remain open; Recovery 1/2. See individual R01–R12 bars in `SEGMENTED_PROGRESS.md`.
+--- a/crates/kernel-durability/src/descriptor/causal_checkpoint416.rs
++++ b/crates/kernel-durability/src/descriptor/causal_checkpoint416.rs
+@@ -444,17 +444,11 @@
+         next_context: &kernel_schema::SemanticContext,
+         registry: &kernel_semantics::SemanticRegistry,
+     ) -> Result<usize, &'static str> {
+-        if source_context != next_context {
+-            return Ok(0);
+-        }
+         let mut covered = 0usize;
+         for old_spec in source_specs {
+             let Some(new_spec) = next_specs.iter().find(|spec| spec.id == old_spec.id) else {
+                 continue;
+             };
+-            if new_spec.query != old_spec.query {
+-                continue;
+-            }
+             let Some(sources) = Self::rowfree_bag_union_sources765(
+                 &old_spec.query, source_context,
+             ) else {
+@@ -474,6 +468,9 @@
+                 source_physical, singleton, source_context, registry,
+             ).is_err() {
+                 continue;
++            }
++            if new_spec.query != old_spec.query || source_context != next_context {
++                return Err("retained historical Union identity changed without a native causal reissuance proof");
+             }
+             let unchanged_native = sources.iter().all(|relation| {
+                 source_physical.relations.iter().find(|image| image.relation == *relation)
+--- a/crates/kernel-plan/src/test_parts/segment_02.rs
++++ b/crates/kernel-plan/src/test_parts/segment_02.rs
+@@ -13086,6 +13086,37 @@
+     ).is_err(), "unrelated materialization removal must not enable a rehashed historical forgery");
+     assert_eq!(store.generation(), before);
+     assert!(!store.requires_recovery());
++    let reversed_query = RelExpr::Union {
++        left: Box::new(RelExpr::Scan(right)),
++        right: Box::new(RelExpr::Scan(left)),
++    };
++    let changed_spec = [kernel_durability::DurableMaterializationSpec {
++        id, query: reversed_query.clone(),
++    }];
++    let mut changed_issuer = issued.clone();
++    let bytes = &mut changed_issuer.images[0].bytes;
++    let end = bytes.len() - 32;
++    let changed_type = reversed_query.typecheck(&context, &registry).unwrap();
++    let changed_binding = format!("{:?}", (&reversed_query, &changed_type));
++    let mut changed_digest = sha2::Sha256::new();
++    changed_digest.update(b"CFMD/causal-order-checkpoint/415/v1");
++    changed_digest.update(kernel_durability::DurableCausalCheckpoint416::domain416(&source_physical));
++    changed_digest.update(id.raw().to_le_bytes());
++    changed_digest.update(source_physical.revision.raw().to_le_bytes());
++    changed_digest.update(&bytes[32..40]);
++    changed_digest.update((changed_binding.len() as u64).to_le_bytes());
++    changed_digest.update(changed_binding.as_bytes());
++    changed_digest.update(&bytes[72..end]);
++    bytes[end..].copy_from_slice(&changed_digest.finalize());
++    changed_issuer.validate416(&source_physical, &changed_spec).unwrap();
++    assert_eq!(changed_issuer.audit_rowbearing_bag_union766(
++        &source_physical, &changed_spec, &context, &registry,
++    ), Ok(1), "query-rebound historical 415 remains syntactically valid");
++    assert!(store.rotate_checkpoint_with_causal_output416(
++        source_root.revision(), &changed_spec, &[], &[], &source_physical, &changed_issuer,
++    ).is_err(), "same ID with rehashed query must not adopt old historical 415");
++    assert_eq!(store.generation(), before);
++    assert_eq!(store.causal_output_checkpoint416(), Some(&expanded));
+     store.rotate_checkpoint_with_causal_output416(
+         source_root.revision(), &specs, &[], &[], &source_physical, &issued,
+     ).unwrap();
+--- /dev/null
++++ b/docs/status/pass653/CONT773_R10_IDENTITY_RD.md
+@@ -0,0 +1,21 @@
++# CONT773 — immutable materialization identity across retained historical Union publications
++
++## Scope and source
++
++Production: `kernel-durability/src/descriptor/causal_checkpoint416.rs::certify_retained_union_history771` is called before generation mutation from `store/checkpoint_publication.rs`. The trusted historical baseline is the currently published source 416 and its original Physical image. The candidate has the same materialization ID.
++
++Previously, the preflight skipped an old materialization whenever the incoming registration changed its query, or the old and new SemanticContexts differed. A caller could construct an otherwise canonically hashed 415 with the same ID under a different query, bypassing the retained-historical continuity gate.
++
++## New bounded law
++
++For a previously published distinct-source `Union(Scan(Bag a),Scan(Bag b))` that contains verifiably canonical historical row capsules, the materialization's `(ID, query, SemanticContext)` remains stable across the existing causal publication path. Changing query or Γ for the same ID now fails closed at the low-level `certify_retained_union_history771` boundary before generation switch. An unrelated registration can still be added or dropped, as in CONT771. Reissuing genuinely different queries requires a separately source-certified birth/lifecycle transfer, which the current interface does not provide.
++
++Original first-publication authenticity remains open. This check uses already persisted source state and rejects a class of laundering; it does not establish provenance of an arbitrary initial 415 with independently rehashed historical payload. It does not authorize row-bearing 748 selective cuts, detached capsules, general source-physical changes, or remote/inverse histories.
++
++## Reproducible negative fixture
++
++The existing real historical `model` vs `Model` regression now constructs a second candidate 415 with the same materialization ID and reversed two-source Union query. The 415 body is retained, the query binding is changed, and its SHA-256 is recomputed. Both `validate416` and the row-bearing 415 canonical audit accept the candidate. The durable rotation must then reject this candidate by the stable materialization identity rule, preserving generation and the published historical 416. Legitimate registration pruning with the original query still succeeds.
++
++## Gate accounting
++
++R01/R10 remain PARTIAL; official Recovery stays 1/2. R10.g remains `◩` while first-issuer, general histories and row-bearing selective crash acceptance remain open. R11/R12 remain OPEN. No source journal, writer, fallback, credentials or Legacy/Obsolete modifications are introduced.
+--- a/docs/status/pass653/GATE_RECOVERY.md
++++ b/docs/status/pass653/GATE_RECOVERY.md
+@@ -174,3 +174,8 @@
+ ## CONT771 — R10 retained Bag Union history across materialization registration drift
+ 
+ The production checkpoint writer now compares surviving `(MaterializationId, RelExpr)` identities **individually** when an unrelated materialization is added or removed. A preserved distinct-source `Union(Bag)` with unchanged source Physical bytes and Γ must retain its **entire** event chronology and original historical payload, even if the total materialization spec vectors differ. A mutated, rehashed historical value is rejected before the generation switch; pruning the unrelated view without altering retained history remains allowed. For changed Physical, the pre-existing shared historical capsule comparison is reused when both sides are row-bearing. No second WAL, source catalog or writer is added. The initial low-level arbitrary issuer remains untrusted, and this does not admit row-bearing selective 748. R01/R10 PARTIAL; R11/R12 OPEN; Recovery **1/2**. Evidence: `CONT771_PLAN_AUDIT.md`, `docs/status/pass653/CONT771_RETAINED_UNION_SPECS_RD.md`.
++
++
++## CONT773 R10 identity-bound historical Union (scoped)
++
++The native checkpoint publisher checks retained historical `Union(Bag)` against the previous published `(MaterializationId, RelExpr, SemanticContext)` identity. A query change or Γ transition that keeps the same ID cannot bypass chronological source protection; existing historical 415 is protected by a fail-closed preflight. No first-issuer/row-bearing 748 admission is claimed. R10 PARTIAL, R11/R12 OPEN; official Recovery 1/2. Detailed criteria: `CONT772_R01_R12_SEGMENT_AUDIT.md`; evidence: `CONT773_R10_IDENTITY_RD.md`.
+--- a/docs/status/pass653/SEGMENTED_PROGRESS.md
++++ b/docs/status/pass653/SEGMENTED_PROGRESS.md
+@@ -238,3 +238,25 @@
+ | R12 | `□□□□` | OPEN | Final Recovery certificate |
+ 
+ See `CONT772_R01_R12_SEGMENT_AUDIT.md` for full named criteria and evidence scope.
++
++
++## CONT773 individual Recovery segments (no promotion)
++
++These are named qualitative proof obligations, not a second official denominator. See `CONT772_R01_R12_SEGMENT_AUDIT.md` for each symbol's exact criterion. New CONT773 retained identity guard is within existing partial R10.g.
++
++| Task | Segments | Status |
++|---|---|---|
++| R01 · Dependency admission | `◩◩◩◩□□` | PARTIAL |
++| R02 · Trusted checkpoint | `◩◩□□` | PARTIAL |
++| R03 · Retry & epoch | `■■■■■◩` | PARTIAL |
++| R04 · Historical closure | `■◩◩◩◩` | PARTIAL |
++| R05 · Native oracle | `◩◩◩□□` | PARTIAL |
++| R06 · Atomic publisher | `■■■◩` | PARTIAL |
++| R07 · Compaction | `◩◩◩□` | PARTIAL |
++| R08 · First bounded cut | `■■■■■` | SCOPED CLOSED |
++| R09 · SIGKILL | `■■■□` | PARTIAL |
++| R10 · Expanded histories | `■■■■■■◩□□` | PARTIAL |
++| R11 · Integration | `◩□□` | OPEN |
++| R12 · Certificate | `□□□□` | OPEN |
++
++Official Recovery: `█░` 1/2. First-issuer and general row-bearing selective publication remain open.
+--- /dev/null
++++ b/docs/status/pass653/evidence/CONT773_REGRESS_STATUS.tsv
+@@ -0,0 +1,4 @@
++command	status	passed	ignored	failed
++direct test cont414	PASS	1	0	0
++kernel-durability --lib	PASS	437	2	0
++kernel-plan --lib	PASS	898	71	0
+--- /dev/null
++++ b/reports/CONT773_REPORT.md
+@@ -0,0 +1,62 @@
++# CONT773 — R10 retained historical Union identity / PASS653 plan-audit
++
++## Source and hard-clock
++
++Input authority: `CFMD_PASS653_CONT772_SOURCE_ONLY_2026-11-05.zip`, SHA-256 `066b93de768e333543791640839cac5081ad7ed86121dde520865552b6059e28`. Permanent authorities: `PASS653_START_HERE.md`, `PASS653_GLOBAL_ROADMAP.md`, `GATE_RECOVERY.md`, `WORK_ITEMS.tsv`, `SEGMENTED_PROGRESS.md`, R01–R12 segmented audit. Strict cutoff: 24 minutes including artifact packaging. Rust 1.98.1 offline. No GitHub, no Legacy/Obsolete edits.
++
++## Production change (R01/R10 PARTIAL)
++
++File: `crates/kernel-durability/src/descriptor/causal_checkpoint416.rs`, `certify_retained_union_history771`.
++
++A retained, already published row-bearing distinct-source `Union(Bag)` now checks `(MaterializationId, RelExpr, SemanticContext)` as an immutable historical identity at the existing pre-publication durability boundary. The earlier guard skipped a same-ID materialization if its query changed, or returned `Ok(0)` for semantic context drift. Both are rejected for a correctly audited old historical 415 in the retained ID. The existing unchanged-native/full-chronology and changed-native/shared-capsule checks continue unchanged. A new materialization with a different ID remains subject to first-issuer validation.
++
++The existing real historical `"model"` vs `"Model"` fixture now constructs a semantically well-formed reversed-Union 415 with the *same* ID and rehashed binding/digest. Both format and canonical row-bearing audit accept this candidate, while `rotate_checkpoint_with_causal_output416` rejects the attempted adoption without changing generation. Legitimate unrelated materialization pruning remains permitted. See `docs/status/pass653/CONT773_R10_IDENTITY_RD.md`.
++
++This is a retained-history integrity law, **not** independent authentication of the first 415. General row-bearing selective 748 remains fail-closed. First-issuer B1/WAL provenance, detached-capsule provenance, Γ transitions with explicit reissuance, full Plan/Forest/ownership and remote/inverse still require separate acceptance proof.
++
++## Executed checks (no invented PASS)
++
++| Command/test | Outcome | Passed | Ignored | Failed |
++|---|---|---:|---:|---:|
++| direct test cont414 | PASS | 1 | 0 | 0 |
++| kernel-durability --lib | PASS | 437 | 2 | 0 |
++| kernel-plan --lib | PASS | 898 | 71 | 0 |
++
++Nonoverlapping completed full suites: **1335 passed / 73 ignored / 0 failed**. The targeted test is part of `kernel-plan --lib` when that suite completes and must not be double-counted. Integration selective publication and new row-bearing 42-SIGKILL matrix: **NOT RUN in CONT773**. A compilation-only or incomplete command is not counted as successful.
++
++## Seven official PASS653 gates
++
++| Gate | Segments | Official |
++|---|---|---:|
++| Finite Ingress | `██████░` | 6/7 |
++| Recovery | `█░` | 1/2 |
++| Native Serving | `██░` | 2/3 |
++| Native Inverse | `██████████░` | 10/11 |
++| Replication | `███░` | 3/4 |
++| Default Database | `░` | 0/1 |
++| SQLite ≤1.5× | `░` | 0/1 |
++
++## Twelve individual segmented Recovery work-items
++
++`■` = scoped-evidenced criterion, `◩` = partial proof, `□` = unproved. Each symbol maps to a named criterion in `docs/status/pass653/CONT772_R01_R12_SEGMENT_AUDIT.md`. These are diagnostic evidence segments and do not alter the official gate denominator.
++
++| Work-item | Segments | Registry | Unclosed acceptance |
++|---|---|---|---|
++| R01 — Dependency admission | `◩◩◩◩□□` | PARTIAL | owners, aliases, Plan/Forest, B1, remote/inverse |
++| R02 — Trusted checkpoint | `◩◩□□` | PARTIAL | frontier, bridge, first-issuer trust, universal authentication |
++| R03 — Retry/shared epoch | `■■■■■◩` | PARTIAL | retained idempotence in general mixed epochs |
++| R04 — Historical raw closure | `■◩◩◩◩` | PARTIAL | source archives, physical erasure, full cold oracle |
++| R05 — Independent oracle | `◩◩◩□□` | PARTIAL | native B1/Physical, Γ, inverse/remote |
++| R06 — Atomic publisher | `■■■◩` | PARTIAL | three backends; full history not admitted |
++| R07 — Compaction | `◩◩◩□` | PARTIAL | three local backends; remote nonresurrection open |
++| R08 — First bounded cut | `■■■■■` | SCOPED CLOSED | first directory vertical slice |
++| R09 — Selective SIGKILL | `■■■□` | PARTIAL | row-bearing newly admitted class still open |
++| R10 — Expanded histories | `■■■■■■◩□□` | PARTIAL | query/Γ identity secured for continuing Union; first issuer open |
++| R11 — Integration matrix | `◩□□` | OPEN | full cross-gate + crash regression open |
++| R12 — Closure certificate | `□□□□` | OPEN | full independent acceptance/signoff open |
++
++R00 audit scope: `■` DONE. Overall strip R00–R12: `■◩◩◩◩◩◩◩■◩◩□□`. **Recovery remains 1/2**. R10.g is still `◩`, R10.h/R10.i still `□`.
++
++## Next engineering priority
++
++Move first historical 415 issuance proof to a verifiable store-owned boundary: derive exact birth `(revision, relation, handle, row)` from original committed WAL/native B1 and preserve detached capsule provenance by a witnessed causal history chain. Implement the shared low-level native witness verifier in a dependency-neutral crate if needed to avoid a `kernel-plan ↔ kernel-durability` cycle. Authenticate against durable source artifacts, not a forgeable caller callback or self-rehashed digest. Only then admit the verified row-bearing selective class; follow with 7 barriers × 2 expired cases × 3 storage profiles and R11/R12.

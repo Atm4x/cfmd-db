@@ -1,0 +1,8 @@
+{
+  "role": "Q",
+  "archive": "CFMD_PASS653_CONT1131_MULTIKEY_TREE_SOURCE_ONLY_RUST100_2026-11-29.zip",
+  "sha256": "097fb132daa98c381683d41ebe575686108fc7cd548b427fc383afb996dc1d3f",
+  "size": 19307441,
+  "toolchain": "1.100.0",
+  "rebase": false
+}

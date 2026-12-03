@@ -1,0 +1,2 @@
+test rnd_cont62_chunk_authority::cont1073_native_frame_install_matches_materialized_oracle ... CONT1073_PHYSICAL_ORACLE cases=138
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1070 filtered out; finished in 0.56s

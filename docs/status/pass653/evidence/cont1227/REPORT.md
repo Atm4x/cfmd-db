@@ -1,0 +1,789 @@
+# CONT1227 — exact retained stale group prefix authority
+
+Canonical input CONT1226 B; output C. First observed UTC 2026-12-01T20:50:33+00:00; evidence cutoff 2026-12-01T21:09:56.146164+00:00; elapsed 0:19:23.146164. Packaging excluded. All 5230 input SHA256 entries checked before editing. All unchanged source hashes verified before packaging. Rust 1.100.0 offline locked check -j2 test -j1 under 4 GiB; CARGO_PROFILE_TEST_DEBUG=0, CARGO_PROFILE_TEST_CODEGEN_UNITS=256, CARGO_INCREMENTAL=0. PASS653 6/7; ZDM 13/17; I strict 2/10; H scoped 5/10. No broad gate promotion.
+
+## Required #15 — stale source-issued group observation
+
+The existing group publisher admits an ordinary relational observation made before its private predecessor: pin the exact group-initial source or explicit original committed snapshot when the observed revision precedes group HEAD. Require the exact retained source binding and contiguous committed/private receipts, same epoch, observed revision no later than its private source. Durable retry identity now preserves the actual observed revision, not a coerced private source. Scalar/joint guard source remains exact; stale native specialized cohort proofs remain rejected. The original source must be retained, no new authority below the physical checkpoint floor. No new publisher, WAL format, second row owner, fallback or weakened guards.
+
+For literal prefix P, pin source F and current private predecessor H. Independently validate the literal prefix on both endpoints. Build the original observation on F+P and compare it exactly to the supplied capsule. Reuse the existing reference-participant suffix proof (typed live extents at both endpoints, all intervening model/incidence changes, including ABA) and canonical relation-class commutativity / exact query impact for every effect in (F,H]. This is not endpoint-only equivalence. Retention protects original observation formation while surviving receipts need it. Cold WAL replay reconstructs the original pinned root and validates the same prefix and history, using certified original receipts, before publishing. The exact existing group lease adds actual proof cost to the admission charge; no universal bounded work or scratch claim.
+
+Positive fixture: live-ref and owned-incidence literal prefix, formation at group start or a committed revision preceding group start; each across Directory/SingleFile/encrypted and no lease/Building/Staged. Invalid variants include participant update, update+restore (ABA), illegal literal, missing entity, forged observed value and intermediate double ownership. Atomic rollback and credit/debt preservation, identical retry, altered observation identity rejection, checkpoint/compaction/cold reopen, nonlease history retirement. 36/36 positive scenarios in B. Exact error variant was not asserted for every negative; tests establish rejection and rollback. Stale source after an arbitrary earlier private member is not yet a general public contract. No stale scalar guard or cross-epoch arbitrary model transform claim.
+
+## Lifecycle — complete atomic member boundary
+
+The literal prefix can describe exactly one complete canonical model-bearing member including object/annotation writes; existing combined issuer verifies object annotations, exact B1 receipts, lifecycle, ownership and canonical model complement before the WAL and reissues them on recovery. Reuse the existing ordered source overlay for object rows. No partial model inference or new durable format. This covers the tested birth/update/retire/rebirth group with observations at complete member boundaries. It does not claim arbitrary split model deltas or stale annotations. See exact candidate tests and their scope below.
+
+D tested a retained mixed guarded archive checkpoint extension but was not promoted: first Directory/Building lifecycle checkpoint failed closed with historical guarded group lacks exact native prefix replay (exit 101). Exact ledger below. C lifecycle lease tests do not claim checkpoint after migration.
+
+## Current ZDM closure map — original gates, not extra normative diagnostics
+
+Urgent user directive: close working mandatory original scenarios, do not implement optional subsystems or speculative generalized features. Keep this granular remaining map in each NEXT_AGENT and report. Prioritize a minimal complete mechanism, not a succession of special cases. Use the actual original diagnostic map (CONT1168 handoff) and acceptance tests; additional scope is not a new gate. 13/17 ZDM, 6/7 PASS653, I strict 2/10, H scoped 5/10.
+
+### #14 Arbitrary Query rewrite — OPEN
+- [x] Scoped factorized global/keyed Count/Sum, distinct/Set projection, Filter/Bag projection over projected separator tree; exact signed incremental change and independent cold replay (CONT1213–1218).
+- [x] Scoped compound Anti/Bag Difference, Union/Project exact FIFO natural debt, shared private debt owners (CONT1219–1221). N4096 physical and independent oracle scope only.
+- [ ] Arbitrary typed crossing and Bag Rank: exercise original non-scalar/typed shapes with large intermediates, exact rank/order/multiplicity; remove actual unsupported shape or materialization at its native owner.
+- [ ] General required structural/shared/compound forest composition: one native occurrence owner across actual required shared roots and combinations; compare independent finite/physical/cold results. No repeated huge intermediate expansion.
+- [ ] Aggregate scratch incl Global and affected-work admission for the above, not only individual per-node caps. No cap raise.
+
+### #15 Mixed/object/inverse/group under rolling positive-credit lease — OPEN
+- [x] Native atomic group publisher; ordinary mixed/model, object annotations, cascade; private predecessor, shared WAL, all three profiles and Building/Staged tested in scoped fixtures.
+- [x] Exact whole-group retry, no prefix/suffix masquerade, cumulative credit and FIFO park/revoke/refund/rollback in scoped matrices.
+- [x] Same-epoch relation/mixed historical inverse, scoped adjacent identity/field permutation epoch inverse; 18/18 strict epoch checkpoint tests (CONT1225, regression here). This is not arbitrary cross-epoch inverse.
+- [x] Guarded scalar/private literal and typed reference/owned prefixes; intermediate double ownership rejected (CONT1226).
+- [x] Retained stale relational formation (group initial and explicit earlier committed snapshot), contiguous committed/private suffix, participant ABA and exact query class preservation; 36/36 CONT1227 B including cold/checkpoint/retry.
+- [x] Exact whole-member object/annotation prefix at a certified atomic lifecycle boundary (canonical scope; see ledger).
+- [ ] Immediate concrete blocker: strict post-migration checkpoint/compaction/cold reopen for guarded mixed object/lifecycle group. D type-check passed, first Directory/Building case failed at historical guarded group lacks exact native prefix replay. Reproduce in C, inspect replay_archived_native_head789 and exact source evidence, fix at existing archive/issuer seam, never waive proof. Re-enable strict checkpoint assertion (not in C).
+- [ ] Determine whether original acceptance actually requires a split model-bearing prefix or stale annotations; do not extend if not required. No generalized independent model-prefix subsystem.
+- [ ] Re-run original complete #15 acceptance including mixed guarded/object/epoch and recovery/lease cases that are required, not arbitrary future combinations. Stale scalar, arbitrary multi-cut/RowLocal/relation-transform/model-only inverse are not automatically new ZDM requirements: check original contracts; leave unsupported extensions outside this closure unless an original required scenario fails. Close #15 when original required matrix is green.
+
+### #16 Complete crash recertification — OPEN
+- [x] Scoped prior relation/mixed/cascade/object/inverse/epoch/reduction crash matrices and earlier 18/18 rolling-refund; isolated component evidence only.
+- [ ] Integrated current Q/I/H rolling lease: whole-chain source COMMIT/uncertainty, Building/Staged, atomic group/migration publish and exact receipt/credit/rollback/retry, all three profiles, cold recovery; candidate-specific final matrix (not sum of earlier independent tests).
+
+### #17 Proven bounded writer pause — OPEN
+- [x] Scoped existing positive credit, FIFO ticket preservation, debt/refund/placement accounting, previous 1/4/16-writer measurements; not a universal bound.
+- [ ] Move unbounded group prefix/history and replay/encoding/pack preparation off final writer turn (pin immutable root and stamp, validate on reacquire). No duplicate owner, no guard weakening; verify exact aggregate scratch and work, reserve/debt/placement and residual pack/encoder ceiling.
+- [ ] Actual hostile rolling 1/4/16 writers with all required Q/I/H mechanisms, bounded holder time and progress, no ticket loss, no starvation; measure and prove actual hot critical-section bound including encrypted profile. No promotion from off-lock exact replay alone.
+
+### Closure order
+Finish the concrete #15 guarded mixed archive replay blocker first and run the actual required acceptance. If that is green and no original acceptance requires another prefix class, stop extending #15, promote its original diagnostic and return to #14. Then #14 real blockers (typed crossing/Bag Rank/shared structural owner and aggregate admission), #16 integrated crash, #17 writer hot path and progress. I/H broader backlog preserved but not a parallel priority except when blocking these gates.
+
+## Build and verification scope
+
+Full kernel-plan --tests check of canonical candidate. Test registration scoped during executable compilation only, all nonselected registrations restored byte-for-byte; no full workspace suite. Exact exits and markers follow.
+- A check: exit 0 — Finished `dev` profile [unoptimized + debuginfo] target(s) in 41.66s; Elapsed (wall clock) time (h:mm:ss or m:ss): 0:41.68; Maximum resident set size (kbytes): 2236508; Exit status: 0
+- B check: exit 0 — Finished `dev` profile [unoptimized + debuginfo] target(s) in 33.11s; Elapsed (wall clock) time (h:mm:ss or m:ss): 0:33.13; Maximum resident set size (kbytes): 2235796; Exit status: 0
+- B build: exit 0 — Finished `test` profile [unoptimized] target(s) in 1m 31s; Elapsed (wall clock) time (h:mm:ss or m:ss): 1:31.37; Maximum resident set size (kbytes): 2977280; Exit status: 0
+- C initial check: exit 101 — error[E0433]: cannot find `Model` in `kernel_model`; Elapsed (wall clock) time (h:mm:ss or m:ss): 0:35.28; Maximum resident set size (kbytes): 2236916; Exit status: 101
+- C check: exit 0 — Finished `dev` profile [unoptimized + debuginfo] target(s) in 34.00s; Elapsed (wall clock) time (h:mm:ss or m:ss): 0:34.02; Maximum resident set size (kbytes): 2235248; Exit status: 0
+- C build: exit 0 — Finished `test` profile [unoptimized] target(s) in 1m 14s; Elapsed (wall clock) time (h:mm:ss or m:ss): 1:14.73; Maximum resident set size (kbytes): 2984848; Exit status: 0
+- D check: exit 0 — Finished `dev` profile [unoptimized + debuginfo] target(s) in 44.18s; Elapsed (wall clock) time (h:mm:ss or m:ss): 0:44.20; Maximum resident set size (kbytes): 2236120; Exit status: 0
+- D build: exit 0 — Finished `test` profile [unoptimized] target(s) in 1m 32s; Elapsed (wall clock) time (h:mm:ss or m:ss): 1:32.53; Maximum resident set size (kbytes): 2978532; Exit status: 0
+
+### Candidate B
+
+- cont1219_guarded_group_lease_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 442 filtered out; finished in 0.64s; WALL=0.64 CPU=0.46 RSS=57932
+  - test tests::cont1219_guarded_group_lease_matrix ... CONT1219_GUARDED_CREDIT 0 Some(false) prefixed=false (256, 4096, 8388608, 1048576) (253, 4075, 8385640, 1047594)
+  - CONT1219_GUARDED_GROUP 0 Some(false) prefixed=false PASS
+  - CONT1219_GUARDED_CREDIT 0 Some(false) prefixed=true (256, 4096, 8388608, 1048576) (253, 4073, 8385106, 1047440)
+  - CONT1219_GUARDED_GROUP 0 Some(false) prefixed=true PASS
+  - CONT1219_GUARDED_CREDIT 0 Some(true) prefixed=false (256, 4096, 8388608, 1048576) (253, 4075, 8385640, 1047594)
+  - CONT1219_GUARDED_GROUP 0 Some(true) prefixed=false PASS
+  - CONT1219_GUARDED_CREDIT 0 Some(true) prefixed=true (256, 4096, 8388608, 1048576) (253, 4073, 8385106, 1047440)
+  - CONT1219_GUARDED_GROUP 0 Some(true) prefixed=true PASS
+  - CONT1219_GUARDED_CREDIT 1 Some(false) prefixed=false (256, 4096, 8388608, 1048576) (253, 4075, 8385640, 1047594)
+  - CONT1219_GUARDED_GROUP 1 Some(false) prefixed=false PASS
+  - CONT1219_GUARDED_CREDIT 1 Some(false) prefixed=true (256, 4096, 8388608, 1048576) (253, 4073, 8385106, 1047440)
+  - CONT1219_GUARDED_GROUP 1 Some(false) prefixed=true PASS
+  - CONT1219_GUARDED_CREDIT 1 Some(true) prefixed=false (256, 4096, 8388608, 1048576) (253, 4075, 8385640, 1047594)
+  - CONT1219_GUARDED_GROUP 1 Some(true) prefixed=false PASS
+  - CONT1219_GUARDED_CREDIT 1 Some(true) prefixed=true (256, 4096, 8388608, 1048576) (253, 4073, 8385106, 1047440)
+  - CONT1219_GUARDED_GROUP 1 Some(true) prefixed=true PASS
+  - CONT1219_GUARDED_CREDIT 2 Some(false) prefixed=false (256, 4096, 8388608, 1048576) (253, 4075, 8385640, 1047594)
+  - CONT1219_GUARDED_GROUP 2 Some(false) prefixed=false PASS
+  - CONT1219_GUARDED_CREDIT 2 Some(false) prefixed=true (256, 4096, 8388608, 1048576) (253, 4073, 8385106, 1047440)
+  - CONT1219_GUARDED_GROUP 2 Some(false) prefixed=true PASS
+  - CONT1219_GUARDED_CREDIT 2 Some(true) prefixed=false (256, 4096, 8388608, 1048576) (253, 4075, 8385640, 1047594)
+  - CONT1219_GUARDED_GROUP 2 Some(true) prefixed=false PASS
+  - CONT1219_GUARDED_CREDIT 2 Some(true) prefixed=true (256, 4096, 8388608, 1048576) (253, 4073, 8385106, 1047440)
+  - CONT1219_GUARDED_GROUP 2 Some(true) prefixed=true PASS
+- cont1223_mixed_inverse_crash_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 442 filtered out; finished in 0.02s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 442 filtered out; finished in 0.01s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 442 filtered out; finished in 0.01s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 442 filtered out; finished in 1.39s; WALL=1.39 CPU=0.94 RSS=55916
+  - CONT1223_MIXED_INVERSE_CRASH mode=0 point=before_write committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=0 point=torn_body committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=0 point=torn_root committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=0 point=after_sync committed=true PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=0 point=uncertain committed=true PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=1 point=before_write committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=1 point=torn_body committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=1 point=torn_root committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=1 point=after_sync committed=true PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=1 point=uncertain committed=true PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=2 point=before_write committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=2 point=torn_body committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=2 point=torn_root committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=2 point=after_sync committed=true PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=2 point=uncertain committed=true PASS
+- cont1223_reference_prefix_lease_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 442 filtered out; finished in 2.06s; WALL=2.06 CPU=1.86 RSS=59868
+  - test tests::cont1223_reference_prefix_lease_matrix ... CONT1223_REFERENCE_CREDIT 0 Some(false) coordinates=12 bytes=3929 work=1324
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=Some(false) owned=false stale=0 PASS
+  - CONT1223_REFERENCE_CREDIT 0 Some(true) coordinates=12 bytes=3929 work=1324
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=Some(true) owned=false stale=0 PASS
+  - CONT1223_REFERENCE_CREDIT 1 Some(false) coordinates=12 bytes=3929 work=1324
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=Some(false) owned=false stale=0 PASS
+  - CONT1223_REFERENCE_CREDIT 1 Some(true) coordinates=12 bytes=3929 work=1324
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=Some(true) owned=false stale=0 PASS
+  - CONT1223_REFERENCE_CREDIT 2 Some(false) coordinates=12 bytes=3929 work=1324
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=Some(false) owned=false stale=0 PASS
+  - CONT1223_REFERENCE_CREDIT 2 Some(true) coordinates=12 bytes=3929 work=1324
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=Some(true) owned=false stale=0 PASS
+- cont1223_reference_prefix_storage_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 442 filtered out; finished in 0.23s; WALL=0.23 CPU=0.16 RSS=57224
+  - test tests::cont1223_reference_prefix_storage_matrix ... CONT1223_REFERENCE_PREFIX mode=0 lease=None owned=false stale=0 PASS
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=None owned=false stale=0 PASS
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=None owned=false stale=0 PASS
+- cont1224_epoch_group_field_lease_acceptance: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 442 filtered out; finished in 1.82s; WALL=1.82 CPU=1.54 RSS=57860
+  - test tests::cont1224_epoch_group_field_lease_acceptance ... CONT1224_EPOCH_GROUP_CREDIT mode=0 lease=Some(false) before=(256, 4096, 8388608, 1048576) after=(254, 4083, 8387023, 1048236)
+  - CONT1224_EPOCH_GROUP mode=0 lease=Some(false) next_rename=true exact_handle=true private_rollback=true checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CREDIT mode=0 lease=Some(true) before=(256, 4096, 8388608, 1048576) after=(254, 4083, 8387023, 1048236)
+  - CONT1224_EPOCH_GROUP mode=0 lease=Some(true) next_rename=true exact_handle=true private_rollback=true checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CREDIT mode=1 lease=Some(false) before=(256, 4096, 8388608, 1048576) after=(254, 4083, 8387023, 1048236)
+  - CONT1224_EPOCH_GROUP mode=1 lease=Some(false) next_rename=true exact_handle=true private_rollback=true checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CREDIT mode=1 lease=Some(true) before=(256, 4096, 8388608, 1048576) after=(254, 4083, 8387023, 1048236)
+  - CONT1224_EPOCH_GROUP mode=1 lease=Some(true) next_rename=true exact_handle=true private_rollback=true checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CREDIT mode=2 lease=Some(false) before=(256, 4096, 8388608, 1048576) after=(254, 4083, 8387023, 1048236)
+  - CONT1224_EPOCH_GROUP mode=2 lease=Some(false) next_rename=true exact_handle=true private_rollback=true checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CREDIT mode=2 lease=Some(true) before=(256, 4096, 8388608, 1048576) after=(254, 4083, 8387023, 1048236)
+  - CONT1224_EPOCH_GROUP mode=2 lease=Some(true) next_rename=true exact_handle=true private_rollback=true checkpoint=true PASS
+- cont1224_epoch_group_lease_acceptance: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 442 filtered out; finished in 1.51s; WALL=1.52 CPU=1.31 RSS=57052
+  - test tests::cont1224_epoch_group_lease_acceptance ... CONT1224_EPOCH_GROUP_CREDIT mode=0 lease=Some(false) before=(256, 4096, 8388608, 1048576) after=(254, 4087, 8387251, 1048524)
+  - CONT1224_EPOCH_GROUP mode=0 lease=Some(false) next_rename=false exact_handle=true private_rollback=true checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CREDIT mode=0 lease=Some(true) before=(256, 4096, 8388608, 1048576) after=(254, 4087, 8387251, 1048524)
+  - CONT1224_EPOCH_GROUP mode=0 lease=Some(true) next_rename=false exact_handle=true private_rollback=true checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CREDIT mode=1 lease=Some(false) before=(256, 4096, 8388608, 1048576) after=(254, 4087, 8387251, 1048524)
+  - CONT1224_EPOCH_GROUP mode=1 lease=Some(false) next_rename=false exact_handle=true private_rollback=true checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CREDIT mode=1 lease=Some(true) before=(256, 4096, 8388608, 1048576) after=(254, 4087, 8387251, 1048524)
+  - CONT1224_EPOCH_GROUP mode=1 lease=Some(true) next_rename=false exact_handle=true private_rollback=true checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CREDIT mode=2 lease=Some(false) before=(256, 4096, 8388608, 1048576) after=(254, 4087, 8387251, 1048524)
+  - CONT1224_EPOCH_GROUP mode=2 lease=Some(false) next_rename=false exact_handle=true private_rollback=true checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CREDIT mode=2 lease=Some(true) before=(256, 4096, 8388608, 1048576) after=(254, 4087, 8387251, 1048524)
+  - CONT1224_EPOCH_GROUP mode=2 lease=Some(true) next_rename=false exact_handle=true private_rollback=true checkpoint=true PASS
+- cont1224_epoch_group_storage_acceptance: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 442 filtered out; finished in 0.37s; WALL=0.37 CPU=0.29 RSS=56668
+  - test tests::cont1224_epoch_group_storage_acceptance ... CONT1224_EPOCH_GROUP mode=0 lease=None next_rename=true exact_handle=true private_rollback=true checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP mode=1 lease=None next_rename=true exact_handle=true private_rollback=true checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP mode=2 lease=None next_rename=true exact_handle=true private_rollback=true checkpoint=true PASS
+- cont1224_epoch_group_suffix_acceptance: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 442 filtered out; finished in 0.39s; WALL=0.39 CPU=0.32 RSS=56688
+  - test tests::cont1224_epoch_group_suffix_acceptance ... CONT1224_EPOCH_SUFFIX mode=0 committed_suffix=true private_prefix=true conflict_rollback=true checkpoint=true PASS
+  - CONT1224_EPOCH_SUFFIX mode=1 committed_suffix=true private_prefix=true conflict_rollback=true checkpoint=true PASS
+  - CONT1224_EPOCH_SUFFIX mode=2 committed_suffix=true private_prefix=true conflict_rollback=true checkpoint=true PASS
+- cont1226_owned_prefix_lease_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 442 filtered out; finished in 1.85s; WALL=1.85 CPU=1.70 RSS=60912
+  - test tests::cont1226_owned_prefix_lease_matrix ... CONT1223_REFERENCE_CREDIT 0 Some(false) coordinates=28 bytes=5987 work=2155
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=Some(false) owned=true stale=0 PASS
+  - CONT1223_REFERENCE_CREDIT 0 Some(true) coordinates=28 bytes=5987 work=2155
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=Some(true) owned=true stale=0 PASS
+  - CONT1223_REFERENCE_CREDIT 1 Some(false) coordinates=28 bytes=5987 work=2155
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=Some(false) owned=true stale=0 PASS
+  - CONT1223_REFERENCE_CREDIT 1 Some(true) coordinates=28 bytes=5987 work=2155
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=Some(true) owned=true stale=0 PASS
+  - CONT1223_REFERENCE_CREDIT 2 Some(false) coordinates=28 bytes=5987 work=2155
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=Some(false) owned=true stale=0 PASS
+  - CONT1223_REFERENCE_CREDIT 2 Some(true) coordinates=28 bytes=5987 work=2155
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=Some(true) owned=true stale=0 PASS
+- cont1226_owned_prefix_storage_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 442 filtered out; finished in 0.24s; WALL=0.25 CPU=0.18 RSS=58156
+  - test tests::cont1226_owned_prefix_storage_matrix ... CONT1223_REFERENCE_PREFIX mode=0 lease=None owned=true stale=0 PASS
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=None owned=true stale=0 PASS
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=None owned=true stale=0 PASS
+- cont1227_stale_prefix_lease_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 442 filtered out; finished in 7.68s; WALL=7.69 CPU=7.06 RSS=60352
+  - test tests::cont1227_stale_prefix_lease_matrix ... CONT1223_REFERENCE_CREDIT 0 Some(false) coordinates=17 bytes=4562 work=3791
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=Some(false) owned=false stale=1 PASS
+  - CONT1223_REFERENCE_CREDIT 0 Some(false) coordinates=42 bytes=7124 work=5450
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=Some(false) owned=true stale=1 PASS
+  - CONT1223_REFERENCE_CREDIT 0 Some(false) coordinates=17 bytes=5059 work=6196
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=Some(false) owned=false stale=2 PASS
+  - CONT1223_REFERENCE_CREDIT 0 Some(false) coordinates=42 bytes=7621 work=8336
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=Some(false) owned=true stale=2 PASS
+  - CONT1223_REFERENCE_CREDIT 0 Some(true) coordinates=17 bytes=4562 work=3791
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=Some(true) owned=false stale=1 PASS
+  - CONT1223_REFERENCE_CREDIT 0 Some(true) coordinates=42 bytes=7124 work=5450
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=Some(true) owned=true stale=1 PASS
+  - CONT1223_REFERENCE_CREDIT 0 Some(true) coordinates=17 bytes=5059 work=6196
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=Some(true) owned=false stale=2 PASS
+  - CONT1223_REFERENCE_CREDIT 0 Some(true) coordinates=42 bytes=7621 work=8336
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=Some(true) owned=true stale=2 PASS
+  - CONT1223_REFERENCE_CREDIT 1 Some(false) coordinates=17 bytes=4562 work=3791
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=Some(false) owned=false stale=1 PASS
+  - CONT1223_REFERENCE_CREDIT 1 Some(false) coordinates=42 bytes=7124 work=5450
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=Some(false) owned=true stale=1 PASS
+  - CONT1223_REFERENCE_CREDIT 1 Some(false) coordinates=17 bytes=5059 work=6196
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=Some(false) owned=false stale=2 PASS
+  - CONT1223_REFERENCE_CREDIT 1 Some(false) coordinates=42 bytes=7621 work=8336
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=Some(false) owned=true stale=2 PASS
+  - CONT1223_REFERENCE_CREDIT 1 Some(true) coordinates=17 bytes=4562 work=3791
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=Some(true) owned=false stale=1 PASS
+  - CONT1223_REFERENCE_CREDIT 1 Some(true) coordinates=42 bytes=7124 work=5450
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=Some(true) owned=true stale=1 PASS
+  - CONT1223_REFERENCE_CREDIT 1 Some(true) coordinates=17 bytes=5059 work=6196
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=Some(true) owned=false stale=2 PASS
+  - CONT1223_REFERENCE_CREDIT 1 Some(true) coordinates=42 bytes=7621 work=8336
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=Some(true) owned=true stale=2 PASS
+  - CONT1223_REFERENCE_CREDIT 2 Some(false) coordinates=17 bytes=4562 work=3791
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=Some(false) owned=false stale=1 PASS
+  - CONT1223_REFERENCE_CREDIT 2 Some(false) coordinates=42 bytes=7124 work=5450
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=Some(false) owned=true stale=1 PASS
+  - CONT1223_REFERENCE_CREDIT 2 Some(false) coordinates=17 bytes=5059 work=6196
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=Some(false) owned=false stale=2 PASS
+  - CONT1223_REFERENCE_CREDIT 2 Some(false) coordinates=42 bytes=7621 work=8336
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=Some(false) owned=true stale=2 PASS
+  - CONT1223_REFERENCE_CREDIT 2 Some(true) coordinates=17 bytes=4562 work=3791
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=Some(true) owned=false stale=1 PASS
+  - CONT1223_REFERENCE_CREDIT 2 Some(true) coordinates=42 bytes=7124 work=5450
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=Some(true) owned=true stale=1 PASS
+  - CONT1223_REFERENCE_CREDIT 2 Some(true) coordinates=17 bytes=5059 work=6196
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=Some(true) owned=false stale=2 PASS
+  - CONT1223_REFERENCE_CREDIT 2 Some(true) coordinates=42 bytes=7621 work=8336
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=Some(true) owned=true stale=2 PASS
+- cont1227_stale_prefix_storage_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 442 filtered out; finished in 1.59s; WALL=1.59 CPU=1.24 RSS=58560
+  - test tests::cont1227_stale_prefix_storage_matrix ... CONT1223_REFERENCE_PREFIX mode=0 lease=None owned=false stale=1 PASS
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=None owned=true stale=1 PASS
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=None owned=false stale=2 PASS
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=None owned=true stale=2 PASS
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=None owned=false stale=1 PASS
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=None owned=true stale=1 PASS
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=None owned=false stale=2 PASS
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=None owned=true stale=2 PASS
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=None owned=false stale=1 PASS
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=None owned=true stale=1 PASS
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=None owned=false stale=2 PASS
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=None owned=true stale=2 PASS
+
+### Candidate C
+
+- cont1213_exact_group_retry_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.16s; WALL=0.16 CPU=0.10 RSS=56872
+- cont1214_mixed_group_lease_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.29s; WALL=0.29 CPU=0.20 RSS=56780
+- cont1214_mixed_group_storage_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.14s; WALL=0.14 CPU=0.08 RSS=54880
+- cont1215_cascade_group_lease_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.66s; WALL=0.66 CPU=0.56 RSS=59176
+  - test tests::cont1215_cascade_group_lease_matrix ... CONT1215_CASCADE_CREDIT mode=0 lease=Some(false) coordinates=142 bytes=9452 work=1716
+  - CONT1215_CASCADE_GROUP mode=0 lease=Some(false) PASS
+  - CONT1215_CASCADE_CREDIT mode=0 lease=Some(true) coordinates=142 bytes=9452 work=1716
+  - CONT1215_CASCADE_GROUP mode=0 lease=Some(true) PASS
+  - CONT1215_CASCADE_CREDIT mode=1 lease=Some(false) coordinates=142 bytes=9452 work=1716
+  - CONT1215_CASCADE_GROUP mode=1 lease=Some(false) PASS
+  - CONT1215_CASCADE_CREDIT mode=1 lease=Some(true) coordinates=142 bytes=9452 work=1716
+  - CONT1215_CASCADE_GROUP mode=1 lease=Some(true) PASS
+  - CONT1215_CASCADE_CREDIT mode=2 lease=Some(false) coordinates=142 bytes=9452 work=1716
+  - CONT1215_CASCADE_GROUP mode=2 lease=Some(false) PASS
+  - CONT1215_CASCADE_CREDIT mode=2 lease=Some(true) coordinates=142 bytes=9452 work=1716
+  - CONT1215_CASCADE_GROUP mode=2 lease=Some(true) PASS
+- cont1215_cascade_group_storage_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.29s; WALL=0.29 CPU=0.21 RSS=57480
+  - test tests::cont1215_cascade_group_storage_matrix ... CONT1215_CASCADE_GROUP mode=0 lease=None PASS
+  - CONT1215_CASCADE_GROUP mode=1 lease=None PASS
+  - CONT1215_CASCADE_GROUP mode=2 lease=None PASS
+- cont1215_group_fifo_parking_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.19s; WALL=0.19 CPU=0.14 RSS=63476
+  - test tests::cont1215_group_fifo_parking_matrix ... CONT1215_GROUP_PARK mode=0 writers=4 private_prefix_refund=true ticket_preserved=true PASS
+  - CONT1215_GROUP_PARK mode=1 writers=4 private_prefix_refund=true ticket_preserved=true PASS
+  - CONT1215_GROUP_PARK mode=2 writers=4 private_prefix_refund=true ticket_preserved=true PASS
+- cont1215_object_group_lease_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.31s; WALL=0.31 CPU=0.23 RSS=57704
+  - test tests::cont1215_object_group_lease_matrix ... CONT1215_OBJECT_CREDIT mode=0 lease=Some(false) coordinates=63 bytes=5954 work=656
+  - CONT1215_OBJECT_GROUP mode=0 lease=Some(false) prefixed=false PASS
+  - CONT1215_OBJECT_CREDIT mode=0 lease=Some(true) coordinates=63 bytes=5954 work=656
+  - CONT1215_OBJECT_GROUP mode=0 lease=Some(true) prefixed=false PASS
+  - CONT1215_OBJECT_CREDIT mode=1 lease=Some(false) coordinates=63 bytes=5954 work=656
+  - CONT1215_OBJECT_GROUP mode=1 lease=Some(false) prefixed=false PASS
+  - CONT1215_OBJECT_CREDIT mode=1 lease=Some(true) coordinates=63 bytes=5954 work=656
+  - CONT1215_OBJECT_GROUP mode=1 lease=Some(true) prefixed=false PASS
+  - CONT1215_OBJECT_CREDIT mode=2 lease=Some(false) coordinates=63 bytes=5954 work=656
+  - CONT1215_OBJECT_GROUP mode=2 lease=Some(false) prefixed=false PASS
+  - CONT1215_OBJECT_CREDIT mode=2 lease=Some(true) coordinates=63 bytes=5954 work=656
+  - CONT1215_OBJECT_GROUP mode=2 lease=Some(true) prefixed=false PASS
+- cont1215_object_group_storage_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.58s; WALL=0.58 CPU=0.51 RSS=55504
+  - test tests::cont1215_object_group_storage_matrix ... CONT1215_OBJECT_GROUP mode=0 lease=None prefixed=false PASS
+  - CONT1215_OBJECT_GROUP mode=1 lease=None prefixed=false PASS
+  - CONT1215_OBJECT_GROUP mode=2 lease=None prefixed=false PASS
+- cont1216_group_building_revocation_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.87s; WALL=0.87 CPU=0.81 RSS=61160
+- cont1216_object_crash_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.02s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.02s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.02s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.91s; WALL=0.91 CPU=0.64 RSS=55708
+- cont1217_group_historical_inverse_lease_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.33s; WALL=0.33 CPU=0.22 RSS=57408
+- cont1217_group_historical_inverse_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.19s; WALL=0.19 CPU=0.13 RSS=57240
+- cont1219_guarded_group_lease_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.52s; WALL=0.53 CPU=0.40 RSS=58044
+  - test tests::cont1219_guarded_group_lease_matrix ... CONT1219_GUARDED_CREDIT 0 Some(false) prefixed=false (256, 4096, 8388608, 1048576) (253, 4075, 8385640, 1047594)
+  - CONT1219_GUARDED_GROUP 0 Some(false) prefixed=false PASS
+  - CONT1219_GUARDED_CREDIT 0 Some(false) prefixed=true (256, 4096, 8388608, 1048576) (253, 4073, 8385106, 1047440)
+  - CONT1219_GUARDED_GROUP 0 Some(false) prefixed=true PASS
+  - CONT1219_GUARDED_CREDIT 0 Some(true) prefixed=false (256, 4096, 8388608, 1048576) (253, 4075, 8385640, 1047594)
+  - CONT1219_GUARDED_GROUP 0 Some(true) prefixed=false PASS
+  - CONT1219_GUARDED_CREDIT 0 Some(true) prefixed=true (256, 4096, 8388608, 1048576) (253, 4073, 8385106, 1047440)
+  - CONT1219_GUARDED_GROUP 0 Some(true) prefixed=true PASS
+  - CONT1219_GUARDED_CREDIT 1 Some(false) prefixed=false (256, 4096, 8388608, 1048576) (253, 4075, 8385640, 1047594)
+  - CONT1219_GUARDED_GROUP 1 Some(false) prefixed=false PASS
+  - CONT1219_GUARDED_CREDIT 1 Some(false) prefixed=true (256, 4096, 8388608, 1048576) (253, 4073, 8385106, 1047440)
+  - CONT1219_GUARDED_GROUP 1 Some(false) prefixed=true PASS
+  - CONT1219_GUARDED_CREDIT 1 Some(true) prefixed=false (256, 4096, 8388608, 1048576) (253, 4075, 8385640, 1047594)
+  - CONT1219_GUARDED_GROUP 1 Some(true) prefixed=false PASS
+  - CONT1219_GUARDED_CREDIT 1 Some(true) prefixed=true (256, 4096, 8388608, 1048576) (253, 4073, 8385106, 1047440)
+  - CONT1219_GUARDED_GROUP 1 Some(true) prefixed=true PASS
+  - CONT1219_GUARDED_CREDIT 2 Some(false) prefixed=false (256, 4096, 8388608, 1048576) (253, 4075, 8385640, 1047594)
+  - CONT1219_GUARDED_GROUP 2 Some(false) prefixed=false PASS
+  - CONT1219_GUARDED_CREDIT 2 Some(false) prefixed=true (256, 4096, 8388608, 1048576) (253, 4073, 8385106, 1047440)
+  - CONT1219_GUARDED_GROUP 2 Some(false) prefixed=true PASS
+  - CONT1219_GUARDED_CREDIT 2 Some(true) prefixed=false (256, 4096, 8388608, 1048576) (253, 4075, 8385640, 1047594)
+  - CONT1219_GUARDED_GROUP 2 Some(true) prefixed=false PASS
+  - CONT1219_GUARDED_CREDIT 2 Some(true) prefixed=true (256, 4096, 8388608, 1048576) (253, 4073, 8385106, 1047440)
+  - CONT1219_GUARDED_GROUP 2 Some(true) prefixed=true PASS
+- cont1219_guarded_group_storage_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.26s; WALL=0.26 CPU=0.17 RSS=56096
+  - test tests::cont1219_guarded_group_storage_matrix ... CONT1219_GUARDED_GROUP 0 None prefixed=false PASS
+  - CONT1219_GUARDED_GROUP 0 None prefixed=true PASS
+  - CONT1219_GUARDED_GROUP 1 None prefixed=false PASS
+  - CONT1219_GUARDED_GROUP 1 None prefixed=true PASS
+  - CONT1219_GUARDED_GROUP 2 None prefixed=false PASS
+  - CONT1219_GUARDED_GROUP 2 None prefixed=true PASS
+- cont1222_mixed_inverse_group_lease_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 1.24s; WALL=1.24 CPU=1.11 RSS=58840
+  - test tests::cont1222_mixed_inverse_group_lease_matrix ... CONT1222_MIXED_INVERSE_CREDIT mode=0 lease=Some(false) coordinates=18 bytes=2371 work=160
+  - CONT1222_MIXED_INVERSE_GROUP mode=0 lease=Some(false) returning_field=true exact_duplicate_identity=true private_model_inverse=true cold_retry=true PASS
+  - CONT1222_MIXED_INVERSE_CREDIT mode=0 lease=Some(true) coordinates=18 bytes=2371 work=160
+  - CONT1222_MIXED_INVERSE_GROUP mode=0 lease=Some(true) returning_field=true exact_duplicate_identity=true private_model_inverse=true cold_retry=true PASS
+  - CONT1222_MIXED_INVERSE_CREDIT mode=1 lease=Some(false) coordinates=18 bytes=2371 work=160
+  - CONT1222_MIXED_INVERSE_GROUP mode=1 lease=Some(false) returning_field=true exact_duplicate_identity=true private_model_inverse=true cold_retry=true PASS
+  - CONT1222_MIXED_INVERSE_CREDIT mode=1 lease=Some(true) coordinates=18 bytes=2371 work=160
+  - CONT1222_MIXED_INVERSE_GROUP mode=1 lease=Some(true) returning_field=true exact_duplicate_identity=true private_model_inverse=true cold_retry=true PASS
+  - CONT1222_MIXED_INVERSE_CREDIT mode=2 lease=Some(false) coordinates=18 bytes=2371 work=160
+  - CONT1222_MIXED_INVERSE_GROUP mode=2 lease=Some(false) returning_field=true exact_duplicate_identity=true private_model_inverse=true cold_retry=true PASS
+  - CONT1222_MIXED_INVERSE_CREDIT mode=2 lease=Some(true) coordinates=18 bytes=2371 work=160
+  - CONT1222_MIXED_INVERSE_GROUP mode=2 lease=Some(true) returning_field=true exact_duplicate_identity=true private_model_inverse=true cold_retry=true PASS
+- cont1222_mixed_inverse_group_storage_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.28s; WALL=0.28 CPU=0.18 RSS=55392
+  - test tests::cont1222_mixed_inverse_group_storage_matrix ... CONT1222_MIXED_INVERSE_GROUP mode=0 lease=None returning_field=true exact_duplicate_identity=true private_model_inverse=true cold_retry=true PASS
+  - CONT1222_MIXED_INVERSE_GROUP mode=1 lease=None returning_field=true exact_duplicate_identity=true private_model_inverse=true cold_retry=true PASS
+  - CONT1222_MIXED_INVERSE_GROUP mode=2 lease=None returning_field=true exact_duplicate_identity=true private_model_inverse=true cold_retry=true PASS
+- cont1223_mixed_inverse_crash_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.02s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.02s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.02s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 1.56s; WALL=1.56 CPU=1.03 RSS=55436
+  - CONT1223_MIXED_INVERSE_CRASH mode=0 point=before_write committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=0 point=torn_body committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=0 point=torn_root committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=0 point=after_sync committed=true PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=0 point=uncertain committed=true PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=1 point=before_write committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=1 point=torn_body committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=1 point=torn_root committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=1 point=after_sync committed=true PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=1 point=uncertain committed=true PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=2 point=before_write committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=2 point=torn_body committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=2 point=torn_root committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=2 point=after_sync committed=true PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=2 point=uncertain committed=true PASS
+- cont1223_reference_prefix_lease_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 1.73s; WALL=1.73 CPU=1.59 RSS=59880
+  - test tests::cont1223_reference_prefix_lease_matrix ... CONT1223_REFERENCE_CREDIT 0 Some(false) coordinates=12 bytes=3929 work=1324
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=Some(false) owned=false stale=0 PASS
+  - CONT1223_REFERENCE_CREDIT 0 Some(true) coordinates=12 bytes=3929 work=1324
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=Some(true) owned=false stale=0 PASS
+  - CONT1223_REFERENCE_CREDIT 1 Some(false) coordinates=12 bytes=3929 work=1324
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=Some(false) owned=false stale=0 PASS
+  - CONT1223_REFERENCE_CREDIT 1 Some(true) coordinates=12 bytes=3929 work=1324
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=Some(true) owned=false stale=0 PASS
+  - CONT1223_REFERENCE_CREDIT 2 Some(false) coordinates=12 bytes=3929 work=1324
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=Some(false) owned=false stale=0 PASS
+  - CONT1223_REFERENCE_CREDIT 2 Some(true) coordinates=12 bytes=3929 work=1324
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=Some(true) owned=false stale=0 PASS
+- cont1223_reference_prefix_storage_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.20s; WALL=0.21 CPU=0.14 RSS=56804
+  - test tests::cont1223_reference_prefix_storage_matrix ... CONT1223_REFERENCE_PREFIX mode=0 lease=None owned=false stale=0 PASS
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=None owned=false stale=0 PASS
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=None owned=false stale=0 PASS
+- cont1224_epoch_group_crash_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.02s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.02s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.03s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 2.44s; WALL=2.44 CPU=1.93 RSS=56668
+  - CONT1224_EPOCH_GROUP_CRASH mode=0 point=before_write committed=false checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CRASH mode=0 point=torn_body committed=false checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CRASH mode=0 point=torn_root committed=false checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CRASH mode=0 point=after_sync committed=true checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CRASH mode=0 point=uncertain committed=true checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CRASH mode=1 point=before_write committed=false checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CRASH mode=1 point=torn_body committed=false checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CRASH mode=1 point=torn_root committed=false checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CRASH mode=1 point=after_sync committed=true checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CRASH mode=1 point=uncertain committed=true checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CRASH mode=2 point=before_write committed=false checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CRASH mode=2 point=torn_body committed=false checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CRASH mode=2 point=torn_root committed=false checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CRASH mode=2 point=after_sync committed=true checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CRASH mode=2 point=uncertain committed=true checkpoint=true PASS
+- cont1224_epoch_group_field_lease_acceptance: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 1.80s; WALL=1.81 CPU=1.65 RSS=57272
+  - test tests::cont1224_epoch_group_field_lease_acceptance ... CONT1224_EPOCH_GROUP_CREDIT mode=0 lease=Some(false) before=(256, 4096, 8388608, 1048576) after=(254, 4083, 8387023, 1048236)
+  - CONT1224_EPOCH_GROUP mode=0 lease=Some(false) next_rename=true exact_handle=true private_rollback=true checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CREDIT mode=0 lease=Some(true) before=(256, 4096, 8388608, 1048576) after=(254, 4083, 8387023, 1048236)
+  - CONT1224_EPOCH_GROUP mode=0 lease=Some(true) next_rename=true exact_handle=true private_rollback=true checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CREDIT mode=1 lease=Some(false) before=(256, 4096, 8388608, 1048576) after=(254, 4083, 8387023, 1048236)
+  - CONT1224_EPOCH_GROUP mode=1 lease=Some(false) next_rename=true exact_handle=true private_rollback=true checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CREDIT mode=1 lease=Some(true) before=(256, 4096, 8388608, 1048576) after=(254, 4083, 8387023, 1048236)
+  - CONT1224_EPOCH_GROUP mode=1 lease=Some(true) next_rename=true exact_handle=true private_rollback=true checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CREDIT mode=2 lease=Some(false) before=(256, 4096, 8388608, 1048576) after=(254, 4083, 8387023, 1048236)
+  - CONT1224_EPOCH_GROUP mode=2 lease=Some(false) next_rename=true exact_handle=true private_rollback=true checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CREDIT mode=2 lease=Some(true) before=(256, 4096, 8388608, 1048576) after=(254, 4083, 8387023, 1048236)
+  - CONT1224_EPOCH_GROUP mode=2 lease=Some(true) next_rename=true exact_handle=true private_rollback=true checkpoint=true PASS
+- cont1224_epoch_group_lease_acceptance: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 1.80s; WALL=1.81 CPU=1.63 RSS=57460
+  - test tests::cont1224_epoch_group_lease_acceptance ... CONT1224_EPOCH_GROUP_CREDIT mode=0 lease=Some(false) before=(256, 4096, 8388608, 1048576) after=(254, 4087, 8387251, 1048524)
+  - CONT1224_EPOCH_GROUP mode=0 lease=Some(false) next_rename=false exact_handle=true private_rollback=true checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CREDIT mode=0 lease=Some(true) before=(256, 4096, 8388608, 1048576) after=(254, 4087, 8387251, 1048524)
+  - CONT1224_EPOCH_GROUP mode=0 lease=Some(true) next_rename=false exact_handle=true private_rollback=true checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CREDIT mode=1 lease=Some(false) before=(256, 4096, 8388608, 1048576) after=(254, 4087, 8387251, 1048524)
+  - CONT1224_EPOCH_GROUP mode=1 lease=Some(false) next_rename=false exact_handle=true private_rollback=true checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CREDIT mode=1 lease=Some(true) before=(256, 4096, 8388608, 1048576) after=(254, 4087, 8387251, 1048524)
+  - CONT1224_EPOCH_GROUP mode=1 lease=Some(true) next_rename=false exact_handle=true private_rollback=true checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CREDIT mode=2 lease=Some(false) before=(256, 4096, 8388608, 1048576) after=(254, 4087, 8387251, 1048524)
+  - CONT1224_EPOCH_GROUP mode=2 lease=Some(false) next_rename=false exact_handle=true private_rollback=true checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CREDIT mode=2 lease=Some(true) before=(256, 4096, 8388608, 1048576) after=(254, 4087, 8387251, 1048524)
+  - CONT1224_EPOCH_GROUP mode=2 lease=Some(true) next_rename=false exact_handle=true private_rollback=true checkpoint=true PASS
+- cont1224_epoch_group_storage_acceptance: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.42s; WALL=0.42 CPU=0.35 RSS=56884
+  - test tests::cont1224_epoch_group_storage_acceptance ... CONT1224_EPOCH_GROUP mode=0 lease=None next_rename=true exact_handle=true private_rollback=true checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP mode=1 lease=None next_rename=true exact_handle=true private_rollback=true checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP mode=2 lease=None next_rename=true exact_handle=true private_rollback=true checkpoint=true PASS
+- cont1224_epoch_group_suffix_acceptance: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.42s; WALL=0.42 CPU=0.35 RSS=56784
+  - test tests::cont1224_epoch_group_suffix_acceptance ... CONT1224_EPOCH_SUFFIX mode=0 committed_suffix=true private_prefix=true conflict_rollback=true checkpoint=true PASS
+  - CONT1224_EPOCH_SUFFIX mode=1 committed_suffix=true private_prefix=true conflict_rollback=true checkpoint=true PASS
+  - CONT1224_EPOCH_SUFFIX mode=2 committed_suffix=true private_prefix=true conflict_rollback=true checkpoint=true PASS
+- cont1226_owned_prefix_lease_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 1.76s; WALL=1.76 CPU=1.59 RSS=60196
+  - test tests::cont1226_owned_prefix_lease_matrix ... CONT1223_REFERENCE_CREDIT 0 Some(false) coordinates=28 bytes=5987 work=2155
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=Some(false) owned=true stale=0 PASS
+  - CONT1223_REFERENCE_CREDIT 0 Some(true) coordinates=28 bytes=5987 work=2155
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=Some(true) owned=true stale=0 PASS
+  - CONT1223_REFERENCE_CREDIT 1 Some(false) coordinates=28 bytes=5987 work=2155
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=Some(false) owned=true stale=0 PASS
+  - CONT1223_REFERENCE_CREDIT 1 Some(true) coordinates=28 bytes=5987 work=2155
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=Some(true) owned=true stale=0 PASS
+  - CONT1223_REFERENCE_CREDIT 2 Some(false) coordinates=28 bytes=5987 work=2155
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=Some(false) owned=true stale=0 PASS
+  - CONT1223_REFERENCE_CREDIT 2 Some(true) coordinates=28 bytes=5987 work=2155
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=Some(true) owned=true stale=0 PASS
+- cont1226_owned_prefix_storage_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.23s; WALL=0.24 CPU=0.17 RSS=57756
+  - test tests::cont1226_owned_prefix_storage_matrix ... CONT1223_REFERENCE_PREFIX mode=0 lease=None owned=true stale=0 PASS
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=None owned=true stale=0 PASS
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=None owned=true stale=0 PASS
+- cont1227_object_prefix_lease_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.32s; WALL=0.32 CPU=0.25 RSS=58228
+  - test tests::cont1227_object_prefix_lease_matrix ... CONT1215_OBJECT_CREDIT mode=0 lease=Some(false) coordinates=85 bytes=14497 work=8234
+  - CONT1215_OBJECT_GROUP mode=0 lease=Some(false) prefixed=true PASS
+  - CONT1215_OBJECT_CREDIT mode=0 lease=Some(true) coordinates=85 bytes=14497 work=8234
+  - CONT1215_OBJECT_GROUP mode=0 lease=Some(true) prefixed=true PASS
+  - CONT1215_OBJECT_CREDIT mode=1 lease=Some(false) coordinates=85 bytes=14497 work=8234
+  - CONT1215_OBJECT_GROUP mode=1 lease=Some(false) prefixed=true PASS
+  - CONT1215_OBJECT_CREDIT mode=1 lease=Some(true) coordinates=85 bytes=14497 work=8234
+  - CONT1215_OBJECT_GROUP mode=1 lease=Some(true) prefixed=true PASS
+  - CONT1215_OBJECT_CREDIT mode=2 lease=Some(false) coordinates=85 bytes=14497 work=8234
+  - CONT1215_OBJECT_GROUP mode=2 lease=Some(false) prefixed=true PASS
+  - CONT1215_OBJECT_CREDIT mode=2 lease=Some(true) coordinates=85 bytes=14497 work=8234
+  - CONT1215_OBJECT_GROUP mode=2 lease=Some(true) prefixed=true PASS
+- cont1227_object_prefix_storage_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.20s; WALL=0.21 CPU=0.12 RSS=56988
+  - test tests::cont1227_object_prefix_storage_matrix ... CONT1215_OBJECT_GROUP mode=0 lease=None prefixed=true PASS
+  - CONT1215_OBJECT_GROUP mode=1 lease=None prefixed=true PASS
+  - CONT1215_OBJECT_GROUP mode=2 lease=None prefixed=true PASS
+- cont1227_stale_prefix_lease_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 7.11s; WALL=7.11 CPU=6.50 RSS=60368
+  - test tests::cont1227_stale_prefix_lease_matrix ... CONT1223_REFERENCE_CREDIT 0 Some(false) coordinates=17 bytes=4562 work=3791
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=Some(false) owned=false stale=1 PASS
+  - CONT1223_REFERENCE_CREDIT 0 Some(false) coordinates=42 bytes=7124 work=5450
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=Some(false) owned=true stale=1 PASS
+  - CONT1223_REFERENCE_CREDIT 0 Some(false) coordinates=17 bytes=5059 work=6196
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=Some(false) owned=false stale=2 PASS
+  - CONT1223_REFERENCE_CREDIT 0 Some(false) coordinates=42 bytes=7621 work=8336
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=Some(false) owned=true stale=2 PASS
+  - CONT1223_REFERENCE_CREDIT 0 Some(true) coordinates=17 bytes=4562 work=3791
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=Some(true) owned=false stale=1 PASS
+  - CONT1223_REFERENCE_CREDIT 0 Some(true) coordinates=42 bytes=7124 work=5450
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=Some(true) owned=true stale=1 PASS
+  - CONT1223_REFERENCE_CREDIT 0 Some(true) coordinates=17 bytes=5059 work=6196
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=Some(true) owned=false stale=2 PASS
+  - CONT1223_REFERENCE_CREDIT 0 Some(true) coordinates=42 bytes=7621 work=8336
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=Some(true) owned=true stale=2 PASS
+  - CONT1223_REFERENCE_CREDIT 1 Some(false) coordinates=17 bytes=4562 work=3791
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=Some(false) owned=false stale=1 PASS
+  - CONT1223_REFERENCE_CREDIT 1 Some(false) coordinates=42 bytes=7124 work=5450
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=Some(false) owned=true stale=1 PASS
+  - CONT1223_REFERENCE_CREDIT 1 Some(false) coordinates=17 bytes=5059 work=6196
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=Some(false) owned=false stale=2 PASS
+  - CONT1223_REFERENCE_CREDIT 1 Some(false) coordinates=42 bytes=7621 work=8336
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=Some(false) owned=true stale=2 PASS
+  - CONT1223_REFERENCE_CREDIT 1 Some(true) coordinates=17 bytes=4562 work=3791
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=Some(true) owned=false stale=1 PASS
+  - CONT1223_REFERENCE_CREDIT 1 Some(true) coordinates=42 bytes=7124 work=5450
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=Some(true) owned=true stale=1 PASS
+  - CONT1223_REFERENCE_CREDIT 1 Some(true) coordinates=17 bytes=5059 work=6196
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=Some(true) owned=false stale=2 PASS
+  - CONT1223_REFERENCE_CREDIT 1 Some(true) coordinates=42 bytes=7621 work=8336
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=Some(true) owned=true stale=2 PASS
+  - CONT1223_REFERENCE_CREDIT 2 Some(false) coordinates=17 bytes=4562 work=3791
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=Some(false) owned=false stale=1 PASS
+  - CONT1223_REFERENCE_CREDIT 2 Some(false) coordinates=42 bytes=7124 work=5450
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=Some(false) owned=true stale=1 PASS
+  - CONT1223_REFERENCE_CREDIT 2 Some(false) coordinates=17 bytes=5059 work=6196
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=Some(false) owned=false stale=2 PASS
+  - CONT1223_REFERENCE_CREDIT 2 Some(false) coordinates=42 bytes=7621 work=8336
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=Some(false) owned=true stale=2 PASS
+  - CONT1223_REFERENCE_CREDIT 2 Some(true) coordinates=17 bytes=4562 work=3791
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=Some(true) owned=false stale=1 PASS
+  - CONT1223_REFERENCE_CREDIT 2 Some(true) coordinates=42 bytes=7124 work=5450
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=Some(true) owned=true stale=1 PASS
+  - CONT1223_REFERENCE_CREDIT 2 Some(true) coordinates=17 bytes=5059 work=6196
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=Some(true) owned=false stale=2 PASS
+  - CONT1223_REFERENCE_CREDIT 2 Some(true) coordinates=42 bytes=7621 work=8336
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=Some(true) owned=true stale=2 PASS
+- cont1227_stale_prefix_storage_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.98s; WALL=0.99 CPU=0.71 RSS=57996
+  - test tests::cont1227_stale_prefix_storage_matrix ... CONT1223_REFERENCE_PREFIX mode=0 lease=None owned=false stale=1 PASS
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=None owned=true stale=1 PASS
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=None owned=false stale=2 PASS
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=None owned=true stale=2 PASS
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=None owned=false stale=1 PASS
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=None owned=true stale=1 PASS
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=None owned=false stale=2 PASS
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=None owned=true stale=2 PASS
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=None owned=false stale=1 PASS
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=None owned=true stale=1 PASS
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=None owned=false stale=2 PASS
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=None owned=true stale=2 PASS
+
+### Candidate D
+
+- cont1213_exact_group_retry_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.15s; WALL=0.15 CPU=0.09 RSS=58268
+- cont1214_mixed_group_lease_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.49s; WALL=0.50 CPU=0.37 RSS=57520
+- cont1214_mixed_group_storage_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.11s; WALL=0.11 CPU=0.07 RSS=55540
+- cont1215_cascade_group_lease_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.56s; WALL=0.56 CPU=0.47 RSS=59860
+  - test tests::cont1215_cascade_group_lease_matrix ... CONT1215_CASCADE_CREDIT mode=0 lease=Some(false) coordinates=142 bytes=9452 work=1716
+  - CONT1215_CASCADE_GROUP mode=0 lease=Some(false) PASS
+  - CONT1215_CASCADE_CREDIT mode=0 lease=Some(true) coordinates=142 bytes=9452 work=1716
+  - CONT1215_CASCADE_GROUP mode=0 lease=Some(true) PASS
+  - CONT1215_CASCADE_CREDIT mode=1 lease=Some(false) coordinates=142 bytes=9452 work=1716
+  - CONT1215_CASCADE_GROUP mode=1 lease=Some(false) PASS
+  - CONT1215_CASCADE_CREDIT mode=1 lease=Some(true) coordinates=142 bytes=9452 work=1716
+  - CONT1215_CASCADE_GROUP mode=1 lease=Some(true) PASS
+  - CONT1215_CASCADE_CREDIT mode=2 lease=Some(false) coordinates=142 bytes=9452 work=1716
+  - CONT1215_CASCADE_GROUP mode=2 lease=Some(false) PASS
+  - CONT1215_CASCADE_CREDIT mode=2 lease=Some(true) coordinates=142 bytes=9452 work=1716
+  - CONT1215_CASCADE_GROUP mode=2 lease=Some(true) PASS
+- cont1215_cascade_group_storage_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.26s; WALL=0.26 CPU=0.19 RSS=58576
+  - test tests::cont1215_cascade_group_storage_matrix ... CONT1215_CASCADE_GROUP mode=0 lease=None PASS
+  - CONT1215_CASCADE_GROUP mode=1 lease=None PASS
+  - CONT1215_CASCADE_GROUP mode=2 lease=None PASS
+- cont1215_group_fifo_parking_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.16s; WALL=0.16 CPU=0.14 RSS=62828
+  - test tests::cont1215_group_fifo_parking_matrix ... CONT1215_GROUP_PARK mode=0 writers=4 private_prefix_refund=true ticket_preserved=true PASS
+  - CONT1215_GROUP_PARK mode=1 writers=4 private_prefix_refund=true ticket_preserved=true PASS
+  - CONT1215_GROUP_PARK mode=2 writers=4 private_prefix_refund=true ticket_preserved=true PASS
+- cont1215_object_group_lease_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.30s; WALL=0.30 CPU=0.21 RSS=58452
+  - test tests::cont1215_object_group_lease_matrix ... CONT1215_OBJECT_CREDIT mode=0 lease=Some(false) coordinates=63 bytes=5954 work=656
+  - CONT1215_OBJECT_GROUP mode=0 lease=Some(false) prefixed=false PASS
+  - CONT1215_OBJECT_CREDIT mode=0 lease=Some(true) coordinates=63 bytes=5954 work=656
+  - CONT1215_OBJECT_GROUP mode=0 lease=Some(true) prefixed=false PASS
+  - CONT1215_OBJECT_CREDIT mode=1 lease=Some(false) coordinates=63 bytes=5954 work=656
+  - CONT1215_OBJECT_GROUP mode=1 lease=Some(false) prefixed=false PASS
+  - CONT1215_OBJECT_CREDIT mode=1 lease=Some(true) coordinates=63 bytes=5954 work=656
+  - CONT1215_OBJECT_GROUP mode=1 lease=Some(true) prefixed=false PASS
+  - CONT1215_OBJECT_CREDIT mode=2 lease=Some(false) coordinates=63 bytes=5954 work=656
+  - CONT1215_OBJECT_GROUP mode=2 lease=Some(false) prefixed=false PASS
+  - CONT1215_OBJECT_CREDIT mode=2 lease=Some(true) coordinates=63 bytes=5954 work=656
+  - CONT1215_OBJECT_GROUP mode=2 lease=Some(true) prefixed=false PASS
+- cont1215_object_group_storage_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.17s; WALL=0.17 CPU=0.11 RSS=57372
+  - test tests::cont1215_object_group_storage_matrix ... CONT1215_OBJECT_GROUP mode=0 lease=None prefixed=false PASS
+  - CONT1215_OBJECT_GROUP mode=1 lease=None prefixed=false PASS
+  - CONT1215_OBJECT_GROUP mode=2 lease=None prefixed=false PASS
+- cont1216_group_building_revocation_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.77s; WALL=0.77 CPU=0.72 RSS=61316
+- cont1217_group_historical_inverse_lease_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.26s; WALL=0.26 CPU=0.17 RSS=58724
+- cont1217_group_historical_inverse_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.35s; WALL=0.35 CPU=0.29 RSS=57960
+- cont1219_guarded_group_lease_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.81s; WALL=0.82 CPU=0.66 RSS=58732
+  - test tests::cont1219_guarded_group_lease_matrix ... CONT1219_GUARDED_CREDIT 0 Some(false) prefixed=false (256, 4096, 8388608, 1048576) (253, 4075, 8385640, 1047594)
+  - CONT1219_GUARDED_GROUP 0 Some(false) prefixed=false PASS
+  - CONT1219_GUARDED_CREDIT 0 Some(false) prefixed=true (256, 4096, 8388608, 1048576) (253, 4073, 8385106, 1047440)
+  - CONT1219_GUARDED_GROUP 0 Some(false) prefixed=true PASS
+  - CONT1219_GUARDED_CREDIT 0 Some(true) prefixed=false (256, 4096, 8388608, 1048576) (253, 4075, 8385640, 1047594)
+  - CONT1219_GUARDED_GROUP 0 Some(true) prefixed=false PASS
+  - CONT1219_GUARDED_CREDIT 0 Some(true) prefixed=true (256, 4096, 8388608, 1048576) (253, 4073, 8385106, 1047440)
+  - CONT1219_GUARDED_GROUP 0 Some(true) prefixed=true PASS
+  - CONT1219_GUARDED_CREDIT 1 Some(false) prefixed=false (256, 4096, 8388608, 1048576) (253, 4075, 8385640, 1047594)
+  - CONT1219_GUARDED_GROUP 1 Some(false) prefixed=false PASS
+  - CONT1219_GUARDED_CREDIT 1 Some(false) prefixed=true (256, 4096, 8388608, 1048576) (253, 4073, 8385106, 1047440)
+  - CONT1219_GUARDED_GROUP 1 Some(false) prefixed=true PASS
+  - CONT1219_GUARDED_CREDIT 1 Some(true) prefixed=false (256, 4096, 8388608, 1048576) (253, 4075, 8385640, 1047594)
+  - CONT1219_GUARDED_GROUP 1 Some(true) prefixed=false PASS
+  - CONT1219_GUARDED_CREDIT 1 Some(true) prefixed=true (256, 4096, 8388608, 1048576) (253, 4073, 8385106, 1047440)
+  - CONT1219_GUARDED_GROUP 1 Some(true) prefixed=true PASS
+  - CONT1219_GUARDED_CREDIT 2 Some(false) prefixed=false (256, 4096, 8388608, 1048576) (253, 4075, 8385640, 1047594)
+  - CONT1219_GUARDED_GROUP 2 Some(false) prefixed=false PASS
+  - CONT1219_GUARDED_CREDIT 2 Some(false) prefixed=true (256, 4096, 8388608, 1048576) (253, 4073, 8385106, 1047440)
+  - CONT1219_GUARDED_GROUP 2 Some(false) prefixed=true PASS
+  - CONT1219_GUARDED_CREDIT 2 Some(true) prefixed=false (256, 4096, 8388608, 1048576) (253, 4075, 8385640, 1047594)
+  - CONT1219_GUARDED_GROUP 2 Some(true) prefixed=false PASS
+  - CONT1219_GUARDED_CREDIT 2 Some(true) prefixed=true (256, 4096, 8388608, 1048576) (253, 4073, 8385106, 1047440)
+  - CONT1219_GUARDED_GROUP 2 Some(true) prefixed=true PASS
+- cont1219_guarded_group_storage_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.25s; WALL=0.25 CPU=0.15 RSS=57196
+  - test tests::cont1219_guarded_group_storage_matrix ... CONT1219_GUARDED_GROUP 0 None prefixed=false PASS
+  - CONT1219_GUARDED_GROUP 0 None prefixed=true PASS
+  - CONT1219_GUARDED_GROUP 1 None prefixed=false PASS
+  - CONT1219_GUARDED_GROUP 1 None prefixed=true PASS
+  - CONT1219_GUARDED_GROUP 2 None prefixed=false PASS
+  - CONT1219_GUARDED_GROUP 2 None prefixed=true PASS
+- cont1222_mixed_inverse_group_lease_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 1.17s; WALL=1.17 CPU=1.05 RSS=59640
+  - test tests::cont1222_mixed_inverse_group_lease_matrix ... CONT1222_MIXED_INVERSE_CREDIT mode=0 lease=Some(false) coordinates=18 bytes=2371 work=160
+  - CONT1222_MIXED_INVERSE_GROUP mode=0 lease=Some(false) returning_field=true exact_duplicate_identity=true private_model_inverse=true cold_retry=true PASS
+  - CONT1222_MIXED_INVERSE_CREDIT mode=0 lease=Some(true) coordinates=18 bytes=2371 work=160
+  - CONT1222_MIXED_INVERSE_GROUP mode=0 lease=Some(true) returning_field=true exact_duplicate_identity=true private_model_inverse=true cold_retry=true PASS
+  - CONT1222_MIXED_INVERSE_CREDIT mode=1 lease=Some(false) coordinates=18 bytes=2371 work=160
+  - CONT1222_MIXED_INVERSE_GROUP mode=1 lease=Some(false) returning_field=true exact_duplicate_identity=true private_model_inverse=true cold_retry=true PASS
+  - CONT1222_MIXED_INVERSE_CREDIT mode=1 lease=Some(true) coordinates=18 bytes=2371 work=160
+  - CONT1222_MIXED_INVERSE_GROUP mode=1 lease=Some(true) returning_field=true exact_duplicate_identity=true private_model_inverse=true cold_retry=true PASS
+  - CONT1222_MIXED_INVERSE_CREDIT mode=2 lease=Some(false) coordinates=18 bytes=2371 work=160
+  - CONT1222_MIXED_INVERSE_GROUP mode=2 lease=Some(false) returning_field=true exact_duplicate_identity=true private_model_inverse=true cold_retry=true PASS
+  - CONT1222_MIXED_INVERSE_CREDIT mode=2 lease=Some(true) coordinates=18 bytes=2371 work=160
+  - CONT1222_MIXED_INVERSE_GROUP mode=2 lease=Some(true) returning_field=true exact_duplicate_identity=true private_model_inverse=true cold_retry=true PASS
+- cont1222_mixed_inverse_group_storage_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.17s; WALL=0.17 CPU=0.11 RSS=57008
+  - test tests::cont1222_mixed_inverse_group_storage_matrix ... CONT1222_MIXED_INVERSE_GROUP mode=0 lease=None returning_field=true exact_duplicate_identity=true private_model_inverse=true cold_retry=true PASS
+  - CONT1222_MIXED_INVERSE_GROUP mode=1 lease=None returning_field=true exact_duplicate_identity=true private_model_inverse=true cold_retry=true PASS
+  - CONT1222_MIXED_INVERSE_GROUP mode=2 lease=None returning_field=true exact_duplicate_identity=true private_model_inverse=true cold_retry=true PASS
+- cont1223_mixed_inverse_crash_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.01s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.01s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.02s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 1.43s; WALL=1.43 CPU=0.98 RSS=56804
+  - CONT1223_MIXED_INVERSE_CRASH mode=0 point=before_write committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=0 point=torn_body committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=0 point=torn_root committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=0 point=after_sync committed=true PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=0 point=uncertain committed=true PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=1 point=before_write committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=1 point=torn_body committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=1 point=torn_root committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=1 point=after_sync committed=true PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=1 point=uncertain committed=true PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=2 point=before_write committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=2 point=torn_body committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=2 point=torn_root committed=false PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=2 point=after_sync committed=true PASS
+  - CONT1223_MIXED_INVERSE_CRASH mode=2 point=uncertain committed=true PASS
+- cont1223_reference_prefix_lease_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 2.01s; WALL=2.01 CPU=1.85 RSS=60584
+  - test tests::cont1223_reference_prefix_lease_matrix ... CONT1223_REFERENCE_CREDIT 0 Some(false) coordinates=12 bytes=3929 work=1324
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=Some(false) owned=false stale=0 PASS
+  - CONT1223_REFERENCE_CREDIT 0 Some(true) coordinates=12 bytes=3929 work=1324
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=Some(true) owned=false stale=0 PASS
+  - CONT1223_REFERENCE_CREDIT 1 Some(false) coordinates=12 bytes=3929 work=1324
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=Some(false) owned=false stale=0 PASS
+  - CONT1223_REFERENCE_CREDIT 1 Some(true) coordinates=12 bytes=3929 work=1324
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=Some(true) owned=false stale=0 PASS
+  - CONT1223_REFERENCE_CREDIT 2 Some(false) coordinates=12 bytes=3929 work=1324
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=Some(false) owned=false stale=0 PASS
+  - CONT1223_REFERENCE_CREDIT 2 Some(true) coordinates=12 bytes=3929 work=1324
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=Some(true) owned=false stale=0 PASS
+- cont1223_reference_prefix_storage_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.24s; WALL=0.24 CPU=0.16 RSS=58164
+  - test tests::cont1223_reference_prefix_storage_matrix ... CONT1223_REFERENCE_PREFIX mode=0 lease=None owned=false stale=0 PASS
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=None owned=false stale=0 PASS
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=None owned=false stale=0 PASS
+- cont1224_epoch_group_crash_matrix: exit not observed — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.02s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.02s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.02s; test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 2.66s; WALL=2.66 CPU=2.07 RSS=57744
+  - CONT1224_EPOCH_GROUP_CRASH mode=0 point=before_write committed=false checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CRASH mode=0 point=torn_body committed=false checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CRASH mode=0 point=torn_root committed=false checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CRASH mode=0 point=after_sync committed=true checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CRASH mode=0 point=uncertain committed=true checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CRASH mode=1 point=before_write committed=false checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CRASH mode=1 point=torn_body committed=false checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CRASH mode=1 point=torn_root committed=false checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CRASH mode=1 point=after_sync committed=true checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CRASH mode=1 point=uncertain committed=true checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CRASH mode=2 point=before_write committed=false checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CRASH mode=2 point=torn_body committed=false checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CRASH mode=2 point=torn_root committed=false checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CRASH mode=2 point=after_sync committed=true checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CRASH mode=2 point=uncertain committed=true checkpoint=true PASS
+- cont1224_epoch_group_field_lease_acceptance: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 1.53s; WALL=1.54 CPU=1.39 RSS=58660
+  - test tests::cont1224_epoch_group_field_lease_acceptance ... CONT1224_EPOCH_GROUP_CREDIT mode=0 lease=Some(false) before=(256, 4096, 8388608, 1048576) after=(254, 4083, 8387023, 1048236)
+  - CONT1224_EPOCH_GROUP mode=0 lease=Some(false) next_rename=true exact_handle=true private_rollback=true checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CREDIT mode=0 lease=Some(true) before=(256, 4096, 8388608, 1048576) after=(254, 4083, 8387023, 1048236)
+  - CONT1224_EPOCH_GROUP mode=0 lease=Some(true) next_rename=true exact_handle=true private_rollback=true checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CREDIT mode=1 lease=Some(false) before=(256, 4096, 8388608, 1048576) after=(254, 4083, 8387023, 1048236)
+  - CONT1224_EPOCH_GROUP mode=1 lease=Some(false) next_rename=true exact_handle=true private_rollback=true checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CREDIT mode=1 lease=Some(true) before=(256, 4096, 8388608, 1048576) after=(254, 4083, 8387023, 1048236)
+  - CONT1224_EPOCH_GROUP mode=1 lease=Some(true) next_rename=true exact_handle=true private_rollback=true checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CREDIT mode=2 lease=Some(false) before=(256, 4096, 8388608, 1048576) after=(254, 4083, 8387023, 1048236)
+  - CONT1224_EPOCH_GROUP mode=2 lease=Some(false) next_rename=true exact_handle=true private_rollback=true checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CREDIT mode=2 lease=Some(true) before=(256, 4096, 8388608, 1048576) after=(254, 4083, 8387023, 1048236)
+  - CONT1224_EPOCH_GROUP mode=2 lease=Some(true) next_rename=true exact_handle=true private_rollback=true checkpoint=true PASS
+- cont1224_epoch_group_lease_acceptance: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 1.55s; WALL=1.55 CPU=1.37 RSS=58412
+  - test tests::cont1224_epoch_group_lease_acceptance ... CONT1224_EPOCH_GROUP_CREDIT mode=0 lease=Some(false) before=(256, 4096, 8388608, 1048576) after=(254, 4087, 8387251, 1048524)
+  - CONT1224_EPOCH_GROUP mode=0 lease=Some(false) next_rename=false exact_handle=true private_rollback=true checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CREDIT mode=0 lease=Some(true) before=(256, 4096, 8388608, 1048576) after=(254, 4087, 8387251, 1048524)
+  - CONT1224_EPOCH_GROUP mode=0 lease=Some(true) next_rename=false exact_handle=true private_rollback=true checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CREDIT mode=1 lease=Some(false) before=(256, 4096, 8388608, 1048576) after=(254, 4087, 8387251, 1048524)
+  - CONT1224_EPOCH_GROUP mode=1 lease=Some(false) next_rename=false exact_handle=true private_rollback=true checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CREDIT mode=1 lease=Some(true) before=(256, 4096, 8388608, 1048576) after=(254, 4087, 8387251, 1048524)
+  - CONT1224_EPOCH_GROUP mode=1 lease=Some(true) next_rename=false exact_handle=true private_rollback=true checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CREDIT mode=2 lease=Some(false) before=(256, 4096, 8388608, 1048576) after=(254, 4087, 8387251, 1048524)
+  - CONT1224_EPOCH_GROUP mode=2 lease=Some(false) next_rename=false exact_handle=true private_rollback=true checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP_CREDIT mode=2 lease=Some(true) before=(256, 4096, 8388608, 1048576) after=(254, 4087, 8387251, 1048524)
+  - CONT1224_EPOCH_GROUP mode=2 lease=Some(true) next_rename=false exact_handle=true private_rollback=true checkpoint=true PASS
+- cont1224_epoch_group_storage_acceptance: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.39s; WALL=0.40 CPU=0.32 RSS=57540
+  - test tests::cont1224_epoch_group_storage_acceptance ... CONT1224_EPOCH_GROUP mode=0 lease=None next_rename=true exact_handle=true private_rollback=true checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP mode=1 lease=None next_rename=true exact_handle=true private_rollback=true checkpoint=true PASS
+  - CONT1224_EPOCH_GROUP mode=2 lease=None next_rename=true exact_handle=true private_rollback=true checkpoint=true PASS
+- cont1224_epoch_group_suffix_acceptance: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.41s; WALL=0.41 CPU=0.34 RSS=58056
+  - test tests::cont1224_epoch_group_suffix_acceptance ... CONT1224_EPOCH_SUFFIX mode=0 committed_suffix=true private_prefix=true conflict_rollback=true checkpoint=true PASS
+  - CONT1224_EPOCH_SUFFIX mode=1 committed_suffix=true private_prefix=true conflict_rollback=true checkpoint=true PASS
+  - CONT1224_EPOCH_SUFFIX mode=2 committed_suffix=true private_prefix=true conflict_rollback=true checkpoint=true PASS
+- cont1226_owned_prefix_lease_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 1.61s; WALL=1.61 CPU=1.45 RSS=61448
+  - test tests::cont1226_owned_prefix_lease_matrix ... CONT1223_REFERENCE_CREDIT 0 Some(false) coordinates=28 bytes=5987 work=2155
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=Some(false) owned=true stale=0 PASS
+  - CONT1223_REFERENCE_CREDIT 0 Some(true) coordinates=28 bytes=5987 work=2155
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=Some(true) owned=true stale=0 PASS
+  - CONT1223_REFERENCE_CREDIT 1 Some(false) coordinates=28 bytes=5987 work=2155
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=Some(false) owned=true stale=0 PASS
+  - CONT1223_REFERENCE_CREDIT 1 Some(true) coordinates=28 bytes=5987 work=2155
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=Some(true) owned=true stale=0 PASS
+  - CONT1223_REFERENCE_CREDIT 2 Some(false) coordinates=28 bytes=5987 work=2155
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=Some(false) owned=true stale=0 PASS
+  - CONT1223_REFERENCE_CREDIT 2 Some(true) coordinates=28 bytes=5987 work=2155
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=Some(true) owned=true stale=0 PASS
+- cont1226_owned_prefix_storage_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.55s; WALL=0.55 CPU=0.46 RSS=59248
+  - test tests::cont1226_owned_prefix_storage_matrix ... CONT1223_REFERENCE_PREFIX mode=0 lease=None owned=true stale=0 PASS
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=None owned=true stale=0 PASS
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=None owned=true stale=0 PASS
+- cont1227_object_prefix_lease_matrix: exit 101 — thread 'tests::cont1227_object_prefix_lease_matrix' (13119) panicked at crates/kernel-plan/src/test_parts/parallel_ingress_i0018.rs:465:38:; called `Result::unwrap()` on an `Err` value: Durability(Protocol { offset: 0, reason: "historical guarded group lacks exact native prefix replay" }); test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.08s; WALL=0.08 CPU=0.05 RSS=61156
+  - test tests::cont1227_object_prefix_lease_matrix ... CONT1215_OBJECT_CREDIT mode=0 lease=Some(false) coordinates=85 bytes=14497 work=8234
+- cont1227_object_prefix_storage_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 0.60s; WALL=0.60 CPU=0.52 RSS=57064
+  - test tests::cont1227_object_prefix_storage_matrix ... CONT1215_OBJECT_GROUP mode=0 lease=None prefixed=true PASS
+  - CONT1215_OBJECT_GROUP mode=1 lease=None prefixed=true PASS
+  - CONT1215_OBJECT_GROUP mode=2 lease=None prefixed=true PASS
+- cont1227_stale_prefix_lease_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 7.45s; WALL=7.44 CPU=6.74 RSS=61436
+  - test tests::cont1227_stale_prefix_lease_matrix ... CONT1223_REFERENCE_CREDIT 0 Some(false) coordinates=17 bytes=4562 work=3791
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=Some(false) owned=false stale=1 PASS
+  - CONT1223_REFERENCE_CREDIT 0 Some(false) coordinates=42 bytes=7124 work=5450
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=Some(false) owned=true stale=1 PASS
+  - CONT1223_REFERENCE_CREDIT 0 Some(false) coordinates=17 bytes=5059 work=6196
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=Some(false) owned=false stale=2 PASS
+  - CONT1223_REFERENCE_CREDIT 0 Some(false) coordinates=42 bytes=7621 work=8336
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=Some(false) owned=true stale=2 PASS
+  - CONT1223_REFERENCE_CREDIT 0 Some(true) coordinates=17 bytes=4562 work=3791
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=Some(true) owned=false stale=1 PASS
+  - CONT1223_REFERENCE_CREDIT 0 Some(true) coordinates=42 bytes=7124 work=5450
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=Some(true) owned=true stale=1 PASS
+  - CONT1223_REFERENCE_CREDIT 0 Some(true) coordinates=17 bytes=5059 work=6196
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=Some(true) owned=false stale=2 PASS
+  - CONT1223_REFERENCE_CREDIT 0 Some(true) coordinates=42 bytes=7621 work=8336
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=Some(true) owned=true stale=2 PASS
+  - CONT1223_REFERENCE_CREDIT 1 Some(false) coordinates=17 bytes=4562 work=3791
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=Some(false) owned=false stale=1 PASS
+  - CONT1223_REFERENCE_CREDIT 1 Some(false) coordinates=42 bytes=7124 work=5450
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=Some(false) owned=true stale=1 PASS
+  - CONT1223_REFERENCE_CREDIT 1 Some(false) coordinates=17 bytes=5059 work=6196
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=Some(false) owned=false stale=2 PASS
+  - CONT1223_REFERENCE_CREDIT 1 Some(false) coordinates=42 bytes=7621 work=8336
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=Some(false) owned=true stale=2 PASS
+  - CONT1223_REFERENCE_CREDIT 1 Some(true) coordinates=17 bytes=4562 work=3791
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=Some(true) owned=false stale=1 PASS
+  - CONT1223_REFERENCE_CREDIT 1 Some(true) coordinates=42 bytes=7124 work=5450
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=Some(true) owned=true stale=1 PASS
+  - CONT1223_REFERENCE_CREDIT 1 Some(true) coordinates=17 bytes=5059 work=6196
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=Some(true) owned=false stale=2 PASS
+  - CONT1223_REFERENCE_CREDIT 1 Some(true) coordinates=42 bytes=7621 work=8336
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=Some(true) owned=true stale=2 PASS
+  - CONT1223_REFERENCE_CREDIT 2 Some(false) coordinates=17 bytes=4562 work=3791
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=Some(false) owned=false stale=1 PASS
+  - CONT1223_REFERENCE_CREDIT 2 Some(false) coordinates=42 bytes=7124 work=5450
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=Some(false) owned=true stale=1 PASS
+  - CONT1223_REFERENCE_CREDIT 2 Some(false) coordinates=17 bytes=5059 work=6196
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=Some(false) owned=false stale=2 PASS
+  - CONT1223_REFERENCE_CREDIT 2 Some(false) coordinates=42 bytes=7621 work=8336
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=Some(false) owned=true stale=2 PASS
+  - CONT1223_REFERENCE_CREDIT 2 Some(true) coordinates=17 bytes=4562 work=3791
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=Some(true) owned=false stale=1 PASS
+  - CONT1223_REFERENCE_CREDIT 2 Some(true) coordinates=42 bytes=7124 work=5450
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=Some(true) owned=true stale=1 PASS
+  - CONT1223_REFERENCE_CREDIT 2 Some(true) coordinates=17 bytes=5059 work=6196
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=Some(true) owned=false stale=2 PASS
+  - CONT1223_REFERENCE_CREDIT 2 Some(true) coordinates=42 bytes=7621 work=8336
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=Some(true) owned=true stale=2 PASS
+- cont1227_stale_prefix_storage_matrix: exit 0 — test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 457 filtered out; finished in 1.01s; WALL=1.01 CPU=0.74 RSS=58884
+  - test tests::cont1227_stale_prefix_storage_matrix ... CONT1223_REFERENCE_PREFIX mode=0 lease=None owned=false stale=1 PASS
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=None owned=true stale=1 PASS
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=None owned=false stale=2 PASS
+  - CONT1223_REFERENCE_PREFIX mode=0 lease=None owned=true stale=2 PASS
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=None owned=false stale=1 PASS
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=None owned=true stale=1 PASS
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=None owned=false stale=2 PASS
+  - CONT1223_REFERENCE_PREFIX mode=1 lease=None owned=true stale=2 PASS
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=None owned=false stale=1 PASS
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=None owned=true stale=1 PASS
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=None owned=false stale=2 PASS
+  - CONT1223_REFERENCE_PREFIX mode=2 lease=None owned=true stale=2 PASS
+
+## Changed source files
+
+- `crates/kernel-durability/src/domain/transaction.rs`
+- `crates/kernel-durability/src/store/migration_history.rs`
+- `crates/kernel-durability/src/store/retention_partition736.rs`
+- `crates/kernel-plan/src/runtime_impl/bundle/rowless_durable370.rs`
+- `crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs`
+- `crates/kernel-plan/src/runtime_impl/types.rs`
+- `crates/kernel-plan/src/test_parts/cont1168_relation_group.rs`
+- `crates/kernel-plan/src/test_parts/parallel_ingress_i0006.rs`
+- `crates/kernel-plan/src/test_parts/parallel_ingress_i0018.rs`

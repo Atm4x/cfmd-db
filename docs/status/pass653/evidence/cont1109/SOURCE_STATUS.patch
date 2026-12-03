@@ -1,0 +1,875 @@
+--- a/PASS653_START_HERE.md
++++ b/PASS653_START_HERE.md
+@@ -1,3 +1,7 @@
++# CFMD PASS653 — CONT1109: nonmonotone Unary/RowLocal source order and retained epoch replay
++
++Main 6/7; B0/1; B00–B12 0/13, B07 FAIL B10 OPEN 11 PARTIAL. No gate promotion. Unary/RowLocal inherit existing B1 order keys, hidden source occurrences reenter at original rank, new births append, RowLocal archives index exact raw preimages by identity. Independently certified adjacent archived generations restore missing epoch chronology; cold logical replay retains exact allocation frontier and source order. Three storage profiles chained Union → Filter → RowLocal, checkpoint/compaction between epochs and archived historical read pass. Same-epoch explicit-order sparse historical overlay deliberately fails closed pending durable deleted-order provenance. General types, arbitrary intermediate expansion, mixed lease, full crash recertification and bounded writer pause OPEN. Evidence: docs/status/pass653/evidence/cont1109/. Deferred consuming batch preserved.
++
+ # CFMD PASS653 — CONT1108: source-bound exact ingress, rolling prefix staging and factorized Count/Join
+ 
+ Main 6/7; B0/1; B00–B12 0/13, B07 FAIL B10 OPEN 11 PARTIAL. No gate promotion. General exact source candidates form native descriptor and query preview outside FIFO against a pinned immutable source; final single durable publisher rechecks exact authority and charges accepted COMMIT only. Unsupported mixed/object/inverse/group positive lease still fences. Rolling certified prefix staging reuses exact admitted suffix while lease open, final reservation still necessary. Global Count directly above JoinEq uses persistent per-key cardinalities and exact sum of products without enumerating pairs. Other huge intermediates, general types, nonmonotone unary/RowLocal, full recovery recertification and proven bounded writer pause OPEN. Evidence: docs/status/pass653/evidence/cont1108/. Deferred consuming batch preserved.
+--- a/crates/kernel-durability/src/descriptor/row_local_preimages1095.rs
++++ b/crates/kernel-durability/src/descriptor/row_local_preimages1095.rs
+@@ -7,7 +7,7 @@
+ type Entry = (StableRowHandle, Vec<Value>);
+ type Page = Vec<Entry, PersistentAllocation>;
+ 
+-/// Raw migration complement, ordered by the admitted B1 handle, with stable
++/// Raw migration complement, indexed by stable identity (not logical rank), with stable
+ /// slot pages. Deletion does not shift the following pages. Only the migration
+ /// archive owns raw preimages; this is not an additional serving row index.
+ #[derive(Clone, Debug, Default, PartialEq, Eq)]
+--- a/crates/kernel-durability/src/store/recovery.rs
++++ b/crates/kernel-durability/src/store/recovery.rs
+@@ -102,6 +102,16 @@
+     #[must_use]
+     pub fn artifact_cores721(&self) -> &[DurableArtifactCore] {
+         &self.metadata.artifact_cores
++    }
++
++    /// Compose two admitted archival generations without introducing another
++    /// checkpoint owner. The caller verifies the exact semantic/physical seam.
++    pub fn append_contiguous1109(self, successor: Self) -> Result<Self, DurabilityError> {
++        if self.generation >= successor.generation {
++            return Err(discontinuous_history1028());
++        }
++        merge_early_causal_source687(self, successor.generation, &successor.checkpoint,
++            &successor.recovery_scan)
+     }
+ 
+     /// Replay-only receipts reconstructed from this *already admitted* historical
+--- a/crates/kernel-plan/src/direct_relation_root.rs
++++ b/crates/kernel-plan/src/direct_relation_root.rs
+@@ -452,7 +452,7 @@
+                 if next.len() != count { return Err(invalid()); }
+                 next
+             } else {
+-                kernel_durability::RowLocalPreimages1095::try_from_ordered(source.occurrence().iter_occurrence_handles_in_logical_order()
++                kernel_durability::RowLocalPreimages1095::try_from_ordered(source.occurrence().iter_occurrence_handles_by_identity1109()
+                     .map(|handle| source.row(handle).map(|row| (handle, row)).ok_or("missing admitted source row"))).map_err(|_| invalid())?
+             };
+             proofs.push(kernel_durability::DurableRowLocalPreimage718 {
+@@ -574,7 +574,7 @@
+                 let mut pairs = births.into_iter().zip(created).collect::<Vec<_>>();
+                 pairs.sort_unstable_by_key(|(h, _)| *h);
+                 let (births, created): (Vec<_>, Vec<_>) = pairs.into_iter().unzip();
+-                target.prepare_private_query_mixed1104(next, &removed, &updated, &created, &births, frontier)?
++                target.prepare_private_query_mixed1104(next, &removed, &updated, &created, &births, frontier, old.occurrence())?
+             } else if removed.is_empty() && updated.is_empty() && created.is_empty() {
+                 target.prepare_unchanged_revision(next, transport.target())?.successor
+             } else {
+@@ -1836,7 +1836,7 @@
+     fn prepare_private_query_mixed1104(
+         self: &Arc<Self>, target: RevisionId, removed: &[(StableRowHandle, Row)],
+         updated: &[(StableRowHandle, Row, Row)], created: &[Row],
+-        births: &[StableRowHandle], frontier: usize,
++        births: &[StableRowHandle], frontier: usize, source_order: &RelationBaseWitness,
+     ) -> Result<Arc<Self>, PhysicalExecutionError> {
+         let invalid = || PhysicalExecutionError::LogicalPhysicalStateMismatch(self.relation);
+         if births.windows(2).any(|h| h[0] >= h[1]) { return Err(invalid()); }
+@@ -1844,19 +1844,31 @@
+             if !self.matches_raw_row1060(*h, row) { return Err(invalid()); }
+         }
+         let occurrence = self.occurrence.advance_private_query_mixed1104(target,
+-            removed, updated, created, births, frontier)?;
++            removed, updated, created, births, frontier)?
++            .restore_source_birth_order1109(source_order, births)?;
+         let mut locations = self.locations.clone();
+         let mut physical = self.physical.clone();
+         if !removed.is_empty() || !created.is_empty() {
+             let ids = removed.iter().map(|(h, _)| locations.remove(h).ok_or_else(invalid))
+                 .collect::<Result<Vec<_>, _>>()?;
+-            let admission = physical.plan(&ids, created)?;
++            let mut ranked = Vec::with_capacity_in(births.len(), cfmd_allocator::NativeAllocation);
++            for (index, &h) in births.iter().enumerate() {
++                ranked.push((occurrence.logical_position_of_handle(h).ok_or_else(invalid)?, h, index));
++            }
++            let ordered_rows;
++            let rows = if ranked.iter().map(|(rank, _, _)| *rank).is_sorted() { created } else {
++                ranked.sort_unstable_by_key(|(rank, _, _)| *rank);
++                ordered_rows = ranked.iter().map(|(_, _, index)| created[*index].clone()).collect::<Vec<_>>();
++                &ordered_rows
++            };
++            let admission = physical.plan(&ids, rows)?;
+             if admission.inserted().len() != births.len() { return Err(invalid()); }
+-            for (&h, (id,_)) in births.iter().zip(admission.inserted()) {
++            for ((_, h, _), (id,_)) in ranked.iter().zip(admission.inserted()) {
++                let h = *h;
+                 if locations.insert(h,*id).is_some() { return Err(invalid()); }
+             }
+-            let predecessors = births.iter().map(|h| {
+-                let rank = occurrence.logical_position_of_handle(*h).ok_or_else(invalid)?;
++            let predecessors = ranked.iter().map(|(rank, _, _)| {
++                let rank = *rank;
+                 rank.checked_sub(1).map(|p| occurrence.occurrence_handle_at_position(p)
+                     .and_then(|h| locations.get(&h).copied()).ok_or_else(invalid)).transpose()
+             }).collect::<Result<Vec<_>,_>>()?;
+@@ -3526,22 +3538,6 @@
+             let relation = definition.id;
+             let slice = transport.relation_slice(relation)
+                 .ok_or(PhysicalExecutionError::InvalidRevisionTransition)?;
+-            // The unary source-handle splice and RowLocal archive still require
+-            // source numerical order. Check once on the initial immutable root;
+-            // ordinary causal successors can only append or delete handles.
+-            if previous.is_none() {
+-                let unary_source=match slice {
+-                    MigrationRelationSlice::RowLocal{source_relation,..}=>Some(source_relation),
+-                    MigrationRelationSlice::Query{..}=>transport.bag_occurrence_query1104(relation).map(|p|p.source_relation()),
+-                    _=>None,
+-                };
+-                if let Some(original)=unary_source {
+-                    let old=source.relation(original).ok_or(PhysicalExecutionError::InvalidRevisionTransition)?;
+-                    if old.occurrence().has_explicit_occurrence_order1106() && !old.occurrence().iter_occurrence_handles_in_logical_order().is_sorted(){
+-                        return Err(PhysicalExecutionError::Query(kernel_query::RelQueryError::UnsupportedOccurrenceOrder1105));
+-                    }
+-                }
+-            }
+             let (layout, kind) = layouts.get(&relation).copied().unwrap_or((
+                 LayoutBinding::RECOVERY_ROW_STORE, DurableRelationLayoutKind::RowStore));
+             // A dependency certificate applies to every verified relational AST,
+@@ -3600,6 +3596,7 @@
+                             let occurrence = RelationBaseWitness::build_from_borrowed_rows_with_schema_binding(
+                                 target_revision, relation, rows.iter(), |_| handles.next(), rel_type.clone(),
+                                 target, registry, Some(&binding))?
++                                .inherit_source_order1109(old.occurrence())?
+                                 .restore_checkpoint_frontier1048(old.occurrence().next_occurrence_slot())?;
+                             Self::install_migration_leaf1097(relation, layout, kind, rel_type.columns.len(), rows, occurrence)?
+                         }
+@@ -3625,6 +3622,7 @@
+                                 let occurrence = RelationBaseWitness::build_from_borrowed_rows_with_schema_binding(
+                                     target_revision, relation, rows.iter(), |rank| handles.get(rank).copied(), rel_type.clone(),
+                                     target, registry, Some(&binding))?
++                                    .inherit_source_order1109(old.occurrence())?
+                                     .restore_checkpoint_frontier1048(old.occurrence().next_occurrence_slot())?;
+                                 Self::install_migration_leaf1097(relation, layout, kind, rel_type.columns.len(), rows, occurrence)?
+                             }
+@@ -3685,10 +3683,16 @@
+         }
+         let physical = ChunkAuthority62::install_rows(&vec![PhysicalShape63::Any; columns], rows,
+             ChunkCodec::TypedColumnsV3)?;
+-        let locations = PersistentOrdMap::from_sorted_unique_stream1079(
+-            occurrence.iter_occurrence_handles_in_logical_order().enumerate()
+-                .map(|(slot, handle)| (handle, PhysicalRowId { slot, generation: 0 })), count,
+-        ).ok_or(PhysicalExecutionError::LogicalPhysicalStateMismatch(relation))?;
++        let bindings = occurrence.iter_occurrence_handles_in_logical_order().enumerate()
++            .map(|(slot, handle)| (handle, PhysicalRowId { slot, generation: 0 }));
++        let locations = if occurrence.has_explicit_occurrence_order1106() {
++            let mut ordered = Vec::with_capacity_in(count, cfmd_allocator::NativeAllocation);
++            ordered.extend(bindings);
++            ordered.sort_unstable_by_key(|(handle, _)| *handle);
++            PersistentOrdMap::from_sorted_unique_in1059(ordered)
++        } else {
++            PersistentOrdMap::from_sorted_unique_stream1079(bindings, count)
++        }.ok_or(PhysicalExecutionError::LogicalPhysicalStateMismatch(relation))?;
+         DirectRelationRoot { relation, layout, durable_layout_kind: kind, physical, occurrence, locations }
+             .seal_source_leaf1056()
+     }
+@@ -3908,12 +3912,14 @@
+             let new = target.relation(target_relation).ok_or_else(invalid)?;
+             if old.occurrence().occurrence_count() != new.occurrence().occurrence_count()
+                 || old.occurrence().next_occurrence_slot() != new.occurrence().next_occurrence_slot() { return Err(invalid()); }
+-            let rows = old.occurrence().iter_occurrence_handles_in_logical_order().zip(new.occurrence().iter_occurrence_handles_in_logical_order());
+-            let old_occurrences = kernel_durability::RowLocalPreimages1095::try_from_ordered(rows.map(|(h, n)| {
+-                if h != n || n.generation != 0 { return Err("invalid RowLocal occurrence correspondence"); }
++            if !old.occurrence().iter_occurrence_handles_in_logical_order().eq(new.occurrence().iter_occurrence_handles_in_logical_order()) {
++                return Err(invalid());
++            }
++            let old_occurrences = kernel_durability::RowLocalPreimages1095::try_from_ordered(old.occurrence().iter_occurrence_handles_by_identity1109().map(|h| {
++                if h.generation != 0 { return Err("invalid RowLocal occurrence correspondence"); }
+                 let row = old.row(h).ok_or("missing source row")?;
+                 let expected = transport.transform_row_local_slice(target_relation, &row).map_err(|_| "invalid RowLocal transport")?;
+-                if !new.matches_raw_row1060(n, &expected) { return Err("invalid RowLocal target row"); }
++                if !new.matches_raw_row1060(h, &expected) { return Err("invalid RowLocal target row"); }
+                 Ok((h, row))
+             })).map_err(|_| invalid())?;
+             proofs.push(kernel_durability::DurableRowLocalPreimage718 {
+--- a/crates/kernel-plan/src/recovery.rs
++++ b/crates/kernel-plan/src/recovery.rs
+@@ -37,7 +37,7 @@
+     scan: &RecoveryScan,
+     registry: &kernel_semantics::SemanticRegistry,
+ ) -> Result<kernel_revision::Revision, RuntimeRecoveryError> {
+-    replay_durable_revisions_to(base_revision, scan, registry, None, &mut |_| Ok(()))
++    replay_durable_revisions_to(base_revision, scan, registry, None, None, &mut |_| Ok(()))
+ }
+ 
+ pub fn replay_durable_revisions_until(
+@@ -46,7 +46,7 @@
+     registry: &kernel_semantics::SemanticRegistry,
+     target_revision: RevisionId,
+ ) -> Result<kernel_revision::Revision, RuntimeRecoveryError> {
+-    replay_durable_revisions_to(base_revision, scan, registry, Some(target_revision), &mut |_| Ok(()))
++    replay_durable_revisions_to(base_revision, scan, registry, Some(target_revision), None, &mut |_| Ok(()))
+ }
+ 
+ /// Replays one authenticated source chain and returns its terminal revision,
+@@ -58,7 +58,7 @@
+     terminal_revision: RevisionId,
+     mut observe: impl FnMut(&kernel_revision::Revision) -> Result<(), RuntimeRecoveryError>,
+ ) -> Result<kernel_revision::Revision, RuntimeRecoveryError> {
+-    replay_durable_revisions_to(base_revision, scan, registry, Some(terminal_revision), &mut observe)
++    replay_durable_revisions_to(base_revision, scan, registry, Some(terminal_revision), None, &mut observe)
+ }
+ 
+ /// Replays one causal WAL stream and exposes only source-authenticated revisions.
+@@ -70,8 +70,39 @@
+     terminal_revision: RevisionId,
+     mut observe: impl FnMut(&kernel_revision::Revision) -> Result<(), RuntimeRecoveryError>,
+ ) -> Result<(), RuntimeRecoveryError> {
+-    replay_durable_revisions_to(base_revision, scan, registry, Some(terminal_revision), &mut observe)
++    replay_durable_revisions_to(base_revision, scan, registry, Some(terminal_revision), None, &mut observe)
+         .map(|_| ())
++}
++
++/// Archive replay carries the admitted B1 allocation frontier from its exact
++/// checkpoint, including a retired or filtered highest occurrence slot.
++pub(crate) fn replay_archived_revisions1109(
++    material: &kernel_durability::HistoricalEpochMaterial,
++    terminal: RevisionId,
++    mut observe: impl FnMut(&kernel_revision::Revision) -> Result<(), RuntimeRecoveryError>,
++) -> Result<kernel_revision::Revision, RuntimeRecoveryError> {
++    let baseline = material.exact_physical_checkpoint721();
++    replay_durable_revisions_to(material.checkpoint(), material.recovery_scan(),
++        material.semantic_registry(), Some(terminal), baseline.as_ref().map(|image| image.relations.as_slice()),
++        &mut observe)
++}
++
++fn seed_replay_witnesses1109(
++    revision: &mut kernel_revision::Revision,
++    images: &[kernel_durability::DurablePhysicalRelationImage],
++    registry: &kernel_semantics::SemanticRegistry,
++) -> Result<kernel_persistent::PersistentOrdMap<SemanticId, RelationBaseWitness>, RuntimeRecoveryError> {
++    let mut witnesses = RuntimeRevisionBundle::relation_base_witnesses(revision, registry)?;
++    for relation in images {
++        let witness = witnesses.get(&relation.relation).cloned()
++            .ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
++        let frontier = usize::try_from(relation.next_occurrence_slot)
++            .map_err(|_| RuntimeRecoveryError::BaseRevisionMismatch)?;
++        witnesses.insert(relation.relation, witness.restore_checkpoint_frontier1048(frontier)
++            .map_err(PhysicalExecutionError::from)?);
++    }
++    for (_, witness) in &witnesses { revision.bind_relation_carrier_authority(witness)?; }
++    Ok(witnesses)
+ }
+ 
+ #[cfg(test)]
+@@ -115,6 +146,7 @@
+     model_delta: Option<&kernel_durability::DurableModelDelta>,
+     registry: &kernel_semantics::SemanticRegistry,
+     physical: Option<&crate::DirectRelationSetRoot>,
++    mut retained: Option<&mut Option<kernel_persistent::PersistentOrdMap<SemanticId, RelationBaseWitness>>>,
+ ) -> Result<kernel_revision::Revision, RuntimeRecoveryError> {
+     if source.id() != effect.source_revision() || target != effect.target_revision()
+         || physical.is_some_and(|root| root.revision() != source.id())
+@@ -172,10 +204,14 @@
+     }
+     let mut state = source.state().clone();
+     let source_witnesses = if physical.is_none() {
+-        Some(RuntimeRevisionBundle::relation_base_witnesses(source, registry)?)
++        Some(match retained.as_ref().and_then(|slot| slot.as_ref()) {
++            Some(witnesses) => witnesses.clone(),
++            None => RuntimeRevisionBundle::relation_base_witnesses(source, registry)?,
++        })
+     } else {
+         None
+     };
++    let mut next_witnesses = source_witnesses.clone();
+     for (relation, (mut removed, mut updated, created)) in patches {
+         let witness = if let Some(physical) = physical {
+             physical.pin_relation_epoch307(relation)?.admitted_b1_source330()?
+@@ -203,6 +239,9 @@
+         {
+             return Err(RuntimeRecoveryError::BaseRevisionMismatch);
+         }
++        if let Some(next) = next_witnesses.as_mut() {
++            next.insert(relation, issued.successor().clone());
++        }
+         let mut removed_positions = Vec::with_capacity(removed.len());
+         let mut updated_positions = Vec::with_capacity(updated.len());
+         for (handle, expected) in &removed {
+@@ -235,9 +274,17 @@
+     if let Some(delta) = model_delta {
+         delta.apply_to_nonrelation(state.non_relation_mut());
+     }
+-    kernel_revision::Revision::build(target, source.semantic_context(), registry, state)
+-        .map(kernel_revision::Revision::canonicalize_nonreferencing_recovery_frames)
+-        .map_err(RuntimeRecoveryError::from)
++    let revision = kernel_revision::Revision::build(target, source.semantic_context(), registry, state)?
++        .canonicalize_nonreferencing_recovery_frames();
++    if let (Some(slot), Some(next)) = (retained.take(), next_witnesses) {
++        let mut admitted = kernel_persistent::PersistentOrdMap::default();
++        for (relation, witness) in &next {
++            admitted.insert(*relation, witness.admitted_source_epoch(target, revision.semantic_context())
++                .map_err(PhysicalExecutionError::from)?);
++        }
++        *slot = Some(admitted);
++    }
++    Ok(revision)
+ }
+ 
+ /// Carries an exact source-bound B1 witness chain across carrier-framed WAL
+@@ -271,7 +318,7 @@
+             CarrierReplaySource::Retained(_) => None,
+         };
+         let issued = replay_native_carrier_mixed841(
+-            source, target_revision, carrier_effect, model_delta, registry, physical,
++            source, target_revision, carrier_effect, model_delta, registry, physical, None,
+         ).ok()?;
+         if let CarrierReplaySource::Retained(retained) = source_authority {
+             *retained = None;
+@@ -698,6 +745,20 @@
+     registry: &kernel_semantics::SemanticRegistry,
+     retained: &mut Option<kernel_persistent::PersistentOrdMap<SemanticId, RelationBaseWitness>>,
+ ) -> Result<kernel_revision::Revision, RuntimeRecoveryError> {
++    // An explicitly ordered or sparse-frontier epoch must replay exact source
++    // identities. Value FIFO is not an identity proof for arbitrary deletes.
++    if retained.as_ref().is_some_and(|witnesses| witnesses.values().any(|witness|
++        witness.has_explicit_occurrence_order1106()
++        || witness.next_occurrence_slot().checked_sub(1).is_some_and(|slot|
++            !witness.contains_occurrence_handle1056(kernel_types::StableRowHandle { slot, generation: 0 }))))
++        || carrier_effect.mutations().iter().any(|mutation| matches!(mutation,
++            kernel_semantics::CarrierMutation::Update { source, new, .. }
++                if new.occurrence() == source.occurrence))
++    {
++        return replay_native_carrier_mixed841(
++            source, target_revision, carrier_effect, model_delta, registry, None, Some(retained),
++        );
++    }
+     if let Some(revision) = replay_carrier_delta_incremental(
+         source,
+         target_revision,
+@@ -716,7 +777,7 @@
+             if new.occurrence() == source.occurrence
+     )) {
+         return replay_native_carrier_mixed841(
+-            source, target_revision, carrier_effect, model_delta, registry, None,
++            source, target_revision, carrier_effect, model_delta, registry, None, Some(retained),
+         );
+     }
+     if carrier_effect.source_revision() != source.id()
+@@ -874,13 +935,15 @@
+     scan: &RecoveryScan,
+     registry: &kernel_semantics::SemanticRegistry,
+     target_revision: Option<RevisionId>,
++    checkpoint_images: Option<&[kernel_durability::DurablePhysicalRelationImage]>,
+     observe: &mut impl FnMut(&kernel_revision::Revision) -> Result<(), RuntimeRecoveryError>,
+ ) -> Result<kernel_revision::Revision, RuntimeRecoveryError> {
+     if scan.base_revision() != base_revision.id() {
+         return Err(RuntimeRecoveryError::BaseRevisionMismatch);
+     }
+     let mut current = base_revision.clone();
+-    let mut retained_carrier_witnesses = None;
++    let mut retained_carrier_witnesses = checkpoint_images.map(|images|
++        seed_replay_witnesses1109(&mut current, images, registry)).transpose()?;
+     observe(&current)?;
+     if target_revision == Some(current.id()) {
+         return Ok(current);
+@@ -1021,6 +1084,11 @@
+                 current = descriptor
+                     .replay_schema_migration1106(&current,&transport,registry)
+                     .map_err(RuntimeRecoveryError::MigrationTransport)?;
++                if let Some(image) = descriptor.physical_transition.as_ref().filter(|image|
++                    !image.incremental && (image.source_issued_query722 || !image.row_local_preimages718.is_empty())) {
++                    retained_carrier_witnesses = Some(seed_replay_witnesses1109(
++                        &mut current, &image.relations, registry)?);
++                }
+             }
+             DurableRevisionChange::FullRevision
+             | DurableRevisionChange::FullRevisionAndMaterializations => {
+@@ -1477,7 +1545,7 @@
+             return Err(RuntimeRecoveryError::BaseRevisionMismatch);
+         }
+         (
+-            replay_durable_revisions_until(base_revision, scan, registry, image.target_revision)?,
++            replay_durable_revisions_to(base_revision, scan, registry, Some(image.target_revision), Some(&baseline.relations), &mut |_| Ok(()))?,
+             image.relations.as_slice(),
+             index + 1,
+         )
+@@ -1828,7 +1896,7 @@
+             return Err(RuntimeRecoveryError::BaseRevisionMismatch);
+         }
+         (
+-            replay_durable_revisions_until(base_revision, scan, registry, image.target_revision)?,
++            replay_durable_revisions_to(base_revision, scan, registry, Some(image.target_revision), Some(&baseline.relations), &mut |_| Ok(()))?,
+             image.relations.as_slice(),
+             index + 1,
+         )
+@@ -2956,8 +3024,8 @@
+         return Err(RuntimeRecoveryError::DurableHeadMismatch);
+     }
+     let mut frames = Vec::with_capacity(scan.committed().len() + 1);
+-    replay_durable_revisions_observed683(
+-        source.checkpoint(), scan, source.semantic_registry(), scan.durable_revision(),
++    replay_archived_revisions1109(
++        &source, scan.durable_revision(),
+         |revision| {
+             let original = crate::runtime_impl::recover_cold_historical_physical_source721(
+                 &source, revision,
+--- a/crates/kernel-plan/src/runtime_impl/durable/historical_query1043.rs
++++ b/crates/kernel-plan/src/runtime_impl/durable/historical_query1043.rs
+@@ -467,10 +467,8 @@
+             return Ok((RuntimeReadSource1054::Checkpoint(pinned.clone()), store.semantic_registry().clone(), history));
+         }
+         if let Some(effect) = archive {
+-            let material = store.historical_epoch_material(effect)?.ok_or_else(unavailable)?;
+-            let semantic = crate::replay_durable_revisions_until(
+-                material.checkpoint(), material.recovery_scan(), material.semantic_registry(), target,
+-            )?;
++            let material = retained_epoch_source1109(&mut store, effect, target)?;
++            let semantic = crate::recovery::replay_archived_revisions1109(&material, target, |_| Ok(()))?;
+             if semantic.id() != target || semantic.semantic_context() != context { return Err(unavailable()); }
+             let physical = recover_cold_historical_physical_source721(&material, &semantic)?;
+             let registry = material.semantic_registry().clone();
+@@ -493,6 +491,7 @@
+             let leaf = epoch.source();
+             let certified = epoch.certify_historical_leaf1055()?;
+             let admitted = epoch.admitted_b1_source330()?;
++            if admitted.has_explicit_occurrence_order1106() { return Err(unavailable()); }
+             gamma_ns += phase.elapsed().as_nanos();
+             drop(probe);
+             let phase = std::time::Instant::now();
+--- a/crates/kernel-plan/src/runtime_impl/durable/runtime_open.rs
++++ b/crates/kernel-plan/src/runtime_impl/durable/runtime_open.rs
+@@ -7,9 +7,8 @@
+         .collect::<BTreeSet<_>>();
+     let mut sources = BTreeMap::new();
+     if let Some(&terminal) = revisions.last() {
+-        crate::replay_durable_revisions_observed683(
+-            material.checkpoint(), material.recovery_scan(),
+-            material.semantic_registry(), terminal, |source| {
++        crate::recovery::replay_archived_revisions1109(
++            material, terminal, |source| {
+                 if revisions.contains(&source.id()) {
+                     let previous = sources.insert(
+                         source.id(), RuntimeRevisionBundle::relation_base_witnesses(
+@@ -80,9 +79,8 @@
+             .map(|committed| committed.descriptor.target_revision)
+             .collect::<BTreeSet<_>>();
+         let mut logical = BTreeMap::new();
+-        crate::replay_durable_revisions_observed683(
+-            material.checkpoint(), material.recovery_scan(), material.semantic_registry(),
+-            terminal, |revision| {
++        crate::recovery::replay_archived_revisions1109(
++            material, terminal, |revision| {
+                 if exact_cuts.contains_key(&revision.id()) || full_images.contains(&revision.id()) {
+                     logical.insert(revision.id(), revision.clone());
+                 }
+@@ -298,6 +296,57 @@
+     Ok(physical)
+ }
+ 
++/// Resolve a schema epoch's source through its contiguous archived generations.
++/// The earliest checkpoint and canonical descriptors are the only replay basis;
++/// every seam is independently checked against the later Physical/B1 checkpoint.
++fn retained_epoch_source1109(
++    store: &mut DurableRevisionStore,
++    effect: kernel_change::RevisionEffectId,
++    floor: RevisionId,
++) -> Result<kernel_durability::HistoricalEpochMaterial, DurabilityError> {
++    let invalid = || DurabilityError::Protocol { offset: 0,
++        reason: "retained schema epoch lacks a contiguous certified archival source" };
++    let mut material = store.historical_epoch_material(effect)?.ok_or_else(invalid)?;
++    while material.checkpoint().id() > floor {
++        let seam = material.checkpoint().id();
++        let generation = material.generation();
++        let mut candidates = store.historical_epoch_anchors().values().filter(|anchor|
++            anchor.generation < generation && anchor.source_revision < seam)
++            .map(|anchor| (anchor.generation, anchor.effect_id)).collect::<Vec<_>>();
++        candidates.sort_unstable_by(|a,b| b.0.cmp(&a.0));
++        let mut predecessor = None;
++        for (_, id) in candidates {
++            let Some(candidate) = store.historical_epoch_material(id)? else { continue; };
++            if candidate.checkpoint().id() < seam && candidate.recovery_scan().durable_revision() == seam {
++                predecessor = Some(candidate); break;
++            }
++        }
++        let prior = predecessor.ok_or_else(invalid)?;
++        let replayed = crate::recovery::replay_archived_revisions1109(&prior, seam, |_| Ok(())).map_err(|_| invalid())?;
++        if replayed.semantic_context() != material.checkpoint().semantic_context()
++            || replayed.state().clone_non_relation_state() != material.checkpoint().state().clone_non_relation_state() {
++            return Err(invalid());
++        }
++        let physical = recover_cold_historical_physical_source721(&prior, &replayed)?;
++        physical.certify_revision(material.checkpoint(), material.semantic_registry()).map_err(|_| invalid())?;
++        let baseline = material.exact_physical_checkpoint721().ok_or_else(invalid)?;
++        let successor = crate::DirectRelationSetRoot::recover_durable_images190(
++            material.checkpoint(), material.physical_artifact_specs721(), &baseline.relations,
++            material.semantic_registry(),
++        ).map_err(|_| invalid())?;
++        for (&relation, leaf) in physical.relation_roots() {
++            let next = successor.relation(relation).ok_or_else(invalid)?;
++            if leaf.occurrence().next_occurrence_slot() != next.occurrence().next_occurrence_slot()
++                || !leaf.occurrence().iter_occurrence_handles_in_logical_order()
++                    .eq(next.occurrence().iter_occurrence_handles_in_logical_order()) {
++                return Err(invalid());
++            }
++        }
++        material = prior.append_contiguous1109(material)?;
++    }
++    Ok(material)
++}
++
+ fn certify_cold_retained_relation_sources686(
+     store: &mut DurableRevisionStore,
+     registry: &kernel_semantics::SemanticRegistry,
+@@ -319,11 +368,9 @@
+         if !matches!(&record.intent, DurableTransactionIntent::SchemaMigration { .. }) {
+             continue;
+         }
+-        let material = store.historical_epoch_material(record.id)?
+-            .ok_or(DurabilityError::Protocol {
+-                offset: 0,
+-                reason: "historical CPH1 proof has no retained epoch source",
+-            })?;
++        let floor = records[position + 1..segment_end].last()
++            .map_or(record.source_revision, |edge| edge.source_revision);
++        let material = retained_epoch_source1109(store, record.id, floor)?;
+         let mut graph_transitions = BTreeMap::new();
+         for transition in &records[position + 1..segment_end] {
+             if let DurableRevisionChange::MixedRevision {
+@@ -346,11 +393,8 @@
+         }
+         let mut validated = BTreeSet::new();
+         let mut prior: Option<(RevisionId, kernel_model::ModelNonRelationState)> = None;
+-        let source = crate::replay_durable_revisions_until_observed696(
+-            material.checkpoint(),
+-            material.recovery_scan(),
+-            material.semantic_registry(),
+-            record.source_revision,
++        let source = crate::recovery::replay_archived_revisions1109(
++            &material, record.source_revision,
+             |revision| {
+                 if let Some((prior_revision, prior_model)) = prior.take() {
+                     if let Some((target_revision, forward, complement)) =
+@@ -459,9 +503,8 @@
+                 if witness.source_revision != source.id()
+                     || handles.len() != old_rows.len()
+                     || witness.old_occurrences.len() != old_rows.len()
+-                    || witness.old_occurrences.iter().zip(handles.iter().zip(&old_rows))
+-                        .any(|((old_handle, old_row), (replayed_handle, replayed_row))|
+-                            old_handle != replayed_handle || old_row != replayed_row)
++                    || handles.iter().zip(&old_rows).any(|(handle, row)|
++                        witness.old_occurrences.get(*handle) != Some(row))
+                 {
+                     return Err(DurabilityError::Protocol { offset: 0,
+                         reason: "historical RowLocal raw/handle lineage differs from cold source replay",
+@@ -474,10 +517,9 @@
+                         registry, Some(old_base.schema_binding()),
+                     )
+                 };
+-                let witnessed_rows = witness.old_occurrences.iter()
+-                    .map(|(_, row)| row.clone()).collect::<Vec<_>>();
+-                let witnessed_handles = witness.old_occurrences.iter()
+-                    .map(|(handle, _)| *handle).collect::<Vec<_>>();
++                let witnessed_rows = handles.iter().map(|handle| witness.old_occurrences.get(*handle)
++                    .expect("verified source preimage").clone()).collect::<Vec<_>>();
++                let witnessed_handles = handles.clone();
+                 let issued_b1 = verify_b1(&witnessed_rows, &witnessed_handles)
+                     .map_err(|_| DurabilityError::Protocol { offset: 0,
+                         reason: "historical RowLocal WAL preimage cannot reconstruct B1",
+@@ -603,20 +645,15 @@
+                 else {
+                     continue;
+                 };
++                let floor = records[index + 1..segment_end].last()
++                    .map_or(record.source_revision, |edge| edge.source_revision);
++                let material = retained_epoch_source1109(durability, record.id, floor)?;
+                 let source = if let Some(source) =
+                     durability.historical_revision_from_realization(record.id)?
+                 {
+                     source
+                 } else {
+-                    let material = durability
+-                        .historical_epoch_material(record.id)?
+-                        .ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
+-                    crate::replay_durable_revisions_until(
+-                        material.checkpoint(),
+-                        material.recovery_scan(),
+-                        material.semantic_registry(),
+-                        record.source_revision,
+-                    )?
++                    crate::recovery::replay_archived_revisions1109(&material, record.source_revision, |_| Ok(()))?
+                 };
+                 if source.id() != record.source_revision {
+                     return Err(RuntimeRecoveryError::BaseRevisionMismatch);
+@@ -632,8 +669,6 @@
+                     source.semantic_context(),
+                     registry,
+                 )?;
+-                let material = durability.historical_epoch_material(record.id)?
+-                    .ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
+                 reconstruct_retained_relation_supports682(&mut epoch_index, &material)?;
+                 root.historical.retained_schema_epochs.insert(
+                     record.source_revision,
+@@ -662,8 +697,8 @@
+         let mut store = self.durability.lock().map_err(|_| RuntimeRecoveryError::BaseRevisionMismatch)?;
+         let snapshot = self.cell.snapshot().map_err(|_| RuntimeRecoveryError::BaseRevisionMismatch)?;
+         for (_, epoch) in &snapshot.root().historical.retained_schema_epochs {
+-            let material = store.historical_epoch_material(kernel_change::RevisionEffectId(epoch.effect_id))?
+-                .ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
++            let material = retained_epoch_source1109(&mut store, kernel_change::RevisionEffectId(epoch.effect_id),
++                epoch.index.lineage_floor.unwrap_or(epoch.source_revision))?;
+             let mut reconstructed = epoch.index.clone();
+             reconstruct_retained_relation_supports682(&mut reconstructed, &material)?;
+             if reconstructed.relation_supports != epoch.index.relation_supports {
+@@ -671,10 +706,7 @@
+             }
+             for (&relation, timeline) in &epoch.index.relation_supports {
+                 for (&revision, witness) in timeline {
+-                    let prefix = crate::replay_durable_revisions_until(
+-                        material.checkpoint(), material.recovery_scan(),
+-                        material.semantic_registry(), revision,
+-                    )?;
++                    let prefix = crate::recovery::replay_archived_revisions1109(&material, revision, |_| Ok(()))?;
+                     let exact = RuntimeRevisionBundle::relation_base_witnesses(
+                         &prefix, material.semantic_registry(),
+                     )?.get(&relation).ok_or(
+--- a/crates/kernel-plan/src/runtime_impl/owner_types.rs
++++ b/crates/kernel-plan/src/runtime_impl/owner_types.rs
+@@ -413,11 +413,15 @@
+         let actual = target_b1.get(&witness.target_relation).ok_or_else(invalid)?;
+         if actual.len() != witness.old_occurrences.len() { return Err(invalid()); }
+         let frontier = witness.source_next_occurrence_slot719.ok_or_else(invalid)?;
+-        for ((old_handle, old_row), (new_handle, new_row)) in
+-            witness.old_occurrences.iter().zip(actual)
+-        {
++        let mut by_identity = Vec::with_capacity_in(actual.len(), cfmd_allocator::HistoryScratchAllocation);
++        by_identity.extend(actual.iter().map(|(handle, row)| (*handle, row)));
++        by_identity.sort_unstable_by_key(|(handle, _)| *handle);
++        if by_identity.windows(2).any(|pair| pair[0].0 == pair[1].0) { return Err(invalid()); }
++        for (old_handle, old_row) in witness.old_occurrences.iter() {
++            let new_handle = old_handle;
++            let rank = by_identity.binary_search_by_key(old_handle, |(handle, _)| *handle).map_err(|_| invalid())?;
++            let new_row = by_identity[rank].1;
+             if u64::try_from(old_handle.slot).map_or(true, |slot| slot >= frontier)
+-                || new_handle != old_handle
+                 || transform(witness.target_relation, old_row)? != *new_row
+                 || !targets.insert((witness.target_relation, *new_handle))
+                 || by_old.insert((witness.source_relation, *old_handle),
+--- a/crates/kernel-plan/src/test_parts/segment_07.rs
++++ b/crates/kernel-plan/src/test_parts/segment_07.rs
+@@ -23086,13 +23086,13 @@
+ 
+ #[test]
+ fn cont1106_nonlinear_middle_delete_reorder_durable() {
+-    for mode in 0..3 {for kind in 0..3{cont1106_durable_case(mode,kind,false);}}
++    for mode in 0..3 {for kind in 0..3{cont1106_durable_case(mode,kind,false,false);}}
+ }
+ #[test]
+ fn cont1107_nonlinear_middle_delete_reorder_positive_lease() {
+-    for mode in 0..3 {for kind in 0..3{cont1106_durable_case(mode,kind,true);}}
+-}
+-fn cont1106_durable_case(mode:u64,kind:u64,positive:bool){
++    for mode in 0..3 {for kind in 0..3{cont1106_durable_case(mode,kind,true,false);}}
++}
++fn cont1106_durable_case(mode:u64,kind:u64,positive:bool,chain:bool){
+     let top=kind==1;let join=kind==2;
+     let (mut context,mut registry,left,right,eq)=two_relation_context();
+     let base=1_106_000+u64::from(positive)*10_000+mode*100+kind*10;let out=sid(base+50);let ordering=sid(base+51);
+@@ -23138,6 +23138,7 @@
+     verify(&native,&expected,&final_handles,frontier);drop(pinned);drop(native);let cold=open();verify(&cold,&expected,&final_handles,frontier);
+     let head=cold.snapshot().unwrap().revision_id();let deleted=final_handles.remove(1);let old=expected.remove(1);let new=vec![Value::I64(9);old.len()];let effect=cold.issue_source_issued_finite_effect657(head,RevisionId::new(head.raw()+1),&[crate::SourceIssuedFiniteRelationEdit657{relation:out,removed:vec![(deleted,old)],updated:vec![],created:vec![new.clone()]}]).unwrap();cold.commit_source_issued_finite655(ClientTransactionId::new(u128::from(base+63)),&effect).unwrap();expected.push(new);final_handles.push(kernel_types::StableRowHandle{slot:frontier,generation:0});frontier+=1;
+     verify(&cold,&expected,&final_handles,frontier);drop(cold);let cold=open();verify(&cold,&expected,&final_handles,frontier);cold.checkpoint_rowless458().unwrap();cold.compact_obsolete_generations_rowless456().unwrap();drop(cold);let cold=open();verify(&cold,&expected,&final_handles,frontier);drop(cold);
++    if chain { cont1109_chained_unary_rowlocal(&open, &target, &registry, out, eq, base); }
+     if mode==0{std::fs::remove_dir_all(&file).unwrap()}else{std::fs::remove_file(&file).unwrap()};println!("CONT1106_DURABLE,{mode},kind={kind},positive={positive},middle_delete_post_cutover,PASS");
+ }
+ 
+@@ -23532,3 +23533,115 @@
+         println!("CONT1108_COUNT_JOIN_DURABLE,{mode},pairs={},edit_units={work},cold_compact,PASS",n*(n+1));
+     }
+ }
++
++#[test]
++fn cont1109_chained_nonmonotone_unary_and_rowlocal() {
++    for mode in 0..3 { cont1106_durable_case(mode, 0, true, true); }
++}
++
++fn cont1109_chained_unary_rowlocal(
++    open: &impl Fn() -> DurableRuntime<kernel_revision::RowlessRevisionCandidate>,
++    context: &SemanticContext, registry: &SemanticRegistry, source_relation: SemanticId,
++    eq: SemanticId, base: u64,
++) {
++    println!("CONT1109_STAGE,initial_open");
++    let native = open();
++    let pinned = native.snapshot().unwrap();
++    let original_revision = pinned.revision_id();
++    let leaf = pinned.physical_direct_root().relation(source_relation).unwrap();
++    let original = leaf.occurrence().occurrence_handles_in_logical_order().into_iter()
++        .map(|h| (h, leaf.row(h).unwrap())).collect::<Vec<_>>();
++    assert!(original.windows(2).any(|p| p[0].0 > p[1].0));
++    let row = |key, value| vec![Value::I64(key), Value::I64(value)];
++    let result = sid(base+70);
++    let mut target = context.clone();
++    target.schema = Schema::new(SchemaRevisionId::new(base+70));
++    target.schema.define_relation(RelationDef { id: result, columns: vec![TypeExpr::Scalar(ScalarType::I64);2],
++        semantics: RelationSemantics::Bag { column_equivalences: vec![eq;2] } }).unwrap();
++    let expr = RelExpr::FilterEqConst { input: Box::new(RelExpr::Scan(source_relation)), column: 0, value: Value::I64(1), equivalence: eq };
++    let program = kernel_transport::SchemaMigrationProgram::new(target.clone(), vec![], vec![kernel_transport::MigrationRelationRewrite::Query(kernel_transport::RelationRewrite { target_relation:result, transform:expr.clone() })]);
++    let transport = program.verify(context, registry).unwrap();
++    assert!(!transport.bag_occurrence_query1104(result).unwrap().is_total());
++    let complement = |source: &SemanticContext, target: &SemanticContext| DurableMigrationComplement::from_capsule(kernel_lens::ComplementCapsule {
++        source_schema: source.schema.revision, target_schema: target.schema.revision,
++        lens_spec: kernel_lens::LensSpecId(sid(base+71)), semantic_pins: kernel_lens::SemanticManifestId(sid(base+72)), encoding_version:1, complement:Value::Unit,
++    },kernel_lens::ComplementRetention::Forever);
++    let mut expected = Vec::new(); let mut frontier = 0;
++    let mut callback = |attempt:usize, candidate:&crate::runtime_impl::SourceNativeMigrationTarget618| {
++        let source = candidate.source.physical_root_for_test588();
++        let source_leaf = source.relation(source_relation).unwrap();
++        let target_leaf = candidate.target.physical_direct_root().relation(result).unwrap();
++        expected = source_leaf.occurrence().occurrence_handles_in_logical_order().into_iter().filter_map(|h| {
++            let r=source_leaf.row(h).unwrap(); (r[0]==Value::I64(1)).then_some((h,r))
++        }).collect::<Vec<_>>();
++        frontier=source_leaf.occurrence().next_occurrence_slot();
++        assert_eq!(target_leaf.occurrence().occurrence_handles_in_logical_order(), expected.iter().map(|(h,_)|*h).collect::<Vec<_>>());
++        assert_eq!(target_leaf.ordered().unwrap().into_iter().map(|(_,r)|r).collect::<Vec<_>>(), expected.iter().map(|(_,r)|r.clone()).collect::<Vec<_>>());
++        assert_eq!(target_leaf.occurrence().next_occurrence_slot(),frontier);
++        let cold=crate::DirectRelationSetRoot::recover_source_native_migration393(&source,candidate.target.revision_id(),&target,&[],&candidate.images,registry,&transport).unwrap();
++        assert_eq!(cold.relation(result).unwrap().occurrence(),target_leaf.occurrence());
++        if attempt==0 {
++            let hidden=original.iter().filter(|(_,r)|r[0]!=Value::I64(1)).collect::<Vec<_>>();
++            assert!(hidden.windows(2).any(|p|p[0].0>p[1].0));
++            let updated=hidden.into_iter().map(|(h,r)|(*h,r.clone(),vec![Value::I64(1),r[1].clone()])).collect();
++            let (h,r)=expected[0].clone();
++            let head=native.snapshot().unwrap().revision_id();
++            let effect=native.issue_source_issued_finite_effect657(head,RevisionId::new(head.raw()+1),&[crate::SourceIssuedFiniteRelationEdit657 {relation:source_relation,removed:vec![(h,r)],updated,created:vec![row(1,1000),row(0,2000)]}]).unwrap();
++            assert!(matches!(native.commit_source_issued_finite655(ClientTransactionId::new(u128::from(base+73)),&effect).unwrap(),DurableRuntimeCommitOutcome::Committed(_)));
++        } else if attempt==1 {
++            let h=kernel_types::StableRowHandle {slot:frontier-1,generation:0};
++            let head=native.snapshot().unwrap().revision_id();
++            let effect=native.issue_source_issued_finite_effect657(head,RevisionId::new(head.raw()+1),&[crate::SourceIssuedFiniteRelationEdit657 {relation:source_relation,removed:vec![],updated:vec![(h,row(0,2000),row(1,2000))],created:vec![row(0,9000)]}]).unwrap();
++            assert!(matches!(native.commit_source_issued_finite655(ClientTransactionId::new(u128::from(base+74)),&effect).unwrap(),DurableRuntimeCommitOutcome::Committed(_)));
++        }
++    };
++    assert!(matches!(native.test_migrate_schema_progress1091(ClientTransactionId::new(u128::from(base+75)),context,&program,&complement(context,&target),3,&mut callback).unwrap(),DurableRuntimeCommitOutcome::Committed(_)));
++    println!("CONT1109_STAGE,filter_committed");
++    drop(pinned);drop(native);
++    let native=open();
++    let verify=|runtime:&DurableRuntime<kernel_revision::RowlessRevisionCandidate>, relation, expected:&[(kernel_types::StableRowHandle,Vec<Value>)], frontier| {
++        let head=runtime.snapshot().unwrap();let leaf=head.physical_direct_root().relation(relation).unwrap();
++        assert_eq!(leaf.occurrence().occurrence_handles_in_logical_order(),expected.iter().map(|(h,_)|*h).collect::<Vec<_>>());
++        assert_eq!(leaf.ordered().unwrap().into_iter().map(|(_,r)|r).collect::<Vec<_>>(),expected.iter().map(|(_,r)|r.clone()).collect::<Vec<_>>());
++        assert_eq!(leaf.occurrence().next_occurrence_slot(),frontier);cont1089_verify_semantic_oracle(head.root(),registry);
++    };
++    verify(&native,result,&expected,frontier);
++    assert!(expected.iter().all(|(h,_)| h.slot < frontier-1));
++    native.checkpoint_rowless458().unwrap();native.compact_obsolete_generations_rowless456().unwrap();drop(native);
++    let native=open();verify(&native,result,&expected,frontier);
++    let mut next=target.clone();next.schema=Schema::new(SchemaRevisionId::new(base+76));
++    let source_columns=target.schema.relation_column_ids(result).unwrap().to_vec();
++    let target_columns=vec![sid(base+77),sid(base+78)];
++    next.schema.define_relation_with_column_ids(target.schema.relation(result).unwrap().clone(),target_columns.clone()).unwrap();
++    let row_program=kernel_transport::SchemaMigrationProgram::new(next.clone(),vec![],vec![kernel_transport::MigrationRelationRewrite::Rows(kernel_transport::MigrationRowRewrite {source_relation:result,target_relation:result,columns:(0..2).map(|i| kernel_transport::MigrationColumnRewrite {source_columns:vec![source_columns[1-i]],target_column:target_columns[i],transform:kernel_query::ExactQuery::new(kernel_query::Expr::ProductField {input:Box::new(kernel_query::Expr::Input),field:source_columns[1-i]})}).collect()})]);
++    let row_transport=row_program.verify(&target,registry).unwrap();
++    assert!(matches!(row_transport.relation_slice(result),Some(kernel_transport::MigrationRelationSlice::RowLocal{..})));
++    let mut transformed=Vec::new();
++    let mut callback=|attempt:usize,candidate:&crate::runtime_impl::SourceNativeMigrationTarget618| {
++        let source=candidate.source.physical_root_for_test588();let source_leaf=source.relation(result).unwrap();let target_leaf=candidate.target.physical_direct_root().relation(result).unwrap();
++        transformed=source_leaf.occurrence().occurrence_handles_in_logical_order().into_iter().map(|h|{let r=source_leaf.row(h).unwrap();(h,vec![r[1].clone(),r[0].clone()])}).collect::<Vec<_>>();
++        frontier=source_leaf.occurrence().next_occurrence_slot();
++        assert_eq!(target_leaf.occurrence().occurrence_handles_in_logical_order(),transformed.iter().map(|(h,_)|*h).collect::<Vec<_>>());
++        assert_eq!(target_leaf.ordered().unwrap().into_iter().map(|(_,r)|r).collect::<Vec<_>>(),transformed.iter().map(|(_,r)|r.clone()).collect::<Vec<_>>());
++        let oracle=crate::DirectRelationSetRoot::recover_source_native_migration393(&source,candidate.target.revision_id(),&next,&[],&candidate.images,registry,&row_transport).unwrap();
++        assert_eq!(oracle.relation(result).unwrap().occurrence(),target_leaf.occurrence());
++        if attempt==0 {
++            let (h,r)=expected[1].clone();let (u,old)=expected[2].clone();
++            let head=native.snapshot().unwrap().revision_id();let effect=native.issue_source_issued_finite_effect657(head,RevisionId::new(head.raw()+1),&[crate::SourceIssuedFiniteRelationEdit657 {relation:result,removed:vec![(h,r)],updated:vec![(u,old,row(1,3000))],created:vec![row(1,4000)]}]).unwrap();
++            assert!(matches!(native.commit_source_issued_finite655(ClientTransactionId::new(u128::from(base+79)),&effect).unwrap(),DurableRuntimeCommitOutcome::Committed(_)));
++        }
++    };
++    assert!(matches!(native.test_migrate_schema_progress1091(ClientTransactionId::new(u128::from(base+80)),&target,&row_program,&complement(&target,&next),2,&mut callback).unwrap(),DurableRuntimeCommitOutcome::Committed(_)));
++    println!("CONT1109_STAGE,rowlocal_committed");
++    verify(&native,result,&transformed,frontier);drop(native);
++    let cold=open();verify(&cold,result,&transformed,frontier);cold.checkpoint_rowless458().unwrap();cold.compact_obsolete_generations_rowless456().unwrap();drop(cold);
++    println!("CONT1109_STAGE,rowlocal_compacted");
++    let cold=open();verify(&cold,result,&transformed,frontier);
++    let pinned=cold.snapshot().unwrap();
++    let (old, archived_registry, _)=cold.historical_read1043(&pinned, original_revision).unwrap();
++    let read=RelExpr::Scan(source_relation).prepare(context,&archived_registry).unwrap()
++        .evaluate(&old,context,&archived_registry).unwrap();
++    assert_eq!(read.rows(),&original.iter().map(|(_,row)|row.clone()).collect::<Vec<_>>());
++    drop(pinned);drop(cold);
++    println!("CONT1109_CHAIN,base={base},PASS");
++}
+--- a/crates/kernel-query/src/relation_state.rs
++++ b/crates/kernel-query/src/relation_state.rs
+@@ -2000,6 +2000,27 @@
+         self.authority=Arc::new(()); Ok(self)
+     }
+ 
++    pub fn inherit_source_order1109(mut self, source: &Self) -> Result<Self, RelQueryError> {
++        if !Arc::make_mut(&mut self.content).ordered_occurrences.inherit_source_order1109(&source.ordered_occurrences) {
++            return Err(RelQueryError::InconsistentIncrementalDelta);
++        }
++        self.authority = Arc::new(());
++        Ok(self)
++    }
++
++    pub fn restore_source_birth_order1109(mut self, source: &Self, births: &[OccurrenceHandle]) -> Result<Self, RelQueryError> {
++        if !Arc::make_mut(&mut self.content).ordered_occurrences.restore_source_birth_order1109(
++            &source.ordered_occurrences, births, source.next_occurrence_slot) {
++            return Err(RelQueryError::InconsistentIncrementalDelta);
++        }
++        self.authority = Arc::new(());
++        Ok(self)
++    }
++
++    pub fn iter_occurrence_handles_by_identity1109(&self) -> impl Iterator<Item=OccurrenceHandle> + '_ {
++        self.ordered_occurrences.identity_iter1106().map(|(handle, _)| *handle)
++    }
++
+     /// Exact edit of the private graph's order metadata after the same B1
+     /// identities have been admitted by a raw mixed transition.
+     pub fn patch_private_graph_order1106(mut self, edits:&[(OccurrenceHandle,Arc<crate::OccurrenceOrder1105>)]) -> Result<Self,RelQueryError>{
+--- a/crates/kernel-query/src/relation_state/ordered_pages.rs
++++ b/crates/kernel-query/src/relation_state/ordered_pages.rs
+@@ -124,6 +124,31 @@
+         if handles.len()!=self.len() { return false; }
+         if handles.iter().copied().eq(self.pages.iter().map(|(h,_)|*h)) { self.explicit=None; return true; }
+         self.install_order1106(handles.iter().copied().enumerate().map(|(rank,h)|(h,OrderKey1106::Recovered(rank))))
++    }
++    /// A unary projection is a subsequence of its source, not of its handles.
++    pub fn inherit_source_order1109(&mut self, source: &Self) -> bool {
++        let Some(source_order) = &source.explicit else { return self.explicit.is_none(); };
++        let mut order = ExplicitOrder1106::default();
++        for (h, class) in self.pages.iter() {
++            let Some(key) = source_order.keys.get(h) else { return false; };
++            if !order.bind(*h, key.clone(), class) { return false; }
++        }
++        self.explicit = Some(order);
++        true
++    }
++
++    /// Restore the source key of a hidden occurrence; later births append.
++    pub fn restore_source_birth_order1109(&mut self, source: &Self, births: &[StableRowHandle], source_frontier: usize) -> bool {
++        let Some(source_order) = &source.explicit else { return self.explicit.is_none(); };
++        let Some(mut order) = self.explicit.clone() else { return false; };
++        for h in births {
++            if h.slot >= source_frontier { continue; }
++            let Some(class) = self.pages.get(h) else { return false; };
++            let Some(key) = source_order.keys.get(h) else { return false; };
++            if order.unbind(*h, class).is_none() || !order.bind(*h, key.clone(), class) { return false; }
++        }
++        self.explicit = Some(order);
++        true
+     }
+     pub fn query_order1106(&mut self, entries: impl IntoIterator<Item=(StableRowHandle,Arc<OccurrenceOrder1105>)>) -> bool {
+         self.install_order1106(entries.into_iter().map(|(h,k)|(h,OrderKey1106::Query(k))))
+--- a/crates/kernel-revision/src/lib.rs
++++ b/crates/kernel-revision/src/lib.rs
+@@ -2690,7 +2690,7 @@
+         }
+         let handles = witness.occurrence_handles_in_logical_order();
+         if rows.is_carrier_owned() {
+-            let mut actual_handles = (0..rows.len())
++            let actual_handles = (0..rows.len())
+                 .map(|position| {
+                     rows.carrier_at(position)
+                         .filter(|carrier| {
+@@ -2700,7 +2700,6 @@
+                         .ok_or(RevisionError::InvalidRelationOnlyTransition)
+                 })
+                 .collect::<Result<Vec<_>, _>>()?;
+-            actual_handles.sort_unstable();
+             return (actual_handles == handles)
+                 .then_some(())
+                 .ok_or(RevisionError::InvalidRelationOnlyTransition);

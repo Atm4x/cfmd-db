@@ -1,0 +1,22 @@
+{
+  "modified": [
+    "PASS653_START_HERE.md",
+    "crates/cfmd-runtime/src/history.rs",
+    "crates/cfmd-runtime/src/lib.rs",
+    "crates/cfmd-runtime/src/migration.rs",
+    "crates/cfmd-runtime/src/runtime.rs",
+    "crates/cfmd-runtime/src/watch.rs",
+    "crates/cfmd/Cargo.toml",
+    "crates/cfmd/src/lib.rs",
+    "crates/kernel-plan/src/direct_relation_root.rs",
+    "crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs",
+    "docs/status/pass653/GATE_SQLITE_PERFORMANCE.md"
+  ],
+  "added": [
+    "crates/cfmd/tests/cont1086_online_migration.rs"
+  ],
+  "removed": [],
+  "unchanged_source": 4378,
+  "patch_forward_reverse": "PASS",
+  "input_sha256": "00cbf0d1fba4f6fa3e141d8246869cfea45bf48d5006e11704c2e02c36fefda2"
+}

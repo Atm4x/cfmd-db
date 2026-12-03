@@ -1,0 +1,235 @@
+{
+  "start_utc": "2026-11-29T02:36:35+00:00",
+  "status_cutoff_utc": "2026-11-29T02:56:04.605335+00:00",
+  "rust": "1.100.0",
+  "logs": [
+    {
+      "log": "all-targets.log",
+      "exit": 0,
+      "last_tests": null
+    },
+    {
+      "log": "basehash.log",
+      "exit": null,
+      "last_tests": null
+    },
+    {
+      "log": "campaign-driver.log",
+      "exit": null,
+      "last_tests": null
+    },
+    {
+      "log": "check.log",
+      "exit": 0,
+      "last_tests": null
+    },
+    {
+      "log": "graph-domains.log",
+      "exit": 0,
+      "last_tests": [
+        1,
+        0,
+        0
+      ]
+    },
+    {
+      "log": "graph-final.log",
+      "exit": 0,
+      "last_tests": [
+        7,
+        0,
+        0
+      ]
+    },
+    {
+      "log": "graph-first.log",
+      "exit": 0,
+      "last_tests": [
+        4,
+        0,
+        0
+      ]
+    },
+    {
+      "log": "graph-large.log",
+      "exit": 0,
+      "last_tests": [
+        1,
+        0,
+        0
+      ]
+    },
+    {
+      "log": "graph-local.log",
+      "exit": 0,
+      "last_tests": [
+        1,
+        0,
+        0
+      ]
+    },
+    {
+      "log": "graph-overflow.log",
+      "exit": 0,
+      "last_tests": [
+        1,
+        0,
+        0
+      ]
+    },
+    {
+      "log": "graph-profile-print.log",
+      "exit": 0,
+      "last_tests": null
+    },
+    {
+      "log": "graph-profile-record.log",
+      "exit": 0,
+      "last_tests": [
+        1,
+        0,
+        0
+      ]
+    },
+    {
+      "log": "graph-strace.log",
+      "exit": 0,
+      "last_tests": [
+        1,
+        0,
+        0
+      ]
+    },
+    {
+      "log": "ordered-union-rd.log",
+      "exit": null,
+      "last_tests": null
+    },
+    {
+      "log": "profile-driver.log",
+      "exit": null,
+      "last_tests": null
+    },
+    {
+      "log": "reg-cont1121_.log",
+      "exit": null,
+      "last_tests": null
+    },
+    {
+      "log": "reg-cont1122_.log",
+      "exit": 0,
+      "last_tests": [
+        5,
+        0,
+        0
+      ]
+    },
+    {
+      "log": "reg-cont1123_.log",
+      "exit": 0,
+      "last_tests": [
+        4,
+        0,
+        0
+      ]
+    },
+    {
+      "log": "reg-cont1124_.log",
+      "exit": 0,
+      "last_tests": [
+        2,
+        0,
+        0
+      ]
+    },
+    {
+      "log": "reg-cont1125_.log",
+      "exit": 0,
+      "last_tests": [
+        2,
+        0,
+        0
+      ]
+    },
+    {
+      "log": "reg-cont1126_.log",
+      "exit": 0,
+      "last_tests": [
+        7,
+        0,
+        0
+      ]
+    },
+    {
+      "log": "reg-cont1127_.log",
+      "exit": 0,
+      "last_tests": [
+        7,
+        0,
+        0
+      ]
+    },
+    {
+      "log": "reg-cont1128_.log",
+      "exit": 0,
+      "last_tests": [
+        16,
+        0,
+        0
+      ]
+    },
+    {
+      "log": "reg-cont1129_.log",
+      "exit": 0,
+      "last_tests": [
+        9,
+        0,
+        0
+      ]
+    },
+    {
+      "log": "reg-cont1130_.log",
+      "exit": 0,
+      "last_tests": [
+        7,
+        0,
+        0
+      ]
+    },
+    {
+      "log": "reg-cont1131_tree.log",
+      "exit": 0,
+      "last_tests": [
+        11,
+        0,
+        0
+      ]
+    },
+    {
+      "log": "test-build.log",
+      "exit": 0,
+      "last_tests": null
+    },
+    {
+      "log": "test-final-build.log",
+      "exit": 0,
+      "last_tests": null
+    },
+    {
+      "log": "tree-profile-print.log",
+      "exit": 0,
+      "last_tests": null
+    },
+    {
+      "log": "tree-profile-record.log",
+      "exit": 0,
+      "last_tests": [
+        1,
+        0,
+        0
+      ]
+    }
+  ],
+  "campaign_script": "raw evidence/c1132-campaign.sh",
+  "note": "null exit means no explicit EXIT marker, see raw log; stopped unfinished regression campaign"
+}

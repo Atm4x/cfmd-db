@@ -1,0 +1,13 @@
+[package]
+name = "cfmd-fixpoint-stage4-for-differential"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+kernel-exact = { path = "../../crates/kernel-exact" }
+kernel-grounded-closure = { path = "../../crates/kernel-grounded-closure" }
+kernel-types = { path = "../../crates/kernel-types" }
+kernel-proof = { path = "../../crates/kernel-proof" }

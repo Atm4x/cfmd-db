@@ -1,3 +1,8 @@
+fn pass652_diag_advisor_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var_os("CFMD_PASS652_DIAG").is_some())
+}
+
 fn full_row_occurrence_binding(
     relation: SemanticId,
     layout: LayoutBinding,
@@ -79,7 +84,11 @@ fn plan_installed_relation_delta(
                 registry,
                 &mut occurrence_probe_classes,
             )?
-                .and_then(|ids| ids.into_iter().copied().find(|row_id| !reserved.contains(row_id)))
+            .and_then(|ids| {
+                ids.into_iter()
+                    .copied()
+                    .find(|row_id| !reserved.contains(row_id))
+            })
         } else {
             find_removed_row_id(
                 relation,
@@ -111,6 +120,106 @@ fn plan_installed_relation_delta(
     Ok(physical)
 }
 
+fn plan_installed_relation_delta_with_handles(
+    relation: &InstalledRelation,
+    relation_id: SemanticId,
+    delta: &RelationDelta,
+    removed_handles: &[PhysicalRowId],
+    context: &kernel_schema::SemanticContext,
+    registry: &kernel_semantics::SemanticRegistry,
+) -> Result<PhysicalRelationDelta, PhysicalExecutionError> {
+    let total_start = pass652_diag_advisor_enabled().then(std::time::Instant::now);
+    let stage_start = pass652_diag_advisor_enabled().then(std::time::Instant::now);
+    let definition = context
+        .schema
+        .relation(relation_id)
+        .ok_or(RelQueryError::UnknownRelation(relation_id))?;
+    let expected_type = RelType {
+        columns: definition.columns.clone(),
+        semantics: definition.semantics.clone(),
+    };
+    if delta.result_type != expected_type
+        || removed_handles.len() != delta.removed.len()
+    {
+        return Err(PhysicalExecutionError::PhysicalTypeMismatch);
+    }
+    let equivalences = match &expected_type.semantics {
+        kernel_schema::RelationSemantics::Set {
+            column_equivalences,
+        }
+        | kernel_schema::RelationSemantics::Bag {
+            column_equivalences,
+        } => column_equivalences,
+    };
+
+    if pass652_diag_advisor_enabled() {
+        eprintln!(
+            "CFMD_DIAG|layer=physical_advisor|stage=exact.typecheck|us={:.3}",
+            stage_start.expect("diagnostic timer enabled").elapsed().as_secs_f64() * 1e6
+        );
+    }
+    let stage_start = pass652_diag_advisor_enabled().then(std::time::Instant::now);
+    let mut physical = PhysicalRelationDelta {
+        removed: Vec::with_capacity(removed_handles.len()),
+        inserted: Vec::with_capacity(delta.inserted.len()),
+    };
+    for (&row_id, removed) in removed_handles.iter().zip(&delta.removed) {
+        let position = relation
+            .position(row_id)
+            .ok_or(RelQueryError::InconsistentIncrementalDelta)?;
+        let existing = materialize_native_row(&relation.data, position)?;
+        // CONT25 BLOCK-B: this revalidates semantic equivalence because the
+        // existing API carries raw delta + physical IDs, NOT a complete
+        // source-bound semantic receipt. The physical allocator itself must
+        // never acquire authority over encoding A. A certified replacement API
+        // may shift this proof obligation upstream, but may not omit it.
+        if !semantic_rows_equal(&existing, removed, equivalences, context, registry)? {
+            return Err(RelQueryError::InconsistentIncrementalDelta.into());
+        }
+        if relation
+            .slots
+            .get(row_id.slot)
+            .is_some_and(|slot| slot.generation == u64::MAX)
+        {
+            return Err(PhysicalExecutionError::HandleGenerationExhausted);
+        }
+        physical.removed.push((row_id, existing));
+    }
+    if pass652_diag_advisor_enabled() {
+        eprintln!(
+            "CFMD_DIAG|layer=physical_advisor|stage=exact.validate_removed_handles|count={}|us={:.3}",
+            removed_handles.len(),
+            stage_start.expect("diagnostic timer enabled").elapsed().as_secs_f64() * 1e6
+        );
+    }
+    let stage_start = pass652_diag_advisor_enabled().then(std::time::Instant::now);
+    let planned = relation.planned_insert_ids(removed_handles, delta.inserted.len())?;
+    if pass652_diag_advisor_enabled() {
+        eprintln!(
+            "CFMD_DIAG|layer=physical_advisor|stage=exact.plan_insert_ids|count={}|us={:.3}",
+            planned.len(),
+            stage_start.expect("diagnostic timer enabled").elapsed().as_secs_f64() * 1e6
+        );
+    }
+    let stage_start = pass652_diag_advisor_enabled().then(std::time::Instant::now);
+    for (row_id, inserted) in planned.into_iter().zip(&delta.inserted) {
+        validate_native_row(&relation.data, inserted)?;
+        physical.inserted.push((row_id, inserted.clone()));
+    }
+    if pass652_diag_advisor_enabled() {
+        eprintln!(
+            "CFMD_DIAG|layer=physical_advisor|stage=exact.validate_inserted_rows|count={}|us={:.3}",
+            physical.inserted.len(),
+            stage_start.expect("diagnostic timer enabled").elapsed().as_secs_f64() * 1e6
+        );
+        eprintln!(
+            "CFMD_DIAG|layer=physical_advisor|stage=exact.total|us={:.3}",
+            total_start.expect("diagnostic timer enabled").elapsed().as_secs_f64() * 1e6
+        );
+    }
+    Ok(physical)
+}
+
 fn find_removed_row_id(
     relation: &InstalledRelation,
     candidate_index: Option<&MaterializedI64IndexState>,
@@ -131,8 +240,14 @@ fn find_removed_row_id(
             let Some(position) = relation.position(*row_id) else {
                 continue;
             };
-            let existing = materialize_native_row(&relation.data, position)?;
-            if semantic_rows_equal(&existing, removed, equivalences, context, registry)? {
+            if native_row_semantically_matches(
+                &relation.data,
+                position,
+                removed,
+                equivalences,
+                context,
+                registry,
+            )? {
                 return Ok(Some(*row_id));
             }
         }
@@ -143,8 +258,14 @@ fn find_removed_row_id(
         if reserved.contains(&row_id) {
             continue;
         }
-        let existing = materialize_native_row(&relation.data, position)?;
-        if semantic_rows_equal(&existing, removed, equivalences, context, registry)? {
+        if native_row_semantically_matches(
+            &relation.data,
+            position,
+            removed,
+            equivalences,
+            context,
+            registry,
+        )? {
             return Ok(Some(row_id));
         }
     }
@@ -172,7 +293,6 @@ fn apply_planned_relation_delta(
     }
     Ok(())
 }
-
 
 fn native_semantic_column_work_units(
     data: &NativeRelation,
@@ -214,3 +334,25 @@ fn native_semantic_column_work_units(
     }
 }
 
+fn native_row_semantically_matches(
+    data: &NativeRelation,
+    position: usize,
+    removed: &[Value],
+    equivalences: &[SemanticId],
+    context: &kernel_schema::SemanticContext,
+    registry: &kernel_semantics::SemanticRegistry,
+) -> Result<bool, PhysicalExecutionError> {
+    if removed.len() != equivalences.len() {
+        return Ok(false);
+    }
+    for (column, equivalence) in equivalences.iter().copied().enumerate() {
+        let existing = native_value_at(data, column, position)?;
+        let Some(removed_value) = removed.get(column) else {
+            return Ok(false);
+        };
+        if !registry.equivalent(context, equivalence, &existing, removed_value)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}

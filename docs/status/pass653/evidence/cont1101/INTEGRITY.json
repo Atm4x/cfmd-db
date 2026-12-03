@@ -1,0 +1,23 @@
+{
+  "input": "CFMD_PASS653_CONT1100_FACTOR_GAMMA_LEASE_SOURCE_ONLY_RUST100_2026-11-27.zip",
+  "input_sha256": "472c04feea2d7344603ca3beb0147302c7e8f2aca597920a31c23afac3c921c0",
+  "input_manifest_entries": 4592,
+  "input_crc": "PASS",
+  "source_patch_forward_reverse": "PASS",
+  "modified": [
+    "PASS653_START_HERE.md",
+    "crates/kernel-persistent/src/ordered.rs",
+    "crates/kernel-plan/src/runtime_impl/bundle/revision_prepare.rs",
+    "crates/kernel-plan/src/runtime_impl/durable/admission1090.rs",
+    "crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs",
+    "crates/kernel-plan/src/test_parts/segment_02.rs",
+    "crates/kernel-query/src/relation_state/ordered_pages.rs"
+  ],
+  "added_evidence_count_including_integrity": 28,
+  "removed": [],
+  "normative_files_unchanged": true,
+  "legacy_obsolete_unchanged": true,
+  "previous_crates_verified": 797,
+  "previous_plan_binary_sha256": "d48cfca04032ce6d25478a9d722af657e6daf3e029a25786f95215835d9bcde0",
+  "final_plan_binary_sha256": "7fafea7f5d761ef81085eddaec28efde5ccc29d491c5dc00bc3a165386ded9cc"
+}

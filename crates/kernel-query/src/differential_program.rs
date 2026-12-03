@@ -1,9 +1,10 @@
+mod ordered_occurrence1105;
+pub use ordered_occurrence1105::*;
 use super::{
-    BTreeMap, BTreeSet, BlockerBuildSpec, Change, CompiledDeltaProgram, Impact,
-    MaintainedBlockerKind, MaterializedBlockerDeltaState, MaterializedGroupDeltaState,
-    MaterializedJoinDeltaState, MaterializedSetSupportState, MaterializedTopKDeltaState, NodeId,
-    PreparedRelGraph, RelExpr, RelQueryError, RelType, RelationDelta, Value,
-    canonical_row_multiset_counts, collect_rel_source_relations,
+    BTreeMap, BTreeSet, Change, CompiledDeltaProgram, FactorBlockerProgram, Impact,
+    MaterializedGroupDeltaState, MaterializedJoinDeltaState, MaterializedSetSupportState,
+    MaterializedTopKDeltaState, NodeId, PreparedRelGraph, RelExpr, RelQueryError, RelType,
+    RelationDelta, Value, canonical_row_multiset_counts, collect_rel_source_relations,
     materialize_exact_quotient_delta_view, rel_delta_distinct, rel_delta_filter,
     rel_delta_filter_columns, rel_delta_filter_order_const, rel_delta_project_bag,
     rel_delta_project_set, rel_delta_scan, rel_impact_by_recompute, relation_column_equivalences,
@@ -32,7 +33,7 @@ pub enum RelDifferentialStateRequirement {
     JoinFibers,
     GroupAnnotations,
     OrderedCut,
-    BlockerMass,
+    BlockerWitnessProjection,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -366,7 +367,7 @@ impl RelDifferentialNode {
             Self::Difference { left, right, .. } | Self::AntiJoin { left, right, .. } => {
                 left.collect_state_requirements(out);
                 right.collect_state_requirements(out);
-                out.insert(RelDifferentialStateRequirement::BlockerMass);
+                out.insert(RelDifferentialStateRequirement::BlockerWitnessProjection);
             }
             Self::Group { input, .. } => {
                 input.collect_state_requirements(out);
@@ -557,43 +558,18 @@ impl RelDifferentialNode {
         };
         let left_delta = left.apply(old, change, context, registry)?;
         let right_delta = right.apply(old, change, context, registry)?;
-        let (left_expr, right_expr, kind) = match result_expr {
-            RelExpr::Difference { left, right } => (
-                left.as_ref(),
-                right.as_ref(),
-                MaintainedBlockerKind::Difference,
-            ),
-            RelExpr::AntiJoin {
-                left,
-                right,
-                left_column,
-                right_column,
-                equivalence,
-            } => (
-                left.as_ref(),
-                right.as_ref(),
-                MaintainedBlockerKind::AntiJoin {
-                    left_column: *left_column,
-                    right_column: *right_column,
-                    equivalence: *equivalence,
-                },
-            ),
+        let (left_expr, right_expr) = match result_expr {
+            RelExpr::Difference { left, right } | RelExpr::AntiJoin { left, right, .. } => {
+                (left.as_ref(), right.as_ref())
+            }
             _ => unreachable!("blocker differential node/query mismatch"),
         };
         let left_value = left_expr.evaluate(old, context, registry)?;
         let right_value = right_expr.evaluate(old, context, registry)?;
-        let state = MaterializedBlockerDeltaState::build(
-            &left_value,
-            &right_value,
-            BlockerBuildSpec {
-                kind: &kind,
-                left_type: left_expr.typecheck(context, registry)?,
-                right_type: right_expr.typecheck(context, registry)?,
-                result_type: result_expr.typecheck(context, registry)?,
-                context,
-                registry,
-            },
-        )?;
+        let program = FactorBlockerProgram::compile(result_expr, context, registry)
+            .filter(|program| program.check_certificate(result_expr, context, registry))
+            .ok_or(RelQueryError::InconsistentIncrementalDelta)?;
+        let state = program.build_projection(&left_value, &right_value, context, registry)?;
         let planned = state.plan_exact_delta_views(
             &left_delta.as_delta_view(),
             &right_delta.as_delta_view(),
@@ -726,7 +702,7 @@ impl RelDifferentialNode {
 /// lower-level physical kernels migrate to shared SAMF overlays.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RelDifferentialProgram {
-    semantic_context: kernel_schema::SemanticContext,
+    semantic_context: kernel_semantics::SchemaBinding,
     root: RelDifferentialNode,
     physical: CompiledDeltaProgram,
 }
@@ -737,6 +713,15 @@ impl RelDifferentialProgram {
         context: &kernel_schema::SemanticContext,
         registry: &kernel_semantics::SemanticRegistry,
     ) -> Result<Self, RelQueryError> {
+        Self::compile_bound(query, context, registry, None)
+    }
+
+    pub fn compile_bound(
+        query: &RelExpr,
+        context: &kernel_schema::SemanticContext,
+        registry: &kernel_semantics::SemanticRegistry,
+        source_binding: Option<&kernel_semantics::SchemaBinding>,
+    ) -> Result<Self, RelQueryError> {
         let physical = CompiledDeltaProgram::compile(query, context, registry)?;
         let root = RelDifferentialNode::compile(
             query,
@@ -744,10 +729,19 @@ impl RelDifferentialProgram {
             physical.execution_graph(),
         )?;
         Ok(Self {
-            semantic_context: context.clone(),
+            semantic_context: kernel_semantics::SchemaBinding::certify_source_or_new(
+                source_binding,
+                context,
+                registry,
+            )?,
             root,
             physical,
         })
+    }
+
+    #[must_use]
+    pub fn schema_binding(&self) -> &kernel_semantics::SchemaBinding {
+        &self.semantic_context
     }
 
     #[must_use]
@@ -774,7 +768,7 @@ impl RelDifferentialProgram {
         context: &kernel_schema::SemanticContext,
         registry: &kernel_semantics::SemanticRegistry,
     ) -> Result<RelationDelta, RelQueryError> {
-        if context != &self.semantic_context {
+        if context != self.semantic_context.context() {
             return Err(RelQueryError::SemanticRevisionMismatch);
         }
         self.root.apply(old, change, context, registry)
@@ -806,7 +800,7 @@ impl RelObservationKey {
 /// sound routing envelope; it never replaces exact differential validation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RelObservationGuard {
-    semantic_context: kernel_schema::SemanticContext,
+    semantic_context: kernel_semantics::SchemaBinding,
     query: RelExpr,
     observed: RelObservationKey,
     source_relations: BTreeSet<kernel_types::SemanticId>,
@@ -820,6 +814,16 @@ impl RelObservationGuard {
         context: &kernel_schema::SemanticContext,
         registry: &kernel_semantics::SemanticRegistry,
     ) -> Result<Self, RelQueryError> {
+        Self::observe_bound(query, model, context, registry, None)
+    }
+
+    pub fn observe_bound(
+        query: &RelExpr,
+        model: &dyn crate::RelationReadSource,
+        context: &kernel_schema::SemanticContext,
+        registry: &kernel_semantics::SemanticRegistry,
+        source_binding: Option<&kernel_semantics::SchemaBinding>,
+    ) -> Result<Self, RelQueryError> {
         let prepared = query.prepare(context, registry)?;
         let value = prepared.evaluate(model, context, registry)?;
         let column_equivalences = relation_column_equivalences(prepared.result_type());
@@ -827,13 +831,25 @@ impl RelObservationGuard {
             canonical_row_multiset_counts(value.rows(), column_equivalences, context, registry)?;
         let mut source_relations = BTreeSet::new();
         collect_rel_source_relations(query, &mut source_relations);
+        let differential =
+            RelDifferentialProgram::compile_bound(query, context, registry, source_binding)?;
         Ok(Self {
-            semantic_context: context.clone(),
+            semantic_context: differential.schema_binding().clone(),
             query: query.clone(),
-            observed: RelObservationKey { rows },
+            observed: RelObservationKey {
+                rows: rows
+                    .into_iter()
+                    .map(|(key, count)| (key.to_vec(), count))
+                    .collect(),
+            },
             source_relations,
-            differential: RelDifferentialProgram::compile(query, context, registry)?,
+            differential,
         })
+    }
+
+    #[must_use]
+    pub fn schema_binding(&self) -> &kernel_semantics::SchemaBinding {
+        &self.semantic_context
     }
 
     #[must_use]
@@ -863,7 +879,7 @@ impl RelObservationGuard {
         context: &kernel_schema::SemanticContext,
         registry: &kernel_semantics::SemanticRegistry,
     ) -> Result<Impact, RelQueryError> {
-        if context != &self.semantic_context {
+        if context != self.semantic_context.context() {
             return Err(RelQueryError::SemanticRevisionMismatch);
         }
         if matches!(change, Change::NoChange) {

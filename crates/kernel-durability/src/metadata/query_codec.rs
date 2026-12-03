@@ -15,6 +15,8 @@ pub(crate) fn encode_rel_expr(
     expr: &RelExpr,
     depth: usize,
 ) -> Result<(), CodecError> {
+    out.check_budget1369()?;
+    out.check_budget1369()?;
     if depth > MAX_QUERY_DEPTH {
         return Err(CodecError::ValueNestingTooDeep);
     }

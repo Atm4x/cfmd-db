@@ -9,7 +9,7 @@ use crate::replication::{
     SignedReplicationPeerEvidence,
 };
 use crate::runtime::DurabilityError;
-use crate::wal_frame::MAX_PAYLOAD_LEN;
+use crate::binary_codec::MAX_CANONICAL_PAYLOAD_LEN as MAX_PAYLOAD_LEN;
 use kernel_auth::{Sha256Digest, sha256};
 
 use super::session::{
@@ -18,9 +18,9 @@ use super::session::{
     ReplicationTransportFrame, ReplicationTransportPayload, SignedReplicationTransportFrame,
 };
 
-const TRANSPORT_DOMAIN: &[u8] = b"CFMD-REPLICATION-TRANSPORT-v1\0";
+const TRANSPORT_DOMAIN: &[u8] = b"CFMD-REPLICATION-TRANSPORT-v3\0";
 const TRANSPORT_MAGIC: [u8; 4] = *b"CFTR";
-const TRANSPORT_VERSION: u16 = 1;
+const TRANSPORT_VERSION: u16 = 3;
 const PAYLOAD_PEER_EVIDENCE: u8 = 1;
 const PAYLOAD_ANTI_ENTROPY_SUMMARY: u8 = 2;
 const PAYLOAD_ANTI_ENTROPY_REQUEST: u8 = 3;
@@ -39,16 +39,17 @@ pub fn replication_transport_signing_message(
             "replication transport frame has zero authority coordinate",
         ));
     }
-    let digest = match &frame.payload {
-        ReplicationTransportPayload::PeerEvidence(peer) => signed_peer_evidence_proof_digest(peer)?,
-        payload => sha256(&encode_payload(payload)?),
+    let (kind, digest) = match &frame.payload {
+        ReplicationTransportPayload::PeerEvidence(peer) => (PAYLOAD_PEER_EVIDENCE, signed_peer_evidence_proof_digest(peer)?),
+        payload => { let (kind, bytes) = encode_payload_with_kind(payload)?; (kind, sha256(&bytes)) }
     };
-    let mut out = Vec::with_capacity(TRANSPORT_DOMAIN.len() + 32 + 8 + 8 + 8 + 32);
+    let mut out = Vec::with_capacity(TRANSPORT_DOMAIN.len() + 32 + 8 + 8 + 8 + 1 + 32);
     out.extend_from_slice(TRANSPORT_DOMAIN);
     out.extend_from_slice(&frame.cluster.0);
     out.extend_from_slice(&frame.trust_epoch.to_le_bytes());
     out.extend_from_slice(&frame.sender.raw().to_le_bytes());
     out.extend_from_slice(&frame.sequence.to_le_bytes());
+    out.push(kind);
     out.extend_from_slice(&digest.0);
     Ok(out)
 }
@@ -77,6 +78,26 @@ pub fn encode_signed_replication_transport_frame(
     }
     let (kind, payload) = encode_payload_with_kind(&signed.frame.payload)?;
     encode_signed_replication_transport_physical(signed, kind, &payload)
+}
+
+/// Complete semantic transport preimage, not a stateful wire owner reference.
+pub(crate) fn encode_retained_transport1017(signed: &SignedReplicationTransportFrame) -> Result<Vec<u8>, DurabilityError> {
+    let (kind, payload) = encode_payload_with_kind(&signed.frame.payload)?;
+    let mut bytes = encode_signed_replication_transport_physical(signed, kind, &payload)?;
+    bytes[..4].copy_from_slice(b"CFS7");
+    Ok(bytes)
+}
+
+pub(crate) fn decode_retained_transport1017(bytes: &[u8]) -> Result<SignedReplicationTransportFrame, DurabilityError> {
+    let DecodedPhysicalTransportFrame { header, kind, payload, signature } = decode_transport_with_magic1017(bytes, *b"CFS7")?;
+    let signed = SignedReplicationTransportFrame {
+        frame: ReplicationTransportFrame { cluster: header.cluster, trust_epoch: header.trust_epoch, sender: header.sender, sequence: header.sequence, payload: decode_payload(kind, payload)? },
+        signature,
+    };
+    if encode_retained_transport1017(&signed)? != bytes {
+        return Err(protocol("noncanonical retained transport preimage"));
+    }
+    Ok(signed)
 }
 
 pub(super) fn encode_signed_replication_transport_physical(
@@ -154,8 +175,12 @@ pub(super) struct DecodedPhysicalTransportFrame<'a> {
 pub(super) fn decode_physical_transport_frame(
     bytes: &[u8],
 ) -> Result<DecodedPhysicalTransportFrame<'_>, DurabilityError> {
+    decode_transport_with_magic1017(bytes, TRANSPORT_MAGIC)
+}
+
+fn decode_transport_with_magic1017(bytes: &[u8], magic: [u8; 4]) -> Result<DecodedPhysicalTransportFrame<'_>, DurabilityError> {
     let mut cursor = Cursor::new(bytes);
-    if cursor.take(4).map_err(codec)? != TRANSPORT_MAGIC {
+    if cursor.take(4).map_err(codec)? != magic {
         return Err(protocol("replication transport magic mismatch"));
     }
     let version = u16::from_le_bytes(
@@ -240,11 +265,12 @@ pub(super) fn membership_vote_payload_from_reference(
 
 #[must_use]
 pub fn replication_lock_frontier_digest(locks: &[ReplicationLockSummary]) -> Sha256Digest {
-    let mut bytes = Vec::with_capacity(locks.len() * 40);
+    let mut bytes = Vec::with_capacity(locks.len() * 64);
     for lock in locks {
         bytes.extend_from_slice(&lock.position.to_le_bytes());
         bytes.extend_from_slice(&lock.term.to_le_bytes());
         bytes.extend_from_slice(&lock.effect.0.to_le_bytes());
+        bytes.extend_from_slice(&lock.effect_digest.0);
     }
     sha256(&bytes)
 }
@@ -291,19 +317,7 @@ pub fn validate_replication_anti_entropy_chunk(
 }
 
 fn validate_locks(locks: &[ReplicationLockSummary]) -> Result<(), DurabilityError> {
-    if locks
-        .windows(2)
-        .any(|pair| pair[0].position >= pair[1].position)
-    {
-        return Err(protocol(
-            "replication lock frontier is not strictly ordered",
-        ));
-    }
-    Ok(())
-}
-
-fn encode_payload(payload: &ReplicationTransportPayload) -> Result<Vec<u8>, DurabilityError> {
-    encode_payload_with_kind(payload).map(|(_, bytes)| bytes)
+    crate::replication::codec::transport_validate_lock_summaries(locks)
 }
 
 fn encode_payload_with_kind(
@@ -333,13 +347,14 @@ fn encode_payload_with_kind(
             validate_replication_anti_entropy_chunk(value)?;
             let count = u32::try_from(value.locks.len())
                 .map_err(|_| protocol("replication anti-entropy lock count overflow"))?;
-            let mut out = Vec::with_capacity(13 + value.locks.len() * 32);
+            let mut out = Vec::with_capacity(13 + value.locks.len() * 64);
             out.extend_from_slice(&value.membership_epoch.to_le_bytes());
             out.extend_from_slice(&count.to_le_bytes());
             for lock in &value.locks {
                 out.extend_from_slice(&lock.position.to_le_bytes());
                 out.extend_from_slice(&lock.term.to_le_bytes());
                 out.extend_from_slice(&lock.effect.0.to_le_bytes());
+                out.extend_from_slice(&lock.effect_digest.0);
             }
             out.push(u8::from(value.complete));
             Ok((PAYLOAD_ANTI_ENTROPY_CHUNK, out))
@@ -404,6 +419,7 @@ pub(super) fn decode_payload(
                     position: cursor.u64().map_err(codec)?,
                     term: cursor.u64().map_err(codec)?,
                     effect: kernel_change::RevisionEffectId(cursor.u128().map_err(codec)?),
+                    effect_digest: Sha256Digest(cursor.take(32).map_err(codec)?.try_into().map_err(|_| protocol("replication lock digest decode"))?),
                 });
             }
             let complete = match cursor.u8().map_err(codec)? {

@@ -261,14 +261,16 @@ pub(super) fn group_relation_value(
 }
 
 pub(super) fn value_shape_matches_type(value: &Value, ty: &kernel_schema::TypeExpr) -> bool {
-    value_shape_matches_type_inner(value, ty, &std::collections::BTreeMap::new())
+    value_shape_matches_type_inner(value,ty,&mut Vec::new(),&mut ||true)
 }
 
 fn value_shape_matches_type_inner<'a>(
     value: &Value,
     ty: &'a kernel_schema::TypeExpr,
-    recursive: &std::collections::BTreeMap<kernel_schema::TypeVar, &'a kernel_schema::TypeExpr>,
+    recursive:&mut Vec<(kernel_schema::TypeVar,&'a kernel_schema::TypeExpr)>,
+    meter:&mut impl FnMut()->bool,
 ) -> bool {
+    if !meter(){return false;}
     match (value, ty) {
         (Value::Unit, kernel_schema::TypeExpr::Scalar(kernel_schema::ScalarType::Unit))
         | (Value::Bool(_), kernel_schema::TypeExpr::Scalar(kernel_schema::ScalarType::Bool))
@@ -291,19 +293,19 @@ fn value_shape_matches_type_inner<'a>(
             values.len() == fields.len()
                 && fields.iter().all(|(field, field_type)| {
                     values.get(field).is_some_and(|value| {
-                        value_shape_matches_type_inner(value, field_type, recursive)
+                        value_shape_matches_type_inner(value, field_type, recursive, meter)
                     })
                 })
         }
         (Value::Option(value), kernel_schema::TypeExpr::Option(inner)) => value
             .as_deref()
-            .is_none_or(|value| value_shape_matches_type_inner(value, inner, recursive)),
+            .is_none_or(|value| value_shape_matches_type_inner(value, inner, recursive, meter)),
         (Value::Variant { tag, value }, kernel_schema::TypeExpr::Sum(variants)) => variants
             .get(tag)
-            .is_some_and(|variant| value_shape_matches_type_inner(value, variant, recursive)),
+            .is_some_and(|variant| value_shape_matches_type_inner(value, variant, recursive, meter)),
         (Value::Seq(values), kernel_schema::TypeExpr::Seq(element)) => values
             .iter()
-            .all(|value| value_shape_matches_type_inner(value, element, recursive)),
+            .all(|value| value_shape_matches_type_inner(value, element, recursive, meter)),
         (
             Value::Set {
                 equivalence,
@@ -317,7 +319,7 @@ fn value_shape_matches_type_inner<'a>(
             equivalence == expected
                 && elements
                     .iter()
-                    .all(|value| value_shape_matches_type_inner(value, element, recursive))
+                    .all(|value| value_shape_matches_type_inner(value, element, recursive, meter))
         }
         (
             Value::Bag {
@@ -332,7 +334,7 @@ fn value_shape_matches_type_inner<'a>(
             equivalence == expected
                 && entries
                     .iter()
-                    .all(|(value, _)| value_shape_matches_type_inner(value, element, recursive))
+                    .all(|(value, _)| value_shape_matches_type_inner(value, element, recursive, meter))
         }
         (
             Value::Map {
@@ -347,20 +349,67 @@ fn value_shape_matches_type_inner<'a>(
         ) => {
             key_equivalence == expected
                 && entries.iter().all(|(entry_key, entry_value)| {
-                    value_shape_matches_type_inner(entry_key, key, recursive)
-                        && value_shape_matches_type_inner(entry_value, value, recursive)
+                    value_shape_matches_type_inner(entry_key, key, recursive, meter)
+                        && value_shape_matches_type_inner(entry_value, value, recursive, meter)
                 })
         }
         (_, kernel_schema::TypeExpr::Mu { binder, body }) => {
-            let mut next = recursive.clone();
-            next.insert(*binder, ty);
-            value_shape_matches_type_inner(value, body, &next)
+            let mut previous=None;
+            for (index,(known,bound)) in recursive.iter().enumerate(){
+                if !meter(){return false;}
+                if known==binder{previous=Some((index,*bound));break;}
+            }
+            if let Some((index,_))=previous{recursive[index].1=ty;}
+            else{recursive.push((*binder,ty));}
+            let valid=value_shape_matches_type_inner(value,body,recursive,meter);
+            if let Some((index,old))=previous{recursive[index].1=old;}
+            else{recursive.pop();}
+            valid
         }
-        (_, kernel_schema::TypeExpr::Var(var)) => recursive
-            .get(var)
-            .is_some_and(|bound| value_shape_matches_type_inner(value, bound, recursive)),
+        (_, kernel_schema::TypeExpr::Var(var)) => {
+            let mut ty=None;
+            for (known,bound) in recursive.iter(){
+                if !meter(){return false;}
+                if known==var{ty=Some(*bound);break;}
+            }
+            ty.is_some_and(|bound|value_shape_matches_type_inner(value,bound,recursive,meter))
+        },
         _ => false,
     }
+}
+
+/// Layout and repeated dispatch/active-binder bounds are derived from the
+/// actual finite type declaration and Value tree, without reading Text.
+pub(crate) fn cold_type_validation_shape1433(ty:&kernel_schema::TypeExpr)->Option<(usize,usize,usize)>{
+    use kernel_schema::TypeExpr as T;
+    fn add(a:(usize,usize),b:(usize,usize))->Option<(usize,usize)>{
+        Some((a.0.checked_add(b.0)?,a.1.checked_add(b.1)?))
+    }
+    fn count(t:&T)->Option<(usize,usize)>{
+        match t{
+            T::Scalar(_)|T::Var(_)=>Some((1,0)),
+            T::Product(fields)|T::Sum(fields)=>fields.values().try_fold((1,0),|a,b|add(a,count(b)?)),
+            T::Option(child)|T::Seq(child)|T::Set{element:child,..}|T::Bag{element:child,..}=>add((1,0),count(child)?),
+            T::Mu{body,..}=>add((1,1),count(body)?),
+            T::Map{key,value,..}=>add(add((1,0),count(key)?)?,count(value)?),
+        }
+    }
+    let(nodes,binders)=count(ty)?;
+    let bytes=std::alloc::Layout::array::<(kernel_schema::TypeVar,&T)>(binders).ok()?.size();
+    Some((nodes,binders,bytes))
+}
+
+pub(crate) fn cold_value_shape_matches_type1433(value:&Value,ty:&kernel_schema::TypeExpr,binders:usize,limit:usize)
+    ->Result<(bool,usize),RelQueryError>{
+    let budget=||RelQueryError::OccurrenceWorkBudgetExceeded1105;
+    let mut active=Vec::new();active.try_reserve_exact(binders).map_err(|_|budget())?;
+    let mut remaining=limit;
+    let mut refused=false;
+    let valid=value_shape_matches_type_inner(value,ty,&mut active,&mut ||{
+        if let Some(left)=remaining.checked_sub(1){remaining=left;true}else{refused=true;false}
+    });
+    if refused{return Err(budget());}
+    Ok((valid,limit-remaining))
 }
 
 pub(super) fn query_types_compatible(

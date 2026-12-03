@@ -1,0 +1,70 @@
+base-hot.report
+total runtime: 15.81s.
+calls to allocation functions: 3171230 (200558/s)
+temporary memory allocations: 219100 (13856/s)
+peak heap memory consumption: 10.27M
+peak RSS (including heaptrack overhead): 105.33M
+total memory leaked: 964B
+
+
+final-hot.report
+total runtime: 21.70s.
+calls to allocation functions: 3171215 (146138/s)
+temporary memory allocations: 219103 (10096/s)
+peak heap memory consumption: 10.27M
+peak RSS (including heaptrack overhead): 109.20M
+total memory leaked: 964B
+
+
+h-hot.report
+total runtime: 17.82s.
+calls to allocation functions: 3171215 (177938/s)
+temporary memory allocations: 219103 (12293/s)
+peak heap memory consumption: 10.27M
+peak RSS (including heaptrack overhead): 109.20M
+total memory leaked: 964B
+
+
+base-hot.strace
+  4.20    0.020080           9      2198           fdatasync
+  0.42    0.002026          17       115           fsync
+
+final-hot.strace
+  5.84    0.016351           7      2198           fdatasync
+  0.96    0.002700          23       115           fsync
+
+h-hot.strace
+  4.24    0.021486           9      2198           fdatasync
+  0.26    0.001300          11       115           fsync
+
+Profiler package SHA256 74ce93964ce3830164f2fad0c3eb8e6d7b0703df753684922361ade209de4e4f
+
+Binary hashes:
+0eb233dad41e777f439eede7e16666b1e0ef9aefa957c1238e989ad97a66adc2  /tmp/kp1117-e
+8430c1084e805bb1cf9bd7c76fbf63036c3d49a27884927b03194614fdfadf10  /tmp/kp1118-a
+2eaced9e0e9ab8ca9882286cbe5e4c1ea049519850740fadccffb22f8670c7ea  /tmp/kp1118-d
+aceff8d9c5829dce08da0b2b4211e88998d82257342da57a9319c513594981d7  /tmp/kp1118-e
+896a49f74fc229b238e72cd25cf3dc819d403f26d063235caf3713baebdabc0a  /tmp/kp1118-f
+a4d9d18f0355e8df62a98fbd249a6da9c6032c4e8664761c95291d8fcad686f9  /tmp/kp1118-g
+43313a04b4d35d764389c5101d3fee9c60fa6d2d68179d925de87844a64ac693  /tmp/kp1118-h
+eb0c81dceb5eaecb376951460e1d1adddf06cd35e33413253764dd5c7865b757  /tmp/kp1118-i
+
+base-hot-print.exit: 0
+
+base-hot.exit: 0
+
+base-strace.exit: 0
+
+final-hot-print.exit: 0
+
+final-hot.exit: 0
+
+final-phases.exit: 0
+
+final-strace.exit: 0
+
+h-hot-print.exit: 0
+
+h-hot.exit: 0
+
+h-strace.exit: 0

@@ -1,0 +1,908 @@
+--- a/PASS653_START_HERE.md
++++ b/PASS653_START_HERE.md
+@@ -1,3 +1,7 @@
++# CFMD PASS653 — CONT1111: factorized Group/Join and restricted Text Query lease
++
++Main 6/7; B0/1; B00–B12 0/13 B07 FAIL B10 OPEN 11 PARTIAL. No gate promotion. Existing ordered graph absorbs grouped Count over JoinEq and safe Bag projections; exact class mass and first-pair witness, no intermediate pair rows. Independent cold evaluator folds the same algebra with separate ephemeral buckets. Restricted Text lease charges canonical encoded output before/after payload, conservatively bounded before bootstrap; not actual dirty-page/latency proof. See actual campaign statuses. General reference/compound types, mixed commit, complete crash and bounded pause OPEN. Evidence: docs/status/pass653/evidence/cont1111/. Deferred consuming batch preserved.
++
+ # CFMD PASS653 — CONT1110: sparse historical order in durable Carrier
+ 
+ Main 6/7; B0/1; B00–B12 0/13 B07 FAIL B10 OPEN 11 PARTIAL. No gate promotion. Source-issued immediate predecessor + explicit marker on relation deletions in the existing WAL; native and archived Physical/B1 replay validate it. Sparse historical predecessor forest restores exact order without rebuilding historical Physical/B1 or renumbering handles; monotone collapse tested. Graph preview binds enriched canonical descriptor, retry checks submitted intent. General types, keyed factorization, mixed lease, full recertification and bounded pause OPEN. Evidence: docs/status/pass653/evidence/cont1110/. Deferred consuming batch preserved.
+--- a/crates/cfmd/tests/cont1086_online_migration.rs
++++ b/crates/cfmd/tests/cont1086_online_migration.rs
+@@ -321,6 +321,7 @@
+ fn cont1107_public_nonlinear_query_concurrent_cutover() {
+     const JOIN: RelationId = RelationId::new(1107_001);
+     const UNION: RelationId = RelationId::new(1107_002);
++    const GROUP: RelationId = RelationId::new(1111_001);
+     let mut all_pre_cutover = 0usize;
+     for (mode, (storage,encryption)) in [(Storage::Directory,Encryption::None),(Storage::SingleFile,Encryption::None),(Storage::SingleFile,Encryption::aes256_gcm_siv(EncryptionKey::from_bytes([107;32]).unwrap()))].into_iter().enumerate() {
+         for workers in [1usize,4,16] {
+@@ -328,14 +329,15 @@
+             let seed:Vec<i64>=(0..4096).collect();let right:Vec<i64>=(0..16).collect();publish(&db,1,R,&seed,&[]);publish(&db,2,S,&right,&[]);
+             let target=Schema::builder().revisions(2,1).equivalence(EQ,PrimitiveEquivalence::I64Exact)
+                 .relation(RelationSchema::bag(R,[Type::i64()],[EQ])).relation(RelationSchema::bag(S,[Type::i64()],[EQ]))
+-                .relation(RelationSchema::bag(JOIN,[Type::i64(),Type::i64()],[EQ,EQ])).relation(RelationSchema::bag(UNION,[Type::i64()],[EQ])).build().unwrap();
+-            let model=MigrationModel::new(1107,target).relation(MigrationRelationRule::Query{target:JOIN,query:Query::scan(R).join_eq(Query::scan(S),0,0,EQ)}).relation(MigrationRelationRule::Query{target:UNION,query:Query::scan(R).union(Query::scan(S))});
++                .relation(RelationSchema::bag(JOIN,[Type::i64(),Type::i64()],[EQ,EQ])).relation(RelationSchema::bag(UNION,[Type::i64()],[EQ])).relation(RelationSchema::set(GROUP,[Type::i64(),Type::i64(),Type::i64()],[EQ,EQ,EQ])).build().unwrap();
++            let model=MigrationModel::new(1107,target).relation(MigrationRelationRule::Query{target:JOIN,query:Query::scan(R).join_eq(Query::scan(S),0,0,EQ)}).relation(MigrationRelationRule::Query{target:UNION,query:Query::scan(R).union(Query::scan(S))}).relation(MigrationRelationRule::Query{target:GROUP,query:Query::scan(R).join_eq(Query::scan(S),0,0,EQ).project([1,0]).group_count([0,1],[EQ,EQ],EQ)});
+             let prepared=db.prepare_migration(&model).unwrap();let pinned=db.snapshot().unwrap();let barrier=std::sync::Arc::new(std::sync::Barrier::new(workers+1));let mut threads=Vec::new();
+             for worker in 0..workers {let db=db.clone();let barrier=barrier.clone();threads.push(std::thread::spawn(move||{barrier.wait();let mut receipts=Vec::new();for step in 0..4usize{let key=((worker*4+step)%16) as i64;let tx=TransactionId::new((100+worker*4+step) as u128);let mut committed=false;for _ in 0..4096{let epoch=db.source_epoch466().unwrap();match db.commit_exact_source_native466(tx,&epoch,&[ExactRelationMutation{relation:R,inserted:vec![row(key)],removed:vec![]}]){Ok(CommitOutcome::Committed{revision})=>{receipts.push((revision,key));committed=true;break;},Err(e) if e.kind()==ErrorKind::StaleRevision=>continue,other=>panic!("nonlinear writer: {other:?}")}}assert!(committed);}receipts}));}
+             barrier.wait();let outcome=db.execute_migration_online(&prepared,TransactionId::new(3),MigrationHistoryPolicy::Forget,4);let mut receipts=Vec::new();for thread in threads{receipts.extend(thread.join().unwrap());}receipts.sort_by_key(|(revision,_)|revision.raw());let CommitOutcome::Committed{revision:cutover}=outcome.unwrap() else{panic!("expected cutover")};
+             let before:Vec<_>=receipts.iter().filter(|(revision,_)|*revision<cutover).map(|(_,key)|*key).collect();all_pre_cutover+=before.len();assert_eq!(receipts.len(),workers*4);assert!(receipts.iter().all(|(rev,_)|*rev!=cutover));
+             let expected_r:Vec<_>=seed.iter().copied().chain(receipts.iter().map(|(_,v)|*v)).map(row).collect();let expected_union:Vec<_>=seed.iter().copied().chain(before.iter().copied()).chain(right.iter().copied()).map(row).collect();let expected_join:Vec<_>=right.iter().copied().chain(before.iter().copied()).map(|v|vec![Value::I64(v),Value::I64(v)]).collect();
+-            let verify=|db:&Database|{let after=db.snapshot().unwrap();assert_eq!(after.schema_revision(),2);assert_eq!(after.execute(&Query::scan(R)).unwrap().rows(),expected_r.as_slice());assert_eq!(after.execute(&Query::scan(UNION)).unwrap().rows(),expected_union.as_slice());assert_eq!(after.execute(&Query::scan(JOIN)).unwrap().rows(),expected_join.as_slice());};verify(&db);assert_eq!(pinned.schema_revision(),1);assert_eq!(pinned.execute(&Query::scan(R)).unwrap().rows().len(),4096);assert!(matches!(db.execute_migration_online(&prepared,TransactionId::new(3),MigrationHistoryPolicy::Forget,4).unwrap(),CommitOutcome::AlreadyCommitted{revision} if revision==cutover));drop(pinned);drop(db);
++            let expected_group=(0..16i64).map(|k|vec![Value::I64(k),Value::I64(k),Value::I64(1+before.iter().filter(|&&v|v==k).count() as i64)]).collect::<Vec<_>>();
++            let verify=|db:&Database|{let after=db.snapshot().unwrap();assert_eq!(after.schema_revision(),2);assert_eq!(after.execute(&Query::scan(R)).unwrap().rows(),expected_r.as_slice());assert_eq!(after.execute(&Query::scan(UNION)).unwrap().rows(),expected_union.as_slice());assert_eq!(after.execute(&Query::scan(JOIN)).unwrap().rows(),expected_join.as_slice());assert_eq!(after.execute(&Query::scan(GROUP)).unwrap().rows(),expected_group.as_slice());};verify(&db);assert_eq!(pinned.schema_revision(),1);assert_eq!(pinned.execute(&Query::scan(R)).unwrap().rows().len(),4096);assert!(matches!(db.execute_migration_online(&prepared,TransactionId::new(3),MigrationHistoryPolicy::Forget,4).unwrap(),CommitOutcome::AlreadyCommitted{revision} if revision==cutover));drop(pinned);drop(db);
+             let cold=Database::builder(&path).storage(storage).encryption(encryption.clone()).open().unwrap();verify(&cold);
+             let historic=cold.snapshot().unwrap().revision();
+             let removed=expected_union.iter().filter(|r| **r==row(0)||**r==row(4095)).map(|r|match r[0]{Value::I64(v)=>v,_=>unreachable!()}).collect::<Vec<_>>();
+--- a/crates/kernel-plan/src/direct_relation_root.rs
++++ b/crates/kernel-plan/src/direct_relation_root.rs
+@@ -79,6 +79,7 @@
+     effect: kernel_semantics::CarrierCommitEffect,
+     edits: BTreeMap<SemanticId, (OrderedOccurrenceGraph1105, Vec<kernel_query::OccurrenceChange1105>)>,
+     work: usize,
++    text_bytes1111: BTreeMap<SemanticId,u64>,
+ }
+ #[derive(Debug)]
+ pub(crate) struct OrderedQueryLeaseStep1107 {
+@@ -97,6 +98,7 @@
+ impl OrderedQueryLeaseStep1107 {
+     pub(crate) fn work(&self) -> usize { self.preview.work }
+     pub(crate) fn output(&self, relation: SemanticId) -> usize { self.preview.edits.get(&relation).map_or(0, |(_, delta)| delta.len()) }
++    pub(crate) fn text_bytes1111(&self,relation:SemanticId)->u64{self.preview.text_bytes1111.get(&relation).copied().unwrap_or(0)}
+ }
+ impl OrderedQueryLeaseReplay1107 {
+     pub(crate) fn cursor(&self) -> RevisionId { self.cursor }
+@@ -109,13 +111,24 @@
+         }
+         let mut work = OccurrenceWork1105::new(limit);
+         let mut edits = BTreeMap::new();
++        let mut text_bytes1111=BTreeMap::new();
+         for (&relation, (deps, graph)) in &self.graphs {
+             let changes = ordered_query_effect_changes1107(effect, deps)?;
+             if changes.is_empty() { continue; }
+             let (next, delta) = graph.advance(&changes, registry, &mut work)?;
++            let mut bytes=0u64;
++            for entry in delta.iter().flat_map(|d|d.before.iter().chain(d.after.iter())){
++                for value in entry.row.iter(){
++                    if let kernel_model::Value::Text(text)=value{
++                        let n=kernel_durability::checkpoint_text_encoded_len(text).map_err(|_|PhysicalExecutionError::InvalidRevisionTransition)?;
++                        bytes=bytes.checked_add(u64::try_from(n).map_err(|_|PhysicalExecutionError::InvalidRevisionTransition)?).ok_or(PhysicalExecutionError::InvalidRevisionTransition)?;
++                    }
++                }
++            }
++            if bytes!=0{text_bytes1111.insert(relation,bytes);}
+             edits.insert(relation, (next, delta));
+         }
+-        Ok(Arc::new(OrderedQueryLeasePreview1107 { semantic: self.semantic, effect: effect.clone(), edits, work: work.used() }))
++        Ok(Arc::new(OrderedQueryLeasePreview1107 { semantic: self.semantic, effect: effect.clone(), edits, work: work.used(), text_bytes1111 }))
+     }
+     pub(crate) fn preview(&self, record: &kernel_durability::DurableRevisionEffectRecord,
+         registry: &SemanticRegistry, limit: usize) -> Result<Arc<OrderedQueryLeaseStep1107>, PhysicalExecutionError> {
+--- a/crates/kernel-plan/src/runtime_impl/durable/admission1090.rs
++++ b/crates/kernel-plan/src/runtime_impl/durable/admission1090.rs
+@@ -36,24 +36,34 @@
+ /// state is being built. Cardinalities advance only with the durable receipt.
+ /// No second occurrence graph or speculative source publication is retained.
+ #[derive(Debug)]
++struct NonlinearTargetPlan1111 {
++    relation: SemanticId,
++    plan: kernel_query::OccurrenceAdmissionPlan1107,
++    width: usize,
++    text_columns: usize,
++}
++#[derive(Debug)]
+ struct NonlinearAdmission1107 {
+     revision: RevisionId,
+     counts: BTreeMap<SemanticId, usize>,
+-    plans: Arc<Vec<(SemanticId, kernel_query::OccurrenceAdmissionPlan1107, usize)>>,
++    plans: Arc<Vec<NonlinearTargetPlan1111>>,
+     graph_work_left: usize,
++    // Monotone upper bound on a canonical encoded source Text cell. Initial
++    // bound uses existing immutable physical checkpoint size, without scans.
++    source_cell_bytes1111: Option<u64>,
+     registry: kernel_semantics::SemanticRegistry,
+     exact: Option<crate::direct_relation_root::OrderedQueryLeaseReplay1107>,
+ }
+ /// Immutable source-bound preview pin; neither owns the admission lane nor
+ /// reserves credits. The plan Arc is a unique lease identity, not a digest.
+ struct FiniteQueryPreviewPin1107 {
+-    plans: Arc<Vec<(SemanticId, kernel_query::OccurrenceAdmissionPlan1107, usize)>>,
++    plans: Arc<Vec<NonlinearTargetPlan1111>>,
+     graph: crate::direct_relation_root::OrderedQueryLeaseReplay1107,
+     registry: kernel_semantics::SemanticRegistry,
+     limit: usize,
+ }
+ struct PreparedFiniteQueryPreview1107 {
+-    plans: Arc<Vec<(SemanticId, kernel_query::OccurrenceAdmissionPlan1107, usize)>>,
++    plans: Arc<Vec<NonlinearTargetPlan1111>>,
+     revision: RevisionId,
+     transition: Option<Arc<crate::direct_relation_root::OrderedQueryLeasePreview1107>>,
+ }
+@@ -68,6 +78,7 @@
+     revision: RevisionId,
+     counts: BTreeMap<SemanticId, usize>,
+     graph_work: usize,
++    source_cell_bytes1111: Option<u64>,
+     step: Option<Arc<crate::direct_relation_root::OrderedQueryLeaseStep1107>>,
+ }
+ impl NonlinearAdmission1107 {
+@@ -101,29 +112,42 @@
+             (Some(_), None) => return None,
+             (None, _) => None,
+         };
++        // Canonical source record contains both preimage and new Carrier
++        // rows using the same Value codec; no cell can exceed its wire size.
++        let source_cell_bytes1111=self.source_cell_bytes1111.map(|old|old.max(cost.bytes));
+         let mut graph_work = step.as_ref().map_or(0, |step| step.work());
+-        for (relation, plan, width) in self.plans.iter() {
+-            let output = if let Some(step) = &step { step.output(*relation) } else {
+-                let bound = plan.bound(&upper, &changes).ok()?;
++        for target in self.plans.iter() {
++            let output = if let Some(step) = &step { step.output(target.relation) } else {
++                let bound = target.plan.bound(&upper, &changes).ok()?;
+                 graph_work = graph_work.checked_add(bound.work)?;
+                 bound.output
+             };
+             // Reserve separate logical mutation/order/placement coordinates
+-            // and a fixed-width row payload envelope. These are NOT actual
+-            // dirty-page bytes, allocator peaks or an fsync latency bound.
++            // and a row payload envelope. For Text, exact preview counts
++            // the encoded before/after cells outside FIFO. Before bootstrap
++            // the physical byte bound covers all source-derived cells,
++            // including projections which duplicate the same input column.
++            // Not actual dirty pages, heap bytes or an fsync latency bound.
+             cost.coordinates = cost.coordinates.checked_add(output.checked_mul(4)?)?;
+-            let row_bytes = width.checked_mul(32)?.checked_add(128)?;
+-            cost.bytes = cost.bytes.checked_add(u64::try_from(output.checked_mul(row_bytes)?).ok()?)?;
++            let row_bytes = target.width.checked_mul(32)?.checked_add(128)?;
++            let fixed_bytes = u64::try_from(output.checked_mul(row_bytes)?).ok()?;
++            let text_bytes=if target.text_columns==0||output==0{0}else if let Some(step)=&step{
++                step.text_bytes1111(target.relation)
++            }else{
++                source_cell_bytes1111?.checked_mul(u64::try_from(target.text_columns).ok()?)?.checked_mul(2)?.checked_mul(u64::try_from(output).ok()?)?
++            };
++            cost.bytes = cost.bytes.checked_add(fixed_bytes)?.checked_add(text_bytes)?;
+             cost.work = cost.work.checked_add(output.checked_mul(4)?)?;
+         }
+         if graph_work > self.graph_work_left { return None; }
+         cost.work = cost.work.checked_add(graph_work)?;
+-        Some((cost, NonlinearCharge1107 { revision: record.target_revision, counts, graph_work, step }))
++        Some((cost, NonlinearCharge1107 { revision: record.target_revision, counts, graph_work, source_cell_bytes1111, step }))
+     }
+     fn commit(&mut self, charge: NonlinearCharge1107) {
+         self.revision = charge.revision;
+         self.counts = charge.counts;
+         self.graph_work_left -= charge.graph_work;
++        self.source_cell_bytes1111 = charge.source_cell_bytes1111;
+         if let Some(step) = charge.step { self.exact.as_mut().expect("ready lease graph").commit(step); }
+     }
+ }
+--- a/crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs
++++ b/crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs
+@@ -3613,13 +3613,26 @@
+                 && schema.relations().all(|relation| relation.columns.iter()
+                     .all(|column| matches!(column, kernel_schema::TypeExpr::Scalar(
+                         kernel_schema::ScalarType::Unit | kernel_schema::ScalarType::Bool |
+-                        kernel_schema::ScalarType::I64 | kernel_schema::ScalarType::F64))))
++                        kernel_schema::ScalarType::I64 | kernel_schema::ScalarType::F64 | kernel_schema::ScalarType::Text))))
+         };
+         if !(source.root().durable_physical_artifact_specs().iter().all(|a| matches!(a, DurablePhysicalArtifactSpec::RelationLayout { .. }))
+             && scalar(&source.source_semantic_context460().schema)
+             && scalar(&program.target().schema)
+             && program.field_rewrites().is_empty()) { return None; }
+         let Ok(transport) = program.verify(source.source_semantic_context460(), registry) else { return None; };
++        let text_columns=|relation:&kernel_schema::RelationDef|relation.columns.iter().filter(|ty|matches!(ty,kernel_schema::TypeExpr::Scalar(kernel_schema::ScalarType::Text))).count();
++        let variable=transport.source().schema.relations().any(|r|text_columns(r)!=0)||transport.target().schema.relations().any(|r|text_columns(r)!=0);
++        // Restrict this extension to source-derived scalar Text Query and
++        // unchanged passthrough leaves. Other rewrite classes can synthesize
++        // variable-size payloads and need their own exact transfer contract.
++        if variable && !source.root().materializations().is_empty(){return None;}
++        let mut source_cell_bytes1111=variable.then_some(0u64);
++        if let Some(bound)=source_cell_bytes1111.as_mut(){
++            for def in transport.source().schema.relations().filter(|r|text_columns(r)!=0){
++                let bytes=source.root().physical.relation(def.id)?.checkpoint_physical_len177().ok()?;
++                *bound=(*bound).max(u64::try_from(bytes).ok()?);
++            }
++        }
+         // Only the existing source-bound I64 AntiJoin/Count pair has a
+         // factorized output owner and an exact target-support retry. Generic
+         // materializations and eager output paths remain outside this class.
+@@ -3661,10 +3674,10 @@
+                     if !eqs.iter().all(|id| registry.compile_equivalence(transport.source(), *id).ok()
+                         .zip(registry.compile_equivalence(transport.target(), *id).ok()).is_some_and(|(a,b)| a == b)) { return None; }
+                 }
+-                kernel_transport::MigrationRelationSlice::RowLocal { .. } => {},
++                kernel_transport::MigrationRelationSlice::RowLocal { .. } => {if variable{return None;}},
+                 kernel_transport::MigrationRelationSlice::Query { source_relations, .. } => {
+                     if !source.root().materializations().is_empty() { return None; }
+-                    if transport.bag_occurrence_query1104(definition.id).is_some() { continue; }
++                    if transport.bag_occurrence_query1104(definition.id).is_some() { if variable{return None;} continue; }
+                     let expr = transport.query_expression1105(definition.id)?;
+                     let compiled = kernel_query::RelDifferentialProgram::compile(expr, transport.source(), registry).ok()?;
+                     let mut local = BTreeMap::new();
+@@ -3677,13 +3690,14 @@
+                     // of input cardinalities. Bootstrap scans are still capped.
+                     if local.values().fold(0usize, |a,b| a.saturating_add(*b)) > 1_048_576 { return None; }
+                     let bound = kernel_query::OccurrenceAdmissionPlan1107::compile(&compiled).ok()??;
+-                    plans.push((definition.id, bound, definition.columns.len()));
++                    plans.push(NonlinearTargetPlan1111{relation:definition.id,plan:bound,width:definition.columns.len(),text_columns:text_columns(definition)});
+                 }
+             }
+         }
++        if variable&&plans.is_empty(){return None;}
+         Some(if plans.is_empty() { None } else { Some(NonlinearAdmission1107 {
+             revision: source.revision_id(), counts, plans: Arc::new(plans), graph_work_left: 65_536,
+-            registry: registry.clone(), exact: None,
++            source_cell_bytes1111, registry: registry.clone(), exact: None,
+         }) })
+     }
+ 
+@@ -3732,6 +3746,13 @@
+         self.durability.lane1098().lease.as_ref().map(|l| {
+             let c = l.remaining; (c.records,c.coordinates,c.bytes,c.work)
+         })
++    }
++    #[cfg(test)]
++    pub(crate) fn test_source_wire1111(&self,source:RevisionId,target:RevisionId)->u64{
++        let store=self.durability.lock_supported1098().unwrap();
++        let records=store.watch_forward_page934(source,target,1).unwrap().unwrap();
++        assert_eq!(records.len(),1);assert_eq!(records[0].target_revision,target);
++        records[0].canonical_wire_len1090().unwrap()
+     }
+     #[cfg(test)]
+     pub(crate) fn test_nonlinear_lease1107(&self) -> Option<(RevisionId, usize, bool)> {
+--- a/crates/kernel-plan/src/test_parts/segment_07.rs
++++ b/crates/kernel-plan/src/test_parts/segment_07.rs
+@@ -23490,17 +23490,24 @@
+ 
+ #[test]
+ fn cont1108_factorized_count_join_durable() {
++    cont1108_factorized_count_join_durable_case(&[]);
++}
++#[test]
++fn cont1111_factorized_group_join_durable() {
++    for cols in [&[0usize][..],&[1usize][..],&[1usize,0][..]]{cont1108_factorized_count_join_durable_case(cols);}
++}
++fn cont1108_factorized_count_join_durable_case(group_columns:&[usize]) {
+     for mode in 0..3_u64 {
+         let (context, registry, left, right, eq) = two_relation_context();
+         let base = 1_128_000 + mode*100;
+         let out = sid(base+50);
+         let join = RelExpr::JoinEq { left:Box::new(RelExpr::Scan(left)), right:Box::new(RelExpr::Scan(right)), left_column:0, right_column:0, equivalence:eq };
+-        let expr = RelExpr::Group { input:Box::new(join), group_columns:vec![], group_equivalences:vec![], aggregate:kernel_query::AggregateSpec::Count { result_equivalence:eq } };
++        let expr = RelExpr::Group { input:Box::new(join), group_columns:group_columns.to_vec(), group_equivalences:vec![eq;group_columns.len()], aggregate:kernel_query::AggregateSpec::Count { result_equivalence:eq } };
+         let ty=expr.typecheck(&context,&registry).unwrap();
+         let mut target=context.clone();target.schema=Schema::new(SchemaRevisionId::new(base+50));
+         target.schema.define_relation(RelationDef{id:out,columns:ty.columns,semantics:ty.semantics}).unwrap();
+         let program=kernel_transport::SchemaMigrationProgram::new(target.clone(),vec![],vec![kernel_transport::MigrationRelationRewrite::Query(kernel_transport::RelationRewrite{target_relation:out,transform:expr.clone()})]);
+-        let dir=durable_test_dir(&format!("cont1108-count-join-{mode}"));
++        let dir=durable_test_dir(&format!("cont1108-count-join-{mode}-{group_columns:?}"));
+         let file=if mode==0{dir.clone()}else{dir.with_extension("cfmd")};
+         let encryption=if mode==2{kernel_durability::StorageEncryption::aes256_gcm_siv(kernel_durability::StorageEncryptionKey::try_new([0x68;32]).unwrap())}else{kernel_durability::StorageEncryption::None};
+         let storage=RuntimeStorageOptions::new(if mode==0{RuntimeDurabilityBackend::Directory}else{RuntimeDurabilityBackend::SingleFile}).with_encryption(encryption.clone());
+@@ -23511,18 +23518,19 @@
+         let bundle=RuntimeRevisionBundle::build(revision,physical,layouts,&[],&registry).unwrap();
+         let full=DurableRuntime::create_with_storage_options(bundle,&file,&registry,&storage).unwrap();full.checkpoint().unwrap();let native=full.into_rowless_authority().unwrap();
+         let complement=DurableMigrationComplement::from_capsule(kernel_lens::ComplementCapsule{source_schema:context.schema.revision,target_schema:target.schema.revision,lens_spec:kernel_lens::LensSpecId(sid(base+51)),semantic_pins:kernel_lens::SemanticManifestId(sid(base+52)),encoding_version:1,complement:Value::Unit},kernel_lens::ComplementRetention::Forever);
++        let expected_row=|count:usize|{let mut row=Vec::new();for _ in group_columns{row.push(Value::I64(7));}row.push(Value::I64(count as i64));vec![row]};
+         let mut seen=0;let mut work=0;let mut handle=None;
+         native.test_migrate_schema_progress1091(ClientTransactionId::new(u128::from(base+60)),&context,&program,&complement,2,|attempt,candidate|{
+             seen+=1;
+             let leaf=candidate.target.physical_direct_root().relation(out).unwrap();
+-            let expected=vec![vec![Value::I64((n*(n+attempt)) as i64)]];
++            let expected=expected_row(n*(n+attempt));
+             assert_eq!(leaf.ordered().unwrap().into_iter().map(|(_,r)|r).collect::<Vec<_>>(),expected);
+             let h=leaf.occurrence().occurrence_handles_in_logical_order()[0];
+             if attempt==0{
+                 handle=Some(h);
+                 let before=native.test_nonlinear_lease1107().unwrap();assert!(before.2);
+                 assert!(matches!(cont1108_exact_insert(&native,&context,&registry,left,RevisionId::new(base),u128::from(base+61),7,||{}).unwrap(),DurableRuntimeCommitOutcome::Committed(_)));
+-                work=before.1-native.test_nonlinear_lease1107().unwrap().1;assert!(work>0&&work<32);
++                work=before.1-native.test_nonlinear_lease1107().unwrap().1;assert!(work>0&&work<64);
+             }else{
+                 assert_eq!(attempt,1);assert_eq!(Some(h),handle);
+                 let pinned=candidate.source.physical_root_for_test588();let reader=PinnedDirectRelationRead::bind(&pinned,pinned.revision()).unwrap();
+@@ -23532,12 +23540,118 @@
+         let open=||if mode==0{DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_rowless_authority(&file).unwrap()}else{DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_single_file_rowless_authority558(&file,&encryption).unwrap()};
+         let verify=|rt:&DurableRuntime<kernel_revision::RowlessRevisionCandidate>|{
+             let head=rt.snapshot().unwrap();assert_eq!(head.revision_id(),RevisionId::new(base+2));
+-            assert_eq!(head.physical_direct_root().relation(out).unwrap().ordered().unwrap().into_iter().map(|(_,r)|r).collect::<Vec<_>>(),vec![vec![Value::I64((n*(n+1)) as i64)]]);
++            assert_eq!(head.physical_direct_root().relation(out).unwrap().ordered().unwrap().into_iter().map(|(_,r)|r).collect::<Vec<_>>(),expected_row(n*(n+1)));
+             cont1089_verify_semantic_oracle(head.root(),&registry);
+         };
+         let cold=open();verify(&cold);cold.checkpoint_rowless458().unwrap();cold.compact_obsolete_generations_rowless456().unwrap();drop(cold);let cold=open();verify(&cold);drop(cold);
+         if mode==0{std::fs::remove_dir_all(&file).unwrap()}else{std::fs::remove_file(&file).unwrap()};
+-        println!("CONT1108_COUNT_JOIN_DURABLE,{mode},pairs={},edit_units={work},cold_compact,PASS",n*(n+1));
++        println!("CONT1111_COUNT_JOIN_DURABLE,{mode},group={group_columns:?},pairs={},edit_units={work},cold_compact,PASS",n*(n+1));
++    }
++}
++
++#[test]
++fn cont1111_text_query_bootstrap_and_exact_payload() {
++    for mode in 0..3_u64 {
++        let (context,registry,left,right,_)=two_text_relation_context(false);
++        let base=1_131_000+mode*100;let out=sid(base+50);
++        let expr=RelExpr::Union{left:Box::new(RelExpr::Scan(left)),right:Box::new(RelExpr::Scan(right))};
++        let ty=expr.typecheck(&context,&registry).unwrap();let mut target=context.clone();target.schema=Schema::new(SchemaRevisionId::new(base+50));
++        target.schema.define_relation(RelationDef{id:out,columns:ty.columns,semantics:ty.semantics}).unwrap();
++        let program=kernel_transport::SchemaMigrationProgram::new(target.clone(),vec![],vec![kernel_transport::MigrationRelationRewrite::Query(kernel_transport::RelationRewrite{target_relation:out,transform:expr.clone()})]);
++        let dir=durable_test_dir(&format!("cont1111-text-bootstrap-{mode}"));let file=if mode==0{dir.clone()}else{dir.with_extension("cfmd")};
++        let encryption=if mode==2{kernel_durability::StorageEncryption::aes256_gcm_siv(kernel_durability::StorageEncryptionKey::try_new([0x73;32]).unwrap())}else{kernel_durability::StorageEncryption::None};
++        let storage=RuntimeStorageOptions::new(if mode==0{RuntimeDurabilityBackend::Directory}else{RuntimeDurabilityBackend::SingleFile}).with_encryption(encryption.clone());
++        let row=|text:&str|vec![Value::Text(text.into())];
++        let mut model=kernel_model::FiniteModel::default();let mut physical=PhysicalStore::default();let mut layouts=BTreeMap::new();
++        for (relation,rows) in [(left,vec![row("Left")]),(right,vec![row("Right")])]{model.relations.insert(relation,rows.clone());physical.install(relation,LayoutBinding::RECOVERY_ROW_STORE,NativeRelation::row_store(rows)).unwrap();layouts.insert(relation,LayoutBinding::RECOVERY_ROW_STORE);}
++        let revision=kernel_revision::Revision::build(RevisionId::new(base),&context,&registry,kernel_model::DatabaseState{model,..Default::default()}).unwrap();let bundle=RuntimeRevisionBundle::build(revision,physical,layouts,&[],&registry).unwrap();
++        let full=DurableRuntime::create_with_storage_options(bundle,&file,&registry,&storage).unwrap();full.checkpoint().unwrap();let native=full.into_rowless_authority().unwrap();let pinned=native.snapshot().unwrap();
++        let initial_bound=[left,right].into_iter().map(|r|pinned.physical_direct_root().relation(r).unwrap().checkpoint_physical_len177().unwrap() as u64).max().unwrap();
++        let complement=DurableMigrationComplement::from_capsule(kernel_lens::ComplementCapsule{source_schema:context.schema.revision,target_schema:target.schema.revision,lens_spec:kernel_lens::LensSpecId(sid(base+51)),semantic_pins:kernel_lens::SemanticManifestId(sid(base+52)),encoding_version:1,complement:Value::Unit},kernel_lens::ComplementRetention::Forever);
++        let boot=row(&"X".repeat(2048));let exact=row(&"z".repeat(8192));let updated=row(&"u".repeat(4096));
++        let boot_spend=std::cell::Cell::new(0u64);let mut exact_spend=0;let mut update_spend=0;let mut attempts=0;let mut expected=Vec::new();
++        native.test_migrate_schema_progress1107(ClientTransactionId::new(u128::from(base+60)),&context,&program,&complement,||{
++            assert!(!native.test_nonlinear_lease1107().unwrap().2);
++            let before=native.test_lease_remaining1098().unwrap();
++            let effect=native.issue_source_issued_finite_effect657(RevisionId::new(base),RevisionId::new(base+1),&[crate::SourceIssuedFiniteRelationEdit657{relation:left,removed:vec![],updated:vec![],created:vec![boot.clone()]}]).unwrap();
++            assert!(matches!(native.commit_source_issued_finite655(ClientTransactionId::new(u128::from(base+61)),&effect).unwrap(),DurableRuntimeCommitOutcome::Committed(_)));
++            let after=native.test_lease_remaining1098().unwrap();assert_eq!(after.0,before.0-1);assert!(!native.test_nonlinear_lease1107().unwrap().2);
++            let wire=native.test_source_wire1111(RevisionId::new(base),RevisionId::new(base+1));
++            boot_spend.set(before.2-after.2);assert_eq!(boot_spend.get(),wire+160+2*initial_bound.max(wire));
++        },|attempt,candidate|{
++            attempts+=1;assert!(native.test_nonlinear_lease1107().unwrap().2);
++            let source=candidate.source.physical_root_for_test588();let reader=PinnedDirectRelationRead::bind(&source,source.revision()).unwrap();
++            expected=expr.evaluate(&reader,&context,&registry).unwrap().into_rows();assert_eq!(candidate.target.physical_direct_root().relation(out).unwrap().ordered().unwrap().into_iter().map(|(_,r)|r).collect::<Vec<_>>(),expected);
++            if attempt==0 {
++                let before=native.test_lease_remaining1098().unwrap();
++                let delta=RelationDelta{inserted:vec![exact.clone()],removed:vec![],result_type:RelExpr::Scan(right).typecheck(&context,&registry).unwrap()};
++                let id=ClientTransactionId::new(u128::from(base+62));
++                let commit=||native.test_commit_exact_prepared1108(id,RevisionId::new(base+1),context.revision(),&[RevisionRelationMutation{relation:right,delta:&delta,object_field_writes:&[],authorization:kernel_durability::DurableRelationAuthorization::default()}],&DurableModelDelta::default(),||{});
++                assert!(matches!(commit().unwrap(),DurableRuntimeCommitOutcome::Committed(_)));
++                let after=native.test_lease_remaining1098().unwrap();let wire=native.test_source_wire1111(RevisionId::new(base+1),RevisionId::new(base+2));
++                exact_spend=before.2-after.2;
++                assert_eq!(exact_spend,wire+160+kernel_durability::checkpoint_value_encoded_len(&exact[0]).unwrap() as u64);
++                assert_eq!(after.0,before.0-1);assert!(matches!(commit().unwrap(),DurableRuntimeCommitOutcome::AlreadyCommitted{..}));assert_eq!(native.test_lease_remaining1098(),Some(after));
++                let latest=native.snapshot().unwrap();
++                assert_eq!(latest.revision_id(),RevisionId::new(base+2));
++                let left_leaf=latest.physical_direct_root().relation(left).unwrap();
++                let old=left_leaf.occurrence().occurrence_handle_at_position(0).unwrap();
++                let remove=left_leaf.occurrence().occurrence_handle_at_position(1).unwrap();
++                let effect=native.issue_source_issued_finite_effect657(RevisionId::new(base+2),RevisionId::new(base+3),&[crate::SourceIssuedFiniteRelationEdit657{relation:left,removed:vec![(remove,boot.clone())],updated:vec![(old,row("Left"),updated.clone())],created:vec![]}]).unwrap();
++                let tx=ClientTransactionId::new(u128::from(base+63));
++                assert!(matches!(native.commit_source_issued_finite655(tx,&effect).unwrap(),DurableRuntimeCommitOutcome::Committed(_)));
++                let after_update=native.test_lease_remaining1098().unwrap();
++                let wire=native.test_source_wire1111(RevisionId::new(base+2),RevisionId::new(base+3));
++                update_spend=after.2-after_update.2;
++                let encoded=|r:&[Value]|kernel_durability::checkpoint_value_encoded_len(&r[0]).unwrap() as u64;
++                assert_eq!(update_spend,wire+2*160+encoded(&row("Left"))+encoded(&boot)+encoded(&updated));
++                assert_eq!(after_update.0,after.0-1);assert!(matches!(native.commit_source_issued_finite655(tx,&effect).unwrap(),DurableRuntimeCommitOutcome::AlreadyCommitted{..}));assert_eq!(native.test_lease_remaining1098(),Some(after_update));
++            }else{assert_eq!(attempt,1);assert_eq!(candidate.source.revision_id(),RevisionId::new(base+3));}
++        }).unwrap();assert_eq!(attempts,2);assert_eq!(expected,vec![updated,row("Right"),exact]);drop(pinned);drop(native);
++        let open=||if mode==0{DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_rowless_authority(&file).unwrap()}else{DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_single_file_rowless_authority558(&file,&encryption).unwrap()};
++        let verify=|rt:&DurableRuntime<kernel_revision::RowlessRevisionCandidate>|{let head=rt.snapshot().unwrap();assert_eq!(head.revision_id(),RevisionId::new(base+4));assert_eq!(head.physical_direct_root().relation(out).unwrap().ordered().unwrap().into_iter().map(|(_,r)|r).collect::<Vec<_>>(),expected);cont1089_verify_semantic_oracle(head.root(),&registry);};
++        let cold=open();verify(&cold);cold.checkpoint_rowless458().unwrap();cold.compact_obsolete_generations_rowless456().unwrap();drop(cold);let cold=open();verify(&cold);drop(cold);
++        if mode==0{std::fs::remove_dir_all(&file).unwrap()}else{std::fs::remove_file(&file).unwrap()};println!("CONT1111_TEXT_BOOTSTRAP,{mode},boot_bytes={},exact_bytes={exact_spend},update_delete_bytes={update_spend},cold_compact,PASS",boot_spend.get());
++    }
++}
++
++#[test]
++fn cont1111_text_payload_fanout_parks() {
++    for mode in 0..3_u64 {
++        let (mut context,mut registry,left,right,eq)=two_relation_context();let base=1_132_000+mode*100;let out=sid(base+50);let text_eq=sid(base+10);
++        context.environment.pin_module(text_eq,registry.install_equivalence(EquivalenceModule::TextExact));
++        let mut schema=Schema::new(context.schema.revision);schema.define_relation(context.schema.relation(left).unwrap().clone()).unwrap();schema.define_relation(RelationDef{id:right,columns:vec![TypeExpr::Scalar(ScalarType::I64),TypeExpr::Scalar(ScalarType::Text)],semantics:RelationSemantics::Bag{column_equivalences:vec![eq,text_eq]}}).unwrap();context.schema=schema;
++        let join=RelExpr::JoinEq{left:Box::new(RelExpr::Scan(left)),right:Box::new(RelExpr::Scan(right)),left_column:0,right_column:0,equivalence:eq};
++        let expr=RelExpr::Project{input:Box::new(join),columns:vec![2,2]};let ty=expr.typecheck(&context,&registry).unwrap();
++        let mut target=context.clone();target.schema=Schema::new(SchemaRevisionId::new(base+50));target.schema.define_relation(RelationDef{id:out,columns:ty.columns,semantics:ty.semantics}).unwrap();
++        let program=kernel_transport::SchemaMigrationProgram::new(target.clone(),vec![],vec![kernel_transport::MigrationRelationRewrite::Query(kernel_transport::RelationRewrite{target_relation:out,transform:expr})]);
++        let dir=durable_test_dir(&format!("cont1111-text-fanout-{mode}"));let file=if mode==0{dir.clone()}else{dir.with_extension("cfmd")};let encryption=if mode==2{kernel_durability::StorageEncryption::aes256_gcm_siv(kernel_durability::StorageEncryptionKey::try_new([0x74;32]).unwrap())}else{kernel_durability::StorageEncryption::None};
++        let storage=RuntimeStorageOptions::new(if mode==0{RuntimeDurabilityBackend::Directory}else{RuntimeDurabilityBackend::SingleFile}).with_encryption(encryption.clone());
++        let small=Value::Text("short".into());let big=Value::Text("q".repeat(512*1024).into());let n=9usize;
++        let mut right_rows=vec![vec![Value::I64(1),small.clone()]];right_rows.extend((0..n).map(|_|vec![Value::I64(7),big.clone()]));
++        let mut model=kernel_model::FiniteModel::default();let mut physical=PhysicalStore::default();let mut layouts=BTreeMap::new();
++        for (relation,rows) in [(left,vec![vec![Value::I64(1)]]),(right,right_rows)]{model.relations.insert(relation,rows.clone());physical.install(relation,LayoutBinding::RECOVERY_ROW_STORE,NativeRelation::row_store(rows)).unwrap();layouts.insert(relation,LayoutBinding::RECOVERY_ROW_STORE);}
++        let revision=kernel_revision::Revision::build(RevisionId::new(base),&context,&registry,kernel_model::DatabaseState{model,..Default::default()}).unwrap();let bundle=RuntimeRevisionBundle::build(revision,physical,layouts,&[],&registry).unwrap();
++        let full=DurableRuntime::create_with_storage_options(bundle,&file,&registry,&storage).unwrap();full.checkpoint().unwrap();let native=Arc::new(full.into_rowless_authority().unwrap());
++        let complement=DurableMigrationComplement::from_capsule(kernel_lens::ComplementCapsule{source_schema:context.schema.revision,target_schema:target.schema.revision,lens_spec:kernel_lens::LensSpecId(sid(base+51)),semantic_pins:kernel_lens::SemanticManifestId(sid(base+52)),encoding_version:1,complement:Value::Unit},kernel_lens::ComplementRetention::Forever);
++        let expected=vec![small.clone(),small.clone()];let mut worker=None;let mut attempts=0;
++        native.test_migrate_schema_progress1091(ClientTransactionId::new(u128::from(base+60)),&context,&program,&complement,2,|attempt,candidate|{
++            attempts+=1;assert!(native.test_nonlinear_lease1107().unwrap().2);
++            assert_eq!(candidate.target.physical_direct_root().relation(out).unwrap().ordered().unwrap().into_iter().map(|(_,r)|r).collect::<Vec<_>>(),vec![expected.clone();attempt+1]);
++            if attempt==0{
++                let before=native.test_lease_remaining1098().unwrap();
++                assert!(matches!(cont1108_exact_insert(&native,&context,&registry,left,RevisionId::new(base),u128::from(base+61),1,||{}).unwrap(),DurableRuntimeCommitOutcome::Committed(_)));
++                let after=native.test_lease_remaining1098().unwrap();let wire=native.test_source_wire1111(RevisionId::new(base),RevisionId::new(base+1));assert_eq!(before.2-after.2,wire+192+2*kernel_durability::checkpoint_value_encoded_len(&small).unwrap() as u64);
++                let graph=native.test_nonlinear_lease1107();let rt=Arc::clone(&native);let ctx=context.clone();let reg=registry.clone();
++                worker=Some(std::thread::spawn(move||cont1108_exact_insert(&rt,&ctx,&reg,left,RevisionId::new(base+1),u128::from(base+62),7,||{})));
++                let until=std::time::Instant::now()+std::time::Duration::from_secs(30);
++                while !native.test_lease_parked1098(){assert!(std::time::Instant::now()<until,"text payload writer did not park");std::thread::yield_now();}
++                assert_eq!(native.test_durable_queue_depth1091(),1);assert_eq!(native.test_lease_remaining1098(),Some(after));assert_eq!(native.test_nonlinear_lease1107(),graph);assert_eq!(native.snapshot().unwrap().revision_id(),RevisionId::new(base+1));
++            }else{assert_eq!(attempt,1);assert_eq!(candidate.source.revision_id(),RevisionId::new(base+1));}
++        }).unwrap();assert_eq!(attempts,2);assert!(worker.unwrap().join().unwrap().is_err());drop(native);
++        let cold=if mode==0{DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_rowless_authority(&file).unwrap()}else{DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_single_file_rowless_authority558(&file,&encryption).unwrap()};
++        let head=cold.snapshot().unwrap();assert_eq!(head.revision_id(),RevisionId::new(base+2));assert_eq!(head.physical_direct_root().relation(out).unwrap().ordered().unwrap().into_iter().map(|(_,r)|r).collect::<Vec<_>>(),vec![expected;2]);cont1089_verify_semantic_oracle(head.root(),&registry);drop(head);drop(cold);
++        if mode==0{std::fs::remove_dir_all(&file).unwrap()}else{std::fs::remove_file(&file).unwrap()};println!("CONT1111_TEXT_FANOUT,{mode},output={n},payload_bytes={},parked,cold,PASS",n*2*kernel_durability::checkpoint_value_encoded_len(&big).unwrap());
+     }
+ }
+ 
+--- a/crates/kernel-query/src/differential_program/ordered_occurrence1105.rs
++++ b/crates/kernel-query/src/differential_program/ordered_occurrence1105.rs
+@@ -111,7 +111,7 @@
+     }
+ }
+ #[derive(Debug,Clone,Default)]
+-struct State{output:Output,left:Fibers,right:Fibers,sums:PersistentOrdMap<CanonicalRowKey,kernel_aggregate::ExactF64Sum>,ordered:Members,scan_frontier:usize,count_join:Option<Arc<CountJoinState1108>>}
++struct State{output:Output,left:Fibers,right:Fibers,sums:PersistentOrdMap<CanonicalRowKey,kernel_aggregate::ExactF64Sum>,ordered:Members,scan_frontier:usize,count_join:Option<Arc<CountJoinState1108>>,group_join:Option<Arc<GroupJoinState1111>>}
+ #[derive(Debug,Clone)]
+ enum Linear {Pass,Project(Vec<usize>),EqConst(usize,Value,SemanticId),EqColumns(usize,usize,SemanticId),OrderConst(usize,Value,SemanticId,OrderComparison)}
+ impl Linear {
+@@ -127,7 +127,7 @@
+     }
+ }
+ #[derive(Debug,Clone)]
+-enum Op {Scan(SemanticId),Linear(NodeId,Linear,Option<KeySpec>),Union(NodeId,NodeId,Option<KeySpec>),Join(NodeId,NodeId,KeySpec,KeySpec),CountJoin(NodeId,NodeId,KeySpec,KeySpec),Blocker(NodeId,NodeId,KeySpec,KeySpec,bool),Group(NodeId,Vec<usize>,KeySpec,AggregateSpec),Top(NodeId,usize,SemanticId,OrderDirection,usize)}
++enum Op {Scan(SemanticId),Linear(NodeId,Linear,Option<KeySpec>),Union(NodeId,NodeId,Option<KeySpec>),Join(NodeId,NodeId,KeySpec,KeySpec),CountJoin(NodeId,NodeId,KeySpec,KeySpec),GroupJoin(NodeId,NodeId,KeySpec,KeySpec,GroupJoinSpec1111),Blocker(NodeId,NodeId,KeySpec,KeySpec,bool),Group(NodeId,Vec<usize>,KeySpec,AggregateSpec),Top(NodeId,usize,SemanticId,OrderDirection,usize)}
+ fn lower(n:&RelDifferentialNode,id:NodeId,g:&PreparedRelGraph,ops:&mut BTreeMap<NodeId,Op>)->Result<bool,RelQueryError>{
+     let eqs=|i|g.result_type(i).map(|t|super::relation_column_equivalences(t).to_vec()).ok_or_else(invalid);
+     let set=|i|g.result_type(i).is_some_and(|t|matches!(t.semantics,RelationSemantics::Set{..}));
+@@ -148,11 +148,35 @@
+         RelDifferentialNode::Group{input,result_expr,..}=>{
+             let Some(c)=unary(input,ops)? else{return Ok(false)};
+             let RelExpr::Group{group_columns,group_equivalences,aggregate,..}=result_expr else{return Err(invalid())};
+-            if group_columns.is_empty() && matches!(aggregate,AggregateSpec::Count{..}) && g.user_count(c)==Some(1) {
+-                if let Some(Op::Join(a,b,lk,rk))=ops.get(&c).cloned() {
+-                    ops.remove(&c);
+-                    ops.insert(id,Op::CountJoin(a,b,lk,rk));
+-                    return Ok(true);
++            if matches!(aggregate,AggregateSpec::Count{..}) {
++                // Only remove single-consumer, cardinality-preserving Bag
++                // projections. Set projections are quotient barriers.
++                let mut child=c;
++                let mut columns=group_columns.clone();
++                let mut absorbed=Vec::new();
++                while g.user_count(child)==Some(1) {
++                    match ops.get(&child) {
++                        Some(Op::Linear(input,Linear::Project(projection),None))=>{
++                            columns=columns.iter().map(|&col|projection.get(col).copied().ok_or_else(invalid)).collect::<Result<_,_>>()?;
++                            absorbed.push(child);child=*input;
++                        }
++                        Some(Op::Linear(input,Linear::Pass,None))=>{absorbed.push(child);child=*input;}
++                        _=>break,
++                    }
++                }
++                if g.user_count(child)==Some(1) {
++                    if let Some(Op::Join(a,b,lk,rk))=ops.get(&child).cloned() {
++                        let width=g.result_type(a).ok_or_else(invalid)?.columns.len();
++                        ops.remove(&child);
++                        for n in absorbed {ops.remove(&n);}
++                        if columns.is_empty() {
++                            ops.insert(id,Op::CountJoin(a,b,lk,rk));
++                        }else{
++                            let spec=GroupJoinSpec1111::new(&columns,group_equivalences,width)?;
++                            ops.insert(id,Op::GroupJoin(a,b,lk,rk,spec));
++                        }
++                        return Ok(true);
++                    }
+                 }
+             }
+             Op::Group(c,group_columns.clone(),KeySpec::Group(group_columns.clone(),group_equivalences.clone()),aggregate.clone())
+@@ -219,6 +243,164 @@
+     let identity=share(Derivation1105::Class(node,CanonicalRowKey::default()));
+     Ok(BTreeMap::from([(identity.clone(),Some(Entry{identity,order:share(OccurrenceOrder1105::Global),row:share(vec![value])}))]))
+ }
++/// Join factors are partitioned by (join equality key, projected group key).
++/// A class pair contributes the product of its masses and one earliest-pair
++/// witness. Distinct join keys may contribute to the same output group.
++#[derive(Debug,Clone)]
++struct GroupJoinSpec1111 {
++    left_key:KeySpec, right_key:KeySpec,
++    left_columns:Vec<usize>,right_columns:Vec<usize>,
++    // The original order of projected columns, including repetitions.
++    output:Vec<(bool,usize)>,
++}
++impl GroupJoinSpec1111 {
++    fn new(cols:&[usize],eqs:&[SemanticId],left_width:usize)->Result<Self,RelQueryError>{
++        if cols.len()!=eqs.len(){return Err(invalid());}
++        let mut left_columns=Vec::new();let mut right_columns=Vec::new();
++        let mut left_eq=Vec::new();let mut right_eq=Vec::new();let mut output=Vec::new();
++        for (&col,&eq) in cols.iter().zip(eqs){
++            if col<left_width{output.push((true,left_columns.len()));left_columns.push(col);left_eq.push(eq);}
++            else{output.push((false,right_columns.len()));right_columns.push(col-left_width);right_eq.push(eq);}
++        }
++        Ok(Self{left_key:KeySpec::Group(left_columns.clone(),left_eq),right_key:KeySpec::Group(right_columns.clone(),right_eq),left_columns,right_columns,output})
++    }
++    fn combine_key(&self,left:&CanonicalRowKey,right:&CanonicalRowKey)->CanonicalRowKey{
++        self.output.iter().map(|&(l,i)|if l{left[i].clone()}else{right[i].clone()}).collect()
++    }
++    fn representative(&self,left:&Row,right:&Row)->Result<Row,RelQueryError>{
++        self.output.iter().map(|&(l,i)|if l{left.get(self.left_columns[i])}else{right.get(self.right_columns[i])}.cloned().ok_or_else(invalid)).collect()
++    }
++    fn mass_bound(&self,l:usize,r:usize)->usize{
++        if self.left_columns.is_empty(){r}else if self.right_columns.is_empty(){l}else{l.saturating_mul(r)}
++    }
++    fn visits_bound(&self,l:usize,r:usize,dl:usize,dr:usize)->usize{
++        // For an empty projected side there is exactly one subgroup per join
++        // key, and changing that side visits disjoint opposite fibers.
++        let left=if dl==0{0}else if self.left_columns.is_empty(){r.saturating_mul(2)}else if self.right_columns.is_empty(){dl.saturating_mul(4)}else{dl.saturating_mul(r).saturating_mul(4)};
++        let right=if dr==0{0}else if self.right_columns.is_empty(){l.saturating_mul(2)}else if self.left_columns.is_empty(){dr.saturating_mul(4)}else{dr.saturating_mul(l).saturating_mul(4)};
++        left.saturating_add(right)
++    }
++}
++type GroupBuckets1111=PersistentOrdMap<CanonicalRowKey,Members>;
++#[derive(Debug,Clone,Default)]
++struct JoinGroups1111(PersistentOrdMap<CanonicalRowKey,GroupBuckets1111>);
++impl JoinGroups1111 {
++    fn get(&self,join_key:&CanonicalRowKey,group_key:&CanonicalRowKey)->Option<&Members>{self.0.get(join_key)?.get(group_key)}
++    fn apply(&mut self,delta:&Delta,join_spec:&KeySpec,group_spec:&KeySpec,ctx:&SemanticContext,reg:&SemanticRegistry,work:&mut OccurrenceWork1105)->Result<Vec<(CanonicalRowKey,CanonicalRowKey),cfmd_allocator::MetadataAllocation>,RelQueryError>{
++        let mut touched=Vec::new_in(cfmd_allocator::MetadataAllocation);
++        for after in [false,true] {
++            for edit in delta {
++                let Some(e)=(if after{&edit.after}else{&edit.before}) else{continue};
++                work.charge(1)?;
++                let join_key=join_spec.key(&e.row,ctx,reg)?;
++                let group_key=group_spec.key(&e.row,ctx,reg)?;
++                if after {
++                    if !self.0.contains_key(&join_key){self.0.insert(join_key.clone(),GroupBuckets1111::default());}
++                    let groups=self.0.get_mut(&join_key).ok_or_else(invalid)?;
++                    if !groups.contains_key(&group_key){groups.insert(group_key.clone(),Members::default());}
++                    if groups.get_mut(&group_key).ok_or_else(invalid)?.insert(e.order.clone(),e.clone()).is_some(){return Err(invalid());}
++                }else{
++                    let groups=self.0.get_mut(&join_key).ok_or_else(invalid)?;
++                    let bucket=groups.get_mut(&group_key).ok_or_else(invalid)?;
++                    if bucket.remove(&e.order).as_ref()!=Some(e){return Err(invalid());}
++                    if bucket.is_empty(){groups.remove(&group_key);}
++                    if groups.is_empty(){self.0.remove(&join_key);}
++                }
++                touched.push((join_key,group_key));
++            }
++        }
++        touched.sort_unstable();touched.dedup();
++        Ok(touched)
++    }
++}
++#[derive(Debug,Clone,Default)]
++struct GroupMeasure1111 {
++    count:kernel_aggregate::ExactCount,
++    representatives:PersistentOrdMap<Order,Shared<Row>>,
++}
++#[derive(Debug,Clone,Default)]
++struct GroupJoinState1111 {
++    left:JoinGroups1111,right:JoinGroups1111,
++    groups:PersistentOrdMap<CanonicalRowKey,GroupMeasure1111>,
++}
++fn group_join1111(state:&mut GroupJoinState1111,node:NodeId,dl:&Delta,dr:&Delta,lk:&KeySpec,rk:&KeySpec,
++    spec:&GroupJoinSpec1111,ctx:&SemanticContext,reg:&SemanticRegistry,work:&mut OccurrenceWork1105)->Result<Desired,RelQueryError>{
++    let _phase=cfmd_allocator::AllocationPhase::start("query1111_group_join_fibers");
++    let old_left=state.left.clone();let old_right=state.right.clone();
++    let changed_left=state.left.apply(dl,lk,&spec.left_key,ctx,reg,work)?;
++    let changed_right=state.right.apply(dr,rk,&spec.right_key,ctx,reg,work)?;
++    let mut touched=Vec::new_in(cfmd_allocator::MetadataAllocation);
++    for (left,changes,old,new,opp_old,opp_new,columns) in [
++        (true,changed_left,&old_left,&state.left,&old_right,&state.right,&spec.left_columns),
++        (false,changed_right,&old_right,&state.right,&old_left,&state.left,&spec.right_columns),
++    ]{
++        for (join_key,group_key) in changes {
++            let old_bucket=old.get(&join_key,&group_key);let new_bucket=new.get(&join_key,&group_key);
++            // Only projected representative values, order and cardinality
++            // affect the group result. Other payload edits do not fan out.
++            let same=match (old_bucket,new_bucket){
++                (None,None)=>true,
++                (Some(a),Some(b)) if a.len()==b.len()=>{
++                    let (ao,ae)=a.iter().next().ok_or_else(invalid)?;let (bo,be)=b.iter().next().ok_or_else(invalid)?;
++                    ao==bo&&columns.iter().all(|&col|ae.row.get(col)==be.row.get(col))
++                }
++                _=>false,
++            };
++            if same{continue;}
++            for groups in [opp_old.0.get(&join_key),opp_new.0.get(&join_key)].into_iter().flatten(){
++                work.charge(groups.len())?;
++                for (key,_) in groups.iter(){
++                    let (l,r)=if left{(group_key.clone(),key.clone())}else{(key.clone(),group_key.clone())};
++                    touched.push((join_key.clone(),l,r));
++                }
++            }
++        }
++    }
++    touched.sort_unstable();touched.dedup();
++    let contribution=|left:&JoinGroups1111,right:&JoinGroups1111,j:&CanonicalRowKey,l:&CanonicalRowKey,r:&CanonicalRowKey|->Option<(u128,Order,Shared<Row>,Shared<Row>)>{
++        let a=left.get(j,l)?;let b=right.get(j,r)?;
++        let (ao,ae)=a.iter().next()?;let (bo,be)=b.iter().next()?;
++        Some((a.len() as u128*b.len() as u128,share(OccurrenceOrder1105::Pair(ao.clone(),bo.clone())),ae.row.clone(),be.row.clone()))
++    };
++    let mut changed_groups=Vec::new_in(cfmd_allocator::MetadataAllocation);
++    // Remove all old witnesses before inserting any new ones. A pair's
++    // representative may move between groups in the same transition.
++    for after in [false,true] {
++        for (j,l,r) in &touched {
++            work.charge(1)?;
++            let c=if after{contribution(&state.left,&state.right,j,l,r)}else{contribution(&old_left,&old_right,j,l,r)};
++            let Some((count,order,lrow,rrow))=c else{continue};
++            let key=spec.combine_key(l,r);
++            let representative=spec.representative(&lrow,&rrow)?;
++            if after {
++                if !state.groups.contains_key(&key){state.groups.insert(key.clone(),GroupMeasure1111::default());}
++                let group=state.groups.get_mut(&key).ok_or_else(invalid)?;
++                group.count.add_many(count);
++                if group.representatives.insert(order,share(representative)).is_some(){return Err(invalid());}
++            }else{
++                let group=state.groups.get_mut(&key).ok_or_else(invalid)?;
++                group.count.remove_many(count)?;
++                if group.representatives.remove(&order).as_deref()!=Some(&representative){return Err(invalid());}
++                if group.count.is_zero(){if !group.representatives.is_empty(){return Err(invalid());}state.groups.remove(&key);}
++            }
++            changed_groups.push(key);
++        }
++    }
++    changed_groups.sort_unstable();changed_groups.dedup();
++    let mut out=Desired::new();
++    for key in changed_groups {
++        work.charge(1)?;
++        let identity=share(Derivation1105::Class(node,key.clone()));
++        let after=if let Some(group)=state.groups.get(&key){
++            let (order,witness)=group.representatives.iter().next().ok_or_else(invalid)?;
++            let mut row=witness.as_ref().clone();
++            row.push(Value::I64(group.count.finish_i64()?));
++            Some(Entry{identity:identity.clone(),order:order.clone(),row:share(row)})
++        }else{None};
++        out.insert(identity,after);
++    }
++    Ok(out)
++}
+ fn cutoff(l:Option<&Members>,r:Option<&Members>,anti:bool)->Order{let n=r.map_or(0,Members::len);if n==0{return share(OccurrenceOrder1105::Minimum)}if anti{return share(OccurrenceOrder1105::Maximum)}l.and_then(|b|b.key_at_rank(n)).cloned().unwrap_or_else(||share(OccurrenceOrder1105::Maximum))}
+ fn blocker(state:&mut State,dl:&Delta,dr:&Delta,lk:&KeySpec,rk:&KeySpec,anti:bool,ctx:&SemanticContext,reg:&SemanticRegistry,work:&mut OccurrenceWork1105)->Result<Desired,RelQueryError>{
+     let oldl=state.left.clone();let oldr=state.right.clone();let mut keys=state.left.apply(dl,lk,ctx,reg,work)?;keys.extend(state.right.apply(dr,rk,ctx,reg,work)?);
+@@ -315,6 +497,11 @@
+                     let d=delta[a].saturating_add(delta[b]);
+                     let out=usize::from(d!=0);
+                     (1,out,d.saturating_mul(4).saturating_add(out))
++                }
++                Op::GroupJoin(a,b,_,_,spec) => {
++                    let d=delta[a].saturating_add(delta[b]);
++                    let visits=spec.visits_bound(mass[a],mass[b],delta[a],delta[b]);
++                    (spec.mass_bound(mass[a],mass[b]),visits,d.saturating_mul(2).saturating_add(visits.saturating_mul(5)))
+                 }
+                 Op::Blocker(a,b,..) => {
+                     let d = delta[a].saturating_add(delta[b]);
+@@ -365,6 +552,7 @@
+             Op::Union(a,b,..)=>{let n=mass[&a].saturating_add(mass[&b]);(n,n)},
+             Op::Join(a,b,..)=>(mass[&a].saturating_mul(mass[&b]),mass[&a].saturating_add(mass[&b])),
+             Op::CountJoin(a,b,..)=>(1,mass[&a].saturating_add(mass[&b])),
++            Op::GroupJoin(a,b,_,_,spec)=>(spec.mass_bound(mass[&a],mass[&b]),mass[&a].saturating_add(mass[&b]).saturating_add(spec.mass_bound(mass[&a],mass[&b]).saturating_mul(2))),
+             Op::Blocker(a,b,..)=>(mass[&a],mass[&a].saturating_add(mass[&b])),
+         };mass.insert(id,n);work=work.saturating_add(n.saturating_add(input).saturating_mul(8));}Ok(Some(work))
+     }
+@@ -424,6 +612,7 @@
+                 Op::Union(a,b,q)=>{let mut delta=Vec::new();for (child,side) in [(*a,false),(*b,true)]{for ch in deltas.get(&child).ok_or_else(invalid)?{work.charge(1)?;delta.push(OccurrenceChange1105{before:ch.before.as_ref().map(|e|branch(id,side,e)),after:ch.after.as_ref().map(|e|branch(id,side,e))});}}if let Some(spec)=q{quotient(&mut state,id,&delta,spec,ctx,reg,work)?}else{desires(&delta)}},
+                 Op::Join(a,b,lk,rk)=>join(&mut state,id,deltas.get(a).ok_or_else(invalid)?,deltas.get(b).ok_or_else(invalid)?,lk,rk,ctx,reg,work)?,
+                 Op::CountJoin(a,b,lk,rk)=>count_join1108(Arc::make_mut(state.count_join.get_or_insert_with(||share(Default::default()))),id,deltas.get(a).ok_or_else(invalid)?,deltas.get(b).ok_or_else(invalid)?,lk,rk,ctx,reg,work)?,
++                Op::GroupJoin(a,b,lk,rk,spec)=>group_join1111(Arc::make_mut(state.group_join.get_or_insert_with(||share(Default::default()))),id,deltas.get(a).ok_or_else(invalid)?,deltas.get(b).ok_or_else(invalid)?,lk,rk,spec,ctx,reg,work)?,
+                 Op::Blocker(a,b,lk,rk,anti)=>blocker(&mut state,deltas.get(a).ok_or_else(invalid)?,deltas.get(b).ok_or_else(invalid)?,lk,rk,*anti,ctx,reg,work)?,
+                 Op::Group(c,cols,spec,agg)=>group(&mut state,id,deltas.get(c).ok_or_else(invalid)?,cols,spec,agg,ctx,reg,work)?,
+                 Op::Top(c,col,ord,dir,k)=>top(&mut state,deltas.get(c).ok_or_else(invalid)?,*col,*ord,*dir,*k,ctx,reg,work)?,
+--- a/crates/kernel-query/src/parts/relational_tests.rs
++++ b/crates/kernel-query/src/parts/relational_tests.rs
+@@ -7214,12 +7214,12 @@
+         let group=|input:RelExpr,cols:Vec<usize>,eqs:Vec<SemanticId>|RelExpr::Group{input:Box::new(input),group_columns:cols,group_equivalences:eqs,aggregate:AggregateSpec::Count{result_equivalence:i64_eq}};
+         let top=|input:RelExpr,direction,k|RelExpr::TopKWithTies{input:Box::new(input),column:1,ordering,direction,k};
+         let projected=RelExpr::Project{input:Box::new(distinct.clone()),columns:vec![0]};
+-        let queries=[union.clone(),join.clone(),diff.clone(),anti.clone(),distinct.clone(),projected.clone(),group(union.clone(),vec![0],vec![text_eq]),group(join.clone(),vec![],vec![]),top(union.clone(),OrderDirection::Descending,3),top(diff.clone(),OrderDirection::Ascending,1),top(anti.clone(),OrderDirection::Ascending,0),RelExpr::PromoteToBag(Box::new(projected.clone())),RelExpr::Project{input:Box::new(RelExpr::FilterEqColumns{input:Box::new(join.clone()),left_column:1,right_column:3,equivalence:i64_eq}),columns:vec![0,3]},RelExpr::Union{left:Box::new(projected.clone()),right:Box::new(projected.clone())},RelExpr::Difference{left:Box::new(distinct.clone()),right:Box::new(RelExpr::Distinct{input:scan(right),column_equivalences:vec![text_eq,i64_eq]})},top(group(union.clone(),vec![0],vec![text_eq]),OrderDirection::Descending,2),RelExpr::FilterEqConst{input:Box::new(union.clone()),column:0,value:Value::Text("A".into()),equivalence:text_eq},RelExpr::FilterOrderConst{input:Box::new(join),column:3,value:Value::I64(2),ordering,comparison:OrderComparison::LessOrEqual}];
++        let queries=[union.clone(),join.clone(),diff.clone(),anti.clone(),distinct.clone(),projected.clone(),group(union.clone(),vec![0],vec![text_eq]),group(join.clone(),vec![],vec![]),group(join.clone(),vec![0],vec![text_eq]),group(join.clone(),vec![1],vec![i64_eq]),group(join.clone(),vec![2],vec![text_eq]),group(join.clone(),vec![3,2],vec![i64_eq,text_eq]),group(join.clone(),vec![3,1],vec![i64_eq,i64_eq]),group(join.clone(),vec![2,1,0],vec![text_eq,i64_eq,text_eq]),group(RelExpr::Project{input:Box::new(join.clone()),columns:vec![3,0,1]},vec![2,0],vec![i64_eq,i64_eq]),group(RelExpr::Project{input:Box::new(join.clone()),columns:vec![1]},vec![],vec![]),group(RelExpr::Distinct{input:Box::new(RelExpr::Project{input:Box::new(join.clone()),columns:vec![1]}),column_equivalences:vec![i64_eq]},vec![],vec![]),top(group(join.clone(),vec![3],vec![i64_eq]),OrderDirection::Descending,2),top(union.clone(),OrderDirection::Descending,3),top(diff.clone(),OrderDirection::Ascending,1),top(anti.clone(),OrderDirection::Ascending,0),RelExpr::PromoteToBag(Box::new(projected.clone())),RelExpr::Project{input:Box::new(RelExpr::FilterEqColumns{input:Box::new(join.clone()),left_column:1,right_column:3,equivalence:i64_eq}),columns:vec![0,3]},RelExpr::Union{left:Box::new(projected.clone()),right:Box::new(projected.clone())},RelExpr::Difference{left:Box::new(distinct.clone()),right:Box::new(RelExpr::Distinct{input:scan(right),column_equivalences:vec![text_eq,i64_eq]})},top(group(union.clone(),vec![0],vec![text_eq]),OrderDirection::Descending,2),RelExpr::FilterEqConst{input:Box::new(union.clone()),column:0,value:Value::Text("A".into()),equivalence:text_eq},RelExpr::FilterOrderConst{input:Box::new(join),column:3,value:Value::I64(2),ordering,comparison:OrderComparison::LessOrEqual}];
+         let row=|v:&str,n|vec![Value::Text(v.into()),Value::I64(n)];let handle=|slot|StableRowHandle{slot,generation:0};
+         let mut inputs=BTreeMap::from([(left,vec![(handle(0),row("A",1)),(handle(2),row("a",1)),(handle(5),row("B",2)),(handle(8),row("c",3))]),(right,vec![(handle(1),row("a",1)),(handle(4),row("C",2)),(handle(7),row("c",3))])]);
+         let plans=queries.iter().map(|expr|OccurrenceAdmissionPlan1107::compile(&RelDifferentialProgram::compile(expr,&context,&registry).unwrap()).unwrap().unwrap()).collect::<Vec<_>>();
+         let mut graphs=queries.iter().map(|expr|OrderedOccurrenceGraph1105::build(Arc::new(RelDifferentialProgram::compile(expr,&context,&registry).unwrap()),&inputs,&registry,&mut OccurrenceWork1105::new(100_000)).unwrap().unwrap()).collect::<Vec<_>>();
+-        let oracle=|graphs:&[OrderedOccurrenceGraph1105],inputs:&BTreeMap<SemanticId,Vec<(StableRowHandle,Row)>>|{let mut model=FiniteModel::default();for (rel,rows) in inputs{model.relations.insert(*rel,rows.iter().map(|(_,r)|r.clone()).collect::<Vec<_>>());}for (i,(expr,g)) in queries.iter().zip(graphs).enumerate(){let expected=expr.evaluate(&model,&context,&registry).unwrap().into_rows();let actual=g.occurrences().map(|e|e.row.as_ref().clone()).collect::<Vec<_>>();assert_eq!(actual,expected,"operator {i} {expr:?}");let mut ids=BTreeSet::new();for (rank,(h,e)) in g.placed_occurrences1106().enumerate(){assert_eq!(g.rank(&e.identity),Some(rank));assert!(h.slot<g.placement_frontier1106()&&ids.insert(h));}}};
++        let oracle=|graphs:&[OrderedOccurrenceGraph1105],inputs:&BTreeMap<SemanticId,Vec<(StableRowHandle,Row)>>|{let mut model=FiniteModel::default();for (rel,rows) in inputs{model.relations.insert(*rel,rows.iter().map(|(_,r)|r.clone()).collect::<Vec<_>>());}for (i,(expr,g)) in queries.iter().zip(graphs).enumerate(){let expected=expr.evaluate(&model,&context,&registry).unwrap().into_rows();if let RelExpr::Group{input,group_columns,group_equivalences,aggregate}=expr{let raw=input.evaluate(&model,&context,&registry).unwrap();assert_eq!(group_relation_value(raw,group_columns,group_equivalences,aggregate,&context,&registry).unwrap().into_rows(),expected,"cold factorization {i}");}let actual=g.occurrences().map(|e|e.row.as_ref().clone()).collect::<Vec<_>>();assert_eq!(actual,expected,"operator {i} {expr:?}");let mut ids=BTreeSet::new();for (rank,(h,e)) in g.placed_occurrences1106().enumerate(){assert_eq!(g.rank(&e.identity),Some(rank));assert!(h.slot<g.placement_frontier1106()&&ids.insert(h));}}};
+         oracle(&graphs,&inputs);
+         let mut seed=103u64;let mut frontier=20;
+         for _ in 0..70{let old=graphs.clone();let old_inputs=inputs.clone();let mut changes=BTreeMap::new();for rel in [left,right]{let entries=inputs.get_mut(&rel).unwrap();seed=seed.wrapping_mul(6364136223846793005).wrapping_add(1);let action=seed%3;let next=row(["a","A","b","B","c","C"][(seed>>12) as usize%6],((seed>>20)%4)as i64);let ch=if entries.is_empty()||action==0{let h=handle(frontier);frontier+=1;entries.push((h,next.clone()));ScanOccurrenceChange1105{handle:h,before:None,after:Some(next)}}else{let index=(seed>>8)as usize%entries.len();let(h,before)=entries[index].clone();if action==1{entries.remove(index);ScanOccurrenceChange1105{handle:h,before:Some(before),after:None}}else{entries[index].1=next.clone();ScanOccurrenceChange1105{handle:h,before:Some(before),after:Some(next)}}};changes.insert(rel,vec![ch]);}
+@@ -7228,7 +7228,7 @@
+             for (g,plan) in graphs.iter_mut().zip(&plans){let bound=plan.bound(&counts,&change_counts).unwrap();let mut work=OccurrenceWork1105::new(100_000);let (next,delta)=g.advance(&changes,&registry,&mut work).unwrap();assert!(work.used()<=bound.work,"work {} > {:?}",work.used(),bound);assert!(delta.len()<=bound.output,"delta {} > {:?}",delta.len(),bound);let old_frontier=g.placement_frontier1106();for (h,e) in next.placed_occurrences1106(){if let Some(before)=g.placed_handle1106(&e.identity){assert_eq!(h,before);}else{assert!(h.slot>=old_frontier);}}let mut reconstructed=g.occurrences().map(|e|(e.identity.clone(),e.clone())).collect::<BTreeMap<_,_>>();for d in delta{if let Some(before)=d.before{assert_eq!(reconstructed.remove(&before.identity),Some(before));}if let Some(after)=d.after{assert!(reconstructed.insert(after.identity.clone(),after).is_none());}}assert_eq!(reconstructed.len(),next.len());assert!(next.occurrences().all(|e|reconstructed.get(&e.identity)==Some(e)));*g=next;}
+             oracle(&graphs,&inputs);oracle(&old,&old_inputs);
+         }
+-        println!("CONT1105_ORDERED_GRAPH,18 expressions,70 two-source transitions,PASS");
++        println!("CONT1105_ORDERED_GRAPH,28 expressions,70 two-source transitions,PASS");
+     }
+ 
+     #[test]
+@@ -7263,6 +7263,66 @@
+         let empty=OrderedOccurrenceGraph1105::build(program,&BTreeMap::from([(left,vec![]),(right,vec![])]),&registry,&mut empty).unwrap().unwrap();
+         assert_eq!(total(&empty),Value::I64(0));
+         println!("CONT1108_COUNT_JOIN,{n},pairs={},bootstrap_units={},edit_units={},bound={},PASS",n*n,initial.used(),work.used(),bound.work);
++    }
++
++    #[test]
++    fn cont1111_group_join_factorized_work() {
++        let (context,registry,eq,left,right)=setup();
++        let i64_eq=SemanticId::new(101);
++        let n=4096usize;
++        let h=|slot|StableRowHandle{slot,generation:0};
++        let row=|s:&str,i:usize|vec![Value::Text(s.into()),Value::I64((i%16) as i64)];
++        for grouped_left in [true,false] {
++            let (grouped,opposite)=if grouped_left{(left,right)}else{(right,left)};
++            let join=RelExpr::JoinEq{left:Box::new(RelExpr::Scan(left)),right:Box::new(RelExpr::Scan(right)),left_column:0,right_column:0,equivalence:eq};
++            let expr=RelExpr::Group{input:Box::new(join),group_columns:vec![if grouped_left{1}else{3}],group_equivalences:vec![i64_eq],aggregate:AggregateSpec::Count{result_equivalence:i64_eq}};
++            let program=Arc::new(RelDifferentialProgram::compile(&expr,&context,&registry).unwrap());
++            let inputs=BTreeMap::from([(left,(0..n).map(|i|(h(i),row("A",i))).collect()),(right,(0..n).map(|i|(h(i),row("a",i))).collect())]);
++            let counts=BTreeMap::from([(left,n),(right,n)]);
++            let bound=OrderedOccurrenceGraph1105::initial_work_bound(&program,&counts).unwrap().unwrap();
++            assert!(bound<400_000);
++            let mut initial=OccurrenceWork1105::new(bound);
++            let graph=OrderedOccurrenceGraph1105::build(program.clone(),&inputs,&registry,&mut initial).unwrap().unwrap();
++            let rows=|g:&OrderedOccurrenceGraph1105|g.occurrences().map(|e|e.row.as_ref().clone()).collect::<Vec<_>>();
++            let expected=(0..16).map(|i|vec![Value::I64(i),Value::I64((n*n/16) as i64)]).collect::<Vec<_>>();
++            assert_eq!(rows(&graph),expected);
++            let plan=OccurrenceAdmissionPlan1107::compile(&program).unwrap().unwrap();
++            let edits=BTreeMap::from([(grouped,vec![ScanOccurrenceChange1105{handle:h(0),before:Some(row(if grouped_left{"A"}else{"a"},0)),after:None}]),(opposite,vec![ScanOccurrenceChange1105{handle:h(n),before:None,after:Some(row("A",0))}])]);
++            let bound=plan.bound(&BTreeMap::from([(grouped,n),(opposite,n+1)]),&BTreeMap::from([(grouped,1),(opposite,1)])).unwrap();
++            let mut work=OccurrenceWork1105::new(bound.work);
++            let (next,delta)=graph.advance(&edits,&registry,&mut work).unwrap();
++            let expected2=(1..=16).map(|i|vec![Value::I64((i%16) as i64),Value::I64(((n/16-usize::from(i==16))*(n+1)) as i64)]).collect::<Vec<_>>();
++            assert_eq!(rows(&next),expected2);
++            assert_eq!(rows(&graph),expected);
++            assert_eq!(delta.len(),16);assert!(work.used()<256);
++            for (handle,entry) in next.placed_occurrences1106(){assert_eq!(graph.placed_handle1106(&entry.identity),Some(handle));}
++            println!("CONT1111_GROUP_JOIN,side={grouped_left},pairs={},groups=16,bootstrap_units={},edit_units={},bound={},PASS",n*n,initial.used(),work.used(),bound.work);
++        }
++    }
++
++    #[test]
++    fn cont1111_two_sided_projected_group_join() {
++        let (context,registry,eq,left,right)=setup();let i64_eq=SemanticId::new(101);
++        let n=4096usize;let h=|slot|StableRowHandle{slot,generation:0};
++        let row=|s:&str,i:usize|vec![Value::Text(s.into()),Value::I64((i%16) as i64)];
++        let join=RelExpr::JoinEq{left:Box::new(RelExpr::Scan(left)),right:Box::new(RelExpr::Scan(right)),left_column:0,right_column:0,equivalence:eq};
++        let expr=RelExpr::Group{input:Box::new(RelExpr::Project{input:Box::new(join),columns:vec![3,1]}),group_columns:vec![0,1],group_equivalences:vec![i64_eq,i64_eq],aggregate:AggregateSpec::Count{result_equivalence:i64_eq}};
++        let program=Arc::new(RelDifferentialProgram::compile(&expr,&context,&registry).unwrap());
++        let inputs=BTreeMap::from([(left,(0..n).map(|i|(h(i),row("A",i))).collect()),(right,(0..n).map(|i|(h(i),row("a",i))).collect())]);
++        let mut initial=OccurrenceWork1105::new(100_000);
++        let graph=OrderedOccurrenceGraph1105::build(program.clone(),&inputs,&registry,&mut initial).unwrap().unwrap();
++        let expected=|updated:bool|(0..16).flat_map(|l|(0..16).map(move |r|vec![Value::I64(r as i64),Value::I64(l as i64),Value::I64(((n/16+usize::from(updated&&l==0))*(n/16)) as i64)])).collect::<Vec<_>>();
++        let rows=|g:&OrderedOccurrenceGraph1105|g.occurrences().map(|e|e.row.as_ref().clone()).collect::<Vec<_>>();
++        assert_eq!(rows(&graph),expected(false));
++        let mut model=FiniteModel::default();
++        for (relation,rows) in &inputs {model.relations.insert(*relation,rows.iter().map(|(_,row)|row.clone()).collect::<Vec<_>>());}
++        assert_eq!(expr.evaluate(&model,&context,&registry).unwrap().into_rows(),expected(false));
++        let mut work=OccurrenceWork1105::new(1024);
++        let (next,delta)=graph.advance(&BTreeMap::from([(left,vec![ScanOccurrenceChange1105{handle:h(n),before:None,after:Some(row("a",0))}])]),&registry,&mut work).unwrap();
++        assert_eq!(rows(&next),expected(true));assert_eq!(delta.len(),16);assert!(work.used()<256);
++        assert_eq!(rows(&graph),expected(false));
++        for (handle,entry) in next.placed_occurrences1106(){assert_eq!(graph.placed_handle1106(&entry.identity),Some(handle));}
++        println!("CONT1111_TWO_SIDED_GROUP,pairs={},groups=256,bootstrap_units={},edit_units={},PASS",n*n,initial.used(),work.used());
+     }
+ 
+     #[test]
+--- a/crates/kernel-query/src/rel_eval.rs
++++ b/crates/kernel-query/src/rel_eval.rs
+@@ -1880,6 +1880,13 @@
+                 });
+             }
+         }
++        if let AggregateSpec::Count { result_equivalence } = aggregate {
++            if let Some(result) = Self::eval_group_join1111(
++                input, group_columns, group_equivalences, *result_equivalence, eval,
++            )? {
++                return Ok(result);
++            }
++        }
+         let input_value = input.evaluate_unchecked(eval)?;
+         group_relation_value(
+             input_value,
+@@ -1889,6 +1896,116 @@
+             eval.semantic,
+             eval.registry,
+         )
++    }
++
++    fn eval_group_join1111(
++        mut input: &Self,
++        group_columns: &[usize],
++        group_equivalences: &[kernel_types::SemanticId],
++        result_equivalence: kernel_types::SemanticId,
++        eval: &RelEvalContext<'_>,
++    ) -> Result<Option<RelationValue>, RelQueryError> {
++        let mut columns = group_columns.to_vec();
++        loop {
++            match input {
++                Self::PromoteToBag(inner) => input = inner,
++                Self::Project { input: inner, columns: projection }
++                    if matches!(inner.typecheck(eval.semantic, eval.registry)?.semantics,
++                        kernel_schema::RelationSemantics::Bag { .. }) => {
++                    for column in &mut columns {
++                        *column = *projection.get(*column).ok_or(RelQueryError::ColumnOutOfBounds)?;
++                    }
++                    input = inner;
++                }
++                _ => break,
++            }
++        }
++        let Self::JoinEq { left, right, left_column, right_column, equivalence } = input else {
++            return Ok(None);
++        };
++        let _phase = cfmd_allocator::AllocationPhase::start("query1111_cold_group_join");
++        let width = left.typecheck(eval.semantic, eval.registry)?.columns.len();
++        let left_rows = left.evaluate_unchecked(eval)?.into_rows();
++        let right_rows = right.evaluate_unchecked(eval)?.into_rows();
++        type JoinKey = kernel_semantics::CanonicalEqKey;
++        type GroupFields = Vec<(usize, kernel_types::SemanticId)>;
++        let bucket = |rows: &Vec<Row>, column: usize| -> Result<BTreeMap<JoinKey, Vec<usize>>, RelQueryError> {
++            let mut buckets = BTreeMap::<JoinKey, Vec<usize>>::new();
++            for (ordinal, row) in rows.iter().enumerate() {
++                let value = row.get(column).ok_or(RelQueryError::ColumnOutOfBounds)?;
++                let key = eval.registry.canonical_equivalence_key(eval.semantic, *equivalence, value)?;
++                buckets.entry(key).or_default().push(ordinal);
++            }
++            Ok(buckets)
++        };
++        let right_buckets = bucket(&right_rows, *right_column)?;
++        let left_buckets = bucket(&left_rows, *left_column)?;
++        let mut left_fields = GroupFields::new();
++        let mut right_fields = GroupFields::new();
++        let mut layout = Vec::with_capacity(columns.len());
++        for (&column, &eq) in columns.iter().zip(group_equivalences) {
++            if column < width {
++                layout.push((true, left_fields.len()));
++                left_fields.push((column, eq));
++            } else {
++                layout.push((false, right_fields.len()));
++                right_fields.push((column - width, eq));
++            }
++        }
++        struct Class { first: usize, values: Row, count: u128 }
++        let partition = |rows: &[Row], ordinals: &[usize], fields: &GroupFields|
++            -> Result<BTreeMap<CanonicalRowKey, Class>, RelQueryError> {
++            let mut classes = BTreeMap::<CanonicalRowKey, Class>::new();
++            let eqs = fields.iter().map(|(_, eq)| *eq).collect::<Vec<_>>();
++            for &ordinal in ordinals {
++                let values = fields.iter().map(|(column, _)| {
++                    rows[ordinal].get(*column).cloned().ok_or(RelQueryError::ColumnOutOfBounds)
++                }).collect::<Result<Row, _>>()?;
++                let key = canonical_row_key(&values, &eqs, eval.semantic, eval.registry)?;
++                classes.entry(key).and_modify(|class| class.count += 1)
++                    .or_insert(Class { first: ordinal, values, count: 1 });
++            }
++            Ok(classes)
++        };
++        type FirstPair = (usize, usize);
++        let mut groups = BTreeMap::<CanonicalRowKey, (FirstPair, Row, kernel_aggregate::ExactCount)>::new();
++        for (join_key, left_ordinals) in left_buckets {
++            let Some(right_ordinals) = right_buckets.get(&join_key) else { continue; };
++            let l = partition(&left_rows, &left_ordinals, &left_fields)?;
++            let r = partition(&right_rows, right_ordinals, &right_fields)?;
++            for (lk, lc) in &l {
++                for (rk, rc) in &r {
++                    let key = CanonicalRowKey::try_from_iter(layout.iter().map(|&(is_left, i)| {
++                        Ok::<_, RelQueryError>(if is_left { lk[i].clone() } else { rk[i].clone() })
++                    }))?;
++                    let first = (lc.first, rc.first);
++                    let group = groups.entry(key).or_insert_with(|| {
++                        (first, layout.iter().map(|&(is_left, i)| {
++                            if is_left { lc.values[i].clone() } else { rc.values[i].clone() }
++                        }).collect(), kernel_aggregate::ExactCount::default())
++                    });
++                    if first < group.0 {
++                        group.0 = first;
++                        group.1 = layout.iter().map(|&(is_left, i)| {
++                            if is_left { lc.values[i].clone() } else { rc.values[i].clone() }
++                        }).collect();
++                    }
++                    group.2.add_many(lc.count * rc.count);
++                }
++            }
++        }
++        let mut groups = groups.into_values().collect::<Vec<_>>();
++        groups.sort_unstable_by_key(|group| group.0);
++        if groups.is_empty() && columns.is_empty() {
++            groups.push(((0, 0), Vec::new(), kernel_aggregate::ExactCount::default()));
++        }
++        let rows = groups.into_iter().map(|(_, mut row, count)| {
++            row.push(Value::I64(count.finish_i64()?));
++            Ok(row)
++        }).collect::<Result<Vec<_>, RelQueryError>>()?;
++        let mut column_equivalences = group_equivalences.to_vec();
++        column_equivalences.push(result_equivalence);
++        Ok(Some(RelationValue::Set { rows, column_equivalences }))
+     }
+ 
+     fn eval_distinct(

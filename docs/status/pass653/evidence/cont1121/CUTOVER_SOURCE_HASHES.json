@@ -1,0 +1,22 @@
+{
+  "crates/kernel-durability/src/descriptor/causal_checkpoint416.rs": {
+    "before": "e06eb57e4a0e20851e92c1b01ea4bcf17c7e0c1af14260af4cb54da540593f90",
+    "after": "1594417733103b2611d841f18df44b66fd0d8e2f901c5285ec35f7332d3c90ba"
+  },
+  "crates/kernel-plan/src/runtime_impl/owner_types.rs": {
+    "before": "c6e6b096b1e40722e9835f5db4b7808e79fc569c8e7aae0e67b6c519d1e0cffe",
+    "after": "9070c8bfa899384355014675eed0581fccfbfa79fdcb972a276a934756b89776"
+  },
+  "crates/kernel-plan/src/test_parts/segment_07.rs": {
+    "before": "6e97fd6f2f83c44ad4a93a978f191d5f1b8d4b66fd630c33e59ebe8d973023a8",
+    "after": "30819590ecd3f53d99bbc89532e56060b2d1affed2f9fe0979f00af2af791ed7"
+  },
+  "crates/kernel-query/src/carrier_observation.rs": {
+    "before": "3fa1a832d050092583c01d06ffc8acd12a2a10555ac3de9be5c05ca2857cb5ab",
+    "after": "645a796dde0d9ef2af2e421e8d191d6f603bc371e17cfc2789883c16c190516f"
+  },
+  "crates/kernel-query/src/factor_program/persistent_state.rs": {
+    "before": "6e3ceb31c39dfe0abf25195b542990b0832a587db8af53276cad1c3009e73ddd",
+    "after": "cf9221d86b9f72dacff0b2b8e709ed477be9eb26355fb4428f408f217eed14c5"
+  }
+}

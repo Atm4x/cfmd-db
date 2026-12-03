@@ -1,0 +1,506 @@
+{
+  "workspace_initial": {
+    "exit": 0,
+    "test_results": [],
+    "oracle": [],
+    "errors": [],
+    "tail": [
+      "   = note: `cargo::unused_dependencies` is set to `warn` by default",
+      "help: consider removing the dependency on `kernel-semantic-index`",
+      "warning: `kernel-query` (manifest) generated 1 warning",
+      "    Finished `dev` profile [unoptimized + debuginfo] target(s) in 31.17s"
+    ]
+  },
+  "build_a": {
+    "exit": 0,
+    "test_results": [],
+    "oracle": [],
+    "errors": [],
+    "tail": [
+      "",
+      "warning: `kernel-plan` (lib test) generated 83 warnings (run `cargo fix --lib -p kernel-plan --tests` to apply 36 suggestions)",
+      "    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 53s",
+      "  Executable unittests src/lib.rs (target/debug/build/kernel-plan/272ea45f64ed7617/out/kernel_plan-272ea45f64ed7617)"
+    ]
+  },
+  "build_b": {
+    "exit": 0,
+    "test_results": [],
+    "oracle": [],
+    "errors": [],
+    "tail": [
+      "",
+      "warning: `kernel-plan` (lib test) generated 83 warnings (run `cargo fix --lib -p kernel-plan --tests` to apply 36 suggestions)",
+      "    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 46s",
+      "  Executable unittests src/lib.rs (target/debug/build/kernel-plan/272ea45f64ed7617/out/kernel_plan-272ea45f64ed7617)"
+    ]
+  },
+  "build_c_type_fixture_failure": {
+    "exit": 101,
+    "test_results": [],
+    "oracle": [],
+    "errors": [
+      "error[E0308]: mismatched types",
+      "error: could not compile `kernel-plan` (lib test) due to 1 previous error; 38 warnings emitted"
+    ],
+    "tail": [
+      "",
+      "For more information about this error, try `rustc --explain E0308`.",
+      "warning: `kernel-plan` (lib test) generated 38 warnings",
+      "error: could not compile `kernel-plan` (lib test) due to 1 previous error; 38 warnings emitted"
+    ]
+  },
+  "build_d": {
+    "exit": 0,
+    "test_results": [],
+    "oracle": [],
+    "errors": [],
+    "tail": [
+      "",
+      "warning: `kernel-plan` (lib test) generated 83 warnings (run `cargo fix --lib -p kernel-plan --tests` to apply 36 suggestions)",
+      "    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 40s",
+      "  Executable unittests src/lib.rs (target/debug/build/kernel-plan/272ea45f64ed7617/out/kernel_plan-272ea45f64ed7617)"
+    ]
+  },
+  "build_e_final": {
+    "exit": 0,
+    "test_results": [],
+    "oracle": [],
+    "errors": [],
+    "tail": [
+      "",
+      "warning: `kernel-plan` (lib test) generated 83 warnings (run `cargo fix --lib -p kernel-plan --tests` to apply 36 suggestions)",
+      "    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 27s",
+      "  Executable unittests src/lib.rs (target/debug/build/kernel-plan/272ea45f64ed7617/out/kernel_plan-272ea45f64ed7617)"
+    ]
+  },
+  "filter_profiles_initial": {
+    "exit": 0,
+    "test_results": [
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1093 filtered out; finished in 22.24s",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1093 filtered out; finished in 64.02s"
+    ],
+    "oracle": [
+      "CONT1104_FILTERED_BAG,4096,0,true,PASS",
+      "CONT1104_FILTERED_BAG,4096,1,true,PASS",
+      "CONT1104_FILTERED_BAG,4096,2,true,PASS",
+      "CONT1104_FILTERED_BAG,32768,0,true,PASS"
+    ],
+    "errors": [],
+    "tail": [
+      "test tests::cont1104_filter_query_positive_credit_scale ... ok",
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1093 filtered out; finished in 64.02s",
+      ""
+    ],
+    "scale_exit": 0
+  },
+  "filter_crash_b": {
+    "exit": 0,
+    "test_results": [
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1095 filtered out; finished in 19.26s"
+    ],
+    "oracle": [
+      "CONT1104_FILTER_LEASE_CRASH,0,extent_reserved,PASS",
+      "CONT1104_FILTER_LEASE_CRASH,0,extent_partial,PASS",
+      "CONT1104_FILTER_LEASE_CRASH,0,extent_staged,PASS",
+      "CONT1104_FILTER_LEASE_CRASH,0,before_prepare,PASS",
+      "CONT1104_FILTER_LEASE_CRASH,0,after_prepare,PASS",
+      "CONT1104_FILTER_LEASE_CRASH,0,after_commit,PASS",
+      "CONT1104_FILTER_LEASE_CRASH,1,extent_reserved,PASS",
+      "CONT1104_FILTER_LEASE_CRASH,1,extent_partial,PASS",
+      "CONT1104_FILTER_LEASE_CRASH,1,extent_staged,PASS",
+      "CONT1104_FILTER_LEASE_CRASH,1,before_prepare,PASS",
+      "CONT1104_FILTER_LEASE_CRASH,1,after_prepare,PASS",
+      "CONT1104_FILTER_LEASE_CRASH,1,after_commit,PASS",
+      "CONT1104_FILTER_LEASE_CRASH,2,extent_reserved,PASS",
+      "CONT1104_FILTER_LEASE_CRASH,2,extent_partial,PASS",
+      "CONT1104_FILTER_LEASE_CRASH,2,extent_staged,PASS",
+      "CONT1104_FILTER_LEASE_CRASH,2,before_prepare,PASS",
+      "CONT1104_FILTER_LEASE_CRASH,2,after_prepare,PASS",
+      "CONT1104_FILTER_LEASE_CRASH,2,after_commit,PASS"
+    ],
+    "errors": [],
+    "tail": [
+      "test tests::cont1104_filter_lease_staging_wal_crash_all_profiles ... ok",
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1095 filtered out; finished in 19.26s",
+      ""
+    ]
+  },
+  "query_transport_final": {
+    "exit": 101,
+    "test_results": [
+      "test result: FAILED. 367 passed; 1 failed; 21 ignored; 0 measured; 0 filtered out; finished in 9.87s"
+    ],
+    "oracle": [],
+    "errors": [
+      "error: test failed, to rerun pass `-p kernel-query --lib`"
+    ],
+    "tail": [
+      "1593 |     struct StaticEncryptionProvider;",
+      "     |            ^^^^^^^^^^^^^^^^^^^^^^^^",
+      "",
+      "warning: `cfmd-runtime` (lib test) generated 94 warnings (37 duplicates) (run `cargo fix --lib -p cfmd-runtime --tests` to apply 33 suggestions)"
+    ]
+  },
+  "final_all_targets": {
+    "exit": null,
+    "note": "combined cargo log querytransport1104.log"
+  },
+  "profile_d_4096": {
+    "exit": 0,
+    "test_results": [
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1096 filtered out; finished in 20.06s"
+    ],
+    "oracle": [
+      "CONT1104_FILTERED_BAG,4096,0,true,PASS",
+      "CONT1104_FILTERED_BAG,4096,1,true,PASS",
+      "CONT1104_FILTERED_BAG,4096,2,true,PASS"
+    ],
+    "errors": [],
+    "tail": [
+      "test tests::cont1104_filter_query_positive_credit_all_profiles ... ok",
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1096 filtered out; finished in 20.06s",
+      ""
+    ]
+  },
+  "profile_d_32768": {
+    "exit": 0,
+    "test_results": [
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1096 filtered out; finished in 73.60s"
+    ],
+    "oracle": [
+      "CONT1104_FILTERED_BAG,32768,0,true,PASS"
+    ],
+    "errors": [],
+    "tail": [
+      "test tests::cont1104_filter_query_positive_credit_scale ... ok",
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1096 filtered out; finished in 73.60s",
+      ""
+    ]
+  },
+  "regression_b_migration": {
+    "exit": 0,
+    "test_results": [
+      "test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 1071 filtered out; finished in 2.64s"
+    ],
+    "oracle": [],
+    "errors": [],
+    "tail": [
+      "test tests::cont781_migration_anchored_archived_union_birth_issuer_roundtrip ... ok",
+      "",
+      "test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 1071 filtered out; finished in 2.64s",
+      ""
+    ]
+  },
+  "regression_b_rowlocal": {
+    "exit": 0,
+    "test_results": [
+      "test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 1082 filtered out; finished in 21.40s"
+    ],
+    "oracle": [],
+    "errors": [],
+    "tail": [
+      "test tests::cont725_mixed_operator_graph_then_query_then_rowlocal_retains_source_epochs ... ok",
+      "",
+      "test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 1082 filtered out; finished in 21.40s",
+      ""
+    ]
+  },
+  "regression_b_gamma": {
+    "exit": 0,
+    "test_results": [
+      "test result: ok. 86 passed; 0 failed; 9 ignored; 0 measured; 1001 filtered out; finished in 55.81s"
+    ],
+    "oracle": [],
+    "errors": [],
+    "tail": [
+      "test tests::cont1100_gamma_lease_staging_wal_crash_all_profiles ... ok",
+      "",
+      "test result: ok. 86 passed; 0 failed; 9 ignored; 0 measured; 1001 filtered out; finished in 55.81s",
+      ""
+    ]
+  },
+  "regression_b_inverse": {
+    "exit": 0,
+    "test_results": [
+      "test result: ok. 36 passed; 0 failed; 0 ignored; 0 measured; 1060 filtered out; finished in 3.99s"
+    ],
+    "oracle": [],
+    "errors": [],
+    "tail": [
+      "test tests::cont862_dual_signed_nonempty_mixed_inverse_fork_aes_plaintext_and_cold_open ... ok",
+      "",
+      "test result: ok. 36 passed; 0 failed; 0 ignored; 0 measured; 1060 filtered out; finished in 3.99s",
+      ""
+    ]
+  },
+  "regression_b_retention": {
+    "exit": 0,
+    "test_results": [
+      "test result: ok. 15 passed; 0 failed; 2 ignored; 0 measured; 1079 filtered out; finished in 0.26s"
+    ],
+    "oracle": [],
+    "errors": [],
+    "tail": [
+      "test tests::cont722_query_expiring_retention_remains_fail_closed_for_checkpoint ... ok",
+      "",
+      "test result: ok. 15 passed; 0 failed; 2 ignored; 0 measured; 1079 filtered out; finished in 0.26s",
+      ""
+    ]
+  },
+  "regression_b_checkpoint_compaction": {
+    "exit": 0,
+    "test_results": [
+      "test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 1089 filtered out; finished in 4.37s"
+    ],
+    "oracle": [],
+    "errors": [],
+    "tail": [
+      "test tests::cont723_joint_query_rowlocal_checkpoint_compaction_cold_provenance ... ok",
+      "",
+      "test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 1089 filtered out; finished in 4.37s",
+      ""
+    ]
+  },
+  "regression_b_cont1102": {
+    "exit": 0,
+    "test_results": [
+      "test result: ok. 5 passed; 0 failed; 1 ignored; 0 measured; 1090 filtered out; finished in 24.01s"
+    ],
+    "oracle": [],
+    "errors": [],
+    "tail": [
+      "test tests::cont1102_total_bag_query_positive_credit_all_profiles ... ok",
+      "",
+      "test result: ok. 5 passed; 0 failed; 1 ignored; 0 measured; 1090 filtered out; finished in 24.01s",
+      ""
+    ]
+  },
+  "final1104-migration": {
+    "exit": 0,
+    "test_results": [
+      "test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 1072 filtered out; finished in 3.79s"
+    ],
+    "oracle": [],
+    "errors": [],
+    "tail": [
+      "test tests::cont781_migration_anchored_archived_union_birth_issuer_roundtrip ... ok",
+      "",
+      "test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 1072 filtered out; finished in 3.79s",
+      ""
+    ]
+  },
+  "final1104-retention": {
+    "exit": 0,
+    "test_results": [
+      "test result: ok. 15 passed; 0 failed; 2 ignored; 0 measured; 1080 filtered out; finished in 0.31s"
+    ],
+    "oracle": [],
+    "errors": [],
+    "tail": [
+      "test tests::cont722_query_expiring_retention_remains_fail_closed_for_checkpoint ... ok",
+      "",
+      "test result: ok. 15 passed; 0 failed; 2 ignored; 0 measured; 1080 filtered out; finished in 0.31s",
+      ""
+    ]
+  },
+  "final1104-dependency": {
+    "exit": 0,
+    "test_results": [
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1096 filtered out; finished in 0.31s"
+    ],
+    "oracle": [
+      "CONT1104_ARBITRARY_QUERY,unchanged_dependencies,Join,PASS"
+    ],
+    "errors": [],
+    "tail": [
+      "test tests::cont1104_arbitrary_query_dependency_lift ... ok",
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1096 filtered out; finished in 0.31s",
+      ""
+    ]
+  },
+  "final1104-profiles": {
+    "exit": 0,
+    "test_results": [
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1096 filtered out; finished in 41.21s"
+    ],
+    "oracle": [
+      "CONT1104_FILTERED_BAG,4096,0,true,PASS",
+      "CONT1104_FILTERED_BAG,4096,1,true,PASS",
+      "CONT1104_FILTERED_BAG,4096,2,true,PASS"
+    ],
+    "errors": [],
+    "tail": [
+      "test tests::cont1104_filter_query_positive_credit_all_profiles ... ok",
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1096 filtered out; finished in 41.21s",
+      ""
+    ]
+  },
+  "final1104-scale": {
+    "exit": 0,
+    "test_results": [
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1096 filtered out; finished in 118.03s"
+    ],
+    "oracle": [
+      "CONT1104_FILTERED_BAG,32768,0,true,PASS"
+    ],
+    "errors": [],
+    "tail": [
+      "test tests::cont1104_filter_query_positive_credit_scale ... ok",
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1096 filtered out; finished in 118.03s",
+      ""
+    ]
+  },
+  "final1104-transport": {
+    "exit": 0,
+    "test_results": [
+      "test result: ok. 36 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s"
+    ],
+    "oracle": [],
+    "errors": [],
+    "tail": [
+      "test tests::typed_transport_rejects_transform_whose_output_type_disagrees_with_target ... ok",
+      "",
+      "test result: ok. 36 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s",
+      ""
+    ]
+  },
+  "final1104-crash": {
+    "exit": 0,
+    "test_results": [
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1096 filtered out; finished in 38.20s"
+    ],
+    "oracle": [
+      "CONT1104_FILTER_LEASE_CRASH,0,extent_reserved,PASS",
+      "CONT1104_FILTER_LEASE_CRASH,0,extent_partial,PASS",
+      "CONT1104_FILTER_LEASE_CRASH,0,extent_staged,PASS",
+      "CONT1104_FILTER_LEASE_CRASH,0,before_prepare,PASS",
+      "CONT1104_FILTER_LEASE_CRASH,0,after_prepare,PASS",
+      "CONT1104_FILTER_LEASE_CRASH,0,after_commit,PASS",
+      "CONT1104_FILTER_LEASE_CRASH,1,extent_reserved,PASS",
+      "CONT1104_FILTER_LEASE_CRASH,1,extent_partial,PASS",
+      "CONT1104_FILTER_LEASE_CRASH,1,extent_staged,PASS",
+      "CONT1104_FILTER_LEASE_CRASH,1,before_prepare,PASS",
+      "CONT1104_FILTER_LEASE_CRASH,1,after_prepare,PASS",
+      "CONT1104_FILTER_LEASE_CRASH,1,after_commit,PASS",
+      "CONT1104_FILTER_LEASE_CRASH,2,extent_reserved,PASS",
+      "CONT1104_FILTER_LEASE_CRASH,2,extent_partial,PASS",
+      "CONT1104_FILTER_LEASE_CRASH,2,extent_staged,PASS",
+      "CONT1104_FILTER_LEASE_CRASH,2,before_prepare,PASS",
+      "CONT1104_FILTER_LEASE_CRASH,2,after_prepare,PASS",
+      "CONT1104_FILTER_LEASE_CRASH,2,after_commit,PASS"
+    ],
+    "errors": [],
+    "tail": [
+      "test tests::cont1104_filter_lease_staging_wal_crash_all_profiles ... ok",
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1096 filtered out; finished in 38.20s",
+      ""
+    ]
+  },
+  "final1104-rowlocal": {
+    "exit": 0,
+    "test_results": [
+      "test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 1083 filtered out; finished in 36.83s"
+    ],
+    "oracle": [],
+    "errors": [],
+    "tail": [
+      "test tests::cont725_mixed_operator_graph_then_query_then_rowlocal_retains_source_epochs ... ok",
+      "",
+      "test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 1083 filtered out; finished in 36.83s",
+      ""
+    ]
+  },
+  "final1104-query-serial": {
+    "exit": 0,
+    "test_results": [
+      "test result: ok. 368 passed; 0 failed; 21 ignored; 0 measured; 0 filtered out; finished in 18.91s"
+    ],
+    "oracle": [],
+    "errors": [],
+    "tail": [
+      "test support_transition_law709::tests::cont709_nonmonotone_support_action_exhaustive_small_masses ... ok",
+      "",
+      "test result: ok. 368 passed; 0 failed; 21 ignored; 0 measured; 0 filtered out; finished in 18.91s",
+      ""
+    ]
+  },
+  "final1104-gamma": {
+    "exit": 0,
+    "test_results": [
+      "test result: ok. 86 passed; 0 failed; 9 ignored; 0 measured; 1002 filtered out; finished in 87.06s"
+    ],
+    "oracle": [],
+    "errors": [],
+    "tail": [
+      "test tests::cont1100_gamma_lease_staging_wal_crash_all_profiles ... ok",
+      "",
+      "test result: ok. 86 passed; 0 failed; 9 ignored; 0 measured; 1002 filtered out; finished in 87.06s",
+      ""
+    ]
+  },
+  "final1104-checkpoint_compaction": {
+    "exit": 0,
+    "test_results": [
+      "test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 1090 filtered out; finished in 7.54s"
+    ],
+    "oracle": [],
+    "errors": [],
+    "tail": [
+      "test tests::cont723_joint_query_rowlocal_checkpoint_compaction_cold_provenance ... ok",
+      "",
+      "test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 1090 filtered out; finished in 7.54s",
+      ""
+    ]
+  },
+  "final1104-cont1102": {
+    "exit": null,
+    "test_results": [],
+    "oracle": [],
+    "errors": [],
+    "tail": [
+      "",
+      "running 1 test",
+      "",
+      "running 1 test"
+    ]
+  },
+  "final1104-inverse": {
+    "exit": 0,
+    "test_results": [
+      "test result: ok. 36 passed; 0 failed; 0 ignored; 0 measured; 1061 filtered out; finished in 6.17s"
+    ],
+    "oracle": [],
+    "errors": [],
+    "tail": [
+      "test tests::cont862_dual_signed_nonempty_mixed_inverse_fork_aes_plaintext_and_cold_open ... ok",
+      "",
+      "test result: ok. 36 passed; 0 failed; 0 ignored; 0 measured; 1061 filtered out; finished in 6.17s",
+      ""
+    ]
+  },
+  "final1104-retries": {
+    "exit": 0,
+    "test_results": [
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1096 filtered out; finished in 0.49s"
+    ],
+    "oracle": [
+      "CONT1104_FILTERED_BAG,64,0,false,PASS"
+    ],
+    "errors": [],
+    "tail": [
+      "test tests::cont1104_filter_query_two_optimistic_retries ... ok",
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1096 filtered out; finished in 0.49s",
+      ""
+    ]
+  }
+}

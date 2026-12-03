@@ -10,7 +10,7 @@ use super::ReplicationAuthorityJournal;
 use crate::binary_codec::read_u32;
 use crate::replication::codec::FRAME_HEADER_LEN;
 use crate::runtime::{CodecError, DurabilityError};
-use crate::wal_frame::MAX_PAYLOAD_LEN;
+use crate::binary_codec::MAX_CANONICAL_PAYLOAD_LEN as MAX_PAYLOAD_LEN;
 
 const SEGMENT_DOMAIN: &[u8] = b"CFMD/replication-authority-segment/v2";
 const SEGMENT_MAGIC: [u8; 4] = *b"CFAS";

@@ -1,0 +1,97 @@
+CONT1115 Heaptrack:
+total runtime: 28.59s.
+calls to allocation functions: 3183752 (111366/s)
+temporary memory allocations: 217078 (7593/s)
+peak heap memory consumption: 10.27M
+peak RSS (including heaptrack overhead): 99.46M
+total memory leaked: 964B
+
+CONT1116-c Heaptrack:
+total runtime: 32.62s.
+calls to allocation functions: 3183752 (97613/s)
+temporary memory allocations: 217078 (6655/s)
+peak heap memory consumption: 10.27M
+peak RSS (including heaptrack overhead): 99.85M
+total memory leaked: 964B
+
+CONT1116-final Heaptrack:
+total runtime: 39.30s.
+calls to allocation functions: 3183752 (81013/s)
+temporary memory allocations: 217078 (5523/s)
+peak heap memory consumption: 10.27M
+peak RSS (including heaptrack overhead): 99.56M
+total memory leaked: 964B
+
+CONT1116-c pointwise Heaptrack:
+total runtime: 4.97s.
+calls to allocation functions: 125203 (25212/s)
+temporary memory allocations: 18779 (3781/s)
+peak heap memory consumption: 1.61M
+peak RSS (including heaptrack overhead): 89.19M
+total memory leaked: 964B
+
+CONT1116-e independent Gamma + Query Heaptrack:
+total runtime: 6.08s.
+calls to allocation functions: 123760 (20341/s)
+temporary memory allocations: 19771 (3249/s)
+peak heap memory consumption: 1.36M
+peak RSS (including heaptrack overhead): 87.25M
+total memory leaked: 964B
+
+CONT1115 Strace:
+  8.47    0.114643          52      2198           fdatasync
+  0.60    0.008152          70       115           fsync
+
+CONT1116-c Strace:
+  8.32    0.085189          38      2198           fdatasync
+  0.49    0.005035          43       115           fsync
+
+CONT1116-final Strace:
+  7.81    0.074011          33      2198           fdatasync
+  0.70    0.006681          58       115           fsync
+
+CONT1115 Callgrind: summary: 5439719391
+
+CONT1116-c Callgrind: summary: 5440011104
+
+CONT1116-final Callgrind: summary: 5440110925
+
+Pointwise allocation-phase samples (instrumented allocator domains only, not global heap):
+CONT1037_PHASE phase=migration1116_pointwise_preflight alloc=0 grow=0 shrink=0 free=0 bytes=0 live_before=0 live_after=0 failures=0 elapsed_ns=29318 peak=0
+CONT1037_PHASE phase=migration1116_pointwise_preflight alloc=0 grow=0 shrink=0 free=0 bytes=0 live_before=0 live_after=0 failures=0 elapsed_ns=28505 peak=0
+CONT1037_PHASE phase=migration1116_pointwise_preflight alloc=0 grow=0 shrink=0 free=0 bytes=0 live_before=0 live_after=0 failures=0 elapsed_ns=29359 peak=0
+CONT1037_PHASE phase=migration1116_pointwise_preflight alloc=0 grow=0 shrink=0 free=0 bytes=0 live_before=0 live_after=0 failures=0 elapsed_ns=41178 peak=0
+CONT1037_PHASE phase=migration1116_pointwise_preflight alloc=0 grow=0 shrink=0 free=0 bytes=0 live_before=0 live_after=0 failures=0 elapsed_ns=29344 peak=0
+CONT1037_PHASE phase=migration1116_pointwise_preflight alloc=0 grow=0 shrink=0 free=0 bytes=0 live_before=0 live_after=0 failures=0 elapsed_ns=42511 peak=0
+CONT1037_PHASE phase=migration1116_pointwise_preflight alloc=0 grow=0 shrink=0 free=0 bytes=0 live_before=0 live_after=0 failures=0 elapsed_ns=40719 peak=0
+CONT1037_PHASE phase=migration1116_pointwise_preflight alloc=0 grow=0 shrink=0 free=0 bytes=0 live_before=0 live_after=0 failures=0 elapsed_ns=30701 peak=0
+CONT1037_PHASE phase=migration1116_pointwise_preflight alloc=0 grow=0 shrink=0 free=0 bytes=0 live_before=0 live_after=0 failures=0 elapsed_ns=37331 peak=0
+
+Pointwise global allocation stack counts (overlapping):
+{
+  "total": 125203,
+  "by_stack": {
+    "PointwiseAdmission1116": 90,
+    "bag_occurrence_query1104": 210,
+    "transform_row_local_slice": 45,
+    "checkpoint_value_encoded_len": 0,
+    "RelationBaseWitness::clone": 0,
+    "catch_up_occurrences1104": 696
+  },
+  "within_pointwise_preview": {
+    "PointwiseAdmission1116": 90,
+    "bag_occurrence_query1104": 60,
+    "transform_row_local_slice": 9,
+    "checkpoint_value_encoded_len": 0,
+    "RelationBaseWitness::clone": 0,
+    "catch_up_occurrences1104": 0
+  }
+}
+
+
+Profiler package and test binary digests:
+74ce93964ce3830164f2fad0c3eb8e6d7b0703df753684922361ade209de4e4f  /mnt/data/files/rust-huge-profiler.zip
+
+f880d520b788bf127461a7eb1f3de56089d0df3469a7460c6d636641191f5ea3  /tmp/kp1116-c
+b34554bc0a79d699634f38d3aacd25a7552c13e5fb1436c87e66c54baacb6514  /tmp/kp1116-e
+

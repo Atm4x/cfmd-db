@@ -484,7 +484,7 @@ impl RelationSchema {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Schema {
     pub(crate) revision: u64,
     pub(crate) environment_revision: u64,
@@ -492,7 +492,8 @@ pub struct Schema {
     pub(crate) structural_equivalences: BTreeMap<EquivalenceId, StructuralEquivalence>,
     pub(crate) orderings: BTreeMap<OrderingId, PrimitiveOrdering>,
     pub(crate) relations: BTreeMap<RelationId, RelationSchema>,
-    pub(crate) owned_relationships: BTreeMap<RelationId, (RelationId, crate::OrphanPolicy)>,
+    pub(crate) objects: BTreeMap<RelationId, (TypeId, usize)>,
+    pub(crate) owned_relationships: BTreeMap<RelationId, (RelationId, RelationColumnId, crate::OrphanPolicy)>,
     pub(crate) entity_fields: BTreeMap<FieldId, (TypeId, Type)>,
     pub(crate) field_rules: BTreeMap<FieldId, Vec<FieldRule>>,
     pub(crate) relation_column_rules: BTreeMap<(RelationId, usize), Vec<FieldRule>>,
@@ -521,7 +522,8 @@ pub struct SchemaBuilder {
     structural_equivalences: BTreeMap<EquivalenceId, StructuralEquivalence>,
     orderings: BTreeMap<OrderingId, PrimitiveOrdering>,
     relations: BTreeMap<RelationId, RelationSchema>,
-    owned_relationships: BTreeMap<RelationId, (RelationId, crate::OrphanPolicy)>,
+    objects: BTreeMap<RelationId, (TypeId, usize)>,
+    owned_relationships: BTreeMap<RelationId, (RelationId, RelationColumnId, crate::OrphanPolicy)>,
     entity_types: BTreeSet<TypeId>,
     entity_fields: BTreeMap<FieldId, (TypeId, Type)>,
     field_rules: BTreeMap<FieldId, Vec<FieldRule>>,
@@ -563,6 +565,7 @@ impl SchemaBuilder {
                 ),
             ]),
             relations: BTreeMap::new(),
+            objects: BTreeMap::new(),
             owned_relationships: BTreeMap::new(),
             entity_types: BTreeSet::new(),
             entity_fields: BTreeMap::new(),
@@ -734,11 +737,25 @@ impl SchemaBuilder {
         mut self,
         relation: RelationId,
         target_relation: RelationId,
+        target_column: RelationColumnId,
         orphan_policy: crate::OrphanPolicy,
     ) -> Self {
         if self
             .owned_relationships
-            .insert(relation, (target_relation, orphan_policy))
+            .insert(relation, (target_relation, target_column, orphan_policy))
+            .is_some()
+        {
+            self.duplicates.insert(relation.raw());
+        }
+        self
+    }
+
+    #[doc(hidden)]
+    #[must_use]
+    pub fn __object(mut self, relation: RelationId, entity_type: TypeId, identity: usize) -> Self {
+        if self
+            .objects
+            .insert(relation, (entity_type, identity))
             .is_some()
         {
             self.duplicates.insert(relation.raw());
@@ -810,6 +827,7 @@ impl SchemaBuilder {
             structural_equivalences: self.structural_equivalences,
             orderings: self.orderings,
             relations: self.relations,
+            objects: self.objects,
             owned_relationships: self.owned_relationships,
             entity_fields: self.entity_fields,
             field_rules: self.field_rules,
@@ -1112,7 +1130,7 @@ pub(crate) fn type_to_kernel(value: &Type) -> kernel_schema::TypeExpr {
     }
 }
 
-fn type_from_kernel(value: &kernel_schema::TypeExpr) -> Type {
+pub(crate) fn type_from_kernel(value: &kernel_schema::TypeExpr) -> Type {
     match value {
         kernel_schema::TypeExpr::Scalar(value) => Type::Scalar(match value {
             kernel_schema::ScalarType::Unit => ScalarType::Unit,

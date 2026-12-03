@@ -26,6 +26,7 @@ impl ReplicationAuthorityJournal {
             .read(true)
             .write(true)
             .open(&path)?;
+        file.lock()?;
         file.seek(SeekFrom::Start(0))?;
 
         let mut journal = Self {
@@ -55,11 +56,30 @@ impl ReplicationAuthorityJournal {
             highest_decision_lock_term: 0,
             joint_membership_certificates: BTreeMap::new(),
             peer_auth_policy: None,
+            external_receiver_enrollment976: None,
+            receiver_witness_enrollment980: None,
+            observed_external_floors978: BTreeMap::new(),
+            historical_trust_anchor861: None,
+            historical_trust_transitions861: Vec::new(),
             authenticated_evidence: BTreeMap::new(),
             authenticated_evidence_index: BTreeMap::new(),
             joint_membership_acks: BTreeMap::new(),
             recovery_acks: BTreeMap::new(),
             recovery_lock_frontiers: BTreeMap::new(),
+            checkpoint_install_acks: BTreeMap::new(),
+            source_issues: BTreeMap::new(),
+            native_source_births859: BTreeMap::new(),
+            retirement_preparations968: BTreeMap::new(),
+            owner_rosters969: BTreeMap::new(),
+            reader_admissions970: BTreeMap::new(),
+            reader_releases970: BTreeMap::new(),
+            source_installations: BTreeMap::new(),
+            transport_lanes1015: BTreeMap::new(),
+            transport_commits913: BTreeMap::new(),
+            transport_slots1012: BTreeMap::new(),
+            historical_replacements922: BTreeMap::new(),
+            source_historical_acks923: BTreeMap::new(),
+            pinned_remote_source_floors925: BTreeMap::new(),
             quorum_availability: None,
             published_effects: BTreeSet::new(),
             published_branches: BTreeMap::new(),
@@ -75,11 +95,12 @@ impl ReplicationAuthorityJournal {
             file.set_len(last_good)?;
             file.sync_all()?;
         }
-        journal
+        let journal_file = journal
             .file
             .as_mut()
-            .expect("file-backed replication journal")
-            .seek(SeekFrom::End(0))?;
+            .expect("file-backed replication journal");
+        journal_file.seek(SeekFrom::End(0))?;
+        journal_file.unlock()?;
         Ok(journal)
     }
 
@@ -115,11 +136,30 @@ impl ReplicationAuthorityJournal {
             highest_decision_lock_term: 0,
             joint_membership_certificates: BTreeMap::new(),
             peer_auth_policy: None,
+            external_receiver_enrollment976: None,
+            receiver_witness_enrollment980: None,
+            observed_external_floors978: BTreeMap::new(),
+            historical_trust_anchor861: None,
+            historical_trust_transitions861: Vec::new(),
             authenticated_evidence: BTreeMap::new(),
             authenticated_evidence_index: BTreeMap::new(),
             joint_membership_acks: BTreeMap::new(),
             recovery_acks: BTreeMap::new(),
             recovery_lock_frontiers: BTreeMap::new(),
+            checkpoint_install_acks: BTreeMap::new(),
+            source_issues: BTreeMap::new(),
+            native_source_births859: BTreeMap::new(),
+            retirement_preparations968: BTreeMap::new(),
+            owner_rosters969: BTreeMap::new(),
+            reader_admissions970: BTreeMap::new(),
+            reader_releases970: BTreeMap::new(),
+            source_installations: BTreeMap::new(),
+            transport_lanes1015: BTreeMap::new(),
+            transport_commits913: BTreeMap::new(),
+            transport_slots1012: BTreeMap::new(),
+            historical_replacements922: BTreeMap::new(),
+            source_historical_acks923: BTreeMap::new(),
+            pinned_remote_source_floors925: BTreeMap::new(),
             quorum_availability: None,
             published_effects: BTreeSet::new(),
             published_branches: BTreeMap::new(),
@@ -184,11 +224,24 @@ impl ReplicationAuthorityJournal {
             && self.highest_decision_lock_term == 0
             && self.joint_membership_certificates.is_empty()
             && self.peer_auth_policy.is_none()
+            && self.external_receiver_enrollment976.is_none()
+            && self.receiver_witness_enrollment980.is_none()
+            && self.observed_external_floors978.is_empty()
+            && self.historical_trust_anchor861.is_none()
+            && self.historical_trust_transitions861.is_empty()
             && self.authenticated_evidence.is_empty()
             && self.authenticated_evidence_index.is_empty()
             && self.joint_membership_acks.is_empty()
             && self.recovery_acks.is_empty()
             && self.recovery_lock_frontiers.is_empty()
+            && self.checkpoint_install_acks.is_empty()
+            && self.source_issues.is_empty()
+            && self.native_source_births859.is_empty()
+            && self.retirement_preparations968.is_empty()
+            && self.owner_rosters969.is_empty()
+            && self.reader_admissions970.is_empty()
+            && self.reader_releases970.is_empty()
+            && self.source_installations.is_empty()
             && self.quorum_availability.is_none()
             && self.published_effects.is_empty()
             && self.published_branches.is_empty()
@@ -245,6 +298,11 @@ impl ReplicationAuthorityJournal {
     }
 
     #[must_use]
+    pub(crate) fn effect_envelope1044(&self, id: RevisionEffectId) -> Option<&ReplicatedEffectEnvelope> {
+        self.effects.get(&id)
+    }
+
+    #[must_use]
     pub(crate) fn effect(&self, id: RevisionEffectId) -> Option<&DurableRevisionEffectRecord> {
         self.effects.get(&id).map(|envelope| &envelope.effect)
     }
@@ -295,6 +353,7 @@ impl ReplicationAuthorityJournal {
                 position: lock.position,
                 term: lock.term,
                 effect: lock.effect,
+                effect_digest: lock.effect_digest,
             })
             .collect()
     }
@@ -311,6 +370,7 @@ impl ReplicationAuthorityJournal {
                     position: lock.position,
                     term: lock.term,
                     effect: lock.effect,
+                effect_digest: lock.effect_digest,
                 });
         let locks = matching.by_ref().take(limit).collect();
         let complete = matching.next().is_none();

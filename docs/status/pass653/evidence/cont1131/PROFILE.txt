@@ -1,0 +1,19 @@
+tree
+
+total runtime: 27.92s.
+calls to allocation functions: 6236696 (223361/s)
+temporary memory allocations: 646276 (23145/s)
+peak heap memory consumption: 44.29M
+peak RSS (including heaptrack overhead): 126.22M
+total memory leaked: 964B
+
+nary
+
+total runtime: 19.72s.
+calls to allocation functions: 3554877 (180249/s)
+temporary memory allocations: 658116 (33369/s)
+peak heap memory consumption: 23.33M
+peak RSS (including heaptrack overhead): 105.03M
+total memory leaked: 964B
+
+589824 allocations at Vec clone under TreeSignature1131::new -> tree_signature_axis1131 -> TreeRank1131::rank/select. Parallel testing/compilation; no isolated latency comparison. Prior CONT1130 matched nary fixture: 3554905 allocs, 658116 temporary, heap 23.33M, RSS 106.43M.

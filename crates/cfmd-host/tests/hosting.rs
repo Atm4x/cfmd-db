@@ -20,8 +20,8 @@ use cfmd_protocol::{
     },
 };
 use cfmd_runtime::{
-    Database, EquivalenceId, Permission, PermissionSet, PrimitiveEquivalence, PrincipalId,
-    RelationId, RelationSchema, Schema, Type,
+    EquivalenceId, Permission, PermissionSet, PrimitiveEquivalence, PrincipalId, RelationId,
+    RelationSchema, Schema, Type, native::Database,
 };
 
 #[derive(Debug)]
@@ -248,7 +248,8 @@ fn disconnect_cancels_blocked_watch_and_in_flight_work_is_bounded() {
         .expect_err("second in-flight request must be bounded");
     assert_eq!(error.code(), ProtocolErrorCode::ResourceLimit);
 
-    connection.close();
+    assert_eq!(server.active_requests1023(), 1);
+    server.close();
     let response = waiter
         .join()
         .expect("waiter thread")
@@ -263,6 +264,8 @@ fn disconnect_cancels_blocked_watch_and_in_flight_work_is_bounded() {
         ProtocolErrorCode::WatchClosed | ProtocolErrorCode::SessionClosed
     ));
     assert_eq!(server.active_connections(), 0);
+    assert!(server.is_cutover_quiescent1023());
+    assert!(connection.handle_frame(&status_frame).is_err());
 
     thread::sleep(Duration::from_millis(1));
     drop(connection);
@@ -527,4 +530,116 @@ fn graceful_drain_rejects_new_connections_but_preserves_existing_work() {
     drop(connection);
     drop(server);
     drop(directory);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "child of dedicated UID Plan transport fixture"]
+fn cont1023_host_child() {
+    use kernel_durability as kd;
+    fn fixture_hex<const N: usize>(name: &str) -> [u8; N] {
+        let encoded = std::env::var(name).unwrap();
+        assert_eq!(encoded.len(), N * 2);
+        std::array::from_fn(|i| u8::from_str_radix(&encoded[2*i..2*i+2],16).unwrap())
+    }
+    let connect_to=|address|kd::TcpExternalFreshnessAuthority::new(address,Duration::from_secs(3),Duration::from_secs(3));
+    let root=std::path::PathBuf::from(std::env::var_os("C1022_ROOT").unwrap());
+    let mut keys=std::fs::read(root.join("keys")).unwrap();assert_eq!(keys.len(),96);
+    let reader=ed25519_dalek::SigningKey::from_bytes(keys[0..32].try_into().unwrap());let receiver=ed25519_dalek::SigningKey::from_bytes(keys[32..64].try_into().unwrap());let custodian=ed25519_dalek::SigningKey::from_bytes(keys[64..96].try_into().unwrap());keys.fill(0);
+    let frame=kd::decode_signed_replication_transport_frame(&std::fs::read(root.join("frame")).unwrap()).unwrap();
+    let origin=fixture_hex::<32>("C1022_ORIGIN");let installer=fixture_hex::<32>("C1022_INSTALLER");let cluster=kd::ReplicationClusterId(fixture_hex("C1022_CLUSTER"));
+    let trust=kernel_auth::TrustRootSet::bootstrap(1,&[origin,installer]).unwrap();
+    let policy=kd::ReplicationPeerAuthPolicy{cluster,trust_epoch:1,peer_keys:[(kd::ReplicaId::new(1),kernel_auth::key_id(&origin)),(kd::ReplicaId::new(2),kernel_auth::key_id(&installer))].into_iter().collect()};
+    let mut w1=connect_to(std::env::var("C1022_W1").unwrap().parse().unwrap());let mut w2=connect_to(std::env::var("C1022_W2").unwrap().parse().unwrap());
+    let wkeys=[0x75,0x76].map(|v|ed25519_dalek::SigningKey::from_bytes(&[v;32]).verifying_key().to_bytes());
+    let wtrust1=kernel_auth::TrustRootSet::bootstrap(7,&[wkeys[0]]).unwrap();let wtrust2=kernel_auth::TrustRootSet::bootstrap(7,&[wkeys[1]]).unwrap();
+    let enrollment=kd::ReceiverWitnessEnrollment980::new(cluster,&[kd::IndependentSourceWitness979{external:&mut w1,trust:&wtrust1},kd::IndependentSourceWitness979{external:&mut w2,trust:&wtrust2}]).unwrap();
+    let generation_key=fixture_hex("C1022_GENERATION_KEY");let generation=kd::TcpWsfrGenerationAuthorityClient999::new(std::env::var("C1022_GENERATION").unwrap().parse().unwrap(),std::time::Duration::from_secs(3),generation_key).unwrap();
+    let kd::ReplicationTransportPayload::PeerEvidence(signed)=&frame.frame.payload else{panic!("fixture requires SourceIssue")};
+    let admin=kd::TransportTargetPins1019::for_local_target1021(kd::WsfrTargetEvidencePins1014{source:kd::WsfrSource982::from_verified_original(&trust,&policy,signed,origin).unwrap(),enrollment:enrollment.commitment(),principal:reader.verifying_key().to_bytes(),generation_authority:generation_key,witness_keys:wkeys.to_vec()},&root.join("authority"),&root.join("target")).unwrap();
+    let pins=kd::TransportLanePins1014{cluster:cluster.0,epoch:1,sender:1,membership_epoch:1,sender_key:origin,receiver_key:receiver.verifying_key().to_bytes(),custodian_key:custodian.verifying_key().to_bytes(),authority_key:fixture_hex("C1022_AUTH_KEY"),target_roster_commitment1019:fixture_hex("C1022_ROSTER")};
+    let c=kd::StrictTargetCustodian1020::new(kd::TcpTransportSequenceClient1014{pins,address:std::env::var("C1022_SERIALIZER").unwrap().parse().unwrap()},vec![admin],receiver,custodian,vec![reader]).unwrap();
+    let mut service=cfmd_runtime::native::StrictNativeCustodyService1022::open(root,c,vec![cfmd_runtime::native::StrictCustodyWitness1022{external:w1,trust:wtrust1,signer:wkeys[0]},cfmd_runtime::native::StrictCustodyWitness1022{external:w2,trust:wtrust2,signer:wkeys[1]}],generation,trust,policy,frame,[0xA1;32],std::env::var("C1022_PROVISION").unwrap()=="1").unwrap();
+
+    service.resume_committed_serving1023().unwrap();
+    let server = HostedServer::from_strict_custody1023(service, TokenAuthenticator, FixedAuthorizer { permissions: permissions() }, ServerLimits::default()).unwrap();
+    let connection = server.connect(&"secret").unwrap();
+    let limits = server.limits().wire;
+    negotiate(&connection, limits);
+    let send = |id, request| {
+        let encoded=encode_request_frame(id,&request,limits).unwrap();
+        let (_,response)=decode_response_frame(&connection.handle_frame(&encoded).unwrap(),limits).unwrap();
+        match response { WireResponse::Success(value)=>value, other=>panic!("hosted response {other:?}") }
+    };
+    let mode=std::env::var("C1023_SERVING_MODE").unwrap();
+    let current=|id| match send(id,HostedRequest::CurrentRevision) {cfmd_protocol::HostedResponse::CurrentRevision{revision}=>revision,other=>panic!("{other:?}")};
+    let scan=|id| match send(id,HostedRequest::Query(cfmd_protocol::QueryRequest{target:SnapshotTarget::Head,query:ProtocolQuery::Scan{relation:100}})) {cfmd_protocol::HostedResponse::Query(response)=>response,other=>panic!("{other:?}")};
+    if mode=="cont1023-host-write.log" {
+        assert_eq!(current(2),909_003);
+        let before=scan(3);assert!(before.rows.contains(&vec![ProtocolValue::I64(13)]));
+        let result=send(4,HostedRequest::Commit(CommitRequest{base_revision:909_003,formation_semantic_revision:SemanticRevision::new(1,1),idempotency_key:IdempotencyKey::new(909_004),mutations:vec![RelationMutation{relation:100,inserted:vec![vec![ProtocolValue::I64(17)]],removed:vec![vec![ProtocolValue::I64(13)]]}]}));
+        assert!(matches!(result,cfmd_protocol::HostedResponse::Commit(cfmd_protocol::CommitResponse::Committed{revision:909_004})),"{result:?}");
+    }else{assert_eq!(mode,"cont1023-host-reopen.log");}
+    assert_eq!(current(5),909_004);
+    let after=scan(6);assert!(after.rows.contains(&vec![ProtocolValue::I64(17)]));assert!(!after.rows.contains(&vec![ProtocolValue::I64(13)]));
+    server.close();assert!(connection.is_closed());assert!(server.is_cutover_quiescent1023());
+    println!("CONT1023 hosted native serving PASS");
+}
+
+#[cfg(target_os="linux")]
+#[test]
+#[ignore="old hosted application child of managed receiver cutover fixture"]
+fn cont1024_legacy_host_child(){
+    use std::io::{Read,Write};
+    let path=std::path::PathBuf::from(std::env::var_os("C1024_LEGACY").unwrap());let target=std::path::PathBuf::from(std::env::var_os("C1024_TARGET").unwrap());let mode=std::env::var("C1024_MODE").unwrap();
+    if mode=="denied"{
+        assert!(Database::open(&path).is_err());assert!(std::fs::OpenOptions::new().write(true).open(path.join(".cfmd-durability.lock")).is_err());assert!(std::fs::read_dir(&path).is_err());
+        println!("CONT1024 old hosted Database::open and raw pathname write denied");return;
+    }
+    let database=Database::open(&path).unwrap();let server=HostedServer::new(database,TokenAuthenticator,FixedAuthorizer{permissions:permissions()});
+    let connection=server.connect(&"secret").unwrap();let limits=server.limits().wire;negotiate(&connection,limits);
+    let send=|id,request|{let encoded=encode_request_frame(id,&request,limits).unwrap();let (_,response)=decode_response_frame(&connection.handle_frame(&encoded).unwrap(),limits).unwrap();match response{WireResponse::Success(value)=>value,other=>panic!("old hosted response {other:?}")}};
+    assert!(matches!(send(2,HostedRequest::CurrentRevision),cfmd_protocol::HostedResponse::CurrentRevision{revision:909_002}));
+    if mode=="hold"{
+        println!("CONT1024 legacy runtime owns writer lock");std::io::stdout().flush().unwrap();let mut b=[0];std::io::stdin().read_exact(&mut b).unwrap();assert_eq!(b,[b'X']);
+        server.close();assert!(server.is_cutover_quiescent1023());assert!(connection.is_closed());drop(connection);drop(server);println!("CONT1024 old hosted shutdown drained and released runtime");return;
+    }
+    assert_eq!(mode,"copy");assert!(Database::open(&target).is_err());
+    let result=send(3,HostedRequest::Commit(CommitRequest{base_revision:909_002,formation_semantic_revision:SemanticRevision::new(1,1),idempotency_key:IdempotencyKey::new(909_003),mutations:vec![RelationMutation{relation:100,inserted:vec![vec![ProtocolValue::I64(23)]],removed:vec![vec![ProtocolValue::I64(11)]]}]}));
+    assert!(matches!(result,cfmd_protocol::HostedResponse::Commit(cfmd_protocol::CommitResponse::Committed{revision:909_003})),"{result:?}");
+    server.close();assert!(server.is_cutover_quiescent1023());println!("CONT1024 unrelated old copy wrote locally, canonical target denied");
+}
+
+#[test]
+fn cont1042_hosted_formation_and_retry_are_bound_to_original_semantic_world() {
+    let (directory,database,relation)=fixture();
+    let server=server(&database,permissions(),ServerLimits::default());
+    let connection=server.connect(&"secret").unwrap(); let limits=server.limits().wire; negotiate(&connection,limits);
+    let send=|id,request| {let encoded=encode_request_frame(id,&request,limits).unwrap();
+        decode_response_frame(&connection.handle_frame(&encoded).unwrap(),limits).unwrap().1};
+    let head=|| match send(2,HostedRequest::CurrentRevision) {WireResponse::Success(cfmd_protocol::HostedResponse::CurrentRevision{revision})=>revision,other=>panic!("{other:?}")};
+    let base=head();
+    let commit=|id,formation,schema,env,tx,value|send(id,HostedRequest::Commit(CommitRequest{
+        base_revision:formation,formation_semantic_revision:SemanticRevision::new(schema,env),idempotency_key:IdempotencyKey::new(tx),
+        mutations:vec![RelationMutation{relation:relation.raw(),inserted:vec![vec![ProtocolValue::I64(value)]],removed:vec![]}],
+    }));
+    assert!(matches!(commit(3,base,2,1,1042_300,7),WireResponse::Error{..}));
+    assert!(matches!(commit(4,base,1,2,1042_300,7),WireResponse::Error{..}));
+    assert_eq!(head(),base);
+    assert!(matches!(commit(5,base,1,1,1042_300,7),WireResponse::Success(cfmd_protocol::HostedResponse::Commit(cfmd_protocol::CommitResponse::Committed{..}))));
+    assert_eq!(head(),base+1);
+    assert!(matches!(commit(6,base,1,1,1042_300,7),WireResponse::Success(cfmd_protocol::HostedResponse::Commit(cfmd_protocol::CommitResponse::AlreadyCommitted{..}))));
+    assert!(matches!(commit(7,base+1,1,1,1042_300,7),WireResponse::Error{..}));
+    assert!(matches!(commit(8,base,1,1,1042_300,9),WireResponse::Error{..}));
+    assert!(matches!(commit(9,base+2,1,1,1042_301,9),WireResponse::Error{..}));
+    assert_eq!(head(),base+1);
+    // Stale disjoint intent publishes at HEAD but retains its original formation identity.
+    assert!(matches!(commit(10,base,1,1,1042_301,9),WireResponse::Success(cfmd_protocol::HostedResponse::Commit(cfmd_protocol::CommitResponse::Committed{..}))));
+    assert!(matches!(commit(11,base,1,1,1042_301,9),WireResponse::Success(cfmd_protocol::HostedResponse::Commit(cfmd_protocol::CommitResponse::AlreadyCommitted{..}))));
+    assert!(matches!(commit(12,base+1,1,1,1042_301,9),WireResponse::Error{..}));
+    assert_eq!(head(),base+2);
+    let result=send(13,HostedRequest::Query(cfmd_protocol::QueryRequest{target:SnapshotTarget::Head,query:ProtocolQuery::Scan{relation:relation.raw()}}));
+    let WireResponse::Success(cfmd_protocol::HostedResponse::Query(response))=result else {panic!("{result:?}")};
+    assert_eq!(response.rows,vec![vec![ProtocolValue::I64(7)],vec![ProtocolValue::I64(9)]]);
+    drop(connection);server.close();drop(server);drop(database);fs::remove_dir_all(directory).unwrap();
 }

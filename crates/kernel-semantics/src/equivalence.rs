@@ -1,13 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use kernel_model::Value;
+use kernel_model::{Value, PayloadBox, PayloadText, PayloadVec};
 use kernel_schema::{
     ModuleDigest, ScalarType, SemanticContext, StructuralEquivalenceDef, TypeExpr,
 };
 use kernel_types::SemanticId;
 
 use crate::canonical_key::{
-    CanonicalBagAtom, CanonicalEqKey, CanonicalMapAtom, finite_measure_from_atoms,
+    CanonicalBagAtom, CanonicalEqKey, CanonicalMapAtom,
 };
 use crate::error::SemanticError;
 use crate::module_digest::typed_entity_digest;
@@ -95,6 +95,105 @@ fn domain_for_type_inner(
     }
 }
 
+/// Logical traversal of the canonical equality authority, independent of heap capacity.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct CanonicalEquivalenceTraversal1150 {
+    pub domain_visits: usize,
+    pub binder_lookup_visits: usize,
+    pub key_dispatches: usize,
+    pub comparison_calls1261: usize,
+    pub comparison_atoms1274: usize,
+    pub comparison_bytes1274: usize,
+    remaining_atoms1274:Option<usize>,
+    remaining_bytes1274:Option<usize>,
+    pub recursive: bool,
+    remaining1261: Option<usize>,
+}
+pub(crate) enum CanonicalVisit1261 { Domain, Binder, Key, Compare }
+impl CanonicalEquivalenceTraversal1150 {
+    fn bounded1261(limit:usize)->Self { Self{remaining1261:Some(limit),..Self::default()} }
+    pub(crate) fn bounded_typed1293(limit:usize,atoms:usize,bytes:usize)->Self{
+        Self{remaining_atoms1274:Some(atoms),remaining_bytes1274:Some(bytes),..Self::bounded1261(limit)}
+    }
+    pub(crate) fn visit1261(&mut self, phase: CanonicalVisit1261)->Result<(),SemanticError>{
+        if let Some(remaining)=&mut self.remaining1261{
+            *remaining=remaining.checked_sub(1).ok_or(SemanticError::CanonicalWorkBudgetExceeded1261)?;
+        }
+        let count=match phase{CanonicalVisit1261::Domain=>&mut self.domain_visits,CanonicalVisit1261::Binder=>&mut self.binder_lookup_visits,CanonicalVisit1261::Key=>&mut self.key_dispatches,CanonicalVisit1261::Compare=>&mut self.comparison_calls1261};
+        *count=count.saturating_add(1);Ok(())
+    }
+    pub fn validation_units1261(&self)->usize { self.domain_visits.saturating_add(self.binder_lookup_visits) }
+    pub(crate) fn compare1261<T:crate::canonical_key::MeasuredCanonicalOrd1274>(&mut self,left:&T,right:&T)->Result<std::cmp::Ordering,SemanticError>{
+        use crate::CanonicalCompareEvent1274::{Atom,TextReadBytes};
+        self.visit1261(CanonicalVisit1261::Compare)?;
+        left.try_cmp1274(right,&mut |event|{
+            let (remaining,count,request)=match event{
+                Atom=>(&mut self.remaining_atoms1274,&mut self.comparison_atoms1274,1),
+                TextReadBytes(n)=>(&mut self.remaining_bytes1274,&mut self.comparison_bytes1274,n),
+            };
+            if let Some(left)=remaining{*left=left.checked_sub(request).ok_or(SemanticError::CanonicalWorkBudgetExceeded1261)?;}
+            *count=count.checked_add(request).ok_or(SemanticError::CanonicalWorkBudgetExceeded1261)?;
+            Ok(())
+        })
+    }
+    pub fn key_units1261(&self)->usize {self.key_dispatches.saturating_add(self.comparison_calls1261)}
+
+
+    #[must_use]
+    pub fn recursive_units(self) -> usize {
+        if !self.recursive { return 0; }
+        self.domain_visits.saturating_add(self.binder_lookup_visits)
+            .saturating_add(self.key_dispatches)
+    }
+}
+
+/// Certificate for one standalone lexical entrypoint, not every child of a
+/// certified schema graph. Holds the exact immutable context and registry
+/// validation epoch. No caller can manufacture a free-Var certificate.
+#[derive(Debug, Clone)]
+pub struct VerifiedEquivalenceEntry1261 {
+    context:std::sync::Arc<SemanticContext>,
+    epoch:crate::RegistryValidationEpoch,
+    equivalence:SemanticId,
+}
+impl VerifiedEquivalenceEntry1261 {
+    pub fn canonical_key(&self,registry:&SemanticRegistry,value:&Value,limit:usize)
+        ->Result<(CanonicalEqKey,usize),SemanticError>{
+        let (key,work)=self.canonical_key_typed1274(registry,value,limit)?;
+        Ok((key,work.key_units1261()))
+    }
+
+    pub fn canonical_key_typed1274(&self,registry:&SemanticRegistry,value:&Value,limit:usize)
+        ->Result<(CanonicalEqKey,CanonicalEquivalenceTraversal1150),SemanticError>{
+        self.canonical_key_typed_authority1304(registry,value,limit,&crate::canonical_key::CanonicalPayloadAuthority1304::ordinary())
+    }
+    pub fn canonical_key_typed_observed1304(
+        &self,registry:&SemanticRegistry,value:&Value,limit:usize,
+        observer:std::sync::Arc<dyn cfmd_allocator::PayloadLifetimeObserver1301>,
+        mut admit:impl FnMut(usize,usize)->Result<(),SemanticError>,
+    )->Result<(CanonicalEqKey,CanonicalEquivalenceTraversal1150),SemanticError>{
+        let payload=crate::canonical_key::CanonicalPayloadAuthority1304::observed(observer,&mut admit);
+        self.canonical_key_typed_authority1304(registry,value,limit,&payload)
+    }
+    fn canonical_key_typed_authority1304(
+        &self,registry:&SemanticRegistry,value:&Value,limit:usize,payload:&crate::canonical_key::CanonicalPayloadAuthority1304<'_>,
+    )->Result<(CanonicalEqKey,CanonicalEquivalenceTraversal1150),SemanticError>{
+        if !registry.shares_validation_epoch(&self.epoch){return Err(SemanticError::ImplementationContractMismatch)}
+        let shape=crate::semantic_value_work_estimate(value);
+        let overflow=||SemanticError::CanonicalWorkBudgetExceeded1261;
+        // A comparison inspects at most the nodes/text of one input value,
+        // with an additional finite-entry and Bag/Map pair dispatcher. A
+        // repeated comparator call is already included in the old limit.
+        let (atoms,bytes)=(shape.value_nodes.checked_mul(3).and_then(|n|n.checked_mul(limit)).ok_or_else(overflow)?,
+            shape.payload_bytes.checked_mul(2).and_then(|n|n.checked_mul(limit)).ok_or_else(overflow)?);
+        let mut work=CanonicalEquivalenceTraversal1150::bounded1261(limit);
+        work.remaining_atoms1274=Some(atoms);
+        work.remaining_bytes1274=Some(bytes);
+        let key=registry.canonical_equivalence_key_owned1304::<true>(&self.context,self.equivalence,value,&mut work,payload)?;
+        Ok((key,work))
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum EquivalenceModule {
     UnitExact,
@@ -175,6 +274,21 @@ struct EquivalenceCompileState<'a> {
     binders: &'a mut Vec<(SemanticId, usize, usize)>,
 }
 
+fn compare_text_equivalence1288<E>(contract:EquivalenceModule,left:&str,right:&str,mut admit:impl FnMut(usize)->Result<(),E>)->Result<Option<bool>,E>{
+    if !matches!(contract,EquivalenceModule::TextExact|EquivalenceModule::TextAsciiCaseInsensitive){return Ok(None);}
+    if left.len()!=right.len(){return Ok(Some(false));}
+    if std::ptr::eq(left,right){return Ok(Some(true));}
+    admit(left.len().saturating_mul(2))?;
+    Ok(Some(if contract==EquivalenceModule::TextExact{left==right}else{left.eq_ignore_ascii_case(right)}))
+}
+
+pub enum CanonicalBorrowMatchEvent1399<'a>{
+    Atom,
+    TextReadBytes(usize),
+    EnterFinite(&'a Value),
+    ExitFinite,
+}
+
 impl CompiledEquivalence {
     fn from_compiled_nodes(
         equivalence: SemanticId,
@@ -239,43 +353,138 @@ impl CompiledEquivalence {
     }
 
     pub fn canonical_key(&self, value: &Value) -> Result<CanonicalEqKey, SemanticError> {
-        self.canonical_key_at(self.root, value)
+        self.canonical_key_at::<false>(self.root,value,&mut |_|Ok(()))
     }
 
     pub fn equivalent(&self, left: &Value, right: &Value) -> Result<bool, SemanticError> {
         Ok(self.canonical_key(left)? == self.canonical_key(right)?)
     }
 
-    fn canonical_key_at(
+    /// Compares a value to an existing canonical key without materializing
+    /// ordered structural keys. Unordered collections still require their
+    /// canonical finite measure. A mismatch may short-circuit traversal.
+    pub fn matches_canonical_key(&self, value: &Value, key: &CanonicalEqKey) -> Result<bool, SemanticError> {
+        self.matches_key_at::<false>(self.root,value,key,&mut |_|Ok(()))
+    }
+
+    pub fn matches_canonical_key_observed1399(
+        &self,value:&Value,key:&CanonicalEqKey,
+        mut meter:impl FnMut(CanonicalBorrowMatchEvent1399<'_>)->Result<(),SemanticError>,
+    )->Result<bool,SemanticError>{
+        self.matches_key_at::<true>(self.root,value,key,&mut meter)
+    }
+
+    fn matches_key_at<const METERED:bool>(
+        &self,index:usize,value:&Value,key:&CanonicalEqKey,
+        meter:&mut impl FnMut(CanonicalBorrowMatchEvent1399<'_>)->Result<(),SemanticError>,
+    )->Result<bool,SemanticError>{
+        use CanonicalBorrowMatchEvent1399::{Atom,TextReadBytes,EnterFinite,ExitFinite};
+        meter(Atom)?;
+        let node = &self.nodes[index];
+        use CompiledEquivalenceKind as Kind;
+        match (&node.kind, value) {
+            (Kind::Primitive(resolved), Value::Text(value)) if resolved.contract() == EquivalenceModule::TextAsciiCaseInsensitive => {
+                let CanonicalEqKey::TextAsciiCaseInsensitive(expected)=key else{return Ok(false);};
+                if value.len()!=expected.len(){return Ok(false);}
+                let bytes=value.len().checked_mul(2).ok_or(SemanticError::CanonicalWorkBudgetExceeded1261)?;
+                meter(TextReadBytes(bytes))?;
+                Ok(value.bytes().map(|byte|byte.to_ascii_lowercase()).eq(expected.bytes()))
+            }
+            (Kind::Primitive(resolved),_)=>{
+                let actual=resolved.canonical_key(value)?;
+                Ok(actual.try_compare_typed1274(key,&mut |event|match event{
+                    crate::CanonicalCompareEvent1274::Atom=>meter(Atom),
+                    crate::CanonicalCompareEvent1274::TextReadBytes(n)=>meter(TextReadBytes(n)),
+                })?.is_eq())
+            }
+            (Kind::Mu { body }, _) => self.matches_key_at::<METERED>(*body, value, key, meter),
+            (Kind::Var { binder }, _) => self.matches_key_at::<METERED>(*binder, value, key, meter),
+            (Kind::Product(fields), Value::Product(values)) => {
+                if fields.len() != values.len() { return Err(SemanticError::TypeMismatch(node.equivalence)); }
+                let CanonicalEqKey::Product(expected) = key else { return Ok(false); };
+                if expected.len() != fields.len() { return Ok(false); }
+                for ((field, child), (expected_field, expected_key)) in fields.iter().zip(expected.iter()) {
+                    let value = values.get(field).ok_or(SemanticError::TypeMismatch(node.equivalence))?;
+                    if field != expected_field || !self.matches_key_at::<METERED>(*child, value, expected_key, meter)? { return Ok(false); }
+                }
+                Ok(true)
+            }
+            (Kind::Option { inner }, Value::Option(value)) => match (value.as_deref(), key) {
+                (None, CanonicalEqKey::OptionNone) => Ok(true),
+                (Some(value), CanonicalEqKey::OptionSome(expected)) => self.matches_key_at::<METERED>(*inner, value, expected, meter),
+                _ => Ok(false),
+            },
+            (Kind::Sum(variants), Value::Variant { tag, value }) => {
+                let child = variants.get(tag).ok_or(SemanticError::TypeMismatch(node.equivalence))?;
+                match key {
+                    CanonicalEqKey::Variant { tag: expected_tag, value: expected } if tag == expected_tag => self.matches_key_at::<METERED>(*child, value, expected, meter),
+                    _ => Ok(false),
+                }
+            }
+            (Kind::Seq { element }, Value::Seq(values)) => {
+                let CanonicalEqKey::Seq(expected) = key else { return Ok(false); };
+                if values.len() != expected.len() { return Ok(false); }
+                for (value, expected) in values.iter().zip(expected.iter()) {
+                    if !self.matches_key_at::<METERED>(*element, value, expected, meter)? { return Ok(false); }
+                }
+                Ok(true)
+            }
+            (Kind::Set{..},Value::Set{..})|(Kind::Bag{..},Value::Bag{..})|(Kind::Map{..},Value::Map{..})=>{
+                meter(EnterFinite(value))?;
+                let result=(||{
+                    let actual=self.canonical_key_at::<METERED>(index,value,meter)?;
+                    Ok(actual.try_compare_typed1274(key,&mut |event|match event{
+                        crate::CanonicalCompareEvent1274::Atom=>meter(Atom),
+                        crate::CanonicalCompareEvent1274::TextReadBytes(n)=>meter(TextReadBytes(n)),
+                    })?.is_eq())
+                })();
+                meter(ExitFinite)?;
+                result
+            },
+            _ => Err(SemanticError::TypeMismatch(node.equivalence)),
+        }
+    }
+
+    fn canonical_key_at<const METERED:bool>(
         &self,
         node_index: usize,
         value: &Value,
+        meter:&mut impl FnMut(CanonicalBorrowMatchEvent1399<'_>)->Result<(),SemanticError>,
     ) -> Result<CanonicalEqKey, SemanticError> {
+        use CanonicalBorrowMatchEvent1399::{Atom,TextReadBytes};
+        if METERED{meter(Atom)?;}
         let node = &self.nodes[node_index];
         match (&node.kind, value) {
+            (CompiledEquivalenceKind::Primitive(resolved),Value::Text(text))
+                if METERED && resolved.contract()==EquivalenceModule::TextAsciiCaseInsensitive=>{
+                text.ascii_lowercase_admitted1302(None,|reads,_reserved_before_enter|meter(TextReadBytes(reads)))
+                    .map(CanonicalEqKey::TextAsciiCaseInsensitive).map_err(|error|match error{
+                        cfmd_allocator::ObservedPayloadBuildError1301::Element(err)=>err,
+                        _=>SemanticError::CanonicalWorkBudgetExceeded1261,
+                    })
+            }
             (CompiledEquivalenceKind::Primitive(resolved), _) => resolved.canonical_key(value),
-            (CompiledEquivalenceKind::Mu { body }, _) => self.canonical_key_at(*body, value),
-            (CompiledEquivalenceKind::Var { binder }, _) => self.canonical_key_at(*binder, value),
+            (CompiledEquivalenceKind::Mu { body }, _) => self.canonical_key_at::<METERED>(*body, value, meter),
+            (CompiledEquivalenceKind::Var { binder }, _) => self.canonical_key_at::<METERED>(*binder, value, meter),
             (CompiledEquivalenceKind::Product(fields), Value::Product(values)) => {
                 if fields.len() != values.len() {
                     return Err(SemanticError::TypeMismatch(node.equivalence));
                 }
-                fields
+                PayloadVec::try_from_iter(fields
                     .iter()
                     .map(|(field, child)| {
                         let value = values
                             .get(field)
                             .ok_or(SemanticError::TypeMismatch(node.equivalence))?;
-                        Ok((*field, self.canonical_key_at(*child, value)?))
-                    })
-                    .collect::<Result<Vec<_>, _>>()
-                    .map(CanonicalEqKey::Product)
+                        Ok((*field, self.canonical_key_at::<METERED>(*child, value, meter)?))
+                    }))
+                .map(CanonicalEqKey::Product)
             }
             (CompiledEquivalenceKind::Option { inner }, Value::Option(value)) => value
                 .as_deref()
                 .map_or(Ok(CanonicalEqKey::OptionNone), |value| {
-                    self.canonical_key_at(*inner, value)
-                        .map(Box::new)
+                    self.canonical_key_at::<METERED>(*inner, value, meter)
+                        .map(PayloadBox::new)
                         .map(CanonicalEqKey::OptionSome)
                 }),
             (CompiledEquivalenceKind::Sum(variants), Value::Variant { tag, value }) => {
@@ -284,44 +493,70 @@ impl CompiledEquivalence {
                     .ok_or(SemanticError::TypeMismatch(node.equivalence))?;
                 Ok(CanonicalEqKey::Variant {
                     tag: *tag,
-                    value: Box::new(self.canonical_key_at(*child, value)?),
+                    value: PayloadBox::new(self.canonical_key_at::<METERED>(*child, value, meter)?),
                 })
             }
-            (CompiledEquivalenceKind::Seq { element }, Value::Seq(values)) => values
+            (CompiledEquivalenceKind::Seq { element }, Value::Seq(values)) => PayloadVec::try_from_iter(values
                 .iter()
-                .map(|value| self.canonical_key_at(*element, value))
-                .collect::<Result<Vec<_>, _>>()
+                .map(|value| self.canonical_key_at::<METERED>(*element, value, meter)))
                 .map(CanonicalEqKey::Seq),
             (CompiledEquivalenceKind::Set { element }, Value::Set { elements, .. }) => {
+                if METERED{
+                    use crate::canonical_key::MeasuredCanonicalOrd1274;
+                    return crate::canonical_key::checked_finite_measure1261(elements.iter(),meter,
+                        |meter,value|self.canonical_key_at::<true>(*element,value,meter),
+                        |meter,a,b|a.try_cmp1274(b,&mut |event|match event{
+                            crate::CanonicalCompareEvent1274::Atom=>meter(Atom),
+                            crate::CanonicalCompareEvent1274::TextReadBytes(n)=>meter(TextReadBytes(n)),
+                        }),
+                    ).map(CanonicalEqKey::Set);
+                }
                 let atoms = elements
                     .iter()
-                    .map(|value| self.canonical_key_at(*element, value))
-                    .collect::<Result<Vec<_>, _>>()?;
-                Ok(CanonicalEqKey::Set(finite_measure_from_atoms(atoms)))
+                    .map(|value| self.canonical_key_at::<METERED>(*element, value, meter));
+                crate::canonical_key::try_finite_measure_from_atoms(atoms).map(CanonicalEqKey::Set)
             }
             (CompiledEquivalenceKind::Bag { element }, Value::Bag { entries, .. }) => {
+                if METERED{
+                    use crate::canonical_key::MeasuredCanonicalOrd1274;
+                    return crate::canonical_key::checked_finite_measure1261(entries.iter(),meter,
+                        |meter,(value,count)|Ok(CanonicalBagAtom{value:self.canonical_key_at::<true>(*element,value,meter)?,stored_count:*count}),
+                        |meter,a,b|a.try_cmp1274(b,&mut |event|match event{
+                            crate::CanonicalCompareEvent1274::Atom=>meter(Atom),
+                            crate::CanonicalCompareEvent1274::TextReadBytes(n)=>meter(TextReadBytes(n)),
+                        }),
+                    ).map(CanonicalEqKey::Bag);
+                }
                 let atoms = entries
                     .iter()
                     .map(|(value, count)| {
                         Ok(CanonicalBagAtom {
-                            value: self.canonical_key_at(*element, value)?,
+                            value: self.canonical_key_at::<METERED>(*element, value, meter)?,
                             stored_count: *count,
                         })
-                    })
-                    .collect::<Result<Vec<_>, SemanticError>>()?;
-                Ok(CanonicalEqKey::Bag(finite_measure_from_atoms(atoms)))
+                    });
+                crate::canonical_key::try_finite_measure_from_atoms(atoms).map(CanonicalEqKey::Bag)
             }
             (CompiledEquivalenceKind::Map { key, value }, Value::Map { entries, .. }) => {
+                if METERED{
+                    use crate::canonical_key::MeasuredCanonicalOrd1274;
+                    return crate::canonical_key::checked_finite_measure1261(entries.iter(),meter,
+                        |meter,(entry_key,entry_value)|Ok(CanonicalMapAtom{key:self.canonical_key_at::<true>(*key,entry_key,meter)?,value:self.canonical_key_at::<true>(*value,entry_value,meter)?}),
+                        |meter,a,b|a.try_cmp1274(b,&mut |event|match event{
+                            crate::CanonicalCompareEvent1274::Atom=>meter(Atom),
+                            crate::CanonicalCompareEvent1274::TextReadBytes(n)=>meter(TextReadBytes(n)),
+                        }),
+                    ).map(CanonicalEqKey::Map);
+                }
                 let atoms = entries
                     .iter()
                     .map(|(entry_key, entry_value)| {
                         Ok(CanonicalMapAtom {
-                            key: self.canonical_key_at(*key, entry_key)?,
-                            value: self.canonical_key_at(*value, entry_value)?,
+                            key: self.canonical_key_at::<METERED>(*key, entry_key, meter)?,
+                            value: self.canonical_key_at::<METERED>(*value, entry_value, meter)?,
                         })
-                    })
-                    .collect::<Result<Vec<_>, SemanticError>>()?;
-                Ok(CanonicalEqKey::Map(finite_measure_from_atoms(atoms)))
+                    });
+                crate::canonical_key::try_finite_measure_from_atoms(atoms).map(CanonicalEqKey::Map)
             }
             _ => Err(SemanticError::TypeMismatch(node.equivalence)),
         }
@@ -351,6 +586,68 @@ impl ResolvedPrimitiveEquivalence {
         self.module_digest
     }
 
+    #[must_use]
+    pub const fn contract(&self) -> EquivalenceModule {
+        self.contract
+    }
+
+    /// Whether the canonical quotient key has a deterministic semantic section
+    /// back into the value domain for this primitive equivalence.
+    ///
+    /// This is stronger than merely having a canonical key. In particular,
+    /// case-insensitive text deliberately has no section here: lower-casing a
+    /// key would manufacture a host representative that need not have occurred
+    /// in the source relation.
+    #[must_use]
+    pub const fn has_canonical_section(&self) -> bool {
+        !matches!(self.contract, EquivalenceModule::TextAsciiCaseInsensitive)
+    }
+
+    /// Materializes the deterministic section of one canonical quotient key.
+    /// Returns `None` when this equivalence intentionally has no such section or
+    /// when the key belongs to a different equivalence domain.
+    #[must_use]
+    pub fn canonical_section(&self, key: &CanonicalEqKey) -> Option<Value> {
+        match (self.contract, key) {
+            (EquivalenceModule::UnitExact, CanonicalEqKey::Unit) => Some(Value::Unit),
+            (EquivalenceModule::BoolExact, CanonicalEqKey::Bool(value)) => {
+                Some(Value::Bool(*value))
+            }
+            (EquivalenceModule::I64Exact, CanonicalEqKey::I64(value)) => Some(Value::I64(*value)),
+            (EquivalenceModule::F64Bitwise, CanonicalEqKey::F64Bits(value)) => {
+                Some(Value::F64Bits(*value))
+            }
+            (EquivalenceModule::TextExact, CanonicalEqKey::TextExact(value)) => {
+                Some(Value::Text(value.clone()))
+            }
+            (
+                EquivalenceModule::LiveEntityIdExact(entity_type),
+                CanonicalEqKey::LiveEntityId {
+                    entity_type: actual,
+                    id,
+                },
+            ) if actual == &entity_type => Some(Value::LiveEntityRef {
+                entity_type,
+                id: *id,
+            }),
+            (
+                EquivalenceModule::HistoricalEntityIdExact(entity_type),
+                CanonicalEqKey::HistoricalEntityId {
+                    entity_type: actual,
+                    id,
+                },
+            ) if actual == &entity_type => Some(Value::HistoricalEntityId {
+                entity_type,
+                id: *id,
+            }),
+            _ => None,
+        }
+    }
+
+    pub fn compare_borrowed_text1288<E>(&self,left:&str,right:&str,admit:impl FnMut(usize)->Result<(),E>)->Result<Option<bool>,E>{
+        compare_text_equivalence1288(self.contract,left,right,admit)
+    }
+
     pub fn equivalent(&self, left: &Value, right: &Value) -> Result<bool, SemanticError> {
         self.contract.equivalent(left, right, self.equivalence)
     }
@@ -367,7 +664,7 @@ impl ResolvedPrimitiveEquivalence {
                 CanonicalEqKey::TextExact(value.clone())
             }
             (EquivalenceModule::TextAsciiCaseInsensitive, Value::Text(value)) => {
-                CanonicalEqKey::TextAsciiCaseInsensitive(value.to_ascii_lowercase())
+                CanonicalEqKey::TextAsciiCaseInsensitive(value.ascii_lowercase())
             }
             (
                 EquivalenceModule::LiveEntityIdExact(entity_type),
@@ -444,8 +741,8 @@ pub enum BoundPrimitivePredicate {
     Bool(bool),
     I64(i64),
     F64Bits(u64),
-    TextExact(String),
-    TextAsciiCaseInsensitive(String),
+    TextExact(PayloadText),
+    TextAsciiCaseInsensitive(PayloadText),
     LiveEntityId {
         entity_type: SemanticId,
         id: kernel_types::EntityId,
@@ -549,10 +846,8 @@ impl EquivalenceModule {
             (Self::BoolExact, Value::Bool(left), Value::Bool(right)) => Ok(left == right),
             (Self::I64Exact, Value::I64(left), Value::I64(right)) => Ok(left == right),
             (Self::F64Bitwise, Value::F64Bits(left), Value::F64Bits(right)) => Ok(left == right),
-            (Self::TextExact, Value::Text(left), Value::Text(right)) => Ok(left == right),
-            (Self::TextAsciiCaseInsensitive, Value::Text(left), Value::Text(right)) => {
-                Ok(left.eq_ignore_ascii_case(right))
-            }
+            (Self::TextExact|Self::TextAsciiCaseInsensitive, Value::Text(left), Value::Text(right)) =>
+                Ok(compare_text_equivalence1288(self,left,right,|_|Ok::<(),std::convert::Infallible>(())).unwrap().unwrap()),
             (
                 Self::LiveEntityIdExact(expected),
                 Value::LiveEntityRef {
@@ -852,6 +1147,16 @@ impl SemanticRegistry {
             .collect()
     }
 
+    /// Admit the same standalone domain validation the ordinary canonical
+    /// path performs. The certificate skips only this exact, immutable
+    /// validation on later calls. The actual key dispatcher is unchanged.
+    pub fn verify_equivalence_entry1261(&self,context:std::sync::Arc<SemanticContext>,equivalence:SemanticId,limit:usize)
+        ->Result<(VerifiedEquivalenceEntry1261,usize),SemanticError>{
+        let mut work=CanonicalEquivalenceTraversal1150::bounded1261(limit);
+        self.equivalence_domain_inner::<true>(&context,equivalence,&mut BTreeSet::new(),&mut Vec::new(),0,&mut work)?;
+        Ok((VerifiedEquivalenceEntry1261{context,epoch:self.validation_epoch(),equivalence},work.validation_units1261()))
+    }
+
     pub fn canonical_equivalence_key(
         &self,
         context: &SemanticContext,
@@ -862,6 +1167,111 @@ impl SemanticRegistry {
             self.equivalence_domain(context, equivalence)?;
         }
         self.canonical_equivalence_key_unchecked(context, equivalence, value)
+    }
+
+    /// Independent cold callers own the pre-admitted backing and temporary
+    /// normalization. Keep the original validated canonical representation,
+    /// but debit its actual typed finite work and raw source fold probes.
+    pub fn canonical_equivalence_key_cold_metered1423(&self,context:&SemanticContext,equivalence:SemanticId,
+        value:&Value,limit:usize,atoms:usize,bytes:usize,
+        mut admit:impl FnMut(usize,usize)->Result<(),SemanticError>,
+    )->Result<(CanonicalEqKey,CanonicalEquivalenceTraversal1150),SemanticError>{
+        let mut validation=CanonicalEquivalenceTraversal1150::default();
+        if context.schema.structural_equivalence(equivalence).is_some(){
+            let size=context.schema.structural_equivalences().len();
+            let bytes=Self::equivalence_validation_layout1425(context,equivalence)
+                .ok_or(SemanticError::CanonicalWorkBudgetExceeded1261)?;
+            admit(0,bytes)?;
+            let mut active=Vec::new();
+            let mut binders=Vec::new();
+            active.try_reserve_exact(size).map_err(|_|SemanticError::CanonicalWorkBudgetExceeded1261)?;
+            binders.try_reserve_exact(size).map_err(|_|SemanticError::CanonicalWorkBudgetExceeded1261)?;
+            self.validate_equivalence_domain1425(context,equivalence,&mut active,&mut binders,0,&mut validation)?;
+        }
+        let payload=crate::canonical_key::CanonicalPayloadAuthority1304::measured(&mut admit);
+        let mut key_work=CanonicalEquivalenceTraversal1150::bounded_typed1293(limit,atoms,bytes);
+        let key=self.canonical_equivalence_key_owned1304::<true>(context,equivalence,value,&mut key_work,&payload)?;
+        key_work.domain_visits=validation.domain_visits;
+        key_work.binder_lookup_visits=validation.binder_lookup_visits;
+        Ok((key,key_work))
+    }
+
+    pub fn equivalence_validation_layout1425(context:&SemanticContext,equivalence:SemanticId)->Option<usize>{
+        if context.schema.structural_equivalence(equivalence).is_none(){return Some(0);}
+        let count=context.schema.structural_equivalences().len();
+        let a=std::alloc::Layout::array::<SemanticId>(count).ok()?.size();
+        a.checked_add(std::alloc::Layout::array::<(SemanticId,usize)>(count).ok()?.size())
+    }
+
+    /// Checked domain proof only: the former cold caller discarded a full
+    /// recursively expanded EquivalenceDomain (including each shared edge).
+    /// Same guardedness/cycle/module checks, without Box and BTreeMap output.
+    fn validate_equivalence_domain1425(&self,cx:&SemanticContext,id:SemanticId,
+        active:&mut Vec<SemanticId>,binders:&mut Vec<(SemanticId,usize)>,depth:usize,
+        meter:&mut CanonicalEquivalenceTraversal1150,
+    )->Result<(),SemanticError>{
+        meter.visit1261(CanonicalVisit1261::Domain)?;
+        let Some(def)=cx.schema.structural_equivalence(id)else{
+            self.resolve_primitive_equivalence(cx,id)?.ok_or(SemanticError::WrongModuleKind(id))?;
+            return Ok(());
+        };
+        if let StructuralEquivalenceDef::Var{binder}=def{
+            for (bound,bound_depth) in binders.iter().rev(){
+                meter.visit1261(CanonicalVisit1261::Binder)?;
+                if bound==binder{
+                    if depth<=*bound_depth{return Err(SemanticError::UnguardedStructuralRecursion(*binder));}
+                    meter.recursive=true;
+                    return Ok(());
+                }
+            }
+            return Err(SemanticError::FreeStructuralRecursion(*binder));
+        }
+        for found in active.iter(){
+            meter.domain_visits=meter.domain_visits.checked_add(1).ok_or(SemanticError::CanonicalWorkBudgetExceeded1261)?;
+            if *found==id{return Err(SemanticError::CyclicStructuralEquivalence(id));}
+        }
+        if active.len()==active.capacity(){return Err(SemanticError::CanonicalWorkBudgetExceeded1261);}
+        active.push(id);
+        let deeper=depth.checked_add(1).ok_or(SemanticError::CanonicalWorkBudgetExceeded1261)?;
+        let result=match def{
+            StructuralEquivalenceDef::Mu{body}=>{
+                if binders.len()==binders.capacity(){return Err(SemanticError::CanonicalWorkBudgetExceeded1261);}
+                meter.recursive=true;binders.push((id,depth));
+                let exact=self.validate_equivalence_domain1425(cx,*body,active,binders,depth,meter);
+                binders.pop();exact
+            },
+            StructuralEquivalenceDef::Var{..}=>unreachable!(),
+            StructuralEquivalenceDef::Product{fields}=>fields.values().try_for_each(|child|
+                self.validate_equivalence_domain1425(cx,*child,active,binders,deeper,meter)),
+            StructuralEquivalenceDef::Sum{variants}=>variants.values().try_for_each(|child|
+                self.validate_equivalence_domain1425(cx,*child,active,binders,deeper,meter)),
+            StructuralEquivalenceDef::Option{inner}|StructuralEquivalenceDef::Set{element:inner}
+            |StructuralEquivalenceDef::Bag{element:inner}|StructuralEquivalenceDef::Seq{element:inner}=>
+                self.validate_equivalence_domain1425(cx,*inner,active,binders,deeper,meter),
+            StructuralEquivalenceDef::Map{key,value}=>{
+                self.validate_equivalence_domain1425(cx,*key,active,binders,deeper,meter)?;
+                self.validate_equivalence_domain1425(cx,*value,active,binders,deeper,meter)
+            },
+        };
+        active.pop();
+        result
+    }
+
+    /// Run the same validated canonical key traversal with explicit Mu/Var and
+    /// domain-validation accounting. No alternate semantic representation.
+    pub fn canonical_equivalence_key_with_work1150(
+        &self,
+        context: &SemanticContext,
+        equivalence: SemanticId,
+        value: &Value,
+    ) -> Result<(CanonicalEqKey, CanonicalEquivalenceTraversal1150), SemanticError> {
+        let mut work = CanonicalEquivalenceTraversal1150::default();
+        if context.schema.structural_equivalence(equivalence).is_some() {
+            self.equivalence_domain_inner::<true>(context, equivalence,
+                &mut BTreeSet::new(), &mut Vec::new(), 0, &mut work)?;
+        }
+        let key = self.canonical_equivalence_key_inner1150::<true>(context, equivalence, value, &mut work)?;
+        Ok((key, work))
     }
 
     pub fn canonical_equivalence_dependencies(
@@ -931,37 +1341,60 @@ impl SemanticRegistry {
         equivalence: SemanticId,
         value: &Value,
     ) -> Result<CanonicalEqKey, SemanticError> {
-        let Some(definition) = context.schema.structural_equivalence(equivalence) else {
-            return self
-                .resolve_primitive_equivalence(context, equivalence)?
-                .ok_or(SemanticError::WrongModuleKind(equivalence))?
-                .canonical_key(value);
-        };
-        self.canonical_structural_equivalence_key(context, equivalence, definition, value)
+        self.canonical_equivalence_key_inner1150::<false>(context, equivalence, value,
+            &mut CanonicalEquivalenceTraversal1150::default())
     }
 
-    fn canonical_structural_equivalence_key(
+    fn canonical_equivalence_key_inner1150<const METER: bool>(
+        &self,
+        context: &SemanticContext,
+        equivalence: SemanticId,
+        value: &Value,
+        work: &mut CanonicalEquivalenceTraversal1150,
+    ) -> Result<CanonicalEqKey, SemanticError> {
+        self.canonical_equivalence_key_owned1304::<METER>(context,equivalence,value,work,&crate::canonical_key::CanonicalPayloadAuthority1304::ordinary())
+    }
+    fn canonical_equivalence_key_owned1304<const METER:bool>(
+        &self,context:&SemanticContext,equivalence:SemanticId,value:&Value,
+        work:&mut CanonicalEquivalenceTraversal1150,payload:&crate::canonical_key::CanonicalPayloadAuthority1304<'_>,
+    )->Result<CanonicalEqKey,SemanticError>{
+        if METER { work.visit1261(CanonicalVisit1261::Key)?; }
+        let Some(definition) = context.schema.structural_equivalence(equivalence) else {
+            let primitive=self.resolve_primitive_equivalence(context,equivalence)?.ok_or(SemanticError::WrongModuleKind(equivalence))?;
+            if let Value::Text(text)=value{
+                if primitive.contract()==EquivalenceModule::TextAsciiCaseInsensitive{
+                    return Ok(CanonicalEqKey::TextAsciiCaseInsensitive(payload.folded(text)?));
+                }
+            }
+            return primitive.canonical_key(value);
+        };
+        self.canonical_structural_equivalence_key::<METER>(context,equivalence,definition,value,work,payload)
+    }
+
+    fn canonical_structural_equivalence_key<const METER: bool>(
         &self,
         context: &SemanticContext,
         equivalence: SemanticId,
         definition: &StructuralEquivalenceDef,
         value: &Value,
+        work: &mut CanonicalEquivalenceTraversal1150,
+        payload:&crate::canonical_key::CanonicalPayloadAuthority1304<'_>,
     ) -> Result<CanonicalEqKey, SemanticError> {
         match (definition, value) {
             (StructuralEquivalenceDef::Mu { body }, _) => {
-                self.canonical_equivalence_key_unchecked(context, *body, value)
+                self.canonical_equivalence_key_owned1304::<METER>(context, *body, value,work,payload)
             }
             (StructuralEquivalenceDef::Var { binder }, _) => {
-                self.canonical_equivalence_key_unchecked(context, *binder, value)
+                self.canonical_equivalence_key_owned1304::<METER>(context, *binder, value,work,payload)
             }
             (StructuralEquivalenceDef::Product { fields }, Value::Product(values)) => {
-                self.canonical_product_key(context, equivalence, fields, values)
+                self.canonical_product_key::<METER>(context, equivalence, fields,values,work,payload)
             }
             (StructuralEquivalenceDef::Option { inner }, Value::Option(value)) => value
                 .as_deref()
                 .map_or(Ok(CanonicalEqKey::OptionNone), |value| {
-                    self.canonical_equivalence_key_unchecked(context, *inner, value)
-                        .map(Box::new)
+                    self.canonical_equivalence_key_owned1304::<METER>(context, *inner, value,work,payload)
+                        .and_then(|value|payload.boxed(value))
                         .map(CanonicalEqKey::OptionSome)
                 }),
             (StructuralEquivalenceDef::Sum { variants }, Value::Variant { tag, value }) => {
@@ -970,37 +1403,41 @@ impl SemanticRegistry {
                     .ok_or(SemanticError::TypeMismatch(equivalence))?;
                 Ok(CanonicalEqKey::Variant {
                     tag: *tag,
-                    value: Box::new(self.canonical_equivalence_key_unchecked(
-                        context,
-                        *child_equivalence,
-                        value,
-                    )?),
+                    value:payload.boxed(self.canonical_equivalence_key_owned1304::<METER>(context,*child_equivalence,value,work,payload)?)?,
                 })
             }
-            (StructuralEquivalenceDef::Seq { element }, Value::Seq(values)) => values
+            (StructuralEquivalenceDef::Seq { element }, Value::Seq(values)) => payload.vector(values.len(),values
                 .iter()
-                .map(|value| self.canonical_equivalence_key_unchecked(context, *element, value))
-                .collect::<Result<Vec<_>, _>>()
+                .map(|value| self.canonical_equivalence_key_owned1304::<METER>(context, *element, value,work,payload)))
                 .map(CanonicalEqKey::Seq),
             (StructuralEquivalenceDef::Set { element }, Value::Set { elements, .. }) => {
+                if METER && work.remaining1261.is_some(){
+                    return crate::canonical_key::checked_finite_measure_emit1304(elements,work,
+                        |work,value|self.canonical_equivalence_key_owned1304::<METER>(context,*element,value,work,payload),
+                        CanonicalEquivalenceTraversal1150::compare1261,|size,iter|payload.vector(size,iter)).map(CanonicalEqKey::Set)
+                }
                 let atoms = elements
                     .iter()
-                    .map(|value| self.canonical_equivalence_key_unchecked(context, *element, value))
-                    .collect::<Result<Vec<_>, _>>()?;
-                Ok(CanonicalEqKey::Set(finite_measure_from_atoms(atoms)))
+                    .map(|value| self.canonical_equivalence_key_owned1304::<METER>(context, *element, value,work,payload));
+                crate::canonical_key::try_finite_measure_from_atoms(atoms).map(CanonicalEqKey::Set)
             }
             (StructuralEquivalenceDef::Bag { element }, Value::Bag { entries, .. }) => {
+                if METER && work.remaining1261.is_some(){
+                    return crate::canonical_key::checked_finite_measure_emit1304(entries,work,|work,(value,count)|Ok(CanonicalBagAtom{
+                        value:self.canonical_equivalence_key_owned1304::<METER>(context,*element,value,work,payload)?,
+                        stored_count:*count,
+                    }),CanonicalEquivalenceTraversal1150::compare1261,|size,iter|payload.vector(size,iter)).map(CanonicalEqKey::Bag)
+                }
                 let atoms = entries
                     .iter()
                     .map(|(value, count)| {
                         Ok(CanonicalBagAtom {
                             value: self
-                                .canonical_equivalence_key_unchecked(context, *element, value)?,
+                                .canonical_equivalence_key_owned1304::<METER>(context, *element, value,work,payload)?,
                             stored_count: *count,
                         })
-                    })
-                    .collect::<Result<Vec<_>, SemanticError>>()?;
-                Ok(CanonicalEqKey::Bag(finite_measure_from_atoms(atoms)))
+                    });
+                crate::canonical_key::try_finite_measure_from_atoms(atoms).map(CanonicalEqKey::Bag)
             }
             (
                 StructuralEquivalenceDef::Map {
@@ -1009,40 +1446,39 @@ impl SemanticRegistry {
                 },
                 Value::Map { entries, .. },
             ) => {
+                if METER && work.remaining1261.is_some(){
+                    return crate::canonical_key::checked_finite_measure_emit1304(entries,work,|work,(entry_key,entry_value)|Ok(CanonicalMapAtom{
+                        key:self.canonical_equivalence_key_owned1304::<METER>(context,*key_equivalence,entry_key,work,payload)?,
+                        value:self.canonical_equivalence_key_owned1304::<METER>(context,*value_equivalence,entry_value,work,payload)?,
+                    }),CanonicalEquivalenceTraversal1150::compare1261,|size,iter|payload.vector(size,iter)).map(CanonicalEqKey::Map)
+                }
                 let atoms = entries
                     .iter()
                     .map(|(entry_key, entry_value)| {
                         Ok(CanonicalMapAtom {
-                            key: self.canonical_equivalence_key_unchecked(
-                                context,
-                                *key_equivalence,
-                                entry_key,
-                            )?,
-                            value: self.canonical_equivalence_key_unchecked(
-                                context,
-                                *value_equivalence,
-                                entry_value,
-                            )?,
+                            key: self.canonical_equivalence_key_owned1304::<METER>(context, *key_equivalence, entry_key,work,payload)?,
+                            value: self.canonical_equivalence_key_owned1304::<METER>(context, *value_equivalence, entry_value,work,payload)?,
                         })
-                    })
-                    .collect::<Result<Vec<_>, SemanticError>>()?;
-                Ok(CanonicalEqKey::Map(finite_measure_from_atoms(atoms)))
+                    });
+                crate::canonical_key::try_finite_measure_from_atoms(atoms).map(CanonicalEqKey::Map)
             }
             _ => Err(SemanticError::TypeMismatch(equivalence)),
         }
     }
 
-    fn canonical_product_key(
+    fn canonical_product_key<const METER: bool>(
         &self,
         context: &SemanticContext,
         equivalence: SemanticId,
         fields: &BTreeMap<SemanticId, SemanticId>,
-        values: &BTreeMap<SemanticId, Value>,
+        values: &kernel_model::ValueProduct,
+        work: &mut CanonicalEquivalenceTraversal1150,
+        payload:&crate::canonical_key::CanonicalPayloadAuthority1304<'_>,
     ) -> Result<CanonicalEqKey, SemanticError> {
         if values.len() != fields.len() {
             return Err(SemanticError::TypeMismatch(equivalence));
         }
-        fields
+        payload.vector(fields.len(),fields
             .iter()
             .map(|(field, child_equivalence)| {
                 let child = values
@@ -1050,11 +1486,10 @@ impl SemanticRegistry {
                     .ok_or(SemanticError::TypeMismatch(equivalence))?;
                 Ok((
                     *field,
-                    self.canonical_equivalence_key_unchecked(context, *child_equivalence, child)?,
+                    self.canonical_equivalence_key_owned1304::<METER>(context, *child_equivalence, child,work,payload)?,
                 ))
-            })
-            .collect::<Result<Vec<_>, _>>()
-            .map(CanonicalEqKey::Product)
+            }))
+                .map(CanonicalEqKey::Product)
     }
 
     pub fn equivalence_domain(
@@ -1062,12 +1497,13 @@ impl SemanticRegistry {
         context: &SemanticContext,
         equivalence: SemanticId,
     ) -> Result<EquivalenceDomain, SemanticError> {
-        self.equivalence_domain_inner(
+        self.equivalence_domain_inner::<false>(
             context,
             equivalence,
             &mut BTreeSet::new(),
             &mut Vec::new(),
             0,
+            &mut CanonicalEquivalenceTraversal1150::default(),
         )
     }
 
@@ -1251,27 +1687,30 @@ impl SemanticRegistry {
         }
     }
 
-    fn equivalence_domain_inner(
+    fn equivalence_domain_inner<const METER: bool>(
         &self,
         context: &SemanticContext,
         equivalence: SemanticId,
         stack: &mut BTreeSet<SemanticId>,
         binders: &mut Vec<(SemanticId, usize)>,
         constructor_depth: usize,
+        work: &mut CanonicalEquivalenceTraversal1150,
     ) -> Result<EquivalenceDomain, SemanticError> {
+        if METER { work.visit1261(CanonicalVisit1261::Domain)?; }
         if let Some(definition) = context.schema.structural_equivalence(equivalence) {
             if let StructuralEquivalenceDef::Var { binder } = definition {
-                let Some((distance, (_, binder_depth))) = binders
-                    .iter()
-                    .rev()
-                    .enumerate()
-                    .find(|(_, (candidate, _))| candidate == binder)
-                else {
+                let mut matching=None;
+                for (distance,(candidate,binder_depth)) in binders.iter().rev().enumerate(){
+                    if METER{work.visit1261(CanonicalVisit1261::Binder)?;}
+                    if candidate==binder{matching=Some((distance,*binder_depth));break}
+                }
+                let Some((distance,binder_depth))=matching else{
                     return Err(SemanticError::FreeStructuralRecursion(*binder));
                 };
-                if constructor_depth <= *binder_depth {
+                if constructor_depth <= binder_depth {
                     return Err(SemanticError::UnguardedStructuralRecursion(*binder));
                 }
+                if METER { work.recursive = true; }
                 return Ok(EquivalenceDomain::Var(distance));
             }
             if !stack.insert(equivalence) {
@@ -1280,14 +1719,9 @@ impl SemanticRegistry {
             let child_depth = constructor_depth + 1;
             let result = match definition {
                 StructuralEquivalenceDef::Mu { body } => {
+                    if METER { work.recursive = true; }
                     binders.push((equivalence, constructor_depth));
-                    let body = self.equivalence_domain_inner(
-                        context,
-                        *body,
-                        stack,
-                        binders,
-                        constructor_depth,
-                    )?;
+                    let body = self.equivalence_domain_inner::<METER>(context, *body, stack, binders, constructor_depth, work)?;
                     binders.pop();
                     Ok(EquivalenceDomain::Mu(Box::new(body)))
                 }
@@ -1295,50 +1729,38 @@ impl SemanticRegistry {
                 StructuralEquivalenceDef::Product { fields } => fields
                     .iter()
                     .map(|(field, child)| {
-                        self.equivalence_domain_inner(context, *child, stack, binders, child_depth)
+                        self.equivalence_domain_inner::<METER>(context, *child, stack, binders, child_depth, work)
                             .map(|domain| (*field, domain))
                     })
                     .collect::<Result<BTreeMap<_, _>, _>>()
                     .map(EquivalenceDomain::Product),
                 StructuralEquivalenceDef::Option { inner } => self
-                    .equivalence_domain_inner(context, *inner, stack, binders, child_depth)
+                    .equivalence_domain_inner::<METER>(context, *inner, stack, binders, child_depth, work)
                     .map(Box::new)
                     .map(EquivalenceDomain::Option),
                 StructuralEquivalenceDef::Sum { variants } => variants
                     .iter()
                     .map(|(tag, child)| {
-                        self.equivalence_domain_inner(context, *child, stack, binders, child_depth)
+                        self.equivalence_domain_inner::<METER>(context, *child, stack, binders, child_depth, work)
                             .map(|domain| (*tag, domain))
                     })
                     .collect::<Result<BTreeMap<_, _>, _>>()
                     .map(EquivalenceDomain::Sum),
                 StructuralEquivalenceDef::Set { element } => self
-                    .equivalence_domain_inner(context, *element, stack, binders, child_depth)
+                    .equivalence_domain_inner::<METER>(context, *element, stack, binders, child_depth, work)
                     .map(Box::new)
                     .map(EquivalenceDomain::Set),
                 StructuralEquivalenceDef::Bag { element } => self
-                    .equivalence_domain_inner(context, *element, stack, binders, child_depth)
+                    .equivalence_domain_inner::<METER>(context, *element, stack, binders, child_depth, work)
                     .map(Box::new)
                     .map(EquivalenceDomain::Bag),
                 StructuralEquivalenceDef::Seq { element } => self
-                    .equivalence_domain_inner(context, *element, stack, binders, child_depth)
+                    .equivalence_domain_inner::<METER>(context, *element, stack, binders, child_depth, work)
                     .map(Box::new)
                     .map(EquivalenceDomain::Seq),
                 StructuralEquivalenceDef::Map { key, value } => Ok(EquivalenceDomain::Map {
-                    key: Box::new(self.equivalence_domain_inner(
-                        context,
-                        *key,
-                        stack,
-                        binders,
-                        child_depth,
-                    )?),
-                    value: Box::new(self.equivalence_domain_inner(
-                        context,
-                        *value,
-                        stack,
-                        binders,
-                        child_depth,
-                    )?),
+                    key: Box::new(self.equivalence_domain_inner::<METER>(context, *key, stack, binders, child_depth, work)?),
+                    value: Box::new(self.equivalence_domain_inner::<METER>(context, *value, stack, binders, child_depth, work)?),
                 }),
             };
             stack.remove(&equivalence);
@@ -1472,8 +1894,8 @@ impl SemanticRegistry {
         &self,
         context: &SemanticContext,
         fields: &BTreeMap<SemanticId, SemanticId>,
-        left: &BTreeMap<SemanticId, Value>,
-        right: &BTreeMap<SemanticId, Value>,
+        left: &kernel_model::ValueProduct,
+        right: &kernel_model::ValueProduct,
     ) -> Result<bool, SemanticError> {
         if left.len() != fields.len() || right.len() != fields.len() {
             return Ok(false);
@@ -1515,7 +1937,7 @@ impl SemanticRegistry {
         right: &[(Value, u64)],
     ) -> Result<bool, SemanticError> {
         let canonicalize = |entries: &[(Value, u64)]| {
-            entries
+            crate::canonical_key::try_finite_measure_from_atoms(entries
                 .iter()
                 .map(|(value, count)| {
                     Ok(CanonicalBagAtom {
@@ -1526,9 +1948,7 @@ impl SemanticRegistry {
                         )?,
                         stored_count: *count,
                     })
-                })
-                .collect::<Result<Vec<_>, SemanticError>>()
-                .map(finite_measure_from_atoms)
+                }))
         };
         Ok(canonicalize(left)? == canonicalize(right)?)
     }
@@ -1542,7 +1962,7 @@ impl SemanticRegistry {
         right: &[(Value, Value)],
     ) -> Result<bool, SemanticError> {
         let canonicalize = |entries: &[(Value, Value)]| {
-            entries
+            crate::canonical_key::try_finite_measure_from_atoms(entries
                 .iter()
                 .map(|(key, value)| {
                     Ok(CanonicalMapAtom {
@@ -1557,9 +1977,7 @@ impl SemanticRegistry {
                             value,
                         )?,
                     })
-                })
-                .collect::<Result<Vec<_>, SemanticError>>()
-                .map(finite_measure_from_atoms)
+                }))
         };
         Ok(canonicalize(left)? == canonicalize(right)?)
     }
@@ -1572,11 +1990,9 @@ impl SemanticRegistry {
         right: &[Value],
     ) -> Result<bool, SemanticError> {
         let canonicalize = |values: &[Value]| {
-            values
+            crate::canonical_key::try_finite_measure_from_atoms(values
                 .iter()
-                .map(|value| self.canonical_equivalence_key_unchecked(context, equivalence, value))
-                .collect::<Result<Vec<_>, _>>()
-                .map(finite_measure_from_atoms)
+                .map(|value| self.canonical_equivalence_key_unchecked(context, equivalence, value)))
         };
         Ok(canonicalize(left)? == canonicalize(right)?)
     }

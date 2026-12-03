@@ -5,12 +5,25 @@ impl PhysicalStore {
         context: &kernel_schema::SemanticContext,
         registry: &kernel_semantics::SemanticRegistry,
     ) -> Result<(), PhysicalExecutionError> {
+        // Reinstallation of an already compatible registered observable does not
+        // change its source. Retain the existing fabric and its revision-local atom IDs.
+        // Unlike a private occurrence directory, this is the same public capability.
+        let existing = match self.observable_atom_states.get(&binding) {
+            Some(state) if state.compatible_with(context, registry)?
+                && state.row_count()
+                    == native_row_count(&self.installed(binding.relation, binding.layout)?.data) =>
+            {
+                Some(Arc::clone(state))
+            }
+            _ => None,
+        };
         let mut candidate = self.clone();
-        let state = candidate.build_catalog_free_observable_atom_state(
-            binding.clone(),
-            context,
-            registry,
-        )?;
+        let state = match existing {
+            Some(state) => state,
+            None => Arc::new(candidate.build_catalog_free_observable_atom_state(
+                binding.clone(), context, registry,
+            )?),
+        };
         let next_epoch = self
             .transition_epoch
             .checked_add(1)
@@ -20,7 +33,7 @@ impl PhysicalStore {
             .remove(&UnifiedArtifactId::semantic_observable(binding.clone()));
         candidate
             .observable_atom_states_mut_internal()
-            .insert(binding, Arc::new(state));
+            .insert(binding, state);
         candidate.transition_epoch = next_epoch;
         candidate.state_identity = Arc::new(());
         *self = candidate;
@@ -261,17 +274,6 @@ impl PhysicalStore {
         Ok(report)
     }
 
-    pub(crate) fn ensure_relation_write_occurrence_atom(
-        &mut self,
-        relation: SemanticId,
-        layout: LayoutBinding,
-        context: &kernel_schema::SemanticContext,
-        registry: &kernel_semantics::SemanticRegistry,
-    ) -> Result<(), PhysicalExecutionError> {
-        let binding = full_row_occurrence_binding(relation, layout, context)?;
-        self.ensure_full_row_occurrence_atom(&binding, context, registry)
-    }
-
     fn ensure_full_row_occurrence_atom(
         &mut self,
         binding: &SemanticIndexBinding,
@@ -292,6 +294,22 @@ impl PhysicalStore {
         if compatible {
             return Ok(());
         }
+        // A registered full-row observable has exactly the same Γ occurrence fabric.
+        // Reuse that maintained capability rather than constructing a second one.
+        // A partial projection or a foreign revision can never satisfy this test.
+        if let Some(state) = self.observable_atom_states.get(binding) {
+            if state.binding == *binding
+                && state.compatible_with(context, registry)?
+                && state.row_count() == expected_rows
+            {
+                // Prefer this exact live capability over an older incompatible
+                // private occurrence directory retained by a cloned revision.
+                if self.row_occurrence_atoms.contains_key(&key) {
+                    self.row_occurrence_atoms_mut().remove(&key);
+                }
+                return Ok(());
+            }
+        }
         let mut candidate = self.clone();
         let state = candidate.build_catalog_free_observable_atom_state(
             binding.clone(),
@@ -301,6 +319,15 @@ impl PhysicalStore {
         candidate.row_occurrence_atoms_mut().insert(key, Arc::new(state));
         *self = candidate;
         Ok(())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn cont171_install_row_occurrence_for_test(
+        &mut self, binding: &SemanticIndexBinding,
+        context: &kernel_schema::SemanticContext,
+        registry: &kernel_semantics::SemanticRegistry,
+    ) -> Result<(), PhysicalExecutionError> {
+        self.ensure_full_row_occurrence_atom(binding, context, registry)
     }
 
 }

@@ -26,6 +26,8 @@ pub const CAP_QUERY: u64 = 1 << 0;
 pub const CAP_HISTORY: u64 = 1 << 1;
 pub const CAP_COMMIT: u64 = 1 << 2;
 pub const CAP_WATCH: u64 = 1 << 3;
+// Query/history serve retained read-only worlds. Exact watch admits only supported
+// derivatives over the live world; unavailable history and derivatives fail closed.
 pub const SERVER_CAPABILITIES: u64 = CAP_QUERY | CAP_HISTORY | CAP_COMMIT | CAP_WATCH;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

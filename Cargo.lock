@@ -59,8 +59,22 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 name = "cfmd"
 version = "0.1.0"
 dependencies = [
+ "cfmd-allocator",
  "cfmd-derive",
  "cfmd-runtime",
+ "kernel-revision",
+]
+
+[[package]]
+name = "cfmd-allocator"
+version = "0.1.0"
+
+[[package]]
+name = "cfmd-atomic-publish"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "sha2",
 ]
 
 [[package]]
@@ -78,6 +92,9 @@ version = "0.1.0"
 dependencies = [
  "cfmd-protocol",
  "cfmd-runtime",
+ "ed25519-dalek",
+ "kernel-auth",
+ "kernel-durability",
 ]
 
 [[package]]
@@ -85,6 +102,7 @@ name = "cfmd-protocol"
 version = "0.1.0"
 dependencies = [
  "cfmd-runtime",
+ "kernel-revision",
 ]
 
 [[package]]
@@ -101,11 +119,14 @@ dependencies = [
 name = "cfmd-runtime"
 version = "0.1.0"
 dependencies = [
+ "cfmd-allocator",
  "getrandom",
+ "kernel-aggregate",
  "kernel-auth",
  "kernel-durability",
  "kernel-lens",
  "kernel-model",
+ "kernel-persistent",
  "kernel-plan",
  "kernel-query",
  "kernel-realization",
@@ -363,6 +384,7 @@ dependencies = [
 name = "kernel-aggregate"
 version = "0.1.0"
 dependencies = [
+ "cfmd-allocator",
  "kernel-exact",
 ]
 
@@ -397,6 +419,8 @@ version = "0.1.0"
 dependencies = [
  "aes",
  "aes-gcm-siv",
+ "cfmd-allocator",
+ "cfmd-atomic-publish",
  "cfmd-secure-memory",
  "ed25519-dalek",
  "getrandom",
@@ -405,6 +429,7 @@ dependencies = [
  "kernel-change",
  "kernel-lens",
  "kernel-model",
+ "kernel-persistent",
  "kernel-query",
  "kernel-realization",
  "kernel-revision",
@@ -412,6 +437,7 @@ dependencies = [
  "kernel-semantics",
  "kernel-transport",
  "kernel-types",
+ "kernel-validation",
  "sha2",
  "zeroize",
 ]
@@ -441,6 +467,8 @@ dependencies = [
 name = "kernel-identity"
 version = "0.1.0"
 dependencies = [
+ "cfmd-allocator",
+ "kernel-persistent",
  "kernel-types",
 ]
 
@@ -481,6 +509,7 @@ version = "0.1.0"
 dependencies = [
  "kernel-grounded-closure",
  "kernel-identity",
+ "kernel-persistent",
  "kernel-types",
 ]
 
@@ -488,6 +517,7 @@ dependencies = [
 name = "kernel-model"
 version = "0.1.0"
 dependencies = [
+ "cfmd-allocator",
  "kernel-identity",
  "kernel-lifecycle",
  "kernel-persistent",
@@ -498,14 +528,22 @@ dependencies = [
 [[package]]
 name = "kernel-persistent"
 version = "0.1.0"
+dependencies = [
+ "cfmd-allocator",
+ "sha2",
+]
 
 [[package]]
 name = "kernel-plan"
 version = "0.1.0"
 dependencies = [
+ "cfmd-allocator",
+ "ed25519-dalek",
  "kernel-aggregate",
+ "kernel-auth",
  "kernel-change",
  "kernel-durability",
+ "kernel-exact",
  "kernel-fixpoint",
  "kernel-grounded-closure",
  "kernel-identity",
@@ -522,6 +560,7 @@ dependencies = [
  "kernel-types",
  "kernel-validation",
  "kernel-violation",
+ "sha2",
 ]
 
 [[package]]
@@ -532,6 +571,7 @@ version = "0.1.0"
 name = "kernel-query"
 version = "0.1.0"
 dependencies = [
+ "cfmd-allocator",
  "kernel-aggregate",
  "kernel-change",
  "kernel-exact",
@@ -543,6 +583,7 @@ dependencies = [
  "kernel-semantic-index",
  "kernel-semantics",
  "kernel-types",
+ "sha2",
 ]
 
 [[package]]
@@ -573,6 +614,7 @@ dependencies = [
 name = "kernel-revision"
 version = "0.1.0"
 dependencies = [
+ "cfmd-allocator",
  "kernel-identity",
  "kernel-lifecycle",
  "kernel-model",
@@ -603,12 +645,14 @@ dependencies = [
 name = "kernel-semantics"
 version = "0.1.0"
 dependencies = [
+ "cfmd-allocator",
  "kernel-grounded-closure",
  "kernel-model",
  "kernel-persistent",
  "kernel-proof",
  "kernel-schema",
  "kernel-types",
+ "sha2",
 ]
 
 [[package]]
@@ -635,9 +679,11 @@ version = "0.1.0"
 name = "kernel-validation"
 version = "0.1.0"
 dependencies = [
+ "cfmd-allocator",
  "kernel-aggregate",
  "kernel-identity",
  "kernel-model",
+ "kernel-persistent",
  "kernel-query",
  "kernel-schema",
  "kernel-semantics",

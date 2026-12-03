@@ -1,0 +1,896 @@
+--- a/PASS653_START_HERE.md
++++ b/PASS653_START_HERE.md
+@@ -1,3 +1,7 @@
++# CFMD PASS653 — CONT1101: native B1 rank/select and finite issuer formation
++
++Main 6/7; B0/1; B00–B12 0/13, B07 FAIL B10 OPEN 11 PARTIAL. No gate promotion. Direct cardinality-augmented B1 handle tree replaces slot-page directory and rank-prefix cache. Exact finite issuer forms against a pinned root outside FIFO/birth locks; stale completion rejected. Oversized finite effect lower-bound admission parks before candidate reissuance; exact record charging unchanged. Retired migration owners released after FIFO/lease. Arbitrary Query identity/order, mixed lease, remaining bounded formation and whole-chain crash recertification OPEN. Evidence: docs/status/pass653/evidence/cont1101/. Deferred consuming batch preserved.
++
+ # CFMD PASS653 — CONT1100: factorized Gamma outputs and certified Gamma positive lease
+ 
+ Main 6/7; B0/1; B00–B12 0/13, B07 FAIL B10 OPEN 11 PARTIAL. No gate promotion. Persistent exact output map; Gamma AntiJoin support transition retained, explicit consumer rows, I64 physical pair positive lease. Query lineage, mixed and generic bounded formation, full crash recertification remain OPEN. Evidence: docs/status/pass653/evidence/cont1100/. Deferred consuming batch preserved.
+--- a/crates/kernel-persistent/src/ordered.rs
++++ b/crates/kernel-persistent/src/ordered.rs
+@@ -1108,6 +1108,18 @@
+         K: Borrow<Q>,
+     {
+         lookup(self.root.as_deref()?, key)
++    }
++    /// Borrow a leaf of the immutable root for sequential verification.
++    pub fn leaf_entries1101(&self, key: &K) -> Option<&[(K, V)]> {
++        let mut page = self.root.as_deref()?;
++        loop {
++            match &page.items {
++                PageItems::Leaf(entries) => return Some(entries),
++                PageItems::Branch { children } => {
++                    page = &children[child_index(&children.bounds, key)];
++                }
++            }
++        }
+     }
+     pub fn get_mut<Q: Ord + ?Sized>(&mut self, key: &Q) -> Option<&mut V>
+     where K: Borrow<Q> {
+--- a/crates/kernel-plan/src/runtime_impl/bundle/revision_prepare.rs
++++ b/crates/kernel-plan/src/runtime_impl/bundle/revision_prepare.rs
+@@ -3578,7 +3578,19 @@
+         registry: &kernel_semantics::SemanticRegistry,
+         model_transition: Option<(&DurableModelDelta, &DurableModelDelta)>,
+     ) -> Result<PreparedRowlessVolatilePublication369, PhysicalExecutionError> {
+-        let source = self.snapshot()?.root;
++        Self::prepare_source_issued_mixed_from_root1101(
++            self.snapshot()?.root, births, target, edits, registry, model_transition,
++        )
++    }
++
++    pub(crate) fn prepare_source_issued_mixed_from_root1101(
++        source: Arc<RuntimeRevisionBundle<kernel_revision::RowlessRevisionCandidate>>,
++        births: &CheckpointCarrierOrigins382,
++        target: RevisionId,
++        edits: &[(SemanticId, crate::direct_relation_root::SourceIssuedRelationEdits647<'_>)],
++        registry: &kernel_semantics::SemanticRegistry,
++        model_transition: Option<(&DurableModelDelta, &DurableModelDelta)>,
++    ) -> Result<PreparedRowlessVolatilePublication369, PhysicalExecutionError> {
+         let (candidate, admission, output_deltas) = source
+             .prepare_source_issued_mixed_volatile653(births, target, edits, registry, model_transition)?;
+         let mut prepared = PreparedRowlessVolatilePublication369 {
+--- a/crates/kernel-plan/src/runtime_impl/durable/admission1090.rs
++++ b/crates/kernel-plan/src/runtime_impl/durable/admission1090.rs
+@@ -228,6 +228,20 @@
+     }
+ }
+ impl DurableAdmissionGuard1090<'_,DurableRevisionStore> {
++    /// The authored effect is a lower bound on the canonical record's work.
++    /// No credit is consumed here; exact wire admission still precedes PREPARE.
++    fn preflight_finite_effect1101(&self, coordinates: usize) -> bool {
++        let owner = self._turn.owner;
++        let mut lane = owner.lane1098();
++        let Some(lease) = lane.lease.as_mut() else { return true; };
++        let lower = AdmissionCost1098 { records: 1, coordinates, bytes: 0,
++            work: coordinates.saturating_mul(lease.fanout.max(1)) };
++        if lower.fits(lease.remaining) { return true; }
++        lease.closed = true;
++        owner.lane_wake.notify_all();
++        false
++    }
++
+     fn prepare_with_credit1098(&mut self, descriptor: DurableRevisionDescriptor, durable_prepare: bool) -> Result<kernel_durability::DurablePrepareToken,DurabilityError> {
+         let owner = self._turn.owner;
+         let fanout = owner.lane1098().lease.as_ref().map(|lease| lease.fanout);
+--- a/crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs
++++ b/crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs
+@@ -616,19 +616,41 @@
+         edits: &[crate::SourceIssuedFiniteRelationEdit657],
+         model_transition: Option<(&DurableModelDelta, &DurableModelDelta)>,
+     ) -> Result<kernel_semantics::CarrierCommitEffect, DurableRuntimeCommitError> {
++        self.issue_source_issued_finite_effect_observed1101(
++            source_revision, target_revision, edits, model_transition, || {},
++        )
++    }
++
++    pub(crate) fn issue_source_issued_finite_effect_observed1101(
++        &self,
++        source_revision: RevisionId,
++        target_revision: RevisionId,
++        edits: &[crate::SourceIssuedFiniteRelationEdit657],
++        model_transition: Option<(&DurableModelDelta, &DurableModelDelta)>,
++        after_capture: impl FnOnce(),
++    ) -> Result<kernel_semantics::CarrierCommitEffect, DurableRuntimeCommitError> {
+         if target_revision <= source_revision || edits.is_empty() {
+             return Err(PhysicalExecutionError::InvalidRevisionTransition.into());
+         }
+-        let store = self.durability.lock_supported1098().map_err(|_| {
+-            DurableRuntimeCommitError::PrepareDurability(DurabilityError::Poisoned)
+-        })?;
+-        if store.requires_recovery() || store.durable_head() != source_revision {
+-            return Err(PhysicalExecutionError::StalePreparedTransition.into());
+-        }
+-        let births = self.rowless_births.lock().map_err(|_| {
+-            DurableRuntimeCommitError::PrepareDurability(DurabilityError::Poisoned)
+-        })?;
+-        let lineage = births.as_ref().ok_or(PhysicalExecutionError::InvalidRevisionTransition)?;
++        let (source, lineage) = {
++            let store = self.durability.lock_supported1098().map_err(|_| {
++                DurableRuntimeCommitError::PrepareDurability(DurabilityError::Poisoned)
++            })?;
++            if store.requires_recovery() || store.durable_head() != source_revision {
++                return Err(PhysicalExecutionError::StalePreparedTransition.into());
++            }
++            let births = self.rowless_births.lock().map_err(|_| {
++                DurableRuntimeCommitError::PrepareDurability(DurabilityError::Poisoned)
++            })?;
++            let lineage = births.as_ref().ok_or(PhysicalExecutionError::InvalidRevisionTransition)?;
++            let source = self.cell.snapshot()?.root;
++            if source.revision.id() != source_revision
++                || !Arc::ptr_eq(&source.physical, &lineage.head) {
++                return Err(PhysicalExecutionError::StalePreparedTransition.into());
++            }
++            (source, lineage.clone())
++        };
++        after_capture();
+         let mut unique = BTreeSet::new();
+         let mut borrowed = Vec::with_capacity(edits.len());
+         for edit in edits {
+@@ -644,8 +666,8 @@
+                     created: &edit.created,
+                 }));
+         }
+-        let prepared = self.cell.prepare_source_issued_mixed_volatile653(
+-            lineage, target_revision, &borrowed, &self.registry, model_transition,
++        let prepared = RuntimeRevisionCell::prepare_source_issued_mixed_from_root1101(
++            source, &lineage, target_revision, &borrowed, &self.registry, model_transition,
+         )?;
+         if prepared.source.revision.id() != source_revision {
+             return Err(PhysicalExecutionError::StalePreparedTransition.into());
+@@ -653,6 +675,20 @@
+         let effect = prepared.candidate.historical.carrier_effect_at(target_revision)
+             .cloned().ok_or(PhysicalExecutionError::InvalidRevisionTransition)?;
+         source_issued_finite_rows655(&effect)?;
++        {
++            let store = self.durability.lock_supported1098().map_err(|_| {
++                DurableRuntimeCommitError::PrepareDurability(DurabilityError::Poisoned)
++            })?;
++            let births = self.rowless_births.lock().map_err(|_| {
++                DurableRuntimeCommitError::PrepareDurability(DurabilityError::Poisoned)
++            })?;
++            let current = self.cell.snapshot()?.root;
++            if store.requires_recovery() || store.durable_head() != source_revision
++                || !Arc::ptr_eq(&current, &prepared.source)
++                || !births.as_ref().is_some_and(|b| b.same_authority1086(&lineage)) {
++                return Err(PhysicalExecutionError::StalePreparedTransition.into());
++            }
++        }
+         Ok(effect)
+     }
+ 
+@@ -820,6 +856,10 @@
+             };
+         }
+         if store.requires_recovery() || store.durable_head() != effect.source_revision() {
++            return Err(PhysicalExecutionError::StalePreparedTransition.into());
++        }
++        if admitted && !store.preflight_finite_effect1101(effect.mutations().len()) {
++            store.park1098();
+             return Err(PhysicalExecutionError::StalePreparedTransition.into());
+         }
+         let mut births = self.rowless_births.lock().map_err(|_| {
+@@ -3577,6 +3617,8 @@
+         };
+         let mut previous: Option<CertifiedMigrationRetry1089> = None;
+         let mut stage_reuse1093 = None;
++        // At most one residual fenced attempt: retain retired graph until the lane is released.
++        let mut retired_stage1101 = None;
+         let mut reservation = None;
+         let mut lease: Option<MigrationAdmissionLease1098<'_,DurableRevisionStore>> = None;
+         for attempt in 0..max_attempts.max(1) {
+@@ -3681,7 +3723,8 @@
+         } else {
+             Vec::new()
+         };
+-        previous = None;
++        // Keep the old immutable candidate alive until after the admission lane
++        // is released. On error, the outer lease is declared after previous.
+         let pending_epoch = {
+             let _phase = cfmd_allocator::AllocationPhase::start("migration1090_stage_epoch");
+             let current = issued.prepared.source.root();
+@@ -3750,7 +3793,13 @@
+             let mut synced = reserved.finish().map_err(DurableRuntimeCommitError::PrepareDurability)?;
+             #[cfg(test)]
+             Self::native_migration_crash_boundary630("extent_staged");
+-            stage_reuse1093 = synced.take_reuse1093();
++            let next_reuse = synced.take_reuse1093();
++            if fenced {
++                debug_assert!(retired_stage1101.is_none());
++                retired_stage1101 = std::mem::replace(&mut stage_reuse1093, next_reuse);
++            } else {
++                stage_reuse1093 = next_reuse;
++            }
+             Ok(synced)
+         })();
+         if let Some(lease) = &lease { lease.close1098(); }
+@@ -3791,7 +3840,7 @@
+             || !history.same_authority1086(&issued.source_births1086)
+             || !durable.migration_prepare_matches1090(&binding)
+         {
+-            if fixed_target.is_none() && attempt + 1 < max_attempts && (!positive_progress || lease.is_some()) {
++            if !fenced && fixed_target.is_none() && attempt + 1 < max_attempts && (!positive_progress || lease.is_some()) {
+                 let advanced = durable.durable_head() > issued.prepared.source.source_revision_id460();
+                 drop(live);
+                 drop(births);
+@@ -3888,12 +3937,18 @@
+         let prior_births = births.replace(rebound);
+         drop(live);
+         drop(unwind);
+-        drop(prior_births);
+         drop(births);
+         drop(durable);
+         drop(turn.take());
+         drop(lease.take());
+         drop(_reservation_phase);
++        {
++            let _phase = cfmd_allocator::AllocationPhase::start("migration1101_retired_owners");
++            drop(prior_births);
++            drop(previous.take());
++            drop(retired_stage1101.take());
++            drop(stage_reuse1093.take());
++        }
+         self.publish_verified_schema_epoch_transport(source_context, program.clone(), transport);
+         self.revision_publication.notify_revision_published();
+         return Ok(DurableRuntimeCommitOutcome::Committed(DurableRuntimeCommitReceipt {
+--- a/crates/kernel-plan/src/test_parts/segment_02.rs
++++ b/crates/kernel-plan/src/test_parts/segment_02.rs
+@@ -22443,3 +22443,38 @@
+         }
+     }
+ }
++
++#[test]
++fn cont1101_finite_issuer_releases_fifo_and_rejects_changed_head() {
++    let base = RevisionId::new(1_101_500);
++    let next = RevisionId::new(base.raw()+1);
++    let target = RevisionId::new(base.raw()+2);
++    let (context, registry, relation, _, source) =
++        scan_runtime_bundle(base.raw(), 1_101_600, &[13]);
++    let directory = durable_test_dir("cont1101-unlocked-finite-issuer");
++    let native = DurableRuntime::<kernel_revision::RowlessRevisionCandidate>
++        ::create_rowless_authority(source, &directory, &registry).unwrap();
++    let old = native.snapshot().unwrap();
++    let edits = [crate::SourceIssuedFiniteRelationEdit657 { relation,
++        removed: vec![], updated: vec![], created: vec![vec![Value::I64(8)]] }];
++    let result = native.issue_source_issued_finite_effect_observed1101(base, next, &edits, None, || {
++        let inserted = scan_delta(relation, &[7], &[], &context, &registry);
++        native.commit_relation_data(ClientTransactionId::new(1_101_501),
++            &[RevisionRelationMutation { relation, delta: &inserted, object_field_writes: &[],
++                authorization: kernel_durability::DurableRelationAuthorization::default() }], next).unwrap();
++    });
++    assert!(matches!(result, Err(DurableRuntimeCommitError::Runtime(PhysicalExecutionError::StalePreparedTransition))), "{result:?}");
++    assert_eq!(old.revision_id(),base);
++    assert_eq!(old.physical_direct_root().relation(relation).unwrap().occurrence().occurrence_count(),1);
++    let effect = native.issue_source_issued_finite_effect657(next, target, &edits).unwrap();
++    let tx = ClientTransactionId::new(1_101_502);
++    assert!(matches!(native.commit_source_issued_finite655(tx,&effect).unwrap(),DurableRuntimeCommitOutcome::Committed(_)));
++    assert!(matches!(native.commit_source_issued_finite655(tx,&effect).unwrap(),DurableRuntimeCommitOutcome::AlreadyCommitted { .. }));
++    drop(old); drop(native);
++    let cold = DurableRuntime::<kernel_revision::RowlessRevisionCandidate>::open_rowless_authority(&directory).unwrap();
++    let head = cold.snapshot().unwrap();
++    assert_eq!(head.revision_id(),target);
++    assert_eq!(head.physical_direct_root().relation(relation).unwrap().ordered().unwrap().into_iter().map(|(_,r)|r).collect::<Vec<_>>(),
++        vec![vec![Value::I64(13)],vec![Value::I64(7)],vec![Value::I64(8)]]);
++    drop(head);drop(cold); std::fs::remove_dir_all(directory).unwrap();
++}
+--- a/crates/kernel-query/src/relation_state/ordered_pages.rs
++++ b/crates/kernel-query/src/relation_state/ordered_pages.rs
+@@ -1,457 +1,98 @@
+ use super::CanonicalRowKey;
+-use cfmd_allocator::{MetadataAllocation, PersistentAllocation};
+ use kernel_persistent::{PersistentOrdMap, PersistentOrdMapStorageProbe};
+ use kernel_types::StableRowHandle;
+-use std::sync::{Arc, OnceLock, Weak};
+-
+-const PAGE_SHIFT: usize = 8;
+ 
+ type Entry = (StableRowHandle, CanonicalRowKey);
+-type Page = Vec<Entry, PersistentAllocation>;
+-
+-fn page_with_capacity1061(capacity: usize) -> Page {
+-    Vec::with_capacity_in(capacity, PersistentAllocation)
+-}
+-
+-/// Stable-handle order projected onto immutable 256-slot pages.
+-/// The common paged ordered COW directory indexes stable-handle chunks.
+-#[derive(Debug)]
++
++/// The same persistent tree owns handle order and subtree cardinalities.
++#[derive(Debug, Clone, Default, PartialEq, Eq)]
+ pub(crate) struct OrderedOccurrencePages {
+-    pages: PersistentOrdMap<usize, Arc<Page>>,
+-    len: usize,
+-    rank_prefix: OnceLock<Vec<(usize, usize), cfmd_allocator::MetadataAllocation>>,
+-}
+-
+-#[derive(Debug)]
+-pub(super) struct OrderedOccurrencePagesProbe {
+-    directory: PersistentOrdMapStorageProbe<usize, Arc<Page>>,
+-    chunks: Vec<Weak<Page>>,
+-}
+-
+-impl OrderedOccurrencePagesProbe {
+-    pub fn total_nodes(&self) -> usize {
+-        self.directory.total_nodes() + self.chunks.len()
+-    }
+-    pub fn live_nodes(&self) -> usize {
+-        self.directory.live_nodes() + self.chunks.iter().filter(|c| c.strong_count() != 0).count()
+-    }
+-}
+-
+-/// Borrowed verification cursor: skips repeated persistent directory traversal
+-/// for successive handles in the same page. It is never an authoritative index.
++    pages: PersistentOrdMap<StableRowHandle, CanonicalRowKey>,
++}
++
++pub(super) type OrderedOccurrencePagesProbe = PersistentOrdMapStorageProbe<StableRowHandle, CanonicalRowKey>;
++
+ pub(super) struct OrderedHandleLookupCursor<'a> {
+-    page_id: Option<usize>,
++    owner: Option<&'a OrderedOccurrencePages>,
+     page: Option<&'a [Entry]>,
+     index: usize,
+ }
+-
+ impl<'a> OrderedHandleLookupCursor<'a> {
+-    pub fn new() -> Self {
+-        Self {
+-            page_id: None,
+-            page: None,
+-            index: 0,
+-        }
+-    }
+-}
+-
+-impl Clone for OrderedOccurrencePages {
+-    fn clone(&self) -> Self {
+-        Self {
+-            pages: self.pages.clone(),
+-            len: self.len,
+-            rank_prefix: OnceLock::new(),
+-        }
+-    }
+-}
+-impl Default for OrderedOccurrencePages {
+-    fn default() -> Self {
+-        Self {
+-            pages: PersistentOrdMap::default(),
+-            len: 0,
+-            rank_prefix: OnceLock::new(),
+-        }
+-    }
+-}
+-impl PartialEq for OrderedOccurrencePages {
+-    fn eq(&self, other: &Self) -> bool {
+-        self.len == other.len && self.iter().eq(other.iter())
+-    }
+-}
+-impl Eq for OrderedOccurrencePages {}
+-
++    pub fn new() -> Self { Self { owner: None, page: None, index: 0 } }
++}
+ impl OrderedOccurrencePages {
+-    fn page(handle: &StableRowHandle) -> usize {
+-        handle.slot >> PAGE_SHIFT
+-    }
+-    fn search(page: &[Entry], handle: &StableRowHandle) -> Result<usize, usize> {
+-        page.binary_search_by_key(handle, |(h, _)| *h)
+-    }
+     pub fn from_sorted_unique_owned(entries: Vec<Entry>) -> Option<Self> {
+-        if entries.windows(2).any(|w| w[0].0 >= w[1].0) {
+-            return None;
+-        }
+-        let len = entries.len();
+-        let mut pages = Vec::new_in(MetadataAllocation);
+-        let mut entries = entries.into_iter();
+-        while let Some(entry) = entries.as_slice().first() {
+-            let id = Self::page(&entry.0);
+-            let count = entries.as_slice().partition_point(|(handle, _)| Self::page(handle) == id);
+-            let mut page = page_with_capacity1061(count);
+-            page.extend(entries.by_ref().take(count));
+-            pages.push((id, Arc::new(page)));
+-        }
+-        Some(Self {
+-            pages: PersistentOrdMap::from_sorted_unique_in1059(pages)?,
+-            len,
+-            rank_prefix: OnceLock::new(),
+-        })
+-    }
+-    pub fn len(&self) -> usize {
+-        self.len
+-    }
+-    pub fn iter(
+-        &self,
+-    ) -> impl DoubleEndedIterator<Item = (&StableRowHandle, &CanonicalRowKey)> + '_ {
+-        self.pages
+-            .iter()
+-            .flat_map(|(_, page)| page.iter().map(|(h, k)| (h, k)))
+-    }
+-    pub fn values(&self) -> impl Iterator<Item = &CanonicalRowKey> + '_ {
+-        self.iter().map(|(_, k)| k)
+-    }
+-    pub fn get(&self, handle: &StableRowHandle) -> Option<&CanonicalRowKey> {
+-        let page = self.pages.get(&Self::page(handle))?;
+-        let at = Self::search(page, handle).ok()?;
+-        Some(&page[at].1)
+-    }
+-    pub fn get_with_cursor<'a>(
+-        &'a self,
+-        handle: &StableRowHandle,
+-        cursor: &mut OrderedHandleLookupCursor<'a>,
+-    ) -> Option<&'a CanonicalRowKey> {
+-        let id = Self::page(handle);
+-        if cursor.page_id != Some(id) {
+-            cursor.page_id = Some(id);
+-            cursor.page = self.pages.get(&id).map(|page| page.as_slice());
++        Some(Self { pages: PersistentOrdMap::from_sorted_unique_owned(entries)? })
++    }
++    pub fn len(&self) -> usize { self.pages.len() }
++    pub fn iter(&self) -> impl DoubleEndedIterator<Item = (&StableRowHandle, &CanonicalRowKey)> + '_ { self.pages.iter() }
++    pub fn values(&self) -> impl Iterator<Item = &CanonicalRowKey> + '_ { self.pages.values() }
++    pub fn get(&self, handle: &StableRowHandle) -> Option<&CanonicalRowKey> { self.pages.get(handle) }
++    pub(super) fn get_with_cursor<'a>(&'a self, handle: &StableRowHandle, cursor: &mut OrderedHandleLookupCursor<'a>) -> Option<&'a CanonicalRowKey> {
++        if !cursor.owner.is_some_and(|owner| std::ptr::eq(owner, self)) {
++            cursor.owner = Some(self);
++            cursor.page = None;
+             cursor.index = 0;
+         }
+-        let page = cursor.page?;
+-        if page
+-            .get(cursor.index)
+-            .is_some_and(|(candidate, _)| candidate == handle)
+-        {
+-            return Some(&page[cursor.index].1);
+-        }
+-        if page
+-            .get(cursor.index + 1)
+-            .is_some_and(|(candidate, _)| candidate == handle)
+-        {
++        let page = match cursor.page {
++            Some(page) if &page.first()?.0 <= handle && handle <= &page.last()?.0 => page,
++            _ => {
++                let page = self.pages.leaf_entries1101(handle)?;
++                cursor.page = Some(page);
++                cursor.index = 0;
++                page
++            }
++        };
++        if page.get(cursor.index).is_some_and(|(candidate, _)| candidate == handle) { return Some(&page[cursor.index].1); }
++        if page.get(cursor.index + 1).is_some_and(|(candidate, _)| candidate == handle) {
+             cursor.index += 1;
+             return Some(&page[cursor.index].1);
+         }
+-        let index = Self::search(page, handle).ok()?;
++        let index = page.binary_search_by_key(handle, |(h, _)| *h).ok()?;
+         cursor.index = index;
+         Some(&page[index].1)
+     }
+-
+-    pub fn contains_key(&self, handle: &StableRowHandle) -> bool {
+-        self.get(handle).is_some()
+-    }
+-    fn rank_prefix1058(&self) -> &[(usize, usize)] {
+-        self.rank_prefix.get_or_init(|| {
+-            let mut prefix = Vec::with_capacity_in(self.pages.len(), cfmd_allocator::MetadataAllocation);
+-            let mut sum = 0usize;
+-            for (id, page) in self.pages.iter() {
+-                prefix.push((*id, sum));
+-                sum += page.len();
+-            }
+-            prefix
+-        })
+-    }
+-
+-    /// O(log P) source-issued position lookup; no full occurrence vector.
+-    /// Uses the same immutable page directory/rank prefix as `rank_of`.
+-    pub fn handle_at_rank(&self, rank: usize) -> Option<StableRowHandle> {
+-        if rank >= self.len {
+-            return None;
+-        }
+-        let prefix = self.rank_prefix1058();
+-        let page_index = prefix.partition_point(|(_, start)| *start <= rank).checked_sub(1)?;
+-        let (id, start) = prefix[page_index];
+-        self.pages.get(&id)?.get(rank - start).map(|(handle, _)| *handle)
+-    }
+-
+-    pub fn rank_of(&self, handle: &StableRowHandle) -> Option<usize> {
+-        let id = Self::page(handle);
+-        let page = self.pages.get(&id)?;
+-        let local = Self::search(page, handle).ok()?;
+-        let prefix = self.rank_prefix1058();
+-        let ix = prefix.binary_search_by_key(&id, |(id, _)| *id).ok()?;
+-        Some(prefix[ix].1 + local)
+-    }
+-    pub fn insert(
+-        &mut self,
+-        handle: StableRowHandle,
+-        key: CanonicalRowKey,
+-    ) -> Option<CanonicalRowKey> {
+-        let id = Self::page(&handle);
+-        let mut page = self.pages.get(&id).map_or_else(|| page_with_capacity1061(0), |v| (**v).clone());
+-        let old = match Self::search(&page, &handle) {
+-            Ok(ix) => Some(std::mem::replace(&mut page[ix].1, key)),
+-            Err(ix) => {
+-                page.insert(ix, (handle, key));
+-                self.len += 1;
+-                None
+-            }
+-        };
+-        self.pages.insert(id, Arc::new(page));
+-        self.rank_prefix = OnceLock::new();
+-        old
+-    }
+-    pub fn remove(&mut self, handle: &StableRowHandle) -> Option<CanonicalRowKey> {
+-        let id = Self::page(handle);
+-        let mut page = self.pages.get(&id).map(|p| (**p).clone())?;
+-        let ix = Self::search(&page, handle).ok()?;
+-        let (_, old) = page.remove(ix);
+-        if page.is_empty() {
+-            self.pages.remove(&id);
+-        } else {
+-            self.pages.insert(id, Arc::new(page));
+-        }
+-        self.len -= 1;
+-        self.rank_prefix = OnceLock::new();
+-        Some(old)
+-    }
+-    pub fn patch_sorted_unique_owned(
+-        &mut self,
+-        changes: &[(StableRowHandle, Option<CanonicalRowKey>)],
+-    ) -> bool {
+-        self.try_patch_sorted_by(changes, |_, _, desired| Ok::<_, ()>(desired.clone()))
+-            .unwrap_or(false)
+-    }
+-    pub fn try_patch_sorted_by<D, E>(
+-        &mut self,
+-        changes: &[(StableRowHandle, D)],
+-        mut resolve: impl FnMut(
+-            &StableRowHandle,
+-            Option<&CanonicalRowKey>,
+-            &D,
+-        ) -> Result<Option<CanonicalRowKey>, E>,
+-    ) -> Result<bool, E> {
+-        if changes.windows(2).any(|w| w[0].0 >= w[1].0) {
+-            return Ok(false);
+-        }
+-        if changes.is_empty() {
+-            return Ok(true);
+-        }
+-        let mut delta = Vec::<(usize, Option<Arc<Page>>), _>::new_in(MetadataAllocation);
+-        let mut length = self.len;
+-        let mut i = 0;
+-        while i < changes.len() {
+-            let id = Self::page(&changes[i].0);
+-            let mut page = self.pages.get(&id).map_or_else(|| page_with_capacity1061(0), |v| (**v).clone());
+-            while i < changes.len() && Self::page(&changes[i].0) == id {
+-                let (handle, change) = &changes[i];
+-                let found = Self::search(&page, handle);
+-                let old = found.ok().map(|ix| &page[ix].1);
+-                let replacement = resolve(handle, old, change)?;
+-                match (found, replacement) {
+-                    (Ok(ix), Some(value)) => page[ix].1 = value,
+-                    (Ok(ix), None) => {
+-                        page.remove(ix);
+-                        length -= 1;
+-                    }
+-                    (Err(ix), Some(value)) => {
+-                        page.insert(ix, (*handle, value));
+-                        length += 1;
+-                    }
+-                    (Err(_), None) => {}
++    pub fn contains_key(&self, handle: &StableRowHandle) -> bool { self.pages.contains_key(handle) }
++    pub fn handle_at_rank(&self, rank: usize) -> Option<StableRowHandle> { self.pages.key_at_rank(rank).copied() }
++    pub fn rank_of(&self, handle: &StableRowHandle) -> Option<usize> { self.pages.rank_of(handle) }
++    pub fn insert(&mut self, handle: StableRowHandle, key: CanonicalRowKey) -> Option<CanonicalRowKey> { self.pages.insert(handle, key) }
++    pub fn remove(&mut self, handle: &StableRowHandle) -> Option<CanonicalRowKey> { self.pages.remove(handle) }
++    pub fn patch_sorted_unique_owned(&mut self, changes: &[(StableRowHandle, Option<CanonicalRowKey>)]) -> bool { self.pages.patch_sorted_unique_owned(changes) }
++    pub fn try_patch_sorted_by<D, E>(&mut self, changes: &[(StableRowHandle, D)], resolve: impl FnMut(&StableRowHandle, Option<&CanonicalRowKey>, &D) -> Result<Option<CanonicalRowKey>, E>) -> Result<bool, E> { self.pages.try_patch_sorted_by(changes, resolve) }
++    /// Source ranks refer to the immutable predecessor, never a partial edit.
++    pub fn patch_source_bound_with_positions(&mut self, changes: &[(StableRowHandle, (Option<&CanonicalRowKey>, Option<&CanonicalRowKey>))]) -> Option<Vec<usize>> {
++        if changes.is_empty() { return Some(Vec::new()); }
++        let source = &self.pages;
++        let mut next = source.clone();
++        let mut ranks = Vec::new();
++        let admitted = next.try_patch_sorted_by(changes, |handle, old, (expected, replacement)| {
++            match (*expected, *replacement, old) {
++                (Some(expected), None, Some(old)) if expected == old => {
++                    ranks.push(source.rank_of(handle).ok_or(())?);
++                    Ok(None)
+                 }
+-                i += 1;
+-            }
+-            delta.push((id, (!page.is_empty()).then(|| Arc::new(page))));
+-        }
+-        let mut next = self.pages.clone();
+-        if !next.patch_sorted_unique_owned(&delta) {
+-            return Ok(false);
+-        }
++                (None, Some(key), None) => Ok(Some(key.clone())),
++                _ => Err(()),
++            }
++        }).ok()?;
++        if !admitted { return None; }
+         self.pages = next;
+-        self.len = length;
+-        self.rank_prefix = OnceLock::new();
+-        Ok(true)
+-    }
+-    /// Apply one source-certified DELETE/APPEND fold and return immutable-source
+-    /// global ranks. The caller retains the original event order independently.
+-    /// A failed edit never publishes a partially updated directory.
+-    pub fn patch_source_bound_with_positions(
+-        &mut self,
+-        changes: &[(
+-            StableRowHandle,
+-            (Option<&CanonicalRowKey>, Option<&CanonicalRowKey>),
+-        )],
+-    ) -> Option<Vec<usize>> {
+-        if changes.windows(2).any(|pair| pair[0].0 >= pair[1].0) {
+-            return None;
+-        }
+-        if changes.is_empty() {
+-            return Some(Vec::new());
+-        }
+-        let source_prefix = changes.iter().any(|(_, (old, _))| old.is_some()).then(|| self.rank_prefix1058());
+-        let mut source_ranks = Vec::new();
+-        let mut edits = Vec::<(usize, Option<Arc<Page>>), _>::new_in(MetadataAllocation);
+-        let mut target_len = self.len;
+-        let mut i = 0;
+-        while i < changes.len() {
+-            let id = Self::page(&changes[i].0);
+-            let source_page = self.pages.get(&id).map_or(&[][..], |page| page.as_slice());
+-            let source_base = if changes[i..]
+-                .iter()
+-                .take_while(|(handle, _)| Self::page(handle) == id)
+-                .any(|(_, (expected, _))| expected.is_some())
+-            {
+-                let prefix = source_prefix?;
+-                let at = prefix
+-                    .binary_search_by_key(&id, |(page_id, _)| *page_id)
+-                    .ok()?;
+-                prefix[at].1
+-            } else {
+-                0
+-            };
+-            let end = i + changes[i..].partition_point(|(handle, _)| Self::page(handle) == id);
+-            let deleted = changes[i..end].iter().filter(|(_, (expected, _))| expected.is_some()).count();
+-            let inserted = end - i - deleted;
+-            let capacity = source_page.len().checked_sub(deleted)?.checked_add(inserted)?;
+-            let mut page = page_with_capacity1061(capacity);
+-            let mut cursor = 0;
+-            while i < changes.len() && Self::page(&changes[i].0) == id {
+-                let (handle, (expected, replacement)) = changes[i];
+-                while cursor < source_page.len() && source_page[cursor].0 < handle {
+-                    page.push(source_page[cursor].clone());
+-                    cursor += 1;
+-                }
+-                let found = cursor < source_page.len() && source_page[cursor].0 == handle;
+-                match (expected, replacement, found) {
+-                    (Some(key), None, true) if &source_page[cursor].1 == key => {
+-                        source_ranks.push(source_base.checked_add(cursor)?);
+-                        cursor += 1;
+-                        target_len = target_len.checked_sub(1)?;
+-                    }
+-                    (None, Some(key), false) => {
+-                        page.push((handle, key.clone()));
+-                        target_len = target_len.checked_add(1)?;
+-                    }
+-                    _ => return None,
+-                }
+-                i += 1;
+-            }
+-            page.extend_from_slice(&source_page[cursor..]);
+-            edits.push((id, (!page.is_empty()).then(|| Arc::new(page))));
+-        }
+-        let mut successor_pages = self.pages.clone();
+-        if !successor_pages.patch_sorted_unique_owned(&edits) {
+-            return None;
+-        }
+-        self.pages = successor_pages;
+-        self.len = target_len;
+-        self.rank_prefix = OnceLock::new();
+-        Some(source_ranks)
+-    }
+-
+-    /// Transfer a validated monotone suffix directly into immutable handle pages.
+-    ///
+-    /// This is a real bulk freeze, not an `Option<CanonicalRowKey>` edit vector:
+-    /// no second row-key buffer, per-handle binary search, or path-copy per key.
+-    /// Only an overlapping rightmost page is copied; older pages/roots remain
+-    /// structurally shared with retained snapshots. Failure is atomic.
+-    pub fn append_disjoint_sorted_suffix(&mut self, suffix: Vec<Entry>) -> bool {
+-        self.append_disjoint_sorted_suffix_in1061(suffix)
+-    }
+-
++        Some(ranks)
++    }
++    pub fn append_disjoint_sorted_suffix(&mut self, suffix: Vec<Entry>) -> bool { self.append_disjoint_sorted_suffix_in1061(suffix) }
+     pub fn append_disjoint_sorted_suffix_in1061<A: std::alloc::Allocator>(&mut self, suffix: Vec<Entry, A>) -> bool {
+         let _phase = cfmd_allocator::AllocationPhase::start("b11061_ordered_suffix_pages");
+-        if suffix.is_empty() {
+-            return true;
+-        }
+-        if suffix.windows(2).any(|w| w[0].0 >= w[1].0)
+-            || self.iter().next_back().is_some_and(|(last, _)| *last >= suffix[0].0)
+-        {
+-            return false;
+-        }
+-        let Some(next_len) = self.len.checked_add(suffix.len()) else {
+-            return false;
+-        };
+-        let mut next_pages = self.pages.clone();
+-        let mut new_pages = Vec::new_in(MetadataAllocation);
+-        let last_page_id = self.pages.iter().next_back().map(|(id, _)| *id);
+-        let mut entries = suffix.into_iter();
+-        if let Some(page_id) = last_page_id {
+-            let count = entries.as_slice().partition_point(|(handle, _)| Self::page(handle) == page_id);
+-            if count != 0 {
+-                let source = self.pages.get(&page_id).expect("rightmost page");
+-                let mut rightmost = page_with_capacity1061(source.len() + count);
+-                rightmost.extend_from_slice(source);
+-                rightmost.extend(entries.by_ref().take(count));
+-                next_pages.insert(page_id, Arc::new(rightmost));
+-            }
+-        }
+-        while let Some(entry) = entries.as_slice().first() {
+-            let page_id = Self::page(&entry.0);
+-            let count = entries.as_slice().partition_point(|(handle, _)| Self::page(handle) == page_id);
+-            let mut page = page_with_capacity1061(count);
+-            page.extend(entries.by_ref().take(count));
+-            new_pages.push((page_id, Arc::new(page)));
+-        }
+-        if !next_pages.append_disjoint_sorted_suffix_in1059(new_pages) {
+-            return false;
+-        }
+-        self.pages = next_pages;
+-        self.len = next_len;
+-        self.rank_prefix = OnceLock::new();
+-        true
+-    }
+-    pub fn shares_root_with(&self, other: &Self) -> bool {
+-        self.pages.shares_root_with(&other.pages)
+-    }
+-    pub fn structural_node_count(&self) -> usize {
+-        self.pages.structural_node_count() + self.pages.len()
+-    }
+-    pub fn shared_structural_node_count_with(&self, other: &Self) -> usize {
+-        self.pages.shared_structural_node_count_with(&other.pages)
+-            + self
+-                .pages
+-                .iter()
+-                .filter(|(id, chunk)| {
+-                    other
+-                        .pages
+-                        .get(id)
+-                        .is_some_and(|candidate| Arc::ptr_eq(chunk, candidate))
+-                })
+-                .count()
+-    }
+-    pub fn unique_storage_probe_against(&self, other: &Self) -> OrderedOccurrencePagesProbe {
+-        let directory = self.pages.unique_storage_probe_against(&other.pages);
+-        let chunks = self
+-            .pages
+-            .iter()
+-            .filter_map(|(id, chunk)| {
+-                (!other
+-                    .pages
+-                    .get(id)
+-                    .is_some_and(|candidate| Arc::ptr_eq(chunk, candidate)))
+-                .then(|| Arc::downgrade(chunk))
+-            })
+-            .collect();
+-        OrderedOccurrencePagesProbe { directory, chunks }
+-    }
+-}
+-
++        self.pages.append_disjoint_sorted_suffix_in1059(suffix)
++    }
++    pub fn shares_root_with(&self, other: &Self) -> bool { self.pages.shares_root_with(&other.pages) }
++    pub fn structural_node_count(&self) -> usize { self.pages.structural_node_count() }
++    pub fn shared_structural_node_count_with(&self, other: &Self) -> usize { self.pages.shared_structural_node_count_with(&other.pages) }
++    pub fn unique_storage_probe_against(&self, other: &Self) -> OrderedOccurrencePagesProbe { self.pages.unique_storage_probe_against(&other.pages) }
++}
+ impl<'a> IntoIterator for &'a OrderedOccurrencePages {
+     type Item = (&'a StableRowHandle, &'a CanonicalRowKey);
+-    type IntoIter = Box<dyn Iterator<Item = Self::Item> + 'a>;
+-    fn into_iter(self) -> Self::IntoIter {
+-        Box::new(self.iter())
+-    }
++    type IntoIter = kernel_persistent::PersistentOrdMapIter<'a, StableRowHandle, CanonicalRowKey>;
++    fn into_iter(self) -> Self::IntoIter { self.pages.iter() }
+ }
+ 
+ #[cfg(test)]
+@@ -852,18 +493,85 @@
+     let handle = |slot| StableRowHandle { slot, generation: 0 };
+     let entry = |slot| (handle(slot), [CanonicalEqKey::I64(slot as i64)].into());
+     let mut source = OrderedOccurrencePages::from_sorted_unique_owned((0..384).map(entry).collect()).unwrap();
+-    assert!(source.pages.values().all(|page| page.capacity() == page.len()));
+     let pinned = source.clone();
+     assert!(source.append_disjoint_sorted_suffix((384..700).map(entry).collect()));
+-    assert!(source.pages.values().all(|page| page.capacity() == page.len()));
+-    assert!(Arc::ptr_eq(source.pages.get(&0).unwrap(),pinned.pages.get(&0).unwrap()));
++    assert!(std::ptr::eq(source.pages.leaf_entries1101(&handle(0)).unwrap(), pinned.pages.leaf_entries1101(&handle(0)).unwrap()));
++    assert!(source.shared_structural_node_count_with(&pinned)>0);
+     assert_eq!(pinned.len(),384);
+     let old = source.get(&handle(20)).unwrap().clone();
+     let fresh:CanonicalRowKey = [CanonicalEqKey::I64(701)].into();
+     let edits = [(handle(20),(Some(&old),None)),(handle(701),(None,Some(&fresh)))];
+     assert_eq!(source.patch_source_bound_with_positions(&edits),Some(vec![20]));
+-    assert!(source.pages.values().all(|page| page.capacity() == page.len()));
+     assert!(source.get(&handle(20)).is_none());
+     assert_eq!(source.rank_of(&handle(701)),Some(699));
+     assert_eq!(pinned.rank_of(&handle(20)),Some(20));
+ }
++
++#[cfg(test)]
++#[test]
++fn cont1101_cold_rank_select_after_every_mutation() {
++    use cfmd_allocator::KernelAllocationCensus;
++    use kernel_semantics::CanonicalEqKey;
++    let key = |x| -> CanonicalRowKey { [CanonicalEqKey::I64(x)].into() };
++    for stride in [1usize, 1024] {
++        for n in [4096usize, 32768] {
++            let handle = |i| StableRowHandle { slot: i * stride, generation: 1 };
++            let entries = (0..n).map(|i| (handle(i), key(i as i64))).collect();
++            let build_before = KernelAllocationCensus::snapshot();
++            let build_start = std::time::Instant::now();
++            let original = OrderedOccurrencePages::from_sorted_unique_owned(entries).unwrap();
++            let build_ns = build_start.elapsed().as_nanos();
++            let build_after = KernelAllocationCensus::snapshot();
++            println!("CONT1101_BUILD n={n} stride={stride} ns={build_ns} nodes={} persistent_live={} persistent_requested={} metadata_requested={}", original.structural_node_count(),build_after.persistent.live_bytes-build_before.persistent.live_bytes,build_after.persistent.requested_bytes-build_before.persistent.requested_bytes,build_after.metadata.requested_bytes-build_before.metadata.requested_bytes);
++            let mut current = original.clone();
++            let mut observations = Vec::with_capacity(64);
++            let mut patches = Vec::with_capacity(64);
++            for i in 0..64 {
++                let deleted = handle(i*2);
++                let replacement = StableRowHandle { slot: deleted.slot, generation: 2 };
++                let old = current.get(&deleted).unwrap().clone();
++                let new = key(-(i as i64)-1);
++                let before = KernelAllocationCensus::snapshot();
++                let now = std::time::Instant::now();
++                assert_eq!(current.patch_source_bound_with_positions(&[(deleted,(Some(&old),None)), (replacement,(None,Some(&new)))]), Some(vec![i*2]));
++                let patch_ns = now.elapsed().as_nanos();
++                let after = KernelAllocationCensus::snapshot();
++                patches.push((patch_ns,after.metadata.requested_bytes-before.metadata.requested_bytes,after.persistent.requested_bytes-before.persistent.requested_bytes));
++                let before = KernelAllocationCensus::snapshot();
++                let now = std::time::Instant::now();
++                for (rank, h) in [(i*2,replacement),(n-1,handle(n-1)),(n/2,handle(n/2))] {
++                    assert_eq!(current.rank_of(&h),Some(rank));
++                    assert_eq!(current.handle_at_rank(rank),Some(h));
++                }
++                assert_eq!(current.rank_of(&deleted),None);
++                let elapsed = now.elapsed().as_nanos();
++                let after = KernelAllocationCensus::snapshot();
++                observations.push((elapsed,after.metadata.requested_bytes-before.metadata.requested_bytes,after.persistent.requested_bytes-before.persistent.requested_bytes));
++                assert_eq!(original.rank_of(&deleted),Some(i*2));
++            }
++            assert_eq!(current.len(),n);
++            assert_eq!(current.handle_at_rank(n),None);
++            assert!(current.shared_structural_node_count_with(&original)>0);
++            if std::env::var_os("CFMD_EXPECT_NATIVE_RANK1101").is_some() {
++                assert!(observations.iter().all(|o| o.1==0 && o.2==0));
++            }
++            let median = |mut v: Vec<u128>| { v.sort_unstable(); (v[31]+v[32])/2 };
++            println!("CONT1101_RANK n={n} stride={stride} median_ns={} max_metadata={} max_persistent={} patch_median_ns={} patch_max_metadata={} patch_max_persistent={} shared_nodes={}", median(observations.iter().map(|x|x.0).collect()),observations.iter().map(|x|x.1).max().unwrap(),observations.iter().map(|x|x.2).max().unwrap(),median(patches.iter().map(|x|x.0).collect()),patches.iter().map(|x|x.1).max().unwrap(),patches.iter().map(|x|x.2).max().unwrap(),current.shared_structural_node_count_with(&original));
++        }
++    }
++}
++
++#[cfg(test)]
++#[test]
++fn cont1101_borrowed_cursor_cannot_cross_root() {
++    use kernel_semantics::CanonicalEqKey;
++    let h = StableRowHandle {slot: 4, generation: 1};
++    let v = |x| -> CanonicalRowKey { [CanonicalEqKey::I64(x)].into() };
++    let source = OrderedOccurrencePages::from_sorted_unique_owned(vec![(h, v(1))]).unwrap();
++    let mut successor = source.clone();
++    assert_eq!(successor.insert(h, v(2)), Some(v(1)));
++    let mut cursor = OrderedHandleLookupCursor::new();
++    assert_eq!(source.get_with_cursor(&h, &mut cursor), Some(&v(1)));
++    assert_eq!(successor.get_with_cursor(&h, &mut cursor), Some(&v(2)));
++    assert_eq!(source.get_with_cursor(&h, &mut cursor), Some(&v(1)));
++}

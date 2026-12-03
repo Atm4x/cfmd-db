@@ -25,16 +25,39 @@ pub use kernel_durability::{
 };
 use kernel_identity::{DenseEntityIds, LocalEntityId};
 use kernel_model::Value;
-use kernel_persistent::{
-    PersistentOrdMap, PersistentOrdSet, PersistentVec as PersistentPhysicalVec,
-};
+use kernel_persistent::{PersistentOrdMap, PersistentOrdSet, PersistentVecWithPage};
+
+type PersistentPhysicalVec<T> = PersistentVecWithPage<T, 32>;
 use kernel_query::{
     AggregateSpec, Impact, MaterializedRelPlanState, OrderComparison, OrderDirection,
     PreparedRelationRewrite, RelExpr, RelObservationGuard, RelQueryError, RelType,
     RelationBaseWitness, RelationDelta, RelationSupportWitness, RelationValue,
     StorageResolvedRelationDelta,
 };
-pub use kernel_types::StableRowHandle as PhysicalRowId;
+/// Physical slot identity within an installed relation.
+///
+/// This domain deliberately differs from a semantic occurrence
+/// (`kernel_types::StableRowHandle`): physical slots may be recycled with
+/// incremented generations while semantic occurrences are never recycled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct PhysicalRowId {
+    pub slot: usize,
+    pub generation: u64,
+}
+
+impl PhysicalRowId {
+    /// Compatibility encoding for the query engine's storage-local scan key.
+    /// This is not a semantic Carrier occurrence and must never be used to
+    /// resolve a `RelationBaseWitness` occurrence.
+    #[must_use]
+    pub(crate) const fn storage_scan_handle(self) -> kernel_types::StableRowHandle {
+        kernel_types::StableRowHandle {
+            slot: self.slot,
+            generation: self.generation,
+        }
+    }
+}
+
 use kernel_types::{ClientTransactionId, EqClassId, RevisionId, RevisionObservableId, SemanticId};
 
 pub mod advisor;
@@ -72,6 +95,17 @@ fn saturating_usize_sum(values: impl Iterator<Item = usize>) -> usize {
 // Native storage and runtime data vocabulary remain root-owned so every promoted implementation
 // module shares one stable type boundary. Behavior-heavy ownership lives in real submodules below.
 include!("native_storage.rs");
+mod direct_relation_root;
+mod fused_i64_pair;
+pub use direct_relation_root::{
+    DirectChunkEncoding, DirectGammaPairCandidate, DirectGammaPairCell, DirectGammaPairRoot,
+    DirectRelationCandidate, DirectRelationCell, DirectRelationRoot, DirectRelationSetCandidate,
+    DirectRelationSetCell, DirectRelationSetRoot, SourceIssuedFiniteRelationEdit657,
+};
+pub use fused_i64_pair::wal_v1::{FusedImageWalV1, FusedWalError, FusedWalRecovery};
+pub use fused_i64_pair::{
+    FusedI64PairCandidate, FusedI64PairCell, FusedI64PairRoot, FusedI64StorageStats,
+};
 mod migration_physical;
 mod native_relation;
 pub use migration_physical::{
@@ -94,33 +128,40 @@ mod runtime_impl;
 // runtime_impl/types.rs; this root re-export preserves the established crate API only.
 #[cfg(test)]
 pub(crate) use runtime_impl::RevisionTransitionRequest;
+#[cfg(target_os="linux")]
+pub use runtime_impl::{StrictNativeCustodyService1022,StrictCustodyWitness1022,StrictNativeSourceCustodyService1026,StrictSourceLane1026};
 #[cfg(test)]
 pub(crate) use runtime_impl::benchmark_retained_epoch_first_conflict_for_test;
 pub use runtime_impl::{
-    CurrentSchemaBridge, DerivedRelationRewriteTransitionRequest, DerivedRelationTransitionRequest,
+    CurrentSchemaBridge, DerivedMixedRevisionTransitionRequest537, DerivedRelationRewriteTransitionRequest, DerivedRelationTransitionRequest,
     DurableMaterializationConfigOutcome, DurableRuntime, DurableRuntimeCheckpointError,
     DurableRuntimeCommitError, DurableRuntimeCommitOutcome, DurableRuntimeCommitReceipt,
     DurableRuntimeHistoricalError, DurableRuntimeSupervisor, FullRevisionTransitionRequest,
     InProcessRevisionPublicationNotifier, MixedRevisionTransitionRequest,
+    RowlessMixedRevisionTransitionRequest465, RowlessRecoveryScope591, SourceHandleTransport508,
     PreparedCoherentResolutionTransition, PreparedRuntimeRevisionTransition,
+    PinnedDirectRelationRead,
     PreparedSchemaAwarePublication, RepairCandidateProvider, RepairSearchOutcome,
     RepairSearchPolicy, RepairSearchReport, RetainedHistoricalEpoch,
     RevisionAndMaterializationsTransitionRequest, RevisionCommitChange, RevisionCommitDescriptor,
-    RevisionRelationMutation, RevisionRelationRewrite, RevisionRewriteTransitionRequest,
-    RuntimeDurabilityBackend, RuntimeGuardObservationFootprint, RuntimeHistoricalSnapshotError,
-    RuntimeHistoryCoordinate, RuntimeHistoryEffect, RuntimeHistoryEffectKind,
+    RevisionGroupAdmission1215, RevisionGroupMember1214, RevisionRelationMutation, RevisionRelationRewrite, RevisionRewriteTransitionRequest,
+    RuntimeDurabilityBackend, RuntimeGuardObservationFootprint, RuntimeHistoricalSnapshotError, RuntimeHistoricalHistory1043, RuntimeReadSource1054, HistoricalSource1054,
+    NativeSourceWatchCursor934,
+    HistoryCanonicalKey1064, RuntimeHistoryCoordinate, RuntimeHistoryEffect, RuntimeHistoryEffectKind,
+    RuntimeSourceCausalReceipt639, RuntimeSourceHeadInverse640,
     RuntimeHistoryFootprint, RuntimeHistoryRebaseCertificate, RuntimeHistoryRebaseConflict,
     RuntimeHistoryRebaseOutcome, RuntimeHistoryRelationMutation, RuntimeHistoryReversibility,
     RuntimeInvariantClosureCertificate, RuntimeJointCausalObservationGroup,
-    RuntimeMaterializationSpec, RuntimeObservationGuard, RuntimePublicationEffect,
-    RuntimeRecoveryError, RuntimeRelationalCausalObservation, RuntimeRepairCandidate,
-    RuntimeRepairObservationTransport, RuntimeRepairRelationMutation, RuntimeRevisionBundle,
-    RuntimeRevisionCell, RuntimeRevisionDerivationError, RuntimeRevisionPublicationNotifier,
-    RuntimeRevisionPublicationWaitHandle, RuntimeRevisionPublicationWaitOutcome,
-    RuntimeRevisionSnapshot, RuntimeRewriteIntent, RuntimeRootVersion, RuntimeStorageOptions,
-    RuntimeTransitionRebaseCertificate, RuntimeTransitionRebaseConflict,
-    RuntimeTransitionRebaseOutcome, RuntimeViolationState, SchemaAwareFieldTransitionRequest,
-    SchemaAwareFormationContextWitness, SchemaEpochFormationSeal, SealedRuntimeRevisionTransition,
+    RuntimeMaterializationSpec, RuntimeMaterializationState, RuntimeObservationGuard,
+    MaterializationOutputDeltaMap, ProductOutputRange1128, RuntimePublicationEffect, RuntimeRecoveryError, RuntimeRelationalCausalObservation,
+    RuntimeRepairCandidate, RuntimeRepairObservationTransport, RuntimeRepairRelationMutation,
+    RuntimeRevisionBundle, RuntimeRevisionCell, RuntimeRevisionDerivationError,
+    RuntimeRevisionPublicationNotifier, RuntimeRevisionPublicationWaitHandle,
+    RuntimeRevisionPublicationWaitOutcome, RuntimeRevisionSnapshot, RuntimeRewriteIntent,
+    RuntimeRootVersion, RuntimeStorageOptions, SourceEpochBinding, RuntimeTransitionRebaseCertificate,
+    RuntimeTransitionRebaseConflict, RuntimeTransitionRebaseOutcome, RuntimeViolationState,
+    SchemaAwareFieldTransitionRequest, SchemaAwareFormationContextWitness,
+    SchemaEpochFormationSeal, SealedRuntimeRevisionTransition,
 };
 
 mod recovery;
@@ -140,3 +181,9 @@ mod tests;
 
 mod positive_recursive;
 pub use positive_recursive::PreparedPositiveRecursivePlan;
+
+#[cfg(all(test, feature = "allocation-probe"))]
+#[global_allocator]
+static PROCESS_HEAP_PROBE1036: cfmd_allocator::HeapProbe = cfmd_allocator::HeapProbe;
+
+mod allocation_phase1037;

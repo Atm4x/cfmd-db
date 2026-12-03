@@ -1,5 +1,3 @@
-use std::collections::{BTreeMap, BTreeSet};
-
 use kernel_identity::IdentityTransport;
 use kernel_model::{DatabaseState, FiniteModel, Value};
 use kernel_query::{AggregateSpec, RelExpr};
@@ -35,12 +33,12 @@ pub fn transport_value(
         Value::Option(value) => Ok(Value::Option(
             value
                 .as_deref()
-                .map(|value| transport_value(identity, value).map(Box::new))
+                .map(|value| transport_value(identity, value).map(kernel_model::PayloadBox::new))
                 .transpose()?,
         )),
         Value::Variant { tag, value } => Ok(Value::Variant {
             tag: *tag,
-            value: Box::new(transport_value(identity, value)?),
+            value: kernel_model::PayloadBox::new(transport_value(identity, value)?),
         }),
         Value::Seq(values) => Ok(Value::Seq(
             values
@@ -195,7 +193,9 @@ pub fn transport_finite_model(
                 .iter()
                 .copied()
                 .map(map_id)
-                .collect::<Result<BTreeSet<_>, _>>()?,
+                .collect::<Result<Vec<_>, _>>()?
+                .into_iter()
+                .collect(),
         );
     }
     for (&(field, owner), value) in &source.fields {
@@ -449,7 +449,13 @@ pub fn transport_database_state(
     identity: &IdentityTransport,
     source: &DatabaseState,
 ) -> Result<DatabaseState, TransportError> {
-    if !source.lifecycle.entities.is_subset(&identity.source_ids()) {
+    let source_ids = identity.source_ids();
+    if !source
+        .lifecycle
+        .entities
+        .iter()
+        .all(|entity| source_ids.contains(entity))
+    {
         return Err(TransportError::IdentitySourceCoverageMismatch);
     }
     let lifecycle = transport_lifecycle_graph(identity, &source.lifecycle)?;
@@ -490,7 +496,11 @@ pub fn transport_lifecycle_graph(
     graph: &kernel_lifecycle::LifecycleGraph,
 ) -> Result<kernel_lifecycle::LifecycleGraph, TransportError> {
     let source_ids = identity.source_ids();
-    if !graph.entities.is_subset(&source_ids) {
+    if !graph
+        .entities
+        .iter()
+        .all(|entity| source_ids.contains(entity))
+    {
         return Err(TransportError::IdentitySourceCoverageMismatch);
     }
     let map_id = |id| {
@@ -511,7 +521,7 @@ pub fn transport_lifecycle_graph(
             .copied()
             .map(map_id)
             .collect::<Result<_, _>>()?,
-        keeps_alive: BTreeMap::new(),
+        ..Default::default()
     };
     for (&parent, children) in &graph.keeps_alive {
         let parent = map_id(parent)?;
@@ -519,7 +529,7 @@ pub fn transport_lifecycle_graph(
             .iter()
             .copied()
             .map(map_id)
-            .collect::<Result<BTreeSet<_>, _>>()?;
+            .collect::<Result<_, _>>()?;
         transported.keeps_alive.insert(parent, children);
     }
     Ok(transported)

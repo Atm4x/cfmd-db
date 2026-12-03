@@ -46,6 +46,27 @@ impl DurableRuntime {
         migration_program: &kernel_transport::SchemaMigrationProgram,
         migration_complement: &DurableMigrationComplement,
     ) -> Result<DurableRuntimeCommitOutcome, DurableRuntimeCommitError> {
+        let mut durability = self.durability.lock().map_err(|_| {
+            let _ = self.cell.force_recovery_required();
+            DurableRuntimeCommitError::PrepareDurability(DurabilityError::Poisoned)
+        })?;
+        if let Some(committed_intent) = durability.transaction_intent(transaction_id) {
+            if committed_intent.borrowed_client_intent()
+                == (kernel_durability::DurableClientIntentView::SchemaMigration {
+                    program: migration_program,
+                    migration_complement: Some(migration_complement),
+                })
+            {
+                return Ok(DurableRuntimeCommitOutcome::AlreadyCommitted {
+                    target_revision: committed_intent.target_revision(),
+                });
+            }
+            return Err(DurableRuntimeCommitError::TransactionIdConflict {
+                transaction_id,
+                committed_target: committed_intent.target_revision(),
+                requested_target: request.target_revision.id(),
+            });
+        }
         let source = self.cell.snapshot()?.revision().clone();
         let transport = migration_program
             .verify(source.semantic_context(), &self.registry)
@@ -61,13 +82,8 @@ impl DurableRuntime {
                 },
             ));
         }
-        let mut durability = self.durability.lock().map_err(|_| {
-            let _ = self.cell.force_recovery_required();
-            DurableRuntimeCommitError::PrepareDurability(DurabilityError::Poisoned)
-        })?;
-        let source_revision = source.id();
-        let requested_intent = DurableTransactionIntent::schema_migration(
-            source_revision,
+        let _validated_intent = DurableTransactionIntent::schema_migration(
+            source.id(),
             request.target_revision.id(),
             migration_program.clone(),
             migration_complement.clone(),
@@ -75,34 +91,24 @@ impl DurableRuntime {
         )
         .map_err(DurabilityError::Encode)
         .map_err(DurableRuntimeCommitError::PrepareDurability)?;
-        if let Some(committed_intent) = durability.transaction_intent(transaction_id) {
-            if committed_intent.same_client_intent(&requested_intent) {
-                return Ok(DurableRuntimeCommitOutcome::AlreadyCommitted {
-                    target_revision: requested_intent.target_revision(),
-                });
-            }
-            return Err(DurableRuntimeCommitError::TransactionIdConflict {
-                transaction_id,
-                committed_target: committed_intent.target_revision(),
-                requested_target: requested_intent.target_revision(),
-            });
-        }
         let authorized_request = FullRevisionTransitionRequest {
-            target_revision: request.target_revision,
+            target_revision: &certified_target,
             registry: &self.registry,
         };
-        self.cell
-            .commit_schema_migration_durable(
-                transaction_id,
-                &authorized_request,
-                migration_program,
-                migration_complement,
-                &mut *durability,
-            )
-            .map(|receipt| {
-                self.signal_revision_publication();
-                DurableRuntimeCommitOutcome::Committed(receipt)
-            })
+        let receipt = self.cell.commit_schema_migration_durable(
+            transaction_id,
+            &authorized_request,
+            migration_program,
+            migration_complement,
+            &mut *durability,
+        )?;
+        self.publish_verified_schema_epoch_transport(
+            source.semantic_context().clone(),
+            migration_program.clone(),
+            Arc::new(transport),
+        );
+        self.signal_revision_publication();
+        Ok(DurableRuntimeCommitOutcome::Committed(receipt))
     }
 
     pub fn replace_revision_and_materializations(
@@ -195,12 +201,14 @@ impl DurableRuntime {
         let durable_specs = sealed.durable_materialization_specs();
         let physical_artifact_specs = sealed.candidate.durable_physical_artifact_specs();
         let artifact_cores = sealed.candidate.durable_artifact_cores()?;
+        let exact_physical = sealed.candidate.durable_physical_checkpoint188()?;
         let receipt = match durability
-            .rotate_checkpoint_with_materializations_physical_artifacts_and_cores(
+            .rotate_checkpoint_with_exact_physical188(
                 sealed.revision(),
                 &durable_specs,
                 &physical_artifact_specs,
                 &artifact_cores,
+                &exact_physical,
             ) {
             Ok(receipt) => receipt,
             Err(error) => {

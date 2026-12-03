@@ -1,0 +1,26 @@
+{
+  "PASS653_START_HERE.md": {
+    "before": "4eb14d7d05ba8ba0c692d7540a4aa9d2ab269fed0c6a871c46c94092f46507d8",
+    "after": "6085a7f4771eb8fe264f25678f7f85846d992b550ffe1bb5335d7b9c097da475"
+  },
+  "crates/kernel-durability/src/descriptor/causal_checkpoint416.rs": {
+    "before": "006395bfbfdb662b78b1ef061f7569cf6acd9831ce1f3aeb7f00a0c4745618ae",
+    "after": "e06eb57e4a0e20851e92c1b01ea4bcf17c7e0c1af14260af4cb54da540593f90"
+  },
+  "crates/kernel-plan/src/test_parts/segment_07.rs": {
+    "before": "bd37b6a6539c057531c2971b993d953fb4cf5d6fa178ab6d113a209123b9ffd0",
+    "after": "6e97fd6f2f83c44ad4a93a978f191d5f1b8d4b66fd630c33e59ebe8d973023a8"
+  },
+  "crates/kernel-query/src/carrier_observation.rs": {
+    "before": "1890ba473ca7e5a80189395c4260827fbeaec0cabeeb9238412f048f5861fa91",
+    "after": "3fa1a832d050092583c01d06ffc8acd12a2a10555ac3de9be5c05ca2857cb5ab"
+  },
+  "crates/kernel-query/src/factor_program/persistent_state.rs": {
+    "before": "fad43de8fdf317d0be247008bc373228cac13201e8b8b64a48da3a19567fa95e",
+    "after": "6e3ceb31c39dfe0abf25195b542990b0832a587db8af53276cad1c3009e73ddd"
+  },
+  "crates/kernel-query/src/maintained_plan.rs": {
+    "before": "cac5d5460bf556f125e109ece4b3ab66ba5802efd05c1ebc053b04679f47b818",
+    "after": "32a888fd7a654bb4330f86c87bf1aea2692b5ba94a6c153d0a647fc84625e246"
+  }
+}

@@ -1,0 +1,5 @@
+test runtime_impl::cont645_wal_update_parity_tests::replay_wal_parity_rejects_replacement_of_a_different_b1_identity ... ok
+test tests::cont645_same_handle_update_preserves_certified_birth_across_two_wal_edges ... ok
+test tests::cont645_source_issued_update_binds_birth_and_current_physical_without_fallback ... ok
+test tests::cont645_update_rejects_handle_substitution_and_invalid_batch_atomically ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 1073 filtered out; finished in 0.01s

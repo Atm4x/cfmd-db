@@ -305,7 +305,7 @@ impl FactorizedFieldExpr {
                     expr.evaluate_entity(atoms, entity)
                         .map(|value| (field, value))
                 })
-                .collect::<Result<BTreeMap<_, _>, _>>()
+                .collect::<Result<kernel_model::ValueProduct, _>>()
                 .map(Value::Product),
             Self::Transform { source, query } => query
                 .evaluate(&source.evaluate_entity(atoms, entity)?)
@@ -580,7 +580,7 @@ impl FactorizedRelationColumnExpr {
             Self::Product(columns) => columns
                 .iter()
                 .map(|(&column, expr)| expr.evaluate_row(atoms, row).map(|value| (column, value)))
-                .collect::<Result<BTreeMap<_, _>, _>>()
+                .collect::<Result<kernel_model::ValueProduct, _>>()
                 .map(Value::Product),
             Self::Transform { source, query } => query
                 .evaluate(&source.evaluate_row(atoms, row)?)

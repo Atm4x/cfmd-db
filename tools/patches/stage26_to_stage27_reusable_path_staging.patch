@@ -1,0 +1,256 @@
+--- /mnt/data/cfmd_stage27_work/tools/cfmd_memory_stage26_multilevel_arena/src/lib.rs	2026-11-14 07:06:56.853571586 +0000
++++ /mnt/data/cfmd_stage27_work/tools/cfmd_memory_stage27_bounded_staging/src/lib.rs	2026-11-14 07:21:27.096841870 +0000
+@@ -1,4 +1,4 @@
+-//! Quota-accounted persistent variable-depth radix directory, isolated Rust 1.100 R&D.
++//! Reusable preadmitted COW radix staging with direct two-path routing, isolated Rust 1.100 R&D.
+ //! Node-path copies are prepared before publication; existing CFMD sources are unchanged.
+ 
+ use cfmd_memory_stage23_admission::Quota;
+@@ -167,6 +167,7 @@
+     free_nodes: Option<usize>,
+     free_versions: Option<usize>,
+     head: RevisionId,
++    scratch_nodes: Vec<StagedNode, &'q Quota>,
+ }
+ 
+ #[derive(Clone, Copy)]
+@@ -174,6 +175,7 @@
+     page: usize,
+     replacement: Option<usize>,
+ }
++#[derive(Clone, Copy)]
+ struct StagedNode {
+     slot: usize,
+     node: Node,
+@@ -268,6 +270,8 @@
+                 next_free: (i + 1 < max_revisions).then_some(i + 1),
+             });
+         }
++        let mut scratch_nodes = Vec::new_in(quota);
++        reserve(&mut scratch_nodes, 2 * (root_level + 1))?;
+         let mut arena = Self {
+             quota,
+             page_size,
+@@ -282,6 +286,7 @@
+                 slot: 0,
+                 generation: 0,
+             },
++            scratch_nodes,
+         };
+         let root = if page_count > 0 {
+             Some(arena.build_initial(root_level, 0, page_count)?)
+@@ -491,42 +496,30 @@
+         } else {
+             debug_assert!(level > 0);
+             let span = level_span(level);
+-            for i in 0..previous.len {
+-                let first = base + i * span;
+-                let last = first + span;
+-                let subset: [Option<Change>; 2] = [
+-                    changes
+-                        .iter()
+-                        .copied()
+-                        .find(|c| c.page >= first && c.page < last),
+-                    changes
+-                        .iter()
+-                        .copied()
+-                        .filter(|c| c.page >= first && c.page < last)
+-                        .nth(1),
+-                ];
+-                let mut local = [Change {
+-                    page: 0,
+-                    replacement: None,
+-                }; 2];
+-                let mut len = 0;
+-                for c in subset.into_iter().flatten() {
+-                    local[len] = c;
+-                    len += 1;
+-                }
+-                if len == 0 {
+-                    continue;
++            let mut first_change = 0;
++            while first_change < changes.len() {
++                let child = (changes[first_change].page - base) / span;
++                debug_assert!(child < previous.len);
++                let mut after = first_change + 1;
++                while after < changes.len() && (changes[after].page - base) / span == child {
++                    after += 1;
+                 }
+-                let next =
+-                    self.build_delta(previous.ids[i], level - 1, first, &local[..len], stage)?;
++                let child_base = base + child * span;
++                let next = self.build_delta(
++                    previous.ids[child],
++                    level - 1,
++                    child_base,
++                    &changes[first_change..after],
++                    stage,
++                )?;
+                 match next {
+-                    Some(id) => node.ids[i] = id,
++                    Some(id) => node.ids[child] = id,
+                     None => {
+-                        assert_eq!(i + 1, node.len);
++                        assert_eq!(child + 1, node.len);
+                         node.pop();
+-                        break;
+                     }
+                 }
++                first_change = after;
+             }
+             stage.work.copied_directory_entries += previous.len;
+         }
+@@ -535,7 +528,9 @@
+         }
+         let slot = stage.next_free.ok_or(ArenaError::Capacity)?;
+         stage.next_free = self.nodes[slot].next_free;
+-        reserve(&mut stage.staged, 1)?;
++        if stage.staged.len() == stage.staged.capacity() {
++            return Err(ArenaError::Capacity);
++        }
+         stage.staged.push(StagedNode { slot, node });
+         stage.work.copied_directory_nodes += 1;
+         Ok(Some(slot))
+@@ -547,6 +542,7 @@
+             return Err(ArenaError::RowOutOfBounds);
+         }
+         let old_len = old.rows;
++        let old_root = old.root.unwrap();
+         let last = old_len - 1;
+         let target_page = at / self.page_size;
+         let last_page = last / self.page_size;
+@@ -627,18 +623,30 @@
+             change_count = 2;
+         }
+         let mut stage = Stage {
+-            staged: Vec::new_in(self.quota),
++            staged: std::mem::replace(&mut self.scratch_nodes, Vec::new_in(self.quota)),
+             next_free: self.free_nodes,
+             work,
+         };
+-        let new_root = self.build_delta(
+-            old.root.unwrap(),
++        debug_assert!(stage.staged.is_empty());
++        let new_root = match self.build_delta(
++            old_root,
+             self.root_level,
+             0,
+             &changes[..change_count],
+             &mut stage,
+-        )?;
+-        let version_slot = self.free_versions.ok_or(ArenaError::Capacity)?;
++        ) {
++            Ok(root) => root,
++            Err(error) => {
++                stage.staged.clear();
++                self.scratch_nodes = stage.staged;
++                return Err(error);
++            }
++        };
++        let Some(version_slot) = self.free_versions else {
++            stage.staged.clear();
++            self.scratch_nodes = stage.staged;
++            return Err(ArenaError::Capacity);
++        };
+         Ok(PreparedDelete {
+             arena: self,
+             new_root,
+@@ -675,7 +683,7 @@
+                 self.arena.pages[slot].references = 0;
+             }
+         }
+-        for item in std::mem::replace(&mut self.staged.staged, Vec::new_in(self.arena.quota)) {
++        for &item in &self.staged.staged {
+             let slot = item.slot;
+             assert_eq!(self.arena.free_nodes, Some(slot));
+             self.arena.free_nodes = self.arena.nodes[slot].next_free;
+@@ -716,6 +724,14 @@
+     }
+ }
+ 
++impl Drop for PreparedDelete<'_, '_> {
++    fn drop(&mut self) {
++        self.staged.staged.clear();
++        self.arena.scratch_nodes =
++            std::mem::replace(&mut self.staged.staged, Vec::new_in(self.arena.quota));
++    }
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+@@ -1021,7 +1037,7 @@
+         assert_eq!(pending.copied().copied_directory_chunks, 2);
+         drop(pending);
+         let allocations = quota.attempts();
+-        assert!(allocations >= 8, "{allocations}");
++        assert!(allocations >= 4, "{allocations}");
+         for denied in 1..=allocations {
+             quota.fail_on_attempt(denied);
+             let before = quota.live();
+@@ -1146,6 +1162,7 @@
+         assert!(pending.copied().copied_directory_nodes <= 6);
+         drop(pending);
+         let attempts = quota.attempts();
++        assert!(attempts >= 4);
+         for denied in 1..=attempts {
+             quota.fail_on_attempt(denied);
+             let live = quota.live();
+@@ -1173,6 +1190,57 @@
+         drop(arena);
+         assert_eq!(quota.live(), 0);
+     }
++
++    #[test]
++    fn terminal_deletion_uses_preallocated_nodes_without_new_quota_attempts() {
++        let quota = Quota::new(4_000_000);
++        let (mut numbers, mut strings) = input(128);
++        let mut arena = build(&quota, 1, 260, 5, &numbers, &strings);
++        let historical = arena.pin_current();
++        quota.fail_on_attempt(1);
++        for _ in 0..48 {
++            let tail = numbers.len() - 1;
++            let previous_attempts = quota.attempts();
++            let pending = arena.prepare_swap_remove(tail).unwrap();
++            assert_eq!(quota.attempts(), previous_attempts);
++            let after = pending.commit();
++            assert_eq!(quota.attempts(), previous_attempts);
++            numbers.pop();
++            strings.pop();
++            equals(&arena, after, &numbers, &strings);
++        }
++        arena.unpin(historical).unwrap();
++        drop(arena);
++        assert_eq!(quota.live(), 0);
++    }
++
++    #[test]
++    fn two_page_preparation_allocates_only_payloads_and_restores_scratch() {
++        let quota = Quota::new(8_000_000);
++        let (numbers, strings) = input(500);
++        let mut arena = build(&quota, 8, 140, 8, &numbers, &strings);
++        let historical = arena.pin_current();
++        quota.fail_on_attempt(0);
++        let budget = quota.live();
++        let previous_head = arena.current();
++        let pending = arena.prepare_swap_remove(17).unwrap();
++        assert_eq!(pending.copied().copied_pages, 2);
++        assert_eq!(quota.attempts(), 6);
++        drop(pending);
++        assert_eq!(quota.live(), budget);
++        assert_eq!(arena.current(), previous_head);
++        quota.fail_on_attempt(7);
++        let pending = arena.prepare_swap_remove(17).unwrap();
++        let before_commit = quota.attempts();
++        assert_eq!(before_commit, 6);
++        let updated = pending.commit();
++        assert_eq!(quota.attempts(), before_commit);
++        assert_eq!(arena.at(updated, 17).unwrap().number, numbers[499]);
++        equals(&arena, historical, &numbers, &strings);
++        arena.unpin(historical).unwrap();
++        drop(arena);
++        assert_eq!(quota.live(), 0);
++    }
+ 
+     #[test]
+     fn tiny_leaf_root_stays_single_node() {

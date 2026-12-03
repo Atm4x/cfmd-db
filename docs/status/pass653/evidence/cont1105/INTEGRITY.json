@@ -1,0 +1,25 @@
+{
+  "input_sha256": "4eaa75600bac25c55e8b2f9da962f28f5a17633ae3891a06a5911c827a735b66",
+  "input_manifest_entries": 4664,
+  "input_manifest_all_match": true,
+  "input_crc": "PASS",
+  "modified": [
+    "crates/kernel-plan/src/direct_relation_root.rs",
+    "crates/kernel-plan/src/runtime_impl/durable/rowless_runtime371.rs",
+    "crates/kernel-plan/src/test_parts/segment_07.rs",
+    "crates/kernel-query/src/differential_program.rs",
+    "crates/kernel-query/src/differential_program/ordered_occurrence1105.rs",
+    "crates/kernel-query/src/lib.rs",
+    "crates/kernel-query/src/parts/relational_tests.rs",
+    "crates/kernel-query/src/rel_model.rs",
+    "crates/kernel-transport/src/typed.rs"
+  ],
+  "new_source": [
+    "crates/kernel-query/src/differential_program/ordered_occurrence1105.rs"
+  ],
+  "legacy_obsolete_modified": false,
+  "forward_patch": "PASS",
+  "reverse_patch": "PASS",
+  "normative_gates_and_work_items_unchanged": true,
+  "source_only": true
+}
