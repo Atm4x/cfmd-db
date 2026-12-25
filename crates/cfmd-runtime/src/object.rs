@@ -1,9 +1,8 @@
 use crate::runtime::ReadContext;
 use crate::{
-    Error, ErrorKind, Field, GroupKey, PrimitiveEquivalence, PrimitiveOrdering, Projection,
-    Query, Relation, RelationColumnId, RelationId, RelationQuery, Result, RowCodec,
-    RuleValueExpr, SchemaBuilder, SemanticRuleExpr, TextPattern, Type, TypedQuery, Value,
-    ValueCodec,
+    Error, ErrorKind, Field, GroupKey, PrimitiveEquivalence, PrimitiveOrdering, Projection, Query,
+    Relation, RelationColumnId, RelationId, RelationQuery, Result, RowCodec, RuleValueExpr,
+    SchemaBuilder, SemanticRuleExpr, TextPattern, Type, TypedQuery, Value, ValueCodec,
 };
 use std::collections::BTreeSet;
 use std::marker::PhantomData;
@@ -214,15 +213,24 @@ struct SourceManyBinding470 {
 
 impl Clone for SpeculativeManyBinding492 {
     fn clone(&self) -> Self {
-        Self { reader: self.reader.clone(), source_id: self.source_id,
-            field: self.field, selector: self.selector, query_selector: self.query_selector }
+        Self {
+            reader: self.reader.clone(),
+            source_id: self.source_id,
+            field: self.field,
+            selector: self.selector,
+            query_selector: self.query_selector,
+        }
     }
 }
 
 impl Clone for SourceManyBinding470 {
     fn clone(&self) -> Self {
-        Self { reader: self.reader.clone(), source_id: self.source_id,
-            field: self.field, selector: self.selector }
+        Self {
+            reader: self.reader.clone(),
+            source_id: self.source_id,
+            field: self.field,
+            selector: self.selector,
+        }
     }
 }
 
@@ -230,7 +238,10 @@ impl<T> std::fmt::Debug for Many<T> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("Many")
-            .field("bound", &(self.source_binding470.is_some() || self.speculative_binding492.is_some()))
+            .field(
+                "bound",
+                &(self.source_binding470.is_some() || self.speculative_binding492.is_some()),
+            )
             .finish_non_exhaustive()
     }
 }
@@ -256,17 +267,22 @@ impl<T: PartialEq> PartialEq for Many<T> {
         self.pending == other.pending
             && match (&self.speculative_binding492, &other.speculative_binding492) {
                 (None, None) => true,
-                (Some(a), Some(b)) => a.source_id == b.source_id && a.field == b.field
-                    && a.reader.same_view492(&b.reader),
+                (Some(a), Some(b)) => {
+                    a.source_id == b.source_id
+                        && a.field == b.field
+                        && a.reader.same_view492(&b.reader)
+                }
                 _ => false,
             }
             && match (&self.source_binding470, &other.source_binding470) {
                 (None, None) => true,
-                (Some(a), Some(b)) => a.source_id == b.source_id && a.field == b.field
-                    && a.reader.revision() == b.reader.revision(),
+                (Some(a), Some(b)) => {
+                    a.source_id == b.source_id
+                        && a.field == b.field
+                        && a.reader.revision() == b.reader.revision()
+                }
                 _ => false,
             }
-
     }
 }
 
@@ -303,19 +319,29 @@ impl<T> Many<T> {
     /// source-native object birth. A bound value is never a detached graph.
     #[doc(hidden)]
     pub fn __source_empty483(&self) -> Result<()> {
-        if self.source_binding470.is_some() || self.speculative_binding492.is_some()
-            || self.pending.as_ref().is_some_and(|values| !values.is_empty())
+        if self.source_binding470.is_some()
+            || self.speculative_binding492.is_some()
+            || self
+                .pending
+                .as_ref()
+                .is_some_and(|values| !values.is_empty())
         {
-            Err(Error::new(ErrorKind::InvalidPlan,
-                "source-native birth requires an empty, unbound Many relationship"))
-        } else { Ok(()) }
+            Err(Error::new(
+                ErrorKind::InvalidPlan,
+                "source-native birth requires an empty, unbound Many relationship",
+            ))
+        } else {
+            Ok(())
+        }
     }
 
     #[doc(hidden)]
     pub fn __graph_pending942(&self) -> Result<&[T]> {
         if self.is_bound() {
-            return Err(Error::new(ErrorKind::InvalidPlan,
-                "graph reservation cannot inspect a snapshot-bound relationship"));
+            return Err(Error::new(
+                ErrorKind::InvalidPlan,
+                "graph reservation cannot inspect a snapshot-bound relationship",
+            ));
         }
         Ok(self.pending.as_deref().unwrap_or(&[]))
     }
@@ -340,23 +366,38 @@ impl<T> Many<T> {
 }
 
 fn select_source_many471<S: Object, T: Object>(
-    reader: &crate::DetachedReadContext468, source_id: u128, field: &str,
+    reader: &crate::DetachedReadContext468,
+    source_id: u128,
+    field: &str,
 ) -> Result<Query> {
-    let owner = reader.source_objects469::<S>()?.get(crate::Id::new(source_id))?
-        .ok_or_else(|| Error::new(ErrorKind::Cardinality,
-            "source-bound Many<T> owner is absent from pinned Physical root"))?;
+    let owner = reader
+        .source_objects469::<S>()?
+        .get(crate::Id::new(source_id))?
+        .ok_or_else(|| {
+            Error::new(
+                ErrorKind::Cardinality,
+                "source-bound Many<T> owner is absent from pinned Physical root",
+            )
+        })?;
     owner.many_query471::<T>(field)?.into_raw()
 }
 
 fn select_speculative_many492<S: Object, T: Object>(
-    reader: &crate::SourceScopedRead488, source_id: u128, field: &str,
+    reader: &crate::SourceScopedRead488,
+    source_id: u128,
+    field: &str,
 ) -> Result<Vec<u128>> {
-    Ok(reader.many_targets_lazy493::<S, T>(crate::Id::new(source_id), field)?
-        .into_iter().map(crate::Id::raw).collect())
+    Ok(reader
+        .many_targets_lazy493::<S, T>(crate::Id::new(source_id), field)?
+        .into_iter()
+        .map(crate::Id::raw)
+        .collect())
 }
 
 fn select_speculative_many_query942<S: Object, T: Object>(
-    reader: &crate::SourceScopedRead488, source_id: u128, field: &str,
+    reader: &crate::SourceScopedRead488,
+    source_id: u128,
+    field: &str,
 ) -> Result<Query> {
     reader.many_query942::<S, T>(crate::Id::new(source_id), field)
 }
@@ -366,12 +407,17 @@ impl<T: Object> Many<T> {
     /// edge validation are performed by the *same* SourceObject469 traversal.
     #[doc(hidden)]
     pub fn __bind_source_native470<S: Object>(
-        &mut self, reader: crate::DetachedReadContext468,
-        source_id: u128, field: &'static str,
+        &mut self,
+        reader: crate::DetachedReadContext468,
+        source_id: u128,
+        field: &'static str,
     ) {
         self.speculative_binding492 = None;
         self.source_binding470 = Some(SourceManyBinding470 {
-            reader, source_id, field, selector: select_source_many471::<S, T>,
+            reader,
+            source_id,
+            field,
+            selector: select_source_many471::<S, T>,
         });
         self.pending = None;
     }
@@ -379,11 +425,16 @@ impl<T: Object> Many<T> {
     /// Bind a declared Many/OwnedMany edge to the immutable speculative view.
     #[doc(hidden)]
     pub fn __bind_speculative492<S: Object>(
-        &mut self, reader: crate::SourceScopedRead488, source_id: u128, field: &'static str,
+        &mut self,
+        reader: crate::SourceScopedRead488,
+        source_id: u128,
+        field: &'static str,
     ) {
         self.source_binding470 = None;
         self.speculative_binding492 = Some(SpeculativeManyBinding492 {
-            reader, source_id, field,
+            reader,
+            source_id,
+            field,
             selector: select_speculative_many492::<S, T>,
             query_selector: select_speculative_many_query942::<S, T>,
         });
@@ -393,13 +444,21 @@ impl<T: Object> Many<T> {
     /// A typed read-only selector bound to the exact immutable Physical/B1 source.
     pub fn source_query471(&self) -> Result<crate::SourceObjectQuery471<T>> {
         if self.speculative_binding492.is_some() {
-            return Err(Error::new(ErrorKind::InvalidPlan,
-                "speculative Many cannot construct a pinned SourceObjectQuery; use load()"));
+            return Err(Error::new(
+                ErrorKind::InvalidPlan,
+                "speculative Many cannot construct a pinned SourceObjectQuery; use load()",
+            ));
         }
-        let binding = self.source_binding470.as_ref().ok_or_else(|| Error::new(
-            ErrorKind::InvalidPlan, "Many<T> has no source-native read binding"))?;
-        crate::SourceObjectQuery471::new(binding.reader.clone(),
-            (binding.selector)(&binding.reader, binding.source_id, binding.field)?)
+        let binding = self.source_binding470.as_ref().ok_or_else(|| {
+            Error::new(
+                ErrorKind::InvalidPlan,
+                "Many<T> has no source-native read binding",
+            )
+        })?;
+        crate::SourceObjectQuery471::new(
+            binding.reader.clone(),
+            (binding.selector)(&binding.reader, binding.source_id, binding.field)?,
+        )
     }
 
     /// Builds an object query for this concrete relationship value. No I/O occurs until the
@@ -431,12 +490,18 @@ impl<T: Object> Many<T> {
     pub fn load(&self) -> Result<Vec<T>> {
         if let Some(bound) = &self.speculative_binding492 {
             return bound.reader.load_many_atomic493::<T>(
-                bound.source_id, bound.field, bound.selector);
+                bound.source_id,
+                bound.field,
+                bound.selector,
+            );
         }
         if self.source_binding470.is_some() {
             return self.source_query471()?.all();
         }
-        Err(Error::new(ErrorKind::InvalidPlan, "Many<T> requires a pinned Carrier Native source"))
+        Err(Error::new(
+            ErrorKind::InvalidPlan,
+            "Many<T> requires a pinned Carrier Native source",
+        ))
     }
 
     /// Object-first alias for explicit full relationship materialization.
@@ -445,7 +510,9 @@ impl<T: Object> Many<T> {
     }
 
     pub fn first_or_none(&self) -> Result<Option<T>> {
-        if self.source_binding470.is_some() || self.speculative_binding492.is_some() { return Ok(self.load()?.into_iter().next()); }
+        if self.source_binding470.is_some() || self.speculative_binding492.is_some() {
+            return Ok(self.load()?.into_iter().next());
+        }
         Ok(self.load()?.into_iter().next())
     }
 
@@ -455,21 +522,33 @@ impl<T: Object> Many<T> {
             return match values.len() {
                 0 => Ok(None),
                 1 => Ok(values.pop()),
-                _ => Err(Error::new(ErrorKind::Cardinality,
-                    "expected at most one source-native Many target")),
+                _ => Err(Error::new(
+                    ErrorKind::Cardinality,
+                    "expected at most one source-native Many target",
+                )),
             };
         }
-        Err(Error::new(ErrorKind::InvalidPlan, "Many<T> requires a pinned Carrier Native source"))
+        Err(Error::new(
+            ErrorKind::InvalidPlan,
+            "Many<T> requires a pinned Carrier Native source",
+        ))
     }
 
     pub fn one(&self) -> Result<T> {
         if self.source_binding470.is_some() || self.speculative_binding492.is_some() {
             let mut values = self.load()?;
-            if values.len() != 1 { return Err(Error::new(ErrorKind::Cardinality,
-                "source-native Many requires exactly one target")); }
+            if values.len() != 1 {
+                return Err(Error::new(
+                    ErrorKind::Cardinality,
+                    "source-native Many requires exactly one target",
+                ));
+            }
             return Ok(values.remove(0));
         }
-        Err(Error::new(ErrorKind::InvalidPlan, "Many<T> requires a pinned Carrier Native source"))
+        Err(Error::new(
+            ErrorKind::InvalidPlan,
+            "Many<T> requires a pinned Carrier Native source",
+        ))
     }
 
     /// Counts relationship edges without materializing target objects.
@@ -477,8 +556,13 @@ impl<T: Object> Many<T> {
         if let Some(bound) = &self.speculative_binding492 {
             return Ok((bound.selector)(&bound.reader, bound.source_id, bound.field)?.len());
         }
-        if self.source_binding470.is_some() { return self.source_query471()?.count(); }
-        Err(Error::new(ErrorKind::InvalidPlan, "Many<T> requires a pinned Carrier Native source"))
+        if self.source_binding470.is_some() {
+            return self.source_query471()?.count();
+        }
+        Err(Error::new(
+            ErrorKind::InvalidPlan,
+            "Many<T> requires a pinned Carrier Native source",
+        ))
     }
 }
 
@@ -554,7 +638,9 @@ impl<T> OwnedMany<T> {
     }
 
     #[doc(hidden)]
-    pub fn __source_empty483(&self) -> Result<()> { self.inner.__source_empty483() }
+    pub fn __source_empty483(&self) -> Result<()> {
+        self.inner.__source_empty483()
+    }
 
     #[doc(hidden)]
     pub fn __graph_pending942(&self) -> Result<&[T]> {
@@ -571,21 +657,29 @@ impl<T> OwnedMany<T> {
     pub fn __set_orphan_policy(&mut self, orphan_policy: crate::plan::OrphanPolicy) {
         self.orphan_policy = orphan_policy;
     }
-
 }
 
 impl<T: Object> OwnedMany<T> {
     #[doc(hidden)]
     pub fn __bind_speculative492<S: Object>(
-        &mut self, reader: crate::SourceScopedRead488, source_id: u128, field: &'static str,
-    ) { self.inner.__bind_speculative492::<S>(reader, source_id, field); }
+        &mut self,
+        reader: crate::SourceScopedRead488,
+        source_id: u128,
+        field: &'static str,
+    ) {
+        self.inner
+            .__bind_speculative492::<S>(reader, source_id, field);
+    }
 
     #[doc(hidden)]
     pub fn __bind_source_native470<S: Object>(
-        &mut self, reader: crate::DetachedReadContext468,
-        source_id: u128, field: &'static str,
+        &mut self,
+        reader: crate::DetachedReadContext468,
+        source_id: u128,
+        field: &'static str,
     ) {
-        self.inner.__bind_source_native470::<S>(reader, source_id, field);
+        self.inner
+            .__bind_source_native470::<S>(reader, source_id, field);
     }
 
     pub fn query(&self) -> Result<crate::SourceObjectQuery471<T>> {
@@ -618,8 +712,6 @@ impl<T: Object> OwnedMany<T> {
     pub fn count(&self) -> Result<usize> {
         self.inner.count()
     }
-
-
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -912,15 +1004,20 @@ pub trait Object: RowCodec + Sized + 'static {
     /// row encoding alone cannot certify this because Many is stored in edges.
     #[doc(hidden)]
     fn __source_empty_relationships483(&self) -> Result<()> {
-        if Self::many_fields().is_empty() { Ok(()) } else {
-            Err(Error::new(ErrorKind::InvalidPlan,
-                "source lifecycle requires an explicit empty-relationship certificate"))
+        if Self::many_fields().is_empty() {
+            Ok(())
+        } else {
+            Err(Error::new(
+                ErrorKind::InvalidPlan,
+                "source lifecycle requires an explicit empty-relationship certificate",
+            ))
         }
     }
 
     #[doc(hidden)]
     fn __reserve_source_graph942(&self, plan: &mut crate::SourcePlan479) -> Result<()> {
-        plan.reserve_graph_birth942::<Self>(crate::Id::new(self.__identity_raw()?)).map(|_| ())
+        plan.reserve_graph_birth942::<Self>(crate::Id::new(self.__identity_raw()?))
+            .map(|_| ())
     }
 
     #[doc(hidden)]
@@ -930,19 +1027,24 @@ pub trait Object: RowCodec + Sized + 'static {
 
     #[doc(hidden)]
 
-
     /// Binds decoded Ref/Many fields to exactly one immutable Physical/B1
     /// snapshot. Does not grant mutation or hold a durable writer.
     #[doc(hidden)]
     fn __bind_source_relations470(
-        &mut self, _reader: &crate::DetachedReadContext468,
-    ) -> Result<()> { Ok(()) }
+        &mut self,
+        _reader: &crate::DetachedReadContext468,
+    ) -> Result<()> {
+        Ok(())
+    }
 
     /// Bind all explicit relationships lazily to the same staged Physical view.
     #[doc(hidden)]
     fn __bind_speculative_relations492(
-        &mut self, _reader: &crate::SourceScopedRead488,
-    ) -> Result<()> { Ok(()) }
+        &mut self,
+        _reader: &crate::SourceScopedRead488,
+    ) -> Result<()> {
+        Ok(())
+    }
 
     #[doc(hidden)]
     fn __identity_raw(&self) -> Result<u128> {
@@ -956,13 +1058,8 @@ pub trait Object: RowCodec + Sized + 'static {
     }
 
     #[doc(hidden)]
-
-
     #[doc(hidden)]
-
-
     #[doc(hidden)]
-
 
     fn proxy(relation: Relation<Self>) -> Self::Proxy;
 
@@ -1916,7 +2013,8 @@ pub(crate) fn register_object<E: Object>(mut builder: SchemaBuilder) -> SchemaBu
                 many.relation(),
                 many.target_relation(),
                 crate::RelationColumnId::new(__semantic_id(
-                    "cfmd.object.many-column.v1", E::KEY,
+                    "cfmd.object.many-column.v1",
+                    E::KEY,
                     &format!("{}:target-historical", many.name()),
                 )),
                 orphan_policy,
@@ -1968,13 +2066,8 @@ fn register_object_field_semantics<E: Object>(
 }
 
 #[doc(hidden)]
-
-
 #[doc(hidden)]
-
-
 #[doc(hidden)]
-
 
 pub(crate) fn object_contract<E: Object>() -> Result<Option<crate::plan::ObjectContract>> {
     let fields = E::fields();

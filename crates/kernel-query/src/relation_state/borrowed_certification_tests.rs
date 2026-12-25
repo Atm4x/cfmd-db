@@ -124,15 +124,26 @@ fn cont1054_scalar_posting_audit_rejects_missing_and_wrong_mass_without_rebuildi
     let (witness, rows, _, _) = fixture(true, false);
     let handles = witness.occurrence_handles_in_logical_order();
     assert!(witness.certifies_typed_scalar_posting_mass1054());
-    assert!(handles.iter().zip(&rows).all(|(h, r)| witness.certifies_typed_scalar_postings_for_row1054(*h, r)));
+    assert!(
+        handles
+            .iter()
+            .zip(&rows)
+            .all(|(h, r)| witness.certifies_typed_scalar_postings_for_row1054(*h, r))
+    );
     let mut corrupted = witness.clone();
     corrupted.entity_postings = GroupedEntityPostings::default();
     assert!(!corrupted.certifies_typed_scalar_posting_mass1054());
     assert!(!corrupted.certifies_typed_scalar_postings_for_row1054(handles[0], &rows[0]));
     let mut wrong = witness.clone();
-    wrong.entity_postings = GroupedEntityPostings::from_rows(rows.iter().zip(handles.iter().copied().rev()));
+    wrong.entity_postings =
+        GroupedEntityPostings::from_rows(rows.iter().zip(handles.iter().copied().rev()));
     assert!(wrong.certifies_typed_scalar_posting_mass1054());
-    assert!(handles.iter().zip(&rows).any(|(h, r)| !wrong.certifies_typed_scalar_postings_for_row1054(*h, r)));
+    assert!(
+        handles
+            .iter()
+            .zip(&rows)
+            .any(|(h, r)| !wrong.certifies_typed_scalar_postings_for_row1054(*h, r))
+    );
 }
 
 #[test]
@@ -900,28 +911,52 @@ fn cont343_borrowed_source_b1_matches_legacy_oracle_for_bag_set_and_historical()
 fn cont1071_streaming_checkpoint_witness_matches_owned_oracle() {
     for (historical, set) in [(false, false), (false, true), (true, false)] {
         let (source, rows, registry, context) = fixture(historical, set);
-        let handles: Vec<_> = (0..rows.len()).rev().map(|rank| OccurrenceHandle {
-            slot: rank * 11 + 5, generation: (rank % 3) as u64,
-        }).collect();
+        let handles: Vec<_> = (0..rows.len())
+            .rev()
+            .map(|rank| OccurrenceHandle {
+                slot: rank * 11 + 5,
+                generation: (rank % 3) as u64,
+            })
+            .collect();
         let oracle = RelationBaseWitness::build_with_occurrence_handles_and_schema_binding(
-            source.revision(), source.relation(), &rows, &handles, source.result_type().clone(),
-            &context, &registry, Some(source.schema_binding()),
-        ).unwrap();
-        let build = |duplicate: bool, fail: bool| RelationBaseWitness::build_from_row_visit1071::<RelQueryError>(
-            source.revision(), source.relation(), source.result_type().clone(), &context, &registry,
-            Some(source.schema_binding()), |consume| {
-                let mut scratch = Vec::new_in(cfmd_allocator::NativeAllocation);
-                for (i, row) in rows.iter().enumerate() {
-                    scratch.clear(); scratch.extend(row.iter().cloned());
-                    if fail && i == 1 { return Err(RelQueryError::TypeMismatch); }
-                    consume(if duplicate { handles[0] } else { handles[i] }, &scratch)?;
-                }
-                Ok(())
-            },
-        );
+            source.revision(),
+            source.relation(),
+            &rows,
+            &handles,
+            source.result_type().clone(),
+            &context,
+            &registry,
+            Some(source.schema_binding()),
+        )
+        .unwrap();
+        let build = |duplicate: bool, fail: bool| {
+            RelationBaseWitness::build_from_row_visit1071::<RelQueryError>(
+                source.revision(),
+                source.relation(),
+                source.result_type().clone(),
+                &context,
+                &registry,
+                Some(source.schema_binding()),
+                |consume| {
+                    let mut scratch = Vec::new_in(cfmd_allocator::NativeAllocation);
+                    for (i, row) in rows.iter().enumerate() {
+                        scratch.clear();
+                        scratch.extend(row.iter().cloned());
+                        if fail && i == 1 {
+                            return Err(RelQueryError::TypeMismatch);
+                        }
+                        consume(if duplicate { handles[0] } else { handles[i] }, &scratch)?;
+                    }
+                    Ok(())
+                },
+            )
+        };
         assert_eq!(build(false, false).unwrap(), oracle);
         assert!(build(true, false).is_err());
-        assert!(matches!(build(false, true), Err(RelQueryError::TypeMismatch)));
+        assert!(matches!(
+            build(false, true),
+            Err(RelQueryError::TypeMismatch)
+        ));
     }
 }
 
@@ -996,18 +1031,23 @@ fn cont442_recursive_b1_incidence_preserves_unique_handles_and_incremental_repla
         environment,
     };
     let row = |hist: Option<EntityId>, live: Option<EntityId>| {
-        vec![Value::Product(BTreeMap::from([
-            (
-                history_field,
-                Value::Option(
-                    hist.map(|id| kernel_model::PayloadBox::new(Value::HistoricalEntityId { entity_type, id })),
+        vec![Value::Product(
+            BTreeMap::from([
+                (
+                    history_field,
+                    Value::Option(hist.map(|id| {
+                        kernel_model::PayloadBox::new(Value::HistoricalEntityId { entity_type, id })
+                    })),
                 ),
-            ),
-            (
-                live_field,
-                Value::Option(live.map(|id| kernel_model::PayloadBox::new(Value::LiveEntityRef { entity_type, id }))),
-            ),
-        ]).into())]
+                (
+                    live_field,
+                    Value::Option(live.map(|id| {
+                        kernel_model::PayloadBox::new(Value::LiveEntityRef { entity_type, id })
+                    })),
+                ),
+            ])
+            .into(),
+        )]
     };
     let shared = EntityId::new(944_100);
     let other = EntityId::new(944_101);
@@ -1169,22 +1209,25 @@ fn cont445_b1_typed_postings_separate_equal_numeric_ids_in_same_column() {
     let shared = EntityId::new(99);
     let other = EntityId::new(100);
     let row = |id_a, id_b| {
-        vec![Value::Product(std::collections::BTreeMap::from([
-            (
-                field_a,
-                Value::HistoricalEntityId {
-                    entity_type: ty_a,
-                    id: id_a,
-                },
-            ),
-            (
-                field_b,
-                Value::HistoricalEntityId {
-                    entity_type: ty_b,
-                    id: id_b,
-                },
-            ),
-        ]).into())]
+        vec![Value::Product(
+            std::collections::BTreeMap::from([
+                (
+                    field_a,
+                    Value::HistoricalEntityId {
+                        entity_type: ty_a,
+                        id: id_a,
+                    },
+                ),
+                (
+                    field_b,
+                    Value::HistoricalEntityId {
+                        entity_type: ty_b,
+                        id: id_b,
+                    },
+                ),
+            ])
+            .into(),
+        )]
     };
     let rows = vec![row(shared, shared), row(shared, other)];
     let ty = RelExpr::Scan(relation)
@@ -1293,29 +1336,32 @@ fn cont446_grouped_postings_merge_shared_handles_across_three_types_and_sparse_e
         generation: 0,
     };
     let nested = || {
-        Value::Product(BTreeMap::from([
-            (
-                SemanticId::new(446_011),
-                Value::HistoricalEntityId {
-                    entity_type: types[0],
-                    id,
-                },
-            ),
-            (
-                SemanticId::new(446_012),
-                Value::LiveEntityRef {
-                    entity_type: types[1],
-                    id,
-                },
-            ),
-            (
-                SemanticId::new(446_013),
-                Value::HistoricalEntityId {
-                    entity_type: types[2],
-                    id,
-                },
-            ),
-        ]).into())
+        Value::Product(
+            BTreeMap::from([
+                (
+                    SemanticId::new(446_011),
+                    Value::HistoricalEntityId {
+                        entity_type: types[0],
+                        id,
+                    },
+                ),
+                (
+                    SemanticId::new(446_012),
+                    Value::LiveEntityRef {
+                        entity_type: types[1],
+                        id,
+                    },
+                ),
+                (
+                    SemanticId::new(446_013),
+                    Value::HistoricalEntityId {
+                        entity_type: types[2],
+                        id,
+                    },
+                ),
+            ])
+            .into(),
+        )
     };
     let (fixture, _, _, _) = fixture(false, false);
     let delta = RelationDelta {
@@ -1442,31 +1488,48 @@ fn cont641_exact_bag_handle_retirement_is_not_fifo_value_replay() {
         inserted: Vec::new(),
         result_type: source.result_type().clone(),
     };
-    let exact = source.advance_exact_source_handles641(
-        RevisionId::new(13), &delta, &[handles[3]], &registry,
-    ).unwrap();
-    let fifo = source.advance_with_source_positions(
-        RevisionId::new(13), &delta, &registry,
-    ).unwrap();
+    let exact = source
+        .advance_exact_source_handles641(RevisionId::new(13), &delta, &[handles[3]], &registry)
+        .unwrap();
+    let fifo = source
+        .advance_with_source_positions(RevisionId::new(13), &delta, &registry)
+        .unwrap();
     assert_eq!(exact.removed_handles(), &[handles[3]]);
     assert_eq!(fifo.removed_handles(), &[handles[0]]);
     let after = exact.into_successor();
-    let remaining = source.occurrence_handles_in_logical_order().into_iter()
-        .filter(|handle| *handle != handles[3]).collect::<Vec<_>>();
+    let remaining = source
+        .occurrence_handles_in_logical_order()
+        .into_iter()
+        .filter(|handle| *handle != handles[3])
+        .collect::<Vec<_>>();
     assert_eq!(after.occurrence_handles_in_logical_order(), remaining);
-    let expected = [rows[0].clone(), rows[1].clone(), rows[2].clone(), rows[4].clone()];
-    assert!(after.certify_borrowed_live_rows(expected.iter(), after.result_type(),
-        &context, &registry).unwrap());
+    let expected = [
+        rows[0].clone(),
+        rows[1].clone(),
+        rows[2].clone(),
+        rows[4].clone(),
+    ];
+    assert!(
+        after
+            .certify_borrowed_live_rows(expected.iter(), after.result_type(), &context, &registry)
+            .unwrap()
+    );
     assert_eq!(source.occurrence_handles_in_logical_order(), handles);
-    assert!(source.advance_exact_source_handles641(
-        RevisionId::new(13), &delta, &[handles[1]], &registry,
-    ).is_err());
-    assert!(source.advance_exact_source_handles641(
-        RevisionId::new(13), &delta, &[], &registry,
-    ).is_err());
-    assert!(after.advance_exact_source_handles641(
-        RevisionId::new(14), &delta, &[handles[3]], &registry,
-    ).is_err());
+    assert!(
+        source
+            .advance_exact_source_handles641(RevisionId::new(13), &delta, &[handles[1]], &registry,)
+            .is_err()
+    );
+    assert!(
+        source
+            .advance_exact_source_handles641(RevisionId::new(13), &delta, &[], &registry,)
+            .is_err()
+    );
+    assert!(
+        after
+            .advance_exact_source_handles641(RevisionId::new(14), &delta, &[handles[3]], &registry,)
+            .is_err()
+    );
 }
 
 #[test]
@@ -1478,16 +1541,40 @@ fn cont641_exact_bag_rejects_duplicate_and_forged_handles() {
         inserted: vec![rows[0].clone()],
         result_type: source.result_type().clone(),
     };
-    assert!(source.advance_exact_source_handles641(
-        RevisionId::new(13), &delta, &[handles[3], handles[3]], &registry,
-    ).is_err());
-    assert!(source.advance_exact_source_handles641(
-        RevisionId::new(13), &delta,
-        &[handles[3], kernel_types::StableRowHandle {slot: 10000, generation: 0}], &registry,
-    ).is_err());
-    let issued = source.advance_exact_source_handles641(
-        RevisionId::new(13), &delta, &[handles[3], handles[0]], &registry,
-    ).unwrap();
+    assert!(
+        source
+            .advance_exact_source_handles641(
+                RevisionId::new(13),
+                &delta,
+                &[handles[3], handles[3]],
+                &registry,
+            )
+            .is_err()
+    );
+    assert!(
+        source
+            .advance_exact_source_handles641(
+                RevisionId::new(13),
+                &delta,
+                &[
+                    handles[3],
+                    kernel_types::StableRowHandle {
+                        slot: 10000,
+                        generation: 0
+                    }
+                ],
+                &registry,
+            )
+            .is_err()
+    );
+    let issued = source
+        .advance_exact_source_handles641(
+            RevisionId::new(13),
+            &delta,
+            &[handles[3], handles[0]],
+            &registry,
+        )
+        .unwrap();
     assert_eq!(issued.removed_handles(), &[handles[3], handles[0]]);
     assert_eq!(issued.inserted_handles().len(), 1);
     assert!(issued.inserted_handles()[0].slot > handles[4].slot);
@@ -1499,78 +1586,170 @@ fn cont644_b1_same_handle_update_reindexes_bag_fifo_without_new_slot() {
     let (source, rows, registry, context) = fixture(false, false);
     let handles = source.occurrence_handles_in_logical_order();
     let updates = vec![(handles[0], rows[0].clone(), rows[1].clone())];
-    let receipt = source.advance_exact_source_updates644(RevisionId::new(13), &updates, &registry)
+    let receipt = source
+        .advance_exact_source_updates644(RevisionId::new(13), &updates, &registry)
         .unwrap();
     assert!(receipt.certifies_transition(&source, RevisionId::new(13), &updates));
     assert!(!receipt.certifies_transition(&source, RevisionId::new(14), &updates));
-    assert!(!receipt.certifies_transition(&receipt.successor().clone(), RevisionId::new(13), &updates));
+    assert!(!receipt.certifies_transition(
+        &receipt.successor().clone(),
+        RevisionId::new(13),
+        &updates
+    ));
     let after = receipt.successor();
     assert_eq!(after.occurrence_handles_in_logical_order(), handles);
     assert_eq!(source.occurrence_handles_in_logical_order(), handles);
     assert_eq!(after.next_occurrence_slot, source.next_occurrence_slot);
     let mut expected = rows.clone();
     expected[0] = rows[1].clone();
-    assert!(after.certify_borrowed_live_rows(expected.iter(), after.result_type(), &context, &registry).unwrap());
+    assert!(
+        after
+            .certify_borrowed_live_rows(expected.iter(), after.result_type(), &context, &registry)
+            .unwrap()
+    );
     let remove_one = RelationDelta {
         result_type: after.result_type().clone(),
         removed: vec![rows[1].clone()],
         inserted: Vec::new(),
     };
-    let fifo = after.advance_with_source_positions(RevisionId::new(14), &remove_one, &registry)
+    let fifo = after
+        .advance_with_source_positions(RevisionId::new(14), &remove_one, &registry)
         .unwrap();
     assert_eq!(fifo.removed_handles(), &[handles[0]]);
-    let replacement = after.advance_exact_source_updates644(
-        RevisionId::new(14), &[(handles[0], rows[1].clone(), rows[0].clone())], &registry,
-    ).unwrap();
-    assert_eq!(replacement.successor().occurrence_handles_in_logical_order(), handles);
-    assert!(replacement.successor().certify_borrowed_live_rows(rows.iter(),
-        replacement.successor().result_type(), &context, &registry).unwrap());
-    assert!(source.advance_exact_source_updates644(RevisionId::new(13), &[
-        (handles[0], rows[2].clone(), rows[1].clone())
-    ], &registry).is_err());
-    assert!(source.advance_exact_source_updates644(RevisionId::new(13), &[
-        (handles[0], rows[0].clone(), rows[1].clone()),
-        (handles[0], rows[0].clone(), rows[2].clone()),
-    ], &registry).is_err());
-    assert!(source.advance_exact_source_updates644(RevisionId::new(12), &updates, &registry).is_err());
+    let replacement = after
+        .advance_exact_source_updates644(
+            RevisionId::new(14),
+            &[(handles[0], rows[1].clone(), rows[0].clone())],
+            &registry,
+        )
+        .unwrap();
+    assert_eq!(
+        replacement
+            .successor()
+            .occurrence_handles_in_logical_order(),
+        handles
+    );
+    assert!(
+        replacement
+            .successor()
+            .certify_borrowed_live_rows(
+                rows.iter(),
+                replacement.successor().result_type(),
+                &context,
+                &registry
+            )
+            .unwrap()
+    );
+    assert!(
+        source
+            .advance_exact_source_updates644(
+                RevisionId::new(13),
+                &[(handles[0], rows[2].clone(), rows[1].clone())],
+                &registry
+            )
+            .is_err()
+    );
+    assert!(
+        source
+            .advance_exact_source_updates644(
+                RevisionId::new(13),
+                &[
+                    (handles[0], rows[0].clone(), rows[1].clone()),
+                    (handles[0], rows[0].clone(), rows[2].clone()),
+                ],
+                &registry
+            )
+            .is_err()
+    );
+    assert!(
+        source
+            .advance_exact_source_updates644(RevisionId::new(12), &updates, &registry)
+            .is_err()
+    );
 }
 
 #[test]
 fn cont644_b1_same_handle_update_set_constraint_and_entity_postings() {
     let (set, set_rows, registry, context) = fixture(false, true);
     let handles = set.occurrence_handles_in_logical_order();
-    assert!(set.advance_exact_source_updates644(RevisionId::new(13), &[
-        (handles[0], set_rows[0].clone(), set_rows[1].clone()),
-    ], &registry).is_err());
+    assert!(
+        set.advance_exact_source_updates644(
+            RevisionId::new(13),
+            &[(handles[0], set_rows[0].clone(), set_rows[1].clone()),],
+            &registry
+        )
+        .is_err()
+    );
     let new_row = vec![Value::I64(99)];
-    let successful = set.advance_exact_source_updates644(RevisionId::new(13), &[
-        (handles[0], set_rows[0].clone(), new_row.clone()),
-    ], &registry).unwrap();
+    let successful = set
+        .advance_exact_source_updates644(
+            RevisionId::new(13),
+            &[(handles[0], set_rows[0].clone(), new_row.clone())],
+            &registry,
+        )
+        .unwrap();
     let mut expected = set_rows.clone();
     expected[0] = new_row;
-    assert_eq!(successful.successor().occurrence_handles_in_logical_order(), handles);
-    assert!(successful.successor().certify_borrowed_live_rows(expected.iter(),
-        successful.successor().result_type(), &context, &registry).unwrap());
+    assert_eq!(
+        successful.successor().occurrence_handles_in_logical_order(),
+        handles
+    );
+    assert!(
+        successful
+            .successor()
+            .certify_borrowed_live_rows(
+                expected.iter(),
+                successful.successor().result_type(),
+                &context,
+                &registry
+            )
+            .unwrap()
+    );
 
     let (historical, history_rows, historical_registry, history_context) = fixture(true, false);
     let handles = historical.occurrence_handles_in_logical_order();
     let entity_type = SemanticId::new(910_004);
     let old_row = history_rows[0].clone();
     let new_entity = vec![Value::HistoricalEntityId {
-        entity_type, id: EntityId::new(1),
+        entity_type,
+        id: EntityId::new(1),
     }];
-    let advanced = historical.advance_exact_source_updates644(RevisionId::new(13), &[
-        (handles[0], old_row, new_entity.clone()),
-    ], &historical_registry).unwrap();
+    let advanced = historical
+        .advance_exact_source_updates644(
+            RevisionId::new(13),
+            &[(handles[0], old_row, new_entity.clone())],
+            &historical_registry,
+        )
+        .unwrap();
     let mut expected = history_rows.clone();
     expected[0] = new_entity;
-    assert!(advanced.successor().certify_borrowed_live_rows(expected.iter(),
-        advanced.successor().result_type(), &history_context, &historical_registry).unwrap());
-    assert_eq!(advanced.successor().typed_entity_positions(0, entity_type, EntityId::new(1)),
-        vec![0, 1, 4]);
-    assert_eq!(advanced.successor().typed_entity_positions(0, entity_type, EntityId::new(0)),
-        vec![3]);
-    assert_eq!(historical.typed_entity_positions(0, entity_type, EntityId::new(0)), vec![0, 3]);
+    assert!(
+        advanced
+            .successor()
+            .certify_borrowed_live_rows(
+                expected.iter(),
+                advanced.successor().result_type(),
+                &history_context,
+                &historical_registry
+            )
+            .unwrap()
+    );
+    assert_eq!(
+        advanced
+            .successor()
+            .typed_entity_positions(0, entity_type, EntityId::new(1)),
+        vec![0, 1, 4]
+    );
+    assert_eq!(
+        advanced
+            .successor()
+            .typed_entity_positions(0, entity_type, EntityId::new(0)),
+        vec![3]
+    );
+    assert_eq!(
+        historical.typed_entity_positions(0, entity_type, EntityId::new(0)),
+        vec![0, 3]
+    );
 }
 
 #[test]
@@ -1578,12 +1757,24 @@ fn cont647_checkpoint_authority_requires_the_exact_b1_branch_at_genesis_too() {
     let (source, rows, registry, context) = fixture(false, false);
     for revision in [RevisionId::new(0), source.revision()] {
         let authoritative = RelationBaseWitness::build(
-            revision, source.relation(), &rows, source.result_type().clone(), &context, &registry,
-        ).unwrap();
+            revision,
+            source.relation(),
+            &rows,
+            source.result_type().clone(),
+            &context,
+            &registry,
+        )
+        .unwrap();
         let shared = authoritative.clone();
         let independent = RelationBaseWitness::build(
-            revision, source.relation(), &rows, source.result_type().clone(), &context, &registry,
-        ).unwrap();
+            revision,
+            source.relation(),
+            &rows,
+            source.result_type().clone(),
+            &context,
+            &registry,
+        )
+        .unwrap();
         assert!(authoritative.certifies_source_authority647(&shared));
         assert!(!authoritative.certifies_source_authority647(&independent));
     }
@@ -1596,27 +1787,76 @@ fn cont652_one_source_mixed_bag_edit_keeps_survivors_and_issues_fresh_birth() {
     let removed = [(handles[4], rows[4].clone())];
     let updated = [(handles[3], rows[3].clone(), vec![Value::I64(8)])];
     let created = [vec![Value::I64(11)]];
-    let receipt = source.advance_exact_source_mixed652(
-        RevisionId::new(13), &removed, &updated, &created, &registry,
-    ).unwrap();
-    assert!(receipt.certifies_transition(&source, RevisionId::new(13),
-        &removed, &updated, &created));
-    assert!(!receipt.certifies_transition(&source, RevisionId::new(14),
-        &removed, &updated, &created));
+    let receipt = source
+        .advance_exact_source_mixed652(RevisionId::new(13), &removed, &updated, &created, &registry)
+        .unwrap();
+    assert!(receipt.certifies_transition(
+        &source,
+        RevisionId::new(13),
+        &removed,
+        &updated,
+        &created
+    ));
+    assert!(!receipt.certifies_transition(
+        &source,
+        RevisionId::new(14),
+        &removed,
+        &updated,
+        &created
+    ));
     assert_eq!(receipt.created_handles().len(), 1);
     assert!(receipt.created_handles()[0].slot > handles[4].slot);
     let successor = receipt.successor();
     let after_handles = successor.occurrence_handles_in_logical_order();
-    assert_eq!(after_handles, vec![handles[0], handles[1], handles[2], handles[3], receipt.created_handles()[0]]);
-    let expected = vec![rows[0].clone(), rows[1].clone(), rows[2].clone(),
-        vec![Value::I64(8)], vec![Value::I64(11)]];
-    assert!(successor.certify_borrowed_live_rows(expected.iter(),
-        successor.result_type(), &context, &registry).unwrap());
-    assert!(source.advance_exact_source_mixed652(RevisionId::new(13),
-        &[(handles[3], rows[3].clone())], &updated, &created, &registry).is_err());
-    assert!(source.advance_exact_source_mixed652(RevisionId::new(13),
-        &removed, &[(handles[3], rows[4].clone(), vec![Value::I64(8)])],
-        &created, &registry).is_err());
+    assert_eq!(
+        after_handles,
+        vec![
+            handles[0],
+            handles[1],
+            handles[2],
+            handles[3],
+            receipt.created_handles()[0]
+        ]
+    );
+    let expected = vec![
+        rows[0].clone(),
+        rows[1].clone(),
+        rows[2].clone(),
+        vec![Value::I64(8)],
+        vec![Value::I64(11)],
+    ];
+    assert!(
+        successor
+            .certify_borrowed_live_rows(
+                expected.iter(),
+                successor.result_type(),
+                &context,
+                &registry
+            )
+            .unwrap()
+    );
+    assert!(
+        source
+            .advance_exact_source_mixed652(
+                RevisionId::new(13),
+                &[(handles[3], rows[3].clone())],
+                &updated,
+                &created,
+                &registry
+            )
+            .is_err()
+    );
+    assert!(
+        source
+            .advance_exact_source_mixed652(
+                RevisionId::new(13),
+                &removed,
+                &[(handles[3], rows[4].clone(), vec![Value::I64(8)])],
+                &created,
+                &registry
+            )
+            .is_err()
+    );
     assert_eq!(source.occurrence_handles_in_logical_order(), handles);
 }
 
@@ -1628,28 +1868,75 @@ fn cont652_set_simultaneous_swap_and_postings_still_source_certified() {
         (handles[0], rows[0].clone(), rows[1].clone()),
         (handles[1], rows[1].clone(), rows[0].clone()),
     ];
-    let receipt = set.advance_exact_source_mixed652(
-        RevisionId::new(13), &[], &swapped, &[], &registry,
-    ).unwrap();
+    let receipt = set
+        .advance_exact_source_mixed652(RevisionId::new(13), &[], &swapped, &[], &registry)
+        .unwrap();
     let mut expected = rows.clone();
     expected.swap(0, 1);
-    assert_eq!(receipt.successor().occurrence_handles_in_logical_order(), handles);
-    assert!(receipt.successor().certify_borrowed_live_rows(expected.iter(),
-        receipt.successor().result_type(), &context, &registry).unwrap());
-    assert!(set.advance_exact_source_mixed652(RevisionId::new(13),
-        &[], &[swapped[0].clone()], &[], &registry).is_err());
-    assert!(set.advance_exact_source_mixed652(RevisionId::new(13),
-        &[(handles[0], rows[0].clone())], &[], &[rows[1].clone()], &registry).is_err());
+    assert_eq!(
+        receipt.successor().occurrence_handles_in_logical_order(),
+        handles
+    );
+    assert!(
+        receipt
+            .successor()
+            .certify_borrowed_live_rows(
+                expected.iter(),
+                receipt.successor().result_type(),
+                &context,
+                &registry
+            )
+            .unwrap()
+    );
+    assert!(
+        set.advance_exact_source_mixed652(
+            RevisionId::new(13),
+            &[],
+            &[swapped[0].clone()],
+            &[],
+            &registry
+        )
+        .is_err()
+    );
+    assert!(
+        set.advance_exact_source_mixed652(
+            RevisionId::new(13),
+            &[(handles[0], rows[0].clone())],
+            &[],
+            &[rows[1].clone()],
+            &registry
+        )
+        .is_err()
+    );
     let (historical, old, historical_registry, historical_context) = fixture(true, false);
     let handles = historical.occurrence_handles_in_logical_order();
-    let receipt = historical.advance_exact_source_mixed652(RevisionId::new(13),
-        &[(handles[2], old[2].clone())],
-        &[(handles[0], old[0].clone(), old[1].clone())],
-        &[old[0].clone()], &historical_registry).unwrap();
+    let receipt = historical
+        .advance_exact_source_mixed652(
+            RevisionId::new(13),
+            &[(handles[2], old[2].clone())],
+            &[(handles[0], old[0].clone(), old[1].clone())],
+            &[old[0].clone()],
+            &historical_registry,
+        )
+        .unwrap();
     let successor = receipt.successor();
-    let rows = [old[1].clone(), old[1].clone(), old[0].clone(), old[1].clone(), old[0].clone()];
-    assert!(successor.certify_borrowed_live_rows(rows.iter(),
-        successor.result_type(), &historical_context, &historical_registry).unwrap());
+    let rows = [
+        old[1].clone(),
+        old[1].clone(),
+        old[0].clone(),
+        old[1].clone(),
+        old[0].clone(),
+    ];
+    assert!(
+        successor
+            .certify_borrowed_live_rows(
+                rows.iter(),
+                successor.result_type(),
+                &historical_context,
+                &historical_registry
+            )
+            .unwrap()
+    );
 }
 
 #[test]
@@ -1668,22 +1955,80 @@ fn cont1040_class_owner_is_shared_across_builders_and_deltas() {
     verify(&source);
     let handles = source.occurrence_handles_in_logical_order();
     let column = rows.iter().map(|r| r[0].clone()).collect::<Vec<_>>();
-    let columnar = RelationBaseWitness::build_columnar(source.revision(), source.relation(), rows.len(), &[&column], source.result_type().clone(), &context, &registry).unwrap();
+    let columnar = RelationBaseWitness::build_columnar(
+        source.revision(),
+        source.relation(),
+        rows.len(),
+        &[&column],
+        source.result_type().clone(),
+        &context,
+        &registry,
+    )
+    .unwrap();
     verify(&columnar);
-    let borrowed = RelationBaseWitness::build_from_borrowed_rows_with_schema_binding(source.revision(), source.relation(), rows.iter(), |i| handles.get(i).copied(), source.result_type().clone(), &context, &registry, Some(source.schema_binding())).unwrap();
+    let borrowed = RelationBaseWitness::build_from_borrowed_rows_with_schema_binding(
+        source.revision(),
+        source.relation(),
+        rows.iter(),
+        |i| handles.get(i).copied(),
+        source.result_type().clone(),
+        &context,
+        &registry,
+        Some(source.schema_binding()),
+    )
+    .unwrap();
     verify(&borrowed);
-    let mut reversed_rows = rows.clone(); reversed_rows.reverse();
-    let mut reversed_handles = handles.clone(); reversed_handles.reverse();
-    let reversed = RelationBaseWitness::build_with_occurrence_handles_and_schema_binding(source.revision(), source.relation(), &reversed_rows, &reversed_handles, source.result_type().clone(), &context, &registry, Some(source.schema_binding())).unwrap();
+    let mut reversed_rows = rows.clone();
+    reversed_rows.reverse();
+    let mut reversed_handles = handles.clone();
+    reversed_handles.reverse();
+    let reversed = RelationBaseWitness::build_with_occurrence_handles_and_schema_binding(
+        source.revision(),
+        source.relation(),
+        &reversed_rows,
+        &reversed_handles,
+        source.result_type().clone(),
+        &context,
+        &registry,
+        Some(source.schema_binding()),
+    )
+    .unwrap();
     verify(&reversed);
     assert!(source.certifies_live_reconstruction(&reversed));
-    let mut duplicate_handles = handles.clone(); duplicate_handles[1] = duplicate_handles[0];
-    assert!(RelationBaseWitness::build_with_occurrence_handles_and_schema_binding(source.revision(), source.relation(), &rows, &duplicate_handles, source.result_type().clone(), &context, &registry, Some(source.schema_binding())).is_err());
+    let mut duplicate_handles = handles.clone();
+    duplicate_handles[1] = duplicate_handles[0];
+    assert!(
+        RelationBaseWitness::build_with_occurrence_handles_and_schema_binding(
+            source.revision(),
+            source.relation(),
+            &rows,
+            &duplicate_handles,
+            source.result_type().clone(),
+            &context,
+            &registry,
+            Some(source.schema_binding())
+        )
+        .is_err()
+    );
     let mut next = source.clone();
-    for (i, (added, removed)) in [(vec![10, 10, 11], vec![]), (vec![8, 0, 7, 8], vec![]), (vec![12, 1, 0], vec![10, 0, 2])].into_iter().enumerate() {
-        let delta = crate::RelationDelta { inserted: added.into_iter().map(|v| vec![Value::I64(v)]).collect(), removed: removed.into_iter().map(|v| vec![Value::I64(v)]).collect(), result_type: source.result_type().clone() };
-        next = next.advance(RevisionId::new(13 + i as u64), &delta, &registry).unwrap();
-        verify(&next); verify(&source);
+    for (i, (added, removed)) in [
+        (vec![10, 10, 11], vec![]),
+        (vec![8, 0, 7, 8], vec![]),
+        (vec![12, 1, 0], vec![10, 0, 2]),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let delta = crate::RelationDelta {
+            inserted: added.into_iter().map(|v| vec![Value::I64(v)]).collect(),
+            removed: removed.into_iter().map(|v| vec![Value::I64(v)]).collect(),
+            result_type: source.result_type().clone(),
+        };
+        next = next
+            .advance(RevisionId::new(13 + i as u64), &delta, &registry)
+            .unwrap();
+        verify(&next);
+        verify(&source);
     }
 }
 
@@ -1691,7 +2036,10 @@ fn cont1040_class_owner_is_shared_across_builders_and_deltas() {
 fn cont1055_signed_gamma_set_mass_matches_full_endpoint_and_rejects_alias_collisions() {
     let (witness, rows, _, _) = fixture(false, true);
     let handles = witness.occurrence_handles_in_logical_order();
-    let extra = OccurrenceHandle { slot: 77, generation: 0 };
+    let extra = OccurrenceHandle {
+        slot: 77,
+        generation: 0,
+    };
     let candidate = [Value::I64(0), Value::I64(2), Value::I64(9)];
     let mut tested = 0;
     for code in 0..5usize.pow(handles.len() as u32 + 1) {
@@ -1699,19 +2047,40 @@ fn cont1055_signed_gamma_set_mass_matches_full_endpoint_and_rejects_alias_collis
         let mut edits = Vec::new();
         let mut endpoint = Vec::new();
         for (index, handle) in handles.iter().copied().chain([extra]).enumerate() {
-            let choice = digits % 5; digits /= 5;
+            let choice = digits % 5;
+            digits /= 5;
             match choice {
-                0 => if let Some(row) = rows.get(index) { endpoint.push(row.clone()); },
+                0 => {
+                    if let Some(row) = rows.get(index) {
+                        endpoint.push(row.clone());
+                    }
+                }
                 1 => edits.push((handle, None)),
-                choice => { let row = vec![candidate[choice-2].clone()]; endpoint.push(row.clone()); edits.push((handle, Some(row))); },
+                choice => {
+                    let row = vec![candidate[choice - 2].clone()];
+                    endpoint.push(row.clone());
+                    edits.push((handle, Some(row)));
+                }
             }
         }
-        let full = endpoint.iter().map(|row| witness.canonical_key(row).unwrap()).collect::<std::collections::BTreeSet<_>>().len() == endpoint.len();
-        let actual = witness.certify_historical_set_edits1055(edits.iter().map(|(h,r)| (*h, r.as_deref()))).unwrap();
-        assert_eq!(actual, full, "case {code}"); tested += 1;
+        let full = endpoint
+            .iter()
+            .map(|row| witness.canonical_key(row).unwrap())
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+            == endpoint.len();
+        let actual = witness
+            .certify_historical_set_edits1055(edits.iter().map(|(h, r)| (*h, r.as_deref())))
+            .unwrap();
+        assert_eq!(actual, full, "case {code}");
+        tested += 1;
     }
     assert_eq!(tested, 15625);
-    assert!(!witness.certify_historical_set_edits1055([(handles[0], None), (handles[0], None)].into_iter()).unwrap());
+    assert!(
+        !witness
+            .certify_historical_set_edits1055([(handles[0], None), (handles[0], None)].into_iter())
+            .unwrap()
+    );
     let eq = SemanticId::new(1055_801);
     let relation = SemanticId::new(1055_802);
     let mut registry = SemanticRegistry::default();
@@ -1719,29 +2088,79 @@ fn cont1055_signed_gamma_set_mass_matches_full_endpoint_and_rejects_alias_collis
     let mut environment = SemanticEnvironment::new(SemanticEnvId::new(1055_803));
     environment.pin_module(eq, digest);
     let mut schema = Schema::new(SchemaRevisionId::new(1055_804));
-    schema.define_relation(RelationDef { id: relation, columns: vec![TypeExpr::Scalar(ScalarType::Text)], semantics: RelationSemantics::Set { column_equivalences: vec![eq] } }).unwrap();
-    let context = SemanticContext { schema, environment };
-    let original = vec![vec![Value::Text("Alpha".into())], vec![Value::Text("Beta".into())]];
-    let ty = RelExpr::Scan(relation).typecheck(&context, &registry).unwrap();
-    let source = RelationBaseWitness::build(RevisionId::new(19), relation, &original, ty, &context, &registry).unwrap();
+    schema
+        .define_relation(RelationDef {
+            id: relation,
+            columns: vec![TypeExpr::Scalar(ScalarType::Text)],
+            semantics: RelationSemantics::Set {
+                column_equivalences: vec![eq],
+            },
+        })
+        .unwrap();
+    let context = SemanticContext {
+        schema,
+        environment,
+    };
+    let original = vec![
+        vec![Value::Text("Alpha".into())],
+        vec![Value::Text("Beta".into())],
+    ];
+    let ty = RelExpr::Scan(relation)
+        .typecheck(&context, &registry)
+        .unwrap();
+    let source = RelationBaseWitness::build(
+        RevisionId::new(19),
+        relation,
+        &original,
+        ty,
+        &context,
+        &registry,
+    )
+    .unwrap();
     let h = source.occurrence_handles_in_logical_order();
     let alias = [Value::Text("ALPHA".into())];
-    assert!(source.certify_historical_set_edits1055([(h[0], Some(alias.as_slice()))].into_iter()).unwrap());
-    assert!(!source.certify_historical_set_edits1055([(h[1], Some(alias.as_slice()))].into_iter()).unwrap());
-    assert!(source.certify_historical_set_edits1055([(h[0], None), (h[1], Some(alias.as_slice()))].into_iter()).unwrap());
+    assert!(
+        source
+            .certify_historical_set_edits1055([(h[0], Some(alias.as_slice()))].into_iter())
+            .unwrap()
+    );
+    assert!(
+        !source
+            .certify_historical_set_edits1055([(h[1], Some(alias.as_slice()))].into_iter())
+            .unwrap()
+    );
+    assert!(
+        source
+            .certify_historical_set_edits1055(
+                [(h[0], None), (h[1], Some(alias.as_slice()))].into_iter()
+            )
+            .unwrap()
+    );
 }
 
 #[test]
 fn cont1056_frontier_mutation_cannot_issue_receipt_for_original_content() {
     let (witness, rows, registry, _) = fixture(false, false);
-    let fork = witness.clone().restore_checkpoint_frontier1048(witness.next_occurrence_slot() + 42).unwrap();
+    let fork = witness
+        .clone()
+        .restore_checkpoint_frontier1048(witness.next_occurrence_slot() + 42)
+        .unwrap();
     let target = RevisionId::new(witness.revision().raw() + 1);
-    let delta = RelationDelta { removed: vec![], inserted: vec![rows[0].clone()], result_type: witness.result_type().clone() };
-    let receipt = fork.advance_with_source_positions(target, &delta, &registry).unwrap();
+    let delta = RelationDelta {
+        removed: vec![],
+        inserted: vec![rows[0].clone()],
+        result_type: witness.result_type().clone(),
+    };
+    let receipt = fork
+        .advance_with_source_positions(target, &delta, &registry)
+        .unwrap();
     assert!(receipt.certifies_transition(&fork, target, &delta));
     assert!(!receipt.certifies_transition(&witness, target, &delta));
     assert!(!witness.certifies_source_authority647(&fork));
-    let unchanged = witness.clone().restore_checkpoint_frontier1048(witness.next_occurrence_slot()).unwrap();
+    let unchanged = witness
+        .clone()
+        .restore_checkpoint_frontier1048(witness.next_occurrence_slot())
+        .unwrap();
     assert!(witness.certifies_source_authority647(&unchanged));
 }
 
@@ -1751,15 +2170,32 @@ fn cont1061_flat_posting_events_match_rebuild_for_mixed_recursive_types() {
     let ty_a = SemanticId::new(10001);
     let ty_b = SemanticId::new(10002);
     let row = |i: usize| -> Row {
-        let a = Value::HistoricalEntityId { entity_type: ty_a, id: EntityId::new((i % 13) as u128) };
-        let b = Value::LiveEntityRef { entity_type: ty_b, id: EntityId::new((i % 13) as u128) };
-        vec![Value::Seq(vec![a.clone(), b, a].into()), Value::HistoricalEntityId {
-            entity_type: ty_a, id: EntityId::new((100 + i % 17) as u128),
-        }]
+        let a = Value::HistoricalEntityId {
+            entity_type: ty_a,
+            id: EntityId::new((i % 13) as u128),
+        };
+        let b = Value::LiveEntityRef {
+            entity_type: ty_b,
+            id: EntityId::new((i % 13) as u128),
+        };
+        vec![
+            Value::Seq(vec![a.clone(), b, a].into()),
+            Value::HistoricalEntityId {
+                entity_type: ty_a,
+                id: EntityId::new((100 + i % 17) as u128),
+            },
+        ]
     };
-    let handle = |slot| OccurrenceHandle { slot, generation: 0 };
-    let mut rows = (0..128).map(|i| (handle(i), row(i))).collect::<BTreeMap<_, _>>();
-    let rebuild = |rows: &BTreeMap<OccurrenceHandle, Row>| GroupedEntityPostings::from_rows(rows.iter().map(|(h,r)| (r,*h)));
+    let handle = |slot| OccurrenceHandle {
+        slot,
+        generation: 0,
+    };
+    let mut rows = (0..128)
+        .map(|i| (handle(i), row(i)))
+        .collect::<BTreeMap<_, _>>();
+    let rebuild = |rows: &BTreeMap<OccurrenceHandle, Row>| {
+        GroupedEntityPostings::from_rows(rows.iter().map(|(h, r)| (r, *h)))
+    };
     let mut postings = rebuild(&rows);
     let mut slot = rows.len();
     for epoch in 0..256 {
@@ -1775,11 +2211,11 @@ fn cont1061_flat_posting_events_match_rebuild_for_mixed_recursive_types() {
             let h = candidates.remove(index);
             removed_handles.push(h);
             removed.push(rows.remove(&h).unwrap());
-            if (epoch+j)%2 == 0 {
+            if (epoch + j) % 2 == 0 {
                 let r = row(epoch + j + 19);
                 inserted_handles.push(h);
                 inserted.push(r.clone());
-                rows.insert(h,r);
+                rows.insert(h, r);
             }
         }
         for j in 0..(epoch % 3 + 2) {
@@ -1788,19 +2224,37 @@ fn cont1061_flat_posting_events_match_rebuild_for_mixed_recursive_types() {
             let r = row(epoch * 3 + j);
             inserted_handles.push(h);
             inserted.push(r.clone());
-            rows.insert(h,r);
+            rows.insert(h, r);
         }
-        let delta = RelationDelta { removed, inserted, result_type: witness.result_type().clone() };
-        postings = postings.advance_source_mixed652(&delta, &removed_handles, &inserted_handles).unwrap();
+        let delta = RelationDelta {
+            removed,
+            inserted,
+            result_type: witness.result_type().clone(),
+        };
+        postings = postings
+            .advance_source_mixed652(&delta, &removed_handles, &inserted_handles)
+            .unwrap();
         assert_eq!(postings, rebuild(&rows));
         assert_eq!(retained, rebuild(&old));
     }
     let (&h, r) = rows.iter().next().unwrap();
-    let duplicate = RelationDelta { removed: vec![r.clone(),r.clone()], inserted: vec![], result_type:witness.result_type().clone() };
-    assert!(postings.advance(&duplicate, &[h,h], &[]).is_err());
-    let stale = RelationDelta { removed: vec![r.clone()], inserted: vec![], result_type:witness.result_type().clone() };
-    assert!(postings.advance(&stale, &[OccurrenceHandle { generation: 1, ..h }], &[]).is_err());
-    assert_eq!(postings,rebuild(&rows));
+    let duplicate = RelationDelta {
+        removed: vec![r.clone(), r.clone()],
+        inserted: vec![],
+        result_type: witness.result_type().clone(),
+    };
+    assert!(postings.advance(&duplicate, &[h, h], &[]).is_err());
+    let stale = RelationDelta {
+        removed: vec![r.clone()],
+        inserted: vec![],
+        result_type: witness.result_type().clone(),
+    };
+    assert!(
+        postings
+            .advance(&stale, &[OccurrenceHandle { generation: 1, ..h }], &[])
+            .is_err()
+    );
+    assert_eq!(postings, rebuild(&rows));
 }
 
 #[test]
@@ -1809,35 +2263,91 @@ fn cont1061_posting_disjoint_suffix_and_exact_singleton_fold() {
     let ty = SemanticId::new(10003);
     let mut source = GroupedEntityPostings::default();
     let mut rows = Vec::new();
-    let handle = |slot| OccurrenceHandle { slot, generation: 0 };
+    let handle = |slot| OccurrenceHandle {
+        slot,
+        generation: 0,
+    };
     for batch in 0..16 {
-        let inserted = (0..128).map(|i| vec![Value::HistoricalEntityId { entity_type:ty, id:EntityId::new((batch*128+i) as u128) }]).collect::<Vec<_>>();
-        let handles = (batch*128..(batch+1)*128).map(handle).collect::<Vec<_>>();
+        let inserted = (0..128)
+            .map(|i| {
+                vec![Value::HistoricalEntityId {
+                    entity_type: ty,
+                    id: EntityId::new((batch * 128 + i) as u128),
+                }]
+            })
+            .collect::<Vec<_>>();
+        let handles = (batch * 128..(batch + 1) * 128)
+            .map(handle)
+            .collect::<Vec<_>>();
         let retained = source.clone();
-        assert_eq!(retained, GroupedEntityPostings::from_rows(rows.iter().enumerate().map(|(i,r)| (r,handle(i)))));
-        let delta = RelationDelta { removed: vec![], inserted: inserted.clone(), result_type:witness.result_type().clone() };
-        source = source.advance(&delta,&[],&handles).unwrap();
+        assert_eq!(
+            retained,
+            GroupedEntityPostings::from_rows(rows.iter().enumerate().map(|(i, r)| (r, handle(i))))
+        );
+        let delta = RelationDelta {
+            removed: vec![],
+            inserted: inserted.clone(),
+            result_type: witness.result_type().clone(),
+        };
+        source = source.advance(&delta, &[], &handles).unwrap();
         rows.extend(inserted);
-        assert_eq!(source, GroupedEntityPostings::from_rows(rows.iter().enumerate().map(|(i,r)| (r,handle(i)))));
+        assert_eq!(
+            source,
+            GroupedEntityPostings::from_rows(rows.iter().enumerate().map(|(i, r)| (r, handle(i))))
+        );
     }
     let mut action = ClassOccurrenceAction::default();
     action.delete_exact(handle(1)).unwrap();
     assert!(action.delete_exact(handle(1)).is_err());
-    assert!(action.apply(Some(&OccurrenceBucket::from_positional1103([handle(1),handle(1)].into_iter())),false).is_err());
-    assert!(action.apply(Some(&OccurrenceBucket::single(handle(2))),false).is_err());
-    assert_eq!(action.apply(Some(&OccurrenceBucket::single(handle(1))),false).unwrap(), None);
+    assert!(
+        action
+            .apply(
+                Some(&OccurrenceBucket::from_positional1103(
+                    [handle(1), handle(1)].into_iter()
+                )),
+                false
+            )
+            .is_err()
+    );
+    assert!(
+        action
+            .apply(Some(&OccurrenceBucket::single(handle(2))), false)
+            .is_err()
+    );
+    assert_eq!(
+        action
+            .apply(Some(&OccurrenceBucket::single(handle(1))), false)
+            .unwrap(),
+        None
+    );
 }
 
 #[test]
 fn cont1065_adaptive_posting_publication_and_order() {
     let (witness, _, _, _) = fixture(true, false);
     let ty = SemanticId::new(106501);
-    let handle = |slot| OccurrenceHandle { slot, generation: 0 };
-    let row = |id: usize| vec![Value::HistoricalEntityId { entity_type: ty, id: EntityId::new(id as u128) }];
-    let mut rows = (0..2048).map(|i| (handle(i), row(i))).collect::<BTreeMap<_, _>>();
-    let rebuild = |rows: &BTreeMap<OccurrenceHandle, Row>| GroupedEntityPostings::from_rows(rows.iter().map(|(h,r)| (r,*h)));
+    let handle = |slot| OccurrenceHandle {
+        slot,
+        generation: 0,
+    };
+    let row = |id: usize| {
+        vec![Value::HistoricalEntityId {
+            entity_type: ty,
+            id: EntityId::new(id as u128),
+        }]
+    };
+    let mut rows = (0..2048)
+        .map(|i| (handle(i), row(i)))
+        .collect::<BTreeMap<_, _>>();
+    let rebuild = |rows: &BTreeMap<OccurrenceHandle, Row>| {
+        GroupedEntityPostings::from_rows(rows.iter().map(|(h, r)| (r, *h)))
+    };
     let mut source = rebuild(&rows);
-    for ids in [(100..228).collect::<Vec<_>>(), (0..2048).step_by(31).collect(), vec![1,7,1980]] {
+    for ids in [
+        (100..228).collect::<Vec<_>>(),
+        (0..2048).step_by(31).collect(),
+        vec![1, 7, 1980],
+    ] {
         let before = rows.clone();
         let pinned = source.clone();
         let mut removed = Vec::new();
@@ -1847,47 +2357,103 @@ fn cont1065_adaptive_posting_publication_and_order() {
         // deleting any coordinate. Force same-handle mixed publication.
         for (i, h) in handles.iter().enumerate() {
             removed.push(rows.remove(h).unwrap());
-            let v = row(ids[(i+1)%ids.len()]);
+            let v = row(ids[(i + 1) % ids.len()]);
             inserted.push(v.clone());
-            rows.insert(*h,v);
+            rows.insert(*h, v);
         }
-        let delta = RelationDelta { removed, inserted, result_type: witness.result_type().clone() };
-        source = source.advance_source_mixed652(&delta,&handles,&handles).unwrap();
-        assert_eq!(source,rebuild(&rows));
-        assert_eq!(pinned,rebuild(&before));
+        let delta = RelationDelta {
+            removed,
+            inserted,
+            result_type: witness.result_type().clone(),
+        };
+        source = source
+            .advance_source_mixed652(&delta, &handles, &handles)
+            .unwrap();
+        assert_eq!(source, rebuild(&rows));
+        assert_eq!(pinned, rebuild(&before));
     }
     // Nonadjacent duplicate handles in a touched bucket must be rejected
     // after sorting. A failed update cannot affect the pinned source.
     let h = handle(0);
-    let bad = RelationDelta { removed: vec![], inserted: vec![row(0),row(0),row(0)], result_type: witness.result_type().clone() };
-    assert!(source.advance_source_mixed652(&bad,&[],&[h,handle(2048),h]).is_err());
-    assert_eq!(source,rebuild(&rows));
-    let ids = [2,100,200];
+    let bad = RelationDelta {
+        removed: vec![],
+        inserted: vec![row(0), row(0), row(0)],
+        result_type: witness.result_type().clone(),
+    };
+    assert!(
+        source
+            .advance_source_mixed652(&bad, &[], &[h, handle(2048), h])
+            .is_err()
+    );
+    assert_eq!(source, rebuild(&rows));
+    let ids = [2, 100, 200];
     let handles = ids.map(handle);
-    let delta = RelationDelta { removed: handles.iter().map(|h| rows.remove(h).unwrap()).collect(), inserted: vec![], result_type: witness.result_type().clone() };
-    source = source.advance_source_mixed652(&delta,&handles,&[]).unwrap();
-    assert_eq!(source,rebuild(&rows));
+    let delta = RelationDelta {
+        removed: handles.iter().map(|h| rows.remove(h).unwrap()).collect(),
+        inserted: vec![],
+        result_type: witness.result_type().clone(),
+    };
+    source = source
+        .advance_source_mixed652(&delta, &handles, &[])
+        .unwrap();
+    assert_eq!(source, rebuild(&rows));
 }
 
 #[test]
 fn cont1065_exact_cancellation_retains_posting_root_and_rejects_missing_handle() {
     let (witness, _, _, _) = fixture(true, false);
-    let ty=SemanticId::new(106511);
-    let row=|i:usize| vec![Value::HistoricalEntityId{entity_type:ty,id:EntityId::new((i%7) as u128)}];
-    let handle=|slot| OccurrenceHandle{slot,generation:0};
-    let rows=(0..1024).map(row).collect::<Vec<_>>();
-    let source=GroupedEntityPostings::from_rows(rows.iter().enumerate().map(|(i,r)|(r,handle(i))));
-    let handles=(0..128).map(handle).collect::<Vec<_>>();
-    let mut reversed=handles.clone(); reversed.reverse();
-    let delta=RelationDelta{removed:rows[..128].to_vec(),inserted:rows[..128].iter().rev().cloned().collect(),result_type:witness.result_type().clone()};
-    let next=source.advance_source_mixed652(&delta,&handles,&reversed).unwrap();
-    assert_eq!(next,source);
+    let ty = SemanticId::new(106511);
+    let row = |i: usize| {
+        vec![Value::HistoricalEntityId {
+            entity_type: ty,
+            id: EntityId::new((i % 7) as u128),
+        }]
+    };
+    let handle = |slot| OccurrenceHandle {
+        slot,
+        generation: 0,
+    };
+    let rows = (0..1024).map(row).collect::<Vec<_>>();
+    let source =
+        GroupedEntityPostings::from_rows(rows.iter().enumerate().map(|(i, r)| (r, handle(i))));
+    let handles = (0..128).map(handle).collect::<Vec<_>>();
+    let mut reversed = handles.clone();
+    reversed.reverse();
+    let delta = RelationDelta {
+        removed: rows[..128].to_vec(),
+        inserted: rows[..128].iter().rev().cloned().collect(),
+        result_type: witness.result_type().clone(),
+    };
+    let next = source
+        .advance_source_mixed652(&delta, &handles, &reversed)
+        .unwrap();
+    assert_eq!(next, source);
     assert!(next.coordinates.shares_root_with(&source.coordinates));
-    let bad=RelationDelta{removed:vec![row(0)],inserted:vec![row(0)],result_type:witness.result_type().clone()};
-    assert!(source.advance_source_mixed652(&bad,&[handle(9999)],&[handle(9999)]).is_err());
-    let duplicate=RelationDelta{removed:vec![row(0),row(0)],inserted:vec![row(0),row(0)],result_type:witness.result_type().clone()};
-    assert!(source.advance_source_mixed652(&duplicate,&[handle(0),handle(0)],&[handle(0),handle(0)]).is_err());
-    assert!(source.advance_source_mixed652(&bad,&[handle(0)],&[handle(7)]).is_err());
+    let bad = RelationDelta {
+        removed: vec![row(0)],
+        inserted: vec![row(0)],
+        result_type: witness.result_type().clone(),
+    };
+    assert!(
+        source
+            .advance_source_mixed652(&bad, &[handle(9999)], &[handle(9999)])
+            .is_err()
+    );
+    let duplicate = RelationDelta {
+        removed: vec![row(0), row(0)],
+        inserted: vec![row(0), row(0)],
+        result_type: witness.result_type().clone(),
+    };
+    assert!(
+        source
+            .advance_source_mixed652(&duplicate, &[handle(0), handle(0)], &[handle(0), handle(0)])
+            .is_err()
+    );
+    assert!(
+        source
+            .advance_source_mixed652(&bad, &[handle(0)], &[handle(7)])
+            .is_err()
+    );
 }
 
 #[test]
@@ -1899,18 +2465,46 @@ fn cont1078_historical_class_coordinates_handle_aliases_wide_tuples_and_absent_c
     let mut environment = SemanticEnvironment::new(SemanticEnvId::new(1078_803));
     environment.pin_module(eq, digest);
     let mut schema = Schema::new(SchemaRevisionId::new(1078_804));
-    schema.define_relation(RelationDef { id: relation,
-        columns: vec![TypeExpr::Scalar(ScalarType::Text); 5],
-        semantics: RelationSemantics::Set { column_equivalences: vec![eq; 5] },
-    }).unwrap();
-    let context = SemanticContext { schema, environment };
+    schema
+        .define_relation(RelationDef {
+            id: relation,
+            columns: vec![TypeExpr::Scalar(ScalarType::Text); 5],
+            semantics: RelationSemantics::Set {
+                column_equivalences: vec![eq; 5],
+            },
+        })
+        .unwrap();
+    let context = SemanticContext {
+        schema,
+        environment,
+    };
     let row = |s: &str| vec![Value::Text(s.into()); 5];
     let rows = vec![row("Alpha"), row("Beta"), row("Gamma")];
-    let ty = RelExpr::Scan(relation).typecheck(&context, &registry).unwrap();
-    let source = RelationBaseWitness::build(RevisionId::new(19), relation, &rows, ty, &context, &registry).unwrap();
+    let ty = RelExpr::Scan(relation)
+        .typecheck(&context, &registry)
+        .unwrap();
+    let source = RelationBaseWitness::build(
+        RevisionId::new(19),
+        relation,
+        &rows,
+        ty,
+        &context,
+        &registry,
+    )
+    .unwrap();
     let handles = source.occurrence_handles_in_logical_order();
-    let extra = OccurrenceHandle { slot: 99, generation: 0 };
-    let choices = [row("ALPHA"), row("BETA"), row("GAMMA"), row("NEW"), row("new"), row("different")];
+    let extra = OccurrenceHandle {
+        slot: 99,
+        generation: 0,
+    };
+    let choices = [
+        row("ALPHA"),
+        row("BETA"),
+        row("GAMMA"),
+        row("NEW"),
+        row("new"),
+        row("different"),
+    ];
     // Includes same-class updates, occupied-class swaps, collisions with
     // surviving classes and duplicate absent aliases at independently edited handles.
     for code in 0..8usize.pow(4) {
@@ -1918,56 +2512,131 @@ fn cont1078_historical_class_coordinates_handle_aliases_wide_tuples_and_absent_c
         let mut edits = Vec::new();
         let mut endpoint = Vec::new();
         for (index, handle) in handles.iter().copied().chain([extra]).enumerate() {
-            let choice = digits % 8; digits /= 8;
+            let choice = digits % 8;
+            digits /= 8;
             match choice {
-                0 => if let Some(value) = rows.get(index) { endpoint.push(value.clone()); },
+                0 => {
+                    if let Some(value) = rows.get(index) {
+                        endpoint.push(value.clone());
+                    }
+                }
                 1 => edits.push((handle, None)),
-                i => { let value = choices[i-2].clone(); endpoint.push(value.clone()); edits.push((handle, Some(value))); },
+                i => {
+                    let value = choices[i - 2].clone();
+                    endpoint.push(value.clone());
+                    edits.push((handle, Some(value)));
+                }
             }
         }
-        let full = endpoint.iter().map(|value| source.canonical_key(value).unwrap())
-            .collect::<std::collections::BTreeSet<_>>().len() == endpoint.len();
-        assert_eq!(source.certify_historical_set_edits1055(edits.iter().map(|(h, r)| (*h, r.as_deref()))).unwrap(), full, "case {code}");
+        let full = endpoint
+            .iter()
+            .map(|value| source.canonical_key(value).unwrap())
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+            == endpoint.len();
+        assert_eq!(
+            source
+                .certify_historical_set_edits1055(edits.iter().map(|(h, r)| (*h, r.as_deref())))
+                .unwrap(),
+            full,
+            "case {code}"
+        );
     }
-    assert!(!source.certify_historical_set_edits1055([(handles[1], None), (handles[0], None)].into_iter()).unwrap());
-    assert!(!source.certify_historical_set_edits1055([(OccurrenceHandle { slot: 0, generation: 1 }, None)].into_iter()).unwrap());
-    assert!(source.certify_historical_set_edits1055([(handles[0], Some(&rows[0][..4]))].into_iter()).is_err());
+    assert!(
+        !source
+            .certify_historical_set_edits1055([(handles[1], None), (handles[0], None)].into_iter())
+            .unwrap()
+    );
+    assert!(
+        !source
+            .certify_historical_set_edits1055(
+                [(
+                    OccurrenceHandle {
+                        slot: 0,
+                        generation: 1
+                    },
+                    None
+                )]
+                .into_iter()
+            )
+            .unwrap()
+    );
+    assert!(
+        source
+            .certify_historical_set_edits1055([(handles[0], Some(&rows[0][..4]))].into_iter())
+            .is_err()
+    );
 }
 
 #[test]
 fn cont1103_hot_duplicate_class_posting_fixed_suffix() {
-    use cfmd_allocator::{PersistentAllocation, MetadataAllocation, ValueAllocation};
+    use cfmd_allocator::{MetadataAllocation, PersistentAllocation, ValueAllocation};
     let (fixture, _, registry, context) = fixture(true, false);
     let entity_type = SemanticId::new(910_004);
-    let row = |id| vec![Value::HistoricalEntityId { entity_type, id: EntityId::new(id) }];
+    let row = |id| {
+        vec![Value::HistoricalEntityId {
+            entity_type,
+            id: EntityId::new(id),
+        }]
+    };
     for n in [4096, 32768] {
-        let handles = (0..n).map(|i| OccurrenceHandle { slot: 3*i+7, generation: (i%7) as u64 + 1 }).collect::<Vec<_>>();
-        let rows = (0..n).map(|i| row((i%2) as u128)).collect::<Vec<_>>();
+        let handles = (0..n)
+            .map(|i| OccurrenceHandle {
+                slot: 3 * i + 7,
+                generation: (i % 7) as u64 + 1,
+            })
+            .collect::<Vec<_>>();
+        let rows = (0..n).map(|i| row((i % 2) as u128)).collect::<Vec<_>>();
         let start = std::time::Instant::now();
         let before_seed = PersistentAllocation::snapshot();
         let source = RelationBaseWitness::build_with_occurrence_handles(
-            RevisionId::new(100), fixture.relation(), &rows, &handles, fixture.result_type().clone(), &context, &registry,
-        ).unwrap();
+            RevisionId::new(100),
+            fixture.relation(),
+            &rows,
+            &handles,
+            fixture.result_type().clone(),
+            &context,
+            &registry,
+        )
+        .unwrap();
         let seed_elapsed = start.elapsed().as_nanos();
-        let seed_bytes = PersistentAllocation::snapshot().requested_bytes - before_seed.requested_bytes;
-        let del = [(handles[n/2], rows[n/2].clone())];
+        let seed_bytes =
+            PersistentAllocation::snapshot().requested_bytes - before_seed.requested_bytes;
+        let del = [(handles[n / 2], rows[n / 2].clone())];
         let upd = [(handles[0], rows[0].clone(), row(1))];
         let add = [row(1)];
-        let mut expected = handles.iter().copied().zip(rows.iter().cloned()).collect::<BTreeMap<_,_>>();
-        expected.remove(&del[0].0); expected.insert(upd[0].0, upd[0].2.clone());
-        let born = OccurrenceHandle {slot:source.next_occurrence_slot(),generation:0};
-        expected.insert(born,add[0].clone());
+        let mut expected = handles
+            .iter()
+            .copied()
+            .zip(rows.iter().cloned())
+            .collect::<BTreeMap<_, _>>();
+        expected.remove(&del[0].0);
+        expected.insert(upd[0].0, upd[0].2.clone());
+        let born = OccurrenceHandle {
+            slot: source.next_occurrence_slot(),
+            generation: 0,
+        };
+        expected.insert(born, add[0].clone());
         let expected_rows = expected.values().cloned().collect::<Vec<_>>();
         let expected_handles = expected.keys().copied().collect::<Vec<_>>();
         let independent = RelationBaseWitness::build_with_occurrence_handles(
-            RevisionId::new(101), fixture.relation(), &expected_rows, &expected_handles, fixture.result_type().clone(), &context, &registry,
-        ).unwrap();
+            RevisionId::new(101),
+            fixture.relation(),
+            &expected_rows,
+            &expected_handles,
+            fixture.result_type().clone(),
+            &context,
+            &registry,
+        )
+        .unwrap();
         for trial in 0..7 {
             let before = PersistentAllocation::snapshot();
             let meta = MetadataAllocation::snapshot();
             let value = ValueAllocation::snapshot();
             let start = std::time::Instant::now();
-            let receipt = source.advance_exact_source_mixed652(RevisionId::new(101), &del, &upd, &add, &registry).unwrap();
+            let receipt = source
+                .advance_exact_source_mixed652(RevisionId::new(101), &del, &upd, &add, &registry)
+                .unwrap();
             let elapsed = start.elapsed().as_nanos();
             let after = PersistentAllocation::snapshot();
             let after_meta = MetadataAllocation::snapshot();
@@ -1977,22 +2646,88 @@ fn cont1103_hot_duplicate_class_posting_fixed_suffix() {
             assert_eq!(receipt.created_handles(), &[born]);
             assert_eq!(next.occurrence_handles_in_logical_order(), expected_handles);
             assert!(next.certifies_live_reconstruction(&independent));
-            assert!(next.certify_borrowed_live_rows(expected_rows.iter(),next.result_type(),&context,&registry).unwrap());
-            assert!(source.certify_borrowed_live_rows(rows.iter(),source.result_type(),&context,&registry).unwrap());
+            assert!(
+                next.certify_borrowed_live_rows(
+                    expected_rows.iter(),
+                    next.result_type(),
+                    &context,
+                    &registry
+                )
+                .unwrap()
+            );
+            assert!(
+                source
+                    .certify_borrowed_live_rows(
+                        rows.iter(),
+                        source.result_type(),
+                        &context,
+                        &registry
+                    )
+                    .unwrap()
+            );
             assert!(next.logical_position_of_handle(del[0].0).is_none());
-            assert!(next.logical_position_of_handle(OccurrenceHandle {generation:del[0].0.generation+1,..del[0].0}).is_none());
-            assert_eq!(next.live_gamma_class_handles(&row(1)).unwrap().next(),Some(handles[0]));
-            println!("CONT1103_HOT,{n},{trial},{elapsed},{},{},{},{},{seed_elapsed},{seed_bytes},PASS", after.requested_bytes-before.requested_bytes,after.allocations-before.allocations,after_meta.requested_bytes-meta.requested_bytes,after_value.requested_bytes-value.requested_bytes);
+            assert!(
+                next.logical_position_of_handle(OccurrenceHandle {
+                    generation: del[0].0.generation + 1,
+                    ..del[0].0
+                })
+                .is_none()
+            );
+            assert_eq!(
+                next.live_gamma_class_handles(&row(1)).unwrap().next(),
+                Some(handles[0])
+            );
+            println!(
+                "CONT1103_HOT,{n},{trial},{elapsed},{},{},{},{},{seed_elapsed},{seed_bytes},PASS",
+                after.requested_bytes - before.requested_bytes,
+                after.allocations - before.allocations,
+                after_meta.requested_bytes - meta.requested_bytes,
+                after_value.requested_bytes - value.requested_bytes
+            );
             let before = PersistentAllocation::snapshot();
             let start = std::time::Instant::now();
-            let noop = source.advance_exact_source_updates644(RevisionId::new(101), &[(handles[n/2],rows[n/2].clone(),rows[n/2].clone())],&registry).unwrap();
+            let noop = source
+                .advance_exact_source_updates644(
+                    RevisionId::new(101),
+                    &[(handles[n / 2], rows[n / 2].clone(), rows[n / 2].clone())],
+                    &registry,
+                )
+                .unwrap();
             let elapsed = start.elapsed().as_nanos();
-            assert!(noop.successor().entity_postings.coordinates.shares_root_with(&source.entity_postings.coordinates));
-            println!("CONT1103_CANCEL,{n},{trial},{elapsed},{},PASS",PersistentAllocation::snapshot().requested_bytes-before.requested_bytes);
+            assert!(
+                noop.successor()
+                    .entity_postings
+                    .coordinates
+                    .shares_root_with(&source.entity_postings.coordinates)
+            );
+            println!(
+                "CONT1103_CANCEL,{n},{trial},{elapsed},{},PASS",
+                PersistentAllocation::snapshot().requested_bytes - before.requested_bytes
+            );
         }
-        let stale = [(OccurrenceHandle{generation:del[0].0.generation+1,..del[0].0},del[0].1.clone())];
-        assert!(source.advance_exact_source_mixed652(RevisionId::new(101),&stale,&[],&[],&registry).is_err());
-        let duplicate = [del[0].clone(),del[0].clone()];
-        assert!(source.advance_exact_source_mixed652(RevisionId::new(101),&duplicate,&[],&[],&registry).is_err());
+        let stale = [(
+            OccurrenceHandle {
+                generation: del[0].0.generation + 1,
+                ..del[0].0
+            },
+            del[0].1.clone(),
+        )];
+        assert!(
+            source
+                .advance_exact_source_mixed652(RevisionId::new(101), &stale, &[], &[], &registry)
+                .is_err()
+        );
+        let duplicate = [del[0].clone(), del[0].clone()];
+        assert!(
+            source
+                .advance_exact_source_mixed652(
+                    RevisionId::new(101),
+                    &duplicate,
+                    &[],
+                    &[],
+                    &registry
+                )
+                .is_err()
+        );
     }
 }

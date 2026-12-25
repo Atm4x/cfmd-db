@@ -446,8 +446,22 @@ fn install_cyclic_text_rows(
                 relation,
                 binding,
                 NativeRelation::typed_columnar(vec![
-                    NativeColumn::Text(first.clone().into_iter().map(kernel_model::PayloadText::from).collect::<Vec<_>>().into()),
-                    NativeColumn::Text(second.clone().into_iter().map(kernel_model::PayloadText::from).collect::<Vec<_>>().into()),
+                    NativeColumn::Text(
+                        first
+                            .clone()
+                            .into_iter()
+                            .map(kernel_model::PayloadText::from)
+                            .collect::<Vec<_>>()
+                            .into(),
+                    ),
+                    NativeColumn::Text(
+                        second
+                            .clone()
+                            .into_iter()
+                            .map(kernel_model::PayloadText::from)
+                            .collect::<Vec<_>>()
+                            .into(),
+                    ),
                 ])
                 .unwrap(),
             )
@@ -491,8 +505,22 @@ fn install_sparse_cyclic_text_rows(
                 relation,
                 binding,
                 NativeRelation::typed_columnar(vec![
-                    NativeColumn::Text(first.clone().into_iter().map(kernel_model::PayloadText::from).collect::<Vec<_>>().into()),
-                    NativeColumn::Text(second.clone().into_iter().map(kernel_model::PayloadText::from).collect::<Vec<_>>().into()),
+                    NativeColumn::Text(
+                        first
+                            .clone()
+                            .into_iter()
+                            .map(kernel_model::PayloadText::from)
+                            .collect::<Vec<_>>()
+                            .into(),
+                    ),
+                    NativeColumn::Text(
+                        second
+                            .clone()
+                            .into_iter()
+                            .map(kernel_model::PayloadText::from)
+                            .collect::<Vec<_>>()
+                            .into(),
+                    ),
                 ])
                 .unwrap(),
             )

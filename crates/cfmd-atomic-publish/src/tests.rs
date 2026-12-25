@@ -593,7 +593,9 @@ fn cont908_crash_after_claim_worker() {
         metadata.dev(),
         metadata.ino(),
         || {},
-        || unsafe { libc::raise(libc::SIGKILL); },
+        || unsafe {
+            libc::raise(libc::SIGKILL);
+        },
         std::fs::File::sync_all,
     );
     panic!("process should have been killed between claim and commit");
@@ -609,7 +611,11 @@ fn cont908_sigkill_orphan_reconciles_only_authenticated_exact_target() {
     fs::create_dir(&staging).unwrap();
     fs::write(staging.join("signed"), b"signed-checkpoint-untouched").unwrap();
     let status = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "tests::cont908_crash_after_claim_worker", "--nocapture"])
+        .args([
+            "--exact",
+            "tests::cont908_crash_after_claim_worker",
+            "--nocapture",
+        ])
         .env("CFMD_CONT908_STAGE", &staging)
         .env("CFMD_CONT908_TARGET", &target)
         .stdout(Stdio::null())
@@ -619,29 +625,59 @@ fn cont908_sigkill_orphan_reconciles_only_authenticated_exact_target() {
     assert_eq!(status.signal(), Some(libc::SIGKILL));
     assert!(!staging.exists());
     assert!(!target.exists());
-    assert!(!super::reconcile_owned_directory_noreplace(&root.path().join("different"), |_| {
-        panic!("another target must not see this orphan")
-    }).unwrap());
+    assert!(
+        !super::reconcile_owned_directory_noreplace(&root.path().join("different"), |_| {
+            panic!("another target must not see this orphan")
+        })
+        .unwrap()
+    );
     let pending = fs::read_dir(root.path())
-        .unwrap().map(Result::unwrap)
-        .find(|entry| entry.file_name().to_string_lossy().starts_with(".cfmd-publication-v2-"))
-        .unwrap().path().join("owned");
-    assert_eq!(fs::read(pending.join("signed")).unwrap(), b"signed-checkpoint-untouched");
+        .unwrap()
+        .map(Result::unwrap)
+        .find(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".cfmd-publication-v2-")
+        })
+        .unwrap()
+        .path()
+        .join("owned");
+    assert_eq!(
+        fs::read(pending.join("signed")).unwrap(),
+        b"signed-checkpoint-untouched"
+    );
     let failure = super::reconcile_owned_directory_noreplace(&target, |_| {
-        Err(std::io::Error::other("deliberately rejected authentication"))
-    }).unwrap_err();
-    assert_eq!(failure.namespace_commit_state(), super::NamespaceCommitState::NotCommitted);
+        Err(std::io::Error::other(
+            "deliberately rejected authentication",
+        ))
+    })
+    .unwrap_err();
+    assert_eq!(
+        failure.namespace_commit_state(),
+        super::NamespaceCommitState::NotCommitted
+    );
     assert!(!target.exists());
     assert!(pending.is_dir());
-    assert!(super::reconcile_owned_directory_noreplace(&target, |stage| {
-        assert_eq!(fs::read(stage.join("signed"))?, b"signed-checkpoint-untouched");
-        Ok(())
-    }).unwrap());
-    assert_eq!(fs::read(target.join("signed")).unwrap(), b"signed-checkpoint-untouched");
+    assert!(
+        super::reconcile_owned_directory_noreplace(&target, |stage| {
+            assert_eq!(
+                fs::read(stage.join("signed"))?,
+                b"signed-checkpoint-untouched"
+            );
+            Ok(())
+        })
+        .unwrap()
+    );
+    assert_eq!(
+        fs::read(target.join("signed")).unwrap(),
+        b"signed-checkpoint-untouched"
+    );
     assert!(!pending.exists());
-    assert!(!super::reconcile_owned_directory_noreplace(&target, |_| {
-        panic!("no orphan remains")
-    }).unwrap());
+    assert!(
+        !super::reconcile_owned_directory_noreplace(&target, |_| { panic!("no orphan remains") })
+            .unwrap()
+    );
 }
 
 #[cfg(target_os = "linux")]
@@ -655,14 +691,22 @@ fn cont908_active_claim_cannot_be_recovered_in_parallel() {
     fs::write(stage.join("owner"), b"live-process").unwrap();
     let metadata = fs::symlink_metadata(&stage).unwrap();
     super::owned_staging_publish::publish_with_hooks(
-        &stage, &target, metadata.dev(), metadata.ino(), || {},
+        &stage,
+        &target,
+        metadata.dev(),
+        metadata.ino(),
+        || {},
         || {
-            assert!(!super::reconcile_owned_directory_noreplace(&target, |_| {
-                panic!("live locked lease must not be adopted")
-            }).unwrap());
+            assert!(
+                !super::reconcile_owned_directory_noreplace(&target, |_| {
+                    panic!("live locked lease must not be adopted")
+                })
+                .unwrap()
+            );
         },
         std::fs::File::sync_all,
-    ).unwrap();
+    )
+    .unwrap();
     assert_eq!(fs::read(target.join("owner")).unwrap(), b"live-process");
 }
 
@@ -677,19 +721,30 @@ fn cont908_multiple_crashed_claims_fail_closed_without_publishing() {
         fs::create_dir(&staging).unwrap();
         fs::write(staging.join("owner"), format!("source-{i}")).unwrap();
         let status = Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "tests::cont908_crash_after_claim_worker", "--nocapture"])
+            .args([
+                "--exact",
+                "tests::cont908_crash_after_claim_worker",
+                "--nocapture",
+            ])
             .env("CFMD_CONT908_STAGE", staging)
             .env("CFMD_CONT908_TARGET", &target)
-            .stdout(Stdio::null()).stderr(Stdio::null())
-            .status().unwrap();
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .unwrap();
         assert_eq!(status.signal(), Some(9));
     }
     let error = super::reconcile_owned_directory_noreplace(&target, |_| {
         panic!("ambiguous candidates must not pass admission")
-    }).unwrap_err();
-    assert_eq!(error.namespace_commit_state(), super::NamespaceCommitState::NotCommitted);
+    })
+    .unwrap_err();
+    assert_eq!(
+        error.namespace_commit_state(),
+        super::NamespaceCommitState::NotCommitted
+    );
     assert!(!target.exists());
-    let orphans = fs::read_dir(root.path()).unwrap()
+    let orphans = fs::read_dir(root.path())
+        .unwrap()
         .map(Result::unwrap)
         .filter(|entry| entry.path().join("owned").is_dir())
         .count();
@@ -708,22 +763,53 @@ fn cont1013_exact_publication_parent_and_stage() {
     let parent_pin = super::PinnedDirectory1013::open(&parent).unwrap();
     let stage_pin = super::PinnedDirectory1013::open(&staging).unwrap();
     let old_parent = root.path().join("old-parent");
-    std::fs::rename(&parent,&old_parent).unwrap();
+    std::fs::rename(&parent, &old_parent).unwrap();
     std::fs::create_dir(&parent).unwrap();
-    std::fs::rename(old_parent.join("stage"),&staging).unwrap();
-    let failure = super::publish_pinned_directory_noreplace1013(&staging,&target,parent_pin.identity(),stage_pin.identity()).unwrap_err();
-    assert_eq!(failure.namespace_commit_state(), super::NamespaceCommitState::NotCommitted);
+    std::fs::rename(old_parent.join("stage"), &staging).unwrap();
+    let failure = super::publish_pinned_directory_noreplace1013(
+        &staging,
+        &target,
+        parent_pin.identity(),
+        stage_pin.identity(),
+    )
+    .unwrap_err();
+    assert_eq!(
+        failure.namespace_commit_state(),
+        super::NamespaceCommitState::NotCommitted
+    );
     assert!(staging.exists() && !target.exists());
-    assert!(super::reconcile_pinned_directory_noreplace1013(&target,parent_pin.identity(),|_,_| panic!("wrong parent reached validation")).is_err());
+    assert!(
+        super::reconcile_pinned_directory_noreplace1013(
+            &target,
+            parent_pin.identity(),
+            |_, _| panic!("wrong parent reached validation")
+        )
+        .is_err()
+    );
     let new_parent = super::PinnedDirectory1013::open(&parent).unwrap();
     let old_stage = parent.join("old-stage");
-    std::fs::rename(&staging,&old_stage).unwrap();
+    std::fs::rename(&staging, &old_stage).unwrap();
     std::fs::create_dir(&staging).unwrap();
-    let failure = super::publish_pinned_directory_noreplace1013(&staging,&target,new_parent.identity(),stage_pin.identity()).unwrap_err();
-    assert_eq!(failure.namespace_commit_state(), super::NamespaceCommitState::NotCommitted);
+    let failure = super::publish_pinned_directory_noreplace1013(
+        &staging,
+        &target,
+        new_parent.identity(),
+        stage_pin.identity(),
+    )
+    .unwrap_err();
+    assert_eq!(
+        failure.namespace_commit_state(),
+        super::NamespaceCommitState::NotCommitted
+    );
     assert!(staging.exists() && !target.exists());
     std::fs::remove_dir(&staging).unwrap();
-    std::fs::rename(&old_stage,&staging).unwrap();
-    super::publish_pinned_directory_noreplace1013(&staging,&target,new_parent.identity(),stage_pin.identity()).unwrap();
+    std::fs::rename(&old_stage, &staging).unwrap();
+    super::publish_pinned_directory_noreplace1013(
+        &staging,
+        &target,
+        new_parent.identity(),
+        stage_pin.identity(),
+    )
+    .unwrap();
     stage_pin.verify_path(&target).unwrap();
 }

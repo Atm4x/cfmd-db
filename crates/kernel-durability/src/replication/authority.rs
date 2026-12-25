@@ -11,10 +11,11 @@ use super::codec::encode_membership_vote;
 use super::{
     DurableSequencerOrder, ReplicaId, ReplicatedEffectEnvelope, ReplicationAuthenticationReceipt,
     ReplicationBranchHead, ReplicationBranchId, ReplicationCheckpointInstallAck828,
-    ReplicationDecisionLock, ReplicationDecisionVote, ReplicationJointMembershipAck,
-    ReplicationJointMembershipCertificate, ReplicationLeaderCertificate, ReplicationLockSummary,
-    ReplicationMembership, ReplicationMembershipVote, ReplicationPeerAuthPolicy,
-    ReplicationQuorumAvailability, ReplicationQuorumCertificate, ReplicationSourceIssue834, ReplicationInstalledSource835, SignedReplicationPeerEvidence,
+    ReplicationDecisionLock, ReplicationDecisionVote, ReplicationInstalledSource835,
+    ReplicationJointMembershipAck, ReplicationJointMembershipCertificate,
+    ReplicationLeaderCertificate, ReplicationLockSummary, ReplicationMembership,
+    ReplicationMembershipVote, ReplicationPeerAuthPolicy, ReplicationQuorumAvailability,
+    ReplicationQuorumCertificate, ReplicationSourceIssue834, SignedReplicationPeerEvidence,
     replication_membership_digest,
 };
 use crate::runtime::DurabilityError;
@@ -89,7 +90,10 @@ pub(crate) struct ReplicationAuthorityJournal {
     peer_auth_policy: Option<ReplicationPeerAuthPolicy>,
     external_receiver_enrollment976: Option<crate::ReceiverExternalEnrollment976>,
     receiver_witness_enrollment980: Option<crate::ReceiverWitnessEnrollment980>,
-    observed_external_floors978: BTreeMap<(ReplicaId, ReplicationBranchId), observed_external_floor978::ObservedExternalFloor978>,
+    observed_external_floors978: BTreeMap<
+        (ReplicaId, ReplicationBranchId),
+        observed_external_floor978::ObservedExternalFloor978,
+    >,
     historical_trust_anchor861: Option<super::HistoricalTrustAnchor861>,
     historical_trust_transitions861: Vec<super::HistoricalTrustTransition860>,
     authenticated_evidence: BTreeMap<Sha256Digest, ReplicationAuthenticationReceipt>,
@@ -98,19 +102,75 @@ pub(crate) struct ReplicationAuthorityJournal {
     recovery_acks: BTreeMap<(u64, u64, ReplicaId), AuthenticatedRecoveryAckIndex>,
     recovery_lock_frontiers: BTreeMap<Sha256Digest, Vec<ReplicationLockSummary>>,
     checkpoint_install_acks: BTreeMap<(u64, ReplicaId, u64), CheckpointInstallWitness>,
-    source_issues: BTreeMap<(u64, ReplicaId, ReplicationBranchId, u64), SignedReplicationPeerEvidence>,
+    source_issues:
+        BTreeMap<(u64, ReplicaId, ReplicationBranchId, u64), SignedReplicationPeerEvidence>,
     native_source_births859: BTreeMap<(u64, ReplicaId, ReplicationBranchId, u64), Sha256Digest>,
     retirement_preparations968: BTreeMap<(u64, ReplicaId, ReplicationBranchId, u64), Sha256Digest>,
-    owner_rosters969: BTreeMap<(u64, ReplicaId, ReplicationBranchId, u64), super::OriginalSourceOwnerRoster969>,
-    reader_admissions970: BTreeMap<(u64, ReplicaId, ReplicationBranchId, u64, ReplicaId, Sha256Digest), SignedReplicationPeerEvidence>,
-    reader_releases970: BTreeMap<(u64, ReplicaId, ReplicationBranchId, u64, ReplicaId, Sha256Digest), SignedReplicationPeerEvidence>,
-    transport_lanes1015: BTreeMap<(u64, ReplicaId), transport_lane1015::TransportLaneCheckpoint1015>,
+    owner_rosters969:
+        BTreeMap<(u64, ReplicaId, ReplicationBranchId, u64), super::OriginalSourceOwnerRoster969>,
+    reader_admissions970: BTreeMap<
+        (
+            u64,
+            ReplicaId,
+            ReplicationBranchId,
+            u64,
+            ReplicaId,
+            Sha256Digest,
+        ),
+        SignedReplicationPeerEvidence,
+    >,
+    reader_releases970: BTreeMap<
+        (
+            u64,
+            ReplicaId,
+            ReplicationBranchId,
+            u64,
+            ReplicaId,
+            Sha256Digest,
+        ),
+        SignedReplicationPeerEvidence,
+    >,
+    transport_lanes1015:
+        BTreeMap<(u64, ReplicaId), transport_lane1015::TransportLaneCheckpoint1015>,
     transport_commits913: BTreeMap<(u64, ReplicaId), (u64, Sha256Digest)>,
     transport_slots1012: BTreeMap<[u8; 32], TransportSlotReceipt1012>,
-    historical_replacements922: BTreeMap<(u64, ReplicaId, ReplicationBranchId, u64, ReplicaId, RevisionEffectId), (RevisionId, RevisionId, Sha256Digest)>,
-    source_historical_acks923: BTreeMap<(u64, ReplicaId, ReplicationBranchId, u64, ReplicaId, RevisionEffectId), SignedReplicationPeerEvidence>,
-    pinned_remote_source_floors925: BTreeMap<(ReplicaId, ReplicationBranchId, ReplicaId, u64, u64, RevisionEffectId), remote_floor925::PinnedSourceFloor925>,
-    source_installations: BTreeMap<(u64, ReplicaId, ReplicationBranchId, u64, ReplicaId), SignedReplicationPeerEvidence>,
+    historical_replacements922: BTreeMap<
+        (
+            u64,
+            ReplicaId,
+            ReplicationBranchId,
+            u64,
+            ReplicaId,
+            RevisionEffectId,
+        ),
+        (RevisionId, RevisionId, Sha256Digest),
+    >,
+    source_historical_acks923: BTreeMap<
+        (
+            u64,
+            ReplicaId,
+            ReplicationBranchId,
+            u64,
+            ReplicaId,
+            RevisionEffectId,
+        ),
+        SignedReplicationPeerEvidence,
+    >,
+    pinned_remote_source_floors925: BTreeMap<
+        (
+            ReplicaId,
+            ReplicationBranchId,
+            ReplicaId,
+            u64,
+            u64,
+            RevisionEffectId,
+        ),
+        remote_floor925::PinnedSourceFloor925,
+    >,
+    source_installations: BTreeMap<
+        (u64, ReplicaId, ReplicationBranchId, u64, ReplicaId),
+        SignedReplicationPeerEvidence,
+    >,
     quorum_availability: Option<ReplicationQuorumAvailability>,
     published_effects: BTreeSet<RevisionEffectId>,
     published_branches: BTreeMap<ReplicationBranchId, ReplicationBranchHead>,
@@ -155,34 +215,34 @@ impl CheckpointInstallWitness {
 }
 
 mod authentication;
-mod composite_closure896;
 mod causal_owner915;
+mod composite_closure896;
 pub(crate) use causal_owner915::project_local_effects916;
-mod historical_trust;
 mod availability;
 mod decision;
 mod effects;
 mod election;
+mod historical_trust;
+mod joint_transport1018;
 mod journal_io;
 mod lifecycle;
 mod membership;
 mod replay;
 mod transport_commit913;
 mod transport_lane1015;
-mod joint_transport1018;
 #[cfg(all(test, target_os = "linux"))]
 pub(crate) use joint_transport1018::joint_crash1018;
 pub(crate) use transport_commit913::TransportSlotReceipt1012;
 mod historical_replacement922;
-mod remote_floor925;
-mod source_retirement968;
-mod owner_roster969;
-mod receiver_enrollment976;
 pub(crate) mod observed_external_floor978;
-mod witness_enrollment980;
+mod owner_roster969;
 mod reader_capability970;
+mod receiver_enrollment976;
+mod remote_floor925;
 mod segments;
 mod semantic_snapshot;
+mod source_retirement968;
+mod witness_enrollment980;
 pub(crate) use semantic_snapshot::ReplicationAuthoritySemanticSnapshot;
 
 pub(crate) use segments::{
@@ -275,10 +335,13 @@ impl ReplicationAuthorityJournal {
                 + decision_locks.len()
                 + usize::from(*highest_decision_lock_term != 0)
                 + usize::from(quorum_availability.is_some()),
-            authentication: usize::from(external_receiver_enrollment976.is_some()) + usize::from(receiver_witness_enrollment980.is_some()) + usize::from(peer_auth_policy.is_some())
+            authentication: usize::from(external_receiver_enrollment976.is_some())
+                + usize::from(receiver_witness_enrollment980.is_some())
+                + usize::from(peer_auth_policy.is_some())
                 + usize::from(historical_trust_anchor861.is_some())
                 + historical_trust_transitions861.len()
-                + authenticated_evidence.len() + observed_external_floors978.len()
+                + authenticated_evidence.len()
+                + observed_external_floors978.len()
                 + authenticated_evidence_index.len(),
             recovery: recovery_acks.len()
                 + recovery_lock_frontiers.len()
@@ -290,7 +353,10 @@ impl ReplicationAuthorityJournal {
                 + reader_admissions970.len()
                 + reader_releases970.len()
                 + source_installations.len()
-                + transport_lanes1015.values().map(|lane| 1 + lane.records.len()).sum::<usize>()
+                + transport_lanes1015
+                    .values()
+                    .map(|lane| 1 + lane.records.len())
+                    .sum::<usize>()
                 + transport_commits913.len()
                 + transport_slots1012.len()
                 + historical_replacements922.len()
@@ -337,7 +403,8 @@ impl ReplicationAuthorityJournal {
             frontier.unresolved.recovery -= 1;
         }
         for (&(epoch, origin, branch, generation, installer), _) in &self.source_installations {
-            frontier.source_installation_claims
+            frontier
+                .source_installation_claims
                 .entry((epoch, origin, branch, generation))
                 .or_default()
                 .insert(installer);
@@ -348,27 +415,32 @@ impl ReplicationAuthorityJournal {
         // no revision-id guessing or second authority is involved.
         let source_of = |effect: &RevisionEffectId| {
             self.effects.get(effect).and_then(|envelope| {
-                envelope.source_binding.map(|binding| super::ReplicatedSourceKey831 {
-                    origin: envelope.origin,
-                    branch: envelope.branch,
-                    membership_epoch: binding.membership_epoch,
-                    source_generation: binding.material.source_generation,
-                })
+                envelope
+                    .source_binding
+                    .map(|binding| super::ReplicatedSourceKey831 {
+                        origin: envelope.origin,
+                        branch: envelope.branch,
+                        membership_epoch: binding.membership_epoch,
+                        source_generation: binding.material.source_generation,
+                    })
             })
         };
-        let mut add_owner = |effect: &RevisionEffectId,
-                             owner: super::ReplicationSourceOwner837,
-                             category: u8| {
-            if let Some(source) = source_of(effect) {
-                frontier.source_owners.entry(source).or_default().insert(owner);
-                match category {
-                    0 => frontier.unresolved.causal -= 1,
-                    1 => frontier.unresolved.consensus -= 1,
-                    2 => frontier.unresolved.publication -= 1,
-                    _ => unreachable!(),
+        let mut add_owner =
+            |effect: &RevisionEffectId, owner: super::ReplicationSourceOwner837, category: u8| {
+                if let Some(source) = source_of(effect) {
+                    frontier
+                        .source_owners
+                        .entry(source)
+                        .or_default()
+                        .insert(owner);
+                    match category {
+                        0 => frontier.unresolved.causal -= 1,
+                        1 => frontier.unresolved.consensus -= 1,
+                        2 => frontier.unresolved.publication -= 1,
+                        _ => unreachable!(),
+                    }
                 }
-            }
-        };
+            };
         use super::ReplicationSourceOwner837 as Owner;
         for effect in self.effects.keys() {
             add_owner(effect, Owner::CausalEffect(*effect), 0);
@@ -383,7 +455,11 @@ impl ReplicationAuthorityJournal {
             add_owner(&vote.effect, Owner::EffectVote(epoch, position, voter), 1);
         }
         for (&(epoch, term, position, voter), vote) in &self.decision_votes {
-            add_owner(&vote.effect, Owner::DecisionVote(epoch, term, position, voter), 1);
+            add_owner(
+                &vote.effect,
+                Owner::DecisionVote(epoch, term, position, voter),
+                1,
+            );
         }
         for (&position, lock) in &self.decision_locks {
             add_owner(&lock.effect, Owner::DecisionLock(position), 1);
@@ -392,8 +468,8 @@ impl ReplicationAuthorityJournal {
             add_owner(effect, Owner::PublishedEffect(*effect), 2);
         }
         frontier.composite_readers = composite_closure896::composite_views896(self);
-        frontier.expected_composite_readers = self.branches.len()
-            + self.revision_frontiers.len() + self.published_branches.len();
+        frontier.expected_composite_readers =
+            self.branches.len() + self.revision_frontiers.len() + self.published_branches.len();
         // Branch heads, revision frontiers and all source-free protocols still
         // pin their original records. Source attribution never discharges them.
         debug_assert!(frontier.conserves_authority());
@@ -405,23 +481,49 @@ impl ReplicationAuthorityJournal {
         trust: &kernel_auth::TrustRootSet,
         expected: &ReplicationSourceIssue834,
     ) -> bool {
-        let Some(policy) = &self.peer_auth_policy else { return false; };
-        if trust.epoch() != policy.trust_epoch || self.poisoned { return false; }
+        let Some(policy) = &self.peer_auth_policy else {
+            return false;
+        };
+        if trust.epoch() != policy.trust_epoch || self.poisoned {
+            return false;
+        }
         let Some(signed) = self.source_issues.get(&(
-            expected.membership_epoch, expected.origin, expected.branch, expected.source_generation
-        )) else { return false; };
+            expected.membership_epoch,
+            expected.origin,
+            expected.branch,
+            expected.source_generation,
+        )) else {
+            return false;
+        };
         if signed.evidence != crate::replication::ReplicationPeerEvidence::SourceIssue(*expected)
             || signed.trust_epoch != policy.trust_epoch
-            || policy.peer_keys.get(&expected.origin) != Some(&signed.signer) { return false; }
-        let Ok(receipt) = crate::replication::codec::authentication_receipt(signed) else { return false; };
+            || policy.peer_keys.get(&expected.origin) != Some(&signed.signer)
+        {
+            return false;
+        }
+        let Ok(receipt) = crate::replication::codec::authentication_receipt(signed) else {
+            return false;
+        };
         if self.authenticated_evidence.get(&receipt.proof_digest) != Some(&receipt)
             || self.authenticated_evidence_index.get(&(
-                receipt.trust_epoch, receipt.voter, receipt.payload_digest
-            )) != Some(&receipt.signer) { return false; }
+                receipt.trust_epoch,
+                receipt.voter,
+                receipt.payload_digest,
+            )) != Some(&receipt.signer)
+        {
+            return false;
+        }
         let Ok(message) = crate::replication::replication_peer_evidence_signing_message(
-            policy.cluster, signed.trust_epoch, signed.signer, &signed.evidence
-        ) else { return false; };
-        trust.verify_message(signed.signer, &message, &signed.signature).is_ok()
+            policy.cluster,
+            signed.trust_epoch,
+            signed.signer,
+            &signed.evidence,
+        ) else {
+            return false;
+        };
+        trust
+            .verify_message(signed.signer, &message, &signed.signature)
+            .is_ok()
     }
 
     pub(crate) fn verified_signed_source_issue845(
@@ -429,10 +531,15 @@ impl ReplicationAuthorityJournal {
         trust: &kernel_auth::TrustRootSet,
         expected: &ReplicationSourceIssue834,
     ) -> Option<(super::ReplicationClusterId, SignedReplicationPeerEvidence)> {
-        if !self.verified_source_issue834(trust, expected) { return None; }
+        if !self.verified_source_issue834(trust, expected) {
+            return None;
+        }
         let policy = self.peer_auth_policy.as_ref()?;
         let signed = self.source_issues.get(&(
-            expected.membership_epoch, expected.origin, expected.branch, expected.source_generation
+            expected.membership_epoch,
+            expected.origin,
+            expected.branch,
+            expected.source_generation,
         ))?;
         Some((policy.cluster, signed.clone()))
     }
@@ -448,22 +555,49 @@ impl ReplicationAuthorityJournal {
         if !self.verified_source_issue834(trust, &expected.source) || self.poisoned {
             return false;
         }
-        let Some(policy) = &self.peer_auth_policy else { return false; };
-        let key = (expected.source.membership_epoch, expected.source.origin,
-            expected.source.branch, expected.source.source_generation, expected.installer);
-        let Some(signed) = self.source_installations.get(&key) else { return false; };
-        if signed.evidence != crate::replication::ReplicationPeerEvidence::InstalledSource(*expected)
+        let Some(policy) = &self.peer_auth_policy else {
+            return false;
+        };
+        let key = (
+            expected.source.membership_epoch,
+            expected.source.origin,
+            expected.source.branch,
+            expected.source.source_generation,
+            expected.installer,
+        );
+        let Some(signed) = self.source_installations.get(&key) else {
+            return false;
+        };
+        if signed.evidence
+            != crate::replication::ReplicationPeerEvidence::InstalledSource(*expected)
             || signed.trust_epoch != policy.trust_epoch
-            || policy.peer_keys.get(&expected.installer) != Some(&signed.signer) { return false; }
-        let Ok(receipt) = crate::replication::codec::authentication_receipt(signed) else { return false; };
+            || policy.peer_keys.get(&expected.installer) != Some(&signed.signer)
+        {
+            return false;
+        }
+        let Ok(receipt) = crate::replication::codec::authentication_receipt(signed) else {
+            return false;
+        };
         if self.authenticated_evidence.get(&receipt.proof_digest) != Some(&receipt)
             || self.authenticated_evidence_index.get(&(
-                receipt.trust_epoch, receipt.voter, receipt.payload_digest
-            )) != Some(&receipt.signer) { return false; }
+                receipt.trust_epoch,
+                receipt.voter,
+                receipt.payload_digest,
+            )) != Some(&receipt.signer)
+        {
+            return false;
+        }
         let Ok(message) = crate::replication::replication_peer_evidence_signing_message(
-            policy.cluster, signed.trust_epoch, signed.signer, &signed.evidence
-        ) else { return false; };
-        trust.verify_message(signed.signer, &message, &signed.signature).is_ok()
+            policy.cluster,
+            signed.trust_epoch,
+            signed.signer,
+            &signed.evidence,
+        ) else {
+            return false;
+        };
+        trust
+            .verify_message(signed.signer, &message, &signed.signature)
+            .is_ok()
     }
 
     /// This witnesses only unanimous signed peer statements. It never grants

@@ -5,11 +5,17 @@ use kernel_persistent::PersistentVec;
 static HEAP: HeapProbe = HeapProbe;
 
 fn report(phase: &str, before: AllocationSnapshot, after: AllocationSnapshot, elapsed: f64) {
-    println!("CONT1036_PERSISTENT phase={phase} alloc={} grow={} shrink={} free={} bytes={} live_before={} live_after={} peak={} seconds={elapsed:.6}",
-        after.allocations - before.allocations, after.grows - before.grows,
-        after.shrinks - before.shrinks, after.frees - before.frees,
-        after.requested_bytes - before.requested_bytes, before.live_bytes, after.live_bytes,
-        after.peak_live_bytes);
+    println!(
+        "CONT1036_PERSISTENT phase={phase} alloc={} grow={} shrink={} free={} bytes={} live_before={} live_after={} peak={} seconds={elapsed:.6}",
+        after.allocations - before.allocations,
+        after.grows - before.grows,
+        after.shrinks - before.shrinks,
+        after.frees - before.frees,
+        after.requested_bytes - before.requested_bytes,
+        before.live_bytes,
+        after.live_bytes,
+        after.peak_live_bytes
+    );
 }
 
 fn main() {
@@ -25,9 +31,18 @@ fn main() {
     let before = HeapProbe::snapshot();
     let start = std::time::Instant::now();
     let mut next = n as u64;
-    values.resize_with(n + 65_536, || { let value = next; next += 1; value });
+    values.resize_with(n + 65_536, || {
+        let value = next;
+        next += 1;
+        value
+    });
     let after = HeapProbe::snapshot();
-    report("pinned_append", before, after, start.elapsed().as_secs_f64());
+    report(
+        "pinned_append",
+        before,
+        after,
+        start.elapsed().as_secs_f64(),
+    );
     assert_eq!(pinned.len(), n);
     assert_eq!(values.len(), n + 65_536);
     assert!(pinned.iter().copied().eq(0..n as u64));

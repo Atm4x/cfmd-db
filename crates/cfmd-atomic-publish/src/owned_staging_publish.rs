@@ -147,13 +147,26 @@ pub(super) fn publish_with_hooks(
     after_claim: impl FnOnce(),
     sync_parent: impl FnOnce(&File) -> io::Result<()>,
 ) -> Result<(), PublishFailure> {
-    publish_with_parent1013(staging, destination, expected_device, expected_inode, None,
-        before_claim, after_claim, sync_parent)
+    publish_with_parent1013(
+        staging,
+        destination,
+        expected_device,
+        expected_inode,
+        None,
+        before_claim,
+        after_claim,
+        sync_parent,
+    )
 }
 
 pub(super) fn publish_with_parent1013(
-    staging: &Path, destination: &Path, expected_device: u64, expected_inode: u64,
-    expected_parent: Option<[u8;24]>, before_claim: impl FnOnce(), after_claim: impl FnOnce(),
+    staging: &Path,
+    destination: &Path,
+    expected_device: u64,
+    expected_inode: u64,
+    expected_parent: Option<[u8; 24]>,
+    before_claim: impl FnOnce(),
+    after_claim: impl FnOnce(),
     sync_parent: impl FnOnce(&File) -> io::Result<()>,
 ) -> Result<(), PublishFailure> {
     let parent_path = staging.parent().ok_or_else(|| {
@@ -239,19 +252,21 @@ pub(super) fn publish_with_parent1013(
 /// destination. The caller must reauthenticate the bytes and native state in
 /// `validate` before they can enter the public namespace. This function never
 /// removes an unvalidated claim or replaces an existing destination.
-fn unix_identity1013(device: u64, inode: u64) -> [u8;24] {
-    let mut identity = [0;24];
+fn unix_identity1013(device: u64, inode: u64) -> [u8; 24] {
+    let mut identity = [0; 24];
     identity[..8].copy_from_slice(&device.to_le_bytes());
     identity[8..16].copy_from_slice(&inode.to_le_bytes());
     identity
 }
 
-fn require_parent1013(parent: &File, expected: Option<[u8;24]>) -> Result<(), PublishFailure> {
+fn require_parent1013(parent: &File, expected: Option<[u8; 24]>) -> Result<(), PublishFailure> {
     if let Some(expected) = expected {
         let metadata = parent.metadata().map_err(precommit)?;
         if unix_identity1013(metadata.dev(), metadata.ino()) != expected {
-            return Err(precommit(io::Error::new(io::ErrorKind::PermissionDenied,
-                "publication parent differs from durable target intention")));
+            return Err(precommit(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "publication parent differs from durable target intention",
+            )));
         }
     }
     Ok(())
@@ -259,7 +274,8 @@ fn require_parent1013(parent: &File, expected: Option<[u8;24]>) -> Result<(), Pu
 
 fn find_orphan(
     parent_path: &Path,
-    target_name: &std::ffi::CStr, expected_parent: Option<[u8;24]>,
+    target_name: &std::ffi::CStr,
+    expected_parent: Option<[u8; 24]>,
 ) -> Result<Option<(PinnedLease, PathBuf)>, PublishFailure> {
     let prefix = lease_prefix(target_name);
     let parent = open_directory(parent_path).map_err(precommit)?;
@@ -364,8 +380,9 @@ pub(super) fn reconcile(
 }
 
 pub(super) fn reconcile_with_parent1013(
-    destination: &Path, expected_parent: Option<[u8;24]>,
-    validate: impl FnOnce(&Path, [u8;24]) -> io::Result<()>,
+    destination: &Path,
+    expected_parent: Option<[u8; 24]>,
+    validate: impl FnOnce(&Path, [u8; 24]) -> io::Result<()>,
 ) -> Result<bool, PublishFailure> {
     let parent_path = destination.parent().ok_or_else(|| {
         precommit(io::Error::new(
@@ -380,11 +397,16 @@ pub(super) fn reconcile_with_parent1013(
         ))
     })?)
     .map_err(precommit)?;
-    let Some((pinned, staged_path)) = find_orphan(parent_path, &target_name, expected_parent)? else {
+    let Some((pinned, staged_path)) = find_orphan(parent_path, &target_name, expected_parent)?
+    else {
         return Ok(false);
     };
     let original = stat_entry(pinned.lease.as_raw_fd(), c"owned").map_err(precommit)?;
-    validate(&staged_path, unix_identity1013(original.st_dev, original.st_ino)).map_err(precommit)?;
+    validate(
+        &staged_path,
+        unix_identity1013(original.st_dev, original.st_ino),
+    )
+    .map_err(precommit)?;
     let lease_now =
         stat_entry(pinned.parent.as_raw_fd(), &pinned.parent_name).map_err(precommit)?;
     let owned_now = stat_entry(pinned.lease.as_raw_fd(), c"owned").map_err(precommit)?;

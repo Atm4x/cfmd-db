@@ -212,7 +212,9 @@ impl ReplicationAuthorityJournal {
             return Err(DurabilityError::Poisoned);
         }
         match self.effects.get(&envelope.effect.id) {
-            Some(existing) if existing == envelope => Ok(Some(ReplicationIngestOutcome::AlreadyPresent)),
+            Some(existing) if existing == envelope => {
+                Ok(Some(ReplicationIngestOutcome::AlreadyPresent))
+            }
             Some(_) => Err(protocol(
                 "replicated effect identity conflicts with durable branch journal",
             )),
@@ -377,7 +379,10 @@ impl ReplicationAuthorityJournal {
                 .decision_locks
                 .get(&position)
                 .ok_or_else(|| protocol("replication quorum lacks consensus decision lock"))?;
-            if lock.effect != certificate.effect || lock.effect_digest != effect_digest || lock.membership_epoch != current.epoch {
+            if lock.effect != certificate.effect
+                || lock.effect_digest != effect_digest
+                || lock.membership_epoch != current.epoch
+            {
                 return Err(protocol(
                     "replication quorum does not match consensus decision lock",
                 ));
@@ -390,7 +395,12 @@ impl ReplicationAuthorityJournal {
             .ordered_by
             .position;
         for voter in &certificate.acknowledged_by {
-            let expected = ReplicationEffectVote { voter: *voter, effect: certificate.effect, effect_digest, membership_epoch: certificate.membership_epoch };
+            let expected = ReplicationEffectVote {
+                voter: *voter,
+                effect: certificate.effect,
+                effect_digest,
+                membership_epoch: certificate.membership_epoch,
+            };
             if self
                 .effect_votes
                 .get(&(certificate.membership_epoch, position, *voter))
@@ -425,7 +435,9 @@ impl ReplicationAuthorityJournal {
             .get(&vote.effect)
             .ok_or_else(|| protocol("replication vote references a non-local-durable effect"))?;
         if envelope.vote_digest1044()? != vote.effect_digest {
-            return Err(protocol("replication vote differs from exact durable effect envelope"));
+            return Err(protocol(
+                "replication vote differs from exact durable effect envelope",
+            ));
         }
         let key = (
             vote.membership_epoch,

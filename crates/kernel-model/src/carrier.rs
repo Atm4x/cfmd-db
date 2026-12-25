@@ -142,7 +142,10 @@ impl Carrier {
     /// source-issued occurrence identities before invoking this method.
     #[must_use]
     pub fn with_certified_birth_epoch(&self, source_revision: RevisionId) -> Self {
-        Self { source_revision, ..self.clone() }
+        Self {
+            source_revision,
+            ..self.clone()
+        }
     }
 
     /// Rebind the previous Carrier envelope to independently authenticated

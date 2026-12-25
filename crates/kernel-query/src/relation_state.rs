@@ -3,7 +3,7 @@ mod ordered_pages;
 mod product_birth1125;
 pub use product_birth1125::{B1ProductAxis1125, B1ProductBirth1125, B1ProductRange1125};
 mod source_gamma_support662;
-pub use source_gamma_support662::{SourceGammaSupportImage662, SourceGammaSupportKind662};
+use super::quotient::CanonicalKeyScratch;
 use super::{
     CanonicalRowKey, Change, ExactDelta, ExactDeltaSink, ExactDeltaView, FineChange,
     FineChangeKind, PlannedDeltaEffect, PreparedRewrite, PreparedStructuralRewrite, RelExpr,
@@ -13,15 +13,16 @@ use super::{
     relation_column_equivalences, relation_value_from_rows, validate_query_equivalence,
     value_shape_matches_type,
 };
-use class_pages::{CanonicalClassPages,CanonicalClassPagesProbe,from_sorted_class_pages1681};
 use cfmd_allocator::MetadataAllocation;
-use super::quotient::CanonicalKeyScratch;
+use class_pages::{CanonicalClassPages, CanonicalClassPagesProbe, from_sorted_class_pages1681};
 use kernel_persistent::{
-    PersistentOrdMap, PersistentOrdMapIter, PersistentOrdMapStorageProbe, PersistentOrdSet, PersistentVec,
+    PersistentOrdMap, PersistentOrdMapIter, PersistentOrdMapStorageProbe, PersistentOrdSet,
+    PersistentVec,
 };
 use ordered_pages::{
     OrderedHandleLookupCursor, OrderedOccurrencePages, OrderedOccurrencePagesProbe,
 };
+pub use source_gamma_support662::{SourceGammaSupportImage662, SourceGammaSupportKind662};
 use std::{
     cmp::Reverse,
     collections::{BTreeMap, BTreeSet, BinaryHeap},
@@ -29,12 +30,29 @@ use std::{
 };
 
 type OccurrenceHandle = kernel_types::StableRowHandle;
-type NativeHandleMap1682=kernel_persistent::AllocatedOrdMap1257<OccurrenceHandle,(),crate::ReplayBackingAllocation1257>;
-type NativeHandleIter1682<'a>=kernel_persistent::AllocatedOrdMapIter1257<'a,OccurrenceHandle,(),crate::ReplayBackingAllocation1257>;
-type NativeHandleProbe1682=PersistentOrdMapStorageProbe<OccurrenceHandle,(),crate::ReplayBackingAllocation1257>;
+type NativeHandleMap1682 = kernel_persistent::AllocatedOrdMap1257<
+    OccurrenceHandle,
+    (),
+    crate::ReplayBackingAllocation1257,
+>;
+type NativeHandleIter1682<'a> = kernel_persistent::AllocatedOrdMapIter1257<
+    'a,
+    OccurrenceHandle,
+    (),
+    crate::ReplayBackingAllocation1257,
+>;
+type NativeHandleProbe1682 =
+    PersistentOrdMapStorageProbe<OccurrenceHandle, (), crate::ReplayBackingAllocation1257>;
 
-fn build_sorted_handle_map1682(handles:impl Iterator<Item=OccurrenceHandle>,count:usize)->Option<NativeHandleMap1682>{
-    NativeHandleMap1682::from_sorted_compact_stream1655(handles.map(|h|(h,())),count,Default::default())
+fn build_sorted_handle_map1682(
+    handles: impl Iterator<Item = OccurrenceHandle>,
+    count: usize,
+) -> Option<NativeHandleMap1682> {
+    NativeHandleMap1682::from_sorted_compact_stream1655(
+        handles.map(|h| (h, ())),
+        count,
+        Default::default(),
+    )
 }
 
 // Every column/id coordinate has a single retained posting authority.
@@ -57,7 +75,6 @@ fn for_each_typed_indexed_entity(
         }
     }
 }
-
 
 fn for_each_indexed_entity(value: &Value, mut emit: impl FnMut(kernel_types::EntityId)) {
     let mut ids = Vec::new();
@@ -93,7 +110,7 @@ impl<'a> Iterator for OccurrenceHandlesIter<'a> {
         match self {
             Self::Empty => None,
             Self::One(value) => value.take(),
-            Self::Ordered(iter)=>iter.next().map(|(h,_)|h),
+            Self::Ordered(iter) => iter.next().map(|(h, _)| h),
             Self::Positional(iter) => iter.next(),
         }
     }
@@ -113,8 +130,12 @@ impl OccurrenceHandles {
         match self {
             Self::Empty => OccurrenceHandlesIter::Empty,
             Self::One(handle) => OccurrenceHandlesIter::One((start == 0).then_some(handle)),
-            Self::Ordered(handles) => OccurrenceHandlesIter::Ordered(handles.iter_from_rank1103(start)),
-            Self::Positional(handles) => OccurrenceHandlesIter::Positional(handles[start.min(handles.len())..].iter()),
+            Self::Ordered(handles) => {
+                OccurrenceHandlesIter::Ordered(handles.iter_from_rank1103(start))
+            }
+            Self::Positional(handles) => {
+                OccurrenceHandlesIter::Positional(handles[start.min(handles.len())..].iter())
+            }
         }
     }
 
@@ -122,7 +143,7 @@ impl OccurrenceHandles {
         match self {
             Self::Empty => None,
             Self::One(handle) => (index == 0).then_some(handle),
-            Self::Ordered(handles)=>handles.key_at_rank(index),
+            Self::Ordered(handles) => handles.key_at_rank(index),
             Self::Positional(handles) => handles.get(index),
         }
     }
@@ -137,7 +158,9 @@ impl OccurrenceHandles {
 
     fn shared_structural_node_count_with(&self, other: &Self) -> usize {
         match (self, other) {
-            (Self::Ordered(left), Self::Ordered(right)) => left.shared_structural_node_count_with(right),
+            (Self::Ordered(left), Self::Ordered(right)) => {
+                left.shared_structural_node_count_with(right)
+            }
             _ => 0,
         }
     }
@@ -150,13 +173,15 @@ impl OccurrenceHandles {
         }
     }
 
-    fn unique_storage_probe_against(
-        &self,
-        other: &Self,
-    ) -> Option<NativeHandleProbe1682> {
-        let Self::Ordered(left)=self else{return None;};
-        let empty=NativeHandleMap1682::default();
-        let right = match other { Self::Ordered(right) => right, _ => &empty };
+    fn unique_storage_probe_against(&self, other: &Self) -> Option<NativeHandleProbe1682> {
+        let Self::Ordered(left) = self else {
+            return None;
+        };
+        let empty = NativeHandleMap1682::default();
+        let right = match other {
+            Self::Ordered(right) => right,
+            _ => &empty,
+        };
         Some(left.unique_storage_probe_against(right))
     }
 }
@@ -180,16 +205,28 @@ impl PartialEq for OccurrenceBucket {
 impl Eq for OccurrenceBucket {}
 
 impl OccurrenceBucket {
-    fn empty() -> Self { Self { handles: OccurrenceHandles::Empty } }
+    fn empty() -> Self {
+        Self {
+            handles: OccurrenceHandles::Empty,
+        }
+    }
 
-    fn single(handle: OccurrenceHandle) -> Self { Self { handles: OccurrenceHandles::One(handle) } }
+    fn single(handle: OccurrenceHandle) -> Self {
+        Self {
+            handles: OccurrenceHandles::One(handle),
+        }
+    }
 
     fn try_from_sorted1103(mut handles: Vec<OccurrenceHandle>) -> Result<Self, RelQueryError> {
         Ok(match handles.len() {
             0 => Self::empty(),
             1 => Self::single(handles.pop().unwrap()),
-            n=>Self{handles:OccurrenceHandles::Ordered(build_sorted_handle_map1682(handles.into_iter(),n)
-                .ok_or(RelQueryError::InconsistentIncrementalDelta)?)},
+            n => Self {
+                handles: OccurrenceHandles::Ordered(
+                    build_sorted_handle_map1682(handles.into_iter(), n)
+                        .ok_or(RelQueryError::InconsistentIncrementalDelta)?,
+                ),
+            },
         })
     }
 
@@ -200,7 +237,9 @@ impl OccurrenceBucket {
     #[cfg(test)]
     fn from_positional1103(handles: impl Iterator<Item = OccurrenceHandle>) -> Self {
         let mut bucket = Self::empty();
-        for handle in handles { bucket.push_positional1103(handle); }
+        for handle in handles {
+            bucket.push_positional1103(handle);
+        }
         bucket
     }
 
@@ -208,21 +247,35 @@ impl OccurrenceBucket {
         Ok(match handles {
             [] => Self::empty(),
             [handle] => Self::single(*handle),
-            _=>Self{handles:OccurrenceHandles::Ordered(build_sorted_handle_map1682(handles.iter().copied(),handles.len())
-                .ok_or(RelQueryError::InconsistentIncrementalDelta)?)},
+            _ => Self {
+                handles: OccurrenceHandles::Ordered(
+                    build_sorted_handle_map1682(handles.iter().copied(), handles.len())
+                        .ok_or(RelQueryError::InconsistentIncrementalDelta)?,
+                ),
+            },
         })
     }
 
     fn seal_ordered1103(&mut self) -> Result<(), RelQueryError> {
-        if self.is_ordered1103() { return Ok(()); }
-        let OccurrenceHandles::Positional(handles) = std::mem::replace(&mut self.handles, OccurrenceHandles::Empty) else { unreachable!() };
+        if self.is_ordered1103() {
+            return Ok(());
+        }
+        let OccurrenceHandles::Positional(handles) =
+            std::mem::replace(&mut self.handles, OccurrenceHandles::Empty)
+        else {
+            unreachable!()
+        };
         let mut handles = Arc::unwrap_or_clone(handles);
-        if handles.windows(2).any(|pair| pair[0] >= pair[1]) { handles.sort_unstable(); }
+        if handles.windows(2).any(|pair| pair[0] >= pair[1]) {
+            handles.sort_unstable();
+        }
         *self = Self::from_sorted_slice1103(&handles)?;
         Ok(())
     }
 
-    fn is_ordered1103(&self) -> bool { !matches!(self.handles, OccurrenceHandles::Positional(_)) }
+    fn is_ordered1103(&self) -> bool {
+        !matches!(self.handles, OccurrenceHandles::Positional(_))
+    }
 
     fn positional_slice1103(&self) -> &[OccurrenceHandle] {
         match &self.handles {
@@ -233,21 +286,31 @@ impl OccurrenceBucket {
         }
     }
 
-    fn len(&self) -> usize { self.handles.len() }
+    fn len(&self) -> usize {
+        self.handles.len()
+    }
 
-    fn is_empty(&self) -> bool { self.len() == 0 }
+    fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
 
-    fn iter(&self) -> impl Iterator<Item = &OccurrenceHandle> { self.handles.iter_from(0) }
+    fn iter(&self) -> impl Iterator<Item = &OccurrenceHandle> {
+        self.handles.iter_from(0)
+    }
 
-    fn iter_from(&self, start: usize) -> impl Iterator<Item = &OccurrenceHandle> { self.handles.iter_from(start) }
+    fn iter_from(&self, start: usize) -> impl Iterator<Item = &OccurrenceHandle> {
+        self.handles.iter_from(start)
+    }
 
-    fn get(&self, index: usize) -> Option<&OccurrenceHandle> { self.handles.get(index) }
+    fn get(&self, index: usize) -> Option<&OccurrenceHandle> {
+        self.handles.get(index)
+    }
 
     fn contains_sorted1056(&self, handle: OccurrenceHandle) -> bool {
         match &self.handles {
             OccurrenceHandles::Empty => false,
             OccurrenceHandles::One(h) => *h == handle,
-            OccurrenceHandles::Ordered(handles)=>handles.contains_key(&handle),
+            OccurrenceHandles::Ordered(handles) => handles.contains_key(&handle),
             // Only the independent malformed/positional fixture can enter
             // this branch; native admission requires a sealed ordered owner.
             OccurrenceHandles::Positional(handles) => handles.binary_search(&handle).is_ok(),
@@ -263,92 +326,159 @@ impl OccurrenceBucket {
                 self.handles = OccurrenceHandles::Positional(Arc::new(handles));
             }
             OccurrenceHandles::Positional(handles) => Arc::make_mut(handles).push(handle),
-            OccurrenceHandles::Ordered(_) => unreachable!("positional input cannot edit a native owner"),
+            OccurrenceHandles::Ordered(_) => {
+                unreachable!("positional input cannot edit a native owner")
+            }
         }
     }
 
-    fn cold_positional_arclayout1364()->usize{
-        std::alloc::Layout::new::<(std::sync::atomic::AtomicUsize,std::sync::atomic::AtomicUsize,Vec<OccurrenceHandle,MetadataAllocation>)>().size()
+    fn cold_positional_arclayout1364() -> usize {
+        std::alloc::Layout::new::<(
+            std::sync::atomic::AtomicUsize,
+            std::sync::atomic::AtomicUsize,
+            Vec<OccurrenceHandle, MetadataAllocation>,
+        )>()
+        .size()
     }
-    fn push_cold_positional1364(&mut self,handle:OccurrenceHandle,work:&mut crate::OccurrenceWork1105)->Result<(),RelQueryError>{
-        use RelQueryError::{OccurrenceWorkBudgetExceeded1105 as Budget,InconsistentIncrementalDelta as Bad};
-        match &mut self.handles{
-            OccurrenceHandles::One(previous)=>{
-                let extent=Self::cold_positional_arclayout1364().checked_add(
-                    std::alloc::Layout::array::<OccurrenceHandle>(2).map_err(|_|Budget)?.size()).ok_or(Budget)?;
+    fn push_cold_positional1364(
+        &mut self,
+        handle: OccurrenceHandle,
+        work: &mut crate::OccurrenceWork1105,
+    ) -> Result<(), RelQueryError> {
+        use RelQueryError::{
+            InconsistentIncrementalDelta as Bad, OccurrenceWorkBudgetExceeded1105 as Budget,
+        };
+        match &mut self.handles {
+            OccurrenceHandles::One(previous) => {
+                let extent = Self::cold_positional_arclayout1364()
+                    .checked_add(
+                        std::alloc::Layout::array::<OccurrenceHandle>(2)
+                            .map_err(|_| Budget)?
+                            .size(),
+                    )
+                    .ok_or(Budget)?;
                 work.reserve_native_cold_layout1348(extent)?;
-                let mut handles=Vec::new_in(MetadataAllocation);
-                handles.try_reserve_exact(2).map_err(|_|Budget)?;
-                handles.extend([*previous,handle]);
-                self.handles=OccurrenceHandles::Positional(Arc::new(handles));
+                let mut handles = Vec::new_in(MetadataAllocation);
+                handles.try_reserve_exact(2).map_err(|_| Budget)?;
+                handles.extend([*previous, handle]);
+                self.handles = OccurrenceHandles::Positional(Arc::new(handles));
             }
-            OccurrenceHandles::Positional(handles)=>{
-                let handles=Arc::get_mut(handles).ok_or(Bad)?;
-                let needed=handles.len().checked_add(1).ok_or(Budget)?;
-                try_reserve_cold_roster1364(handles,needed,work)?;
+            OccurrenceHandles::Positional(handles) => {
+                let handles = Arc::get_mut(handles).ok_or(Bad)?;
+                let needed = handles.len().checked_add(1).ok_or(Budget)?;
+                try_reserve_cold_roster1364(handles, needed, work)?;
                 handles.push(handle);
             }
-            _=>return Err(Bad),
+            _ => return Err(Bad),
         }
         Ok(())
     }
-    fn seal_cold_positional1364(&mut self,work:&mut crate::OccurrenceWork1105)->Result<(),RelQueryError>{
-        use RelQueryError::{OccurrenceWorkBudgetExceeded1105 as Budget,InconsistentIncrementalDelta as Bad};
-        let OccurrenceHandles::Positional(handles)=&self.handles else{return Err(Bad);};
-        if Arc::strong_count(handles)!=1{return Err(Bad);}
-        let live=std::alloc::Layout::array::<OccurrenceHandle>(handles.capacity()).map_err(|_|Budget)?.size()
-            .checked_add(Self::cold_positional_arclayout1364()).ok_or(Budget)?;
-        let n=handles.len();
-        let pages=NativeHandleMap1682::compact_requested_layout1655(n).ok_or(Budget)?;
-        let alloc=work.replay_backing_allocator1257()?;
+    fn seal_cold_positional1364(
+        &mut self,
+        work: &mut crate::OccurrenceWork1105,
+    ) -> Result<(), RelQueryError> {
+        use RelQueryError::{
+            InconsistentIncrementalDelta as Bad, OccurrenceWorkBudgetExceeded1105 as Budget,
+        };
+        let OccurrenceHandles::Positional(handles) = &self.handles else {
+            return Err(Bad);
+        };
+        if Arc::strong_count(handles) != 1 {
+            return Err(Bad);
+        }
+        let live = std::alloc::Layout::array::<OccurrenceHandle>(handles.capacity())
+            .map_err(|_| Budget)?
+            .size()
+            .checked_add(Self::cold_positional_arclayout1364())
+            .ok_or(Budget)?;
+        let n = handles.len();
+        let pages = NativeHandleMap1682::compact_requested_layout1655(n).ok_or(Budget)?;
+        let alloc = work.replay_backing_allocator1257()?;
         work.reserve_native_cold_layout1348(pages)?;
-        let OccurrenceHandles::Positional(handles)=std::mem::replace(&mut self.handles,OccurrenceHandles::Empty) else{return Err(Bad);};
-        let mut handles=Arc::try_unwrap(handles).map_err(|_|Bad)?;
-        if handles.windows(2).any(|p|p[0]>=p[1]){work.sort_native_cold_fixed_index1421(&mut handles,|h|*h)?;}
-        let mut tree=NativeHandleMap1682::from_sorted_compact_stream1655(handles.into_iter().map(|h|(h,())),n,alloc).ok_or(Bad)?;
-        if tree.estimated_heap_bytes()!=pages{return Err(Bad);}
+        let OccurrenceHandles::Positional(handles) =
+            std::mem::replace(&mut self.handles, OccurrenceHandles::Empty)
+        else {
+            return Err(Bad);
+        };
+        let mut handles = Arc::try_unwrap(handles).map_err(|_| Bad)?;
+        if handles.windows(2).any(|p| p[0] >= p[1]) {
+            work.sort_native_cold_fixed_index1421(&mut handles, |h| *h)?;
+        }
+        let mut tree = NativeHandleMap1682::from_sorted_compact_stream1655(
+            handles.into_iter().map(|h| (h, ())),
+            n,
+            alloc,
+        )
+        .ok_or(Bad)?;
+        if tree.estimated_heap_bytes() != pages {
+            return Err(Bad);
+        }
         tree.set_allocator1257(Default::default());
-        self.handles=OccurrenceHandles::Ordered(tree);
+        self.handles = OccurrenceHandles::Ordered(tree);
         work.release_native_cold_layout1348(live);
-        work.retain_native_cold_placement1349(pages,pages)
+        work.retain_native_cold_placement1349(pages, pages)
     }
 
     fn insert_ordered1103(&mut self, handle: OccurrenceHandle) -> bool {
         match &mut self.handles {
             OccurrenceHandles::Empty => self.handles = OccurrenceHandles::One(handle),
             OccurrenceHandles::One(previous) => {
-                if *previous == handle { return false; }
-                let pair = if *previous < handle { [*previous, handle] } else { [handle, *previous] };
-                self.handles=OccurrenceHandles::Ordered(build_sorted_handle_map1682(pair.into_iter(),2).unwrap());
+                if *previous == handle {
+                    return false;
+                }
+                let pair = if *previous < handle {
+                    [*previous, handle]
+                } else {
+                    [handle, *previous]
+                };
+                self.handles = OccurrenceHandles::Ordered(
+                    build_sorted_handle_map1682(pair.into_iter(), 2).unwrap(),
+                );
             }
-            OccurrenceHandles::Ordered(handles)=>return handles.insert(handle,()).is_none(),
+            OccurrenceHandles::Ordered(handles) => return handles.insert(handle, ()).is_none(),
             OccurrenceHandles::Positional(_) => return false,
         }
         true
     }
 
     fn insert_batch1103(&mut self, handles: &[OccurrenceHandle]) -> Result<(), RelQueryError> {
-        if handles.is_empty() { return Ok(()); }
-        if !self.is_ordered1103() { return Err(RelQueryError::InconsistentIncrementalDelta); }
-        if handles.len() > 1 && handles.windows(2).all(|p| p[0] < p[1])
-            && self.get(self.len().saturating_sub(1)).is_none_or(|last| last < &handles[0]) {
+        if handles.is_empty() {
+            return Ok(());
+        }
+        if !self.is_ordered1103() {
+            return Err(RelQueryError::InconsistentIncrementalDelta);
+        }
+        if handles.len() > 1
+            && handles.windows(2).all(|p| p[0] < p[1])
+            && self
+                .get(self.len().saturating_sub(1))
+                .is_none_or(|last| last < &handles[0])
+        {
             match &mut self.handles {
-                OccurrenceHandles::Empty => { *self = Self::from_sorted_slice1103(handles)?; return Ok(()); }
+                OccurrenceHandles::Empty => {
+                    *self = Self::from_sorted_slice1103(handles)?;
+                    return Ok(());
+                }
                 OccurrenceHandles::One(previous) => {
-                    let mut suffix = Vec::with_capacity_in(handles.len()+1, MetadataAllocation);
-                    suffix.push(*previous); suffix.extend_from_slice(handles);
+                    let mut suffix = Vec::with_capacity_in(handles.len() + 1, MetadataAllocation);
+                    suffix.push(*previous);
+                    suffix.extend_from_slice(handles);
                     *self = Self::from_sorted_slice1103(&suffix)?;
                     return Ok(());
                 }
                 OccurrenceHandles::Ordered(tree) => {
-                    if !tree.append_disjoint_sorted_keys1682(handles,|h|h,|_|()) { return Err(RelQueryError::InconsistentIncrementalDelta); }
+                    if !tree.append_disjoint_sorted_keys1682(handles, |h| h, |_| ()) {
+                        return Err(RelQueryError::InconsistentIncrementalDelta);
+                    }
                     return Ok(());
                 }
                 OccurrenceHandles::Positional(_) => unreachable!(),
             }
         }
         for &handle in handles {
-            if !self.insert_ordered1103(handle) { return Err(RelQueryError::InconsistentIncrementalDelta); }
+            if !self.insert_ordered1103(handle) {
+                return Err(RelQueryError::InconsistentIncrementalDelta);
+            }
         }
         Ok(())
     }
@@ -365,9 +495,17 @@ impl OccurrenceBucket {
 
     fn drop_prefix(&mut self, count: usize) {
         assert!(count <= self.len());
-        if count == 0 { return; }
-        if count == self.len() { self.handles = OccurrenceHandles::Empty; return; }
-        if count == 1 { self.pop_front().expect("valid prefix"); return; }
+        if count == 0 {
+            return;
+        }
+        if count == self.len() {
+            self.handles = OccurrenceHandles::Empty;
+            return;
+        }
+        if count == 1 {
+            self.pop_front().expect("valid prefix");
+            return;
+        }
         let mut handles = Vec::with_capacity_in(count, MetadataAllocation);
         handles.extend(self.iter().take(count).copied());
         assert!(self.remove_sorted1103(&handles));
@@ -378,51 +516,107 @@ impl OccurrenceBucket {
             [] => true,
             [handle] => self.remove_handle(*handle),
             _ => {
-                let OccurrenceHandles::Ordered(tree) = &mut self.handles else { return false; };
-                if !tree.remove_sorted_map_keys1682(removed) { return false; }
+                let OccurrenceHandles::Ordered(tree) = &mut self.handles else {
+                    return false;
+                };
+                if !tree.remove_sorted_map_keys1682(removed) {
+                    return false;
+                }
                 if tree.len() <= 1 {
-                    self.handles=tree.key_at_rank(0).copied().map_or(OccurrenceHandles::Empty,OccurrenceHandles::One);
+                    self.handles = tree
+                        .key_at_rank(0)
+                        .copied()
+                        .map_or(OccurrenceHandles::Empty, OccurrenceHandles::One);
                 }
                 true
             }
         }
     }
 
-    fn edit_class_members_admitted1682(&mut self,requested:&[OccurrenceHandle],insert:bool,work:&mut crate::OccurrenceWork1105)
-        ->Result<(),RelQueryError>{
-        use RelQueryError::{OccurrenceWorkBudgetExceeded1105 as Budget,InconsistentIncrementalDelta as Bad};
-        if requested.is_empty(){return Ok(());}
+    fn edit_class_members_admitted1682(
+        &mut self,
+        requested: &[OccurrenceHandle],
+        insert: bool,
+        work: &mut crate::OccurrenceWork1105,
+    ) -> Result<(), RelQueryError> {
+        use RelQueryError::{
+            InconsistentIncrementalDelta as Bad, OccurrenceWorkBudgetExceeded1105 as Budget,
+        };
+        if requested.is_empty() {
+            return Ok(());
+        }
         work.charge(requested.len())?;
-        if requested.windows(2).any(|pair|pair[0]>=pair[1]){return Err(Bad);}
-        match &mut self.handles{
-            OccurrenceHandles::Ordered(map)=>{
-                for &h in requested{
-                    let old=work.edit_explicit_index1666(map,h,insert.then_some(()),|a,b,w|{w.charge(1)?;Ok(a.cmp(b))})?;
-                    if old.is_some()==insert{return Err(Bad);}
+        if requested.windows(2).any(|pair| pair[0] >= pair[1]) {
+            return Err(Bad);
+        }
+        match &mut self.handles {
+            OccurrenceHandles::Ordered(map) => {
+                for &h in requested {
+                    let old =
+                        work.edit_explicit_index1666(map, h, insert.then_some(()), |a, b, w| {
+                            w.charge(1)?;
+                            Ok(a.cmp(b))
+                        })?;
+                    if old.is_some() == insert {
+                        return Err(Bad);
+                    }
                 }
-                if map.len()<=1{self.handles=map.key_at_rank(0).copied().map_or(OccurrenceHandles::Empty,OccurrenceHandles::One);}
+                if map.len() <= 1 {
+                    self.handles = map
+                        .key_at_rank(0)
+                        .copied()
+                        .map_or(OccurrenceHandles::Empty, OccurrenceHandles::One);
+                }
                 Ok(())
             }
-            OccurrenceHandles::Positional(_)=>Err(Bad),
-            OccurrenceHandles::One(old) if !insert=>{
-                if requested!=[*old]{return Err(Bad);} self.handles=OccurrenceHandles::Empty;Ok(())
+            OccurrenceHandles::Positional(_) => Err(Bad),
+            OccurrenceHandles::One(old) if !insert => {
+                if requested != [*old] {
+                    return Err(Bad);
+                }
+                self.handles = OccurrenceHandles::Empty;
+                Ok(())
             }
-            OccurrenceHandles::Empty if !insert=>Err(Bad),
-            OccurrenceHandles::Empty if requested.len()==1=>{self.handles=OccurrenceHandles::One(requested[0]);Ok(())}
-            _=>{
-                let old=self.get(0).copied();
-                let n=requested.len().checked_add(usize::from(old.is_some())).ok_or(Budget)?;
-                let cut=old.map_or(requested.len(),|h|requested.partition_point(|r|*r<h));
-                let source=requested[..cut].iter().copied().chain(old).chain(requested[cut..].iter().copied());
-                let pages=NativeHandleMap1682::compact_requested_layout1655(n).ok_or(Budget)?;
-                let alloc=work.replay_backing_allocator1257()?;
+            OccurrenceHandles::Empty if !insert => Err(Bad),
+            OccurrenceHandles::Empty if requested.len() == 1 => {
+                self.handles = OccurrenceHandles::One(requested[0]);
+                Ok(())
+            }
+            _ => {
+                let old = self.get(0).copied();
+                let n = requested
+                    .len()
+                    .checked_add(usize::from(old.is_some()))
+                    .ok_or(Budget)?;
+                let cut = old.map_or(requested.len(), |h| requested.partition_point(|r| *r < h));
+                let source = requested[..cut]
+                    .iter()
+                    .copied()
+                    .chain(old)
+                    .chain(requested[cut..].iter().copied());
+                let pages = NativeHandleMap1682::compact_requested_layout1655(n).ok_or(Budget)?;
+                let alloc = work.replay_backing_allocator1257()?;
                 work.reserve_plan_layout1253(pages)?;
-                let mut tree=NativeHandleMap1682::try_from_sorted_stream1672(
-                    source.map(|h|Ok((h,()))),n,alloc,|a,b|{work.charge(1)?;Ok(a.cmp(b))},
-                    |layout|if layout==Some(pages){Ok(())}else{Err(Bad)}
-                )?.ok_or(Bad)?;
+                let mut tree = NativeHandleMap1682::try_from_sorted_stream1672(
+                    source.map(|h| Ok((h, ()))),
+                    n,
+                    alloc,
+                    |a, b| {
+                        work.charge(1)?;
+                        Ok(a.cmp(b))
+                    },
+                    |layout| {
+                        if layout == Some(pages) {
+                            Ok(())
+                        } else {
+                            Err(Bad)
+                        }
+                    },
+                )?
+                .ok_or(Bad)?;
                 tree.set_allocator1257(Default::default());
-                self.handles=OccurrenceHandles::Ordered(tree);Ok(())
+                self.handles = OccurrenceHandles::Ordered(tree);
+                Ok(())
             }
         }
     }
@@ -431,14 +625,21 @@ impl OccurrenceBucket {
         match &mut self.handles {
             OccurrenceHandles::Empty => false,
             OccurrenceHandles::One(previous) => {
-                if *previous != handle { return false; }
+                if *previous != handle {
+                    return false;
+                }
                 self.handles = OccurrenceHandles::Empty;
                 true
             }
             OccurrenceHandles::Ordered(handles) => {
-                if handles.remove(&handle).is_none(){return false;}
+                if handles.remove(&handle).is_none() {
+                    return false;
+                }
                 if handles.len() <= 1 {
-                    self.handles=handles.key_at_rank(0).copied().map_or(OccurrenceHandles::Empty,OccurrenceHandles::One);
+                    self.handles = handles
+                        .key_at_rank(0)
+                        .copied()
+                        .map_or(OccurrenceHandles::Empty, OccurrenceHandles::One);
                 }
                 true
             }
@@ -456,13 +657,17 @@ fn group_keyed_occurrences(
     let mut entries = keyed.into_iter().peekable();
     while let Some((key, handle)) = entries.next() {
         let bucket = if entries.peek().is_some_and(|(next, _)| *next == key) {
-            if set_semantics { return Err(RelQueryError::InconsistentIncrementalDelta); }
+            if set_semantics {
+                return Err(RelQueryError::InconsistentIncrementalDelta);
+            }
             let mut handles = vec![handle];
             while entries.peek().is_some_and(|(next, _)| *next == key) {
                 handles.push(entries.next().unwrap().1);
             }
             OccurrenceBucket::try_from_sorted1103(handles)?
-        } else { OccurrenceBucket::single(handle) };
+        } else {
+            OccurrenceBucket::single(handle)
+        };
         grouped.push((key, bucket));
     }
     Ok(grouped)
@@ -477,7 +682,7 @@ struct GroupedOccurrenceBuilder {
     scratch: CanonicalKeyScratch,
     set_semantics: bool,
     count: usize,
-    cold_class_layout1364:usize,
+    cold_class_layout1364: usize,
 }
 
 impl GroupedOccurrenceBuilder {
@@ -486,152 +691,262 @@ impl GroupedOccurrenceBuilder {
             sorted: Vec::new(),
             classes: None,
             scratch: CanonicalKeyScratch::new(result_type.columns.len()),
-            set_semantics: matches!(result_type.semantics, kernel_schema::RelationSemantics::Set { .. }),
+            set_semantics: matches!(
+                result_type.semantics,
+                kernel_schema::RelationSemantics::Set { .. }
+            ),
             count: 0,
-            cold_class_layout1364:0,
+            cold_class_layout1364: 0,
         }
     }
 
-    fn push(&mut self, values: impl IntoIterator<Item = Result<kernel_semantics::CanonicalEqKey, RelQueryError>>, handle: OccurrenceHandle) -> Result<(), RelQueryError> {
+    fn push(
+        &mut self,
+        values: impl IntoIterator<Item = Result<kernel_semantics::CanonicalEqKey, RelQueryError>>,
+        handle: OccurrenceHandle,
+    ) -> Result<(), RelQueryError> {
         self.scratch.fill(values)?;
-        self.push_filled1362(handle).map(|_|())
+        self.push_filled1362(handle).map(|_| ())
     }
 
-    fn push_filled1362(&mut self,handle:OccurrenceHandle)->Result<bool,RelQueryError>{
-        let mut inserted=false;
+    fn push_filled1362(&mut self, handle: OccurrenceHandle) -> Result<bool, RelQueryError> {
+        let mut inserted = false;
         if self.classes.is_none() {
-            match self.sorted.last_mut().map(|(key, bucket)| (key.as_slice().cmp(self.scratch.as_slice()), bucket)) {
+            match self
+                .sorted
+                .last_mut()
+                .map(|(key, bucket)| (key.as_slice().cmp(self.scratch.as_slice()), bucket))
+            {
                 Some((std::cmp::Ordering::Equal, bucket)) => {
-                    if self.set_semantics { return Err(RelQueryError::InconsistentIncrementalDelta); }
+                    if self.set_semantics {
+                        return Err(RelQueryError::InconsistentIncrementalDelta);
+                    }
                     bucket.push_positional1103(handle);
                 }
                 Some((std::cmp::Ordering::Greater, _)) => {
-                    self.classes = Some(from_sorted_class_pages1681(std::mem::take(&mut self.sorted))
-                        .ok_or(RelQueryError::InconsistentIncrementalDelta)?);
+                    self.classes = Some(
+                        from_sorted_class_pages1681(std::mem::take(&mut self.sorted))
+                            .ok_or(RelQueryError::InconsistentIncrementalDelta)?,
+                    );
                 }
                 _ => {
-                    self.sorted.push((self.scratch.take_key(), OccurrenceBucket::single(handle)));
-                    inserted=true;
+                    self.sorted
+                        .push((self.scratch.take_key(), OccurrenceBucket::single(handle)));
+                    inserted = true;
                 }
             }
         }
         if let Some(classes) = self.classes.as_mut() {
             if let Some(bucket) = classes.get_mut(self.scratch.as_slice()) {
-                if self.set_semantics { return Err(RelQueryError::InconsistentIncrementalDelta); }
+                if self.set_semantics {
+                    return Err(RelQueryError::InconsistentIncrementalDelta);
+                }
                 bucket.push_positional1103(handle);
             } else {
                 classes.insert(self.scratch.take_key(), OccurrenceBucket::single(handle));
-                inserted=true;
+                inserted = true;
             }
         }
-        self.count=self.count.checked_add(1).ok_or(RelQueryError::OccurrenceWorkBudgetExceeded1105)?;
+        self.count = self
+            .count
+            .checked_add(1)
+            .ok_or(RelQueryError::OccurrenceWorkBudgetExceeded1105)?;
         Ok(inserted)
     }
 
-    fn push_cold_cells1362(&mut self,row:&[Value],canonicalizers:&[kernel_semantics::CompiledEquivalence],
-        handle:OccurrenceHandle,context:&kernel_schema::SemanticContext,registry:&kernel_semantics::SemanticRegistry,
-        work:&mut crate::OccurrenceWork1105,
-    )->Result<(),RelQueryError>{
-        let base=work.begin_cold_gamma_backing1362();
+    fn push_cold_cells1362(
+        &mut self,
+        row: &[Value],
+        canonicalizers: &[kernel_semantics::CompiledEquivalence],
+        handle: OccurrenceHandle,
+        context: &kernel_schema::SemanticContext,
+        registry: &kernel_semantics::SemanticRegistry,
+        work: &mut crate::OccurrenceWork1105,
+    ) -> Result<(), RelQueryError> {
+        let base = work.begin_cold_gamma_backing1362();
         // Source text inherited by Exact is not a new backing allocation.
-        self.scratch.fill(row.iter().zip(canonicalizers).map(|(value,e)|
-            work.eq_key1242(context,registry,e.equivalence(),value)))?;
-        let tuple=self.push_cold_group1364(handle,work)?;
-        if tuple.is_none(){self.scratch.fill(std::iter::empty())?;}
-        work.settle_cold_gamma_backing1362(base,tuple.is_some())?;
-        if let Some(tuple)=tuple{work.retain_native_cold_placement1349(tuple,tuple)?;}
+        self.scratch.fill(
+            row.iter()
+                .zip(canonicalizers)
+                .map(|(value, e)| work.eq_key1242(context, registry, e.equivalence(), value)),
+        )?;
+        let tuple = self.push_cold_group1364(handle, work)?;
+        if tuple.is_none() {
+            self.scratch.fill(std::iter::empty())?;
+        }
+        work.settle_cold_gamma_backing1362(base, tuple.is_some())?;
+        if let Some(tuple) = tuple {
+            work.retain_native_cold_placement1349(tuple, tuple)?;
+        }
         Ok(())
     }
 
-    fn take_cold_tuple1381(scratch:&mut CanonicalKeyScratch,work:&mut crate::OccurrenceWork1105)
-        ->Result<(CanonicalRowKey,usize),RelQueryError>{
-        let bytes=CanonicalRowKey::requested_layout_bytes(scratch.as_slice().len())
+    fn take_cold_tuple1381(
+        scratch: &mut CanonicalKeyScratch,
+        work: &mut crate::OccurrenceWork1105,
+    ) -> Result<(CanonicalRowKey, usize), RelQueryError> {
+        let bytes = CanonicalRowKey::requested_layout_bytes(scratch.as_slice().len())
             .ok_or(RelQueryError::OccurrenceWorkBudgetExceeded1105)?;
         work.reserve_native_cold_layout1348(bytes)?;
-        Ok((scratch.take_key(),bytes))
+        Ok((scratch.take_key(), bytes))
     }
 
-    fn promote_cold_classes1364(&mut self,work:&mut crate::OccurrenceWork1105)->Result<(),RelQueryError>{
-        use RelQueryError::{OccurrenceWorkBudgetExceeded1105 as Budget,InconsistentIncrementalDelta as Bad};
-        let (n,capacity)=(self.sorted.len(),self.sorted.capacity());
-        let staging=std::alloc::Layout::array::<(CanonicalRowKey,OccurrenceBucket)>(capacity).map_err(|_|Budget)?.size();
-        let pages=CanonicalClassPages::compact_requested_layout1655(n).ok_or(Budget)?;
-        let alloc=if pages==0{Default::default()}else{work.replay_backing_allocator1257()?};
+    fn promote_cold_classes1364(
+        &mut self,
+        work: &mut crate::OccurrenceWork1105,
+    ) -> Result<(), RelQueryError> {
+        use RelQueryError::{
+            InconsistentIncrementalDelta as Bad, OccurrenceWorkBudgetExceeded1105 as Budget,
+        };
+        let (n, capacity) = (self.sorted.len(), self.sorted.capacity());
+        let staging = std::alloc::Layout::array::<(CanonicalRowKey, OccurrenceBucket)>(capacity)
+            .map_err(|_| Budget)?
+            .size();
+        let pages = CanonicalClassPages::compact_requested_layout1655(n).ok_or(Budget)?;
+        let alloc = if pages == 0 {
+            Default::default()
+        } else {
+            work.replay_backing_allocator1257()?
+        };
         work.reserve_native_cold_layout1348(pages)?;
-        let classes=CanonicalClassPages::try_from_sorted_compact_in1642(std::mem::take(&mut self.sorted),alloc,|a,b|
-            work.compare_cold_gamma_cells1364(a.as_slice(),b.as_slice()),
-            |layout|if layout==Some(pages){Ok(())}else{Err(Bad)}
-        )?.ok_or(Bad)?;
-        if classes.estimated_heap_bytes()!=pages{return Err(Bad);}
-        let allocation=staging.checked_add(pages).ok_or(Budget)?;
+        let classes = CanonicalClassPages::try_from_sorted_compact_in1642(
+            std::mem::take(&mut self.sorted),
+            alloc,
+            |a, b| work.compare_cold_gamma_cells1364(a.as_slice(), b.as_slice()),
+            |layout| {
+                if layout == Some(pages) {
+                    Ok(())
+                } else {
+                    Err(Bad)
+                }
+            },
+        )?
+        .ok_or(Bad)?;
+        if classes.estimated_heap_bytes() != pages {
+            return Err(Bad);
+        }
+        let allocation = staging.checked_add(pages).ok_or(Budget)?;
         work.release_native_cold_layout1348(allocation.checked_sub(pages).ok_or(Bad)?);
-        self.classes=Some(classes);
-        self.cold_class_layout1364=pages;
+        self.classes = Some(classes);
+        self.cold_class_layout1364 = pages;
         Ok(())
     }
-    fn push_cold_group1364(&mut self,handle:OccurrenceHandle,work:&mut crate::OccurrenceWork1105)->Result<Option<usize>,RelQueryError>{
-        use RelQueryError::{OccurrenceWorkBudgetExceeded1105 as Budget,InconsistentIncrementalDelta as Bad};
-        self.count=self.count.checked_add(1).ok_or(Budget)?;
-        if self.classes.is_none(){
-            let order=self.sorted.last().map(|(key,_)|work.compare_cold_gamma_cells1364(key.as_slice(),self.scratch.as_slice())).transpose()?;
-            match order{
-                Some(std::cmp::Ordering::Equal)=>{
-                    if self.set_semantics{return Err(Bad);}
-                    self.sorted.last_mut().expect("compared class").1.push_cold_positional1364(handle,work)?;
+    fn push_cold_group1364(
+        &mut self,
+        handle: OccurrenceHandle,
+        work: &mut crate::OccurrenceWork1105,
+    ) -> Result<Option<usize>, RelQueryError> {
+        use RelQueryError::{
+            InconsistentIncrementalDelta as Bad, OccurrenceWorkBudgetExceeded1105 as Budget,
+        };
+        self.count = self.count.checked_add(1).ok_or(Budget)?;
+        if self.classes.is_none() {
+            let order = self
+                .sorted
+                .last()
+                .map(|(key, _)| {
+                    work.compare_cold_gamma_cells1364(key.as_slice(), self.scratch.as_slice())
+                })
+                .transpose()?;
+            match order {
+                Some(std::cmp::Ordering::Equal) => {
+                    if self.set_semantics {
+                        return Err(Bad);
+                    }
+                    self.sorted
+                        .last_mut()
+                        .expect("compared class")
+                        .1
+                        .push_cold_positional1364(handle, work)?;
                     return Ok(None);
                 }
-                Some(std::cmp::Ordering::Greater)=>self.promote_cold_classes1364(work)?,
-                _=>{
-                    let needed=self.sorted.len().checked_add(1).ok_or(Budget)?;
-                    try_reserve_cold_roster1364(&mut self.sorted,needed,work)?;
-                    let (key,tuple)=Self::take_cold_tuple1381(&mut self.scratch,work)?;
-                    self.sorted.push((key,OccurrenceBucket::single(handle)));
+                Some(std::cmp::Ordering::Greater) => self.promote_cold_classes1364(work)?,
+                _ => {
+                    let needed = self.sorted.len().checked_add(1).ok_or(Budget)?;
+                    try_reserve_cold_roster1364(&mut self.sorted, needed, work)?;
+                    let (key, tuple) = Self::take_cold_tuple1381(&mut self.scratch, work)?;
+                    self.sorted.push((key, OccurrenceBucket::single(handle)));
                     return Ok(Some(tuple));
                 }
             }
         }
-        let classes=self.classes.as_mut().expect("same sole class owner");
+        let classes = self.classes.as_mut().expect("same sole class owner");
         classes.set_allocator1257(work.replay_backing_allocator1257()?);
-        let (found,overlap)=work.edit_existing_cold_gamma1364(classes,self.scratch.as_slice())?;
-        self.cold_class_layout1364=self.cold_class_layout1364.checked_add(overlap).ok_or(Budget)?;
-        if let Some(bucket)=found{
-            if self.set_semantics{return Err(Bad);}
-            bucket.push_cold_positional1364(handle,work)?;
+        let (found, overlap) =
+            work.edit_existing_cold_gamma1364(classes, self.scratch.as_slice())?;
+        self.cold_class_layout1364 = self
+            .cold_class_layout1364
+            .checked_add(overlap)
+            .ok_or(Budget)?;
+        if let Some(bucket) = found {
+            if self.set_semantics {
+                return Err(Bad);
+            }
+            bucket.push_cold_positional1364(handle, work)?;
             return Ok(None);
         }
-        let (key,tuple)=Self::take_cold_tuple1381(&mut self.scratch,work)?;
-        let growth=work.insert_cold_gamma1364(classes,key,OccurrenceBucket::single(handle))?;
-        self.cold_class_layout1364=self.cold_class_layout1364.checked_add(growth).ok_or(Budget)?;
-        if classes.len().is_power_of_two(){
+        let (key, tuple) = Self::take_cold_tuple1381(&mut self.scratch, work)?;
+        let growth = work.insert_cold_gamma1364(classes, key, OccurrenceBucket::single(handle))?;
+        self.cold_class_layout1364 = self
+            .cold_class_layout1364
+            .checked_add(growth)
+            .ok_or(Budget)?;
+        if classes.len().is_power_of_two() {
             // Geometric exact reconciliations visit at most a geometric
             // series of page counts; no whole-map census per row.
-            let exact=classes.estimated_heap_bytes();
-            work.release_native_cold_layout1348(self.cold_class_layout1364.checked_sub(exact).ok_or(Bad)?);
-            self.cold_class_layout1364=exact;
+            let exact = classes.estimated_heap_bytes();
+            work.release_native_cold_layout1348(
+                self.cold_class_layout1364.checked_sub(exact).ok_or(Bad)?,
+            );
+            self.cold_class_layout1364 = exact;
         }
         Ok(Some(tuple))
     }
-    fn finish_cold1364(mut self,work:&mut crate::OccurrenceWork1105)->Result<(CanonicalClassPages,usize),RelQueryError>{
-        use RelQueryError::{OccurrenceWorkBudgetExceeded1105 as Budget,InconsistentIncrementalDelta as Bad};
-        if self.classes.is_none(){self.promote_cold_classes1364(work)?;}
-        let mut classes=self.classes.take().expect("promoted");
-        let n=classes.values().filter(|bucket|!bucket.is_ordered1103()).count();
-        let pending_bytes=std::alloc::Layout::array::<CanonicalRowKey>(n).map_err(|_|Budget)?.size();
+    fn finish_cold1364(
+        mut self,
+        work: &mut crate::OccurrenceWork1105,
+    ) -> Result<(CanonicalClassPages, usize), RelQueryError> {
+        use RelQueryError::{
+            InconsistentIncrementalDelta as Bad, OccurrenceWorkBudgetExceeded1105 as Budget,
+        };
+        if self.classes.is_none() {
+            self.promote_cold_classes1364(work)?;
+        }
+        let mut classes = self.classes.take().expect("promoted");
+        let n = classes
+            .values()
+            .filter(|bucket| !bucket.is_ordered1103())
+            .count();
+        let pending_bytes = std::alloc::Layout::array::<CanonicalRowKey>(n)
+            .map_err(|_| Budget)?
+            .size();
         work.reserve_native_cold_layout1348(pending_bytes)?;
-        let mut pending=Vec::new();pending.try_reserve_exact(n).map_err(|_|Budget)?;
-        pending.extend(classes.iter().filter(|(_,bucket)|!bucket.is_ordered1103()).map(|(key,_)|key.clone()));
-        for key in pending.iter(){
-            let (found,overlap)=work.edit_existing_cold_gamma1364(&mut classes,key.as_slice())?;
-            self.cold_class_layout1364=self.cold_class_layout1364.checked_add(overlap).ok_or(Budget)?;
+        let mut pending = Vec::new();
+        pending.try_reserve_exact(n).map_err(|_| Budget)?;
+        pending.extend(
+            classes
+                .iter()
+                .filter(|(_, bucket)| !bucket.is_ordered1103())
+                .map(|(key, _)| key.clone()),
+        );
+        for key in pending.iter() {
+            let (found, overlap) =
+                work.edit_existing_cold_gamma1364(&mut classes, key.as_slice())?;
+            self.cold_class_layout1364 = self
+                .cold_class_layout1364
+                .checked_add(overlap)
+                .ok_or(Budget)?;
             found.ok_or(Bad)?.seal_cold_positional1364(work)?;
         }
         drop(pending);
         work.release_native_cold_layout1348(pending_bytes);
-        let actual=classes.estimated_heap_bytes();
-        if self.cold_class_layout1364<actual{return Err(Bad);}
-        work.retain_native_cold_placement1349(self.cold_class_layout1364,actual)?;
+        let actual = classes.estimated_heap_bytes();
+        if self.cold_class_layout1364 < actual {
+            return Err(Bad);
+        }
+        work.retain_native_cold_placement1349(self.cold_class_layout1364, actual)?;
         classes.set_allocator1257(Default::default());
-        Ok((classes,self.count))
+        Ok((classes, self.count))
     }
 
     fn finish(self) -> Result<(CanonicalClassPages, usize), RelQueryError> {
@@ -642,8 +957,11 @@ impl GroupedOccurrenceBuilder {
         };
         // Only genuine duplicate classes have a positional build owner.
         // Seal each once in bulk, never sort/rebuild on live transitions.
-        let pending = classes.iter().filter(|(_, bucket)| !bucket.is_ordered1103())
-            .map(|(key, _)| key.clone()).collect::<Vec<_>>();
+        let pending = classes
+            .iter()
+            .filter(|(_, bucket)| !bucket.is_ordered1103())
+            .map(|(key, _)| key.clone())
+            .collect::<Vec<_>>();
         for key in pending {
             let bucket = classes.get_mut(&key).expect("owned class");
             bucket.seal_ordered1103()?;
@@ -754,9 +1072,14 @@ impl RelationRowCanonicalizer {
         {
             return Err(RelQueryError::TypeMismatch);
         }
-        let key = CanonicalRowKey::try_from_iter(row.iter()
-            .zip(&self.authority.canonicalizers)
-            .map(|(value, equivalence)| equivalence.canonical_key(value).map_err(RelQueryError::from)))?;
+        let key =
+            CanonicalRowKey::try_from_iter(row.iter().zip(&self.authority.canonicalizers).map(
+                |(value, equivalence)| {
+                    equivalence
+                        .canonical_key(value)
+                        .map_err(RelQueryError::from)
+                },
+            ))?;
         Ok(CertifiedCanonicalRowKey {
             authority: Arc::clone(&self.authority),
             key,
@@ -950,12 +1273,26 @@ impl RelationOccurrenceCertificate {
             return Err(RelQueryError::StructuralRewriteBaseMismatch);
         }
         let row_count = certified.len();
-        let keyed = certified.into_iter().enumerate().map(|(slot, item)| {
-            (item.key, OccurrenceHandle { slot, generation: 0 })
-        }).collect();
-        let grouped = group_keyed_occurrences(keyed, matches!(
-            authority.result_type.semantics, kernel_schema::RelationSemantics::Set { .. }
-        ))?;
+        let keyed = certified
+            .into_iter()
+            .enumerate()
+            .map(|(slot, item)| {
+                (
+                    item.key,
+                    OccurrenceHandle {
+                        slot,
+                        generation: 0,
+                    },
+                )
+            })
+            .collect();
+        let grouped = group_keyed_occurrences(
+            keyed,
+            matches!(
+                authority.result_type.semantics,
+                kernel_schema::RelationSemantics::Set { .. }
+            ),
+        )?;
         Self::from_sorted_occurrences(
             authority.result_type.clone(),
             &authority.semantic_context,
@@ -985,7 +1322,10 @@ impl RelationOccurrenceCertificate {
             .map(|(slot, key)| {
                 (
                     key,
-                    OccurrenceBucket::single(OccurrenceHandle { slot, generation: 0 }),
+                    OccurrenceBucket::single(OccurrenceHandle {
+                        slot,
+                        generation: 0,
+                    }),
                 )
             })
             .collect::<Vec<_>>();
@@ -1087,20 +1427,26 @@ pub struct RelationBaseWitness {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct GroupedEntityPostings {
-    coordinates:NativePostingMap1689<(usize,kernel_types::EntityId),TypedPostingGroup>,
+    coordinates: NativePostingMap1689<(usize, kernel_types::EntityId), TypedPostingGroup>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct TypedPostingGroup {
     types: CompactTypeBuckets,
 }
-type NativePostingMap1689<K,V>=kernel_persistent::AllocatedOrdMap1257<K,V,crate::ReplayBackingAllocation1257>;
-type NativePostingIter1689<'a,K,V>=kernel_persistent::AllocatedOrdMapIter1257<'a,K,V,crate::ReplayBackingAllocation1257>;
+type NativePostingMap1689<K, V> =
+    kernel_persistent::AllocatedOrdMap1257<K, V, crate::ReplayBackingAllocation1257>;
+type NativePostingIter1689<'a, K, V> =
+    kernel_persistent::AllocatedOrdMapIter1257<'a, K, V, crate::ReplayBackingAllocation1257>;
 
-fn issue_ordered_postings1689<K:Ord+Clone,V:Clone>(values:impl Iterator<Item=(K,V)>,len:usize,alloc:crate::ReplayBackingAllocation1257)
-    ->Option<NativePostingMap1689<K,V>>{
-    let mut map=NativePostingMap1689::from_sorted_compact_stream1655(values,len,alloc)?;
-    map.set_allocator1257(Default::default());Some(map)
+fn issue_ordered_postings1689<K: Ord + Clone, V: Clone>(
+    values: impl Iterator<Item = (K, V)>,
+    len: usize,
+    alloc: crate::ReplayBackingAllocation1257,
+) -> Option<NativePostingMap1689<K, V>> {
+    let mut map = NativePostingMap1689::from_sorted_compact_stream1655(values, len, alloc)?;
+    map.set_allocator1257(Default::default());
+    Some(map)
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -1108,13 +1454,13 @@ enum CompactTypeBuckets {
     #[default]
     Empty,
     One(kernel_types::SemanticId, OccurrenceBucket),
-    Many(NativePostingMap1689<kernel_types::SemanticId,OccurrenceBucket>),
+    Many(NativePostingMap1689<kernel_types::SemanticId, OccurrenceBucket>),
 }
 
 enum CompactTypeIter<'a> {
     Empty,
     One(Option<(&'a kernel_types::SemanticId, &'a OccurrenceBucket)>),
-    Many(NativePostingIter1689<'a,kernel_types::SemanticId,OccurrenceBucket>),
+    Many(NativePostingIter1689<'a, kernel_types::SemanticId, OccurrenceBucket>),
 }
 
 impl<'a> Iterator for CompactTypeIter<'a> {
@@ -1168,8 +1514,8 @@ impl CompactTypeBuckets {
         match self {
             Self::Empty => *self = Self::One(ty, bucket),
             Self::One(key, value) if *key == ty => *value = bucket,
-            Self::One(key,value)=>{
-                let mut many=NativePostingMap1689::default();
+            Self::One(key, value) => {
+                let mut many = NativePostingMap1689::default();
                 many.insert(*key, value.clone());
                 many.insert(ty, bucket);
                 *self = Self::Many(many);
@@ -1179,33 +1525,55 @@ impl CompactTypeBuckets {
             }
         }
     }
-    fn edit_admitted1689(&mut self,ty:kernel_types::SemanticId,bucket:Option<OccurrenceBucket>,work:&mut crate::OccurrenceWork1105)
-        ->Result<(),RelQueryError>{
-        use RelQueryError::{OccurrenceWorkBudgetExceeded1105 as Budget,InconsistentIncrementalDelta as Bad};
+    fn edit_admitted1689(
+        &mut self,
+        ty: kernel_types::SemanticId,
+        bucket: Option<OccurrenceBucket>,
+        work: &mut crate::OccurrenceWork1105,
+    ) -> Result<(), RelQueryError> {
+        use RelQueryError::{
+            InconsistentIncrementalDelta as Bad, OccurrenceWorkBudgetExceeded1105 as Budget,
+        };
         work.charge(1)?;
-        match (&mut *self,bucket){
-            (Self::Empty,Some(bucket))=>*self=Self::One(ty,bucket),
-            (Self::Empty,None)=>return Err(Bad),
-            (Self::One(key,_),None) if *key==ty=>*self=Self::Empty,
-            (Self::One(..),None)=>return Err(Bad),
-            (Self::One(key,bucket),Some(new)) if *key==ty=>*bucket=new,
-            (Self::One(key,bucket),Some(new))=>{
-                type Index=NativePostingMap1689<kernel_types::SemanticId,OccurrenceBucket>;
-                let retained=Index::compact_requested_layout1655(2).ok_or(Budget)?;
-                let alloc=work.replay_backing_allocator1257()?;
+        match (&mut *self, bucket) {
+            (Self::Empty, Some(bucket)) => *self = Self::One(ty, bucket),
+            (Self::Empty, None) => return Err(Bad),
+            (Self::One(key, _), None) if *key == ty => *self = Self::Empty,
+            (Self::One(..), None) => return Err(Bad),
+            (Self::One(key, bucket), Some(new)) if *key == ty => *bucket = new,
+            (Self::One(key, bucket), Some(new)) => {
+                type Index = NativePostingMap1689<kernel_types::SemanticId, OccurrenceBucket>;
+                let retained = Index::compact_requested_layout1655(2).ok_or(Budget)?;
+                let alloc = work.replay_backing_allocator1257()?;
                 work.reserve_plan_layout1253(retained)?;
-                let old=(*key,bucket.clone());
-                let new=(ty,new);
-                *self=Self::Many(issue_ordered_postings1689(
-                    if old.0<new.0{[old,new]}else{[new,old]}.into_iter(),2,alloc).ok_or(Bad)?);
+                let old = (*key, bucket.clone());
+                let new = (ty, new);
+                *self = Self::Many(
+                    issue_ordered_postings1689(
+                        if old.0 < new.0 {
+                            [old, new]
+                        } else {
+                            [new, old]
+                        }
+                        .into_iter(),
+                        2,
+                        alloc,
+                    )
+                    .ok_or(Bad)?,
+                );
             }
-            (Self::Many(map),value)=>{
-                let remove=value.is_none();
-                let old=work.edit_explicit_index1666(map,ty,value,|a,b,w|{w.charge(1)?;Ok(a.cmp(b))})?;
-                if remove&&old.is_none(){return Err(Bad);}
-                if map.len()==1{
-                    let (key,value)=map.iter().next().expect("single retained posting type");
-                    *self=Self::One(*key,value.clone());
+            (Self::Many(map), value) => {
+                let remove = value.is_none();
+                let old = work.edit_explicit_index1666(map, ty, value, |a, b, w| {
+                    w.charge(1)?;
+                    Ok(a.cmp(b))
+                })?;
+                if remove && old.is_none() {
+                    return Err(Bad);
+                }
+                if map.len() == 1 {
+                    let (key, value) = map.iter().next().expect("single retained posting type");
+                    *self = Self::One(*key, value.clone());
                 }
             }
         }
@@ -1227,7 +1595,6 @@ impl CompactTypeBuckets {
             }
         }
     }
-
 }
 
 struct PostingBuildEvent1079 {
@@ -1239,7 +1606,9 @@ struct PostingBuildEvent1079 {
 }
 
 impl PostingBuildEvent1079 {
-    fn coordinate(&self) -> (usize, kernel_types::EntityId) { (self.column, self.id) }
+    fn coordinate(&self) -> (usize, kernel_types::EntityId) {
+        (self.column, self.id)
+    }
 }
 
 struct PostingBuild1079 {
@@ -1248,172 +1617,323 @@ struct PostingBuild1079 {
 }
 
 impl Default for PostingBuild1079 {
-    fn default() -> Self { Self { events: Vec::new_in(MetadataAllocation), scratch: Vec::new_in(MetadataAllocation) } }
+    fn default() -> Self {
+        Self {
+            events: Vec::new_in(MetadataAllocation),
+            scratch: Vec::new_in(MetadataAllocation),
+        }
+    }
 }
 
-fn try_reserve_cold_roster1364<T,A:std::alloc::Allocator>(
-    vector:&mut Vec<T,A>,needed:usize,work:&mut crate::OccurrenceWork1105,
-)->Result<(),RelQueryError>{
+fn try_reserve_cold_roster1364<T, A: std::alloc::Allocator>(
+    vector: &mut Vec<T, A>,
+    needed: usize,
+    work: &mut crate::OccurrenceWork1105,
+) -> Result<(), RelQueryError> {
     use RelQueryError::OccurrenceWorkBudgetExceeded1105 as Budget;
-    if needed<=vector.capacity(){return Ok(());}
-    let capacity=needed.max(vector.capacity().checked_mul(2).ok_or(Budget)?);
-    let old=std::alloc::Layout::array::<T>(vector.capacity()).map_err(|_|Budget)?.size();
-    let new=std::alloc::Layout::array::<T>(capacity).map_err(|_|Budget)?.size();
+    if needed <= vector.capacity() {
+        return Ok(());
+    }
+    let capacity = needed.max(vector.capacity().checked_mul(2).ok_or(Budget)?);
+    let old = std::alloc::Layout::array::<T>(vector.capacity())
+        .map_err(|_| Budget)?
+        .size();
+    let new = std::alloc::Layout::array::<T>(capacity)
+        .map_err(|_| Budget)?
+        .size();
     work.reserve_native_cold_layout1348(new)?;
-    vector.try_reserve_exact(capacity-vector.len()).map_err(|_|Budget)?;
+    vector
+        .try_reserve_exact(capacity - vector.len())
+        .map_err(|_| Budget)?;
     work.release_native_cold_layout1348(old);
     Ok(())
 }
 
 impl PostingBuild1079 {
-    fn push(&mut self, column: usize, ty: kernel_types::SemanticId, id: kernel_types::EntityId, handle: OccurrenceHandle) {
-        self.events.push(PostingBuildEvent1079 { id, ty, handle, column, ordinal: self.events.len() });
+    fn push(
+        &mut self,
+        column: usize,
+        ty: kernel_types::SemanticId,
+        id: kernel_types::EntityId,
+        handle: OccurrenceHandle,
+    ) {
+        self.events.push(PostingBuildEvent1079 {
+            id,
+            ty,
+            handle,
+            column,
+            ordinal: self.events.len(),
+        });
     }
 
     fn push_value(&mut self, column: usize, value: &Value, handle: OccurrenceHandle) {
         match value {
-            Value::HistoricalEntityId { entity_type, id } | Value::LiveEntityRef { entity_type, id } => self.push(column, *entity_type, *id, handle),
+            Value::HistoricalEntityId { entity_type, id }
+            | Value::LiveEntityRef { entity_type, id } => {
+                self.push(column, *entity_type, *id, handle)
+            }
             _ => {
                 self.scratch.clear();
                 value.visit_typed_entity_references(&mut |ty, id| self.scratch.push((ty, id)));
                 self.scratch.sort_unstable();
                 self.scratch.dedup();
                 for &(ty, id) in &self.scratch {
-                    self.events.push(PostingBuildEvent1079 { id, ty, handle, column, ordinal: self.events.len() });
+                    self.events.push(PostingBuildEvent1079 {
+                        id,
+                        ty,
+                        handle,
+                        column,
+                        ordinal: self.events.len(),
+                    });
                 }
             }
         }
     }
 
-    fn push_value_cold1353(&mut self,column:usize,value:&Value,handle:OccurrenceHandle,
-        work:&mut crate::OccurrenceWork1105,
-    )->Result<(),RelQueryError>{
+    fn push_value_cold1353(
+        &mut self,
+        column: usize,
+        value: &Value,
+        handle: OccurrenceHandle,
+        work: &mut crate::OccurrenceWork1105,
+    ) -> Result<(), RelQueryError> {
         use RelQueryError::OccurrenceWorkBudgetExceeded1105 as Budget;
-        if let Value::HistoricalEntityId { entity_type, id } | Value::LiveEntityRef { entity_type, id } = value {
-            let needed=self.events.len().checked_add(1).ok_or(Budget)?;
-            try_reserve_cold_roster1364(&mut self.events,needed,work)?;
-            self.push(column,*entity_type,*id,handle);
+        if let Value::HistoricalEntityId { entity_type, id }
+        | Value::LiveEntityRef { entity_type, id } = value
+        {
+            let needed = self.events.len().checked_add(1).ok_or(Budget)?;
+            try_reserve_cold_roster1364(&mut self.events, needed, work)?;
+            self.push(column, *entity_type, *id, handle);
             return Ok(());
         }
-        let mut leaves=Some(0usize);
-        value.visit_typed_entity_references(&mut |_,_|leaves=leaves.and_then(|n|n.checked_add(1)));
-        let leaves=leaves.ok_or(Budget)?;
-        if leaves==0{return Ok(());}
-        try_reserve_cold_roster1364(&mut self.scratch,leaves,work)?;
+        let mut leaves = Some(0usize);
+        value.visit_typed_entity_references(&mut |_, _| {
+            leaves = leaves.and_then(|n| n.checked_add(1))
+        });
+        let leaves = leaves.ok_or(Budget)?;
+        if leaves == 0 {
+            return Ok(());
+        }
+        try_reserve_cold_roster1364(&mut self.scratch, leaves, work)?;
         self.scratch.clear();
-        value.visit_typed_entity_references(&mut |ty,id|self.scratch.push((ty,id)));
+        value.visit_typed_entity_references(&mut |ty, id| self.scratch.push((ty, id)));
         self.scratch.sort_unstable();
         self.scratch.dedup();
-        let needed=self.events.len().checked_add(self.scratch.len()).ok_or(Budget)?;
-        try_reserve_cold_roster1364(&mut self.events,needed,work)?;
-        for &(ty,id) in &self.scratch{
-            self.events.push(PostingBuildEvent1079{id,ty,handle,column,ordinal:self.events.len()});
+        let needed = self
+            .events
+            .len()
+            .checked_add(self.scratch.len())
+            .ok_or(Budget)?;
+        try_reserve_cold_roster1364(&mut self.events, needed, work)?;
+        for &(ty, id) in &self.scratch {
+            self.events.push(PostingBuildEvent1079 {
+                id,
+                ty,
+                handle,
+                column,
+                ordinal: self.events.len(),
+            });
         }
         Ok(())
     }
 
-    fn finish_cold1353(mut self, work:&mut crate::OccurrenceWork1105)->Result<GroupedEntityPostings,RelQueryError>{
-        use RelQueryError::{OccurrenceWorkBudgetExceeded1105 as Budget,InconsistentIncrementalDelta as Bad};
+    fn finish_cold1353(
+        mut self,
+        work: &mut crate::OccurrenceWork1105,
+    ) -> Result<GroupedEntityPostings, RelQueryError> {
+        use RelQueryError::{
+            InconsistentIncrementalDelta as Bad, OccurrenceWorkBudgetExceeded1105 as Budget,
+        };
         use std::alloc::Layout;
-        let scratch=Layout::array::<(kernel_types::SemanticId,kernel_types::EntityId)>(self.scratch.capacity()).map_err(|_|Budget)?.size();
+        let scratch = Layout::array::<(kernel_types::SemanticId, kernel_types::EntityId)>(
+            self.scratch.capacity(),
+        )
+        .map_err(|_| Budget)?
+        .size();
         drop(self.scratch);
         work.release_native_cold_layout1348(scratch);
-        self.events.sort_unstable_by_key(|e|(e.column,e.id,e.ty,e.handle));
-        if self.events.windows(2).any(|p|(p[0].coordinate(),p[0].ty,p[0].handle)==(p[1].coordinate(),p[1].ty,p[1].handle)){return Err(Bad);}
-        let key_eq=|a:&PostingBuildEvent1079,b:&PostingBuildEvent1079|a.coordinate()==b.coordinate();
-        let ty_eq=|a:&PostingBuildEvent1079,b:&PostingBuildEvent1079|a.ty==b.ty;
-        let mut pages=0usize;
-        let mut count=0usize;
-        type Coordinate=(usize,kernel_types::EntityId);
-        for coordinate in self.events.chunk_by(key_eq){
-            count=count.checked_add(1).ok_or(Budget)?;
-            let mut types=0usize;
-            for ty in coordinate.chunk_by(ty_eq){
-                types=types.checked_add(1).ok_or(Budget)?;
-                if ty.len()>1{
-                    let n=ty.len();
-                    let layout=NativeHandleMap1682::compact_requested_layout1655(n).ok_or(Budget)?;
-                    pages=pages.checked_add(layout).ok_or(Budget)?;
+        self.events
+            .sort_unstable_by_key(|e| (e.column, e.id, e.ty, e.handle));
+        if self.events.windows(2).any(|p| {
+            (p[0].coordinate(), p[0].ty, p[0].handle) == (p[1].coordinate(), p[1].ty, p[1].handle)
+        }) {
+            return Err(Bad);
+        }
+        let key_eq =
+            |a: &PostingBuildEvent1079, b: &PostingBuildEvent1079| a.coordinate() == b.coordinate();
+        let ty_eq = |a: &PostingBuildEvent1079, b: &PostingBuildEvent1079| a.ty == b.ty;
+        let mut pages = 0usize;
+        let mut count = 0usize;
+        type Coordinate = (usize, kernel_types::EntityId);
+        for coordinate in self.events.chunk_by(key_eq) {
+            count = count.checked_add(1).ok_or(Budget)?;
+            let mut types = 0usize;
+            for ty in coordinate.chunk_by(ty_eq) {
+                types = types.checked_add(1).ok_or(Budget)?;
+                if ty.len() > 1 {
+                    let n = ty.len();
+                    let layout =
+                        NativeHandleMap1682::compact_requested_layout1655(n).ok_or(Budget)?;
+                    pages = pages.checked_add(layout).ok_or(Budget)?;
                 }
             }
-            if types>1{
+            if types > 1 {
                 let layout=NativePostingMap1689::<kernel_types::SemanticId,OccurrenceBucket>::compact_requested_layout1655(types).ok_or(Budget)?;
-                pages=pages.checked_add(layout).ok_or(Budget)?;
+                pages = pages.checked_add(layout).ok_or(Budget)?;
             }
         }
-        let outer=NativePostingMap1689::<Coordinate,TypedPostingGroup>::compact_requested_layout1655(count).ok_or(Budget)?;
-        pages=pages.checked_add(outer).ok_or(Budget)?;
-        let alloc=if pages==0{Default::default()}else{work.replay_backing_allocator1257()?};
+        let outer =
+            NativePostingMap1689::<Coordinate, TypedPostingGroup>::compact_requested_layout1655(
+                count,
+            )
+            .ok_or(Budget)?;
+        pages = pages.checked_add(outer).ok_or(Budget)?;
+        let alloc = if pages == 0 {
+            Default::default()
+        } else {
+            work.replay_backing_allocator1257()?
+        };
         work.reserve_native_cold_layout1348(pages)?;
-        let coordinates=self.events.chunk_by(key_eq).map(|coordinate|{
-            let mut types=coordinate.chunk_by(ty_eq).peekable();
-            let one=types.next().expect("nonempty coordinate");
-            let build=|slice:&[PostingBuildEvent1079]|{
-                let bucket=if slice.len()==1{OccurrenceBucket::single(slice[0].handle)}else{
-                    OccurrenceBucket{handles:OccurrenceHandles::Ordered(
-                        issue_ordered_postings1689(slice.iter().map(|e|(e.handle,())),slice.len(),alloc.clone()).expect("preverified FIFO")
-                    )}
+        let coordinates = self.events.chunk_by(key_eq).map(|coordinate| {
+            let mut types = coordinate.chunk_by(ty_eq).peekable();
+            let one = types.next().expect("nonempty coordinate");
+            let build = |slice: &[PostingBuildEvent1079]| {
+                let bucket = if slice.len() == 1 {
+                    OccurrenceBucket::single(slice[0].handle)
+                } else {
+                    OccurrenceBucket {
+                        handles: OccurrenceHandles::Ordered(
+                            issue_ordered_postings1689(
+                                slice.iter().map(|e| (e.handle, ())),
+                                slice.len(),
+                                alloc.clone(),
+                            )
+                            .expect("preverified FIFO"),
+                        ),
+                    }
                 };
-                (slice[0].ty,bucket)
+                (slice[0].ty, bucket)
             };
-            let types=if types.peek().is_none(){
-                let (ty,bucket)=build(one);CompactTypeBuckets::One(ty,bucket)
-            }else{
-                let len=1+types.clone().count();
-                CompactTypeBuckets::Many(issue_ordered_postings1689(
-                    std::iter::once(one).chain(types).map(build),len,alloc.clone(),
-                ).expect("preverified type order"))
+            let types = if types.peek().is_none() {
+                let (ty, bucket) = build(one);
+                CompactTypeBuckets::One(ty, bucket)
+            } else {
+                let len = 1 + types.clone().count();
+                CompactTypeBuckets::Many(
+                    issue_ordered_postings1689(
+                        std::iter::once(one).chain(types).map(build),
+                        len,
+                        alloc.clone(),
+                    )
+                    .expect("preverified type order"),
+                )
             };
-            (coordinate[0].coordinate(),TypedPostingGroup{types})
+            (coordinate[0].coordinate(), TypedPostingGroup { types })
         });
-        let coordinates=issue_ordered_postings1689(coordinates,count,alloc.clone()).ok_or(Bad)?;
-        let events=Layout::array::<PostingBuildEvent1079>(self.events.capacity()).map_err(|_|Budget)?.size();
+        let coordinates =
+            issue_ordered_postings1689(coordinates, count, alloc.clone()).ok_or(Bad)?;
+        let events = Layout::array::<PostingBuildEvent1079>(self.events.capacity())
+            .map_err(|_| Budget)?
+            .size();
         drop(self.events);
         work.release_native_cold_layout1348(events);
-        work.retain_native_cold_placement1349(pages,pages)?;
-        Ok(GroupedEntityPostings{coordinates})
+        work.retain_native_cold_placement1349(pages, pages)?;
+        Ok(GroupedEntityPostings { coordinates })
     }
 
     #[cfg(test)]
-    fn finish(self) -> GroupedEntityPostings { self.finish_with_order1103(false).unwrap() }
+    fn finish(self) -> GroupedEntityPostings {
+        self.finish_with_order1103(false).unwrap()
+    }
 
-    fn finish_ordered1103(self) -> Result<GroupedEntityPostings, RelQueryError> { self.finish_with_order1103(true) }
+    fn finish_ordered1103(self) -> Result<GroupedEntityPostings, RelQueryError> {
+        self.finish_with_order1103(true)
+    }
 
-    fn finish_with_order1103(mut self, ordered: bool) -> Result<GroupedEntityPostings, RelQueryError> {
+    fn finish_with_order1103(
+        mut self,
+        ordered: bool,
+    ) -> Result<GroupedEntityPostings, RelQueryError> {
         let _phase = cfmd_allocator::AllocationPhase::start("cont1079_posting_publish");
-        self.events.sort_unstable_by(|a,b| a.column.cmp(&b.column).then_with(|| a.id.cmp(&b.id))
-            .then_with(|| a.ty.cmp(&b.ty)).then_with(|| if ordered { a.handle.cmp(&b.handle) } else { a.ordinal.cmp(&b.ordinal) }));
-        let count = usize::from(!self.events.is_empty()) + self.events.windows(2)
-            .filter(|pair| pair[0].coordinate() != pair[1].coordinate()).count();
-        if ordered && self.events.windows(2).any(|p| p[0].coordinate() == p[1].coordinate() && p[0].ty == p[1].ty && p[0].handle == p[1].handle) {
+        self.events.sort_unstable_by(|a, b| {
+            a.column
+                .cmp(&b.column)
+                .then_with(|| a.id.cmp(&b.id))
+                .then_with(|| a.ty.cmp(&b.ty))
+                .then_with(|| {
+                    if ordered {
+                        a.handle.cmp(&b.handle)
+                    } else {
+                        a.ordinal.cmp(&b.ordinal)
+                    }
+                })
+        });
+        let count = usize::from(!self.events.is_empty())
+            + self
+                .events
+                .windows(2)
+                .filter(|pair| pair[0].coordinate() != pair[1].coordinate())
+                .count();
+        if ordered
+            && self.events.windows(2).any(|p| {
+                p[0].coordinate() == p[1].coordinate()
+                    && p[0].ty == p[1].ty
+                    && p[0].handle == p[1].handle
+            })
+        {
             return Err(RelQueryError::InconsistentIncrementalDelta);
         }
         let mut begin = 0;
         let groups = std::iter::from_fn(|| {
             let coordinate = self.events.get(begin)?.coordinate();
             let mut types = CompactTypeBuckets::Empty;
-            while self.events.get(begin).is_some_and(|e| e.coordinate() == coordinate) {
+            while self
+                .events
+                .get(begin)
+                .is_some_and(|e| e.coordinate() == coordinate)
+            {
                 let ty = self.events[begin].ty;
                 let mut end = begin + 1;
-                while self.events.get(end).is_some_and(|e| e.coordinate() == coordinate && e.ty == ty) { end += 1; }
+                while self
+                    .events
+                    .get(end)
+                    .is_some_and(|e| e.coordinate() == coordinate && e.ty == ty)
+                {
+                    end += 1;
+                }
                 let slice = &self.events[begin..end];
                 let bucket = if ordered {
                     match slice.len() {
                         1 => OccurrenceBucket::single(slice[0].handle),
-                        _ => OccurrenceBucket { handles: OccurrenceHandles::Ordered(build_sorted_handle_map1682(slice.iter().map(|e|e.handle),slice.len()).expect("certified posting order")) },
+                        _ => OccurrenceBucket {
+                            handles: OccurrenceHandles::Ordered(
+                                build_sorted_handle_map1682(
+                                    slice.iter().map(|e| e.handle),
+                                    slice.len(),
+                                )
+                                .expect("certified posting order"),
+                            ),
+                        },
                     }
                 } else {
                     #[cfg(test)]
-                    { OccurrenceBucket::from_positional1103(slice.iter().map(|e| e.handle)) }
+                    {
+                        OccurrenceBucket::from_positional1103(slice.iter().map(|e| e.handle))
+                    }
                     #[cfg(not(test))]
-                    { unreachable!("only native postings are published") }
+                    {
+                        unreachable!("only native postings are published")
+                    }
                 };
                 types.insert(ty, bucket);
                 begin = end;
             }
             Some((coordinate, TypedPostingGroup { types }))
         });
-        Ok(GroupedEntityPostings{coordinates:issue_ordered_postings1689(groups,count,Default::default()).expect("grouped coordinates strictly ordered")})
+        Ok(GroupedEntityPostings {
+            coordinates: issue_ordered_postings1689(groups, count, Default::default())
+                .expect("grouped coordinates strictly ordered"),
+        })
     }
 }
 
@@ -1427,15 +1947,29 @@ struct PostingAudit1079<'a> {
 
 impl<'a> PostingAudit1079<'a> {
     fn new(actual: &'a GroupedEntityPostings) -> Self {
-        Self { actual, scratch: Vec::new_in(MetadataAllocation), typed_mass: 0, untyped_mass: 0 }
+        Self {
+            actual,
+            scratch: Vec::new_in(MetadataAllocation),
+            typed_mass: 0,
+            untyped_mass: 0,
+        }
     }
 
     fn check_value(&mut self, column: usize, value: &Value, handle: OccurrenceHandle) -> bool {
-        let contains = |id, ty| self.actual.typed(column, ty, id).is_some_and(|bucket| bucket.contains_sorted1056(handle));
+        let contains = |id, ty| {
+            self.actual
+                .typed(column, ty, id)
+                .is_some_and(|bucket| bucket.contains_sorted1056(handle))
+        };
         match value {
-            Value::HistoricalEntityId { entity_type, id } | Value::LiveEntityRef { entity_type, id } => {
-                let Some(typed) = self.typed_mass.checked_add(1) else { return false; };
-                let Some(untyped) = self.untyped_mass.checked_add(1) else { return false; };
+            Value::HistoricalEntityId { entity_type, id }
+            | Value::LiveEntityRef { entity_type, id } => {
+                let Some(typed) = self.typed_mass.checked_add(1) else {
+                    return false;
+                };
+                let Some(untyped) = self.untyped_mass.checked_add(1) else {
+                    return false;
+                };
                 self.typed_mass = typed;
                 self.untyped_mass = untyped;
                 contains(*id, *entity_type)
@@ -1445,12 +1979,21 @@ impl<'a> PostingAudit1079<'a> {
                 value.visit_typed_entity_references(&mut |ty, id| self.scratch.push((id, ty)));
                 self.scratch.sort_unstable();
                 self.scratch.dedup();
-                let Some(typed) = self.typed_mass.checked_add(self.scratch.len()) else { return false; };
-                let distinct = usize::from(!self.scratch.is_empty()) + self.scratch.windows(2).filter(|pair| pair[0].0 != pair[1].0).count();
-                let Some(untyped) = self.untyped_mass.checked_add(distinct) else { return false; };
+                let Some(typed) = self.typed_mass.checked_add(self.scratch.len()) else {
+                    return false;
+                };
+                let distinct = usize::from(!self.scratch.is_empty())
+                    + self
+                        .scratch
+                        .windows(2)
+                        .filter(|pair| pair[0].0 != pair[1].0)
+                        .count();
+                let Some(untyped) = self.untyped_mass.checked_add(distinct) else {
+                    return false;
+                };
                 self.typed_mass = typed;
                 self.untyped_mass = untyped;
-                self.scratch.iter().all(|&(id,ty)| contains(id,ty))
+                self.scratch.iter().all(|&(id, ty)| contains(id, ty))
             }
         }
     }
@@ -1459,19 +2002,35 @@ impl<'a> PostingAudit1079<'a> {
         let mut typed_mass = 0usize;
         let mut untyped_mass = 0usize;
         for ((column, id), group) in &self.actual.coordinates {
-            if group.types.is_empty() || matches!(&group.types, CompactTypeBuckets::Many(map) if map.len() < 2) { return false; }
+            if group.types.is_empty()
+                || matches!(&group.types, CompactTypeBuckets::Many(map) if map.len() < 2)
+            {
+                return false;
+            }
             for bucket in group.types.values() {
-                if bucket.is_empty() { return false; }
+                if bucket.is_empty() {
+                    return false;
+                }
                 let mut previous = None;
                 for handle in bucket {
-                    if previous.is_some_and(|prior| handle <= prior) { return false; }
+                    if previous.is_some_and(|prior| handle <= prior) {
+                        return false;
+                    }
                     previous = Some(handle);
                 }
-                let Some(next) = typed_mass.checked_add(bucket.len()) else { return false; };
+                let Some(next) = typed_mass.checked_add(bucket.len()) else {
+                    return false;
+                };
                 typed_mass = next;
             }
-            let count = if group.types.len() == 1 { group.types.values().next().unwrap().len() } else { self.actual.count(*column,*id) };
-            let Some(next) = untyped_mass.checked_add(count) else { return false; };
+            let count = if group.types.len() == 1 {
+                group.types.values().next().unwrap().len()
+            } else {
+                self.actual.count(*column, *id)
+            };
+            let Some(next) = untyped_mass.checked_add(count) else {
+                return false;
+            };
             untyped_mass = next;
         }
         typed_mass == self.typed_mass && untyped_mass == self.untyped_mass
@@ -1608,17 +2167,27 @@ impl GroupedEntityPostings {
     }
 
     fn advance_impl1103(
-        &self, delta: &RelationDelta, removed: &[OccurrenceHandle], inserted: &[OccurrenceHandle],
+        &self,
+        delta: &RelationDelta,
+        removed: &[OccurrenceHandle],
+        inserted: &[OccurrenceHandle],
     ) -> Result<Self, RelQueryError> {
-        self.advance_borrowed_postings1485(delta.removed.iter().map(Vec::as_slice),removed,
-            delta.inserted.iter().map(Vec::as_slice),inserted)
+        self.advance_borrowed_postings1485(
+            delta.removed.iter().map(Vec::as_slice),
+            removed,
+            delta.inserted.iter().map(Vec::as_slice),
+            inserted,
+        )
     }
 
     fn advance_borrowed_postings1485<'a>(
-        &self,old:impl ExactSizeIterator<Item=&'a [Value]>,removed:&[OccurrenceHandle],
-        next:impl ExactSizeIterator<Item=&'a [Value]>,inserted:&[OccurrenceHandle],
-    )->Result<Self,RelQueryError>{
-        if old.len()!=removed.len()||next.len()!=inserted.len(){
+        &self,
+        old: impl ExactSizeIterator<Item = &'a [Value]>,
+        removed: &[OccurrenceHandle],
+        next: impl ExactSizeIterator<Item = &'a [Value]>,
+        inserted: &[OccurrenceHandle],
+    ) -> Result<Self, RelQueryError> {
+        if old.len() != removed.len() || next.len() != inserted.len() {
             return Err(RelQueryError::InconsistentIncrementalDelta);
         }
         type Coordinate = (usize, kernel_types::EntityId);
@@ -1630,18 +2199,34 @@ impl GroupedEntityPostings {
         }
         let phase = cfmd_allocator::AllocationPhase::start("b11061_posting_events");
         let mut events = Vec::new_in(MetadataAllocation);
-        for ((row,&handle),remove) in old.zip(removed).map(|pair|(pair,true))
-            .chain(next.zip(inserted).map(|pair|(pair,false))){
-            for (column,value) in row.iter().enumerate(){
-                for_each_typed_indexed_entity(value,|ty,id|events.push(Event{coordinate:(column,id),ty,handle,remove}));
+        for ((row, &handle), remove) in old
+            .zip(removed)
+            .map(|pair| (pair, true))
+            .chain(next.zip(inserted).map(|pair| (pair, false)))
+        {
+            for (column, value) in row.iter().enumerate() {
+                for_each_typed_indexed_entity(value, |ty, id| {
+                    events.push(Event {
+                        coordinate: (column, id),
+                        ty,
+                        handle,
+                        remove,
+                    })
+                });
             }
         }
-        if events.is_empty() { return Ok(self.clone()); }
+        if events.is_empty() {
+            return Ok(self.clone());
+        }
         events.sort_unstable_by_key(|e| (e.coordinate, e.ty, !e.remove, e.handle));
         drop(phase);
         let _phase = cfmd_allocator::AllocationPhase::start("b11061_posting_publish");
-        let disjoint = removed.is_empty() && self.coordinates.iter().next_back()
-            .is_none_or(|(last, _)| *last < events[0].coordinate);
+        let disjoint = removed.is_empty()
+            && self
+                .coordinates
+                .iter()
+                .next_back()
+                .is_none_or(|(last, _)| *last < events[0].coordinate);
         let mut next = self.clone();
         let mut suffix = Vec::new_in(MetadataAllocation);
         let mut changes = Vec::new_in(MetadataAllocation);
@@ -1649,17 +2234,28 @@ impl GroupedEntityPostings {
         while begin < events.len() {
             let coordinate = events[begin].coordinate;
             let end = begin + events[begin..].partition_point(|e| e.coordinate == coordinate);
-            let mut group = self.coordinates.get(&coordinate).cloned().unwrap_or_default();
+            let mut group = self
+                .coordinates
+                .get(&coordinate)
+                .cloned()
+                .unwrap_or_default();
             let mut changed = false;
             while begin < end {
                 let ty = events[begin].ty;
                 let type_end = begin + events[begin..end].partition_point(|e| e.ty == ty);
                 let split = begin + events[begin..type_end].partition_point(|e| e.remove);
-                let mut bucket = group.types.get(&ty).cloned().unwrap_or_else(OccurrenceBucket::empty);
-                if !bucket.is_ordered1103() { return Err(RelQueryError::InconsistentIncrementalDelta); }
+                let mut bucket = group
+                    .types
+                    .get(&ty)
+                    .cloned()
+                    .unwrap_or_else(OccurrenceBucket::empty);
+                if !bucket.is_ordered1103() {
+                    return Err(RelQueryError::InconsistentIncrementalDelta);
+                }
                 let (deletes, adds) = events[begin..type_end].split_at(split - begin);
                 if deletes.windows(2).any(|w| w[0].handle == w[1].handle)
-                    || adds.windows(2).any(|w| w[0].handle == w[1].handle) {
+                    || adds.windows(2).any(|w| w[0].handle == w[1].handle)
+                {
                     return Err(RelQueryError::InconsistentIncrementalDelta);
                 }
                 // Exact same-handle changes cancel before any persistent edit.
@@ -1667,30 +2263,57 @@ impl GroupedEntityPostings {
                 if !deletes.iter().all(|e| bucket.contains_sorted1056(e.handle)) {
                     return Err(RelQueryError::InconsistentIncrementalDelta);
                 }
-                if deletes.len() == adds.len() && deletes.iter().map(|e| e.handle).eq(adds.iter().map(|e| e.handle)) {
+                if deletes.len() == adds.len()
+                    && deletes
+                        .iter()
+                        .map(|e| e.handle)
+                        .eq(adds.iter().map(|e| e.handle))
+                {
                     begin = type_end;
                     continue;
                 }
                 changed = true;
                 for event in deletes.iter() {
-                    if adds.binary_search_by_key(&event.handle, |e| e.handle).is_err() {
-                        if !bucket.remove_handle(event.handle) { return Err(RelQueryError::InconsistentIncrementalDelta); }
+                    if adds
+                        .binary_search_by_key(&event.handle, |e| e.handle)
+                        .is_err()
+                    {
+                        if !bucket.remove_handle(event.handle) {
+                            return Err(RelQueryError::InconsistentIncrementalDelta);
+                        }
                     }
                 }
                 if adds.len() > 1 {
                     let mut added = Vec::with_capacity_in(adds.len(), MetadataAllocation);
-                    added.extend(adds.iter().filter(|e| deletes.binary_search_by_key(&e.handle, |d| d.handle).is_err()).map(|e| e.handle));
+                    added.extend(
+                        adds.iter()
+                            .filter(|e| {
+                                deletes
+                                    .binary_search_by_key(&e.handle, |d| d.handle)
+                                    .is_err()
+                            })
+                            .map(|e| e.handle),
+                    );
                     bucket.insert_batch1103(&added)?;
                 } else if let Some(event) = adds.first() {
-                    if deletes.binary_search_by_key(&event.handle, |e| e.handle).is_err() && !bucket.insert_ordered1103(event.handle) {
+                    if deletes
+                        .binary_search_by_key(&event.handle, |e| e.handle)
+                        .is_err()
+                        && !bucket.insert_ordered1103(event.handle)
+                    {
                         return Err(RelQueryError::InconsistentIncrementalDelta);
                     }
                 }
-                if bucket.is_empty() { group.types.remove(&ty); }
-                else { group.types.insert(ty, bucket); }
+                if bucket.is_empty() {
+                    group.types.remove(&ty);
+                } else {
+                    group.types.insert(ty, bucket);
+                }
                 begin = type_end;
             }
-            if !changed { continue; }
+            if !changed {
+                continue;
+            }
             if disjoint {
                 suffix.push((coordinate, group));
             } else {
@@ -1698,7 +2321,8 @@ impl GroupedEntityPostings {
             }
         }
         let accepted = if disjoint {
-            next.coordinates.append_disjoint_sorted_suffix_in1059(suffix)
+            next.coordinates
+                .append_disjoint_sorted_suffix_in1059(suffix)
         } else if changes.iter().all(|(_, group)| group.is_some()) {
             // Rank span bounds density without a secondary index. Only
             // insertion/update-only batches use the same-height upsert.
@@ -1709,17 +2333,22 @@ impl GroupedEntityPostings {
             };
             if dense {
                 let _phase = cfmd_allocator::AllocationPhase::start("b11065_posting_dense_upsert");
-                next.coordinates.upsert_sorted_by1064(&changes, |_, _, group| group.as_ref().unwrap().clone())
+                next.coordinates
+                    .upsert_sorted_by1064(&changes, |_, _, group| group.as_ref().unwrap().clone())
             } else {
                 let _phase = cfmd_allocator::AllocationPhase::start("b11065_posting_sparse_upsert");
-                for (coordinate, group) in changes { next.coordinates.insert(coordinate, group.unwrap()); }
+                for (coordinate, group) in changes {
+                    next.coordinates.insert(coordinate, group.unwrap());
+                }
                 true
             }
         } else {
             let _phase = cfmd_allocator::AllocationPhase::start("b11065_posting_delete_patch");
             next.coordinates.patch_sorted_unique_owned(&changes)
         };
-        if !accepted { return Err(RelQueryError::InconsistentIncrementalDelta); }
+        if !accepted {
+            return Err(RelQueryError::InconsistentIncrementalDelta);
+        }
         Ok(next)
     }
 
@@ -1727,88 +2356,143 @@ impl GroupedEntityPostings {
     /// tuple sort deduplicates nested same-cell refs and cancels opposite
     /// signs before any resident posting edit. No per-cell lookup vector.
     fn advance_borrowed_postings_admitted1688<'a>(
-        &self,old:impl ExactSizeIterator<Item=&'a [Value]>,removed:&[OccurrenceHandle],
-        next:impl ExactSizeIterator<Item=&'a [Value]>,inserted:&[OccurrenceHandle],
-        work:&mut crate::OccurrenceWork1105,
-    )->Result<Self,RelQueryError>{
-        use RelQueryError::{OccurrenceWorkBudgetExceeded1105 as Budget,InconsistentIncrementalDelta as Bad};
-        if old.len()!=removed.len()||next.len()!=inserted.len(){return Err(Bad);}
-        type Coordinate=(usize,kernel_types::EntityId);
-        type Event=(Coordinate,kernel_types::SemanticId,OccurrenceHandle,bool);
-        fn layout<T>(n:usize)->Result<usize,RelQueryError>{std::alloc::Layout::array::<T>(n).map(|l|l.size()).map_err(|_|Budget)}
-        let mut events=Vec::<Event,_>::new_in(MetadataAllocation);
-        for ((row,&handle),insert) in old.zip(removed).map(|p|(p,false)).chain(next.zip(inserted).map(|p|(p,true))){
-            for (column,value) in row.iter().enumerate(){
-                value.try_visit_indexed_entity_nodes1688(&mut |identity|{
+        &self,
+        old: impl ExactSizeIterator<Item = &'a [Value]>,
+        removed: &[OccurrenceHandle],
+        next: impl ExactSizeIterator<Item = &'a [Value]>,
+        inserted: &[OccurrenceHandle],
+        work: &mut crate::OccurrenceWork1105,
+    ) -> Result<Self, RelQueryError> {
+        use RelQueryError::{
+            InconsistentIncrementalDelta as Bad, OccurrenceWorkBudgetExceeded1105 as Budget,
+        };
+        if old.len() != removed.len() || next.len() != inserted.len() {
+            return Err(Bad);
+        }
+        type Coordinate = (usize, kernel_types::EntityId);
+        type Event = (Coordinate, kernel_types::SemanticId, OccurrenceHandle, bool);
+        fn layout<T>(n: usize) -> Result<usize, RelQueryError> {
+            std::alloc::Layout::array::<T>(n)
+                .map(|l| l.size())
+                .map_err(|_| Budget)
+        }
+        let mut events = Vec::<Event, _>::new_in(MetadataAllocation);
+        for ((row, &handle), insert) in old
+            .zip(removed)
+            .map(|p| (p, false))
+            .chain(next.zip(inserted).map(|p| (p, true)))
+        {
+            for (column, value) in row.iter().enumerate() {
+                value.try_visit_indexed_entity_nodes1688(&mut |identity| {
                     work.charge(1)?;
-                    let Some((ty,id))=identity else{return Ok::<_,RelQueryError>(());};
-                    if events.len()==events.capacity(){
-                        let old=events.capacity();
-                        let new=old.checked_mul(2).ok_or(Budget)?.max(4);
+                    let Some((ty, id)) = identity else {
+                        return Ok::<_, RelQueryError>(());
+                    };
+                    if events.len() == events.capacity() {
+                        let old = events.capacity();
+                        let new = old.checked_mul(2).ok_or(Budget)?.max(4);
                         work.reserve_plan_layout1253(layout::<Event>(new)?)?;
-                        events.try_reserve_exact(new-old).map_err(|_|Budget)?;
+                        events.try_reserve_exact(new - old).map_err(|_| Budget)?;
                         work.release_plan_layout1253(layout::<Event>(old)?);
                     }
-                    events.push(((column,id),ty,handle,insert));
+                    events.push(((column, id), ty, handle, insert));
                     Ok(())
                 })?;
             }
         }
-        if events.is_empty(){return Ok(self.clone());}
-        kernel_semantics::checked_canonical_sort1307(&mut events,|a,b|{
-            work.charge(1)?;Ok::<_,RelQueryError>(a.cmp(b))
-        })?;
-        let n=events.len();
-        let mut cursor=0;
-        for i in 0..n{
+        if events.is_empty() {
+            return Ok(self.clone());
+        }
+        kernel_semantics::checked_canonical_sort1307(&mut events, |a, b| {
             work.charge(1)?;
-            if i==0||events[i]!=events[cursor-1]{
-                events[cursor]=events[i];cursor+=1;
+            Ok::<_, RelQueryError>(a.cmp(b))
+        })?;
+        let n = events.len();
+        let mut cursor = 0;
+        for i in 0..n {
+            work.charge(1)?;
+            if i == 0 || events[i] != events[cursor - 1] {
+                events[cursor] = events[i];
+                cursor += 1;
             }
         }
         events.truncate(cursor);
-        let same_coordinate=|a:&Event,b:&Event|a.0==b.0;
-        let same_type=|a:&Event,b:&Event|a.1==b.1;
-        let same_handle=|a:&Event,b:&Event|a.2==b.2;
-        let memory=layout::<Event>(events.capacity())?;
-        let limit=events.chunk_by(same_coordinate).flat_map(|group|group.chunk_by(same_type)).map(|group|group.len()).max().ok_or(Bad)?;
-        let scratch=layout::<OccurrenceHandle>(limit)?.checked_mul(2).ok_or(Budget)?;
+        let same_coordinate = |a: &Event, b: &Event| a.0 == b.0;
+        let same_type = |a: &Event, b: &Event| a.1 == b.1;
+        let same_handle = |a: &Event, b: &Event| a.2 == b.2;
+        let memory = layout::<Event>(events.capacity())?;
+        let limit = events
+            .chunk_by(same_coordinate)
+            .flat_map(|group| group.chunk_by(same_type))
+            .map(|group| group.len())
+            .max()
+            .ok_or(Bad)?;
+        let scratch = layout::<OccurrenceHandle>(limit)?
+            .checked_mul(2)
+            .ok_or(Budget)?;
         work.reserve_plan_layout1253(scratch)?;
-        let mut retire=Vec::with_capacity_in(limit,MetadataAllocation);
-        let mut birth=Vec::with_capacity_in(limit,MetadataAllocation);
-        let mut result=self.clone();
-        for coordinate in events.chunk_by(same_coordinate){
-            let key=coordinate[0].0;
-            let mut group=self.coordinates.try_get_by1276(|candidate|{
-                work.charge(1)?;Ok::<_,RelQueryError>(candidate.cmp(&key))
-            })?.map(|(_,group)|group.clone()).unwrap_or_default();
-            let mut changed=false;
-            for ty in coordinate.chunk_by(same_type){
-                retire.clear();birth.clear();
-                let mut bucket=group.types.get(&ty[0].1).cloned().unwrap_or_else(OccurrenceBucket::empty);
-                for signed in ty.chunk_by(same_handle){
+        let mut retire = Vec::with_capacity_in(limit, MetadataAllocation);
+        let mut birth = Vec::with_capacity_in(limit, MetadataAllocation);
+        let mut result = self.clone();
+        for coordinate in events.chunk_by(same_coordinate) {
+            let key = coordinate[0].0;
+            let mut group = self
+                .coordinates
+                .try_get_by1276(|candidate| {
                     work.charge(1)?;
-                    let h=signed[0].2;
-                    match signed{
-                        [both0,both1] if !both0.3&&both1.3=>{
-                            if !bucket.contains_sorted1056(h){return Err(Bad);}
+                    Ok::<_, RelQueryError>(candidate.cmp(&key))
+                })?
+                .map(|(_, group)| group.clone())
+                .unwrap_or_default();
+            let mut changed = false;
+            for ty in coordinate.chunk_by(same_type) {
+                retire.clear();
+                birth.clear();
+                let mut bucket = group
+                    .types
+                    .get(&ty[0].1)
+                    .cloned()
+                    .unwrap_or_else(OccurrenceBucket::empty);
+                for signed in ty.chunk_by(same_handle) {
+                    work.charge(1)?;
+                    let h = signed[0].2;
+                    match signed {
+                        [both0, both1] if !both0.3 && both1.3 => {
+                            if !bucket.contains_sorted1056(h) {
+                                return Err(Bad);
+                            }
                         }
-                        [event] if event.3=>birth.push(h),
-                        [..] if signed.len()==1=>retire.push(h),
-                        _=>return Err(Bad),
+                        [event] if event.3 => birth.push(h),
+                        [..] if signed.len() == 1 => retire.push(h),
+                        _ => return Err(Bad),
                     }
                 }
-                if retire.is_empty()&&birth.is_empty(){continue;}
-                changed=true;
-                bucket.edit_class_members_admitted1682(&retire,false,work)?;
-                bucket.edit_class_members_admitted1682(&birth,true,work)?;
-                group.types.edit_admitted1689(ty[0].1,(!bucket.is_empty()).then_some(bucket),work)?;
+                if retire.is_empty() && birth.is_empty() {
+                    continue;
+                }
+                changed = true;
+                bucket.edit_class_members_admitted1682(&retire, false, work)?;
+                bucket.edit_class_members_admitted1682(&birth, true, work)?;
+                group.types.edit_admitted1689(
+                    ty[0].1,
+                    (!bucket.is_empty()).then_some(bucket),
+                    work,
+                )?;
             }
-            if !changed{continue;}
-            work.edit_explicit_index1666(&mut result.coordinates,coordinate[0].0,
-                (!group.types.is_empty()).then_some(group),|a,b,w|{w.charge(1)?;Ok(a.cmp(b))})?;
+            if !changed {
+                continue;
+            }
+            work.edit_explicit_index1666(
+                &mut result.coordinates,
+                coordinate[0].0,
+                (!group.types.is_empty()).then_some(group),
+                |a, b, w| {
+                    w.charge(1)?;
+                    Ok(a.cmp(b))
+                },
+            )?;
         }
-        drop((events,retire,birth));
+        drop((events, retire, birth));
         work.release_plan_layout1253(memory.checked_add(scratch).ok_or(Budget)?);
         Ok(result)
     }
@@ -1855,9 +2539,15 @@ pub struct RelationBaseContent {
 }
 
 impl kernel_model::NativeRelationOrder1117 for RelationBaseContent {
-    fn len(&self) -> usize { self.ordered_occurrences.len() }
-    fn handle_at(&self, rank: usize) -> Option<kernel_types::StableRowHandle> { self.ordered_occurrences.handle_at_rank(rank) }
-    fn rank_of(&self, handle: kernel_types::StableRowHandle) -> Option<usize> { self.ordered_occurrences.rank_of(&handle) }
+    fn len(&self) -> usize {
+        self.ordered_occurrences.len()
+    }
+    fn handle_at(&self, rank: usize) -> Option<kernel_types::StableRowHandle> {
+        self.ordered_occurrences.handle_at_rank(rank)
+    }
+    fn rank_of(&self, handle: kernel_types::StableRowHandle) -> Option<usize> {
+        self.ordered_occurrences.rank_of(&handle)
+    }
 }
 
 impl RelationBaseWitness {
@@ -1991,11 +2681,23 @@ impl RelationSupportWitness {
             }
         }
         match self {
-            Self::Current(witness) => historical_gamma_support::CompactHistoricalGammaSupport::project(witness)
-                .rewind_exact_rows(source_revision, forward_inserted, forward_removed, result_type),
+            Self::Current(witness) => {
+                historical_gamma_support::CompactHistoricalGammaSupport::project(witness)
+                    .rewind_exact_rows(
+                        source_revision,
+                        forward_inserted,
+                        forward_removed,
+                        result_type,
+                    )
+            }
             Self::Historical(witness) => witness.rewind_exact_rows(
-                source_revision, forward_inserted, forward_removed, result_type),
-        }.map(Self::Historical)
+                source_revision,
+                forward_inserted,
+                forward_removed,
+                result_type,
+            ),
+        }
+        .map(Self::Historical)
     }
 
     /// Historical multiplicity only; this is never an occurrence authority.
@@ -2089,19 +2791,29 @@ impl RelationBaseMixedAdvance652 {
     }
 
     #[must_use]
-    pub fn successor(&self) -> &RelationBaseWitness { &self.successor }
+    pub fn successor(&self) -> &RelationBaseWitness {
+        &self.successor
+    }
 
     #[must_use]
-    pub fn created_handles(&self) -> &[OccurrenceHandle] { &self.created_handles }
+    pub fn created_handles(&self) -> &[OccurrenceHandle] {
+        &self.created_handles
+    }
 
     #[must_use]
-    pub fn removed(&self) -> &[(OccurrenceHandle, Row)] { &self.removed }
+    pub fn removed(&self) -> &[(OccurrenceHandle, Row)] {
+        &self.removed
+    }
 
     #[must_use]
-    pub fn updated(&self) -> &[(OccurrenceHandle, Row, Row)] { &self.updated }
+    pub fn updated(&self) -> &[(OccurrenceHandle, Row, Row)] {
+        &self.updated
+    }
 
     #[must_use]
-    pub fn created(&self) -> &[Row] { &self.created }
+    pub fn created(&self) -> &[Row] {
+        &self.created
+    }
 }
 
 impl RelationBaseUpdateAdvance644 {
@@ -2200,7 +2912,7 @@ impl RelationWitnessStorageStats {
 pub struct RelationWitnessStorageProbe {
     occurrence_map: CanonicalClassPagesProbe,
     ordered_map: OrderedOccurrencePagesProbe,
-    bucket_vectors:Vec<NativeHandleProbe1682>,
+    bucket_vectors: Vec<NativeHandleProbe1682>,
 }
 
 impl RelationWitnessStorageProbe {
@@ -2276,7 +2988,9 @@ impl ClassOccurrenceAction {
                     .ok_or(RelQueryError::DerivedIdentityExhausted)?;
                 Ok(previous)
             }
-            ClassRemoval::ExactOne(_) | ClassRemoval::Exact(_) => Err(RelQueryError::InconsistentIncrementalDelta),
+            ClassRemoval::ExactOne(_) | ClassRemoval::Exact(_) => {
+                Err(RelQueryError::InconsistentIncrementalDelta)
+            }
         }
     }
 
@@ -2284,11 +2998,15 @@ impl ClassOccurrenceAction {
         match &mut self.removal {
             ClassRemoval::FifoPrefix(0) => self.removal = ClassRemoval::ExactOne(handle),
             ClassRemoval::ExactOne(previous) => {
-                if *previous == handle { return Err(RelQueryError::InconsistentIncrementalDelta); }
+                if *previous == handle {
+                    return Err(RelQueryError::InconsistentIncrementalDelta);
+                }
                 self.removal = ClassRemoval::Exact(BTreeSet::from([*previous, handle]));
             }
             ClassRemoval::Exact(handles) => {
-                if !handles.insert(handle) { return Err(RelQueryError::InconsistentIncrementalDelta); }
+                if !handles.insert(handle) {
+                    return Err(RelQueryError::InconsistentIncrementalDelta);
+                }
             }
             ClassRemoval::FifoPrefix(_) => return Err(RelQueryError::InconsistentIncrementalDelta),
         }
@@ -2301,20 +3019,30 @@ impl ClassOccurrenceAction {
         set_semantics: bool,
     ) -> Result<Option<OccurrenceBucket>, RelQueryError> {
         let mut bucket = source.cloned().unwrap_or_else(OccurrenceBucket::empty);
-        if !bucket.is_ordered1103() { return Err(RelQueryError::InconsistentIncrementalDelta); }
+        if !bucket.is_ordered1103() {
+            return Err(RelQueryError::InconsistentIncrementalDelta);
+        }
         match &self.removal {
             ClassRemoval::FifoPrefix(count) => {
-                if *count > bucket.len() { return Err(RelQueryError::InconsistentIncrementalDelta); }
+                if *count > bucket.len() {
+                    return Err(RelQueryError::InconsistentIncrementalDelta);
+                }
                 bucket.drop_prefix(*count);
             }
             ClassRemoval::ExactOne(handle) => {
-                if !bucket.remove_handle(*handle) { return Err(RelQueryError::InconsistentIncrementalDelta); }
+                if !bucket.remove_handle(*handle) {
+                    return Err(RelQueryError::InconsistentIncrementalDelta);
+                }
             }
             ClassRemoval::Exact(handles) => {
-                if handles.len() > bucket.len() { return Err(RelQueryError::InconsistentIncrementalDelta); }
+                if handles.len() > bucket.len() {
+                    return Err(RelQueryError::InconsistentIncrementalDelta);
+                }
                 let mut removed = Vec::with_capacity_in(handles.len(), MetadataAllocation);
                 removed.extend(handles.iter().copied());
-                if !bucket.remove_sorted1103(&removed) { return Err(RelQueryError::InconsistentIncrementalDelta); }
+                if !bucket.remove_sorted1103(&removed) {
+                    return Err(RelQueryError::InconsistentIncrementalDelta);
+                }
             }
         }
         if set_semantics && bucket.len() + self.append.len() > 1 {
@@ -2404,7 +3132,9 @@ impl RelationBaseWitness {
                 {
                     return Ok(false);
                 }
-                if !posting_audit.check_value(column, value, *handle) { return Ok(false); }
+                if !posting_audit.check_value(column, value, *handle) {
+                    return Ok(false);
+                }
             }
             count += 1;
         }
@@ -2440,100 +3170,200 @@ impl RelationBaseWitness {
                 previous = Some(handle);
             }
         }
-        if !posting_audit.finish() { return Ok(false); }
+        if !posting_audit.finish() {
+            return Ok(false);
+        }
         Ok(true)
     }
 
     /// True only when logical order is represented independently of identity.
-    pub fn has_explicit_occurrence_order1106(&self) -> bool { self.ordered_occurrences.is_explicit1106() }
+    pub fn has_explicit_occurrence_order1106(&self) -> bool {
+        self.ordered_occurrences.is_explicit1106()
+    }
 
     /// Initial private graph admission. Every B1 identity is bound exactly once
     /// to an immutable structural order key. No raw rows are retained here.
-    pub fn bind_private_graph_order1106(mut self, entries: impl IntoIterator<Item=(OccurrenceHandle,crate::RetainedOrder1295)>) -> Result<Self,RelQueryError> {
-        if !Arc::make_mut(&mut self.content).ordered_occurrences.query_order1106(entries){return Err(RelQueryError::InconsistentIncrementalDelta);}
-        self.authority=Arc::new(()); Ok(self)
+    pub fn bind_private_graph_order1106(
+        mut self,
+        entries: impl IntoIterator<Item = (OccurrenceHandle, crate::RetainedOrder1295)>,
+    ) -> Result<Self, RelQueryError> {
+        if !Arc::make_mut(&mut self.content)
+            .ordered_occurrences
+            .query_order1106(entries)
+        {
+            return Err(RelQueryError::InconsistentIncrementalDelta);
+        }
+        self.authority = Arc::new(());
+        Ok(self)
     }
 
-    pub fn bind_private_graph_order_admitted1664<I>(mut self,entries:impl Fn()->I,work:&mut crate::OccurrenceWork1105)
-        ->Result<Self,RelQueryError> where I:Iterator<Item=(OccurrenceHandle,crate::RetainedOrder1295)>{
-        Arc::make_mut(&mut self.content).ordered_occurrences.query_order_admitted1664(entries,work)?;
-        self.authority=Arc::new(());Ok(self)
+    pub fn bind_private_graph_order_admitted1664<I>(
+        mut self,
+        entries: impl Fn() -> I,
+        work: &mut crate::OccurrenceWork1105,
+    ) -> Result<Self, RelQueryError>
+    where
+        I: Iterator<Item = (OccurrenceHandle, crate::RetainedOrder1295)>,
+    {
+        Arc::make_mut(&mut self.content)
+            .ordered_occurrences
+            .query_order_admitted1664(entries, work)?;
+        self.authority = Arc::new(());
+        Ok(self)
     }
 
     /// Cold admission of an independently supplied physical FIFO order.
     /// The unordered identity builder is deliberately not an order certificate.
-    pub fn admit_recovered_order1106(mut self, handles:&[OccurrenceHandle]) -> Result<Self,RelQueryError> {
-        if !Arc::make_mut(&mut self.content).ordered_occurrences.recovered_order1106(handles){return Err(RelQueryError::InconsistentIncrementalDelta);}
-        self.authority=Arc::new(()); Ok(self)
+    pub fn admit_recovered_order1106(
+        mut self,
+        handles: &[OccurrenceHandle],
+    ) -> Result<Self, RelQueryError> {
+        if !Arc::make_mut(&mut self.content)
+            .ordered_occurrences
+            .recovered_order1106(handles)
+        {
+            return Err(RelQueryError::InconsistentIncrementalDelta);
+        }
+        self.authority = Arc::new(());
+        Ok(self)
     }
-
 
     pub fn admit_recovered_cold_order1351(
-        mut self,handles:&[OccurrenceHandle],work:&mut crate::OccurrenceWork1105,
-    )->Result<Self,RelQueryError>{
-        Arc::make_mut(&mut self.content).ordered_occurrences.recovered_order_cold1351(handles,work)?;
-        self.authority=Arc::new(());Ok(self)
+        mut self,
+        handles: &[OccurrenceHandle],
+        work: &mut crate::OccurrenceWork1105,
+    ) -> Result<Self, RelQueryError> {
+        Arc::make_mut(&mut self.content)
+            .ordered_occurrences
+            .recovered_order_cold1351(handles, work)?;
+        self.authority = Arc::new(());
+        Ok(self)
     }
     pub fn inherit_source_order1109(mut self, source: &Self) -> Result<Self, RelQueryError> {
-        if !Arc::make_mut(&mut self.content).ordered_occurrences.inherit_source_order1109(&source.ordered_occurrences) {
+        if !Arc::make_mut(&mut self.content)
+            .ordered_occurrences
+            .inherit_source_order1109(&source.ordered_occurrences)
+        {
             return Err(RelQueryError::InconsistentIncrementalDelta);
         }
         self.authority = Arc::new(());
         Ok(self)
     }
 
-    pub fn restore_source_birth_order1109(mut self, source: &Self, births: &[OccurrenceHandle]) -> Result<Self, RelQueryError> {
-        if !Arc::make_mut(&mut self.content).ordered_occurrences.restore_source_birth_order1109(
-            &source.ordered_occurrences, births, source.next_occurrence_slot) {
+    pub fn restore_source_birth_order1109(
+        mut self,
+        source: &Self,
+        births: &[OccurrenceHandle],
+    ) -> Result<Self, RelQueryError> {
+        if !Arc::make_mut(&mut self.content)
+            .ordered_occurrences
+            .restore_source_birth_order1109(
+                &source.ordered_occurrences,
+                births,
+                source.next_occurrence_slot,
+            )
+        {
             return Err(RelQueryError::InconsistentIncrementalDelta);
         }
         self.authority = Arc::new(());
         Ok(self)
     }
 
-    pub fn iter_occurrence_handles_by_identity1109(&self) -> impl Iterator<Item=OccurrenceHandle> + '_ {
-        self.ordered_occurrences.identity_iter1106().map(|(handle, _)| *handle)
+    pub fn iter_occurrence_handles_by_identity1109(
+        &self,
+    ) -> impl Iterator<Item = OccurrenceHandle> + '_ {
+        self.ordered_occurrences
+            .identity_iter1106()
+            .map(|(handle, _)| *handle)
     }
 
     /// Exact edit of the private graph's order metadata after the same B1
     /// identities have been admitted by a raw mixed transition.
     #[doc(hidden)]
-    pub fn private_query_class_index_requested1681(&self,credit:&crate::CoveredPreviewBudget1252)->usize{
-        let mut seen=std::collections::BTreeSet::new();
-        let top=self.occurrences.audit_requested_owners1665(&mut seen,|a|a.0.issued_by1665(credit));
-        let owners=|a:&crate::ReplayBackingAllocation1257|a.0.issued_by1665(credit);
-        let buckets=self.occurrences.values().filter_map(|b|match &b.handles{OccurrenceHandles::Ordered(map)=>Some(map),_=>None})
-            .map(|map|map.audit_requested_owners1665(&mut seen,owners)).sum::<usize>();
-        let mut postings=self.entity_postings.coordinates.audit_requested_owners1665(&mut seen,owners);
-        for group in self.entity_postings.coordinates.values(){
-            if let CompactTypeBuckets::Many(types)=&group.types{
-                postings+=types.audit_requested_owners1665(&mut seen,owners);
+    pub fn private_query_class_index_requested1681(
+        &self,
+        credit: &crate::CoveredPreviewBudget1252,
+    ) -> usize {
+        let mut seen = std::collections::BTreeSet::new();
+        let top = self
+            .occurrences
+            .audit_requested_owners1665(&mut seen, |a| a.0.issued_by1665(credit));
+        let owners = |a: &crate::ReplayBackingAllocation1257| a.0.issued_by1665(credit);
+        let buckets = self
+            .occurrences
+            .values()
+            .filter_map(|b| match &b.handles {
+                OccurrenceHandles::Ordered(map) => Some(map),
+                _ => None,
+            })
+            .map(|map| map.audit_requested_owners1665(&mut seen, owners))
+            .sum::<usize>();
+        let mut postings = self
+            .entity_postings
+            .coordinates
+            .audit_requested_owners1665(&mut seen, owners);
+        for group in self.entity_postings.coordinates.values() {
+            if let CompactTypeBuckets::Many(types) = &group.types {
+                postings += types.audit_requested_owners1665(&mut seen, owners);
             }
-            for bucket in group.types.values(){
-                if let OccurrenceHandles::Ordered(map)=&bucket.handles{postings+=map.audit_requested_owners1665(&mut seen,owners);}
+            for bucket in group.types.values() {
+                if let OccurrenceHandles::Ordered(map) = &bucket.handles {
+                    postings += map.audit_requested_owners1665(&mut seen, owners);
+                }
             }
         }
-        top+buckets+postings+self.ordered_occurrences.identity_observed_layout1683(credit)
+        top + buckets
+            + postings
+            + self
+                .ordered_occurrences
+                .identity_observed_layout1683(credit)
     }
     #[doc(hidden)]
-    pub fn private_query_order_index_requested1671(&self,credit:&crate::CoveredPreviewBudget1252)->usize{
-        self.ordered_occurrences.query_order_index_requested1671(credit)
+    pub fn private_query_order_index_requested1671(
+        &self,
+        credit: &crate::CoveredPreviewBudget1252,
+    ) -> usize {
+        self.ordered_occurrences
+            .query_order_index_requested1671(credit)
     }
     #[doc(hidden)]
-    pub fn private_query_order_resident_layout1311(&self,target:&crate::CoveredPreviewBudget1252)->usize{
-        self.ordered_occurrences.query_order_resident_layout1311(target)
+    pub fn private_query_order_resident_layout1311(
+        &self,
+        target: &crate::CoveredPreviewBudget1252,
+    ) -> usize {
+        self.ordered_occurrences
+            .query_order_resident_layout1311(target)
     }
-    pub fn patch_private_graph_order1106(mut self, edits:&[(OccurrenceHandle,crate::RetainedOrder1295)]) -> Result<Self,RelQueryError>{
-        if edits.is_empty(){return Ok(self);}
-        if !Arc::make_mut(&mut self.content).ordered_occurrences.patch_query_order1106(edits){return Err(RelQueryError::InconsistentIncrementalDelta);}
-        self.authority=Arc::new(());Ok(self)
+    pub fn patch_private_graph_order1106(
+        mut self,
+        edits: &[(OccurrenceHandle, crate::RetainedOrder1295)],
+    ) -> Result<Self, RelQueryError> {
+        if edits.is_empty() {
+            return Ok(self);
+        }
+        if !Arc::make_mut(&mut self.content)
+            .ordered_occurrences
+            .patch_query_order1106(edits)
+        {
+            return Err(RelQueryError::InconsistentIncrementalDelta);
+        }
+        self.authority = Arc::new(());
+        Ok(self)
     }
 
-    pub fn patch_private_graph_order_admitted1666(mut self,edits:&[(OccurrenceHandle,crate::RetainedOrder1295)],work:&mut crate::OccurrenceWork1105)
-        ->Result<Self,RelQueryError>{
-        if edits.is_empty(){return Ok(self);}
-        Arc::make_mut(&mut self.content).ordered_occurrences.patch_query_order_admitted1666(edits,work)?;
-        self.authority=Arc::new(());Ok(self)
+    pub fn patch_private_graph_order_admitted1666(
+        mut self,
+        edits: &[(OccurrenceHandle, crate::RetainedOrder1295)],
+        work: &mut crate::OccurrenceWork1105,
+    ) -> Result<Self, RelQueryError> {
+        if edits.is_empty() {
+            return Ok(self);
+        }
+        Arc::make_mut(&mut self.content)
+            .ordered_occurrences
+            .patch_query_order_admitted1666(edits, work)?;
+        self.authority = Arc::new(());
+        Ok(self)
     }
 
     /// Exact physical occurrence handles in logical row order.
@@ -2582,7 +3412,13 @@ impl RelationBaseWitness {
     pub fn visit_exhaustive_gamma_page_ranges_in1055<E: From<RelQueryError>>(
         &self,
         page_capacity: usize,
-        visitor: &mut dyn FnMut(&[kernel_semantics::CanonicalEqKey], usize, usize, usize, &[OccurrenceHandle]) -> Result<(), E>,
+        visitor: &mut dyn FnMut(
+            &[kernel_semantics::CanonicalEqKey],
+            usize,
+            usize,
+            usize,
+            &[OccurrenceHandle],
+        ) -> Result<(), E>,
         allocator: impl std::alloc::Allocator,
     ) -> Result<GammaPagePartitionEvidence, E> {
         if !(1..=256).contains(&page_capacity) {
@@ -2665,38 +3501,68 @@ impl RelationBaseWitness {
     /// The cold source seal needs the exact Γ partition proof, not a
     /// materialized emission page. Examine every identity/class/rank in the
     /// original roots with typed key comparisons and no scratch roster.
-    pub fn certify_cold_gamma_partition1398(&self,work:&mut crate::OccurrenceWork1105)->Result<(),RelQueryError>{
-        let bad=||RelQueryError::InvalidRevisionTransition;
-        let mut last_slot=None;
-        for (handle,_) in self.ordered_occurrences.identity_iter1106(){
-            if last_slot.is_some_and(|last|last>=handle.slot)||handle.slot>=self.next_occurrence_slot{return Err(bad());}
-            last_slot=Some(handle.slot);
-        }
-        let set=matches!(self.result_type.semantics,kernel_schema::RelationSemantics::Set{..});
-        let mut last_class:Option<&CanonicalRowKey>=None;
-        let mut lookup=OrderedHandleLookupCursor::new();
-        let mut total=0usize;
-        for (key,bucket) in &self.occurrences{
-            if bucket.is_empty()||set&&bucket.len()!=1{return Err(bad());}
-            if let Some(prior)=last_class{
-                if !work.compare_cold_gamma_cells1364(prior.as_slice(),key.as_slice())?.is_lt(){return Err(bad());}
+    pub fn certify_cold_gamma_partition1398(
+        &self,
+        work: &mut crate::OccurrenceWork1105,
+    ) -> Result<(), RelQueryError> {
+        let bad = || RelQueryError::InvalidRevisionTransition;
+        let mut last_slot = None;
+        for (handle, _) in self.ordered_occurrences.identity_iter1106() {
+            if last_slot.is_some_and(|last| last >= handle.slot)
+                || handle.slot >= self.next_occurrence_slot
+            {
+                return Err(bad());
             }
-            last_class=Some(key);
-            let mut last_handle=None;
-            let mut class_count=0usize;
-            for handle in bucket{
-                if last_handle.is_some_and(|last:&OccurrenceHandle|last>=handle){return Err(bad());}
-                let admitted=self.ordered_occurrences.get_with_cursor(handle,&mut lookup).ok_or_else(bad)?;
-                if !admitted.ptr_eq(key)&&!work.compare_cold_gamma_cells1364(admitted.as_slice(),key.as_slice())?.is_eq(){
+            last_slot = Some(handle.slot);
+        }
+        let set = matches!(
+            self.result_type.semantics,
+            kernel_schema::RelationSemantics::Set { .. }
+        );
+        let mut last_class: Option<&CanonicalRowKey> = None;
+        let mut lookup = OrderedHandleLookupCursor::new();
+        let mut total = 0usize;
+        for (key, bucket) in &self.occurrences {
+            if bucket.is_empty() || set && bucket.len() != 1 {
+                return Err(bad());
+            }
+            if let Some(prior) = last_class {
+                if !work
+                    .compare_cold_gamma_cells1364(prior.as_slice(), key.as_slice())?
+                    .is_lt()
+                {
                     return Err(bad());
                 }
-                last_handle=Some(handle);
-                class_count=class_count.checked_add(1).ok_or_else(bad)?;
             }
-            if class_count!=bucket.len(){return Err(bad());}
-            total=total.checked_add(class_count).ok_or_else(bad)?;
+            last_class = Some(key);
+            let mut last_handle = None;
+            let mut class_count = 0usize;
+            for handle in bucket {
+                if last_handle.is_some_and(|last: &OccurrenceHandle| last >= handle) {
+                    return Err(bad());
+                }
+                let admitted = self
+                    .ordered_occurrences
+                    .get_with_cursor(handle, &mut lookup)
+                    .ok_or_else(bad)?;
+                if !admitted.ptr_eq(key)
+                    && !work
+                        .compare_cold_gamma_cells1364(admitted.as_slice(), key.as_slice())?
+                        .is_eq()
+                {
+                    return Err(bad());
+                }
+                last_handle = Some(handle);
+                class_count = class_count.checked_add(1).ok_or_else(bad)?;
+            }
+            if class_count != bucket.len() {
+                return Err(bad());
+            }
+            total = total.checked_add(class_count).ok_or_else(bad)?;
         }
-        if total!=self.ordered_occurrences.len(){return Err(bad());}
+        if total != self.ordered_occurrences.len() {
+            return Err(bad());
+        }
         Ok(())
     }
 
@@ -2717,8 +3583,11 @@ impl RelationBaseWitness {
         {
             return Ok(false);
         }
-        for (((value, ty), equivalence), canonical) in row.iter()
-            .zip(&self.result_type.columns).zip(&self.canonicalizers).zip(expected.iter())
+        for (((value, ty), equivalence), canonical) in row
+            .iter()
+            .zip(&self.result_type.columns)
+            .zip(&self.canonicalizers)
+            .zip(expected.iter())
         {
             if !value_shape_matches_type(value, ty)
                 || !equivalence.matches_canonical_key(value, canonical)?
@@ -2729,12 +3598,30 @@ impl RelationBaseWitness {
         Ok(true)
     }
 
-    pub fn certifies_cold_physical_gamma1399(&self,handle:OccurrenceHandle,row:&[Value],work:&mut crate::OccurrenceWork1105)
-        ->Result<bool,RelQueryError>{
-        let Some(expected)=self.ordered_occurrences.get(&handle)else{return Ok(false);};
-        if row.len()!=self.canonicalizers.len()||row.len()!=self.result_type.columns.len()||row.len()!=expected.len(){return Ok(false);}
-        for (((value,ty),equivalence),canonical) in row.iter().zip(&self.result_type.columns).zip(&self.canonicalizers).zip(expected.iter()){
-            if !work.validate_cold_gamma_type1433(value,ty)?||!work.matches_cold_physical_gamma1399(equivalence,value,canonical)?{
+    pub fn certifies_cold_physical_gamma1399(
+        &self,
+        handle: OccurrenceHandle,
+        row: &[Value],
+        work: &mut crate::OccurrenceWork1105,
+    ) -> Result<bool, RelQueryError> {
+        let Some(expected) = self.ordered_occurrences.get(&handle) else {
+            return Ok(false);
+        };
+        if row.len() != self.canonicalizers.len()
+            || row.len() != self.result_type.columns.len()
+            || row.len() != expected.len()
+        {
+            return Ok(false);
+        }
+        for (((value, ty), equivalence), canonical) in row
+            .iter()
+            .zip(&self.result_type.columns)
+            .zip(&self.canonicalizers)
+            .zip(expected.iter())
+        {
+            if !work.validate_cold_gamma_type1433(value, ty)?
+                || !work.matches_cold_physical_gamma1399(equivalence, value, canonical)?
+            {
                 return Ok(false);
             }
         }
@@ -2743,13 +3630,22 @@ impl RelationBaseWitness {
 
     /// Check an edited row against its source-issued B1 class and postings.
     pub fn certifies_source_live_row1056(
-        &self, handle: OccurrenceHandle, row: &[Value],
+        &self,
+        handle: OccurrenceHandle,
+        row: &[Value],
     ) -> Result<bool, RelQueryError> {
-        let Some(key) = self.ordered_occurrences.get(&handle) else { return Ok(false); };
-        let Some(bucket) = self.occurrences.get(key) else { return Ok(false); };
+        let Some(key) = self.ordered_occurrences.get(&handle) else {
+            return Ok(false);
+        };
+        let Some(bucket) = self.occurrences.get(key) else {
+            return Ok(false);
+        };
         Ok(handle.slot < self.next_occurrence_slot
             && bucket.contains_sorted1056(handle)
-            && (!matches!(self.result_type.semantics, kernel_schema::RelationSemantics::Set { .. }) || bucket.len() == 1)
+            && (!matches!(
+                self.result_type.semantics,
+                kernel_schema::RelationSemantics::Set { .. }
+            ) || bucket.len() == 1)
             && self.certifies_physical_row_for_handle(handle, row)?
             && self.certifies_typed_scalar_postings_for_row1054(handle, row))
     }
@@ -2761,7 +3657,10 @@ impl RelationBaseWitness {
         &self,
         edits: impl Iterator<Item = (OccurrenceHandle, Option<&'a [Value]>)>,
     ) -> Result<bool, RelQueryError> {
-        if !matches!(self.result_type.semantics, kernel_schema::RelationSemantics::Set { .. }) {
+        if !matches!(
+            self.result_type.semantics,
+            kernel_schema::RelationSemantics::Set { .. }
+        ) {
             return Ok(true);
         }
         // Every admitted Set class has exactly one source occurrence. Use
@@ -2774,19 +3673,30 @@ impl RelationBaseWitness {
         let mut scratch = CanonicalKeyScratch::new(self.canonicalizers.len());
         let mut previous = None;
         for (handle, row) in edits {
-            if previous.is_some_and(|h| h >= handle) || handle.generation != 0 { return Ok(false); }
+            if previous.is_some_and(|h| h >= handle) || handle.generation != 0 {
+                return Ok(false);
+            }
             previous = Some(handle);
             if let Some(key) = self.ordered_occurrences.get(&handle) {
-                let Some(bucket) = self.occurrences.get(key) else { return Ok(false); };
-                if bucket.len() != 1 || !bucket.contains_sorted1056(handle) { return Ok(false); }
+                let Some(bucket) = self.occurrences.get(key) else {
+                    return Ok(false);
+                };
+                if bucket.len() != 1 || !bucket.contains_sorted1056(handle) {
+                    return Ok(false);
+                }
                 events.push((handle, false));
             }
             if let Some(row) = row {
-                if row.len() != self.canonicalizers.len() { return Err(RelQueryError::EquivalenceArityMismatch); }
-                scratch.fill(row.iter().zip(&self.canonicalizers)
-                    .map(|(value, equivalence)| equivalence.canonical_key(value).map_err(Into::into)))?;
+                if row.len() != self.canonicalizers.len() {
+                    return Err(RelQueryError::EquivalenceArityMismatch);
+                }
+                scratch.fill(row.iter().zip(&self.canonicalizers).map(
+                    |(value, equivalence)| equivalence.canonical_key(value).map_err(Into::into),
+                ))?;
                 if let Some(bucket) = self.occurrences.get(scratch.as_slice()) {
-                    if bucket.len() != 1 { return Ok(false); }
+                    if bucket.len() != 1 {
+                        return Ok(false);
+                    }
                     let owner = *bucket.iter().next().expect("one admitted Set occurrence");
                     events.push((owner, true));
                 } else {
@@ -2796,16 +3706,25 @@ impl RelationBaseWitness {
         }
         events.sort_unstable();
         for group in events.chunk_by(|a, b| a.0 == b.0) {
-            let added = group.iter().filter(|(_,add)| *add).count();
+            let added = group.iter().filter(|(_, add)| *add).count();
             let removed = group.len() - added;
-            if 1usize.checked_sub(removed).and_then(|n| n.checked_add(added)).is_none_or(|n| n > 1) {
+            if 1usize
+                .checked_sub(removed)
+                .and_then(|n| n.checked_add(added))
+                .is_none_or(|n| n > 1)
+            {
                 return Ok(false);
             }
         }
         // Offsets are stable across slab growth. Exact lexicographic ordering
         // and equality exclude duplicate absent classes without hashes.
-        absent.sort_unstable_by(|a,b| keys[a.clone()].cmp(&keys[b.clone()]));
-        if absent.windows(2).any(|pair| keys[pair[0].clone()] == keys[pair[1].clone()]) { return Ok(false); }
+        absent.sort_unstable_by(|a, b| keys[a.clone()].cmp(&keys[b.clone()]));
+        if absent
+            .windows(2)
+            .any(|pair| keys[pair[0].clone()] == keys[pair[1].clone()])
+        {
+            return Ok(false);
+        }
         Ok(true)
     }
 
@@ -2817,27 +3736,51 @@ impl RelationBaseWitness {
         row: &[Value],
     ) -> Result<impl Iterator<Item = kernel_types::StableRowHandle> + '_, RelQueryError> {
         let key = self.canonical_key(row)?;
-        let explicit=self.ordered_occurrences.explicit_class_iter1106(&key);
-        let ordinary=if explicit.is_some(){None}else{self.occurrences.get(&key)};
-        Ok(explicit.into_iter().flatten().chain(ordinary.into_iter().flat_map(|bucket|bucket.iter().copied())))
+        let explicit = self.ordered_occurrences.explicit_class_iter1106(&key);
+        let ordinary = if explicit.is_some() {
+            None
+        } else {
+            self.occurrences.get(&key)
+        };
+        Ok(explicit.into_iter().flatten().chain(
+            ordinary
+                .into_iter()
+                .flat_map(|bucket| bucket.iter().copied()),
+        ))
     }
 
-    pub fn canonical_class_key1122(&self, handle: kernel_types::StableRowHandle) -> Option<&CanonicalRowKey> {
+    pub fn canonical_class_key1122(
+        &self,
+        handle: kernel_types::StableRowHandle,
+    ) -> Option<&CanonicalRowKey> {
         self.ordered_occurrences.get(&handle)
     }
 
-    fn class_handle_at_rank1125(&self, key: &CanonicalRowKey, rank: usize) -> Option<OccurrenceHandle> {
+    fn class_handle_at_rank1125(
+        &self,
+        key: &CanonicalRowKey,
+        rank: usize,
+    ) -> Option<OccurrenceHandle> {
         if self.ordered_occurrences.is_explicit1106() {
-            self.ordered_occurrences.explicit_class_handle1106(key, rank)
+            self.ordered_occurrences
+                .explicit_class_handle1106(key, rank)
         } else {
             self.occurrences.get(key)?.get(rank).copied()
         }
     }
 
-    fn class_rank_of_handle1125(&self, key: &CanonicalRowKey, handle: OccurrenceHandle) -> Option<usize> {
-        if self.ordered_occurrences.get(&handle)? != key { return None; }
+    fn class_rank_of_handle1125(
+        &self,
+        key: &CanonicalRowKey,
+        handle: OccurrenceHandle,
+    ) -> Option<usize> {
+        if self.ordered_occurrences.get(&handle)? != key {
+            return None;
+        }
         if self.ordered_occurrences.is_explicit1106() {
-            return self.ordered_occurrences.explicit_class_rank1125(key, handle);
+            return self
+                .ordered_occurrences
+                .explicit_class_rank1125(key, handle);
         }
         match &self.occurrences.get(key)?.handles {
             OccurrenceHandles::Empty => None,
@@ -2847,11 +3790,19 @@ impl RelationBaseWitness {
         }
     }
 
-    pub fn live_gamma_class_handle_at_rank1125(&self, row: &[Value], rank: usize) -> Result<Option<OccurrenceHandle>, RelQueryError> {
+    pub fn live_gamma_class_handle_at_rank1125(
+        &self,
+        row: &[Value],
+        rank: usize,
+    ) -> Result<Option<OccurrenceHandle>, RelQueryError> {
         Ok(self.class_handle_at_rank1125(&self.canonical_key(row)?, rank))
     }
 
-    pub fn live_gamma_class_rank_of_handle1125(&self, row: &[Value], handle: OccurrenceHandle) -> Result<Option<usize>, RelQueryError> {
+    pub fn live_gamma_class_rank_of_handle1125(
+        &self,
+        row: &[Value],
+        handle: OccurrenceHandle,
+    ) -> Result<Option<usize>, RelQueryError> {
         Ok(self.class_rank_of_handle1125(&self.canonical_key(row)?, handle))
     }
 
@@ -2881,18 +3832,26 @@ impl RelationBaseWitness {
         self.ordered_occurrences.rank_of(&handle)
     }
 
-    pub fn logical_position_of_handle_admitted1660(&self,handle:kernel_types::StableRowHandle,work:&mut crate::OccurrenceWork1105)
-        ->Result<Option<usize>,crate::RelQueryError>{
-        self.ordered_occurrences.rank_of_admitted1660(handle,work)
+    pub fn logical_position_of_handle_admitted1660(
+        &self,
+        handle: kernel_types::StableRowHandle,
+        work: &mut crate::OccurrenceWork1105,
+    ) -> Result<Option<usize>, crate::RelQueryError> {
+        self.ordered_occurrences.rank_of_admitted1660(handle, work)
     }
-    pub fn occurrence_handle_at_position_admitted1660(&self,rank:usize,work:&mut crate::OccurrenceWork1105)
-        ->Result<Option<kernel_types::StableRowHandle>,crate::RelQueryError>{
-        self.ordered_occurrences.handle_at_rank_admitted1660(rank,work)
+    pub fn occurrence_handle_at_position_admitted1660(
+        &self,
+        rank: usize,
+        work: &mut crate::OccurrenceWork1105,
+    ) -> Result<Option<kernel_types::StableRowHandle>, crate::RelQueryError> {
+        self.ordered_occurrences
+            .handle_at_rank_admitted1660(rank, work)
     }
 
     /// Exact immutable order pages, not extensional equality or a rank scan.
     pub fn shares_handle_order1098(&self, source: &Self) -> bool {
-        self.ordered_occurrences.shares_root_with(&source.ordered_occurrences)
+        self.ordered_occurrences
+            .shares_root_with(&source.ordered_occurrences)
     }
 
     /// Identity membership without constructing the rank-prefix projection.
@@ -2973,28 +3932,54 @@ impl RelationBaseWitness {
     pub fn certifies_typed_scalar_posting_mass1054(&self) -> bool {
         use kernel_schema::{ScalarType, TypeExpr};
         for (column, ty) in self.result_type.columns.iter().enumerate() {
-            let TypeExpr::Scalar(ScalarType::HistoricalEntityId(kind)) = ty else { continue; };
+            let TypeExpr::Scalar(ScalarType::HistoricalEntityId(kind)) = ty else {
+                continue;
+            };
             let mut mass = 0usize;
             for ((position, _), group) in &self.entity_postings.coordinates {
-                if *position != column { continue; }
-                let Some(bucket) = group.types.get(kind) else { return false; };
-                if group.types.len() != 1 || bucket.is_empty() { return false; }
-                let Some(next) = mass.checked_add(bucket.len()) else { return false; };
+                if *position != column {
+                    continue;
+                }
+                let Some(bucket) = group.types.get(kind) else {
+                    return false;
+                };
+                if group.types.len() != 1 || bucket.is_empty() {
+                    return false;
+                }
+                let Some(next) = mass.checked_add(bucket.len()) else {
+                    return false;
+                };
                 mass = next;
             }
-            if mass != self.occurrence_count() { return false; }
+            if mass != self.occurrence_count() {
+                return false;
+            }
         }
         true
     }
 
-    pub fn certifies_typed_scalar_postings_for_row1054(&self, handle: OccurrenceHandle, row: &[Value]) -> bool {
+    pub fn certifies_typed_scalar_postings_for_row1054(
+        &self,
+        handle: OccurrenceHandle,
+        row: &[Value],
+    ) -> bool {
         use kernel_schema::{ScalarType, TypeExpr};
         for (column, ty) in self.result_type.columns.iter().enumerate() {
-            let TypeExpr::Scalar(ScalarType::HistoricalEntityId(kind)) = ty else { continue; };
-            let Some(Value::HistoricalEntityId { entity_type, id }) = row.get(column) else { return false; };
-            if kind != entity_type { return false; }
-            let Some(bucket) = self.entity_postings.typed(column, *kind, *id) else { return false; };
-            if !bucket.contains_sorted1056(handle) { return false; }
+            let TypeExpr::Scalar(ScalarType::HistoricalEntityId(kind)) = ty else {
+                continue;
+            };
+            let Some(Value::HistoricalEntityId { entity_type, id }) = row.get(column) else {
+                return false;
+            };
+            if kind != entity_type {
+                return false;
+            }
+            let Some(bucket) = self.entity_postings.typed(column, *kind, *id) else {
+                return false;
+            };
+            if !bucket.contains_sorted1056(handle) {
+                return false;
+            }
         }
         true
     }
@@ -3006,8 +3991,10 @@ impl RelationBaseWitness {
         entity_type: kernel_types::SemanticId,
         entity: kernel_types::EntityId,
     ) -> impl Iterator<Item = OccurrenceHandle> + '_ {
-        self.entity_postings.typed(column, entity_type, entity)
-            .into_iter().flat_map(|bucket| bucket.iter().copied())
+        self.entity_postings
+            .typed(column, entity_type, entity)
+            .into_iter()
+            .flat_map(|bucket| bucket.iter().copied())
     }
 
     #[must_use]
@@ -3017,13 +4004,16 @@ impl RelationBaseWitness {
         entity_type: kernel_types::SemanticId,
         entity: kernel_types::EntityId,
     ) -> Vec<usize> {
-        let mut positions=self.entity_postings
+        let mut positions = self
+            .entity_postings
             .typed(column, entity_type, entity)
             .into_iter()
             .flat_map(OccurrenceBucket::iter)
             .filter_map(|handle| self.ordered_occurrences.rank_of(handle))
             .collect::<Vec<_>>();
-        if self.ordered_occurrences.is_explicit1106(){positions.sort_unstable();}
+        if self.ordered_occurrences.is_explicit1106() {
+            positions.sort_unstable();
+        }
         positions
     }
 
@@ -3033,12 +4023,15 @@ impl RelationBaseWitness {
         column: usize,
         entity: kernel_types::EntityId,
     ) -> Vec<usize> {
-        let mut positions=self.entity_postings
+        let mut positions = self
+            .entity_postings
             .handles(column, entity)
             .iter()
             .filter_map(|handle| self.ordered_occurrences.rank_of(handle))
             .collect::<Vec<_>>();
-        if self.ordered_occurrences.is_explicit1106(){positions.sort_unstable();}
+        if self.ordered_occurrences.is_explicit1106() {
+            positions.sort_unstable();
+        }
         positions
     }
 
@@ -3113,12 +4106,19 @@ impl RelationBaseWitness {
             return Err(RelQueryError::InvalidRevisionTransition);
         }
         let target = binding.context();
-        let definition = target.schema.relation(relation).ok_or(RelQueryError::UnknownRelation(relation))?;
-        if definition.columns != result_type.columns || definition.semantics != result_type.semantics {
+        let definition = target
+            .schema
+            .relation(relation)
+            .ok_or(RelQueryError::UnknownRelation(relation))?;
+        if definition.columns != result_type.columns
+            || definition.semantics != result_type.semantics
+        {
             return Err(RelQueryError::TypeMismatch);
         }
         let canonicalizers = Self::compile_canonicalizers(result_type, target, registry)?;
-        if canonicalizers != self.canonicalizers { return Ok(None); }
+        if canonicalizers != self.canonicalizers {
+            return Ok(None);
+        }
         let mut issued = self.clone();
         issued.revision = target_revision;
         issued.relation = relation;
@@ -3239,13 +4239,20 @@ impl RelationBaseWitness {
         let mut ordered = Vec::with_capacity(row_count);
         let mut keyed = Vec::with_capacity(row_count);
         for (slot, key) in seed.canonical_keys_by_row.iter().enumerate() {
-            let handle = OccurrenceHandle { slot, generation: 0 };
+            let handle = OccurrenceHandle {
+                slot,
+                generation: 0,
+            };
             ordered.push((handle, key.clone()));
             keyed.push((key.clone(), handle));
         }
-        let grouped = group_keyed_occurrences(keyed, matches!(
-            self.result_type.semantics, kernel_schema::RelationSemantics::Set { .. }
-        ))?;
+        let grouped = group_keyed_occurrences(
+            keyed,
+            matches!(
+                self.result_type.semantics,
+                kernel_schema::RelationSemantics::Set { .. }
+            ),
+        )?;
         let ordered_occurrences = OrderedOccurrencePages::from_sorted_unique_owned(ordered)
             .ok_or(RelQueryError::InconsistentIncrementalDelta)?;
         let occurrences = from_sorted_class_pages1681(grouped)
@@ -3420,12 +4427,26 @@ impl RelationBaseWitness {
         registry: &kernel_semantics::SemanticRegistry,
         binding: Option<&kernel_semantics::SchemaBinding>,
     ) -> Result<Self, RelQueryError> {
-        Self::build_from_row_visit1071::<RelQueryError>(revision, relation, result_type, context, registry, binding, |consume| {
-            for (slot, row) in rows.iter().enumerate() {
-                consume(OccurrenceHandle { slot, generation: 0 }, row)?;
-            }
-            Ok(())
-        })
+        Self::build_from_row_visit1071::<RelQueryError>(
+            revision,
+            relation,
+            result_type,
+            context,
+            registry,
+            binding,
+            |consume| {
+                for (slot, row) in rows.iter().enumerate() {
+                    consume(
+                        OccurrenceHandle {
+                            slot,
+                            generation: 0,
+                        },
+                        row,
+                    )?;
+                }
+                Ok(())
+            },
+        )
     }
 
     /// Rebuilds the semantic base witness over an already Carrier-owned relation
@@ -3466,10 +4487,20 @@ impl RelationBaseWitness {
         if rows.len() != handles.len() {
             return Err(RelQueryError::InconsistentIncrementalDelta);
         }
-        Self::build_from_row_visit1071::<RelQueryError>(revision, relation, result_type, context, registry, binding, |consume| {
-            for (row, handle) in rows.iter().zip(handles.iter().copied()) { consume(handle, row)?; }
-            Ok(())
-        })
+        Self::build_from_row_visit1071::<RelQueryError>(
+            revision,
+            relation,
+            result_type,
+            context,
+            registry,
+            binding,
+            |consume| {
+                for (row, handle) in rows.iter().zip(handles.iter().copied()) {
+                    consume(handle, row)?;
+                }
+                Ok(())
+            },
+        )
     }
 
     /// Rebuilds a source-relative B1 certificate from exact old raw occurrences
@@ -3489,13 +4520,25 @@ impl RelationBaseWitness {
         binding: Option<&kernel_semantics::SchemaBinding>,
     ) -> Result<Self, RelQueryError> {
         Self::build_with_occurrence_handles_and_schema_binding(
-            revision, relation, rows, handles, result_type, context, registry, binding,
-        )?.admit_recovered_order1106(handles)?.restore_checkpoint_frontier1048(next_occurrence_slot)
+            revision,
+            relation,
+            rows,
+            handles,
+            result_type,
+            context,
+            registry,
+            binding,
+        )?
+        .admit_recovered_order1106(handles)?
+        .restore_checkpoint_frontier1048(next_occurrence_slot)
     }
 
     /// Restore the explicitly persisted B1 frontier on a newly rebuilt witness.
     /// The caller must admit the checkpoint authority independently.
-    pub fn restore_checkpoint_frontier1048(mut self, next_occurrence_slot: usize) -> Result<Self, RelQueryError> {
+    pub fn restore_checkpoint_frontier1048(
+        mut self,
+        next_occurrence_slot: usize,
+    ) -> Result<Self, RelQueryError> {
         if next_occurrence_slot < self.next_occurrence_slot {
             return Err(RelQueryError::InconsistentIncrementalDelta);
         }
@@ -3519,10 +4562,16 @@ impl RelationBaseWitness {
         binding: Option<&kernel_semantics::SchemaBinding>,
     ) -> Result<Self, RelQueryError> {
         Self::build_from_row_visit1071::<RelQueryError>(
-            revision, relation, result_type, context, registry, binding,
+            revision,
+            relation,
+            result_type,
+            context,
+            registry,
+            binding,
             |consume| {
                 for (rank, row) in rows.enumerate() {
-                    let handle = handle_at(rank).ok_or(RelQueryError::InconsistentIncrementalDelta)?;
+                    let handle =
+                        handle_at(rank).ok_or(RelQueryError::InconsistentIncrementalDelta)?;
                     consume(handle, row)?;
                 }
                 Ok(())
@@ -3538,64 +4587,124 @@ impl RelationBaseWitness {
         context: &kernel_schema::SemanticContext,
         registry: &kernel_semantics::SemanticRegistry,
         binding: Option<&kernel_semantics::SchemaBinding>,
-        visit: impl FnOnce(&mut dyn FnMut(kernel_types::StableRowHandle, &[Value]) -> Result<(), E>) -> Result<(), E>,
+        visit: impl FnOnce(
+            &mut dyn FnMut(kernel_types::StableRowHandle, &[Value]) -> Result<(), E>,
+        ) -> Result<(), E>,
     ) -> Result<Self, E> {
-        Self::build_from_row_visit_cold_optional1353(revision,relation,result_type,context,registry,binding,None,visit)
+        Self::build_from_row_visit_cold_optional1353(
+            revision,
+            relation,
+            result_type,
+            context,
+            registry,
+            binding,
+            None,
+            visit,
+        )
     }
 
     /// The physical cold Query already verified the independently sourced
     /// output extent and row/handle FIFO; meter its B1 posting owner here.
-    pub fn build_from_verified_cold_row_visit1353<E:From<RelQueryError>>(
-        revision:kernel_types::RevisionId, relation:kernel_types::SemanticId,
-        result_type:RelType,context:&kernel_schema::SemanticContext,registry:&kernel_semantics::SemanticRegistry,
-        binding:&kernel_semantics::SchemaBinding,work:&mut crate::OccurrenceWork1105,
-        visit:impl FnOnce(&mut dyn FnMut(kernel_types::StableRowHandle,&[Value])->Result<(),E>)->Result<(),E>,
-    )->Result<Self,E>{
-        if binding.context()!=context{return Err(RelQueryError::SemanticRevisionMismatch.into());}
-        work.begin_semantic_entries1261(binding,registry);
+    pub fn build_from_verified_cold_row_visit1353<E: From<RelQueryError>>(
+        revision: kernel_types::RevisionId,
+        relation: kernel_types::SemanticId,
+        result_type: RelType,
+        context: &kernel_schema::SemanticContext,
+        registry: &kernel_semantics::SemanticRegistry,
+        binding: &kernel_semantics::SchemaBinding,
+        work: &mut crate::OccurrenceWork1105,
+        visit: impl FnOnce(
+            &mut dyn FnMut(kernel_types::StableRowHandle, &[Value]) -> Result<(), E>,
+        ) -> Result<(), E>,
+    ) -> Result<Self, E> {
+        if binding.context() != context {
+            return Err(RelQueryError::SemanticRevisionMismatch.into());
+        }
+        work.begin_semantic_entries1261(binding, registry);
         Self::build_from_row_visit_cold_optional1353(
-            revision,relation,result_type,binding.context(),registry,Some(binding),Some(work),visit,
+            revision,
+            relation,
+            result_type,
+            binding.context(),
+            registry,
+            Some(binding),
+            Some(work),
+            visit,
         )
     }
 
-    fn build_from_row_visit_cold_optional1353<E:From<RelQueryError>>(
-        revision:kernel_types::RevisionId, relation:kernel_types::SemanticId,
-        result_type:RelType,context:&kernel_schema::SemanticContext,registry:&kernel_semantics::SemanticRegistry,
-        binding:Option<&kernel_semantics::SchemaBinding>,mut cold:Option<&mut crate::OccurrenceWork1105>,
-        visit:impl FnOnce(&mut dyn FnMut(kernel_types::StableRowHandle,&[Value])->Result<(),E>)->Result<(),E>,
-    )->Result<Self,E>{
+    fn build_from_row_visit_cold_optional1353<E: From<RelQueryError>>(
+        revision: kernel_types::RevisionId,
+        relation: kernel_types::SemanticId,
+        result_type: RelType,
+        context: &kernel_schema::SemanticContext,
+        registry: &kernel_semantics::SemanticRegistry,
+        binding: Option<&kernel_semantics::SchemaBinding>,
+        mut cold: Option<&mut crate::OccurrenceWork1105>,
+        visit: impl FnOnce(
+            &mut dyn FnMut(kernel_types::StableRowHandle, &[Value]) -> Result<(), E>,
+        ) -> Result<(), E>,
+    ) -> Result<Self, E> {
         let canonicalizers = Self::compile_canonicalizers(&result_type, context, registry)?;
-        let cold_scratch1362=if result_type.columns.len()>4 && cold.is_some(){
-            CanonicalRowKey::requested_layout_bytes(result_type.columns.len()).ok_or(RelQueryError::OccurrenceWorkBudgetExceeded1105)?
-        }else{0};
-        if let Some(work)=cold.as_deref_mut(){work.reserve_native_cold_layout1348(cold_scratch1362)?;}
+        let cold_scratch1362 = if result_type.columns.len() > 4 && cold.is_some() {
+            CanonicalRowKey::requested_layout_bytes(result_type.columns.len())
+                .ok_or(RelQueryError::OccurrenceWorkBudgetExceeded1105)?
+        } else {
+            0
+        };
+        if let Some(work) = cold.as_deref_mut() {
+            work.reserve_native_cold_layout1348(cold_scratch1362)?;
+        }
         let mut grouped = GroupedOccurrenceBuilder::new(&result_type);
-        let _posting_phase = cfmd_allocator::AllocationPhase::start("cont1079_posting_row_visit_and_support");
+        let _posting_phase =
+            cfmd_allocator::AllocationPhase::start("cont1079_posting_row_visit_and_support");
         let mut entity_postings = PostingBuild1079::default();
         let mut max_slot: Option<usize> = None;
         visit(&mut |handle, row| {
-            if row.len()!=result_type.columns.len(){return Err(RelQueryError::TypeMismatch.into());}
-            if let Some(work)=cold.as_deref_mut(){
-                for (value,ty) in row.iter().zip(&result_type.columns){
-                    if !work.validate_cold_gamma_type1433(value,ty)?{return Err(RelQueryError::TypeMismatch.into());}
+            if row.len() != result_type.columns.len() {
+                return Err(RelQueryError::TypeMismatch.into());
+            }
+            if let Some(work) = cold.as_deref_mut() {
+                for (value, ty) in row.iter().zip(&result_type.columns) {
+                    if !work.validate_cold_gamma_type1433(value, ty)? {
+                        return Err(RelQueryError::TypeMismatch.into());
+                    }
                 }
-                grouped.push_cold_cells1362(row,&canonicalizers,handle,context,registry,work)?;
-            }else{
-                if !row.iter().zip(&result_type.columns).all(|(value,ty)|value_shape_matches_type(value,ty)){
+                grouped.push_cold_cells1362(
+                    row,
+                    &canonicalizers,
+                    handle,
+                    context,
+                    registry,
+                    work,
+                )?;
+            } else {
+                if !row
+                    .iter()
+                    .zip(&result_type.columns)
+                    .all(|(value, ty)| value_shape_matches_type(value, ty))
+                {
                     return Err(RelQueryError::TypeMismatch.into());
                 }
-                let key=row.iter().zip(&canonicalizers)
-                    .map(|(value,equivalence)|equivalence.canonical_key(value).map_err(Into::into));
-                grouped.push(key,handle)?;
+                let key = row.iter().zip(&canonicalizers).map(|(value, equivalence)| {
+                    equivalence.canonical_key(value).map_err(Into::into)
+                });
+                grouped.push(key, handle)?;
             }
             max_slot = Some(max_slot.map_or(handle.slot, |old| old.max(handle.slot)));
             for (column, value) in row.iter().enumerate() {
-                if let Some(work)=cold.as_deref_mut(){entity_postings.push_value_cold1353(column,value,handle,work)?;}
-                else{entity_postings.push_value(column,value,handle);}
+                if let Some(work) = cold.as_deref_mut() {
+                    entity_postings.push_value_cold1353(column, value, handle, work)?;
+                } else {
+                    entity_postings.push_value(column, value, handle);
+                }
             }
             Ok(())
         })?;
-        let next_occurrence_slot = max_slot.map_or(Ok(0), |slot| slot.checked_add(1).ok_or(RelQueryError::DerivedIdentityExhausted))?;
+        let next_occurrence_slot = max_slot.map_or(Ok(0), |slot| {
+            slot.checked_add(1)
+                .ok_or(RelQueryError::DerivedIdentityExhausted)
+        })?;
         let mut witness = Self::from_grouped_occurrences(
             revision,
             relation,
@@ -3608,12 +4717,13 @@ impl RelationBaseWitness {
             next_occurrence_slot,
             cold.as_deref_mut(),
         )?;
-        let content=Arc::make_mut(&mut witness.content);
-        content.entity_postings = if let Some(work)=cold{
+        let content = Arc::make_mut(&mut witness.content);
+        content.entity_postings = if let Some(work) = cold {
             work.release_native_cold_layout1348(cold_scratch1362);
             entity_postings.finish_cold1353(work)?
-        }
-            else{entity_postings.finish_ordered1103()?};
+        } else {
+            entity_postings.finish_ordered1103()?
+        };
         Ok(witness)
     }
 
@@ -3636,11 +4746,20 @@ impl RelationBaseWitness {
         let _phase = cfmd_allocator::AllocationPhase::start("cont1079_posting_columns_and_support");
         let mut entity_postings = PostingBuild1079::default();
         for slot in 0..row_count {
-            let handle = OccurrenceHandle { slot, generation: 0 };
-            let key = columns.iter().zip(&result_type.columns).zip(&canonicalizers).enumerate()
+            let handle = OccurrenceHandle {
+                slot,
+                generation: 0,
+            };
+            let key = columns
+                .iter()
+                .zip(&result_type.columns)
+                .zip(&canonicalizers)
+                .enumerate()
                 .map(|(index, ((column, ty), equivalence))| {
                     let value = column.get(slot).ok_or(RelQueryError::TypeMismatch)?;
-                    if !value_shape_matches_type(value, ty) { return Err(RelQueryError::TypeMismatch); }
+                    if !value_shape_matches_type(value, ty) {
+                        return Err(RelQueryError::TypeMismatch);
+                    }
                     entity_postings.push_value(index, value, handle);
                     equivalence.canonical_key(value).map_err(Into::into)
                 });
@@ -3658,7 +4777,8 @@ impl RelationBaseWitness {
             row_count,
             None,
         )?;
-        Arc::make_mut(&mut witness.content).entity_postings = entity_postings.finish_ordered1103()?;
+        Arc::make_mut(&mut witness.content).entity_postings =
+            entity_postings.finish_ordered1103()?;
         Ok(witness)
     }
 
@@ -3694,11 +4814,16 @@ impl RelationBaseWitness {
         canonicalizers: Vec<kernel_semantics::CompiledEquivalence>,
         grouped: GroupedOccurrenceBuilder,
         row_count: usize,
-        cold:Option<&mut crate::OccurrenceWork1105>,
+        cold: Option<&mut crate::OccurrenceWork1105>,
     ) -> Result<Self, RelQueryError> {
-        let mut cold=cold;
-        let (occurrences,count)=if let Some(work)=cold.as_deref_mut(){grouped.finish_cold1364(work)?}else{grouped.finish()?};
-        let ordered_occurrences = Self::ordered_occurrences_from_support_cold1359(&occurrences, count,cold)?;
+        let mut cold = cold;
+        let (occurrences, count) = if let Some(work) = cold.as_deref_mut() {
+            grouped.finish_cold1364(work)?
+        } else {
+            grouped.finish()?
+        };
+        let ordered_occurrences =
+            Self::ordered_occurrences_from_support_cold1359(&occurrences, count, cold)?;
         let schema_binding = if let Some(binding) = binding {
             if binding.context() != context {
                 return Err(RelQueryError::SemanticRevisionMismatch);
@@ -3728,44 +4853,65 @@ impl RelationBaseWitness {
         occurrences: &CanonicalClassPages,
         row_count: usize,
     ) -> Result<OrderedOccurrencePages, RelQueryError> {
-        Self::ordered_occurrences_from_support_cold1359(occurrences,row_count,None)
+        Self::ordered_occurrences_from_support_cold1359(occurrences, row_count, None)
     }
 
     fn ordered_occurrences_from_support_cold1359(
-        occurrences:&CanonicalClassPages,row_count:usize,mut cold:Option<&mut crate::OccurrenceWork1105>,
-    )->Result<OrderedOccurrencePages,RelQueryError>{
+        occurrences: &CanonicalClassPages,
+        row_count: usize,
+        mut cold: Option<&mut crate::OccurrenceWork1105>,
+    ) -> Result<OrderedOccurrencePages, RelQueryError> {
         use RelQueryError::OccurrenceWorkBudgetExceeded1105 as Budget;
         // The allocating owner is selected before admitting this exact
         // scalar identity layout, rather than charging already-built pages.
-        if row_count!=0{if let Some(work)=cold.as_deref_mut(){drop(work.replay_backing_allocator1257()?);}}
-        let admitted=if let Some(work)=cold.as_deref_mut(){
-            let staging=std::alloc::Layout::array::<(OccurrenceHandle,CanonicalRowKey)>(row_count).map_err(|_|Budget)?.size();
-            let (new,retained)=OrderedOccurrencePages::cold_identity_page_layout1359(row_count).ok_or(Budget)?;
-            let transfer=staging.checked_add(new).ok_or(Budget)?;
+        if row_count != 0 {
+            if let Some(work) = cold.as_deref_mut() {
+                drop(work.replay_backing_allocator1257()?);
+            }
+        }
+        let admitted = if let Some(work) = cold.as_deref_mut() {
+            let staging =
+                std::alloc::Layout::array::<(OccurrenceHandle, CanonicalRowKey)>(row_count)
+                    .map_err(|_| Budget)?
+                    .size();
+            let (new, retained) =
+                OrderedOccurrencePages::cold_identity_page_layout1359(row_count).ok_or(Budget)?;
+            let transfer = staging.checked_add(new).ok_or(Budget)?;
             work.reserve_native_cold_layout1348(transfer)?;
-            Some((transfer,retained))
-        }else{None};
-        let mut ordered=if admitted.is_some(){
-            let mut vec=Vec::new();vec.try_reserve_exact(row_count).map_err(|_|Budget)?;vec
-        }else{Vec::with_capacity(row_count)};
+            Some((transfer, retained))
+        } else {
+            None
+        };
+        let mut ordered = if admitted.is_some() {
+            let mut vec = Vec::new();
+            vec.try_reserve_exact(row_count).map_err(|_| Budget)?;
+            vec
+        } else {
+            Vec::with_capacity(row_count)
+        };
         for (key, handles) in occurrences {
             for handle in handles {
-                if ordered.len()==row_count{return Err(RelQueryError::InconsistentIncrementalDelta);}
+                if ordered.len() == row_count {
+                    return Err(RelQueryError::InconsistentIncrementalDelta);
+                }
                 ordered.push((*handle, key.clone()));
             }
         }
         if ordered.len() != row_count {
             return Err(RelQueryError::InconsistentIncrementalDelta);
         }
-        if let (Some(work),Some((transfer,retained)))=(cold,admitted){
-            work.sort_native_cold_fixed_index1421(&mut ordered,|(handle,_)|*handle)?;
-            let pages=OrderedOccurrencePages::from_cold_identity_pages1683(ordered,work)?;
-            if pages.identity_page_requested_layout1359()!=retained{return Err(RelQueryError::InconsistentIncrementalDelta);}
-            work.retain_native_cold_placement1349(transfer,retained)?;
+        if let (Some(work), Some((transfer, retained))) = (cold, admitted) {
+            work.sort_native_cold_fixed_index1421(&mut ordered, |(handle, _)| *handle)?;
+            let pages = OrderedOccurrencePages::from_cold_identity_pages1683(ordered, work)?;
+            if pages.identity_page_requested_layout1359() != retained {
+                return Err(RelQueryError::InconsistentIncrementalDelta);
+            }
+            work.retain_native_cold_placement1349(transfer, retained)?;
             Ok(pages)
-        }else{
-            ordered.sort_unstable_by_key(|(handle,_)|*handle);
-            OrderedOccurrencePages::from_sorted_unique_owned(ordered).ok_or(RelQueryError::InconsistentIncrementalDelta)
+        } else {
+            ordered.sort_unstable_by_key(|(handle, _)| *handle);
+            OrderedOccurrencePages::from_sorted_unique_owned(ordered)
+                .ok_or(RelQueryError::InconsistentIncrementalDelta)
         }
     }
 
@@ -3938,9 +5084,14 @@ impl RelationBaseWitness {
             return Err(RelQueryError::EquivalenceArityMismatch);
         }
         let mut scratch = CanonicalKeyScratch::new(row.len());
-        scratch.fill(row.iter().zip(&self.canonicalizers)
-            .map(|(value, equivalence)| equivalence.canonical_key(value).map_err(Into::into)))?;
-        Ok(self.occurrences.get_key_value(scratch.as_slice())
+        scratch.fill(
+            row.iter()
+                .zip(&self.canonicalizers)
+                .map(|(value, equivalence)| equivalence.canonical_key(value).map_err(Into::into)),
+        )?;
+        Ok(self
+            .occurrences
+            .get_key_value(scratch.as_slice())
             .map_or_else(|| scratch.take_key(), |(key, _)| key.clone()))
     }
 
@@ -4031,14 +5182,19 @@ impl RelationBaseWitness {
             // not for grouping an already-monotone *disjoint* input stream.
             // Consume such a source once, preserving FIFO without a transient
             // BTree/HashMap and without repeating a lookup for every class.
-            let sorted_disjoint = self.occurrences.iter().next_back()
+            let sorted_disjoint = self
+                .occurrences
+                .iter()
+                .next_back()
                 .is_none_or(|(last, _)| last < &inserted_keys[0])
                 && inserted_keys.windows(2).all(|pair| pair[0] <= pair[1]);
             let mut inserted_handles = Vec::with_capacity(inserted_keys.len());
             let mut owners = Vec::with_capacity(inserted_keys.len());
             let mut next_occurrence_slot = self.next_occurrence_slot;
-            let mut grouped = BTreeMap::<CanonicalRowKey, (OccurrenceBucket, OccurrenceBucket)>::new();
-            let mut sorted_groups = Vec::<(CanonicalRowKey, OccurrenceBucket), _>::new_in(MetadataAllocation);
+            let mut grouped =
+                BTreeMap::<CanonicalRowKey, (OccurrenceBucket, OccurrenceBucket)>::new();
+            let mut sorted_groups =
+                Vec::<(CanonicalRowKey, OccurrenceBucket), _>::new_in(MetadataAllocation);
             for key in inserted_keys {
                 let handle = OccurrenceHandle {
                     slot: next_occurrence_slot,
@@ -4067,19 +5223,34 @@ impl RelationBaseWitness {
                     let owner = existing.map_or(key, |(owner, _)| owner);
                     let entry = grouped.entry(owner.clone());
                     owners.push(entry.key().clone());
-                    entry.or_insert_with(|| (existing.map(|(_, bucket)| bucket.clone()).unwrap_or_else(OccurrenceBucket::empty), OccurrenceBucket::empty())).1.push_positional1103(handle);
+                    entry
+                        .or_insert_with(|| {
+                            (
+                                existing
+                                    .map(|(_, bucket)| bucket.clone())
+                                    .unwrap_or_else(OccurrenceBucket::empty),
+                                OccurrenceBucket::empty(),
+                            )
+                        })
+                        .1
+                        .push_positional1103(handle);
                 }
                 inserted_handles.push(handle);
             }
             let mut occurrences = self.occurrences.clone();
             let accepted = if sorted_disjoint {
-                for (_, bucket) in &mut sorted_groups { bucket.seal_ordered1103()?; }
+                for (_, bucket) in &mut sorted_groups {
+                    bucket.seal_ordered1103()?;
+                }
                 occurrences.append_disjoint_sorted_suffix_in1059(sorted_groups)
             } else {
-                let changes = grouped.into_iter().map(|(key, (mut base, suffix))| {
-                    base.insert_batch1103(suffix.positional_slice1103())?;
-                    Ok((key, Some(base)))
-                }).collect::<Result<Vec<_>, RelQueryError>>()?;
+                let changes = grouped
+                    .into_iter()
+                    .map(|(key, (mut base, suffix))| {
+                        base.insert_batch1103(suffix.positional_slice1103())?;
+                        Ok((key, Some(base)))
+                    })
+                    .collect::<Result<Vec<_>, RelQueryError>>()?;
                 occurrences.patch_sorted_unique_owned(&changes)
             };
             if !accepted {
@@ -4089,7 +5260,12 @@ impl RelationBaseWitness {
             drop(phase1061);
             let _phase1061 = cfmd_allocator::AllocationPhase::start("b11061_ordered");
             let mut ordered = Vec::with_capacity_in(inserted_handles.len(), MetadataAllocation);
-            ordered.extend(inserted_handles.iter().copied().zip(inserted_keys.iter().cloned()));
+            ordered.extend(
+                inserted_handles
+                    .iter()
+                    .copied()
+                    .zip(inserted_keys.iter().cloned()),
+            );
             let mut ordered_occurrences = self.ordered_occurrences.clone();
             if !ordered_occurrences.append_disjoint_sorted_suffix_in1061(ordered) {
                 return Err(RelQueryError::InconsistentIncrementalDelta);
@@ -4122,9 +5298,11 @@ impl RelationBaseWitness {
                 action.delete_exact(handle)?;
                 handle
             } else if self.ordered_occurrences.is_explicit1106() {
-                let rank=explicit_fifo.entry(key.clone()).or_default();
-                let handle=self.class_handle_at_rank1125(key,*rank).ok_or(RelQueryError::InconsistentIncrementalDelta)?;
-                *rank+=1;
+                let rank = explicit_fifo.entry(key.clone()).or_default();
+                let handle = self
+                    .class_handle_at_rank1125(key, *rank)
+                    .ok_or(RelQueryError::InconsistentIncrementalDelta)?;
+                *rank += 1;
                 action.delete_exact(handle)?;
                 handle
             } else {
@@ -4161,10 +5339,15 @@ impl RelationBaseWitness {
         if !occurrences.patch_sorted_unique_owned(&changes) {
             return Err(RelQueryError::InconsistentIncrementalDelta);
         }
-        let inserted_keys = inserted_keys.iter().map(|key| {
-            occurrences.get_key_value(key).map(|(owner, _)| owner.clone())
-                .ok_or(RelQueryError::InconsistentIncrementalDelta)
-        }).collect::<Result<Vec<_>, _>>()?;
+        let inserted_keys = inserted_keys
+            .iter()
+            .map(|key| {
+                occurrences
+                    .get_key_value(key)
+                    .map(|(owner, _)| owner.clone())
+                    .ok_or(RelQueryError::InconsistentIncrementalDelta)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         // The exact source-bound delete/append effect is one partial action on
         // the ordered occurrence root. The removed handles were certified by
         // the Γ-class FIFO source above, not inferred from global row ranks.
@@ -4172,7 +5355,10 @@ impl RelationBaseWitness {
         // immutable page-directory patch; neither operation has an interim root.
         drop(phase1061);
         let _phase1061 = cfmd_allocator::AllocationPhase::start("b11061_ordered");
-        let mut ordinal_action = Vec::with_capacity_in(removed_handles.len() + inserted_handles.len(), MetadataAllocation);
+        let mut ordinal_action = Vec::with_capacity_in(
+            removed_handles.len() + inserted_handles.len(),
+            MetadataAllocation,
+        );
         ordinal_action.extend(
             removed_handles
                 .iter()
@@ -4219,7 +5405,8 @@ impl RelationBaseWitness {
     /// Shared immutable occurrence/order/key payload across a schema lift.
     #[must_use]
     pub fn shares_passthrough_content1118(&self, source: &Self) -> bool {
-        self.relation == source.relation && self.result_type == source.result_type
+        self.relation == source.relation
+            && self.result_type == source.result_type
             && Arc::ptr_eq(&self.content, &source.content)
     }
 
@@ -4295,11 +5482,17 @@ impl RelationBaseWitness {
         let mut keys = |rows: &[Row]| -> Result<_, RelQueryError> {
             let mut keys = Vec::with_capacity_in(rows.len(), MetadataAllocation);
             for row in rows {
-                if row.len() != self.canonicalizers.len() { return Err(RelQueryError::EquivalenceArityMismatch); }
-                scratch.fill(row.iter().zip(&self.canonicalizers).map(|(value, equivalence)|
-                    equivalence.canonical_key(value).map_err(Into::into)))?;
-                keys.push(self.occurrences.get_key_value(scratch.as_slice())
-                    .map_or_else(|| scratch.take_key(), |(key, _)| key.clone()));
+                if row.len() != self.canonicalizers.len() {
+                    return Err(RelQueryError::EquivalenceArityMismatch);
+                }
+                scratch.fill(row.iter().zip(&self.canonicalizers).map(
+                    |(value, equivalence)| equivalence.canonical_key(value).map_err(Into::into),
+                ))?;
+                keys.push(
+                    self.occurrences
+                        .get_key_value(scratch.as_slice())
+                        .map_or_else(|| scratch.take_key(), |(key, _)| key.clone()),
+                );
             }
             Ok(keys)
         };
@@ -4308,12 +5501,17 @@ impl RelationBaseWitness {
         drop(phase1061);
         let phase1061 = cfmd_allocator::AllocationPhase::start("b11061_support");
         let transition = self.apply_delta_support_keys(
-            delta, &removed_keys, &inserted_keys, Some(removed_handles),
+            delta,
+            &removed_keys,
+            &inserted_keys,
+            Some(removed_handles),
         )?;
         drop(phase1061);
         let phase1061 = cfmd_allocator::AllocationPhase::start("b11061_postings");
         let entity_postings = self.advance_entity_postings(
-            delta, &transition.removed_handles, &transition.inserted_handles,
+            delta,
+            &transition.removed_handles,
+            &transition.inserted_handles,
         )?;
         drop(phase1061);
         let _phase1061 = cfmd_allocator::AllocationPhase::start("b11061_receipt");
@@ -4354,10 +5552,23 @@ impl RelationBaseWitness {
         created: &[Row],
         _registry: &kernel_semantics::SemanticRegistry,
     ) -> Result<RelationBaseMixedAdvance652, RelQueryError> {
-        let (successor,created_handles)=self.advance_mixed_with_births1104(target_revision,removed,updated,created,None,None,None)?;
-        Ok(RelationBaseMixedAdvance652{
-            source_revision:self.revision,source_authority:Arc::clone(&self.authority),
-            removed:removed.to_vec(),updated:updated.to_vec(),created:created.to_vec(),created_handles,successor,
+        let (successor, created_handles) = self.advance_mixed_with_births1104(
+            target_revision,
+            removed,
+            updated,
+            created,
+            None,
+            None,
+            None,
+        )?;
+        Ok(RelationBaseMixedAdvance652 {
+            source_revision: self.revision,
+            source_authority: Arc::clone(&self.authority),
+            removed: removed.to_vec(),
+            updated: updated.to_vec(),
+            created: created.to_vec(),
+            created_handles,
+            successor,
         })
     }
 
@@ -4366,151 +5577,262 @@ impl RelationBaseWitness {
     /// the enclosing migration must bind the handles to the exact source
     /// causal prefix and issue a fresh target epoch only at publication.
     pub fn advance_private_query_mixed1104(
-        &self, target_revision: kernel_types::RevisionId,
-        removed: &[(OccurrenceHandle, Row)], updated: &[(OccurrenceHandle, Row, Row)],
-        created: &[Row], source_handles: &[OccurrenceHandle], source_frontier: usize,
+        &self,
+        target_revision: kernel_types::RevisionId,
+        removed: &[(OccurrenceHandle, Row)],
+        updated: &[(OccurrenceHandle, Row, Row)],
+        created: &[Row],
+        source_handles: &[OccurrenceHandle],
+        source_frontier: usize,
     ) -> Result<Self, RelQueryError> {
-        self.advance_private_query_borrowed1485(target_revision,removed,updated,created,source_handles,source_frontier,None)
+        self.advance_private_query_borrowed1485(
+            target_revision,
+            removed,
+            updated,
+            created,
+            source_handles,
+            source_frontier,
+            None,
+        )
     }
 
-    pub fn advance_private_query_borrowed1485<R:AsRef<[Value]>,C:AsRef<[Value]>>(
-        &self,target_revision:kernel_types::RevisionId,
-        removed:&[(OccurrenceHandle,R)],updated:&[(OccurrenceHandle,R,R)],created:&[C],
-        source_handles:&[OccurrenceHandle],source_frontier:usize,
-        authority:Option<(&mut crate::OccurrenceWork1105,&kernel_semantics::SemanticRegistry)>,
-    )->Result<Self,RelQueryError>{
-        if source_handles.len() != created.len() || source_frontier < self.next_occurrence_slot
-            || source_handles.iter().any(|h| h.generation != 0 || h.slot >= source_frontier) {
+    pub fn advance_private_query_borrowed1485<R: AsRef<[Value]>, C: AsRef<[Value]>>(
+        &self,
+        target_revision: kernel_types::RevisionId,
+        removed: &[(OccurrenceHandle, R)],
+        updated: &[(OccurrenceHandle, R, R)],
+        created: &[C],
+        source_handles: &[OccurrenceHandle],
+        source_frontier: usize,
+        authority: Option<(
+            &mut crate::OccurrenceWork1105,
+            &kernel_semantics::SemanticRegistry,
+        )>,
+    ) -> Result<Self, RelQueryError> {
+        if source_handles.len() != created.len()
+            || source_frontier < self.next_occurrence_slot
+            || source_handles
+                .iter()
+                .any(|h| h.generation != 0 || h.slot >= source_frontier)
+        {
             return Err(RelQueryError::InconsistentIncrementalDelta);
         }
         if removed.is_empty() && updated.is_empty() && created.is_empty() {
-            return self.identity_lift_unchanged_revision(target_revision, self.semantic_context())?
+            return self
+                .identity_lift_unchanged_revision(target_revision, self.semantic_context())?
                 .restore_checkpoint_frontier1048(source_frontier);
         }
-        Ok(self.advance_mixed_with_births1104(target_revision, removed, updated, created,
-            Some((source_handles, source_frontier)),authority,None)?.0)
+        Ok(self
+            .advance_mixed_with_births1104(
+                target_revision,
+                removed,
+                updated,
+                created,
+                Some((source_handles, source_frontier)),
+                authority,
+                None,
+            )?
+            .0)
     }
 
-    pub fn advance_private_query_fused_order1675<R:AsRef<[Value]>,C:AsRef<[Value]>>(
-        &self,target_revision:kernel_types::RevisionId,
-        removed:&[(OccurrenceHandle,R)],updated:&[(OccurrenceHandle,R,R)],created:&[C],
-        source_handles:&[OccurrenceHandle],source_frontier:usize,
-        labels:&[(OccurrenceHandle,crate::RetainedOrder1295)],
-        work:&mut crate::OccurrenceWork1105,registry:&kernel_semantics::SemanticRegistry,
-    )->Result<Self,RelQueryError>{
-        if source_handles.len()!=created.len()||source_frontier<self.next_occurrence_slot
-            ||source_handles.iter().any(|h|h.generation!=0||h.slot>=source_frontier){
+    pub fn advance_private_query_fused_order1675<R: AsRef<[Value]>, C: AsRef<[Value]>>(
+        &self,
+        target_revision: kernel_types::RevisionId,
+        removed: &[(OccurrenceHandle, R)],
+        updated: &[(OccurrenceHandle, R, R)],
+        created: &[C],
+        source_handles: &[OccurrenceHandle],
+        source_frontier: usize,
+        labels: &[(OccurrenceHandle, crate::RetainedOrder1295)],
+        work: &mut crate::OccurrenceWork1105,
+        registry: &kernel_semantics::SemanticRegistry,
+    ) -> Result<Self, RelQueryError> {
+        if source_handles.len() != created.len()
+            || source_frontier < self.next_occurrence_slot
+            || source_handles
+                .iter()
+                .any(|h| h.generation != 0 || h.slot >= source_frontier)
+        {
             return Err(RelQueryError::InconsistentIncrementalDelta);
         }
-        if removed.is_empty()&&updated.is_empty()&&created.is_empty(){
-            return self.identity_lift_unchanged_revision(target_revision,self.semantic_context())?
+        if removed.is_empty() && updated.is_empty() && created.is_empty() {
+            return self
+                .identity_lift_unchanged_revision(target_revision, self.semantic_context())?
                 .restore_checkpoint_frontier1048(source_frontier)?
-                .patch_private_graph_order_admitted1666(labels,work);
+                .patch_private_graph_order_admitted1666(labels, work);
         }
-        Ok(self.advance_mixed_with_births1104(target_revision,removed,updated,created,
-            Some((source_handles,source_frontier)),Some((work,registry)),Some(labels))?.0)
+        Ok(self
+            .advance_mixed_with_births1104(
+                target_revision,
+                removed,
+                updated,
+                created,
+                Some((source_handles, source_frontier)),
+                Some((work, registry)),
+                Some(labels),
+            )?
+            .0)
     }
 
-    fn advance_mixed_with_births1104<R:AsRef<[Value]>,C:AsRef<[Value]>>(
-        &self,target_revision:kernel_types::RevisionId,
-        removed:&[(OccurrenceHandle,R)],updated:&[(OccurrenceHandle,R,R)],
-        created:&[C],private_births:Option<(&[OccurrenceHandle],usize)>,
-        mut authority:Option<(&mut crate::OccurrenceWork1105,&kernel_semantics::SemanticRegistry)>,
-        fused_labels:Option<&[(OccurrenceHandle,crate::RetainedOrder1295)]>,
-    )->Result<(Self,Vec<OccurrenceHandle>),RelQueryError>{
+    fn advance_mixed_with_births1104<R: AsRef<[Value]>, C: AsRef<[Value]>>(
+        &self,
+        target_revision: kernel_types::RevisionId,
+        removed: &[(OccurrenceHandle, R)],
+        updated: &[(OccurrenceHandle, R, R)],
+        created: &[C],
+        private_births: Option<(&[OccurrenceHandle], usize)>,
+        mut authority: Option<(
+            &mut crate::OccurrenceWork1105,
+            &kernel_semantics::SemanticRegistry,
+        )>,
+        fused_labels: Option<&[(OccurrenceHandle, crate::RetainedOrder1295)]>,
+    ) -> Result<(Self, Vec<OccurrenceHandle>), RelQueryError> {
         if target_revision <= self.revision
             || (removed.is_empty() && updated.is_empty() && created.is_empty())
         {
             return Err(RelQueryError::InvalidRevisionTransition);
         }
         use RelQueryError::OccurrenceWorkBudgetExceeded1105 as Budget;
-        type Patch=(OccurrenceHandle,(Option<CanonicalRowKey>,Option<CanonicalRowKey>));
-        let input=removed.len().checked_add(updated.len()).ok_or(Budget)?;
-        let output=updated.len().checked_add(created.len()).ok_or(Budget)?;
-        let coords=input.checked_add(created.len()).ok_or(Budget)?;
-        let pair_bytes=|n:usize|std::alloc::Layout::array::<(&[Value],OccurrenceHandle)>(n).map(|l|l.size()).map_err(|_|Budget);
-        let patch_bytes=std::alloc::Layout::array::<Patch>(coords).map_err(|_|Budget)?.size();
-        let roster_bytes=pair_bytes(input)?.checked_add(pair_bytes(output)?).ok_or(Budget)?;
-        if let Some((work,_))=&mut authority{work.reserve_plan_layout1253(roster_bytes.checked_add(patch_bytes).ok_or(Budget)?)?;}
+        type Patch = (
+            OccurrenceHandle,
+            (Option<CanonicalRowKey>, Option<CanonicalRowKey>),
+        );
+        let input = removed.len().checked_add(updated.len()).ok_or(Budget)?;
+        let output = updated.len().checked_add(created.len()).ok_or(Budget)?;
+        let coords = input.checked_add(created.len()).ok_or(Budget)?;
+        let pair_bytes = |n: usize| {
+            std::alloc::Layout::array::<(&[Value], OccurrenceHandle)>(n)
+                .map(|l| l.size())
+                .map_err(|_| Budget)
+        };
+        let patch_bytes = std::alloc::Layout::array::<Patch>(coords)
+            .map_err(|_| Budget)?
+            .size();
+        let roster_bytes = pair_bytes(input)?
+            .checked_add(pair_bytes(output)?)
+            .ok_or(Budget)?;
+        if let Some((work, _)) = &mut authority {
+            work.reserve_plan_layout1253(roster_bytes.checked_add(patch_bytes).ok_or(Budget)?)?;
+        }
         // One exact canonical owner per touched class. Per-occurrence
         // changes sort by a dense private *class tag*, never by source Text.
-        type Index=kernel_persistent::AllocatedOrdMap1257<CanonicalRowKey,(usize,Option<OccurrenceBucket>),crate::ReplayBackingAllocation1257>;
-        type Event=(usize,bool,OccurrenceHandle);
-        let mut actions=Index::default();
-        let event_capacity=input.checked_add(output).ok_or(Budget)?;
-        let event_bytes=std::alloc::Layout::array::<Event>(event_capacity).map_err(|_|Budget)?.size();
-        if let Some((work,_))=&mut authority{work.reserve_plan_layout1253(event_bytes)?;}
-        let mut events=Vec::<Event,_>::with_capacity_in(event_capacity,MetadataAllocation);
-        let scratch_bytes=if self.canonicalizers.len()>4{
+        type Index = kernel_persistent::AllocatedOrdMap1257<
+            CanonicalRowKey,
+            (usize, Option<OccurrenceBucket>),
+            crate::ReplayBackingAllocation1257,
+        >;
+        type Event = (usize, bool, OccurrenceHandle);
+        let mut actions = Index::default();
+        let event_capacity = input.checked_add(output).ok_or(Budget)?;
+        let event_bytes = std::alloc::Layout::array::<Event>(event_capacity)
+            .map_err(|_| Budget)?
+            .size();
+        if let Some((work, _)) = &mut authority {
+            work.reserve_plan_layout1253(event_bytes)?;
+        }
+        let mut events = Vec::<Event, _>::with_capacity_in(event_capacity, MetadataAllocation);
+        let scratch_bytes = if self.canonicalizers.len() > 4 {
             CanonicalRowKey::requested_layout_bytes(self.canonicalizers.len())
                 .ok_or(RelQueryError::OccurrenceWorkBudgetExceeded1105)?
-        }else{0};
-        if let Some((work,registry))=&mut authority{
-            work.begin_semantic_entries1261(self.schema_binding(),registry);
+        } else {
+            0
+        };
+        if let Some((work, registry)) = &mut authority {
+            work.begin_semantic_entries1261(self.schema_binding(), registry);
             work.reserve_plan_layout1253(scratch_bytes)?;
         }
-        let mut scratch=CanonicalKeyScratch::new(self.canonicalizers.len());
-        let mut canonical_key1487=|row:&[Value],issued:&mut Index,
-            authority:&mut Option<(&mut crate::OccurrenceWork1105,&kernel_semantics::SemanticRegistry)>|
-            ->Result<(CanonicalRowKey,usize),RelQueryError>{
-            if row.len()!=self.canonicalizers.len(){return Err(RelQueryError::EquivalenceArityMismatch);}
-            if let Some((work,registry))=authority{
-                let base=work.b1_key_scope1489();
-                scratch.fill(row.iter().zip(&self.canonicalizers).map(|(value,e)|
-                    work.eq_key1242(self.semantic_context(),registry,e.equivalence(),value)))?;
-                if let Some((key,(ordinal,_)))=issued.try_get_by1276(|candidate|
-                    work.compare_placement_class1663(candidate.as_slice(),scratch.as_slice()))?
-                {
-                    scratch.fill(std::iter::empty())?;work.finish_b1_key_probe1489(base);
-                    return Ok((key.clone(),*ordinal));
+        let mut scratch = CanonicalKeyScratch::new(self.canonicalizers.len());
+        let mut canonical_key1487 = |row: &[Value],
+                                     issued: &mut Index,
+                                     authority: &mut Option<(
+            &mut crate::OccurrenceWork1105,
+            &kernel_semantics::SemanticRegistry,
+        )>|
+         -> Result<(CanonicalRowKey, usize), RelQueryError> {
+            if row.len() != self.canonicalizers.len() {
+                return Err(RelQueryError::EquivalenceArityMismatch);
+            }
+            if let Some((work, registry)) = authority {
+                let base = work.b1_key_scope1489();
+                scratch.fill(row.iter().zip(&self.canonicalizers).map(|(value, e)| {
+                    work.eq_key1242(self.semantic_context(), registry, e.equivalence(), value)
+                }))?;
+                if let Some((key, (ordinal, _))) = issued.try_get_by1276(|candidate| {
+                    work.compare_placement_class1663(candidate.as_slice(), scratch.as_slice())
+                })? {
+                    scratch.fill(std::iter::empty())?;
+                    work.finish_b1_key_probe1489(base);
+                    return Ok((key.clone(), *ordinal));
                 }
-                let previous=self.occurrences.try_get_by1276(|candidate|
-                    work.compare_placement_class1663(candidate.as_slice(),scratch.as_slice()))?;
-                let (key,old)=if let Some((key,bucket))=previous{
-                    scratch.fill(std::iter::empty())?;work.finish_b1_key_probe1489(base);
-                    (key.clone(),Some(bucket.clone()))
-                }else{(scratch.take_key_observed1489(work)?,None)};
-                let ordinal=issued.len();
-                if work.edit_explicit_index1666(issued,key.clone(),Some((ordinal,old)),|a,b,w|
-                    w.compare_placement_class1663(a.as_slice(),b.as_slice()))?.is_some(){
+                let previous = self.occurrences.try_get_by1276(|candidate| {
+                    work.compare_placement_class1663(candidate.as_slice(), scratch.as_slice())
+                })?;
+                let (key, old) = if let Some((key, bucket)) = previous {
+                    scratch.fill(std::iter::empty())?;
+                    work.finish_b1_key_probe1489(base);
+                    (key.clone(), Some(bucket.clone()))
+                } else {
+                    (scratch.take_key_observed1489(work)?, None)
+                };
+                let ordinal = issued.len();
+                if work
+                    .edit_explicit_index1666(
+                        issued,
+                        key.clone(),
+                        Some((ordinal, old)),
+                        |a, b, w| w.compare_placement_class1663(a.as_slice(), b.as_slice()),
+                    )?
+                    .is_some()
+                {
                     return Err(RelQueryError::InconsistentIncrementalDelta);
                 }
-                return Ok((key,ordinal));
+                return Ok((key, ordinal));
             }
-            scratch.fill(row.iter().zip(&self.canonicalizers).map(|(value,e)|e.canonical_key(value).map_err(Into::into)))?;
-            if let Some((key,(ordinal,_)))=issued.get_key_value(scratch.as_slice()){return Ok((key.clone(),*ordinal));}
-            let (key,old)=if let Some((key,bucket))=self.occurrences.get_key_value(scratch.as_slice()){
-                (key.clone(),Some(bucket.clone()))
-            }else{(scratch.take_key(),None)};
-            let ordinal=issued.len();
-            assert!(issued.insert(key.clone(),(ordinal,old)).is_none());
-            Ok((key,ordinal))
+            scratch.fill(
+                row.iter()
+                    .zip(&self.canonicalizers)
+                    .map(|(value, e)| e.canonical_key(value).map_err(Into::into)),
+            )?;
+            if let Some((key, (ordinal, _))) = issued.get_key_value(scratch.as_slice()) {
+                return Ok((key.clone(), *ordinal));
+            }
+            let (key, old) =
+                if let Some((key, bucket)) = self.occurrences.get_key_value(scratch.as_slice()) {
+                    (key.clone(), Some(bucket.clone()))
+                } else {
+                    (scratch.take_key(), None)
+                };
+            let ordinal = issued.len();
+            assert!(issued.insert(key.clone(), (ordinal, old)).is_none());
+            Ok((key, ordinal))
         };
 
-        let mut ordered_patch=Vec::<Patch,_>::with_capacity_in(coords,MetadataAllocation);
-        let mut old_rows=Vec::with_capacity_in(input,MetadataAllocation);
-        let mut old_handles=Vec::with_capacity_in(input,MetadataAllocation);
-        let mut new_rows=Vec::with_capacity_in(output,MetadataAllocation);
-        let mut new_handles=Vec::with_capacity_in(output,MetadataAllocation);
+        let mut ordered_patch = Vec::<Patch, _>::with_capacity_in(coords, MetadataAllocation);
+        let mut old_rows = Vec::with_capacity_in(input, MetadataAllocation);
+        let mut old_handles = Vec::with_capacity_in(input, MetadataAllocation);
+        let mut new_rows = Vec::with_capacity_in(output, MetadataAllocation);
+        let mut new_handles = Vec::with_capacity_in(output, MetadataAllocation);
         for (handle, old) in removed {
-            let (key,ordinal)=canonical_key1487(old.as_ref(),&mut actions,&mut authority)?;
+            let (key, ordinal) = canonical_key1487(old.as_ref(), &mut actions, &mut authority)?;
             if self.ordered_occurrences.get(handle) != Some(&key) {
                 return Err(RelQueryError::InconsistentIncrementalDelta);
             }
-            events.push((ordinal,false,*handle));
+            events.push((ordinal, false, *handle));
             ordered_patch.push((*handle, (Some(key), None)));
             old_rows.push(old.as_ref());
             old_handles.push(*handle);
         }
         for (handle, old, new) in updated {
-            let (old_key,old_ordinal)=canonical_key1487(old.as_ref(),&mut actions,&mut authority)?;
-            let (new_key,new_ordinal)=canonical_key1487(new.as_ref(),&mut actions,&mut authority)?;
+            let (old_key, old_ordinal) =
+                canonical_key1487(old.as_ref(), &mut actions, &mut authority)?;
+            let (new_key, new_ordinal) =
+                canonical_key1487(new.as_ref(), &mut actions, &mut authority)?;
             if self.ordered_occurrences.get(handle) != Some(&old_key) {
                 return Err(RelQueryError::InconsistentIncrementalDelta);
             }
-            if old_ordinal!=new_ordinal{
-                events.push((old_ordinal,false,*handle));
-                events.push((new_ordinal,true,*handle));
+            if old_ordinal != new_ordinal {
+                events.push((old_ordinal, false, *handle));
+                events.push((new_ordinal, true, *handle));
             }
             ordered_patch.push((*handle, (Some(old_key), Some(new_key))));
             old_rows.push(old.as_ref());
@@ -4519,9 +5841,13 @@ impl RelationBaseWitness {
             new_handles.push(*handle);
         }
         let mut next_slot = self.next_occurrence_slot;
-        let mut created_handles=Vec::with_capacity(if private_births.is_none(){created.len()}else{0});
+        let mut created_handles = Vec::with_capacity(if private_births.is_none() {
+            created.len()
+        } else {
+            0
+        });
         for (index, row) in created.iter().enumerate() {
-            let (key,ordinal)=canonical_key1487(row.as_ref(),&mut actions,&mut authority)?;
+            let (key, ordinal) = canonical_key1487(row.as_ref(), &mut actions, &mut authority)?;
             let handle = if let Some((handles, frontier)) = private_births {
                 let handle = handles[index];
                 if self.ordered_occurrences.contains_key(&handle) {
@@ -4530,125 +5856,221 @@ impl RelationBaseWitness {
                 next_slot = frontier;
                 handle
             } else {
-                let handle = OccurrenceHandle { slot: next_slot, generation: 0 };
-                next_slot = next_slot.checked_add(1).ok_or(RelQueryError::DerivedIdentityExhausted)?;
+                let handle = OccurrenceHandle {
+                    slot: next_slot,
+                    generation: 0,
+                };
+                next_slot = next_slot
+                    .checked_add(1)
+                    .ok_or(RelQueryError::DerivedIdentityExhausted)?;
                 handle
             };
-            events.push((ordinal,true,handle));
+            events.push((ordinal, true, handle));
             ordered_patch.push((handle, (None, Some(key))));
-            if private_births.is_none(){created_handles.push(handle);}
+            if private_births.is_none() {
+                created_handles.push(handle);
+            }
             new_rows.push(row.as_ref());
             new_handles.push(handle);
         }
-        drop(canonical_key1487);drop(scratch);
-        if let Some((work,_))=&mut authority{work.release_plan_layout1253(scratch_bytes);}
+        drop(canonical_key1487);
+        drop(scratch);
+        if let Some((work, _)) = &mut authority {
+            work.release_plan_layout1253(scratch_bytes);
+        }
         // The existing identity roster is the sole duplicate certificate.
         // No second BTreeSet of every touched handle. Neither the class
         // bucket nor the authoritative B1 map has been edited yet.
-        if let Some((work,_))=&mut authority{
-            kernel_semantics::checked_canonical_sort1307(&mut ordered_patch,|a,b|{
-                work.charge(1)?;Ok::<_,RelQueryError>(a.0.cmp(&b.0))
+        if let Some((work, _)) = &mut authority {
+            kernel_semantics::checked_canonical_sort1307(&mut ordered_patch, |a, b| {
+                work.charge(1)?;
+                Ok::<_, RelQueryError>(a.0.cmp(&b.0))
             })?;
-        }else{ordered_patch.sort_unstable_by_key(|(handle,_)|*handle);}
-        for pair in ordered_patch.windows(2){
-            if let Some((work,_))=&mut authority{work.charge(1)?;}
-            if pair[0].0==pair[1].0{return Err(RelQueryError::InconsistentIncrementalDelta);}
+        } else {
+            ordered_patch.sort_unstable_by_key(|(handle, _)| *handle);
         }
-        if let Some((_, frontier)) = private_births { next_slot = frontier; }
-        let set_semantics = matches!(self.result_type.semantics,
-            kernel_schema::RelationSemantics::Set { .. });
+        for pair in ordered_patch.windows(2) {
+            if let Some((work, _)) = &mut authority {
+                work.charge(1)?;
+            }
+            if pair[0].0 == pair[1].0 {
+                return Err(RelQueryError::InconsistentIncrementalDelta);
+            }
+        }
+        if let Some((_, frontier)) = private_births {
+            next_slot = frontier;
+        }
+        let set_semantics = matches!(
+            self.result_type.semantics,
+            kernel_schema::RelationSemantics::Set { .. }
+        );
         let class_phase = cfmd_allocator::AllocationPhase::start("b11103_native_classes");
-        if let Some((work,_))=&mut authority{
-            kernel_semantics::checked_canonical_sort1307(&mut events,|a,b|{
-                work.charge(1)?;Ok::<_,RelQueryError>(a.cmp(b))
+        if let Some((work, _)) = &mut authority {
+            kernel_semantics::checked_canonical_sort1307(&mut events, |a, b| {
+                work.charge(1)?;
+                Ok::<_, RelQueryError>(a.cmp(b))
             })?;
-        }else{events.sort_unstable();}
-        type Range=(usize,usize,usize);
-        let range_bytes=std::alloc::Layout::array::<Range>(actions.len()).map_err(|_|Budget)?.size();
-        if let Some((work,_))=&mut authority{work.reserve_plan_layout1253(range_bytes)?;}
-        let mut ranges=Vec::<Range,_>::with_capacity_in(actions.len(),MetadataAllocation);
-        ranges.resize(actions.len(),(0,0,0));
-        let mut cursor=0usize;
-        let mut max_group=0usize;
-        let mut edited_classes=0;
-        for group in events.chunk_by(|x,y|x.0==y.0){
-            let deletes=group.partition_point(|event|!event.1);
-            let end=cursor.checked_add(group.len()).ok_or(Budget)?;
-            ranges[group[0].0]=(cursor,cursor+deletes,end);
-            max_group=max_group.max(deletes).max(group.len()-deletes);
-            cursor=end;edited_classes+=1;
+        } else {
+            events.sort_unstable();
         }
-        let handles_bytes=std::alloc::Layout::array::<OccurrenceHandle>(max_group).map_err(|_|Budget)?.size();
-        let class_bytes=std::alloc::Layout::array::<(CanonicalRowKey,Option<OccurrenceBucket>)>(edited_classes).map_err(|_|Budget)?.size();
-        if let Some((work,_))=&mut authority{work.reserve_plan_layout1253(handles_bytes.checked_add(class_bytes).ok_or(Budget)?)?;}
-        let mut handles=Vec::with_capacity_in(max_group,MetadataAllocation);
-        let mut class_changes=Vec::with_capacity_in(edited_classes,MetadataAllocation);
-        for (key,(ordinal,old)) in actions.iter(){
-            let (start,mid,end)=ranges[*ordinal];
-            if start==end{continue;}
-            if let Some((work,_))=&mut authority{work.charge(end-start)?;}
-            let mut bucket=old.clone().unwrap_or_else(OccurrenceBucket::empty);
-            if !bucket.is_ordered1103(){return Err(RelQueryError::InconsistentIncrementalDelta);}
-            handles.clear();handles.extend(events[start..mid].iter().map(|r|r.2));
-            if let Some((work,_))=&mut authority{bucket.edit_class_members_admitted1682(&handles,false,work)?;}
-            else if !bucket.remove_sorted1103(&handles){return Err(RelQueryError::InconsistentIncrementalDelta);}
-            handles.clear();handles.extend(events[mid..end].iter().map(|r|r.2));
-            if set_semantics&&bucket.len()+handles.len()>1{return Err(RelQueryError::InconsistentIncrementalDelta);}
-            if let Some((work,_))=&mut authority{bucket.edit_class_members_admitted1682(&handles,true,work)?;}
-            else{bucket.insert_batch1103(&handles)?;}
-            let kept=(!bucket.is_empty()).then_some(bucket);
-            class_changes.push((key.clone(),kept));
+        type Range = (usize, usize, usize);
+        let range_bytes = std::alloc::Layout::array::<Range>(actions.len())
+            .map_err(|_| Budget)?
+            .size();
+        if let Some((work, _)) = &mut authority {
+            work.reserve_plan_layout1253(range_bytes)?;
         }
-        let action_bytes=actions.estimated_heap_bytes();
-        drop(actions);drop(handles);drop(ranges);drop(events);
-        if let Some((work,_))=&mut authority{
-            work.release_plan_layout1253(event_bytes.checked_add(range_bytes).and_then(|b|b.checked_add(handles_bytes))
-                .and_then(|b|b.checked_add(action_bytes)).ok_or(Budget)?);
+        let mut ranges = Vec::<Range, _>::with_capacity_in(actions.len(), MetadataAllocation);
+        ranges.resize(actions.len(), (0, 0, 0));
+        let mut cursor = 0usize;
+        let mut max_group = 0usize;
+        let mut edited_classes = 0;
+        for group in events.chunk_by(|x, y| x.0 == y.0) {
+            let deletes = group.partition_point(|event| !event.1);
+            let end = cursor.checked_add(group.len()).ok_or(Budget)?;
+            ranges[group[0].0] = (cursor, cursor + deletes, end);
+            max_group = max_group.max(deletes).max(group.len() - deletes);
+            cursor = end;
+            edited_classes += 1;
         }
-        let mut occurrences=self.occurrences.clone();
-        if let Some((work,_))=&mut authority{
+        let handles_bytes = std::alloc::Layout::array::<OccurrenceHandle>(max_group)
+            .map_err(|_| Budget)?
+            .size();
+        let class_bytes = std::alloc::Layout::array::<(CanonicalRowKey, Option<OccurrenceBucket>)>(
+            edited_classes,
+        )
+        .map_err(|_| Budget)?
+        .size();
+        if let Some((work, _)) = &mut authority {
+            work.reserve_plan_layout1253(handles_bytes.checked_add(class_bytes).ok_or(Budget)?)?;
+        }
+        let mut handles = Vec::with_capacity_in(max_group, MetadataAllocation);
+        let mut class_changes = Vec::with_capacity_in(edited_classes, MetadataAllocation);
+        for (key, (ordinal, old)) in actions.iter() {
+            let (start, mid, end) = ranges[*ordinal];
+            if start == end {
+                continue;
+            }
+            if let Some((work, _)) = &mut authority {
+                work.charge(end - start)?;
+            }
+            let mut bucket = old.clone().unwrap_or_else(OccurrenceBucket::empty);
+            if !bucket.is_ordered1103() {
+                return Err(RelQueryError::InconsistentIncrementalDelta);
+            }
+            handles.clear();
+            handles.extend(events[start..mid].iter().map(|r| r.2));
+            if let Some((work, _)) = &mut authority {
+                bucket.edit_class_members_admitted1682(&handles, false, work)?;
+            } else if !bucket.remove_sorted1103(&handles) {
+                return Err(RelQueryError::InconsistentIncrementalDelta);
+            }
+            handles.clear();
+            handles.extend(events[mid..end].iter().map(|r| r.2));
+            if set_semantics && bucket.len() + handles.len() > 1 {
+                return Err(RelQueryError::InconsistentIncrementalDelta);
+            }
+            if let Some((work, _)) = &mut authority {
+                bucket.edit_class_members_admitted1682(&handles, true, work)?;
+            } else {
+                bucket.insert_batch1103(&handles)?;
+            }
+            let kept = (!bucket.is_empty()).then_some(bucket);
+            class_changes.push((key.clone(), kept));
+        }
+        let action_bytes = actions.estimated_heap_bytes();
+        drop(actions);
+        drop(handles);
+        drop(ranges);
+        drop(events);
+        if let Some((work, _)) = &mut authority {
+            work.release_plan_layout1253(
+                event_bytes
+                    .checked_add(range_bytes)
+                    .and_then(|b| b.checked_add(handles_bytes))
+                    .and_then(|b| b.checked_add(action_bytes))
+                    .ok_or(Budget)?,
+            );
+        }
+        let mut occurrences = self.occurrences.clone();
+        if let Some((work, _)) = &mut authority {
             // Canonical class pages use the same observed native COW route
             // as the private Order maps, with actual typed key admission.
             // Edits are consuming: the current private prefix is not pinned
             // just to apply the next class in this already verified batch.
-            for (key,bucket) in class_changes{
-                work.edit_explicit_index1666(&mut occurrences,key,bucket,|a,b,w|
-                    w.compare_placement_class1663(a.as_slice(),b.as_slice()))?;
+            for (key, bucket) in class_changes {
+                work.edit_explicit_index1666(&mut occurrences, key, bucket, |a, b, w| {
+                    w.compare_placement_class1663(a.as_slice(), b.as_slice())
+                })?;
             }
-        }else if !occurrences.patch_sorted_unique_owned(&class_changes){
+        } else if !occurrences.patch_sorted_unique_owned(&class_changes) {
             return Err(RelQueryError::InconsistentIncrementalDelta);
         }
-        if let Some((work,_))=&mut authority{work.release_plan_layout1253(class_bytes);}
+        if let Some((work, _)) = &mut authority {
+            work.release_plan_layout1253(class_bytes);
+        }
         drop(class_phase);
-        let mut ordered_occurrences=self.ordered_occurrences.clone();
-        if let (Some(labels),Some((work,_)))=(fused_labels,&mut authority){
-            for (_,(_,wanted)) in &mut ordered_patch{
-                if let Some(key)=wanted{
-                    let Some((owner,_))=occurrences.try_get_by1276(|candidate|
-                        work.compare_placement_class1663(candidate.as_slice(),key.as_slice()))?
-                        else{return Err(RelQueryError::InconsistentIncrementalDelta);};
-                    *key=owner.clone();
+        let mut ordered_occurrences = self.ordered_occurrences.clone();
+        if let (Some(labels), Some((work, _))) = (fused_labels, &mut authority) {
+            for (_, (_, wanted)) in &mut ordered_patch {
+                if let Some(key) = wanted {
+                    let Some((owner, _)) = occurrences.try_get_by1276(|candidate| {
+                        work.compare_placement_class1663(candidate.as_slice(), key.as_slice())
+                    })?
+                    else {
+                        return Err(RelQueryError::InconsistentIncrementalDelta);
+                    };
+                    *key = owner.clone();
                 }
             }
-            ordered_occurrences.patch_graph_classes_and_order1675(&ordered_patch,labels,work)?;
-        }else{
-            if !ordered_occurrences.try_patch_sorted_by(&ordered_patch,|_,actual,(expected,wanted)|{
-                if actual!=expected.as_ref(){return Err(RelQueryError::InconsistentIncrementalDelta);}
-                wanted.as_ref().map(|key|occurrences.get_key_value(key)
-                    .map(|(owner,_)|owner.clone()).ok_or(RelQueryError::InconsistentIncrementalDelta)).transpose()
-            })?{return Err(RelQueryError::InconsistentIncrementalDelta);}
+            ordered_occurrences.patch_graph_classes_and_order1675(&ordered_patch, labels, work)?;
+        } else {
+            if !ordered_occurrences.try_patch_sorted_by(
+                &ordered_patch,
+                |_, actual, (expected, wanted)| {
+                    if actual != expected.as_ref() {
+                        return Err(RelQueryError::InconsistentIncrementalDelta);
+                    }
+                    wanted
+                        .as_ref()
+                        .map(|key| {
+                            occurrences
+                                .get_key_value(key)
+                                .map(|(owner, _)| owner.clone())
+                                .ok_or(RelQueryError::InconsistentIncrementalDelta)
+                        })
+                        .transpose()
+                },
+            )? {
+                return Err(RelQueryError::InconsistentIncrementalDelta);
+            }
         }
         drop(ordered_patch);
-        if let Some((work,_))=&mut authority{work.release_plan_layout1253(patch_bytes);}
-        let entity_postings=if let Some((work,_))=&mut authority{
-            self.entity_postings.advance_borrowed_postings_admitted1688(
-                old_rows.into_iter(),&old_handles,new_rows.into_iter(),&new_handles,work)?
-        }else{
+        if let Some((work, _)) = &mut authority {
+            work.release_plan_layout1253(patch_bytes);
+        }
+        let entity_postings = if let Some((work, _)) = &mut authority {
+            self.entity_postings
+                .advance_borrowed_postings_admitted1688(
+                    old_rows.into_iter(),
+                    &old_handles,
+                    new_rows.into_iter(),
+                    &new_handles,
+                    work,
+                )?
+        } else {
             self.entity_postings.advance_borrowed_postings1485(
-                old_rows.into_iter(),&old_handles,new_rows.into_iter(),&new_handles)?
+                old_rows.into_iter(),
+                &old_handles,
+                new_rows.into_iter(),
+                &new_handles,
+            )?
         };
-        drop(old_handles);drop(new_handles);
-        if let Some((work,_))=&mut authority{work.release_plan_layout1253(roster_bytes);}
+        drop(old_handles);
+        drop(new_handles);
+        if let Some((work, _)) = &mut authority {
+            work.release_plan_layout1253(roster_bytes);
+        }
         let successor = Self {
             revision: target_revision,
             relation: self.relation,
@@ -4656,12 +6078,14 @@ impl RelationBaseWitness {
             semantic_context: self.semantic_context.clone(),
             content: Arc::new(RelationBaseContent {
                 canonicalizers: self.canonicalizers.clone(),
-                occurrences, ordered_occurrences, entity_postings,
+                occurrences,
+                ordered_occurrences,
+                entity_postings,
                 next_occurrence_slot: next_slot,
             }),
             authority: Arc::new(()),
         };
-        Ok((successor,created_handles))
+        Ok((successor, created_handles))
     }
 
     /// Replaces rows at source-bound B1 identities without retiring or rebirthing
@@ -4697,7 +6121,11 @@ impl RelationBaseWitness {
             }
             if old_key != new_key {
                 actions.entry(old_key).or_default().delete_exact(*handle)?;
-                actions.entry(new_key.clone()).or_default().append.push(*handle);
+                actions
+                    .entry(new_key.clone())
+                    .or_default()
+                    .append
+                    .push(*handle);
             }
             ordered_patch.push((*handle, new_key));
             delta.removed.push(old.clone());
@@ -4705,13 +6133,18 @@ impl RelationBaseWitness {
             handles.push(*handle);
         }
         let set_semantics = matches!(
-            self.result_type.semantics, kernel_schema::RelationSemantics::Set { .. }
+            self.result_type.semantics,
+            kernel_schema::RelationSemantics::Set { .. }
         );
         let class_phase = cfmd_allocator::AllocationPhase::start("b11103_native_classes");
-        let class_changes = actions.iter().map(|(key, action)| {
-            action.apply_same_handle644(self.occurrences.get(key), set_semantics)
-                .map(|bucket| (key.clone(), bucket))
-        }).collect::<Result<Vec<_>, _>>()?;
+        let class_changes = actions
+            .iter()
+            .map(|(key, action)| {
+                action
+                    .apply_same_handle644(self.occurrences.get(key), set_semantics)
+                    .map(|bucket| (key.clone(), bucket))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         let mut occurrences = self.occurrences.clone();
         if !occurrences.patch_sorted_unique_owned(&class_changes) {
             return Err(RelQueryError::InconsistentIncrementalDelta);
@@ -4719,20 +6152,22 @@ impl RelationBaseWitness {
         drop(class_phase);
         ordered_patch.sort_unstable_by_key(|(handle, _)| *handle);
         let mut ordered_occurrences = self.ordered_occurrences.clone();
-        let patched = ordered_occurrences.try_patch_sorted_by(
-            &ordered_patch,
-            |_, actual, wanted| {
+        let patched =
+            ordered_occurrences.try_patch_sorted_by(&ordered_patch, |_, actual, wanted| {
                 if actual.is_none() {
                     return Err(RelQueryError::InconsistentIncrementalDelta);
                 }
-                occurrences.get_key_value(wanted).map(|(owner, _)| Some(owner.clone()))
+                occurrences
+                    .get_key_value(wanted)
+                    .map(|(owner, _)| Some(owner.clone()))
                     .ok_or(RelQueryError::InconsistentIncrementalDelta)
-            },
-        )?;
+            })?;
         if !patched {
             return Err(RelQueryError::InconsistentIncrementalDelta);
         }
-        let entity_postings = self.entity_postings.advance_same_handles644(&delta, &handles)?;
+        let entity_postings = self
+            .entity_postings
+            .advance_same_handles644(&delta, &handles)?;
         let successor = Self {
             revision: target_revision,
             relation: self.relation,
@@ -5147,7 +6582,11 @@ impl StorageResolvedRelationDelta {
         if source.relation() != relation
             || source.semantic_context() != context
             || !issued.certifies_transition(
-                source, target_revision, issued.removed(), issued.updated(), issued.created(),
+                source,
+                target_revision,
+                issued.removed(),
+                issued.updated(),
+                issued.created(),
             )
             || issued.created_handles().len() != issued.created().len()
         {
@@ -5174,10 +6613,15 @@ impl StorageResolvedRelationDelta {
         Self::from_parts_with_schema_binding(
             relation,
             RelationDelta {
-                removed: removed_rows, inserted: inserted_rows,
+                removed: removed_rows,
+                inserted: inserted_rows,
                 result_type: source.result_type().clone(),
             },
-            removed_handles, inserted_handles, context, registry, schema_binding,
+            removed_handles,
+            inserted_handles,
+            context,
+            registry,
+            schema_binding,
         )
     }
 
@@ -5201,14 +6645,31 @@ impl StorageResolvedRelationDelta {
             return Err(RelQueryError::StructuralRewriteBaseMismatch);
         }
         let delta = RelationDelta {
-            removed: issued.updates().iter().map(|(_, old, _)| old.clone()).collect(),
-            inserted: issued.updates().iter().map(|(_, _, new)| new.clone()).collect(),
+            removed: issued
+                .updates()
+                .iter()
+                .map(|(_, old, _)| old.clone())
+                .collect(),
+            inserted: issued
+                .updates()
+                .iter()
+                .map(|(_, _, new)| new.clone())
+                .collect(),
             result_type: source.result_type().clone(),
         };
-        let handles = issued.updates().iter().map(|(handle, _, _)| *handle)
+        let handles = issued
+            .updates()
+            .iter()
+            .map(|(handle, _, _)| *handle)
             .collect::<Vec<_>>();
         Self::from_parts_with_schema_binding(
-            relation, delta, handles.clone(), handles, context, registry, schema_binding,
+            relation,
+            delta,
+            handles.clone(),
+            handles,
+            context,
+            registry,
+            schema_binding,
         )
     }
 
@@ -5566,14 +7027,23 @@ impl RelationDelta {
         registry: &kernel_semantics::SemanticRegistry,
         mut visit: impl FnMut(Box<[u8]>, RewriteActionLaw),
     ) -> Result<(), RelQueryError> {
-        Self::for_each_rewrite_class_action_bytes1064(removed, inserted, result_type, context, registry,
-            |bytes, action| visit(Box::from(bytes), action))
+        Self::for_each_rewrite_class_action_bytes1064(
+            removed,
+            inserted,
+            result_type,
+            context,
+            registry,
+            |bytes, action| visit(Box::from(bytes), action),
+        )
     }
 
     /// Borrow the exact canonical encoding until the next scratch use.
     pub fn for_each_rewrite_class_action_bytes1064(
-        removed: &[Row], inserted: &[Row], result_type: &RelType,
-        context: &kernel_schema::SemanticContext, registry: &kernel_semantics::SemanticRegistry,
+        removed: &[Row],
+        inserted: &[Row],
+        result_type: &RelType,
+        context: &kernel_schema::SemanticContext,
+        registry: &kernel_semantics::SemanticRegistry,
         mut visit: impl FnMut(&[u8], RewriteActionLaw),
     ) -> Result<(), RelQueryError> {
         let equivalences = relation_column_equivalences(result_type);
@@ -5586,9 +7056,14 @@ impl RelationDelta {
                     return Err(RelQueryError::EquivalenceArityMismatch);
                 }
                 keys.fill(row.iter().zip(equivalences).map(|(value, equivalence)| {
-                    registry.canonical_equivalence_key(context, *equivalence, value).map_err(Into::into)
+                    registry
+                        .canonical_equivalence_key(context, *equivalence, value)
+                        .map_err(Into::into)
                 }))?;
-                kernel_semantics::encode_canonical_eq_key_tuple_into1060(keys.as_slice(), &mut encoded);
+                kernel_semantics::encode_canonical_eq_key_tuple_into1060(
+                    keys.as_slice(),
+                    &mut encoded,
+                );
                 visit(encoded.as_slice(), action.clone());
             }
         }
@@ -6014,13 +7489,15 @@ impl MaterializedSetSupportState {
             }
             after.add_assign(&change.insertions);
             if !crate::support_transition_law709::SupportLaw709::Distinct.is_visible(&before)
-                && crate::support_transition_law709::SupportLaw709::Distinct.is_visible(&after) {
+                && crate::support_transition_law709::SupportLaw709::Distinct.is_visible(&after)
+            {
                 effect.push_exact(
                     kernel_exact::ExactInteger::from_i64(1),
                     change.representative.clone(),
                 );
             } else if crate::support_transition_law709::SupportLaw709::Distinct.is_visible(&before)
-                && !crate::support_transition_law709::SupportLaw709::Distinct.is_visible(&after) {
+                && !crate::support_transition_law709::SupportLaw709::Distinct.is_visible(&after)
+            {
                 effect.push_exact(
                     kernel_exact::ExactInteger::from_i64(-1),
                     change.representative.clone(),
@@ -6520,35 +7997,78 @@ mod cont130_compact_occurrence_tests {
 
 #[cfg(test)]
 #[test]
-fn cont1690_admitted_typed_postings_match_independent_nested_source_oracle(){
-    use kernel_types::{EntityId,SemanticId,StableRowHandle};
-    let h=|slot|StableRowHandle{slot,generation:0};
-    let item=|ty,id|Value::HistoricalEntityId{entity_type:SemanticId::new(ty),id:EntityId::new(id)};
-    let seq=|items:Vec<Value>|vec![Value::Seq(items.into())];
-    let row0=seq(vec![item(1,9),item(1,9),item(2,9)]);
-    let row1=seq(vec![item(1,9),item(2,9),item(1,10)]);
-    let row2=seq(vec![item(2,9),item(2,9)]);
-    let row3=seq(vec![item(1,9),item(1,9),item(2,11)]);
-    let row4=seq(vec![item(2,9),item(2,9),item(2,11)]);
-    let source=GroupedEntityPostings::from_rows([(&row0,h(0)),(&row1,h(1)),(&row2,h(2))]);
-    let expected=GroupedEntityPostings::from_rows([(&row0,h(0)),(&row3,h(1)),(&row4,h(4))]);
-    let issue=|work:&mut crate::OccurrenceWork1105|source.advance_borrowed_postings_admitted1688(
-        [row1.as_slice(),row2.as_slice()].into_iter(),&[h(1),h(2)],
-        [row3.as_slice(),row4.as_slice()].into_iter(),&[h(1),h(4)],work);
-    let pool=Arc::new(crate::CoveredPreviewBudget1252::new(65536));
-    let mut work=crate::OccurrenceWork1105::new(1024).with_shared_preview_budget1252(Arc::clone(&pool));
-    let result=issue(&mut work).unwrap();
-    assert_eq!(result,expected);
-    assert_eq!(result.typed(0,SemanticId::new(1),EntityId::new(9)).unwrap().iter().copied().collect::<Vec<_>>(),vec![h(0),h(1)]);
-    assert_eq!(result.typed(0,SemanticId::new(2),EntityId::new(9)).unwrap().iter().copied().collect::<Vec<_>>(),vec![h(0),h(4)]);
-    assert_eq!(source.typed(0,SemanticId::new(2),EntityId::new(9)).unwrap().iter().copied().collect::<Vec<_>>(),vec![h(0),h(1),h(2)]);
-    let used=work.used();
-    let mut short=crate::OccurrenceWork1105::new(used-1);
-    assert!(matches!(issue(&mut short),Err(RelQueryError::OccurrenceWorkBudgetExceeded1105)));
+fn cont1690_admitted_typed_postings_match_independent_nested_source_oracle() {
+    use kernel_types::{EntityId, SemanticId, StableRowHandle};
+    let h = |slot| StableRowHandle {
+        slot,
+        generation: 0,
+    };
+    let item = |ty, id| Value::HistoricalEntityId {
+        entity_type: SemanticId::new(ty),
+        id: EntityId::new(id),
+    };
+    let seq = |items: Vec<Value>| vec![Value::Seq(items.into())];
+    let row0 = seq(vec![item(1, 9), item(1, 9), item(2, 9)]);
+    let row1 = seq(vec![item(1, 9), item(2, 9), item(1, 10)]);
+    let row2 = seq(vec![item(2, 9), item(2, 9)]);
+    let row3 = seq(vec![item(1, 9), item(1, 9), item(2, 11)]);
+    let row4 = seq(vec![item(2, 9), item(2, 9), item(2, 11)]);
+    let source = GroupedEntityPostings::from_rows([(&row0, h(0)), (&row1, h(1)), (&row2, h(2))]);
+    let expected = GroupedEntityPostings::from_rows([(&row0, h(0)), (&row3, h(1)), (&row4, h(4))]);
+    let issue = |work: &mut crate::OccurrenceWork1105| {
+        source.advance_borrowed_postings_admitted1688(
+            [row1.as_slice(), row2.as_slice()].into_iter(),
+            &[h(1), h(2)],
+            [row3.as_slice(), row4.as_slice()].into_iter(),
+            &[h(1), h(4)],
+            work,
+        )
+    };
+    let pool = Arc::new(crate::CoveredPreviewBudget1252::new(65536));
+    let mut work =
+        crate::OccurrenceWork1105::new(1024).with_shared_preview_budget1252(Arc::clone(&pool));
+    let result = issue(&mut work).unwrap();
+    assert_eq!(result, expected);
+    assert_eq!(
+        result
+            .typed(0, SemanticId::new(1), EntityId::new(9))
+            .unwrap()
+            .iter()
+            .copied()
+            .collect::<Vec<_>>(),
+        vec![h(0), h(1)]
+    );
+    assert_eq!(
+        result
+            .typed(0, SemanticId::new(2), EntityId::new(9))
+            .unwrap()
+            .iter()
+            .copied()
+            .collect::<Vec<_>>(),
+        vec![h(0), h(4)]
+    );
+    assert_eq!(
+        source
+            .typed(0, SemanticId::new(2), EntityId::new(9))
+            .unwrap()
+            .iter()
+            .copied()
+            .collect::<Vec<_>>(),
+        vec![h(0), h(1), h(2)]
+    );
+    let used = work.used();
+    let mut short = crate::OccurrenceWork1105::new(used - 1);
+    assert!(matches!(
+        issue(&mut short),
+        Err(RelQueryError::OccurrenceWorkBudgetExceeded1105)
+    ));
     drop(work);
-    assert!(pool.reserved()>0);
-    drop(result);assert_eq!(pool.reserved(),0);
-    println!("CONT1690_TYPED_POSTING actual_nodes_and_events={used} independent_nested_source=true pin_and_exact_release=true one_short=true PASS");
+    assert!(pool.reserved() > 0);
+    drop(result);
+    assert_eq!(pool.reserved(), 0);
+    println!(
+        "CONT1690_TYPED_POSTING actual_nodes_and_events={used} independent_nested_source=true pin_and_exact_release=true one_short=true PASS"
+    );
 }
 
 #[cfg(test)]
@@ -6567,26 +8087,43 @@ mod posting_build1078_tests {
                 let col = (rng >> 32) as usize % 4;
                 let ty = kernel_types::SemanticId((rng % 7) as u128);
                 let id = kernel_types::EntityId(((rng >> 8) % 8192) as u128);
-                let h = OccurrenceHandle { slot: n-i, generation: (i % 3) as u64 };
+                let h = OccurrenceHandle {
+                    slot: n - i,
+                    generation: (i % 3) as u64,
+                };
                 events.push((col, ty, id, h));
             }
             let a = std::time::Instant::now();
             let mut expected = GroupedEntityPostings::default();
-            for &(c,t,id,h) in &events {
-                let mut group = expected.coordinates.get(&(c,id)).cloned().unwrap_or_default();
-                let mut bucket = group.types.get(&t).cloned().unwrap_or_else(OccurrenceBucket::empty);
+            for &(c, t, id, h) in &events {
+                let mut group = expected
+                    .coordinates
+                    .get(&(c, id))
+                    .cloned()
+                    .unwrap_or_default();
+                let mut bucket = group
+                    .types
+                    .get(&t)
+                    .cloned()
+                    .unwrap_or_else(OccurrenceBucket::empty);
                 bucket.push_positional1103(h);
-                group.types.insert(t,bucket);
-                expected.coordinates.insert((c,id),group);
+                group.types.insert(t, bucket);
+                expected.coordinates.insert((c, id), group);
             }
             let old = a.elapsed();
             let a = std::time::Instant::now();
             let mut bulk = PostingBuild1079::default();
-            for &(c,t,id,h) in &events { bulk.push(c,t,id,h); }
+            for &(c, t, id, h) in &events {
+                bulk.push(c, t, id, h);
+            }
             let actual = bulk.finish();
             let new = a.elapsed();
             assert_eq!(expected, actual);
-            println!("POSTINGS_RND,{n},{},{},ORACLE_PASS",old.as_nanos(),new.as_nanos());
+            println!(
+                "POSTINGS_RND,{n},{},{},ORACLE_PASS",
+                old.as_nanos(),
+                new.as_nanos()
+            );
         }
     }
 }
@@ -6595,133 +8132,314 @@ mod posting_build1078_tests {
 mod posting_audit1079_tests {
     use super::*;
     use kernel_types::{EntityId, SemanticId};
-    fn h(slot: usize) -> OccurrenceHandle { OccurrenceHandle { slot, generation: 0 } }
-    fn v(ty: u128, id: u128) -> Value { Value::HistoricalEntityId { entity_type: SemanticId::new(ty), id: EntityId::new(id) } }
-    #[test]
-    fn cont1363_cold_gamma_typed_backing_is_one_class_and_exact_independent(){
-        use kernel_schema::{RelationDef,RelationSemantics,ScalarType,Schema,SemanticContext,SemanticEnvironment,StructuralEquivalenceDef,TypeExpr};
-        use kernel_types::{RevisionId,SchemaRevisionId,SemanticEnvId};
-        let (relation,text,option,int)=(SemanticId::new(1),SemanticId::new(2),SemanticId::new(3),SemanticId::new(4));
-        let mut reg=kernel_semantics::SemanticRegistry::default();
-        let mut environment=SemanticEnvironment::new(SemanticEnvId::new(1));
-        environment.pin_module(text,reg.install_equivalence(kernel_semantics::EquivalenceModule::TextAsciiCaseInsensitive));
-        environment.pin_module(int,reg.install_equivalence(kernel_semantics::EquivalenceModule::I64Exact));
-        let mut schema=Schema::new(SchemaRevisionId::new(1));
-        schema.define_structural_equivalence(option,StructuralEquivalenceDef::Option{inner:text}).unwrap();
-        let columns=std::iter::once(TypeExpr::Option(Box::new(TypeExpr::Scalar(ScalarType::Text))))
-            .chain(std::iter::repeat_n(TypeExpr::Scalar(ScalarType::I64),4)).collect();
-        schema.define_relation(RelationDef{id:relation,columns,
-            semantics:RelationSemantics::Bag{column_equivalences:vec![option,int,int,int,int]}}).unwrap();
-        let ctx=SemanticContext{schema,environment};
-        let binding=kernel_semantics::SchemaBinding::certify_source_or_new(None,&ctx,&reg).unwrap();
-        let result=RelExpr::Scan(relation).typecheck(&ctx,&reg).unwrap();
-        let len=300*1024;
-        let row=|s:&str,x:i64|vec![Value::Option(Some(kernel_model::PayloadBox::new(Value::Text(s.into())))),
-            Value::I64(x),Value::I64(0),Value::I64(0),Value::I64(0)];
-        let rows=(0..257).rev().map(|n|row("Z",n)).chain([
-            row("Z",256),row(&"A".repeat(len),0),row(&"a".repeat(len),0),row("B",0),row("b",0),
-        ]).collect::<Vec<_>>();
-        let warm=RelationBaseWitness::build_from_borrowed_rows_with_schema_binding(
-            RevisionId::new(1),relation,rows.iter(),|n|Some(h(n)),result.clone(),&ctx,&reg,Some(&binding),
-        ).unwrap();
-        let run=|cap|{
-            let mut work=crate::OccurrenceWork1105::new(usize::MAX).with_native_cold_scan1265().with_covered_scratch_limit1241(cap);
-            work.begin_native_cold_query1277(rows.len());
-            let witness=RelationBaseWitness::build_from_verified_cold_row_visit1353::<RelQueryError>(
-                RevisionId::new(1),relation,result.clone(),&ctx,&reg,&binding,&mut work,
-                |consume|{for (i,row) in rows.iter().enumerate(){consume(h(i),row)?;}Ok(())},
-            );
-            (witness,work)
-        };
-        let (cold,work)=run(usize::MAX);
-        assert!(warm.certifies_live_reconstruction(&cold.unwrap()));
-        let peak=work.covered_scratch_peak1241();
-        assert_eq!(work.key_backing_reserved1243(),0,"temporary candidate backing transferred once or refunded");
-        assert!(work.native_cold_placement_resident1349()>len && work.native_cold_placement_resident1349()<2*len);
-        assert!(matches!(run(peak-1).0,Err(RelQueryError::OccurrenceWorkBudgetExceeded1105)));
-        let (witness,mut work)=run(peak);
-        let witness=witness.unwrap();
-        assert_eq!(witness.content.occurrences.len(),259);
-        assert!(witness.content.occurrences.values().filter(|bucket|bucket.len()==2).count()==3);
-        let mut audit=crate::OccurrenceWork1105::new(0).with_native_cold_scan1265();
-        witness.certify_cold_gamma_partition1398(&mut audit).unwrap();
-        let rank=rows.len()-4;
-        let before=audit.test_cold_canonical_text_requested1361();
-        assert!(witness.certifies_cold_physical_gamma1399(h(rank),&rows[rank],&mut audit).unwrap());
-        assert_eq!(audit.test_cold_canonical_text_requested1361()-before,2*len);
-        let mut forged=witness.clone();
-        let extra:CanonicalRowKey=std::iter::once(kernel_semantics::CanonicalEqKey::I64(999)).collect();
-        Arc::make_mut(&mut forged.content).occurrences.insert(extra,OccurrenceBucket::single(h(0)));
-        assert!(forged.certify_cold_gamma_partition1398(&mut audit).is_err());
-        assert!(forged.visit_exhaustive_gamma_page_ranges_in1055::<RelQueryError>(256,&mut |_,_,_,_,_|Ok(()),MetadataAllocation).is_err());
-        let retained=work.native_cold_placement_resident1349();
-        work.begin_native_cold_query1277(0);
-        assert_eq!(work.native_cold_placement_resident1349(),retained);
-        println!("CONT1363_COLD_GAMMA bytes={len} resident={retained} peak={peak} nested_typed=true same_class_and_fifo=true one_short=true PASS");
+    fn h(slot: usize) -> OccurrenceHandle {
+        OccurrenceHandle {
+            slot,
+            generation: 0,
+        }
+    }
+    fn v(ty: u128, id: u128) -> Value {
+        Value::HistoricalEntityId {
+            entity_type: SemanticId::new(ty),
+            id: EntityId::new(id),
+        }
     }
     #[test]
-    fn cont1354_cold_posting_pages_exact_across_merge_and_one_short(){
-        let text=Value::Text("p".repeat(300*1024).into());
-        let rows=(0..255).map(|i|vec![
-            Value::Seq(vec![v(1,9),v(1,9),v(2,9),v((i%13+1) as u128,(i%31) as u128),text.clone()].into()),
-            v(2,(i%101) as u128),
-        ]).collect::<Vec<_>>();
-        let mut old=PostingBuild1079::default();
-        for (i,row) in rows.iter().enumerate(){for (column,cell) in row.iter().enumerate(){old.push_value(column,cell,h(rows.len()-i));}}
-        let old=old.finish_ordered1103().unwrap();
-        let try_make=|work:&mut crate::OccurrenceWork1105|{
-            work.begin_native_cold_query1277(rows.len());
-            let mut fresh=PostingBuild1079::default();
-            for (i,row) in rows.iter().enumerate(){for (column,cell) in row.iter().enumerate(){
-                fresh.push_value_cold1353(column,cell,h(rows.len()-i),work)?;
-            }}
-            fresh.finish_cold1353(work)
+    fn cont1363_cold_gamma_typed_backing_is_one_class_and_exact_independent() {
+        use kernel_schema::{
+            RelationDef, RelationSemantics, ScalarType, Schema, SemanticContext,
+            SemanticEnvironment, StructuralEquivalenceDef, TypeExpr,
         };
-        let mut ample=crate::OccurrenceWork1105::new(usize::MAX).with_native_cold_scan1265().with_covered_scratch_limit1241(usize::MAX);
-        let actual=try_make(&mut ample).unwrap();
-        assert_eq!(actual,old);
-        let mut verify=PostingAudit1079::new(&actual);
-        for (i,row) in rows.iter().enumerate(){for (column,cell) in row.iter().enumerate(){
-            assert!(verify.check_value(column,cell,h(rows.len()-i)));
-        }}
-        assert!(verify.finish());
-        let mut exact=actual.coordinates.estimated_heap_bytes();
-        for (_,group) in &actual.coordinates{
-            if let CompactTypeBuckets::Many(types)=&group.types{exact+=types.estimated_heap_bytes();}
-            for bucket in group.types.values(){
-                if let OccurrenceHandles::Ordered(handles)=&bucket.handles{exact+=handles.estimated_heap_bytes();}
+        use kernel_types::{RevisionId, SchemaRevisionId, SemanticEnvId};
+        let (relation, text, option, int) = (
+            SemanticId::new(1),
+            SemanticId::new(2),
+            SemanticId::new(3),
+            SemanticId::new(4),
+        );
+        let mut reg = kernel_semantics::SemanticRegistry::default();
+        let mut environment = SemanticEnvironment::new(SemanticEnvId::new(1));
+        environment.pin_module(
+            text,
+            reg.install_equivalence(kernel_semantics::EquivalenceModule::TextAsciiCaseInsensitive),
+        );
+        environment.pin_module(
+            int,
+            reg.install_equivalence(kernel_semantics::EquivalenceModule::I64Exact),
+        );
+        let mut schema = Schema::new(SchemaRevisionId::new(1));
+        schema
+            .define_structural_equivalence(option, StructuralEquivalenceDef::Option { inner: text })
+            .unwrap();
+        let columns = std::iter::once(TypeExpr::Option(Box::new(TypeExpr::Scalar(
+            ScalarType::Text,
+        ))))
+        .chain(std::iter::repeat_n(TypeExpr::Scalar(ScalarType::I64), 4))
+        .collect();
+        schema
+            .define_relation(RelationDef {
+                id: relation,
+                columns,
+                semantics: RelationSemantics::Bag {
+                    column_equivalences: vec![option, int, int, int, int],
+                },
+            })
+            .unwrap();
+        let ctx = SemanticContext {
+            schema,
+            environment,
+        };
+        let binding =
+            kernel_semantics::SchemaBinding::certify_source_or_new(None, &ctx, &reg).unwrap();
+        let result = RelExpr::Scan(relation).typecheck(&ctx, &reg).unwrap();
+        let len = 300 * 1024;
+        let row = |s: &str, x: i64| {
+            vec![
+                Value::Option(Some(kernel_model::PayloadBox::new(Value::Text(s.into())))),
+                Value::I64(x),
+                Value::I64(0),
+                Value::I64(0),
+                Value::I64(0),
+            ]
+        };
+        let rows = (0..257)
+            .rev()
+            .map(|n| row("Z", n))
+            .chain([
+                row("Z", 256),
+                row(&"A".repeat(len), 0),
+                row(&"a".repeat(len), 0),
+                row("B", 0),
+                row("b", 0),
+            ])
+            .collect::<Vec<_>>();
+        let warm = RelationBaseWitness::build_from_borrowed_rows_with_schema_binding(
+            RevisionId::new(1),
+            relation,
+            rows.iter(),
+            |n| Some(h(n)),
+            result.clone(),
+            &ctx,
+            &reg,
+            Some(&binding),
+        )
+        .unwrap();
+        let run = |cap| {
+            let mut work = crate::OccurrenceWork1105::new(usize::MAX)
+                .with_native_cold_scan1265()
+                .with_covered_scratch_limit1241(cap);
+            work.begin_native_cold_query1277(rows.len());
+            let witness =
+                RelationBaseWitness::build_from_verified_cold_row_visit1353::<RelQueryError>(
+                    RevisionId::new(1),
+                    relation,
+                    result.clone(),
+                    &ctx,
+                    &reg,
+                    &binding,
+                    &mut work,
+                    |consume| {
+                        for (i, row) in rows.iter().enumerate() {
+                            consume(h(i), row)?;
+                        }
+                        Ok(())
+                    },
+                );
+            (witness, work)
+        };
+        let (cold, work) = run(usize::MAX);
+        assert!(warm.certifies_live_reconstruction(&cold.unwrap()));
+        let peak = work.covered_scratch_peak1241();
+        assert_eq!(
+            work.key_backing_reserved1243(),
+            0,
+            "temporary candidate backing transferred once or refunded"
+        );
+        assert!(
+            work.native_cold_placement_resident1349() > len
+                && work.native_cold_placement_resident1349() < 2 * len
+        );
+        assert!(matches!(
+            run(peak - 1).0,
+            Err(RelQueryError::OccurrenceWorkBudgetExceeded1105)
+        ));
+        let (witness, mut work) = run(peak);
+        let witness = witness.unwrap();
+        assert_eq!(witness.content.occurrences.len(), 259);
+        assert!(
+            witness
+                .content
+                .occurrences
+                .values()
+                .filter(|bucket| bucket.len() == 2)
+                .count()
+                == 3
+        );
+        let mut audit = crate::OccurrenceWork1105::new(0).with_native_cold_scan1265();
+        witness
+            .certify_cold_gamma_partition1398(&mut audit)
+            .unwrap();
+        let rank = rows.len() - 4;
+        let before = audit.test_cold_canonical_text_requested1361();
+        assert!(
+            witness
+                .certifies_cold_physical_gamma1399(h(rank), &rows[rank], &mut audit)
+                .unwrap()
+        );
+        assert_eq!(
+            audit.test_cold_canonical_text_requested1361() - before,
+            2 * len
+        );
+        let mut forged = witness.clone();
+        let extra: CanonicalRowKey =
+            std::iter::once(kernel_semantics::CanonicalEqKey::I64(999)).collect();
+        Arc::make_mut(&mut forged.content)
+            .occurrences
+            .insert(extra, OccurrenceBucket::single(h(0)));
+        assert!(forged.certify_cold_gamma_partition1398(&mut audit).is_err());
+        assert!(
+            forged
+                .visit_exhaustive_gamma_page_ranges_in1055::<RelQueryError>(
+                    256,
+                    &mut |_, _, _, _, _| Ok(()),
+                    MetadataAllocation
+                )
+                .is_err()
+        );
+        let retained = work.native_cold_placement_resident1349();
+        work.begin_native_cold_query1277(0);
+        assert_eq!(work.native_cold_placement_resident1349(), retained);
+        println!(
+            "CONT1363_COLD_GAMMA bytes={len} resident={retained} peak={peak} nested_typed=true same_class_and_fifo=true one_short=true PASS"
+        );
+    }
+    #[test]
+    fn cont1354_cold_posting_pages_exact_across_merge_and_one_short() {
+        let text = Value::Text("p".repeat(300 * 1024).into());
+        let rows = (0..255)
+            .map(|i| {
+                vec![
+                    Value::Seq(
+                        vec![
+                            v(1, 9),
+                            v(1, 9),
+                            v(2, 9),
+                            v((i % 13 + 1) as u128, (i % 31) as u128),
+                            text.clone(),
+                        ]
+                        .into(),
+                    ),
+                    v(2, (i % 101) as u128),
+                ]
+            })
+            .collect::<Vec<_>>();
+        let mut old = PostingBuild1079::default();
+        for (i, row) in rows.iter().enumerate() {
+            for (column, cell) in row.iter().enumerate() {
+                old.push_value(column, cell, h(rows.len() - i));
             }
         }
-        let peak=ample.covered_scratch_peak1241();
-        assert_eq!(ample.native_cold_placement_resident1349(),exact);
-        assert!(peak>exact);
-        let mut one_short=crate::OccurrenceWork1105::new(usize::MAX).with_native_cold_scan1265().with_covered_scratch_limit1241(peak-1);
-        assert_eq!(try_make(&mut one_short),Err(RelQueryError::OccurrenceWorkBudgetExceeded1105));
+        let old = old.finish_ordered1103().unwrap();
+        let try_make = |work: &mut crate::OccurrenceWork1105| {
+            work.begin_native_cold_query1277(rows.len());
+            let mut fresh = PostingBuild1079::default();
+            for (i, row) in rows.iter().enumerate() {
+                for (column, cell) in row.iter().enumerate() {
+                    fresh.push_value_cold1353(column, cell, h(rows.len() - i), work)?;
+                }
+            }
+            fresh.finish_cold1353(work)
+        };
+        let mut ample = crate::OccurrenceWork1105::new(usize::MAX)
+            .with_native_cold_scan1265()
+            .with_covered_scratch_limit1241(usize::MAX);
+        let actual = try_make(&mut ample).unwrap();
+        assert_eq!(actual, old);
+        let mut verify = PostingAudit1079::new(&actual);
+        for (i, row) in rows.iter().enumerate() {
+            for (column, cell) in row.iter().enumerate() {
+                assert!(verify.check_value(column, cell, h(rows.len() - i)));
+            }
+        }
+        assert!(verify.finish());
+        let mut exact = actual.coordinates.estimated_heap_bytes();
+        for (_, group) in &actual.coordinates {
+            if let CompactTypeBuckets::Many(types) = &group.types {
+                exact += types.estimated_heap_bytes();
+            }
+            for bucket in group.types.values() {
+                if let OccurrenceHandles::Ordered(handles) = &bucket.handles {
+                    exact += handles.estimated_heap_bytes();
+                }
+            }
+        }
+        let peak = ample.covered_scratch_peak1241();
+        assert_eq!(ample.native_cold_placement_resident1349(), exact);
+        assert!(peak > exact);
+        let mut one_short = crate::OccurrenceWork1105::new(usize::MAX)
+            .with_native_cold_scan1265()
+            .with_covered_scratch_limit1241(peak - 1);
+        assert_eq!(
+            try_make(&mut one_short),
+            Err(RelQueryError::OccurrenceWorkBudgetExceeded1105)
+        );
         ample.begin_native_cold_query1277(0);
-        assert_eq!(ample.native_cold_placement_resident1349(),exact);
-        println!("CONT1354_COLD_POSTING rows={} resident={exact} peak={peak} same_fifo_and_support=true one_short=true next_relation_keeps_resident=true PASS",rows.len());
+        assert_eq!(ample.native_cold_placement_resident1349(), exact);
+        println!(
+            "CONT1354_COLD_POSTING rows={} resident={exact} peak={peak} same_fifo_and_support=true one_short=true next_relation_keeps_resident=true PASS",
+            rows.len()
+        );
     }
 
     #[test]
     fn exact_posting_audit_rejects_corruptions_and_preserves_nested_dedup() {
-        let rows = vec![vec![Value::Seq(vec![v(1,9),v(1,9),v(2,9),v(1,8)].into())],vec![v(1,9)],vec![v(1,9)]];
-        let make = || GroupedEntityPostings::from_rows(rows.iter().enumerate().map(|(i,r)|(r,h(i))));
+        let rows = vec![
+            vec![Value::Seq(vec![v(1, 9), v(1, 9), v(2, 9), v(1, 8)].into())],
+            vec![v(1, 9)],
+            vec![v(1, 9)],
+        ];
+        let make =
+            || GroupedEntityPostings::from_rows(rows.iter().enumerate().map(|(i, r)| (r, h(i))));
         let audit = |actual: &GroupedEntityPostings| {
             let mut a = PostingAudit1079::new(actual);
-            for (i,r) in rows.iter().enumerate() { if !a.check_value(0,&r[0],h(i)) {return false;} }
+            for (i, r) in rows.iter().enumerate() {
+                if !a.check_value(0, &r[0], h(i)) {
+                    return false;
+                }
+            }
             a.finish()
         };
-        let correct = make(); assert!(audit(&correct));
+        let correct = make();
+        assert!(audit(&correct));
         let mut bulk = PostingBuild1079::default();
-        for (i,r) in rows.iter().enumerate() { bulk.push_value(0,&r[0],h(i)); }
-        assert_eq!(correct,bulk.finish());
-        let c = (0,EntityId::new(9)); let ty = SemanticId::new(1);
-        for handles in [vec![h(0),h(1),h(1)],vec![h(0),h(2),h(1)],vec![h(0),h(1)],vec![h(0),h(1),h(2),h(3)]] {
-            let mut bad = correct.clone(); let mut group = bad.coordinates.get(&c).unwrap().clone();
-            group.types.insert(ty,OccurrenceBucket::from_positional1103(handles.into_iter())); bad.coordinates.insert(c,group);
+        for (i, r) in rows.iter().enumerate() {
+            bulk.push_value(0, &r[0], h(i));
+        }
+        assert_eq!(correct, bulk.finish());
+        let c = (0, EntityId::new(9));
+        let ty = SemanticId::new(1);
+        for handles in [
+            vec![h(0), h(1), h(1)],
+            vec![h(0), h(2), h(1)],
+            vec![h(0), h(1)],
+            vec![h(0), h(1), h(2), h(3)],
+        ] {
+            let mut bad = correct.clone();
+            let mut group = bad.coordinates.get(&c).unwrap().clone();
+            group.types.insert(
+                ty,
+                OccurrenceBucket::from_positional1103(handles.into_iter()),
+            );
+            bad.coordinates.insert(c, group);
             assert!(!audit(&bad));
         }
-        let mut extra = correct.clone(); extra.coordinates.insert((1,EntityId::new(11)),TypedPostingGroup::default()); assert!(!audit(&extra));
-        let mut extra = correct.clone(); extra.insert(0,SemanticId::new(3),EntityId::new(9),h(0)); assert!(!audit(&extra));
+        let mut extra = correct.clone();
+        extra
+            .coordinates
+            .insert((1, EntityId::new(11)), TypedPostingGroup::default());
+        assert!(!audit(&extra));
+        let mut extra = correct.clone();
+        extra.insert(0, SemanticId::new(3), EntityId::new(9), h(0));
+        assert!(!audit(&extra));
     }
 }

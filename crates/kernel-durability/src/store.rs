@@ -26,9 +26,9 @@ use crate::domain::{
     DurableCommittedTransaction, DurableMigrationComplement, DurableRevisionEffectRecord,
     DurableTransactionIntent, DurableTransactionKey, HistoricalEpochAnchor, IdempotencyEpoch,
 };
+use crate::metadata;
 use crate::replication::authority::ReplicationAuthorityJournal;
 use crate::wal::RuntimeRevisionWal;
-use crate::metadata;
 
 #[cfg(test)]
 use crate::binary_codec::crc32c;
@@ -39,13 +39,21 @@ use crate::{
 };
 use migration_history::MigrationComplementIndex;
 
-pub(crate) type RetryTransactionsH0008 = kernel_persistent::PersistentOrdMap<DurableTransactionKey, DurableCommittedTransaction>;
+pub(crate) type RetryTransactionsH0008 =
+    kernel_persistent::PersistentOrdMap<DurableTransactionKey, DurableCommittedTransaction>;
 pub(crate) type RetiredRetryKeysH0008 = kernel_persistent::PersistentOrdSet<DurableTransactionKey>;
-pub(crate) type HistoricalComplements1318=kernel_persistent::PersistentVecWithPage<DurableMigrationComplement,16>;
-pub(crate) type HistoricalAnchors1317 = kernel_persistent::PersistentOrdMap<RevisionEffectId, HistoricalEpochAnchor>;
-pub(crate) type CarrierHistoryPinsH0018 = kernel_persistent::PersistentOrdMap<[u8; 32], HistoricalCarrierPinH0018>;
-pub(crate) type CausalEffectsH0007 = kernel_persistent::PersistentOrdMap<RevisionEffectId, std::sync::Arc<DurableRevisionEffectRecord>>;
-pub(crate) type CausalFrontiersH0007 = kernel_persistent::PersistentOrdMap<RevisionId, BTreeSet<RevisionEffectId>>;
+pub(crate) type HistoricalComplements1318 =
+    kernel_persistent::PersistentVecWithPage<DurableMigrationComplement, 16>;
+pub(crate) type HistoricalAnchors1317 =
+    kernel_persistent::PersistentOrdMap<RevisionEffectId, HistoricalEpochAnchor>;
+pub(crate) type CarrierHistoryPinsH0018 =
+    kernel_persistent::PersistentOrdMap<[u8; 32], HistoricalCarrierPinH0018>;
+pub(crate) type CausalEffectsH0007 = kernel_persistent::PersistentOrdMap<
+    RevisionEffectId,
+    std::sync::Arc<DurableRevisionEffectRecord>,
+>;
+pub(crate) type CausalFrontiersH0007 =
+    kernel_persistent::PersistentOrdMap<RevisionId, BTreeSet<RevisionEffectId>>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DurableGenerationReceipt {
@@ -106,7 +114,8 @@ pub trait SourceIssuedCheckpointRows: std::fmt::Debug + Send + Sync {
     /// Bind a borrowed B1 reader to its exact immutable native Physical owner.
     /// The default is denial: an unbound external reader is not a retention issuer.
     fn certify_physical_image762(
-        &self, _image: &crate::DurablePhysicalCheckpointImage,
+        &self,
+        _image: &crate::DurablePhysicalCheckpointImage,
     ) -> Result<(), crate::runtime::DurabilityError> {
         Err(crate::runtime::DurabilityError::Protocol {
             offset: 0,
@@ -123,7 +132,8 @@ pub trait SourceIssuedCheckpointLineage457: SourceIssuedCheckpointRows {
     /// Verify the exact physical checkpoint image against the same pinned
     /// source. A metadata image is not authority merely because its CRC fits.
     fn certify_physical_image457(
-        &self, image: &crate::DurablePhysicalCheckpointImage,
+        &self,
+        image: &crate::DurablePhysicalCheckpointImage,
     ) -> Result<(), crate::runtime::DurabilityError>;
     /// Verify B1 handle order and Carrier lineage in one borrowed traversal,
     /// without allocating an O(N) shadow handle array.
@@ -131,7 +141,8 @@ pub trait SourceIssuedCheckpointLineage457: SourceIssuedCheckpointRows {
     /// The same pinned source must issue *all* physical derivation recipes in
     /// the publication. We cannot erase them merely to rotate the checkpoint.
     fn certify_artifact_cut458(
-        &self, recipes: &[crate::DurablePhysicalArtifactSpec],
+        &self,
+        recipes: &[crate::DurablePhysicalArtifactSpec],
         cores: &[crate::DurableArtifactCore],
     ) -> Result<(), crate::runtime::DurabilityError>;
     fn visit_carrier_lineage457(
@@ -209,7 +220,8 @@ pub struct DurableRevisionStore {
     revision_effects: crate::store::CausalEffectsH0007,
     revision_effect_frontiers: crate::store::CausalFrontiersH0007,
     replication: ReplicationAuthorityJournal,
-    checkpoint_adoptions568: BTreeMap<kernel_change::RevisionEffectId, metadata::DurableCheckpointAdoption568>,
+    checkpoint_adoptions568:
+        BTreeMap<kernel_change::RevisionEffectId, metadata::DurableCheckpointAdoption568>,
     prepared_transactions: prepared_lifecycle::PreparedTransactionLedger,
     streaming_checkpoint: Option<streaming_checkpoint::StreamingCheckpointJob>,
     external_freshness: Option<ExternalFreshnessState>,
@@ -227,11 +239,16 @@ pub struct CausalHistoryReservation1089 {
 
 impl DurableRevisionStore {
     pub fn reserve_causal_history1089(
-        &self, source_revision: RevisionId,
+        &self,
+        source_revision: RevisionId,
     ) -> Result<CausalHistoryReservation1089, crate::runtime::DurabilityError> {
-        if self.poisoned || self.durable_head != source_revision || source_revision < self.causal_coverage_root {
+        if self.poisoned
+            || self.durable_head != source_revision
+            || source_revision < self.causal_coverage_root
+        {
             return Err(crate::runtime::DurabilityError::Protocol {
-                offset: 0, reason: "causal reservation requires the exact healthy durable head",
+                offset: 0,
+                reason: "causal reservation requires the exact healthy durable head",
             });
         }
         Ok(CausalHistoryReservation1089 {
@@ -245,10 +262,13 @@ impl DurableRevisionStore {
         self.require_no_causal_reservation1156()
     }
 
-    pub(super) fn require_no_causal_reservation1156(&self) -> Result<(), crate::runtime::DurabilityError> {
+    pub(super) fn require_no_causal_reservation1156(
+        &self,
+    ) -> Result<(), crate::runtime::DurabilityError> {
         if std::sync::Arc::strong_count(&self.causal_history_reservations1089) != 1 {
             return Err(crate::runtime::DurabilityError::Protocol {
-                offset: 0, reason: "causal history cut is blocked by active migration reservation",
+                offset: 0,
+                reason: "causal history cut is blocked by active migration reservation",
             });
         }
         Ok(())
@@ -267,31 +287,39 @@ impl DurableRevisionStore {
         recipes: &[DurablePhysicalArtifactSpec],
         cores: &[DurableArtifactCore],
     ) -> Result<(), crate::runtime::DurabilityError> {
-        self.issue_rowless_artifact_cut_inner1479(source,physical,recipes,cores,false)
+        self.issue_rowless_artifact_cut_inner1479(source, physical, recipes, cores, false)
     }
 
     pub fn issue_staged_current_rowless_artifact_cut1479(
-        &mut self,source:&std::sync::Arc<dyn SourceIssuedCheckpointLineage457>,
-        physical:&crate::DurablePhysicalCheckpointImage,recipes:&[DurablePhysicalArtifactSpec],
-        cores:&[DurableArtifactCore],stage:&HistoricalDirectoryCheckpointStage1466,
-    )->Result<(),crate::runtime::DurabilityError>{
-        stage.certify_source1466(source,physical)?;
-        self.issue_rowless_artifact_cut_inner1479(source.as_ref(),physical,recipes,cores,true)
+        &mut self,
+        source: &std::sync::Arc<dyn SourceIssuedCheckpointLineage457>,
+        physical: &crate::DurablePhysicalCheckpointImage,
+        recipes: &[DurablePhysicalArtifactSpec],
+        cores: &[DurableArtifactCore],
+        stage: &HistoricalDirectoryCheckpointStage1466,
+    ) -> Result<(), crate::runtime::DurabilityError> {
+        stage.certify_source1466(source, physical)?;
+        self.issue_rowless_artifact_cut_inner1479(source.as_ref(), physical, recipes, cores, true)
     }
 
     fn issue_rowless_artifact_cut_inner1479(
-        &mut self,source:&dyn SourceIssuedCheckpointLineage457,
-        physical:&crate::DurablePhysicalCheckpointImage,recipes:&[DurablePhysicalArtifactSpec],
-        cores:&[DurableArtifactCore],already_checked:bool,
-    )->Result<(),crate::runtime::DurabilityError>{
-        if self.poisoned || self.streaming_checkpoint.is_some()
+        &mut self,
+        source: &dyn SourceIssuedCheckpointLineage457,
+        physical: &crate::DurablePhysicalCheckpointImage,
+        recipes: &[DurablePhysicalArtifactSpec],
+        cores: &[DurableArtifactCore],
+        already_checked: bool,
+    ) -> Result<(), crate::runtime::DurabilityError> {
+        if self.poisoned
+            || self.streaming_checkpoint.is_some()
             || source.source_revision() != self.durable_head
         {
             return Err(crate::runtime::DurabilityError::Protocol {
-                offset: 0, reason: "current head artifact issuer is stale or recovery-required",
+                offset: 0,
+                reason: "current head artifact issuer is stale or recovery-required",
             });
         }
-        if !already_checked{
+        if !already_checked {
             source.certify_lineage457()?;
             source.certify_physical_image457(physical)?;
         }
@@ -316,11 +344,16 @@ impl DurableRevisionStore {
             offset: 0,
             reason: "advisor projection differs from validated checkpoint authority",
         };
-        if self.poisoned || self.streaming_checkpoint.is_some()
+        if self.poisoned
+            || self.streaming_checkpoint.is_some()
             || source.source_revision() != self.checkpoint.id()
             || source.semantic_context() != self.checkpoint.semantic_context()
-            || projected_cores.iter().any(|core| !self.artifact_cores.contains(core))
-            || projected_recipes.iter().any(|spec| !self.physical_artifact_specs.contains(spec))
+            || projected_cores
+                .iter()
+                .any(|core| !self.artifact_cores.contains(core))
+            || projected_recipes
+                .iter()
+                .any(|spec| !self.physical_artifact_specs.contains(spec))
         {
             return Err(invalid());
         }
@@ -330,10 +363,18 @@ impl DurableRevisionStore {
             }
             let optional = match original {
                 DurablePhysicalArtifactSpec::RelationLayout { .. } => false,
-                DurablePhysicalArtifactSpec::I64Index { advisor_managed, .. }
-                | DurablePhysicalArtifactSpec::SemanticQuotientFactor { advisor_managed, .. }
-                | DurablePhysicalArtifactSpec::SemanticStatistics { advisor_managed, .. }
-                | DurablePhysicalArtifactSpec::ObservableAtom { advisor_managed, .. } => *advisor_managed,
+                DurablePhysicalArtifactSpec::I64Index {
+                    advisor_managed, ..
+                }
+                | DurablePhysicalArtifactSpec::SemanticQuotientFactor {
+                    advisor_managed, ..
+                }
+                | DurablePhysicalArtifactSpec::SemanticStatistics {
+                    advisor_managed, ..
+                }
+                | DurablePhysicalArtifactSpec::ObservableAtom {
+                    advisor_managed, ..
+                } => *advisor_managed,
             };
             if !optional {
                 return Err(invalid());
@@ -367,29 +408,39 @@ mod commit_authority;
 mod commit_batcher;
 mod file_io;
 mod foreign_install836;
-pub use retry_history::PinnedGroupRetryAuthority1275;
 pub use foreign_install836::ForeignCheckpointRead972;
+pub use retry_history::PinnedGroupRetryAuthority1275;
 mod foreign_wire910;
 pub use foreign_wire910::StrictTargetCustodian1020;
-#[cfg(target_os="linux")]
+#[cfg(target_os = "linux")]
 pub(crate) use foreign_wire910::verify_original_generation_image1024;
-pub(crate) mod owner_resource1011;
+mod carrier_history_h0018;
+mod directory_stage_h0010;
 mod format_registry;
 mod freshness;
 mod generation_layout;
 mod manifest;
 mod metadata_storage;
-mod prepared_metadata_h0009;
-mod directory_stage_h0010;
 mod migration_history;
-mod carrier_history_h0018;
-pub use carrier_history_h0018::{HistoricalCarrierPinH0018, HistoricalCarrierPinRequestH0018, NativeBoundaryPinRequest1156, NativeCarrierPinEdit1156};
-mod local_owner916;
-mod historical_inverse918;
+pub(crate) mod owner_resource1011;
+mod prepared_metadata_h0009;
+pub use carrier_history_h0018::{
+    HistoricalCarrierPinH0018, HistoricalCarrierPinRequestH0018, NativeBoundaryPinRequest1156,
+    NativeCarrierPinEdit1156,
+};
 mod fresh_rejoin924;
-pub use fresh_rejoin924::{FreshRejoinProbe924, SignedFreshRejoinReadback924, VerifiedFreshRejoinQuorum924, SignedPinnedRejoinReadback925, VerifiedPinnedRejoinQuorum925};
-pub use historical_inverse918::{HistoricalCarrierReplacement918, OriginalHistoricalInverseReplacement918};
-pub use local_owner916::{OriginalSourceOwnerClosure916, OriginalSourceOwner916, OriginalSourceQualifiedIdentity917};
+mod historical_inverse918;
+mod local_owner916;
+pub use fresh_rejoin924::{
+    FreshRejoinProbe924, SignedFreshRejoinReadback924, SignedPinnedRejoinReadback925,
+    VerifiedFreshRejoinQuorum924, VerifiedPinnedRejoinQuorum925,
+};
+pub use historical_inverse918::{
+    HistoricalCarrierReplacement918, OriginalHistoricalInverseReplacement918,
+};
+pub use local_owner916::{
+    OriginalSourceOwner916, OriginalSourceOwnerClosure916, OriginalSourceQualifiedIdentity917,
+};
 mod observe;
 mod persistence_image;
 mod rowless_checkpoint;
@@ -398,39 +449,67 @@ mod portable_history;
 mod prepare_validation;
 mod prepared_capsule;
 mod prepared_lifecycle;
-mod publication_protocol;
 pub(crate) mod publication_io_h0009;
+mod publication_protocol;
 pub use publication_io_h0009::ReplayCutPublicationIoH0009;
 /// Scoped counters of native file API calls on the current thread.
 /// Used to verify the successful closed migration path, not physical IO.
 #[doc(hidden)]
 pub struct NativeMigrationIoScope1694(publication_io_h0009::PublicationIoScopeH0009);
 impl NativeMigrationIoScope1694 {
-    pub fn start()->Self{Self(publication_io_h0009::PublicationIoScopeH0009::start())}
-    pub fn finish(self)->ReplayCutPublicationIoH0009{self.0.finish()}
+    pub fn start() -> Self {
+        Self(publication_io_h0009::PublicationIoScopeH0009::start())
+    }
+    pub fn finish(self) -> ReplayCutPublicationIoH0009 {
+        self.0.finish()
+    }
 }
 mod realization_storage;
 mod recovery;
 pub(crate) mod replay_cut_h0001;
-pub use replay_cut_h0001::{ReplayCutAuthorityH0001, ReplayCutResultH0001, PartialReplayBoundaryH0016, PartialProductReplay1166, ReplayCutInputH0005, VerifiedReplayCutH0005, ReplayCutWorkH0005, ReplayCutScratchDebtH0012};
-pub use recovery::HistoricalEpochMaterial;
+pub use directory_stage_h0010::{
+    HistoricalDirectoryCheckpointReservation1466, HistoricalDirectoryCheckpointStage1466,
+};
 pub use portable_history::PreparedNativeHistoricalCheckpoint1453;
-pub use directory_stage_h0010::{HistoricalDirectoryCheckpointReservation1466,HistoricalDirectoryCheckpointStage1466};
-pub use portable_history::{HistoricalSegment1034, PortableCheckpointCandidate796, encode_portable_checkpoint_candidate796, decode_portable_checkpoint_candidate796};
-pub use recovery::{PublishedCheckpointBootstrap378, PublishedNativeTail381, PublishedNativeReplayEvidence557};
-pub use single_file_backend::{NativeCheckpointCertificationError1072, CertifiedSingleFileNativeAdmission1072, SingleFileNativeAdmission1029, PublishedSingleFileCheckpointBootstrap555, PublishedSingleFileNativeTail557};
+pub use portable_history::{
+    HistoricalSegment1034, PortableCheckpointCandidate796, decode_portable_checkpoint_candidate796,
+    encode_portable_checkpoint_candidate796,
+};
+pub use recovery::HistoricalEpochMaterial;
+pub use recovery::{
+    PublishedCheckpointBootstrap378, PublishedNativeReplayEvidence557, PublishedNativeTail381,
+};
+pub use replay_cut_h0001::{
+    PartialProductReplay1166, PartialReplayBoundaryH0016, ReplayCutAuthorityH0001,
+    ReplayCutInputH0005, ReplayCutResultH0001, ReplayCutScratchDebtH0012, ReplayCutWorkH0005,
+    VerifiedReplayCutH0005,
+};
+pub use single_file_backend::{
+    CertifiedSingleFileNativeAdmission1072, NativeCheckpointCertificationError1072,
+    PublishedSingleFileCheckpointBootstrap555, PublishedSingleFileNativeTail557,
+    SingleFileNativeAdmission1029,
+};
 mod replication_facade;
-mod retry_history;
 mod retention_cut734;
 mod retention_cut735;
 mod retention_cut748;
 mod retention_partition736;
-pub use retention_partition736::{SelectiveRetentionBoundary736, SelectivePredecessorReceipt739, OriginalRelationCarrierDependencies806, OriginalRelationRetainedScan808, OriginalRelationRawSuffix809, OriginalRelationBoundarySource813};
+mod retry_history;
+pub use retention_partition736::{
+    OriginalRelationBoundarySource813, OriginalRelationCarrierDependencies806,
+    OriginalRelationRawSuffix809, OriginalRelationRetainedScan808, SelectivePredecessorReceipt739,
+    SelectiveRetentionBoundary736,
+};
 mod semantic_deployment;
 mod single_file_backend;
 mod streaming_checkpoint;
 mod transition;
-pub use transition::{DetachedMigrationExtentSync1583,DetachedMigrationExtentSyncResult1583,MigrationPrepareBinding1090, EncodedMigrationPrepare1092, ReservedMigrationPrepare1092, StagedMigrationPrepare1090, NativeRevisionGroupPin1237, PreparedNativeRevisionGroup1237, RecoveredMigrationPin1356, VerifiedRecoveredMigration1356, PinnedMigrationTargetSemantics1366};
+pub use transition::{
+    DetachedMigrationExtentSync1583, DetachedMigrationExtentSyncResult1583,
+    EncodedMigrationPrepare1092, MigrationPrepareBinding1090, NativeRevisionGroupPin1237,
+    PinnedMigrationTargetSemantics1366, PreparedNativeRevisionGroup1237, RecoveredMigrationPin1356,
+    ReservedMigrationPrepare1092, StagedMigrationPrepare1090, VerifiedRecoveredMigration1356,
+};
 
 pub use commit_batcher::{
     DurableBatchEnqueueOutcome, DurableCommitBatchPolicy, DurableCommitBatcher,

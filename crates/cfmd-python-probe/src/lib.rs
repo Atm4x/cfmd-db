@@ -9,8 +9,8 @@ use std::{
 use cfmd::__private::TransactionId;
 use cfmd::dynamic::{RowCodec, WatchEvent};
 use cfmd::{
-    CfmdEntity, CfmdSchema, CommitOutcome, Database, ErrorDiagnosticExt, ExactRelationMutation,
-    EntitySet, Id, NativeQueryWatch529, Object, OwnedMany, Permission, PermissionSet,
+    CfmdEntity, CfmdSchema, CommitOutcome, Database, EntitySet, ErrorDiagnosticExt,
+    ExactRelationMutation, Id, NativeQueryWatch529, Object, OwnedMany, Permission, PermissionSet,
     PrincipalId, Ref, Schema, Session,
     dynamic::{
         EquivalenceId, PrimitiveEquivalence, Query, RelationId, RelationSchema, Type, Value,
@@ -245,13 +245,23 @@ fn todo_tuple(todo: &Todo) -> TodoTuple {
 
 fn todo_event_tuple(event: &WatchEvent, done: Option<bool>) -> PyResult<TodoEventTuple> {
     fn rows(rows: &[Vec<Value>], done: Option<bool>) -> PyResult<Vec<TodoTuple>> {
-        rows.iter().map(|row| Todo::from_row(row).map_err(runtime_error))
+        rows.iter()
+            .map(|row| Todo::from_row(row).map_err(runtime_error))
             .collect::<PyResult<Vec<_>>>()
-            .map(|values| values.into_iter().filter(|value| done.is_none_or(|filter| value.done == filter))
-                .map(|value| todo_tuple(&value)).collect())
+            .map(|values| {
+                values
+                    .into_iter()
+                    .filter(|value| done.is_none_or(|filter| value.done == filter))
+                    .map(|value| todo_tuple(&value))
+                    .collect()
+            })
     }
-    Ok((event.source_revision().raw(), event.target_revision().raw(),
-        rows(event.inserted(), done)?, rows(event.removed(), done)?))
+    Ok((
+        event.source_revision().raw(),
+        event.target_revision().raw(),
+        rows(event.inserted(), done)?,
+        rows(event.removed(), done)?,
+    ))
 }
 
 #[pyclass]
@@ -398,13 +408,20 @@ impl ProbeDatabase {
     }
 
     fn writable_context(&self) -> PyResult<cfmd::Context<ProbeModel>> {
-        self.context()?.with_idempotency_key(next_transaction()).map_err(runtime_error)
+        self.context()?
+            .with_idempotency_key(next_transaction())
+            .map_err(runtime_error)
     }
 
     fn native_watch(&self, query: Query, relation: RelationId) -> PyResult<NativeQueryWatch529> {
-        let session = Session::new(PrincipalId::new(99_100), PermissionSet::new()
-            .with(Permission::ReadRelation(relation)).with(Permission::Read)
-            .with(Permission::ModelRead).with(Permission::Watch));
+        let session = Session::new(
+            PrincipalId::new(99_100),
+            PermissionSet::new()
+                .with(Permission::ReadRelation(relation))
+                .with(Permission::Read)
+                .with(Permission::ModelRead)
+                .with(Permission::Watch),
+        );
         NativeQueryWatch529::new(self.database.session(session), query).map_err(runtime_error)
     }
 }
@@ -443,93 +460,150 @@ impl ProbeDatabase {
     fn insert(&self, side: &str, value: i64) -> PyResult<PyCommitOutcome> {
         let relation = relation(side)?;
         let epoch = self.database.source_epoch466().map_err(runtime_error)?;
-        self.database.commit_exact_source_native466(next_transaction(), &epoch, &[
-            ExactRelationMutation { relation, inserted: vec![vec![Value::I64(value)]], removed: Vec::new() },
-        ]).map(Into::into).map_err(runtime_error)
+        self.database
+            .commit_exact_source_native466(
+                next_transaction(),
+                &epoch,
+                &[ExactRelationMutation {
+                    relation,
+                    inserted: vec![vec![Value::I64(value)]],
+                    removed: Vec::new(),
+                }],
+            )
+            .map(Into::into)
+            .map_err(runtime_error)
     }
 
     fn watch(&self, side: &str) -> PyResult<ProbeWatch> {
         let relation = relation(side)?;
         let watch = self.native_watch(Query::scan(relation), relation)?;
-        Ok(ProbeWatch { watch: Arc::new(Mutex::new(watch)),
+        Ok(ProbeWatch {
+            watch: Arc::new(Mutex::new(watch)),
             replay: Arc::new(StdMutex::new(VecDeque::new())),
             turns: Arc::new(WatchTurnQueue::default()),
-            keepalive: self.database.clone() })
+            keepalive: self.database.clone(),
+        })
     }
 
     fn todo_insert(&self, id: u128, title: String, done: bool) -> PyResult<PyCommitOutcome> {
         let context = self.writable_context()?;
-        context.add(Todo { id: Id::new(id), title, done }).map_err(runtime_error)?;
+        context
+            .add(Todo {
+                id: Id::new(id),
+                title,
+                done,
+            })
+            .map_err(runtime_error)?;
         context.commit().map(Into::into).map_err(runtime_error)
     }
 
     fn todo_get(&self, id: u128) -> PyResult<Option<TodoTuple>> {
         let snapshot = self.database.snapshot().map_err(runtime_error)?;
-        Ok(snapshot.objects::<Todo>().map_err(runtime_error)?
-            .get(Id::new(id)).map_err(runtime_error)?
+        Ok(snapshot
+            .objects::<Todo>()
+            .map_err(runtime_error)?
+            .get(Id::new(id))
+            .map_err(runtime_error)?
             .map(|value| todo_tuple(value.value())))
     }
 
     fn todo_query_done(&self, done: bool) -> PyResult<Vec<TodoTuple>> {
         let snapshot = self.database.snapshot().map_err(runtime_error)?;
         let objects = snapshot.objects::<Todo>().map_err(runtime_error)?;
-        Ok(objects.query().map_err(runtime_error)?
-            .where_(|todo| todo.done().eq(done)).all().map_err(runtime_error)?
-            .iter().map(todo_tuple).collect())
+        Ok(objects
+            .query()
+            .map_err(runtime_error)?
+            .where_(|todo| todo.done().eq(done))
+            .all()
+            .map_err(runtime_error)?
+            .iter()
+            .map(todo_tuple)
+            .collect())
     }
 
     fn todo_update_title(&self, id: u128, title: &str) -> PyResult<PyCommitOutcome> {
         let context = self.writable_context()?;
-        context.set(Id::<Todo>::new(id), |todo| todo.title(), title.to_owned())
+        context
+            .set(Id::<Todo>::new(id), |todo| todo.title(), title.to_owned())
             .map_err(runtime_error)?;
         context.commit().map(Into::into).map_err(runtime_error)
     }
 
     fn todo_set_done(&self, id: u128, done: bool) -> PyResult<PyCommitOutcome> {
         let context = self.writable_context()?;
-        context.set(Id::<Todo>::new(id), |todo| todo.done(), done)
+        context
+            .set(Id::<Todo>::new(id), |todo| todo.done(), done)
             .map_err(runtime_error)?;
         context.commit().map(Into::into).map_err(runtime_error)
     }
 
     fn todo_delete(&self, id: u128) -> PyResult<PyCommitOutcome> {
         let context = self.writable_context()?;
-        context.remove_id::<Todo>(Id::new(id)).map_err(runtime_error)?;
+        context
+            .remove_id::<Todo>(Id::new(id))
+            .map_err(runtime_error)?;
         context.commit().map(Into::into).map_err(runtime_error)
     }
 
     fn todo_watch(&self, done: Option<bool>) -> PyResult<ProbeTodoWatch> {
         let watch = self.native_watch(Query::scan(Todo::relation_id()), Todo::relation_id())?;
-        let initial = watch.initial().rows().iter()
+        let initial = watch
+            .initial()
+            .rows()
+            .iter()
             .map(|row| Todo::from_row(row).map_err(runtime_error))
-            .collect::<PyResult<Vec<_>>>()?.into_iter()
+            .collect::<PyResult<Vec<_>>>()?
+            .into_iter()
             .filter(|todo| done.is_none_or(|d| todo.done == d))
-            .map(|todo| todo_tuple(&todo)).collect();
-        Ok(ProbeTodoWatch { watch: Arc::new(Mutex::new(watch)),
+            .map(|todo| todo_tuple(&todo))
+            .collect();
+        Ok(ProbeTodoWatch {
+            watch: Arc::new(Mutex::new(watch)),
             replay: Arc::new(StdMutex::new(VecDeque::new())),
-            initial, done, turns: Arc::new(WatchTurnQueue::default()),
-            keepalive: self.database.clone() })
+            initial,
+            done,
+            turns: Arc::new(WatchTurnQueue::default()),
+            keepalive: self.database.clone(),
+        })
     }
 
     fn user_insert(&self, id: u128, name: String) -> PyResult<PyCommitOutcome> {
         let context = self.writable_context()?;
-        context.add(User { id: Id::new(id), name }).map_err(runtime_error)?;
+        context
+            .add(User {
+                id: Id::new(id),
+                name,
+            })
+            .map_err(runtime_error)?;
         context.commit().map(Into::into).map_err(runtime_error)
     }
 
     fn task_insert(&self, id: u128, title: String, owner_id: u128) -> PyResult<PyCommitOutcome> {
         let context = self.writable_context()?;
-        context.add(Task { id: Id::new(id), title, owner: Ref::new(Id::new(owner_id)), reviewer: None })
+        context
+            .add(Task {
+                id: Id::new(id),
+                title,
+                owner: Ref::new(Id::new(owner_id)),
+                reviewer: None,
+            })
             .map_err(runtime_error)?;
         context.commit().map(Into::into).map_err(runtime_error)
     }
 
     fn task_titles_for_owner(&self, owner_name: &str) -> PyResult<Vec<String>> {
         let snapshot = self.database.snapshot().map_err(runtime_error)?;
-        let tasks = snapshot.objects::<Task>().map_err(runtime_error)?
-            .query().map_err(runtime_error)?
-            .where_(|task| task.owner().matches(|user| user.name().eq(owner_name.to_owned())))
-            .all().map_err(runtime_error)?;
+        let tasks = snapshot
+            .objects::<Task>()
+            .map_err(runtime_error)?
+            .query()
+            .map_err(runtime_error)?
+            .where_(|task| {
+                task.owner()
+                    .matches(|user| user.name().eq(owner_name.to_owned()))
+            })
+            .all()
+            .map_err(runtime_error)?;
         Ok(tasks.into_iter().map(|task| task.title).collect())
     }
 
@@ -541,17 +615,37 @@ impl ProbeDatabase {
         asset_label: String,
     ) -> PyResult<PyCommitOutcome> {
         let context = self.writable_context()?;
-        context.add(Asset { id: Id::new(asset_id), label: asset_label }).map_err(runtime_error)?;
-        context.add(Owner::cfmd_new(Id::new(owner_id), owner_name, OwnedMany::empty()))
+        context
+            .add(Asset {
+                id: Id::new(asset_id),
+                label: asset_label,
+            })
             .map_err(runtime_error)?;
-        context.attach_newborn_owned(Id::<Owner>::new(owner_id), "assets", Id::<Asset>::new(asset_id))
+        context
+            .add(Owner::cfmd_new(
+                Id::new(owner_id),
+                owner_name,
+                OwnedMany::empty(),
+            ))
+            .map_err(runtime_error)?;
+        context
+            .attach_newborn_owned(
+                Id::<Owner>::new(owner_id),
+                "assets",
+                Id::<Asset>::new(asset_id),
+            )
             .map_err(runtime_error)?;
         context.commit().map(Into::into).map_err(runtime_error)
     }
 
     fn owner_insert_empty(&self, owner_id: u128, owner_name: String) -> PyResult<PyCommitOutcome> {
         let context = self.writable_context()?;
-        context.add(Owner::cfmd_new(Id::new(owner_id), owner_name, OwnedMany::empty()))
+        context
+            .add(Owner::cfmd_new(
+                Id::new(owner_id),
+                owner_name,
+                OwnedMany::empty(),
+            ))
             .map_err(runtime_error)?;
         context.commit().map(Into::into).map_err(runtime_error)
     }
@@ -562,19 +656,39 @@ impl ProbeDatabase {
         target: u128,
         asset: u128,
     ) -> PyResult<PyCommitOutcome> {
-        let patch = self.database.objects::<Owner>().map_err(runtime_error)?
-            .stage_owned_edge475::<Asset>("assets", Id::new(asset),
-                Some(Id::new(source)), Some(Id::new(target))).map_err(runtime_error)?;
-        self.database.commit_source_owned_edge475(next_transaction(), patch)
-            .map(Into::into).map_err(runtime_error)
+        let patch = self
+            .database
+            .objects::<Owner>()
+            .map_err(runtime_error)?
+            .stage_owned_edge475::<Asset>(
+                "assets",
+                Id::new(asset),
+                Some(Id::new(source)),
+                Some(Id::new(target)),
+            )
+            .map_err(runtime_error)?;
+        self.database
+            .commit_source_owned_edge475(next_transaction(), patch)
+            .map(Into::into)
+            .map_err(runtime_error)
     }
 
     fn owner_asset_ids(&self, owner: u128) -> PyResult<Vec<u128>> {
-        let owner = self.database.objects::<Owner>().map_err(runtime_error)?
-            .get(Id::new(owner)).map_err(runtime_error)?
+        let owner = self
+            .database
+            .objects::<Owner>()
+            .map_err(runtime_error)?
+            .get(Id::new(owner))
+            .map_err(runtime_error)?
             .ok_or_else(|| PyRuntimeError::new_err("owner not found"))?;
-        Ok(owner.value().assets.load().map_err(runtime_error)?
-            .iter().map(|asset| asset.id.raw()).collect())
+        Ok(owner
+            .value()
+            .assets
+            .load()
+            .map_err(runtime_error)?
+            .iter()
+            .map(|asset| asset.id.raw())
+            .collect())
     }
 
     fn owner_detach_label_preview(
@@ -582,48 +696,89 @@ impl ProbeDatabase {
         owner: u128,
         label: &str,
     ) -> PyResult<(usize, usize, u64)> {
-        let owner = self.database.objects::<Owner>().map_err(runtime_error)?
-            .get(Id::new(owner)).map_err(runtime_error)?
+        let owner = self
+            .database
+            .objects::<Owner>()
+            .map_err(runtime_error)?
+            .get(Id::new(owner))
+            .map_err(runtime_error)?
             .ok_or_else(|| PyRuntimeError::new_err("owner not found"))?;
-        let asset = owner.value().assets.load().map_err(runtime_error)?
-            .into_iter().find(|asset| asset.label == label)
+        let asset = owner
+            .value()
+            .assets
+            .load()
+            .map_err(runtime_error)?
+            .into_iter()
+            .find(|asset| asset.label == label)
             .ok_or_else(|| PyRuntimeError::new_err("owned asset not found"))?;
-        let closure = self.database.objects::<Owner>().map_err(runtime_error)?
-            .stage_owned_orphan_closure476::<Asset>("assets", asset.id, Id::new(owner.value().id.raw()))
+        let closure = self
+            .database
+            .objects::<Owner>()
+            .map_err(runtime_error)?
+            .stage_owned_orphan_closure476::<Asset>(
+                "assets",
+                asset.id,
+                Id::new(owner.value().id.raw()),
+            )
             .map_err(runtime_error)?;
-        let preview = self.database.preview_source_owned_closure478(&closure).map_err(runtime_error)?;
+        let preview = self
+            .database
+            .preview_source_owned_closure478(&closure)
+            .map_err(runtime_error)?;
         let removed = preview.preview().removed_occurrences;
         let deleted = closure.deleted_objects();
-        let result = self.database.commit_source_owned_closure476(next_transaction(), closure)
+        let result = self
+            .database
+            .commit_source_owned_closure476(next_transaction(), closure)
             .map_err(runtime_error)?;
         Ok((deleted, removed, PyCommitOutcome::from(result).revision))
     }
 
     fn asset_exists(&self, asset: u128) -> PyResult<bool> {
-        Ok(self.database.objects::<Asset>().map_err(runtime_error)?
-            .get(Id::new(asset)).map_err(runtime_error)?.is_some())
+        Ok(self
+            .database
+            .objects::<Asset>()
+            .map_err(runtime_error)?
+            .get(Id::new(asset))
+            .map_err(runtime_error)?
+            .is_some())
     }
 
     fn history_len(&self) -> PyResult<usize> {
-        Ok(self.database.snapshot().map_err(runtime_error)?
-            .native_history528().map_err(runtime_error)?.entries().len())
+        Ok(self
+            .database
+            .snapshot()
+            .map_err(runtime_error)?
+            .native_history528()
+            .map_err(runtime_error)?
+            .entries()
+            .len())
     }
 
     fn undo_latest(&self) -> PyResult<PyCommitOutcome> {
         let history = self.database.causal_history639().map_err(runtime_error)?;
-        let mut head = history.entries().iter().filter(|entry|
-            entry.target_revision() == history.revision());
-        let selected = head.next().filter(|_| head.next().is_none())
+        let mut head = history
+            .entries()
+            .iter()
+            .filter(|entry| entry.target_revision() == history.revision());
+        let selected = head
+            .next()
+            .filter(|_| head.next().is_none())
             .ok_or_else(|| PyRuntimeError::new_err("current HEAD has no unique native inverse"))?;
-        self.database.commit_inverse(next_transaction(), selected.effect_id())
-            .map(Into::into).map_err(runtime_error)
+        self.database
+            .commit_inverse(next_transaction(), selected.effect_id())
+            .map(Into::into)
+            .map_err(runtime_error)
     }
 
     #[staticmethod]
     fn persisted_todo(path: &str, id: u128) -> PyResult<Option<TodoTuple>> {
         let database = Database::open(path).map_err(runtime_error)?;
-        Ok(database.objects::<Todo>().map_err(runtime_error)?
-            .get(Id::new(id)).map_err(runtime_error)?
+        Ok(database
+            .objects::<Todo>()
+            .map_err(runtime_error)?
+            .get(Id::new(id))
+            .map_err(runtime_error)?
             .map(|value| todo_tuple(value.value())))
     }
 }
@@ -647,11 +802,22 @@ impl ProbeWatch {
             turn.wait_front().await;
             let mut guard = watch.lock_owned().await;
             loop {
-                if let Some(event) = replay.lock().expect("Python probe replay mutex poisoned").pop_front() {
+                if let Some(event) = replay
+                    .lock()
+                    .expect("Python probe replay mutex poisoned")
+                    .pop_front()
+                {
                     return Ok(PendingDelivery::new(event, replay.clone(), guard));
                 }
-                let event = guard.next_exact_transition933().await.map_err(runtime_error)?;
-                return Ok(PendingDelivery::new(event_tuple(&event)?, replay.clone(), guard));
+                let event = guard
+                    .next_exact_transition933()
+                    .await
+                    .map_err(runtime_error)?;
+                return Ok(PendingDelivery::new(
+                    event_tuple(&event)?,
+                    replay.clone(),
+                    guard,
+                ));
             }
         })?;
         taskify(py, future)
@@ -695,10 +861,17 @@ impl ProbeTodoWatch {
             turn.wait_front().await;
             let mut guard = watch.lock_owned().await;
             loop {
-                if let Some(event) = replay.lock().expect("Python probe todo replay mutex poisoned").pop_front() {
+                if let Some(event) = replay
+                    .lock()
+                    .expect("Python probe todo replay mutex poisoned")
+                    .pop_front()
+                {
                     return Ok(PendingTodoDelivery::new(event, replay.clone(), guard));
                 }
-                let event = guard.next_exact_transition933().await.map_err(runtime_error)?;
+                let event = guard
+                    .next_exact_transition933()
+                    .await
+                    .map_err(runtime_error)?;
                 let projected = todo_event_tuple(&event, done)?;
                 if !projected.2.is_empty() || !projected.3.is_empty() {
                     return Ok(PendingTodoDelivery::new(projected, replay.clone(), guard));

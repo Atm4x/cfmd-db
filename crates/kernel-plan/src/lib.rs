@@ -128,40 +128,45 @@ mod runtime_impl;
 // runtime_impl/types.rs; this root re-export preserves the established crate API only.
 #[cfg(test)]
 pub(crate) use runtime_impl::RevisionTransitionRequest;
-#[cfg(target_os="linux")]
-pub use runtime_impl::{StrictNativeCustodyService1022,StrictCustodyWitness1022,StrictNativeSourceCustodyService1026,StrictSourceLane1026};
 #[cfg(test)]
 pub(crate) use runtime_impl::benchmark_retained_epoch_first_conflict_for_test;
 pub use runtime_impl::{
-    CurrentSchemaBridge, DerivedMixedRevisionTransitionRequest537, DerivedRelationRewriteTransitionRequest, DerivedRelationTransitionRequest,
+    CurrentSchemaBridge, DerivedMixedRevisionTransitionRequest537,
+    DerivedRelationRewriteTransitionRequest, DerivedRelationTransitionRequest,
     DurableMaterializationConfigOutcome, DurableRuntime, DurableRuntimeCheckpointError,
     DurableRuntimeCommitError, DurableRuntimeCommitOutcome, DurableRuntimeCommitReceipt,
     DurableRuntimeHistoricalError, DurableRuntimeSupervisor, FullRevisionTransitionRequest,
-    InProcessRevisionPublicationNotifier, MixedRevisionTransitionRequest,
-    RowlessMixedRevisionTransitionRequest465, RowlessRecoveryScope591, SourceHandleTransport508,
-    PreparedCoherentResolutionTransition, PreparedRuntimeRevisionTransition,
-    PinnedDirectRelationRead,
-    PreparedSchemaAwarePublication, RepairCandidateProvider, RepairSearchOutcome,
-    RepairSearchPolicy, RepairSearchReport, RetainedHistoricalEpoch,
-    RevisionAndMaterializationsTransitionRequest, RevisionCommitChange, RevisionCommitDescriptor,
-    RevisionGroupAdmission1215, RevisionGroupMember1214, RevisionRelationMutation, RevisionRelationRewrite, RevisionRewriteTransitionRequest,
-    RuntimeDurabilityBackend, RuntimeGuardObservationFootprint, RuntimeHistoricalSnapshotError, RuntimeHistoricalHistory1043, RuntimeReadSource1054, HistoricalSource1054,
-    NativeSourceWatchCursor934,
-    HistoryCanonicalKey1064, RuntimeHistoryCoordinate, RuntimeHistoryEffect, RuntimeHistoryEffectKind,
-    RuntimeSourceCausalReceipt639, RuntimeSourceHeadInverse640,
+    HistoricalSource1054, HistoryCanonicalKey1064, InProcessRevisionPublicationNotifier,
+    MaterializationOutputDeltaMap, MixedRevisionTransitionRequest, NativeSourceWatchCursor934,
+    PinnedDirectRelationRead, PreparedCoherentResolutionTransition,
+    PreparedRuntimeRevisionTransition, PreparedSchemaAwarePublication, ProductOutputRange1128,
+    RepairCandidateProvider, RepairSearchOutcome, RepairSearchPolicy, RepairSearchReport,
+    RetainedHistoricalEpoch, RevisionAndMaterializationsTransitionRequest, RevisionCommitChange,
+    RevisionCommitDescriptor, RevisionGroupAdmission1215, RevisionGroupMember1214,
+    RevisionRelationMutation, RevisionRelationRewrite, RevisionRewriteTransitionRequest,
+    RowlessMixedRevisionTransitionRequest465, RowlessRecoveryScope591, RuntimeDurabilityBackend,
+    RuntimeGuardObservationFootprint, RuntimeHistoricalHistory1043, RuntimeHistoricalSnapshotError,
+    RuntimeHistoryCoordinate, RuntimeHistoryEffect, RuntimeHistoryEffectKind,
     RuntimeHistoryFootprint, RuntimeHistoryRebaseCertificate, RuntimeHistoryRebaseConflict,
     RuntimeHistoryRebaseOutcome, RuntimeHistoryRelationMutation, RuntimeHistoryReversibility,
     RuntimeInvariantClosureCertificate, RuntimeJointCausalObservationGroup,
     RuntimeMaterializationSpec, RuntimeMaterializationState, RuntimeObservationGuard,
-    MaterializationOutputDeltaMap, ProductOutputRange1128, RuntimePublicationEffect, RuntimeRecoveryError, RuntimeRelationalCausalObservation,
-    RuntimeRepairCandidate, RuntimeRepairObservationTransport, RuntimeRepairRelationMutation,
-    RuntimeRevisionBundle, RuntimeRevisionCell, RuntimeRevisionDerivationError,
-    RuntimeRevisionPublicationNotifier, RuntimeRevisionPublicationWaitHandle,
-    RuntimeRevisionPublicationWaitOutcome, RuntimeRevisionSnapshot, RuntimeRewriteIntent,
-    RuntimeRootVersion, RuntimeStorageOptions, SourceEpochBinding, RuntimeTransitionRebaseCertificate,
-    RuntimeTransitionRebaseConflict, RuntimeTransitionRebaseOutcome, RuntimeViolationState,
-    SchemaAwareFieldTransitionRequest, SchemaAwareFormationContextWitness,
-    SchemaEpochFormationSeal, SealedRuntimeRevisionTransition,
+    RuntimePublicationEffect, RuntimeReadSource1054, RuntimeRecoveryError,
+    RuntimeRelationalCausalObservation, RuntimeRepairCandidate, RuntimeRepairObservationTransport,
+    RuntimeRepairRelationMutation, RuntimeRevisionBundle, RuntimeRevisionCell,
+    RuntimeRevisionDerivationError, RuntimeRevisionPublicationNotifier,
+    RuntimeRevisionPublicationWaitHandle, RuntimeRevisionPublicationWaitOutcome,
+    RuntimeRevisionSnapshot, RuntimeRewriteIntent, RuntimeRootVersion,
+    RuntimeSourceCausalReceipt639, RuntimeSourceHeadInverse640, RuntimeStorageOptions,
+    RuntimeTransitionRebaseCertificate, RuntimeTransitionRebaseConflict,
+    RuntimeTransitionRebaseOutcome, RuntimeViolationState, SchemaAwareFieldTransitionRequest,
+    SchemaAwareFormationContextWitness, SchemaEpochFormationSeal, SealedRuntimeRevisionTransition,
+    SourceEpochBinding, SourceHandleTransport508,
+};
+#[cfg(target_os = "linux")]
+pub use runtime_impl::{
+    StrictCustodyWitness1022, StrictNativeCustodyService1022, StrictNativeSourceCustodyService1026,
+    StrictSourceLane1026,
 };
 
 mod recovery;

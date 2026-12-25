@@ -6,8 +6,8 @@ use kernel_model::{FiniteModel, Value};
 use kernel_persistent::{PersistentOrdMap, PersistentOrdSet};
 use kernel_schema::SemanticContext;
 use kernel_semantics::{
-    CanonicalEqKey, CanonicalOrderKey, CarrierCommitEffect,
-    ResolvedPrimitiveEquivalence, ResolvedPrimitiveOrdering, SemanticRegistry,
+    CanonicalEqKey, CanonicalOrderKey, CarrierCommitEffect, ResolvedPrimitiveEquivalence,
+    ResolvedPrimitiveOrdering, SemanticRegistry,
 };
 use kernel_types::SemanticId;
 
@@ -17,7 +17,10 @@ use super::{
     FactorPayloadCapability, FactorProgram, FactorStateCapability, FactorVariableId, count_i64,
     exact_f64_measure, factor_mass_seed_binding, separator_tuple,
 };
-use crate::{OrderDirection, RelExpr, RelQueryError, RelType, RelationDelta, RelationReadSource, RelationValue};
+use crate::{
+    OrderDirection, RelExpr, RelQueryError, RelType, RelationDelta, RelationReadSource,
+    RelationValue,
+};
 
 const MAX_PERSISTENT_FACTOR_WIDTH: usize = 8;
 const MAX_PERSISTENT_SEPARATOR_COORDINATES: usize = 96;
@@ -535,7 +538,9 @@ impl PersistentFactorOrderedPayload {
             OrderDirection::Descending => buckets.next_back(),
         } {
             selected.extend(keys.iter().cloned());
-            if selected.len() >= k { break; }
+            if selected.len() >= k {
+                break;
+            }
         }
         selected
     }
@@ -1010,7 +1015,10 @@ impl PersistentFactorState {
                             .add(exact_f64_measure(measure.unwrap(), row)?)
                             .map_err(RelQueryError::from)?;
                     }
-                    if table.add_payload(FactorTableKey(tuple.0), &payload).is_none() {
+                    if table
+                        .add_payload(FactorTableKey(tuple.0), &payload)
+                        .is_none()
+                    {
                         unsupported = true;
                     }
                     Ok(())
@@ -1366,19 +1374,32 @@ impl PersistentFactorState {
         projection_scope.sort_unstable();
         projection_scope.dedup();
         if root.scope.as_ref() == projection_scope.as_slice() {
-            let mut rows = Vec::with_capacity(root.rows.len().max(usize::from(projection_scope.is_empty())));
+            let mut rows = Vec::with_capacity(
+                root.rows
+                    .len()
+                    .max(usize::from(projection_scope.is_empty())),
+            );
             for (key, payload) in &root.rows {
-                if let Some(row) = self.materialize_projected_row(program, &projection_scope, key, payload)? {
+                if let Some(row) =
+                    self.materialize_projected_row(program, &projection_scope, key, payload)?
+                {
                     rows.push(row);
                 }
             }
             if root.rows.is_empty() && projection_scope.is_empty() {
-                if let Some(row) = self.materialize_projected_row(program, &projection_scope,
-                    &FactorTableKey(Box::new([])), &FactorPayloadValue::default())? {
+                if let Some(row) = self.materialize_projected_row(
+                    program,
+                    &projection_scope,
+                    &FactorTableKey(Box::new([])),
+                    &FactorPayloadValue::default(),
+                )? {
                     rows.push(row);
                 }
             }
-            return Ok(crate::rel_model::relation_value_from_rows(rows, result_type));
+            return Ok(crate::rel_model::relation_value_from_rows(
+                rows,
+                result_type,
+            ));
         }
         let mut projected = BTreeMap::<FactorTableKey, FactorPayloadValue>::new();
         for (key, payload) in &root.rows {
@@ -2204,7 +2225,10 @@ impl CarrierFactorBridge {
         program: &FactorProgram,
         result_type: RelType,
     ) -> Option<Self> {
-        (state.program == *program).then(|| Self { state: state.clone(), result_type })
+        (state.program == *program).then(|| Self {
+            state: state.clone(),
+            result_type,
+        })
     }
 
     pub fn build(
@@ -2252,7 +2276,8 @@ impl CarrierFactorBridge {
     ) -> Result<RelationDelta, RelQueryError> {
         let Some(planned) = self.plan_signed_rows1120(context, registry, |visit| {
             crate::carrier_observation::visit_carrier_signed_rows1120(commit, visit)
-        })? else {
+        })?
+        else {
             return Ok(RelationDelta {
                 inserted: Vec::new(),
                 removed: Vec::new(),
@@ -2274,7 +2299,9 @@ impl CarrierFactorBridge {
         &self,
         context: &SemanticContext,
         registry: &SemanticRegistry,
-        visit: impl FnOnce(&mut dyn FnMut(SemanticId, bool, &[Value]) -> Result<(), RelQueryError>) -> Result<(), RelQueryError>,
+        visit: impl FnOnce(
+            &mut dyn FnMut(SemanticId, bool, &[Value]) -> Result<(), RelQueryError>,
+        ) -> Result<(), RelQueryError>,
     ) -> Result<Option<PersistentFactorPlannedUpdate>, RelQueryError> {
         let _phase = cfmd_allocator::AllocationPhase::start("factor1120_signed_ingress");
         let mut atoms = Vec::new_in(cfmd_allocator::NativeAllocation);
@@ -2282,7 +2309,11 @@ impl CarrierFactorBridge {
             if let Some(factor_nodes) = self.state.factor_nodes_by_relation.get(&relation) {
                 for factor_node in factor_nodes.iter().copied() {
                     atoms.push(self.state.factor_ingress_atom_from_row(
-                        factor_node, row, !insert, context, registry,
+                        factor_node,
+                        row,
+                        !insert,
+                        context,
+                        registry,
                     )?);
                 }
             }
@@ -2305,18 +2336,29 @@ impl CarrierFactorBridge {
         let program = &self.state.program;
         let boundary = program.observable.boundary();
         let scope = &self.state.nodes[self.state.root_node].scope;
-        matches!(self.result_type.semantics, kernel_schema::RelationSemantics::Set { .. })
-            && scope.len() == boundary.len()
-            && scope.iter().all(|variable| boundary.contains(variable) && self.state.sections.contains_key(variable))
+        matches!(
+            self.result_type.semantics,
+            kernel_schema::RelationSemantics::Set { .. }
+        ) && scope.len() == boundary.len()
+            && scope.iter().all(|variable| {
+                boundary.contains(variable) && self.state.sections.contains_key(variable)
+            })
             && (program.ordered_projection.is_none() || !scope.is_empty())
             && program.ordered_projection.is_some() == self.state.ordered_payload.is_some()
     }
 
     pub(crate) fn validate_canonical_root1121(&self) -> Result<(), RelQueryError> {
-        if !self.is_canonical_set1121() { return Err(RelQueryError::InconsistentIncrementalDelta); }
-        if matches!(self.state.program.observable, FactorObservable::Count { .. }) {
+        if !self.is_canonical_set1121() {
+            return Err(RelQueryError::InconsistentIncrementalDelta);
+        }
+        if matches!(
+            self.state.program.observable,
+            FactorObservable::Count { .. }
+        ) {
             let root = &self.state.nodes[self.state.root_node];
-            for payload in root.rows.values() { count_i64(&payload.count)?; }
+            for payload in root.rows.values() {
+                count_i64(&payload.count)?;
+            }
         }
         Ok(())
     }
@@ -2324,7 +2366,9 @@ impl CarrierFactorBridge {
     /// Stream sufficient-statistic coordinates, including groups outside TopK.
     pub(crate) fn canonical_set_digest1121(&self) -> Result<[u8; 32], RelQueryError> {
         use sha2::{Digest, Sha256};
-        if !self.is_canonical_set1121() { return Err(RelQueryError::InconsistentIncrementalDelta); }
+        if !self.is_canonical_set1121() {
+            return Err(RelQueryError::InconsistentIncrementalDelta);
+        }
         let root = &self.state.nodes[self.state.root_node];
         let mut hash = Sha256::new();
         hash.update(b"CFMD/factor-set-root/1121/v1");
@@ -2335,10 +2379,20 @@ impl CarrierFactorBridge {
             kernel_semantics::encode_canonical_eq_key_tuple_into1060(&key.0, &mut bytes);
             hash.update((bytes.len() as u64).to_le_bytes());
             hash.update(&bytes);
-            match PersistentFactorState::projection_value(&self.state.program, root.scope.is_empty(), payload)? {
+            match PersistentFactorState::projection_value(
+                &self.state.program,
+                root.scope.is_empty(),
+                payload,
+            )? {
                 Some(FactorProjectionValue::Support) => hash.update([1]),
-                Some(FactorProjectionValue::Count(value)) => { hash.update([2]); hash.update(value.to_le_bytes()); }
-                Some(FactorProjectionValue::ExactF64SumBits(value)) => { hash.update([3]); hash.update(value.to_le_bytes()); }
+                Some(FactorProjectionValue::Count(value)) => {
+                    hash.update([2]);
+                    hash.update(value.to_le_bytes());
+                }
+                Some(FactorProjectionValue::ExactF64SumBits(value)) => {
+                    hash.update([3]);
+                    hash.update(value.to_le_bytes());
+                }
                 None => return Err(RelQueryError::InconsistentIncrementalDelta),
             }
         }
@@ -2349,10 +2403,14 @@ impl CarrierFactorBridge {
         &mut self,
         context: &SemanticContext,
         registry: &SemanticRegistry,
-        visit: impl FnOnce(&mut dyn FnMut(SemanticId, bool, &[Value]) -> Result<(), RelQueryError>) -> Result<(), RelQueryError>,
+        visit: impl FnOnce(
+            &mut dyn FnMut(SemanticId, bool, &[Value]) -> Result<(), RelQueryError>,
+        ) -> Result<(), RelQueryError>,
     ) -> Result<FactorRootEffect, RelQueryError> {
         let Some(planned) = self.plan_signed_rows1120(context, registry, visit)? else {
-            return Ok(FactorRootEffect::empty(self.state.nodes[self.state.root_node].scope.clone()));
+            return Ok(FactorRootEffect::empty(
+                self.state.nodes[self.state.root_node].scope.clone(),
+            ));
         };
         // A keyed Count's total can exceed i64 even when every group is valid.
         if self.is_global_count1120() {
@@ -2360,8 +2418,11 @@ impl CarrierFactorBridge {
         } else if self.is_canonical_set1121() {
             for row in &planned.root_effect.rows {
                 let after = apply_signed_payload(&row.before, &row.signed)?;
-                PersistentFactorState::projection_value(&self.state.program,
-                    planned.root_effect.scope.is_empty(), &after)?;
+                PersistentFactorState::projection_value(
+                    &self.state.program,
+                    planned.root_effect.scope.is_empty(),
+                    &after,
+                )?;
             }
         }
         self.state.commit_patch(planned.patch);

@@ -404,19 +404,19 @@ impl CertifiedRelationCoordinate {
         if values.len() != self.column_compilers.len() {
             return Err(RelationCoordinateError::ValueArityMismatch);
         }
-        let mut fields = kernel_model::PayloadVec::try_from_iter(self
-            .column_ids
-            .iter()
-            .copied()
-            .zip(values.iter())
-            .zip(&self.column_compilers)
-            .map(|((column, value), compiler)| {
-                compiler
-                    .canonical_key(value)
-                    .map(|key| (column, key))
-                    .map_err(RelationCoordinateError::InvalidEquivalence)
-            })
-            )?;
+        let mut fields = kernel_model::PayloadVec::try_from_iter(
+            self.column_ids
+                .iter()
+                .copied()
+                .zip(values.iter())
+                .zip(&self.column_compilers)
+                .map(|((column, value), compiler)| {
+                    compiler
+                        .canonical_key(value)
+                        .map(|key| (column, key))
+                        .map_err(RelationCoordinateError::InvalidEquivalence)
+                }),
+        )?;
         fields.sort_unstable_by_key(|(id, _)| *id);
         self.header_and_payload(&crate::CanonicalEqKey::Product(fields))
     }

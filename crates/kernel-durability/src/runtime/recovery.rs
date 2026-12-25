@@ -64,20 +64,27 @@ impl RecoveryScan {
         }
     }
 
-    pub(crate) fn into_causal_records1028(self) -> (
-        Vec<CommittedRevision>, BTreeMap<DurableTransactionKey, DurableCommittedTransaction>,
+    pub(crate) fn into_causal_records1028(
+        self,
+    ) -> (
+        Vec<CommittedRevision>,
+        BTreeMap<DurableTransactionKey, DurableCommittedTransaction>,
     ) {
         (self.committed, self.committed_transactions)
     }
 
-    pub(crate) fn into_committed_streaming_cut1035(mut self,
+    pub(crate) fn into_committed_streaming_cut1035(
+        mut self,
         seeds: &[(u64, DurableRevisionDescriptor, u32)],
     ) -> Option<Self> {
         let head = self.durable_revision();
         if self.tail_status != TailStatus::Clean
             || !self.replication_authority_frames.is_empty()
-            || !self.unresolved_prepares.iter().filter(|(_, descriptor, _)|
-                descriptor.source_revision == head).eq(seeds.iter())
+            || !self
+                .unresolved_prepares
+                .iter()
+                .filter(|(_, descriptor, _)| descriptor.source_revision == head)
+                .eq(seeds.iter())
         {
             return None;
         }
@@ -163,12 +170,16 @@ impl RecoveryScan {
             if !keys.insert(key)
                 || committed.target_revision() != entry.descriptor.target_revision
                 || !committed.same_client_intent(&entry.descriptor.intent)
-                || committed.shared_effect().is_some_and(|effect| effect.id != *effect_id)
+                || committed
+                    .shared_effect()
+                    .is_some_and(|effect| effect.id != *effect_id)
             {
                 return None;
             }
         }
-        let kept = self.committed_transactions.iter()
+        let kept = self
+            .committed_transactions
+            .iter()
             .filter(|(key, _)| keys.contains(key))
             .map(|(key, value)| (*key, value.clone()))
             .collect::<BTreeMap<_, _>>();
@@ -247,7 +258,9 @@ impl RecoveryScan {
                     && (id != receipt.first_retained_effect
                         || key.epoch != receipt.first_retained_epoch
                         || key.transaction_id != receipt.first_retained_transaction))
-                || committed.shared_effect().is_some_and(|shared| shared.as_ref() != effect)
+                || committed
+                    .shared_effect()
+                    .is_some_and(|shared| shared.as_ref() != effect)
                 || effect.validate_identity().is_err()
                 || effect.id != id
                 || effect.prerequisites != BTreeSet::from([predecessor])

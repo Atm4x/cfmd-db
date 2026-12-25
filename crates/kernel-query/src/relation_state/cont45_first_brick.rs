@@ -89,7 +89,9 @@ pub(super) fn derive_prefix<'a>(
             .occurrences
             .get(&key)
             .ok_or(RelQueryError::InconsistentIncrementalDelta)?;
-        let handle = *bucket.get(frontier.removed).ok_or(RelQueryError::InconsistentIncrementalDelta)?;
+        let handle = *bucket
+            .get(frontier.removed)
+            .ok_or(RelQueryError::InconsistentIncrementalDelta)?;
         // Position belongs to the exact source root, never the successor order.
         let source_position = source
             .ordered_occurrences

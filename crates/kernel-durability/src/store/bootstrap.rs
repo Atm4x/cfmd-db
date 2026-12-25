@@ -9,31 +9,36 @@ use kernel_semantics::SemanticRegistry;
 use crate::replication::authority::ReplicationAuthorityJournal;
 
 use super::DurableRevisionStore;
-use super::checkpoint_storage::{write_checkpoint_generation, write_checkpoint_generation_source457, read_checkpoint_generation_source_native};
+use super::checkpoint_storage::{
+    read_checkpoint_generation_source_native, write_checkpoint_generation,
+    write_checkpoint_generation_source457,
+};
 use super::file_io::sync_directory;
 use super::generation_layout::{lock_directory, metadata_path};
 use super::manifest::{ManifestRecord, highest_manifest_generation, publish_manifest_with_hook};
-use super::metadata_storage::{write_metadata_root1035, read_published_metadata_owned1035, PublishedMetadata1035};
-use super::recovery::{recover_canonical_state_with_authority382, validate_replicated_authority};
-use super::{CheckpointAuthority, SourceIssuedCheckpointLineage457, SourceIssuedCheckpointRows};
-use kernel_model::Value;
-use kernel_types::SemanticId;
-use kernel_validation::{RelationRuleSource, RuleEvaluationError};
+use super::metadata_storage::{
+    PublishedMetadata1035, read_published_metadata_owned1035, write_metadata_root1035,
+};
 use super::publication_protocol::{
     NoStoreFault, PublicationAttempt, StoreFaultHook, StoreFaultPoint,
 };
+use super::recovery::{recover_canonical_state_with_authority382, validate_replicated_authority};
+use super::{CheckpointAuthority, SourceIssuedCheckpointLineage457, SourceIssuedCheckpointRows};
 use crate::descriptor::{
     DurableArtifactCore, DurableMaterializationSpec, DurablePhysicalArtifactSpec,
     canonical_physical_artifact_specs,
 };
 use crate::domain::IdempotencyEpoch;
 use crate::metadata;
+use crate::native_causal_journal::NativeCausalAppendJournal;
 use crate::platform_assurance::{
     SupportedDurabilityProfile, VerifiedDestructiveDurabilityCampaignEvidence,
     certify_supported_durability_platform,
 };
 use crate::runtime::DurabilityError;
-use crate::native_causal_journal::NativeCausalAppendJournal;
+use kernel_model::Value;
+use kernel_types::SemanticId;
+use kernel_validation::{RelationRuleSource, RuleEvaluationError};
 
 /// Borrows exact physical rows for rule validation. No semantic row catalog
 /// is materialized, and failing B1 reads cannot become empty relations.
@@ -82,14 +87,20 @@ pub(super) fn native_genesis_metadata1027(
             reason: "native genesis Physical/B1 epoch mismatch",
         });
     }
-    physical.validate().map_err(|reason| DurabilityError::Protocol { offset: 0, reason })?;
+    physical
+        .validate()
+        .map_err(|reason| DurabilityError::Protocol { offset: 0, reason })?;
     source.certify_lineage457()?;
     source.certify_physical_image457(physical)?;
     source.certify_artifact_cut458(recipes, cores)?;
     let _validated = RowlessRevisionCandidate::build_checkpoint_from_admitted_source(
-        head.id(), head.semantic_context(), registry, head.clone_non_relation_state(),
+        head.id(),
+        head.semantic_context(),
+        registry,
+        head.clone_non_relation_state(),
         &PinnedNativeRuleRows(source),
-    ).map_err(|_| DurabilityError::Protocol {
+    )
+    .map_err(|_| DurabilityError::Protocol {
         offset: 0,
         reason: "native genesis relation/nonrelation validation failed",
     })?;
@@ -103,10 +114,11 @@ pub(super) fn native_genesis_metadata1027(
         artifact_cores: cores.to_vec(),
         migration_complements: Default::default(),
         historical_epoch_anchors: Default::default(),
-            carrier_history_pins_h0018: Default::default(),
+        carrier_history_pins_h0018: Default::default(),
         committed_transactions: Default::default(),
         retired_retry_keys744: Default::default(),
-        semantic_modules: registry.builtin_modules_for_context(head.semantic_context())
+        semantic_modules: registry
+            .builtin_modules_for_context(head.semantic_context())
             .map_err(|_| DurabilityError::Protocol {
                 offset: 0,
                 reason: "native genesis requires unavailable semantic implementation",
@@ -123,7 +135,7 @@ pub(super) fn native_genesis_metadata1027(
         early_source687: None,
         retained_portable_checkpoint817: None,
         fork_birth_parent845: None,
-            replay_cut_h0001: None,
+        replay_cut_h0001: None,
     })
 }
 
@@ -141,8 +153,15 @@ impl DurableRevisionStore {
         cores: &[DurableArtifactCore],
     ) -> Result<Self, DurabilityError> {
         Self::create_directory_source_native_with_hook1027(
-            path.as_ref(), head, source, physical, registry, materializations, recipes,
-            cores, &mut NoStoreFault,
+            path.as_ref(),
+            head,
+            source,
+            physical,
+            registry,
+            materializations,
+            recipes,
+            cores,
+            &mut NoStoreFault,
         )
     }
 
@@ -157,14 +176,23 @@ impl DurableRevisionStore {
         cores: &[DurableArtifactCore],
         hook: &mut impl StoreFaultHook,
     ) -> Result<Self, DurabilityError> {
-        let metadata = native_genesis_metadata1027(head, source.as_ref(), physical,
-            registry, materializations, recipes, cores)?;
+        let metadata = native_genesis_metadata1027(
+            head,
+            source.as_ref(),
+            physical,
+            registry,
+            materializations,
+            recipes,
+            cores,
+        )?;
         fs::create_dir_all(directory)?;
         let directory_lock = lock_directory(directory)?;
         Self::require_unmanaged_plan_open1022(directory)?;
         if highest_manifest_generation(directory)?.is_some() {
-            return Err(DurabilityError::Protocol { offset: 0,
-                reason: "native genesis requires an unpublished directory" });
+            return Err(DurabilityError::Protocol {
+                offset: 0,
+                reason: "native genesis requires an unpublished directory",
+            });
         }
         // An absent manifest is not proof of an empty historical resource.
         // Never bootstrap over orphaned/previous generation material.
@@ -174,62 +202,104 @@ impl DurableRevisionStore {
             Err(error) => return Err(error.into()),
         };
         if super::generation_layout::next_generation(directory)? != 1 || !replication_absent {
-            return Err(DurabilityError::Protocol { offset: 0,
-                reason: "native genesis requires fresh generation storage" });
+            return Err(DurabilityError::Protocol {
+                offset: 0,
+                reason: "native genesis requires fresh generation storage",
+            });
         }
         let generation = 1;
-        let checkpoint_crc32c = write_checkpoint_generation_source457(
-            directory, generation, head, source.as_ref(),
-        )?;
+        let checkpoint_crc32c =
+            write_checkpoint_generation_source457(directory, generation, head, source.as_ref())?;
         hook.hit(StoreFaultPoint::AfterCheckpointSync)?;
         let wal_path = super::generation_layout::native_causal_path(directory, generation);
         let wal = NativeCausalAppendJournal::create(&wal_path, generation, head.id(), 1)?;
         hook.hit(StoreFaultPoint::AfterWalSync)?;
-        let metadata_root = write_metadata_root1035(&metadata_path(directory, generation), &metadata, None)?;
+        let metadata_root =
+            write_metadata_root1035(&metadata_path(directory, generation), &metadata, None)?;
         let metadata_crc32c = metadata_root.checksum();
         hook.hit(StoreFaultPoint::AfterMetadataSync)?;
         let manifest = ManifestRecord {
-            generation, base_revision: head.id(), published_head: head.id(), wal_first_lsn: 1,
-            published_tail_lsn: 0, checkpoint_crc32c, metadata_crc32c, prepared_capsule_crc32c: 0,
+            generation,
+            base_revision: head.id(),
+            published_head: head.id(),
+            wal_first_lsn: 1,
+            published_tail_lsn: 0,
+            checkpoint_crc32c,
+            metadata_crc32c,
+            prepared_capsule_crc32c: 0,
         };
-        let observed = read_checkpoint_generation_source_native(directory, manifest, source.as_ref())?;
-        if observed.revision != head.id() || &observed.semantic_context != head.semantic_context()
+        let observed =
+            read_checkpoint_generation_source_native(directory, manifest, source.as_ref())?;
+        if observed.revision != head.id()
+            || &observed.semantic_context != head.semantic_context()
             || observed.non_relation_state != head.clone_non_relation_state()
         {
-            return Err(DurabilityError::Protocol { offset: 0,
-                reason: "native genesis checkpoint readback differs from head" });
+            return Err(DurabilityError::Protocol {
+                offset: 0,
+                reason: "native genesis checkpoint readback differs from head",
+            });
         }
         for definition in head.semantic_context().schema.relations() {
-            let occurrences = observed.provenance.get(&definition.id).map(Vec::as_slice).unwrap_or_default();
+            let occurrences = observed
+                .provenance
+                .get(&definition.id)
+                .map(Vec::as_slice)
+                .unwrap_or_default();
             let mut observed = occurrences.iter();
             source.visit_carrier_lineage457(definition.id, &mut |handle, birth, coordinates| {
-                if !observed.next().is_some_and(|entry| entry.handle == handle
-                    && entry.source_revision == birth && entry.coordinates.as_ref() == coordinates)
-                {
-                    return Err(DurabilityError::Protocol { offset: 0,
-                        reason: "native genesis checkpoint lineage readback mismatch" });
+                if !observed.next().is_some_and(|entry| {
+                    entry.handle == handle
+                        && entry.source_revision == birth
+                        && entry.coordinates.as_ref() == coordinates
+                }) {
+                    return Err(DurabilityError::Protocol {
+                        offset: 0,
+                        reason: "native genesis checkpoint lineage readback mismatch",
+                    });
                 }
                 Ok(())
             })?;
             if observed.next().is_some() {
-                return Err(DurabilityError::Protocol { offset: 0,
-                    reason: "native genesis checkpoint contains extra lineage" });
+                return Err(DurabilityError::Protocol {
+                    offset: 0,
+                    reason: "native genesis checkpoint contains extra lineage",
+                });
             }
         }
         drop(observed);
         let scan = wal.state().recovery_scan();
-        let (metadata, published_metadata) = read_published_metadata_owned1035(directory, manifest)?;
+        let (metadata, published_metadata) =
+            read_published_metadata_owned1035(directory, manifest)?;
         let mut canonical = recover_canonical_state_with_authority382(
-            metadata, CheckpointAuthority::Rowless { semantic: head.clone(), physical: source },
-            &scan, generation,
+            metadata,
+            CheckpointAuthority::Rowless {
+                semantic: head.clone(),
+                physical: source,
+            },
+            &scan,
+            generation,
         )?;
-        let replication = ReplicationAuthorityJournal::open_or_create(directory.join("replication.cfre"))?;
+        let replication =
+            ReplicationAuthorityJournal::open_or_create(directory.join("replication.cfre"))?;
         validate_replicated_authority(&mut canonical, &replication, &scan)?;
         sync_directory(directory)?;
         hook.hit(StoreFaultPoint::AfterPrerequisiteDirectorySync)?;
-        publish_manifest_with_hook(directory, manifest, hook, &mut PublicationAttempt::default())?;
-        Ok(canonical.into_store(super::backend::DurabilityBackend::directory(
-            directory.to_path_buf(), directory_lock, published_metadata), generation, wal.into(), replication))
+        publish_manifest_with_hook(
+            directory,
+            manifest,
+            hook,
+            &mut PublicationAttempt::default(),
+        )?;
+        Ok(canonical.into_store(
+            super::backend::DurabilityBackend::directory(
+                directory.to_path_buf(),
+                directory_lock,
+                published_metadata,
+            ),
+            generation,
+            wal.into(),
+            replication,
+        ))
     }
 
     pub fn create_volatile_source_native1027(
@@ -241,26 +311,51 @@ impl DurableRevisionStore {
         recipes: &[DurablePhysicalArtifactSpec],
         cores: &[DurableArtifactCore],
     ) -> Result<Self, DurabilityError> {
-        let metadata = native_genesis_metadata1027(head, source.as_ref(), physical,
-            registry, materializations, recipes, cores)?;
+        let metadata = native_genesis_metadata1027(
+            head,
+            source.as_ref(),
+            physical,
+            registry,
+            materializations,
+            recipes,
+            cores,
+        )?;
         let generation = 1;
         let wal = crate::wal::RuntimeRevisionWal::volatile_from(
-            generation, head.id(), 1, &BTreeSet::new(),
+            generation,
+            head.id(),
+            1,
+            &BTreeSet::new(),
         )?;
-        let scan = wal.volatile_recovery_scan(head.id())?.ok_or(DurabilityError::Protocol {
-            offset: 0, reason: "native volatile genesis requires volatile causal journal",
-        })?;
+        let scan = wal
+            .volatile_recovery_scan(head.id())?
+            .ok_or(DurabilityError::Protocol {
+                offset: 0,
+                reason: "native volatile genesis requires volatile causal journal",
+            })?;
         let mut canonical = recover_canonical_state_with_authority382(
-            metadata, CheckpointAuthority::Rowless { semantic: head.clone(), physical: source },
-            &scan, generation,
+            metadata,
+            CheckpointAuthority::Rowless {
+                semantic: head.clone(),
+                physical: source,
+            },
+            &scan,
+            generation,
         )?;
         let replication = ReplicationAuthorityJournal::open_single_file(
-            "volatile-replication-authority", &[], &[],
+            "volatile-replication-authority",
+            &[],
+            &[],
         )?;
         validate_replicated_authority(&mut canonical, &replication, &scan)?;
-        Ok(canonical.into_store(super::backend::DurabilityBackend::volatile(
-            crate::storage_encryption::StorageProtectionProfile::Unencrypted,
-        ), generation, wal, replication))
+        Ok(canonical.into_store(
+            super::backend::DurabilityBackend::volatile(
+                crate::storage_encryption::StorageProtectionProfile::Unencrypted,
+            ),
+            generation,
+            wal,
+            replication,
+        ))
     }
 
     /// Creates a process-local persistence authority with the same canonical
@@ -296,7 +391,10 @@ impl DurableRevisionStore {
         let physical_artifact_specs = canonical_physical_artifact_specs(physical_artifact_specs);
         let causal_coverage_root = base_revision.id();
         let revision_effects = crate::store::CausalEffectsH0007::default();
-        let revision_effect_frontiers: crate::store::CausalFrontiersH0007 = [(causal_coverage_root, BTreeSet::new())].into_iter().collect();
+        let revision_effect_frontiers: crate::store::CausalFrontiersH0007 =
+            [(causal_coverage_root, BTreeSet::new())]
+                .into_iter()
+                .collect();
         let replication = ReplicationAuthorityJournal::open_single_file(
             "volatile-replication-authority",
             &[],
@@ -310,7 +408,10 @@ impl DurableRevisionStore {
             checkpoint: super::CheckpointAuthority::Full(base_revision.clone()),
             durable_head: base_revision.id(),
             wal: crate::wal::RuntimeRevisionWal::volatile_from(
-                1, base_revision.id(), 1, &BTreeSet::new(),
+                1,
+                base_revision.id(),
+                1,
+                &BTreeSet::new(),
             )?,
             semantic_registry: registry.clone(),
             materialization_specs: materialization_specs.to_vec(),
@@ -458,7 +559,10 @@ impl DurableRevisionStore {
         let physical_artifact_specs = canonical_physical_artifact_specs(physical_artifact_specs);
         let causal_coverage_root = base_revision.id();
         let revision_effects = crate::store::CausalEffectsH0007::default();
-        let revision_effect_frontiers: crate::store::CausalFrontiersH0007 = [(causal_coverage_root, BTreeSet::new())].into_iter().collect();
+        let revision_effect_frontiers: crate::store::CausalFrontiersH0007 =
+            [(causal_coverage_root, BTreeSet::new())]
+                .into_iter()
+                .collect();
         let metadata_record = metadata::DurableStoreMetadata {
             external_freshness: None,
             current_idempotency_epoch: IdempotencyEpoch::ZERO,
@@ -495,16 +599,26 @@ impl DurableRevisionStore {
         hook.hit(StoreFaultPoint::AfterPrerequisiteDirectorySync)?;
         let mut publication = PublicationAttempt::default();
         let manifest = ManifestRecord {
-            generation, base_revision: base_revision.id(), published_head: base_revision.id(),
-            wal_first_lsn: 1, published_tail_lsn: 0, checkpoint_crc32c, metadata_crc32c,
+            generation,
+            base_revision: base_revision.id(),
+            published_head: base_revision.id(),
+            wal_first_lsn: 1,
+            published_tail_lsn: 0,
+            checkpoint_crc32c,
+            metadata_crc32c,
             prepared_capsule_crc32c: 0,
         };
         publish_manifest_with_hook(&directory, manifest, hook, &mut publication)?;
-        let published_metadata = PublishedMetadata1035::from_written(manifest, metadata_root, metadata_record);
+        let published_metadata =
+            PublishedMetadata1035::from_written(manifest, metadata_root, metadata_record);
         let replication =
             ReplicationAuthorityJournal::open_or_create(directory.join("replication.cfre"))?;
         Ok(Self {
-            backend: super::backend::DurabilityBackend::directory(directory, directory_lock, published_metadata),
+            backend: super::backend::DurabilityBackend::directory(
+                directory,
+                directory_lock,
+                published_metadata,
+            ),
             generation,
             checkpoint: super::CheckpointAuthority::Full(base_revision.clone()),
             durable_head: base_revision.id(),

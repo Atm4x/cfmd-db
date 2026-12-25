@@ -34,54 +34,127 @@ impl LinearIslandPredicate {
     /// the semantic domain and validates operand shapes and congruence;
     /// the existing semantic evaluator applies to these finite values.
     /// This restriction preserves the relative occurrence order.
-    pub(crate) fn relocate_typed1229(&self, columns: &[(usize, usize)], input: &crate::RelType)
-        -> Result<Option<(usize, Self)>, RelQueryError>
-    {
+    pub(crate) fn relocate_typed1229(
+        &self,
+        columns: &[(usize, usize)],
+        input: &crate::RelType,
+    ) -> Result<Option<(usize, Self)>, RelQueryError> {
         let locate = |column: usize| -> Result<Option<(usize, usize)>, RelQueryError> {
-            let ty = input.columns.get(column).ok_or(RelQueryError::ColumnOutOfBounds)?;
-            let location = *columns.get(column).ok_or(RelQueryError::ColumnOutOfBounds)?;
+            let ty = input
+                .columns
+                .get(column)
+                .ok_or(RelQueryError::ColumnOutOfBounds)?;
+            let location = *columns
+                .get(column)
+                .ok_or(RelQueryError::ColumnOutOfBounds)?;
             Ok(kernel_semantics::domain_for_type(ty).map(|_| location))
         };
         Ok(match self {
-            Self::EqConst { source_column, value, equivalence } => locate(*source_column)?.map(|(role, col)|
-                (role, Self::EqConst { source_column: col, value: value.clone(), equivalence: *equivalence })),
-            Self::OrderConst { source_column, value, ordering, comparison } => locate(*source_column)?.map(|(role, col)|
-                (role, Self::OrderConst { source_column: col, value: value.clone(), ordering: *ordering, comparison: *comparison })),
-            Self::EqColumns { left_source_column, right_source_column, equivalence } => {
-                match (locate(*left_source_column)?, locate(*right_source_column)?) {
-                    (Some((a, l)), Some((b, r))) if a == b => Some((a, Self::EqColumns {
-                        left_source_column: l, right_source_column: r, equivalence: *equivalence,
-                    })),
-                    _ => None,
-                }
-            }
+            Self::EqConst {
+                source_column,
+                value,
+                equivalence,
+            } => locate(*source_column)?.map(|(role, col)| {
+                (
+                    role,
+                    Self::EqConst {
+                        source_column: col,
+                        value: value.clone(),
+                        equivalence: *equivalence,
+                    },
+                )
+            }),
+            Self::OrderConst {
+                source_column,
+                value,
+                ordering,
+                comparison,
+            } => locate(*source_column)?.map(|(role, col)| {
+                (
+                    role,
+                    Self::OrderConst {
+                        source_column: col,
+                        value: value.clone(),
+                        ordering: *ordering,
+                        comparison: *comparison,
+                    },
+                )
+            }),
+            Self::EqColumns {
+                left_source_column,
+                right_source_column,
+                equivalence,
+            } => match (locate(*left_source_column)?, locate(*right_source_column)?) {
+                (Some((a, l)), Some((b, r))) if a == b => Some((
+                    a,
+                    Self::EqColumns {
+                        left_source_column: l,
+                        right_source_column: r,
+                        equivalence: *equivalence,
+                    },
+                )),
+                _ => None,
+            },
         })
     }
 
     /// The prepared equality is domain-checked and congruent with each
     /// input column. A crossing therefore carries the canonical equality
     /// class, not the physical representation or a scalar-only coordinate.
-    pub(crate) fn crossing_typed1228(&self, columns: &[(usize, usize)], input: &crate::RelType)
-        -> Option<((usize, usize), (usize, usize), kernel_types::SemanticId)>
-    {
-        let Self::EqColumns { left_source_column, right_source_column, equivalence } = self else { return None };
-        let left_domain = kernel_semantics::domain_for_type(input.columns.get(*left_source_column)?)?;
-        let right_domain = kernel_semantics::domain_for_type(input.columns.get(*right_source_column)?)?;
-        if left_domain != right_domain { return None; }
+    pub(crate) fn crossing_typed1228(
+        &self,
+        columns: &[(usize, usize)],
+        input: &crate::RelType,
+    ) -> Option<((usize, usize), (usize, usize), kernel_types::SemanticId)> {
+        let Self::EqColumns {
+            left_source_column,
+            right_source_column,
+            equivalence,
+        } = self
+        else {
+            return None;
+        };
+        let left_domain =
+            kernel_semantics::domain_for_type(input.columns.get(*left_source_column)?)?;
+        let right_domain =
+            kernel_semantics::domain_for_type(input.columns.get(*right_source_column)?)?;
+        if left_domain != right_domain {
+            return None;
+        }
         let left = *columns.get(*left_source_column)?;
         let right = *columns.get(*right_source_column)?;
         (left.0 != right.0).then_some((left, right, *equivalence))
     }
 
-    pub(crate) fn accepts1218(&self, row: &[Value], context: &kernel_schema::SemanticContext,
-        registry: &kernel_semantics::SemanticRegistry) -> Result<bool, RelQueryError>
-    {
+    pub(crate) fn accepts1218(
+        &self,
+        row: &[Value],
+        context: &kernel_schema::SemanticContext,
+        registry: &kernel_semantics::SemanticRegistry,
+    ) -> Result<bool, RelQueryError> {
         let col = |i| row.get(i).ok_or(RelQueryError::ColumnOutOfBounds);
         Ok(match self {
-            Self::EqConst { source_column, value, equivalence } => registry.equivalent(context, *equivalence, col(*source_column)?, value)?,
-            Self::EqColumns { left_source_column, right_source_column, equivalence } =>
-                registry.equivalent(context, *equivalence, col(*left_source_column)?, col(*right_source_column)?)?,
-            Self::OrderConst { source_column, value, ordering, comparison } => {
+            Self::EqConst {
+                source_column,
+                value,
+                equivalence,
+            } => registry.equivalent(context, *equivalence, col(*source_column)?, value)?,
+            Self::EqColumns {
+                left_source_column,
+                right_source_column,
+                equivalence,
+            } => registry.equivalent(
+                context,
+                *equivalence,
+                col(*left_source_column)?,
+                col(*right_source_column)?,
+            )?,
+            Self::OrderConst {
+                source_column,
+                value,
+                ordering,
+                comparison,
+            } => {
                 let order = registry.compare(context, *ordering, col(*source_column)?, value)?;
                 match comparison {
                     crate::OrderComparison::Less => order.is_lt(),
@@ -105,7 +178,8 @@ impl LinearIslandNormalForm {
     /// A verified, single-source Bag occurrence pipeline. All intermediate
     /// projections preserve multiplicity; predicates preserve source order.
     pub fn compile_bag_occurrence1104(
-        expr: &RelExpr, context: &kernel_schema::SemanticContext,
+        expr: &RelExpr,
+        context: &kernel_schema::SemanticContext,
     ) -> Option<(kernel_types::SemanticId, Self)> {
         let mut cursor = expr;
         let mut steps = Vec::new();
@@ -113,17 +187,62 @@ impl LinearIslandNormalForm {
             let (input, step) = match cursor {
                 RelExpr::Scan(relation) => {
                     let def = context.schema.relation(*relation)?;
-                    if !matches!(def.semantics, kernel_schema::RelationSemantics::Bag { .. }) { return None; }
+                    if !matches!(def.semantics, kernel_schema::RelationSemantics::Bag { .. }) {
+                        return None;
+                    }
                     steps.reverse();
-                    return Some((*relation, compile_normal_form(def.columns.len(), &steps).ok()?));
+                    return Some((
+                        *relation,
+                        compile_normal_form(def.columns.len(), &steps).ok()?,
+                    ));
                 }
-                RelExpr::Project { input, columns } => (input, LinearStep::ProjectBag { columns: columns.clone() }),
-                RelExpr::FilterEqConst { input, column, value, equivalence } => (input,
-                    LinearStep::FilterEqConst { column: *column, value: value.clone(), equivalence: *equivalence }),
-                RelExpr::FilterEqColumns { input, left_column, right_column, equivalence } => (input,
-                    LinearStep::FilterEqColumns { left_column: *left_column, right_column: *right_column, equivalence: *equivalence }),
-                RelExpr::FilterOrderConst { input, column, value, ordering, comparison } => (input,
-                    LinearStep::FilterOrderConst { column: *column, value: value.clone(), ordering: *ordering, comparison: *comparison }),
+                RelExpr::Project { input, columns } => (
+                    input,
+                    LinearStep::ProjectBag {
+                        columns: columns.clone(),
+                    },
+                ),
+                RelExpr::FilterEqConst {
+                    input,
+                    column,
+                    value,
+                    equivalence,
+                } => (
+                    input,
+                    LinearStep::FilterEqConst {
+                        column: *column,
+                        value: value.clone(),
+                        equivalence: *equivalence,
+                    },
+                ),
+                RelExpr::FilterEqColumns {
+                    input,
+                    left_column,
+                    right_column,
+                    equivalence,
+                } => (
+                    input,
+                    LinearStep::FilterEqColumns {
+                        left_column: *left_column,
+                        right_column: *right_column,
+                        equivalence: *equivalence,
+                    },
+                ),
+                RelExpr::FilterOrderConst {
+                    input,
+                    column,
+                    value,
+                    ordering,
+                    comparison,
+                } => (
+                    input,
+                    LinearStep::FilterOrderConst {
+                        column: *column,
+                        value: value.clone(),
+                        ordering: *ordering,
+                        comparison: *comparison,
+                    },
+                ),
                 RelExpr::PromoteToBag(input) => (input, LinearStep::PromoteToBag),
                 _ => return None,
             };
@@ -172,13 +291,21 @@ impl LinearIslandNormalForm {
     /// as the owned row path. Cold verification need not allocate a row.
     /// Native cold and prepublication evaluate the same pinned predicates
     /// with the caller's existing source-shaped comparison/scratch ledger.
-    pub fn accepted_projection_cold1653(&self,row:&[Value],ctx:&kernel_schema::SemanticContext,
-        registry:&kernel_semantics::SemanticRegistry,work:&mut crate::OccurrenceWork1105,
-    )->Result<Option<&[usize]>,RelQueryError>{
-        if row.len()!=self.input_width{return Err(RelQueryError::InconsistentIncrementalDelta);}
-        for predicate in &self.predicates{
+    pub fn accepted_projection_cold1653(
+        &self,
+        row: &[Value],
+        ctx: &kernel_schema::SemanticContext,
+        registry: &kernel_semantics::SemanticRegistry,
+        work: &mut crate::OccurrenceWork1105,
+    ) -> Result<Option<&[usize]>, RelQueryError> {
+        if row.len() != self.input_width {
+            return Err(RelQueryError::InconsistentIncrementalDelta);
+        }
+        for predicate in &self.predicates {
             work.charge(1)?;
-            if !work.admit_native_cold_predicate1653(predicate,row,ctx,registry)?{return Ok(None);}
+            if !work.admit_native_cold_predicate1653(predicate, row, ctx, registry)? {
+                return Ok(None);
+            }
         }
         Ok(Some(&self.projection))
     }
@@ -207,7 +334,9 @@ impl LinearIslandNormalForm {
         context: &kernel_schema::SemanticContext,
         registry: &kernel_semantics::SemanticRegistry,
     ) -> Result<Option<Row>, RelQueryError> {
-        let Some(columns)=self.accepted_projection1270(row,context,registry)? else {return Ok(None)};
+        let Some(columns) = self.accepted_projection1270(row, context, registry)? else {
+            return Ok(None);
+        };
         let mut projected = Vec::with_capacity(columns.len());
         for source_column in columns {
             projected.push(

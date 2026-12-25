@@ -170,41 +170,79 @@ fn native_watch_denies_history_privilege_escalation_and_supports_projected_disti
         .execute(HostedRequest::OpenWatch(OpenWatchRequest {
             target: SnapshotTarget::Head,
             query: ProtocolQuery::Distinct {
-                input: Box::new(ProtocolQuery::Scan { relation: relation.raw() }),
+                input: Box::new(ProtocolQuery::Scan {
+                    relation: relation.raw(),
+                }),
                 column_equivalences: vec![929_002, 929_003],
             },
         }))
         .unwrap()
-    else { panic!("source-native distinct scan must open") };
-    watch.execute(HostedRequest::CloseWatch { subscription: opened.subscription }).unwrap();
+    else {
+        panic!("source-native distinct scan must open")
+    };
+    watch
+        .execute(HostedRequest::CloseWatch {
+            subscription: opened.subscription,
+        })
+        .unwrap();
     let HostedResponse::WatchOpened(projected) = watch
         .execute(HostedRequest::OpenWatch(OpenWatchRequest {
             target: SnapshotTarget::Head,
             query: ProtocolQuery::Distinct {
                 input: Box::new(ProtocolQuery::Project {
-                    input: Box::new(ProtocolQuery::Scan { relation: relation.raw() }),
+                    input: Box::new(ProtocolQuery::Scan {
+                        relation: relation.raw(),
+                    }),
                     columns: vec![0, 1],
                 }),
                 column_equivalences: vec![929_002, 929_003],
             },
-        })).unwrap()
-    else { panic!("certified projected distinct must open") };
+        }))
+        .unwrap()
+    else {
+        panic!("certified projected distinct must open")
+    };
     assert!(projected.initial.is_set);
-    watch.execute(HostedRequest::CloseWatch { subscription: projected.subscription }).unwrap();
-    let scan = || ProtocolQuery::Scan { relation: relation.raw() };
+    watch
+        .execute(HostedRequest::CloseWatch {
+            subscription: projected.subscription,
+        })
+        .unwrap();
+    let scan = || ProtocolQuery::Scan {
+        relation: relation.raw(),
+    };
     let nested_join = ProtocolQuery::JoinEq {
         left: Box::new(ProtocolQuery::JoinEq {
-            left: Box::new(scan()), right: Box::new(scan()),
-            left_column: 0, right_column: 0, equivalence: 929_002,
+            left: Box::new(scan()),
+            right: Box::new(scan()),
+            left_column: 0,
+            right_column: 0,
+            equivalence: 929_002,
         }),
-        right: Box::new(scan()), left_column: 0, right_column: 0, equivalence: 929_002,
+        right: Box::new(scan()),
+        left_column: 0,
+        right_column: 0,
+        equivalence: 929_002,
     };
-    assert!(matches!(watch.execute(HostedRequest::Query(cfmd_protocol::QueryRequest {
-        target: SnapshotTarget::Head, query: nested_join.clone(),
-    })).unwrap(), HostedResponse::Query(_)));
-    assert_eq!(watch.execute(HostedRequest::OpenWatch(OpenWatchRequest {
-        target: SnapshotTarget::Head, query: nested_join,
-    })).unwrap_err().code(), ProtocolErrorCode::WatchUnavailable);
+    assert!(matches!(
+        watch
+            .execute(HostedRequest::Query(cfmd_protocol::QueryRequest {
+                target: SnapshotTarget::Head,
+                query: nested_join.clone(),
+            }))
+            .unwrap(),
+        HostedResponse::Query(_)
+    ));
+    assert_eq!(
+        watch
+            .execute(HostedRequest::OpenWatch(OpenWatchRequest {
+                target: SnapshotTarget::Head,
+                query: nested_join,
+            }))
+            .unwrap_err()
+            .code(),
+        ProtocolErrorCode::WatchUnavailable
+    );
     drop(watch);
     drop(db);
     fs::remove_dir_all(directory).unwrap();
@@ -372,34 +410,69 @@ fn native_set_watch_coalesces_gamma_equivalent_insert_and_remove_across_revision
     let schema = Schema::builder()
         .equivalence(equivalence, PrimitiveEquivalence::TextAsciiCaseInsensitive)
         .relation(RelationSchema::set(relation, [Type::text()], [equivalence]))
-        .build().unwrap();
+        .build()
+        .unwrap();
     let db = Database::create(&directory, schema).unwrap();
     let writer = hosted(&db, &[Permission::WriteRelation(relation)]);
-    let watch = hosted(&db, &[Permission::ReadRelation(relation), Permission::Watch]);
-    let HostedResponse::WatchOpened(opened) = watch.execute(HostedRequest::OpenWatch(
-        OpenWatchRequest {
+    let watch = hosted(
+        &db,
+        &[Permission::ReadRelation(relation), Permission::Watch],
+    );
+    let HostedResponse::WatchOpened(opened) = watch
+        .execute(HostedRequest::OpenWatch(OpenWatchRequest {
             target: SnapshotTarget::Head,
-            query: ProtocolQuery::Scan { relation: relation.raw() },
-        },
-    )).unwrap() else { panic!("watch must open"); };
+            query: ProtocolQuery::Scan {
+                relation: relation.raw(),
+            },
+        }))
+        .unwrap()
+    else {
+        panic!("watch must open");
+    };
     assert!(opened.initial.rows.is_empty());
-    commit(&writer, relation, 1, 929_703,
-        vec![vec![ProtocolValue::Text("Alpha".into())]], vec![]);
-    commit(&writer, relation, 2, 929_704,
+    commit(
+        &writer,
+        relation,
+        1,
+        929_703,
+        vec![vec![ProtocolValue::Text("Alpha".into())]],
+        vec![],
+    );
+    commit(
+        &writer,
+        relation,
+        2,
+        929_704,
         vec![vec![ProtocolValue::Text("Beta".into())]],
-        vec![vec![ProtocolValue::Text("aLpHa".into())]]);
-    let HostedResponse::WatchEvent(delta) = watch.execute(HostedRequest::NextWatch {
-        subscription: opened.subscription,
-    }).unwrap() else { panic!("expected set delta"); };
+        vec![vec![ProtocolValue::Text("aLpHa".into())]],
+    );
+    let HostedResponse::WatchEvent(delta) = watch
+        .execute(HostedRequest::NextWatch {
+            subscription: opened.subscription,
+        })
+        .unwrap()
+    else {
+        panic!("expected set delta");
+    };
     assert_eq!((delta.source_revision, delta.target_revision), (1, 3));
     assert!(delta.removed.is_empty());
-    assert_eq!(delta.inserted, vec![vec![ProtocolValue::Text("Beta".into())]]);
-    assert_eq!(watch.execute(HostedRequest::WatchStatus {
-        subscription: opened.subscription,
-    }).unwrap(), HostedResponse::WatchStatus {
-        subscription: opened.subscription,
-        status: WatchStatusDto::Current { revision: 3 },
-    });
-    drop(watch); drop(writer); drop(db);
+    assert_eq!(
+        delta.inserted,
+        vec![vec![ProtocolValue::Text("Beta".into())]]
+    );
+    assert_eq!(
+        watch
+            .execute(HostedRequest::WatchStatus {
+                subscription: opened.subscription,
+            })
+            .unwrap(),
+        HostedResponse::WatchStatus {
+            subscription: opened.subscription,
+            status: WatchStatusDto::Current { revision: 3 },
+        }
+    );
+    drop(watch);
+    drop(writer);
+    drop(db);
     fs::remove_dir_all(directory).unwrap();
 }

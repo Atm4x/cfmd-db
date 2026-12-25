@@ -25,8 +25,13 @@ impl DurableFormatRegistry {
     }
 
     pub(super) fn require_metadata(version: u16) -> Result<(), DurabilityError> {
-        if version == METADATA_FILE_TAG { Ok(()) } else {
-            Err(DurabilityError::UnsupportedDurableFormat { component: DurableFormatComponent::MetadataFile, version })
+        if version == METADATA_FILE_TAG {
+            Ok(())
+        } else {
+            Err(DurabilityError::UnsupportedDurableFormat {
+                component: DurableFormatComponent::MetadataFile,
+                version,
+            })
         }
     }
 

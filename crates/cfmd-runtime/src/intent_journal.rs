@@ -1,7 +1,7 @@
 use crate::runtime::ReadContext;
 use crate::{
-    DetachedReadContext468, Id, Object, Result, RevisionId,
-    SemanticRuleExpr, SourceObjectSet469, SourceObjectPatch472, SourceScalarPatchBatch473, SourceOwnedClosure476, SourcePlan479,
+    DetachedReadContext468, Id, Object, Result, RevisionId, SemanticRuleExpr, SourceObjectPatch472,
+    SourceObjectSet469, SourceOwnedClosure476, SourcePlan479, SourceScalarPatchBatch473,
     TransactionId, Value, ValueCodec,
 };
 
@@ -29,7 +29,9 @@ impl JournalFormation472 {
 
     fn database_identity(&self) -> u64 {
         match self {
-            Self::Source { database_identity, .. } => *database_identity,
+            Self::Source {
+                database_identity, ..
+            } => *database_identity,
         }
     }
 
@@ -76,21 +78,31 @@ fn push_len(out: &mut Vec<u8>, len: usize) {
 }
 
 pub(crate) fn encode_guard_rule494(
-    relation: crate::RelationId, entity: u128, identity_column: usize,
+    relation: crate::RelationId,
+    entity: u128,
+    identity_column: usize,
     expression: &SemanticRuleExpr,
 ) -> Vec<u8> {
     let mut out = Vec::new();
     out.extend_from_slice(&relation.raw().to_le_bytes());
     out.extend_from_slice(&entity.to_le_bytes());
-    out.extend_from_slice(&u64::try_from(identity_column).unwrap_or(u64::MAX).to_le_bytes());
+    out.extend_from_slice(
+        &u64::try_from(identity_column)
+            .unwrap_or(u64::MAX)
+            .to_le_bytes(),
+    );
     let rule = crate::schema::semantic_rule_to_kernel(expression.clone());
     out.extend_from_slice(&kernel_schema::canonical_semantic_rule_bytes(&rule));
     out
 }
 
 fn encode_requirement(requirement: &IntentRequirement) -> Vec<u8> {
-    encode_guard_rule494(requirement.relation, requirement.entity,
-        requirement.identity_column, &requirement.expression)
+    encode_guard_rule494(
+        requirement.relation,
+        requirement.entity,
+        requirement.identity_column,
+        &requirement.expression,
+    )
 }
 
 /// The one canonical client-guard identity substrate, shared by full and
@@ -98,7 +110,9 @@ fn encode_requirement(requirement: &IntentRequirement) -> Vec<u8> {
 pub(crate) fn canonical_guard_digest494(
     requirements: &[Vec<u8>],
 ) -> Option<kernel_durability::ClientIntentGuardDigest> {
-    if requirements.is_empty() { return None; }
+    if requirements.is_empty() {
+        return None;
+    }
     let mut encoded = requirements.to_vec();
     encoded.sort();
     encoded.dedup();
@@ -108,7 +122,9 @@ pub(crate) fn canonical_guard_digest494(
         push_len(&mut canonical, requirement.len());
         canonical.extend_from_slice(&requirement);
     }
-    Some(kernel_durability::ClientIntentGuardDigest::canonical(&canonical))
+    Some(kernel_durability::ClientIntentGuardDigest::canonical(
+        &canonical,
+    ))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -186,7 +202,10 @@ impl IntentJournal {
         let reader = snapshot.detach_source_native468()?;
         Ok(Self {
             id: None,
-            context: Some(JournalFormation472::Source { reader, database_identity }),
+            context: Some(JournalFormation472::Source {
+                reader,
+                database_identity,
+            }),
             source_scalar_batch473: None,
             source_owned_closure477: None,
             source_plan484: None,
@@ -212,19 +231,28 @@ impl IntentJournal {
     /// one object must be coalesced with SourceScalarPatchBuilder473 first.
     pub fn add_source_scalar_patch473(&mut self, patch: SourceObjectPatch472) -> Result<&mut Self> {
         match &self.context {
-            Some(JournalFormation472::Source { reader, database_identity }) =>
-                patch.validate_formation473(*database_identity, reader)?,
-            _ => return Err(crate::Error::new(crate::ErrorKind::InvalidPlan,
-                "source-native scalar journal requires a pinned source formation")),
+            Some(JournalFormation472::Source {
+                reader,
+                database_identity,
+            }) => patch.validate_formation473(*database_identity, reader)?,
+            _ => {
+                return Err(crate::Error::new(
+                    crate::ErrorKind::InvalidPlan,
+                    "source-native scalar journal requires a pinned source formation",
+                ));
+            }
         }
         if self.source_owned_closure477.is_some() || self.source_plan484.is_some() {
-            return Err(crate::Error::new(crate::ErrorKind::InvalidPlan,
-                "source journal must not mix scalar effects with a certified ownership closure"));
+            return Err(crate::Error::new(
+                crate::ErrorKind::InvalidPlan,
+                "source journal must not mix scalar effects with a certified ownership closure",
+            ));
         }
-        if !self.requirements.is_empty()
-            || !self.scoped_relational_observations.is_empty() {
-            return Err(crate::Error::new(crate::ErrorKind::InvalidPlan,
-                "source scalar journal cannot silently discard legacy plans or requirements"));
+        if !self.requirements.is_empty() || !self.scoped_relational_observations.is_empty() {
+            return Err(crate::Error::new(
+                crate::ErrorKind::InvalidPlan,
+                "source scalar journal cannot silently discard legacy plans or requirements",
+            ));
         }
         let previous_id = self.id;
         self.ensure_identity()?;
@@ -244,7 +272,10 @@ impl IntentJournal {
 
     /// Form one typed scalar write using this journal's immutable source.
     pub fn set_source_scalar473<E, V, F, P>(
-        &mut self, id: Id<E>, field: F, value: V,
+        &mut self,
+        id: Id<E>,
+        field: F,
+        value: V,
     ) -> Result<&mut Self>
     where
         E: Object,
@@ -252,7 +283,9 @@ impl IntentJournal {
         F: FnOnce(&E::Proxy) -> P,
         P: crate::ObjectPatchField<E, V>,
     {
-        let patch = self.source_objects472::<E>()?.stage_scalar_patch472(id, field, value)?;
+        let patch = self
+            .source_objects472::<E>()?
+            .stage_scalar_patch472(id, field, value)?;
         self.add_source_scalar_patch473(patch)
     }
 
@@ -260,21 +293,31 @@ impl IntentJournal {
     /// journal. Mixing independent deltas is not yet proven safe: the closure
     /// must remain the entire exact atomic publication effect.
     pub fn add_source_owned_closure477(
-        &mut self, closure: SourceOwnedClosure476,
+        &mut self,
+        closure: SourceOwnedClosure476,
     ) -> Result<&mut Self> {
         match &self.context {
-            Some(JournalFormation472::Source { reader, database_identity }) =>
-                closure.validate_journal_formation477(*database_identity, reader)?,
-            _ => return Err(crate::Error::new(crate::ErrorKind::InvalidPlan,
-                "ownership closure journal requires a pinned rowless source")),
+            Some(JournalFormation472::Source {
+                reader,
+                database_identity,
+            }) => closure.validate_journal_formation477(*database_identity, reader)?,
+            _ => {
+                return Err(crate::Error::new(
+                    crate::ErrorKind::InvalidPlan,
+                    "ownership closure journal requires a pinned rowless source",
+                ));
+            }
         }
         if self.source_scalar_batch473.is_some()
-            || self.source_owned_closure477.is_some() || self.source_plan484.is_some()
+            || self.source_owned_closure477.is_some()
+            || self.source_plan484.is_some()
             || !self.requirements.is_empty()
             || !self.scoped_relational_observations.is_empty()
         {
-            return Err(crate::Error::new(crate::ErrorKind::InvalidPlan,
-                "ownership closure cannot be mixed with other intent effects"));
+            return Err(crate::Error::new(
+                crate::ErrorKind::InvalidPlan,
+                "ownership closure cannot be mixed with other intent effects",
+            ));
         }
         self.ensure_identity()?;
         self.source_owned_closure477 = Some(closure);
@@ -284,17 +327,26 @@ impl IntentJournal {
     /// Stage orphan closure with the exact journal snapshot, without
     /// borrowing the live database head or retaining a durable writer.
     pub fn detach_source_owned_orphans477<E, T>(
-        &mut self, field: &str, target: Id<T>, owner: Id<E>,
+        &mut self,
+        field: &str,
+        target: Id<T>,
+        owner: Id<E>,
     ) -> Result<&mut Self>
     where
         E: Object,
         T: Object,
     {
-        if self.source_scalar_batch473.is_some() || self.source_owned_closure477.is_some() || self.source_plan484.is_some() {
-            return Err(crate::Error::new(crate::ErrorKind::InvalidPlan,
-                "journal already contains source effects"));
+        if self.source_scalar_batch473.is_some()
+            || self.source_owned_closure477.is_some()
+            || self.source_plan484.is_some()
+        {
+            return Err(crate::Error::new(
+                crate::ErrorKind::InvalidPlan,
+                "journal already contains source effects",
+            ));
         }
-        let closure = self.source_objects472::<E>()?
+        let closure = self
+            .source_objects472::<E>()?
             .stage_owned_orphan_closure476::<T>(field, target, owner)?;
         self.add_source_owned_closure477(closure)
     }
@@ -302,16 +354,18 @@ impl IntentJournal {
     /// Source-native deletion of an explicit object with its indexed
     /// Many/OwnedMany graph. All relation and orphan effects are formed from
     /// the journal's one pinned Physical/B1 epoch, not from a full Plan.
-    pub fn delete_source_object_graph484<E: Object>(
-        &mut self, id: Id<E>,
-    ) -> Result<&mut Self> {
+    pub fn delete_source_object_graph484<E: Object>(&mut self, id: Id<E>) -> Result<&mut Self> {
         if self.source_scalar_batch473.is_some()
-            || self.source_owned_closure477.is_some() || self.source_plan484.is_some()
+            || self.source_owned_closure477.is_some()
+            || self.source_plan484.is_some()
         {
-            return Err(crate::Error::new(crate::ErrorKind::InvalidPlan,
-                "journal already contains source effects"));
+            return Err(crate::Error::new(
+                crate::ErrorKind::InvalidPlan,
+                "journal already contains source effects",
+            ));
         }
-        let closure = self.source_objects472::<E>()?
+        let closure = self
+            .source_objects472::<E>()?
             .stage_delete_object_graph484(id)?;
         self.add_source_owned_closure477(closure)
     }
@@ -321,19 +375,27 @@ impl IntentJournal {
     pub fn source_plan484(&mut self) -> Result<&mut SourcePlan479> {
         let reader = match &self.context {
             Some(JournalFormation472::Source { reader, .. }) => reader.clone(),
-            _ => return Err(crate::Error::new(crate::ErrorKind::InvalidPlan,
-                "source staged plan requires a pinned rowless journal formation")),
+            _ => {
+                return Err(crate::Error::new(
+                    crate::ErrorKind::InvalidPlan,
+                    "source staged plan requires a pinned rowless journal formation",
+                ));
+            }
         };
         if self.source_scalar_batch473.is_some()
             || self.source_owned_closure477.is_some()
             || !self.scoped_relational_observations.is_empty()
             || self.requirements.len() != self.source_passive_rules495.len()
         {
-            return Err(crate::Error::new(crate::ErrorKind::InvalidPlan,
-                "source staged plan cannot mix full, scalar or closure issuers"));
+            return Err(crate::Error::new(
+                crate::ErrorKind::InvalidPlan,
+                "source staged plan cannot mix full, scalar or closure issuers",
+            ));
         }
         self.ensure_identity()?;
-        Ok(self.source_plan484.get_or_insert_with(|| SourcePlan479::new(reader)))
+        Ok(self
+            .source_plan484
+            .get_or_insert_with(|| SourcePlan479::new(reader)))
     }
 
     pub(crate) fn source_staged_plan484(&self) -> Result<Option<&SourcePlan479>> {
@@ -341,10 +403,13 @@ impl IntentJournal {
             || !self.scoped_relational_observations.is_empty()
             || self.requirements.len() != self.source_passive_rules495.len()
             || (self.source_plan484.is_some()
-                && (self.source_scalar_batch473.is_some() || self.source_owned_closure477.is_some()))
+                && (self.source_scalar_batch473.is_some()
+                    || self.source_owned_closure477.is_some()))
         {
-            return Err(crate::Error::new(crate::ErrorKind::InvalidPlan,
-                "source staged plan cannot publish incompatible effects"));
+            return Err(crate::Error::new(
+                crate::ErrorKind::InvalidPlan,
+                "source staged plan cannot publish incompatible effects",
+            ));
         }
         Ok(self.source_plan484.as_ref())
     }
@@ -355,26 +420,41 @@ impl IntentJournal {
             || !self.requirements.is_empty()
             || !self.scoped_relational_observations.is_empty()
         {
-            return Err(crate::Error::new(crate::ErrorKind::InvalidPlan,
-                "source closure journal cannot publish legacy plans or requirements"));
+            return Err(crate::Error::new(
+                crate::ErrorKind::InvalidPlan,
+                "source closure journal cannot publish legacy plans or requirements",
+            ));
         }
         Ok(self.source_owned_closure477.as_ref())
     }
 
     pub(crate) fn source_scalar_batch473(&self) -> Result<&SourceScalarPatchBatch473> {
         if !matches!(self.context, Some(JournalFormation472::Source { .. }))
-            || self.source_owned_closure477.is_some() || self.source_plan484.is_some()
+            || self.source_owned_closure477.is_some()
+            || self.source_plan484.is_some()
             || !self.requirements.is_empty()
-            || !self.scoped_relational_observations.is_empty() {
-            return Err(crate::Error::new(crate::ErrorKind::InvalidPlan,
-                "source scalar journal cannot publish full plans or unsupported requirements"));
+            || !self.scoped_relational_observations.is_empty()
+        {
+            return Err(crate::Error::new(
+                crate::ErrorKind::InvalidPlan,
+                "source scalar journal cannot publish full plans or unsupported requirements",
+            ));
         }
-        self.source_scalar_batch473.as_ref().ok_or_else(|| crate::Error::new(
-            crate::ErrorKind::InvalidPlan, "source journal has no exact scalar changes"))
+        self.source_scalar_batch473.as_ref().ok_or_else(|| {
+            crate::Error::new(
+                crate::ErrorKind::InvalidPlan,
+                "source journal has no exact scalar changes",
+            )
+        })
     }
 
     pub(crate) fn set_idempotency_key(&mut self, id: TransactionId) -> Result<()> {
-        if self.id.is_some() || self.source_scalar_batch473.is_some() || self.source_owned_closure477.is_some() || self.source_plan484.is_some() || !self.requirements.is_empty() {
+        if self.id.is_some()
+            || self.source_scalar_batch473.is_some()
+            || self.source_owned_closure477.is_some()
+            || self.source_plan484.is_some()
+            || !self.requirements.is_empty()
+        {
             return Err(crate::Error::new(
                 crate::ErrorKind::InvalidPlan,
                 "transaction idempotency key must be selected before effects or requirements are added",
@@ -445,12 +525,18 @@ impl IntentJournal {
             if self.source_scalar_batch473.is_some()
                 || self.source_owned_closure477.is_some()
                 || !self.scoped_relational_observations.is_empty()
-                || relation != E::relation_id() {
-                return Err(crate::Error::new(crate::ErrorKind::InvalidPlan,
-                    "source passive requirement requires a typed source staged plan"));
+                || relation != E::relation_id()
+            {
+                return Err(crate::Error::new(
+                    crate::ErrorKind::InvalidPlan,
+                    "source passive requirement requires a typed source staged plan",
+                ));
             }
             let rule = crate::source_scope488::source_passive_rule495::<E>(
-                reader, entity, expression.clone())?;
+                reader,
+                entity,
+                expression.clone(),
+            )?;
             self.source_passive_rules495.push(rule);
         }
         self.requirements.push(IntentRequirement {
@@ -463,8 +549,6 @@ impl IntentJournal {
         Ok(self)
     }
 
-
-
     pub(crate) fn requirements(&self) -> &[IntentRequirement] {
         &self.requirements
     }
@@ -474,12 +558,23 @@ impl IntentJournal {
     }
 
     pub(crate) fn client_guard_digest(&self) -> Option<kernel_durability::ClientIntentGuardDigest> {
-        canonical_guard_digest494(&self.requirements.iter().map(encode_requirement).collect::<Vec<_>>())
+        canonical_guard_digest494(
+            &self
+                .requirements
+                .iter()
+                .map(encode_requirement)
+                .collect::<Vec<_>>(),
+        )
     }
 
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.source_scalar_batch473.is_none() && self.source_owned_closure477.is_none() && self.source_plan484.as_ref().is_none_or(SourcePlan479::is_empty484)
+        self.source_scalar_batch473.is_none()
+            && self.source_owned_closure477.is_none()
+            && self
+                .source_plan484
+                .as_ref()
+                .is_none_or(SourcePlan479::is_empty484)
     }
 
     pub(crate) fn append_scoped_relational_causal_observations(
@@ -505,10 +600,6 @@ impl IntentJournal {
         Ok(observations)
     }
 
-
-
-
-
     pub(crate) fn transaction_id(&self) -> Result<TransactionId> {
         self.id.ok_or_else(|| {
             crate::Error::new(
@@ -519,7 +610,9 @@ impl IntentJournal {
     }
 
     pub(crate) fn database_identity(&self) -> Option<u64> {
-        self.context.as_ref().map(JournalFormation472::database_identity)
+        self.context
+            .as_ref()
+            .map(JournalFormation472::database_identity)
     }
 
     pub(crate) fn authority(&self) -> Option<&crate::security::RuntimeAuthority> {
@@ -544,15 +637,11 @@ impl IntentJournal {
         self.id = Some(TransactionId::new(raw));
         Ok(())
     }
-
-
 }
 
 #[cfg(test)]
 impl IntentJournal {
-    pub(crate) fn inject_requirement_for_test501(
-        &mut self, requirement: IntentRequirement,
-    ) {
+    pub(crate) fn inject_requirement_for_test501(&mut self, requirement: IntentRequirement) {
         self.requirements.push(requirement);
     }
 

@@ -35,7 +35,8 @@ impl<E: Object> Id<E> {
     pub const fn reference(self) -> Ref<E> {
         Ref {
             id: self,
-            source_context470: None, speculative_context492: None,
+            source_context470: None,
+            speculative_context492: None,
         }
     }
 }
@@ -57,7 +58,10 @@ impl<E: Object> std::fmt::Debug for Ref<E> {
         formatter
             .debug_struct("Ref")
             .field("id", &self.id.raw())
-            .field("bound", &(self.source_context470.is_some() || self.speculative_context492.is_some()))
+            .field(
+                "bound",
+                &(self.source_context470.is_some() || self.speculative_context492.is_some()),
+            )
             .finish()
     }
 }
@@ -91,7 +95,11 @@ impl<E: Object> Hash for Ref<E> {
 impl<E: Object> Ref<E> {
     #[must_use]
     pub const fn new(id: Id<E>) -> Self {
-        Self { id, source_context470: None, speculative_context492: None }
+        Self {
+            id,
+            source_context470: None,
+            speculative_context492: None,
+        }
     }
 
     #[must_use]
@@ -123,11 +131,17 @@ impl<E: Object> Ref<E> {
     /// Typed read-only selector on the source-issued immutable Physical/B1 snapshot.
     pub fn source_query471(&self) -> Result<crate::SourceObjectQuery471<E>> {
         if self.speculative_context492.is_some() {
-            return Err(crate::Error::new(crate::ErrorKind::InvalidPlan,
-                "speculative Ref cannot construct a pinned SourceObjectQuery; use load()"));
+            return Err(crate::Error::new(
+                crate::ErrorKind::InvalidPlan,
+                "speculative Ref cannot construct a pinned SourceObjectQuery; use load()",
+            ));
         }
-        let reader = self.source_context470.as_ref().ok_or_else(|| crate::Error::new(
-            crate::ErrorKind::InvalidPlan, "Ref<T> has no source-native read binding"))?;
+        let reader = self.source_context470.as_ref().ok_or_else(|| {
+            crate::Error::new(
+                crate::ErrorKind::InvalidPlan,
+                "Ref<T> has no source-native read binding",
+            )
+        })?;
         crate::SourceObjectQuery471::exact(reader.clone(), self.id)
     }
 
@@ -143,18 +157,29 @@ impl<E: Object> Ref<E> {
     /// Materializes this relationship target from its pinned native source.
     pub fn load(&self) -> Result<E> {
         if let Some(reader) = &self.speculative_context492 {
-            return reader.get_object492(self.id)?.ok_or_else(|| crate::Error::new(
-                crate::ErrorKind::Cardinality, "speculative Ref target is absent"));
+            return reader.get_object492(self.id)?.ok_or_else(|| {
+                crate::Error::new(
+                    crate::ErrorKind::Cardinality,
+                    "speculative Ref target is absent",
+                )
+            });
         }
         if let Some(reader) = &self.source_context470 {
-            return reader.source_objects469::<E>()?
+            return reader
+                .source_objects469::<E>()?
                 .get(self.id)?
                 .map(crate::SourceObject469::into_value)
-                .ok_or_else(|| crate::Error::new(crate::ErrorKind::Cardinality,
-                    "source-bound Ref<T> targets an absent object in the pinned Physical root"));
+                .ok_or_else(|| {
+                    crate::Error::new(
+                        crate::ErrorKind::Cardinality,
+                        "source-bound Ref<T> targets an absent object in the pinned Physical root",
+                    )
+                });
         }
-        Err(crate::Error::new(crate::ErrorKind::InvalidPlan,
-            "detached Ref<T> has no pinned Carrier Native read authority"))
+        Err(crate::Error::new(
+            crate::ErrorKind::InvalidPlan,
+            "detached Ref<T> has no pinned Carrier Native read authority",
+        ))
     }
 }
 

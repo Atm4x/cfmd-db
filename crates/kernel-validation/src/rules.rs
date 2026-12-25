@@ -29,7 +29,12 @@ pub enum RuleEvaluationError {
 /// A failing physical read is never treated as an empty relation.
 pub trait RelationRuleSource {
     /// Native sources return the shared B1 order, finite oracles have no native identity.
-    fn pin_native_order1117(&self, _relation: SemanticId) -> Option<kernel_model::PinnedRelationOrder1117> { None }
+    fn pin_native_order1117(
+        &self,
+        _relation: SemanticId,
+    ) -> Option<kernel_model::PinnedRelationOrder1117> {
+        None
+    }
 
     fn visit_rule_rows(
         &self,
@@ -41,7 +46,9 @@ pub trait RelationRuleSource {
     /// direct rank projection use the same verified ordered stream; missing or
     /// duplicate ranks fail closed. The iterator is operation-local.
     fn visit_rule_ranks1058(
-        &self, relation: SemanticId, ranks: &mut dyn Iterator<Item = usize>,
+        &self,
+        relation: SemanticId,
+        ranks: &mut dyn Iterator<Item = usize>,
         visitor: &mut dyn FnMut(usize, &[Value]) -> Result<(), RuleEvaluationError>,
     ) -> Result<(), RuleEvaluationError> {
         let mut next = ranks.next();
@@ -50,15 +57,20 @@ pub trait RelationRuleSource {
             if next == Some(rank) {
                 visitor(rank, row)?;
                 next = ranks.next();
-                if next.is_some_and(|wanted| wanted <= rank) { return Err(RuleEvaluationError::TypeMismatch); }
+                if next.is_some_and(|wanted| wanted <= rank) {
+                    return Err(RuleEvaluationError::TypeMismatch);
+                }
             }
-            rank = rank.checked_add(1).ok_or(RuleEvaluationError::TypeMismatch)?;
+            rank = rank
+                .checked_add(1)
+                .ok_or(RuleEvaluationError::TypeMismatch)?;
             Ok(())
         })?;
-        if next.is_some() { return Err(RuleEvaluationError::MissingValue); }
+        if next.is_some() {
+            return Err(RuleEvaluationError::MissingValue);
+        }
         Ok(())
     }
-
 }
 
 impl RelationRuleSource for kernel_model::DatabaseState {
@@ -76,20 +88,25 @@ impl RelationRuleSource for kernel_model::DatabaseState {
     }
 
     fn visit_rule_ranks1058(
-        &self, relation: SemanticId, ranks: &mut dyn Iterator<Item = usize>,
+        &self,
+        relation: SemanticId,
+        ranks: &mut dyn Iterator<Item = usize>,
         visitor: &mut dyn FnMut(usize, &[Value]) -> Result<(), RuleEvaluationError>,
     ) -> Result<(), RuleEvaluationError> {
         let rows = self.model.relations.get_shared(&relation);
         let mut previous = None;
         for rank in ranks {
-            if previous.is_some_and(|p| p >= rank) { return Err(RuleEvaluationError::TypeMismatch); }
-            let row = rows.and_then(|r| r.get(rank)).ok_or(RuleEvaluationError::MissingValue)?;
+            if previous.is_some_and(|p| p >= rank) {
+                return Err(RuleEvaluationError::TypeMismatch);
+            }
+            let row = rows
+                .and_then(|r| r.get(rank))
+                .ok_or(RuleEvaluationError::MissingValue)?;
             visitor(rank, row)?;
             previous = Some(rank);
         }
         Ok(())
     }
-
 }
 
 #[derive(Debug)]
@@ -441,7 +458,8 @@ pub struct GroupedExactMeasureProductBucket {
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct GroupedExactMeasureProductWitness {
-    groups: kernel_persistent::PersistentOrdMap<CanonicalGroupKey, GroupedExactMeasureProductBucket>,
+    groups:
+        kernel_persistent::PersistentOrdMap<CanonicalGroupKey, GroupedExactMeasureProductBucket>,
     violation_mass: u64,
 }
 
@@ -1112,23 +1130,53 @@ impl ModelRuleWitnessState {
 
     /// Advance from exact source ranks; no target-wide rule scan.
     pub fn apply_source_relation_delta1099(
-        mut self, context: &SemanticContext, registry: &kernel_semantics::SemanticRegistry,
-        plan: &CompiledRulePlan, source: &dyn RelationRuleSource, relation: SemanticId,
-        footprint: &RelationMutationFootprint, removed_positions: &[usize], inserted: &[Vec<Value>],
+        mut self,
+        context: &SemanticContext,
+        registry: &kernel_semantics::SemanticRegistry,
+        plan: &CompiledRulePlan,
+        source: &dyn RelationRuleSource,
+        relation: SemanticId,
+        footprint: &RelationMutationFootprint,
+        removed_positions: &[usize],
+        inserted: &[Vec<Value>],
     ) -> Result<Self, RuleEvaluationError> {
-        if plan.model_rules().len() != self.witnesses.len() { return Err(RuleEvaluationError::TypeMismatch); }
-        if plan.model_rules_for_mutation(relation, footprint).next().is_none() { return Ok(self); }
+        if plan.model_rules().len() != self.witnesses.len() {
+            return Err(RuleEvaluationError::TypeMismatch);
+        }
+        if plan
+            .model_rules_for_mutation(relation, footprint)
+            .next()
+            .is_none()
+        {
+            return Ok(self);
+        }
         let _phase = cfmd_allocator::AllocationPhase::start("rules1099_exact_delta");
-        let mut removed = Vec::with_capacity_in(removed_positions.len(), cfmd_allocator::NativeAllocation);
+        let mut removed =
+            Vec::with_capacity_in(removed_positions.len(), cfmd_allocator::NativeAllocation);
         let mut expected = removed_positions.iter().copied();
-        source.visit_rule_ranks1058(relation, &mut removed_positions.iter().copied(), &mut |rank, row| {
-            if expected.next() != Some(rank) { return Err(RuleEvaluationError::TypeMismatch); }
-            removed.push(row.to_vec());
-            Ok(())
-        })?;
-        if expected.next().is_some() { return Err(RuleEvaluationError::MissingValue); }
+        source.visit_rule_ranks1058(
+            relation,
+            &mut removed_positions.iter().copied(),
+            &mut |rank, row| {
+                if expected.next() != Some(rank) {
+                    return Err(RuleEvaluationError::TypeMismatch);
+                }
+                removed.push(row.to_vec());
+                Ok(())
+            },
+        )?;
+        if expected.next().is_some() {
+            return Err(RuleEvaluationError::MissingValue);
+        }
         for (index, rule) in plan.model_rules_for_mutation(relation, footprint) {
-            rule.apply_delta_semantic(context, registry, relation, &mut self.witnesses[index], &removed, inserted)?;
+            rule.apply_delta_semantic(
+                context,
+                registry,
+                relation,
+                &mut self.witnesses[index],
+                &removed,
+                inserted,
+            )?;
         }
         Ok(self)
     }
@@ -2437,13 +2485,21 @@ impl CompiledModelRule {
         )?;
         let selected = Self::aggregate_row_selected_semantic(predicate, row, context, registry)?;
         if !witness.groups.contains_key(&key) {
-            if !insert { return Err(RuleEvaluationError::MissingValue); }
-            witness.groups.insert(key.clone(), GroupedExactMeasureBucket {
+            if !insert {
+                return Err(RuleEvaluationError::MissingValue);
+            }
+            witness.groups.insert(
+                key.clone(),
+                GroupedExactMeasureBucket {
                     members: kernel_aggregate::ExactCount::default(),
                     selected: ExactAggregateWitness::Count(kernel_aggregate::ExactCount::default()),
-                });
+                },
+            );
         }
-        let bucket = witness.groups.get_mut(&key).ok_or(RuleEvaluationError::MissingValue)?;
+        let bucket = witness
+            .groups
+            .get_mut(&key)
+            .ok_or(RuleEvaluationError::MissingValue)?;
         let old_violation = Self::grouped_count_bucket_violation_mass(bucket, min, max)?;
         witness.violation_mass = witness
             .violation_mass
@@ -2547,15 +2603,23 @@ impl CompiledModelRule {
             None
         };
         if !witness.groups.contains_key(&key) {
-            if !insert { return Err(RuleEvaluationError::MissingValue); }
-            witness.groups.insert(key.clone(), GroupedExactMeasureBucket {
+            if !insert {
+                return Err(RuleEvaluationError::MissingValue);
+            }
+            witness.groups.insert(
+                key.clone(),
+                GroupedExactMeasureBucket {
                     members: kernel_aggregate::ExactCount::default(),
                     selected: ExactAggregateWitness::F64Sum(
                         kernel_aggregate::ExactF64Sum::default(),
                     ),
-                });
+                },
+            );
         }
-        let bucket = witness.groups.get_mut(&key).ok_or(RuleEvaluationError::MissingValue)?;
+        let bucket = witness
+            .groups
+            .get_mut(&key)
+            .ok_or(RuleEvaluationError::MissingValue)?;
         let old_violation = Self::grouped_f64_sum_bucket_violation_mass(bucket, min, max)?;
         witness.violation_mass = witness
             .violation_mass
@@ -2660,13 +2724,21 @@ impl CompiledModelRule {
             group_equivalences,
         )?;
         if !witness.groups.contains_key(&key) {
-            if !insert { return Err(RuleEvaluationError::MissingValue); }
-            witness.groups.insert(key.clone(), GroupedExactMeasureBucket {
+            if !insert {
+                return Err(RuleEvaluationError::MissingValue);
+            }
+            witness.groups.insert(
+                key.clone(),
+                GroupedExactMeasureBucket {
                     members: kernel_aggregate::ExactCount::default(),
                     selected: measure.zero_witness(),
-                });
+                },
+            );
         }
-        let bucket = witness.groups.get_mut(&key).ok_or(RuleEvaluationError::MissingValue)?;
+        let bucket = witness
+            .groups
+            .get_mut(&key)
+            .ok_or(RuleEvaluationError::MissingValue)?;
         let old_violation =
             Self::grouped_ordered_statistic_bucket_violation_mass(bucket, min, max)?;
         witness.violation_mass = witness
@@ -2809,14 +2881,22 @@ impl CompiledModelRule {
             group_equivalences,
         )?;
         if !witness.groups.contains_key(&key) {
-            if !insert { return Err(RuleEvaluationError::MissingValue); }
-            witness.groups.insert(key.clone(), GroupedExactMeasureProductBucket {
+            if !insert {
+                return Err(RuleEvaluationError::MissingValue);
+            }
+            witness.groups.insert(
+                key.clone(),
+                GroupedExactMeasureProductBucket {
                     members: kernel_aggregate::ExactCount::default(),
                     left: left.zero_witness(),
                     right: right.zero_witness(),
-                });
+                },
+            );
         }
-        let bucket = witness.groups.get_mut(&key).ok_or(RuleEvaluationError::MissingValue)?;
+        let bucket = witness
+            .groups
+            .get_mut(&key)
+            .ok_or(RuleEvaluationError::MissingValue)?;
         let old_violation =
             Self::grouped_aggregate_compare_bucket_violation_mass(bucket, comparison)?;
         witness.violation_mass = witness
@@ -3839,8 +3919,14 @@ mod cont1058_rank_source_tests {
     use super::*;
     struct Stream;
     impl RelationRuleSource for Stream {
-        fn visit_rule_rows(&self, _: SemanticId, visitor: &mut dyn FnMut(&[Value])->Result<(),RuleEvaluationError>) -> Result<(),RuleEvaluationError> {
-            for i in 0..5 { visitor(&[Value::I64(i)])?; }
+        fn visit_rule_rows(
+            &self,
+            _: SemanticId,
+            visitor: &mut dyn FnMut(&[Value]) -> Result<(), RuleEvaluationError>,
+        ) -> Result<(), RuleEvaluationError> {
+            for i in 0..5 {
+                visitor(&[Value::I64(i)])?;
+            }
             Ok(())
         }
     }
@@ -3849,11 +3935,28 @@ mod cont1058_rank_source_tests {
         let source = Stream;
         let relation = SemanticId::new(1);
         let mut observed = Vec::new();
-        source.visit_rule_ranks1058(relation,&mut [0,2,4].into_iter(),&mut |rank,row| { observed.push((rank,row[0].clone())); Ok(()) }).unwrap();
-        assert_eq!(observed, vec![(0,Value::I64(0)),(2,Value::I64(2)),(4,Value::I64(4))]);
-        for ranks in [vec![0,0],vec![3,2],vec![5]] {
-            assert!(source.visit_rule_ranks1058(relation,&mut ranks.into_iter(),&mut |_,_| Ok(())).is_err());
+        source
+            .visit_rule_ranks1058(relation, &mut [0, 2, 4].into_iter(), &mut |rank, row| {
+                observed.push((rank, row[0].clone()));
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(
+            observed,
+            vec![(0, Value::I64(0)), (2, Value::I64(2)), (4, Value::I64(4))]
+        );
+        for ranks in [vec![0, 0], vec![3, 2], vec![5]] {
+            assert!(
+                source
+                    .visit_rule_ranks1058(relation, &mut ranks.into_iter(), &mut |_, _| Ok(()))
+                    .is_err()
+            );
         }
-        assert_eq!(source.visit_rule_ranks1058(relation,&mut [1].into_iter(),&mut |_,_| Err(RuleEvaluationError::Semantic)),Err(RuleEvaluationError::Semantic));
+        assert_eq!(
+            source.visit_rule_ranks1058(relation, &mut [1].into_iter(), &mut |_, _| Err(
+                RuleEvaluationError::Semantic
+            )),
+            Err(RuleEvaluationError::Semantic)
+        );
     }
 }

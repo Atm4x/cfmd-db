@@ -441,9 +441,10 @@ impl<R> AdminDatabase<R> {
 /// invokes only the rowless durable checkpoint issuer.
 impl AdminDatabase<kernel_revision::RowlessRevisionCandidate> {
     pub fn checkpoint(&self) -> Result<RevisionId> {
-        self.authority.with_permission(DatabaseControlPermission::PersistenceTransition, || {
-            self.database.checkpoint_source_native466()
-        })
+        self.authority
+            .with_permission(DatabaseControlPermission::PersistenceTransition, || {
+                self.database.checkpoint_source_native466()
+            })
     }
 }
 
@@ -480,18 +481,4 @@ mod tests {
     fn temp_path(name: &str) -> std::path::PathBuf {
         std::env::temp_dir().join(format!("cfmd-pass582-{name}-{}", std::process::id()))
     }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 }

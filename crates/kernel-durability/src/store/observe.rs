@@ -136,7 +136,9 @@ impl DurableRevisionStore {
 
     /// The next authoritative WAL sequence. A same-HEAD intent seal may
     /// advance it without changing semantic revision or own causal frontier.
-    pub fn historical_proof_next_lsn1443(&self)->u64{self.wal.next_lsn()}
+    pub fn historical_proof_next_lsn1443(&self) -> u64 {
+        self.wal.next_lsn()
+    }
 
     #[must_use]
     pub const fn causal_coverage_root(&self) -> RevisionId {

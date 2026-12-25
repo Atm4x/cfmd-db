@@ -32,7 +32,9 @@ impl ReplicationAuthorityJournal {
             protocol("replication decision vote references a non-local-durable effect")
         })?;
         if envelope.vote_digest1044()? != vote.effect_digest {
-            return Err(protocol("replication decision vote differs from exact durable effect envelope"));
+            return Err(protocol(
+                "replication decision vote differs from exact durable effect envelope",
+            ));
         }
         if envelope.ordered_by.position != vote.position {
             return Err(protocol(
@@ -95,8 +97,16 @@ impl ReplicationAuthorityJournal {
         if lock.term < self.highest_promised_term(lock.membership_epoch) {
             return Err(protocol("replication decision lock uses a stale term"));
         }
-        if self.effects.get(&lock.effect).ok_or_else(|| protocol("replication lock references missing effect"))?.vote_digest1044()? != lock.effect_digest {
-            return Err(protocol("replication lock differs from exact durable effect envelope"));
+        if self
+            .effects
+            .get(&lock.effect)
+            .ok_or_else(|| protocol("replication lock references missing effect"))?
+            .vote_digest1044()?
+            != lock.effect_digest
+        {
+            return Err(protocol(
+                "replication lock differs from exact durable effect envelope",
+            ));
         }
         for voter in &lock.acknowledged_by {
             let vote = self

@@ -1,15 +1,17 @@
-use std::path::Path;
-use std::collections::BTreeSet;
 use kernel_change::RevisionEffectId;
+use std::collections::BTreeSet;
+use std::path::Path;
 
 use kernel_auth::AuthorityDigest;
 use kernel_types::RevisionId;
 
 use crate::descriptor::DurableRevisionDescriptor;
-use crate::native_causal_journal::{NativeCausalAppendJournal, NativeCausalVolatileJournal, NativeGroupSealer1238, StagedNativeGroup1238, NativeMigrationCut1091};
+use crate::native_causal_journal::{
+    NativeCausalAppendJournal, NativeCausalVolatileJournal, NativeGroupSealer1238,
+    NativeMigrationCut1091, StagedNativeGroup1238,
+};
 use crate::runtime::{DurabilityError, DurableCommitReceipt, DurablePrepareToken, RecoveryScan};
 use crate::wal_payload::IntentSealRecord;
-
 
 /// Storage-neutral active WAL owner. Semantic store code talks only to this
 /// type; filesystem WAL and process-local WAL are physical realizations of the
@@ -21,20 +23,29 @@ pub(crate) enum RuntimeRevisionWal {
 }
 
 impl From<NativeCausalAppendJournal> for RuntimeRevisionWal {
-    fn from(value: NativeCausalAppendJournal) -> Self { Self::Native(value) }
+    fn from(value: NativeCausalAppendJournal) -> Self {
+        Self::Native(value)
+    }
 }
-
 
 impl RuntimeRevisionWal {
     pub(crate) fn native_ref(&self) -> Option<&NativeCausalAppendJournal> {
-        match self { Self::Native(value) => Some(value), _ => None }
+        match self {
+            Self::Native(value) => Some(value),
+            _ => None,
+        }
     }
 
     pub(crate) fn native_mut(&mut self) -> Option<&mut NativeCausalAppendJournal> {
-        match self { Self::Native(value) => Some(value), _ => None }
+        match self {
+            Self::Native(value) => Some(value),
+            _ => None,
+        }
     }
 
-    pub(crate) fn is_native(&self) -> bool { matches!(self, Self::Native(_)) }
+    pub(crate) fn is_native(&self) -> bool {
+        matches!(self, Self::Native(_))
+    }
 
     pub(crate) fn volatile_from(
         generation: u64,
@@ -43,7 +54,10 @@ impl RuntimeRevisionWal {
         established: &BTreeSet<RevisionEffectId>,
     ) -> Result<Self, DurabilityError> {
         Ok(Self::Volatile(NativeCausalVolatileJournal::new(
-            generation, base, first_lsn, established,
+            generation,
+            base,
+            first_lsn,
+            established,
         )?))
     }
 
@@ -96,35 +110,46 @@ impl RuntimeRevisionWal {
             Self::Volatile(wal) => {
                 let _ = base_revision;
                 Ok(Some(wal.state().recovery_scan()))
-            },
+            }
         }
     }
 
-    pub(crate) fn prepare(&mut self, descriptor: &DurableRevisionDescriptor, durable_prepare: bool)
-        -> Result<DurablePrepareToken, DurabilityError> {
+    pub(crate) fn prepare(
+        &mut self,
+        descriptor: &DurableRevisionDescriptor,
+        durable_prepare: bool,
+    ) -> Result<DurablePrepareToken, DurabilityError> {
         match self {
-            Self::Native(wal) => wal.prepare_with_fence1708(descriptor,durable_prepare),
+            Self::Native(wal) => wal.prepare_with_fence1708(descriptor, durable_prepare),
             Self::Volatile(wal) => wal.prepare(descriptor),
         }
     }
 
-    pub(crate) fn reprepare1153(&mut self, prior: DurablePrepareToken, effect: RevisionEffectId)
-        -> Result<DurablePrepareToken, DurabilityError> {
+    pub(crate) fn reprepare1153(
+        &mut self,
+        prior: DurablePrepareToken,
+        effect: RevisionEffectId,
+    ) -> Result<DurablePrepareToken, DurabilityError> {
         match self {
             Self::Native(wal) => wal.reprepare1153(prior, effect),
             Self::Volatile(wal) => wal.reprepare1153(prior, effect),
         }
     }
 
-    pub(crate) fn commit_shared1284(&mut self, token: DurablePrepareToken, effect: std::sync::Arc<crate::domain::DurableRevisionEffectRecord>)
-        -> Result<u64, DurabilityError> {
+    pub(crate) fn commit_shared1284(
+        &mut self,
+        token: DurablePrepareToken,
+        effect: std::sync::Arc<crate::domain::DurableRevisionEffectRecord>,
+    ) -> Result<u64, DurabilityError> {
         match self {
-            Self::Native(wal) => wal.commit_shared1284(token,effect),
-            Self::Volatile(wal) => wal.commit_shared1284(token,effect),
+            Self::Native(wal) => wal.commit_shared1284(token, effect),
+            Self::Volatile(wal) => wal.commit_shared1284(token, effect),
         }
     }
 
-    pub(crate) fn reserve_group_sealer1238(&mut self) -> Result<NativeGroupSealer1238, DurabilityError> {
+    pub(crate) fn reserve_group_sealer1238(
+        &mut self,
+    ) -> Result<NativeGroupSealer1238, DurabilityError> {
         match self {
             Self::Native(wal) => wal.reserve_group_sealer1238(),
             Self::Volatile(wal) => Ok(wal.reserve_group_sealer1238()),
@@ -138,8 +163,10 @@ impl RuntimeRevisionWal {
         }
     }
 
-    pub(crate) fn commit_staged_group1238(&mut self, stage: StagedNativeGroup1238)
-        -> Result<Vec<DurableCommitReceipt>, DurabilityError> {
+    pub(crate) fn commit_staged_group1238(
+        &mut self,
+        stage: StagedNativeGroup1238,
+    ) -> Result<Vec<DurableCommitReceipt>, DurabilityError> {
         match self {
             Self::Native(wal) => wal.commit_staged_group1238(stage),
             Self::Volatile(wal) => wal.commit_staged_group1238(stage),
@@ -160,7 +187,10 @@ impl RuntimeRevisionWal {
         }
     }
 
-    pub(crate) fn append_replication_authority_frame(&mut self, frame: &[u8]) -> Result<(), DurabilityError> {
+    pub(crate) fn append_replication_authority_frame(
+        &mut self,
+        frame: &[u8],
+    ) -> Result<(), DurabilityError> {
         match self {
             Self::Native(wal) => wal.replication_authority(frame).map(|_| ()),
             Self::Volatile(wal) => wal.replication_authority(frame).map(|_| ()),

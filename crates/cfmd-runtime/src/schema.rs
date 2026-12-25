@@ -493,7 +493,8 @@ pub struct Schema {
     pub(crate) orderings: BTreeMap<OrderingId, PrimitiveOrdering>,
     pub(crate) relations: BTreeMap<RelationId, RelationSchema>,
     pub(crate) objects: BTreeMap<RelationId, (TypeId, usize)>,
-    pub(crate) owned_relationships: BTreeMap<RelationId, (RelationId, RelationColumnId, crate::OrphanPolicy)>,
+    pub(crate) owned_relationships:
+        BTreeMap<RelationId, (RelationId, RelationColumnId, crate::OrphanPolicy)>,
     pub(crate) entity_fields: BTreeMap<FieldId, (TypeId, Type)>,
     pub(crate) field_rules: BTreeMap<FieldId, Vec<FieldRule>>,
     pub(crate) relation_column_rules: BTreeMap<(RelationId, usize), Vec<FieldRule>>,

@@ -1,11 +1,11 @@
 use std::hint::black_box;
 use std::time::Instant;
 
-use kernel_semantics::{
-    CanonicalEqKey, OrderedCoordinateDomain, SemanticCoordinateScope,
-    encode_ordered_eq_key, encode_source_bound_coordinate,
-};
 use kernel_schema::ModuleDigest;
+use kernel_semantics::{
+    CanonicalEqKey, OrderedCoordinateDomain, SemanticCoordinateScope, encode_ordered_eq_key,
+    encode_source_bound_coordinate,
+};
 use kernel_types::{SchemaRevisionId, SemanticEnvId, SemanticId, SemanticRevision};
 
 fn measure(label: &str, keys: &[CanonicalEqKey], domain: &OrderedCoordinateDomain) {
@@ -51,13 +51,16 @@ fn main() {
         .collect::<Vec<_>>();
     let products = (0..n)
         .map(|i| {
-            CanonicalEqKey::Product(vec![
-                (
-                    SemanticId::new(1),
-                    CanonicalEqKey::TextAsciiCaseInsensitive(format!("user{i:08}").into()),
-                ),
-                (SemanticId::new(2), CanonicalEqKey::I64(i as i64)),
-            ].into())
+            CanonicalEqKey::Product(
+                vec![
+                    (
+                        SemanticId::new(1),
+                        CanonicalEqKey::TextAsciiCaseInsensitive(format!("user{i:08}").into()),
+                    ),
+                    (SemanticId::new(2), CanonicalEqKey::I64(i as i64)),
+                ]
+                .into(),
+            )
         })
         .collect::<Vec<_>>();
     measure("i64", &ints, &domain);

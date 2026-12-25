@@ -45,9 +45,8 @@ pub use error::{
     Result,
 };
 pub use history::{
-    HistoryBoundaryAuthority, HistoryEffectKind, HistoryRelationChange,
-    HistoryReversibility, SourceCausalEntry639,
-    SourceCausalHistory639, SourceHeadInverse640, SourceHeadMixedInverse672,
+    HistoryBoundaryAuthority, HistoryEffectKind, HistoryRelationChange, HistoryReversibility,
+    SourceCausalEntry639, SourceCausalHistory639, SourceHeadInverse640, SourceHeadMixedInverse672,
     SourceHeadModelInverse671, SourceNativeHistory528, SourceNativeHistoryEntry528,
 };
 pub use ids::{
@@ -81,24 +80,18 @@ pub use query::{
 pub use retention::{HistoryRetentionPin, HistoryRetentionReason};
 #[doc(hidden)]
 pub use runtime::ExactRelationMutation;
-pub use source_candidate478::{
-    SourceEffectPreview478, SourceGraphCandidate478, SourceGraphPatch478, SourceOwnedCandidate478,
-    SourceScalarCandidate478, SourceScalarPreview478,
-};
-pub use source_plan479::{SourcePlan479, SourcePlanCandidate479};
-pub use source_scope488::{SourceScopedContext488, SourceScopedRead488};
 #[doc(hidden)]
-
 pub use runtime::{
-    BackupVerification, Database, DatabaseBuilder, DatabaseBuilderOwner, DetachedReadContext468, HistoricalReadContext1043,
+    BackupVerification, Database, DatabaseBuilder, DatabaseBuilderOwner, DetachedReadContext468,
     Encryption, EncryptionKey, EncryptionKeyAcknowledgement, EncryptionKeyDestination,
     EncryptionKeyId, EncryptionKeyOperation, EncryptionKeyProvider, EncryptionProviderKeyMetadata,
-    ExternalFreshness, PreparedReadAuthority468, ReadContext,
-    SourceManyEdgeAction474, SourceManyEdgePatch474, SourceNativeDatabase466, SourceNativeEpoch466,
-    SourceNativeRecoveryPolicy, SourceNativeRecoveryReport, SourceObject469, SourceObjectPatch472,
-    SourceObjectQuery471, SourceObjectSet469, SourceOwnedClosure476, SourceOwnedEdgePatch475,
-    SourceReferencePatch474, SourceReferenceValue474, SourceObjectProjectionQuery940, SourceObjectGroupQuery940, SourceGroupedAggregateQuery940, SourceScalarPatchBatch473,
-    SourceScalarPatchBuilder473, Storage,
+    ExternalFreshness, HistoricalReadContext1043, PreparedReadAuthority468, ReadContext,
+    SourceGroupedAggregateQuery940, SourceManyEdgeAction474, SourceManyEdgePatch474,
+    SourceNativeDatabase466, SourceNativeEpoch466, SourceNativeRecoveryPolicy,
+    SourceNativeRecoveryReport, SourceObject469, SourceObjectGroupQuery940, SourceObjectPatch472,
+    SourceObjectProjectionQuery940, SourceObjectQuery471, SourceObjectSet469,
+    SourceOwnedClosure476, SourceOwnedEdgePatch475, SourceReferencePatch474,
+    SourceReferenceValue474, SourceScalarPatchBatch473, SourceScalarPatchBuilder473, Storage,
 };
 pub use schema::{
     ExactAggregateMeasureExpr, FieldRule, FiniteF64, ModelRuleExpr, OrderedExtremumKind,
@@ -118,10 +111,17 @@ pub use security::{
     AccessCapability, Permission, PermissionCoordinate, PermissionSet, PrincipalId, Role,
     SchemaAccess, Session, SessionDatabase, SessionSnapshot,
 };
+pub use source_candidate478::{
+    SourceEffectPreview478, SourceGraphCandidate478, SourceGraphPatch478, SourceOwnedCandidate478,
+    SourceScalarCandidate478, SourceScalarPreview478,
+};
+pub use source_plan479::{SourcePlan479, SourcePlanCandidate479};
+pub use source_scope488::{SourceScopedContext488, SourceScopedRead488};
 pub use value::{EntityRef, Row, Value};
 pub use watch::{
-    MigratableQueryWatch, MigratableWatchEvent, NativeQueryWatch529, WatchAuthorization, WatchCancellation, WatchDrain, WatchEvent,
-    WatchReadiness, WatchReadinessSourceId, WatchStatus, WatchSubscriptionId, WatchWake,
+    MigratableQueryWatch, MigratableWatchEvent, NativeQueryWatch529, WatchAuthorization,
+    WatchCancellation, WatchDrain, WatchEvent, WatchReadiness, WatchReadinessSourceId, WatchStatus,
+    WatchSubscriptionId, WatchWake,
 };
 
 /// Source-native ownership entry point. No implicit Revision conversion is used.
@@ -131,8 +131,8 @@ pub use watch::{
 pub mod native {
     use std::path::PathBuf;
 
-    #[cfg(target_os="linux")]
-    pub use kernel_plan::{StrictNativeCustodyService1022, StrictCustodyWitness1022};
+    #[cfg(target_os = "linux")]
+    pub use kernel_plan::{StrictCustodyWitness1022, StrictNativeCustodyService1022};
 
     pub type Database = super::SourceNativeDatabase466;
     pub type DatabaseBuilder = super::DatabaseBuilder<kernel_revision::RowlessRevisionCandidate>;

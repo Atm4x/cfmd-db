@@ -11,16 +11,18 @@ use super::causal_ledger::causal_prerequisites_for_replicated_effect;
 use super::semantic_deployment::install_intent_semantic_modules;
 use crate::domain::DurableRevisionEffectRecord;
 use crate::replication::{
-    ReplicaId, ReplicatedEffectEnvelope, ReplicationAuthenticationReceipt, ReplicationBranchHead,
-    ReplicationBranchId, ReplicationCheckpointInstallAck828, ReplicationDecisionLock,
-    ReplicationDecisionVote, ReplicationDependencyFrontier830, ReplicationEffectStage,
-    ReplicationEffectVote, ReplicationIngestOutcome, ReplicationJointMembershipCertificate,
+    HistoricalTrustAnchor861, HistoricalTrustTransition860, ReplicaId, ReplicatedEffectEnvelope,
+    ReplicationAuthenticationReceipt, ReplicationBranchHead, ReplicationBranchId,
+    ReplicationCheckpointInstallAck828, ReplicationDecisionLock, ReplicationDecisionVote,
+    ReplicationDependencyFrontier830, ReplicationEffectStage, ReplicationEffectVote,
+    ReplicationIngestOutcome, ReplicationInstalledSource835, ReplicationJointMembershipCertificate,
     ReplicationLeaderCertificate, ReplicationLeaderVote, ReplicationMembership,
-    ReplicationMembershipChange, ReplicationMembershipVote, ReplicationPeerAuthPolicy,
-    ReplicationPublishedSourceMaterial830, ReplicationOriginalGenerationIssue833, ReplicationSourceIssue834, ReplicationInstalledSource835, ReplicationQuorumAvailability,
-    ReplicationQuorumCertificate, ReplicationQuorumLoss, ReplicationRecoveryCertificate,
-    ReplicationRetentionPins827, ReplicationTermPromise, SignedReplicationPeerEvidence,
-    HistoricalTrustTransition860, HistoricalTrustAnchor861, VerifiedHistoricalSourceIssue860, verify_historical_signed_source_issue860,
+    ReplicationMembershipChange, ReplicationMembershipVote, ReplicationOriginalGenerationIssue833,
+    ReplicationPeerAuthPolicy, ReplicationPublishedSourceMaterial830,
+    ReplicationQuorumAvailability, ReplicationQuorumCertificate, ReplicationQuorumLoss,
+    ReplicationRecoveryCertificate, ReplicationRetentionPins827, ReplicationSourceIssue834,
+    ReplicationTermPromise, SignedReplicationPeerEvidence, VerifiedHistoricalSourceIssue860,
+    verify_historical_signed_source_issue860,
 };
 use crate::replication_transport::{
     MAX_ANTI_ENTROPY_LOCKS, ReplicationAntiEntropyChunk, ReplicationAntiEntropyRequest,
@@ -119,7 +121,8 @@ impl DurableRevisionStore {
         source: &ReplicationSourceIssue834,
         effect: RevisionEffectId,
     ) -> Option<crate::AuthenticatedBranchEffect852> {
-        self.replication.authenticated_branch_effect852(trust, source, effect)
+        self.replication
+            .authenticated_branch_effect852(trust, source, effect)
     }
 
     /// Verify one typed inverse-of marker against two original, separately
@@ -139,10 +142,14 @@ impl DurableRevisionStore {
     ) -> Option<crate::AuthenticatedBranchInverseOf853> {
         use kernel_semantics::{CarrierInverseRequirement640 as Requirement, CarrierMutation};
         let original = self.replication_authenticated_branch_effect852(
-            original_trust, original_issue, original_id,
+            original_trust,
+            original_issue,
+            original_id,
         )?;
         let inverse = inverse_store.replication_authenticated_branch_effect852(
-            inverse_trust, inverse_issue, inverse_id,
+            inverse_trust,
+            inverse_issue,
+            inverse_id,
         )?;
         if original == inverse {
             return None;
@@ -151,13 +158,15 @@ impl DurableRevisionStore {
         let inverse_record = inverse_store.replicated_effect_record(inverse_id)?;
         let source_carrier = match &source_record.change {
             crate::DurableRevisionChange::RelationData {
-                carrier_effect: Some(effect), ..
+                carrier_effect: Some(effect),
+                ..
             } => effect,
             _ => return None,
         };
         let inverse_carrier = match &inverse_record.change {
             crate::DurableRevisionChange::RelationData {
-                carrier_effect: Some(effect), ..
+                carrier_effect: Some(effect),
+                ..
             } => effect,
             _ => return None,
         };
@@ -173,8 +182,8 @@ impl DurableRevisionStore {
         if requirements.is_empty() || requirements.len() != inverse_carrier.mutations().len() {
             return None;
         }
-        if inverse_record.intent.client_guard_digest() != Some(
-            crate::native_branch_inverse_of_guard853(
+        if inverse_record.intent.client_guard_digest()
+            != Some(crate::native_branch_inverse_of_guard853(
                 &original,
                 inverse.source.origin,
                 inverse.source.branch,
@@ -182,63 +191,75 @@ impl DurableRevisionStore {
                 inverse.source_revision,
                 inverse.target_revision,
                 requirements.len(),
-            ),
-        ) {
+            ))
+        {
             return None;
         }
         let mut unmatched = inverse_carrier.mutations().to_vec();
         for requirement in &requirements {
-            let found = unmatched.iter().position(|mutation| match (requirement, mutation) {
-                (Requirement::Retire { current }, CarrierMutation::Delete { source, old }) => {
-                    source.revision == inverse.source_revision
-                        && source.owner == current.owner()
-                        && source.occurrence == current.occurrence()
-                        && old.owner() == current.owner()
-                        && old.occurrence() == current.occurrence()
-                        && old.relation_row() == current.relation_row()
-                        && old.semantic_coordinates() == current.semantic_coordinates()
-                }
-                (Requirement::Reinstate { previous }, CarrierMutation::Create { new }) => {
-                    new.source_revision() == inverse.target_revision
-                        && new.owner() == previous.owner()
-                        && new.occurrence() != previous.occurrence()
-                        && new.relation_row() == previous.relation_row()
-                        && new.semantic_coordinates() == previous.semantic_coordinates()
-                }
-                (Requirement::Replace { current, previous },
-                 CarrierMutation::Update { source, old, new }) => {
-                    source.revision == inverse.source_revision
-                        && source.owner == current.owner()
-                        && source.occurrence == current.occurrence()
-                        && old.owner() == current.owner()
-                        && old.occurrence() == current.occurrence()
-                        && old.relation_row() == current.relation_row()
-                        && old.semantic_coordinates() == current.semantic_coordinates()
-                        && new.source_revision() == inverse.target_revision
-                        && new.owner() == previous.owner()
-                        && new.relation_row() == previous.relation_row()
-                        && new.semantic_coordinates() == previous.semantic_coordinates()
-                }
-                _ => false,
-            });
+            let found = unmatched
+                .iter()
+                .position(|mutation| match (requirement, mutation) {
+                    (Requirement::Retire { current }, CarrierMutation::Delete { source, old }) => {
+                        source.revision == inverse.source_revision
+                            && source.owner == current.owner()
+                            && source.occurrence == current.occurrence()
+                            && old.owner() == current.owner()
+                            && old.occurrence() == current.occurrence()
+                            && old.relation_row() == current.relation_row()
+                            && old.semantic_coordinates() == current.semantic_coordinates()
+                    }
+                    (Requirement::Reinstate { previous }, CarrierMutation::Create { new }) => {
+                        new.source_revision() == inverse.target_revision
+                            && new.owner() == previous.owner()
+                            && new.occurrence() != previous.occurrence()
+                            && new.relation_row() == previous.relation_row()
+                            && new.semantic_coordinates() == previous.semantic_coordinates()
+                    }
+                    (
+                        Requirement::Replace { current, previous },
+                        CarrierMutation::Update { source, old, new },
+                    ) => {
+                        source.revision == inverse.source_revision
+                            && source.owner == current.owner()
+                            && source.occurrence == current.occurrence()
+                            && old.owner() == current.owner()
+                            && old.occurrence() == current.occurrence()
+                            && old.relation_row() == current.relation_row()
+                            && old.semantic_coordinates() == current.semantic_coordinates()
+                            && new.source_revision() == inverse.target_revision
+                            && new.owner() == previous.owner()
+                            && new.relation_row() == previous.relation_row()
+                            && new.semantic_coordinates() == previous.semantic_coordinates()
+                    }
+                    _ => false,
+                });
             unmatched.swap_remove(found?);
         }
         if !unmatched.is_empty() {
             return None;
         }
-        let preimages = requirements.iter().map(|step| {
-            let carrier = match step {
-                Requirement::Retire { current } => current,
-                Requirement::Reinstate { previous } | Requirement::Replace { previous, .. } => previous,
-            };
-            Some(crate::AuthenticatedCarrierPreimage853 {
-                owner: carrier.owner(),
-                occurrence: carrier.occurrence(),
-                raw_row: carrier.relation_row()?.clone(),
+        let preimages = requirements
+            .iter()
+            .map(|step| {
+                let carrier = match step {
+                    Requirement::Retire { current } => current,
+                    Requirement::Reinstate { previous } | Requirement::Replace { previous, .. } => {
+                        previous
+                    }
+                };
+                Some(crate::AuthenticatedCarrierPreimage853 {
+                    owner: carrier.owner(),
+                    occurrence: carrier.occurrence(),
+                    raw_row: carrier.relation_row()?.clone(),
+                })
             })
-        }).collect::<Option<Vec<_>>>()?;
+            .collect::<Option<Vec<_>>>()?;
         Some(crate::AuthenticatedBranchInverseOf853 {
-            original, inverse, original_carrier_steps: requirements.len(), preimages,
+            original,
+            inverse,
+            original_carrier_steps: requirements.len(),
+            preimages,
         })
     }
 
@@ -305,7 +326,10 @@ impl DurableRevisionStore {
     }
 
     #[must_use]
-    pub fn replicated_effect_envelope1044(&self, id: RevisionEffectId) -> Option<&ReplicatedEffectEnvelope> {
+    pub fn replicated_effect_envelope1044(
+        &self,
+        id: RevisionEffectId,
+    ) -> Option<&ReplicatedEffectEnvelope> {
         self.replication.effect_envelope1044(id)
     }
 
@@ -323,55 +347,99 @@ impl DurableRevisionStore {
     }
 
     #[must_use]
-    pub fn replication_receiver_external_enrollment976(&self) -> Option<crate::ReceiverExternalEnrollment976> {
+    pub fn replication_receiver_external_enrollment976(
+        &self,
+    ) -> Option<crate::ReceiverExternalEnrollment976> {
         self.replication.enrolled_receiver_external976()
     }
 
     pub fn verify_receiver_external_enrollment976(
-        &self, external: &crate::TcpExternalFreshnessAuthority,
+        &self,
+        external: &crate::TcpExternalFreshnessAuthority,
         trust: &TrustRootSet,
         cluster: crate::ReplicationClusterId,
     ) -> Result<(), DurabilityError> {
-        if self.requires_recovery() || self.replication.peer_auth_policy().is_none_or(|p| p.cluster != cluster)
-            || !self.replication.enrolled_receiver_external976().is_some_and(|v| v.matches(external, trust, cluster)) {
-            return Err(DurabilityError::Protocol { offset: 0, reason: "unregistered external receiver anchor identity" });
+        if self.requires_recovery()
+            || self
+                .replication
+                .peer_auth_policy()
+                .is_none_or(|p| p.cluster != cluster)
+            || !self
+                .replication
+                .enrolled_receiver_external976()
+                .is_some_and(|v| v.matches(external, trust, cluster))
+        {
+            return Err(DurabilityError::Protocol {
+                offset: 0,
+                reason: "unregistered external receiver anchor identity",
+            });
         }
         Ok(())
     }
 
     pub fn durably_pin_receiver_external_enrollment976(
-        &mut self, external: &crate::TcpExternalFreshnessAuthority,
+        &mut self,
+        external: &crate::TcpExternalFreshnessAuthority,
         anchor_trust: &TrustRootSet,
         cluster: crate::ReplicationClusterId,
     ) -> Result<bool, DurabilityError> {
         if self.requires_recovery() {
-            return Err(DurabilityError::Protocol { offset: 0, reason: "receiver enrollment requires recovered durable state" });
+            return Err(DurabilityError::Protocol {
+                offset: 0,
+                reason: "receiver enrollment requires recovered durable state",
+            });
         }
-        let pinned = crate::ReceiverExternalEnrollment976::new(cluster, external.endpoint976(), anchor_trust)?;
-        self.with_durable_replication_mutation(|journal| journal.record_external_receiver_enrollment976(pinned))
+        let pinned = crate::ReceiverExternalEnrollment976::new(
+            cluster,
+            external.endpoint976(),
+            anchor_trust,
+        )?;
+        self.with_durable_replication_mutation(|journal| {
+            journal.record_external_receiver_enrollment976(pinned)
+        })
     }
 
     pub fn durably_pin_receiver_witness_enrollment980(
-        &mut self, witnesses: &[crate::IndependentSourceWitness979<'_>], cluster: crate::ReplicationClusterId,
+        &mut self,
+        witnesses: &[crate::IndependentSourceWitness979<'_>],
+        cluster: crate::ReplicationClusterId,
     ) -> Result<bool, DurabilityError> {
-        if self.requires_recovery() { return Err(DurabilityError::Protocol { offset: 0, reason: "recovered receiver required" }); }
+        if self.requires_recovery() {
+            return Err(DurabilityError::Protocol {
+                offset: 0,
+                reason: "recovered receiver required",
+            });
+        }
         let set = crate::ReceiverWitnessEnrollment980::new(cluster, witnesses)?;
-        self.with_durable_replication_mutation(|journal| journal.record_receiver_witness_enrollment980(set))
+        self.with_durable_replication_mutation(|journal| {
+            journal.record_receiver_witness_enrollment980(set)
+        })
     }
 
     pub fn verify_receiver_witness_enrollment980(
-        &self, witnesses: &[crate::IndependentSourceWitness979<'_>], cluster: crate::ReplicationClusterId,
+        &self,
+        witnesses: &[crate::IndependentSourceWitness979<'_>],
+        cluster: crate::ReplicationClusterId,
     ) -> Result<(), DurabilityError> {
-        if self.requires_recovery() || !self.replication.enrolled_receiver_witnesses980()
-            .is_some_and(|set| set.matches(witnesses, cluster)) {
-            return Err(DurabilityError::Protocol { offset: 0, reason: "receiver's immutable witness identities do not match" });
+        if self.requires_recovery()
+            || !self
+                .replication
+                .enrolled_receiver_witnesses980()
+                .is_some_and(|set| set.matches(witnesses, cluster))
+        {
+            return Err(DurabilityError::Protocol {
+                offset: 0,
+                reason: "receiver's immutable witness identities do not match",
+            });
         }
         Ok(())
     }
 
     pub fn durably_observe_source_witness_intersection980(
-        &mut self, witnesses: &mut [crate::IndependentSourceWitness979<'_>],
-        source_trust: &TrustRootSet, policy: &ReplicationPeerAuthPolicy,
+        &mut self,
+        witnesses: &mut [crate::IndependentSourceWitness979<'_>],
+        source_trust: &TrustRootSet,
+        policy: &ReplicationPeerAuthPolicy,
         original: &SignedReplicationPeerEvidence,
     ) -> Result<crate::SourceWitnessIntersection979, DurabilityError> {
         self.verify_receiver_witness_enrollment980(witnesses, policy.cluster)?;
@@ -393,22 +461,39 @@ impl DurableRevisionStore {
         self.verify_receiver_external_enrollment976(external, anchor_trust, policy.cluster)?;
         self.verify_fenced_foreign_source_issue911(source_trust, policy, original)?;
         let digest = crate::source_external_fence974::verified_independent_source_floor_digest978(
-            external, anchor_trust, source_trust, policy, original,
+            external,
+            anchor_trust,
+            source_trust,
+            policy,
+            original,
         )?;
-        let crate::replication::ReplicationPeerEvidence::SourceIssue(source) = original.evidence else {
-            return Err(DurabilityError::Protocol { offset: 0, reason: "external observation requires original source issue" });
+        let crate::replication::ReplicationPeerEvidence::SourceIssue(source) = original.evidence
+        else {
+            return Err(DurabilityError::Protocol {
+                offset: 0,
+                reason: "external observation requires original source issue",
+            });
         };
-        let observation = crate::replication::authority::observed_external_floor978::ObservedExternalFloor978 {
-            source, signed_record_digest: digest, anchor_identity: anchor_trust.identity_digest(),
-        };
-        self.with_durable_replication_mutation(|journal| journal.record_observed_external_floor978(observation))
+        let observation =
+            crate::replication::authority::observed_external_floor978::ObservedExternalFloor978 {
+                source,
+                signed_record_digest: digest,
+                anchor_identity: anchor_trust.identity_digest(),
+            };
+        self.with_durable_replication_mutation(|journal| {
+            journal.record_observed_external_floor978(observation)
+        })
     }
 
     #[must_use]
     pub fn replication_observed_external_source_floor978(
-        &self, origin: crate::ReplicaId, branch: crate::ReplicationBranchId,
+        &self,
+        origin: crate::ReplicaId,
+        branch: crate::ReplicationBranchId,
     ) -> Option<crate::ReplicationSourceIssue834> {
-        self.replication.observed_external_floor978(origin, branch).map(|v|v.source)
+        self.replication
+            .observed_external_floor978(origin, branch)
+            .map(|v| v.source)
     }
 
     pub fn replication_peer_auth_policy(&self) -> Option<&ReplicationPeerAuthPolicy> {
@@ -519,8 +604,11 @@ impl DurableRevisionStore {
     ) -> Result<Sha256Digest, DurabilityError> {
         self.with_durable_replication_mutation(|journal| {
             journal.record_historical_trust_transition861(
-                transition, independently_pinned_roots, independently_pinned_genesis_policy,
-                independently_pinned_previous_head)
+                transition,
+                independently_pinned_roots,
+                independently_pinned_genesis_policy,
+                independently_pinned_previous_head,
+            )
         })
     }
 
@@ -534,7 +622,9 @@ impl DurableRevisionStore {
         independently_pinned_head: Sha256Digest,
     ) -> bool {
         self.replication.verified_historical_trust_head861(
-            independently_pinned_roots, independently_pinned_genesis_policy, independently_pinned_head,
+            independently_pinned_roots,
+            independently_pinned_genesis_policy,
+            independently_pinned_head,
         )
     }
 
@@ -547,7 +637,8 @@ impl DurableRevisionStore {
         trust: &TrustRootSet,
         expected: &ReplicationInstalledSource835,
     ) -> bool {
-        self.replication.verified_installed_source835(trust, expected)
+        self.replication
+            .verified_installed_source835(trust, expected)
     }
 
     /// Historical original source birth requires an exact, previously authenticated
@@ -584,7 +675,10 @@ impl DurableRevisionStore {
             return Err(DurabilityError::Poisoned);
         }
         let verified = verify_historical_signed_source_issue860(
-            anchored_roots, anchored_policy, transitions, signed,
+            anchored_roots,
+            anchored_policy,
+            transitions,
+            signed,
         )?;
         if !self.replication.has_native_source_birth859(signed) {
             return Ok(None);
@@ -601,13 +695,16 @@ impl DurableRevisionStore {
         trust: &TrustRootSet,
         signed: SignedReplicationPeerEvidence,
     ) -> Result<ReplicationAuthenticationReceipt, DurabilityError> {
-        let crate::replication::ReplicationPeerEvidence::SourceIssue(issue) = &signed.evidence else {
+        let crate::replication::ReplicationPeerEvidence::SourceIssue(issue) = &signed.evidence
+        else {
             return Err(DurabilityError::Protocol {
                 offset: 0,
                 reason: "native birth must contain original source issue",
             });
         };
-        if self.replication_native_source_issue834(issuer, issue.origin, issue.branch)? != Some(*issue) {
+        if self.replication_native_source_issue834(issuer, issue.origin, issue.branch)?
+            != Some(*issue)
+        {
             return Err(DurabilityError::Protocol {
                 offset: 0,
                 reason: "native birth does not equal current original Plan/Γ/Physical issuer",
@@ -649,10 +746,14 @@ impl DurableRevisionStore {
             return Ok(None);
         }
         if self.backend.is_single_file() {
-            if self.durable_head != self.checkpoint.id() { return Ok(None); }
+            if self.durable_head != self.checkpoint.id() {
+                return Ok(None);
+            }
             let mut container = self.backend.single_file_source_reader856()?;
             let view = container.generation_view()?;
-            if view.generation != self.generation || view.generation == 0 { return Ok(None); }
+            if view.generation != self.generation || view.generation == 0 {
+                return Ok(None);
+            }
             container.audit_current_generation()?;
             let mut root = Sha256::new();
             root.update(b"CFMD-ORIGINAL-SINGLE-FILE-GENERATION-v1\0");
@@ -673,8 +774,7 @@ impl DurableRevisionStore {
         }
         let directory = self.backend.directory_root()?;
         let manifest = super::manifest::read_current_manifest(directory)?;
-        if manifest.generation != self.generation
-            || manifest.base_revision != self.checkpoint.id()
+        if manifest.generation != self.generation || manifest.base_revision != self.checkpoint.id()
         {
             return Ok(None);
         }
@@ -715,7 +815,9 @@ impl DurableRevisionStore {
         origin: ReplicaId,
         branch: ReplicationBranchId,
     ) -> Result<Option<ReplicationSourceIssue834>, DurabilityError> {
-        let Some(membership) = self.replication.current_membership() else { return Ok(None); };
+        let Some(membership) = self.replication.current_membership() else {
+            return Ok(None);
+        };
         if origin.raw() == 0 || branch.raw() == 0 || !membership.members.contains(&origin) {
             return Ok(None);
         }
@@ -726,7 +828,8 @@ impl DurableRevisionStore {
             return Ok(None);
         };
         if root.generation != native.source_generation
-            || root.checkpoint_revision != native.checkpoint_revision {
+            || root.checkpoint_revision != native.checkpoint_revision
+        {
             return Ok(None);
         }
         Ok(Some(ReplicationSourceIssue834 {
@@ -757,19 +860,33 @@ impl DurableRevisionStore {
         // The single-file issuer certifies an immutable checkpoint and an
         // empty semantic suffix, not the physical mutable WAL installation.
         // Remote/installer proof remains fail-closed until its own native cut.
-        if self.backend.is_single_file() { return Ok(None); }
-        let Some(membership) = self.replication.current_membership() else { return Ok(None); };
-        if installer.raw() == 0 || !membership.members.contains(&installer)
-            || source.membership_epoch != membership.epoch
-            || retention_floor.raw() == 0 || retention_floor > source.checkpoint_revision
-            || !self.replication_verified_source_issue834(trust, source) {
+        if self.backend.is_single_file() {
             return Ok(None);
         }
-        let Some(local) = self.replication_native_source_issue834(issuer, source.origin, source.branch)?
-        else { return Ok(None); };
-        if local != *source { return Ok(None); }
+        let Some(membership) = self.replication.current_membership() else {
+            return Ok(None);
+        };
+        if installer.raw() == 0
+            || !membership.members.contains(&installer)
+            || source.membership_epoch != membership.epoch
+            || retention_floor.raw() == 0
+            || retention_floor > source.checkpoint_revision
+            || !self.replication_verified_source_issue834(trust, source)
+        {
+            return Ok(None);
+        }
+        let Some(local) =
+            self.replication_native_source_issue834(issuer, source.origin, source.branch)?
+        else {
+            return Ok(None);
+        };
+        if local != *source {
+            return Ok(None);
+        }
         Ok(Some(ReplicationInstalledSource835 {
-            installer, source: *source, retention_floor,
+            installer,
+            source: *source,
+            retention_floor,
         }))
     }
 
@@ -862,9 +979,7 @@ impl DurableRevisionStore {
         }
         if let Some(native) = issuer {
             native.certify_physical_image457(physical)?;
-            native.certify_artifact_cut458(
-                &self.physical_artifact_specs, &self.artifact_cores,
-            )?;
+            native.certify_artifact_cut458(&self.physical_artifact_specs, &self.artifact_cores)?;
         }
         let mut semantic_hasher = Sha256::new();
         crate::checkpoint::stream_revision(&checkpoint, &mut |bytes| {
@@ -900,7 +1015,9 @@ impl DurableRevisionStore {
         // exact digest in the original signed source issue.
         let (rechecked_checkpoint, rechecked_scan) =
             super::recovery::scan_published_generation_read_only(
-                root, manifest, &self.semantic_registry,
+                root,
+                manifest,
+                &self.semantic_registry,
             )?;
         if super::manifest::read_current_manifest(root)? != manifest
             || rechecked_checkpoint != checkpoint
@@ -929,7 +1046,9 @@ impl DurableRevisionStore {
         &self,
         issuer: Option<&dyn super::SourceIssuedCheckpointLineage457>,
     ) -> Result<Option<ReplicationPublishedSourceMaterial830>, DurabilityError> {
-        let Some(issuer) = issuer else { return Ok(None); };
+        let Some(issuer) = issuer else {
+            return Ok(None);
+        };
         if self.durable_head != self.checkpoint.id()
             || issuer.source_revision() != self.checkpoint.id()
             || issuer.semantic_context() != self.checkpoint.semantic_context()
@@ -938,21 +1057,32 @@ impl DurableRevisionStore {
         }
         let mut container = self.backend.single_file_source_reader856()?;
         let before = container.generation_view()?;
-        if before.generation != self.generation || before.generation == 0 { return Ok(None); }
+        if before.generation != self.generation || before.generation == 0 {
+            return Ok(None);
+        }
         issuer.certify_lineage457()?;
-        let metadata = container.with_section_reader(
-            crate::single_file::SingleFileSectionKind::Metadata, 0,
-            |reader, len| crate::metadata::decode_from_reader(reader, len)
-                .map_err(|reason| DurabilityError::Corruption { offset: 0, reason }),
-        )?.ok_or(DurabilityError::Corruption { offset: 0,
-            reason: "single-file first-source original metadata missing" })?;
+        let metadata = container
+            .with_section_reader(
+                crate::single_file::SingleFileSectionKind::Metadata,
+                0,
+                |reader, len| {
+                    crate::metadata::decode_from_reader(reader, len)
+                        .map_err(|reason| DurabilityError::Corruption { offset: 0, reason })
+                },
+            )?
+            .ok_or(DurabilityError::Corruption {
+                offset: 0,
+                reason: "single-file first-source original metadata missing",
+            })?;
         let checkpoint = container.verify_source_native_checkpoint1074(issuer, Some(&metadata))?;
         if checkpoint.revision != self.checkpoint.id()
             || checkpoint.semantic_context != *self.checkpoint.semantic_context()
         {
             return Ok(None);
         }
-        let Some(physical) = metadata.physical_checkpoint.as_ref() else { return Ok(None); };
+        let Some(physical) = metadata.physical_checkpoint.as_ref() else {
+            return Ok(None);
+        };
         if physical.validate().is_err()
             || self.physical_checkpoint.as_ref() != Some(physical)
             || metadata.causal_checkpoint416 != self.causal_checkpoint416
@@ -965,25 +1095,30 @@ impl DurableRevisionStore {
             return Ok(None);
         }
         issuer.certify_physical_image457(physical)?;
-        issuer.certify_artifact_cut458(
-            &self.physical_artifact_specs, &self.artifact_cores,
-        )?;
-        let semantic_digest = container.with_section_reader(
-            crate::single_file::SingleFileSectionKind::Checkpoint, 0,
-            |reader, len| {
-                let mut h = Sha256::new();
-                h.update(b"CFMD-SINGLE-FILE-SEALED-CHECKPOINT-v1\0");
-                h.update(len.to_le_bytes());
-                let mut buffer = [0_u8; 64 * 1024];
-                loop {
-                    let count = reader.read(&mut buffer)?;
-                    if count == 0 { break; }
-                    h.update(&buffer[..count]);
-                }
-                Ok(Sha256Digest(h.finalize().into()))
-            },
-        )?.ok_or(DurabilityError::Corruption { offset: 0,
-            reason: "single-file original checkpoint section missing" })?;
+        issuer.certify_artifact_cut458(&self.physical_artifact_specs, &self.artifact_cores)?;
+        let semantic_digest = container
+            .with_section_reader(
+                crate::single_file::SingleFileSectionKind::Checkpoint,
+                0,
+                |reader, len| {
+                    let mut h = Sha256::new();
+                    h.update(b"CFMD-SINGLE-FILE-SEALED-CHECKPOINT-v1\0");
+                    h.update(len.to_le_bytes());
+                    let mut buffer = [0_u8; 64 * 1024];
+                    loop {
+                        let count = reader.read(&mut buffer)?;
+                        if count == 0 {
+                            break;
+                        }
+                        h.update(&buffer[..count]);
+                    }
+                    Ok(Sha256Digest(h.finalize().into()))
+                },
+            )?
+            .ok_or(DurabilityError::Corruption {
+                offset: 0,
+                reason: "single-file original checkpoint section missing",
+            })?;
         let mut physical_hasher = Sha256::new();
         physical_hasher.update(b"CFMD-PUBLISHED-PHYSICAL-v3\0");
         physical_hasher.update(physical.revision.raw().to_le_bytes());
@@ -997,7 +1132,9 @@ impl DurableRevisionStore {
         suffix.update(before.generation_digest);
         suffix.update(before.journal_first_lsn.to_le_bytes());
         suffix.update(checkpoint.revision.raw().to_le_bytes());
-        if container.generation_view()? != before { return Ok(None); }
+        if container.generation_view()? != before {
+            return Ok(None);
+        }
         Ok(Some(ReplicationPublishedSourceMaterial830 {
             source_generation: before.generation,
             checkpoint_revision: checkpoint.revision,
@@ -1061,7 +1198,7 @@ impl DurableRevisionStore {
     /// promise evidence this also appends the corresponding semantic journal
     /// frame, so callers cannot accidentally downgrade a verified message into
     /// an unauthenticated assertion.
-    #[cfg(any(test, feature="legacy-testkit"))]
+    #[cfg(any(test, feature = "legacy-testkit"))]
     pub fn durably_record_authenticated_replication_peer_evidence(
         &mut self,
         trust: &TrustRootSet,
@@ -1075,14 +1212,17 @@ impl DurableRevisionStore {
     /// WAL-replayed high-water of successfully installed signed source transfers.
     #[must_use]
     pub fn replication_transport_committed_sequence913(
-        &self, epoch: u64, sender: ReplicaId,
+        &self,
+        epoch: u64,
+        sender: ReplicaId,
     ) -> Option<u64> {
-        self.replication.transport_committed_sequence913(epoch, sender)
+        self.replication
+            .transport_committed_sequence913(epoch, sender)
     }
 
     /// Persist a signed session commit in the ORIGINAL replication authority journal.
     /// Must be called after the native installer succeeds, before reporting success.
-    #[cfg(any(test, feature="legacy-testkit"))]
+    #[cfg(any(test, feature = "legacy-testkit"))]
     pub fn durably_commit_replication_transport913(
         &mut self,
         trust: &TrustRootSet,
@@ -1099,24 +1239,36 @@ impl DurableRevisionStore {
     /// Administrator-authorized strict transport cutover into an empty independently
     /// provisioned lane. No high-water-only migration or implicit provisioning.
     pub fn durably_provision_transport_lane1015(
-        &mut self, client: &crate::TcpTransportSequenceClient1014,
+        &mut self,
+        client: &crate::TcpTransportSequenceClient1014,
         receiver: &ed25519_dalek::SigningKey,
     ) -> Result<(), DurabilityError> {
         let pins = client.pins;
         if receiver.verifying_key().to_bytes() != pins.receiver_key {
-            return Err(DurabilityError::Protocol { offset: 0, reason: "wrong transport receiver key" });
+            return Err(DurabilityError::Protocol {
+                offset: 0,
+                reason: "wrong transport receiver key",
+            });
         }
         let q = crate::TransportSequenceQuery1014::new(&pins, 1, receiver)?;
         let reply = client.observe(&q)?;
-        if reply.highwater != 0 || reply.committed_head != [0;32] || !reply.quiescent1015() || reply.record.is_some() {
-            return Err(DurabilityError::Protocol { offset: 0, reason: "strict transport provisioning requires empty independent lane" });
+        if reply.highwater != 0
+            || reply.committed_head != [0; 32]
+            || !reply.quiescent1015()
+            || reply.record.is_some()
+        {
+            return Err(DurabilityError::Protocol {
+                offset: 0,
+                reason: "strict transport provisioning requires empty independent lane",
+            });
         }
-        self.with_durable_replication_mutation(|j| j.provision_transport_lane1015(pins,&q,&reply))
+        self.with_durable_replication_mutation(|j| j.provision_transport_lane1015(pins, &q, &reply))
     }
 
     /// Reattach only to the exact provisioned historical source lane. A single
     /// remote-ahead ordinary event permits explicit repair, never export.
-    pub fn verify_source_custody_lane1026(&self,
+    pub fn verify_source_custody_lane1026(
+        &self,
         custody: &crate::SourceCustody1011,
         signed: &crate::SignedReplicationPeerEvidence,
         trust: &TrustRootSet,
@@ -1125,127 +1277,223 @@ impl DurableRevisionStore {
         receiver: &ed25519_dalek::SigningKey,
     ) -> Result<bool, DurabilityError> {
         let deny = |reason| DurabilityError::Protocol { offset: 0, reason };
-        if self.poisoned { return Err(DurabilityError::Poisoned); }
+        if self.poisoned {
+            return Err(DurabilityError::Poisoned);
+        }
         let path = self.backend.directory_root()?;
         custody.verify_path(path)?;
         let pins = client.pins;
-        let pin = crate::TransportHistoricalSourcePin1025::for_signed_source(path, policy, trust, signed)?;
+        let pin = crate::TransportHistoricalSourcePin1025::for_signed_source(
+            path, policy, trust, signed,
+        )?;
         pin.verify_lane(&pins)?;
         if self.replication_peer_auth_policy() != Some(policy)
             || !self.replication_native_source_birth_witness859(signed)
             || receiver.verifying_key().to_bytes() != pins.receiver_key
-            || pins.cluster != policy.cluster.0 || pins.epoch != policy.trust_epoch
-            || policy.peer_keys.get(&ReplicaId::new(pins.sender)) != Some(&kernel_auth::key_id(&pins.sender_key))
-            || self.replication.transport_lane_pins1015(pins.epoch, ReplicaId::new(pins.sender)) != Some(pins)
-            || self.replication.current_membership().is_none_or(|m| m.epoch != pins.membership_epoch || !m.members.contains(&ReplicaId::new(pins.sender))) {
-            return Err(deny("source custody requires exact native birth and provisioned lane"));
+            || pins.cluster != policy.cluster.0
+            || pins.epoch != policy.trust_epoch
+            || policy.peer_keys.get(&ReplicaId::new(pins.sender))
+                != Some(&kernel_auth::key_id(&pins.sender_key))
+            || self
+                .replication
+                .transport_lane_pins1015(pins.epoch, ReplicaId::new(pins.sender))
+                != Some(pins)
+            || self.replication.current_membership().is_none_or(|m| {
+                m.epoch != pins.membership_epoch
+                    || !m.members.contains(&ReplicaId::new(pins.sender))
+            })
+        {
+            return Err(deny(
+                "source custody requires exact native birth and provisioned lane",
+            ));
         }
-        let checkpoint = self.replication.transport_checkpoint1015(pins.epoch, ReplicaId::new(pins.sender));
-        let (sequence,head) = checkpoint.map_or((0,[0;32]), |r| (r.proposal.sequence(),r.head()));
-        let next = sequence.checked_add(1).ok_or_else(|| deny("source custody sequence exhausted"))?;
+        let checkpoint = self
+            .replication
+            .transport_checkpoint1015(pins.epoch, ReplicaId::new(pins.sender));
+        let (sequence, head) =
+            checkpoint.map_or((0, [0; 32]), |r| (r.proposal.sequence(), r.head()));
+        let next = sequence
+            .checked_add(1)
+            .ok_or_else(|| deny("source custody sequence exhausted"))?;
         let query = match checkpoint {
-            Some(r) => crate::TransportSequenceQuery1014::from_checkpoint(&pins,next,r,receiver)?,
-            None => crate::TransportSequenceQuery1014::new(&pins,next,receiver)?,
+            Some(r) => {
+                crate::TransportSequenceQuery1014::from_checkpoint(&pins, next, r, receiver)?
+            }
+            None => crate::TransportSequenceQuery1014::new(&pins, next, receiver)?,
         };
         let remote = client.observe(&query)?;
         custody.verify_path(path)?;
-        if !remote.quiescent1015() { return Err(deny("source custody lane has unresolved target")); }
-        if remote.highwater == sequence && remote.committed_head == head && remote.record.is_none() {
+        if !remote.quiescent1015() {
+            return Err(deny("source custody lane has unresolved target"));
+        }
+        if remote.highwater == sequence && remote.committed_head == head && remote.record.is_none()
+        {
             return Ok(true);
         }
-        if remote.highwater == next && remote.record.as_ref().is_some_and(|r|
-            r.phase == crate::TransportSequencePhase1014::Ordinary && r.proposal.sequence() == next
-            && r.previous_event() == head && r.head() == remote.committed_head
-            && checkpoint.map_or(0, |p| p.index()).checked_add(1) == Some(r.index())) {
+        if remote.highwater == next
+            && remote.record.as_ref().is_some_and(|r| {
+                r.phase == crate::TransportSequencePhase1014::Ordinary
+                    && r.proposal.sequence() == next
+                    && r.previous_event() == head
+                    && r.head() == remote.committed_head
+                    && checkpoint.map_or(0, |p| p.index()).checked_add(1) == Some(r.index())
+            })
+        {
             return Ok(false);
         }
-        Err(deny("source custody lane is not exact or one recoverable event ahead"))
+        Err(deny(
+            "source custody lane is not exact or one recoverable event ahead",
+        ))
     }
 
     /// Ordinary durable commit on a strict independent lane. A lost remote reply
     /// can be repaired only by the same signed frame at the exact next event.
     /// SourceIssue transfer cannot use this entry point to bypass target custody.
     pub fn durably_commit_replication_transport1015(
-        &mut self, trust: &TrustRootSet, signed: &SignedReplicationTransportFrame,
-        client: &crate::TcpTransportSequenceClient1014, receiver: &ed25519_dalek::SigningKey,
+        &mut self,
+        trust: &TrustRootSet,
+        signed: &SignedReplicationTransportFrame,
+        client: &crate::TcpTransportSequenceClient1014,
+        receiver: &ed25519_dalek::SigningKey,
     ) -> Result<(), DurabilityError> {
-        self.commit_transport_with_historical1025(trust,signed,client,receiver,None)
+        self.commit_transport_with_historical1025(trust, signed, client, receiver, None)
     }
 
     pub(super) fn commit_transport_with_historical1025(
-        &mut self, trust:&TrustRootSet, signed:&SignedReplicationTransportFrame,
-        client:&crate::TcpTransportSequenceClient1014, receiver:&ed25519_dalek::SigningKey,
-        historical:Option<&crate::historical_ack1025::HistoricalAckProjection1025>,
-    )->Result<(),DurabilityError>{
-        use crate::{TransportSequencePhase1014, TransportSequenceAdmission1017, TransportSequenceQuery1014};
+        &mut self,
+        trust: &TrustRootSet,
+        signed: &SignedReplicationTransportFrame,
+        client: &crate::TcpTransportSequenceClient1014,
+        receiver: &ed25519_dalek::SigningKey,
+        historical: Option<&crate::historical_ack1025::HistoricalAckProjection1025>,
+    ) -> Result<(), DurabilityError> {
+        use crate::{
+            TransportSequenceAdmission1017, TransportSequencePhase1014, TransportSequenceQuery1014,
+        };
         let denied = |reason| DurabilityError::Protocol { offset: 0, reason };
-        if self.poisoned { return Err(DurabilityError::Poisoned); }
+        if self.poisoned {
+            return Err(DurabilityError::Poisoned);
+        }
         let pins = client.pins;
         let frame = &signed.frame;
-        if crate::historical_ack1025::historical_peer1025(signed).is_ok()!=historical.is_some(){
-            return Err(denied("historical ACK requires exact native source preflight"));
+        if crate::historical_ack1025::historical_peer1025(signed).is_ok() != historical.is_some() {
+            return Err(denied(
+                "historical ACK requires exact native source preflight",
+            ));
         }
-        if self.replication.transport_lane_pins1015(frame.trust_epoch,frame.sender) != Some(pins)
+        if self
+            .replication
+            .transport_lane_pins1015(frame.trust_epoch, frame.sender)
+            != Some(pins)
             || receiver.verifying_key().to_bytes() != pins.receiver_key
-            || self.replication.current_membership().is_none_or(|m| m.epoch != pins.membership_epoch || !m.members.contains(&frame.sender)) {
-            return Err(denied("strict transport requires exact provisioned lane and receiver key"));
+            || self.replication.current_membership().is_none_or(|m| {
+                m.epoch != pins.membership_epoch || !m.members.contains(&frame.sender)
+            })
+        {
+            return Err(denied(
+                "strict transport requires exact provisioned lane and receiver key",
+            ));
         }
         if matches!(&frame.payload, ReplicationTransportPayload::PeerEvidence(peer)
-            if matches!(&peer.evidence, crate::replication::ReplicationPeerEvidence::SourceIssue(_))) {
+            if matches!(&peer.evidence, crate::replication::ReplicationPeerEvidence::SourceIssue(_)))
+        {
             return Err(denied("source issue requires independent target custody"));
         }
         let policy = self.replication_transport_policy()?;
         let mut verifier = ReplicationTransportIngress::new();
-        verifier.accept(&policy,trust,signed)?;
-        let checkpoint = self.replication.transport_checkpoint1015(frame.trust_epoch,frame.sender).cloned();
-        let (sequence, head) = checkpoint.as_ref().map_or((0,[0;32]), |r| (r.proposal.sequence(),r.head()));
+        verifier.accept(&policy, trust, signed)?;
+        let checkpoint = self
+            .replication
+            .transport_checkpoint1015(frame.trust_epoch, frame.sender)
+            .cloned();
+        let (sequence, head) = checkpoint
+            .as_ref()
+            .map_or((0, [0; 32]), |r| (r.proposal.sequence(), r.head()));
         let make_query = || match &checkpoint {
-            Some(r) => TransportSequenceQuery1014::from_checkpoint(&pins, frame.sequence, r, receiver),
+            Some(r) => {
+                TransportSequenceQuery1014::from_checkpoint(&pins, frame.sequence, r, receiver)
+            }
             None => TransportSequenceQuery1014::new(&pins, frame.sequence, receiver),
         };
-        if frame.sequence < sequence { return Err(denied("historical ordinary replay")); }
+        if frame.sequence < sequence {
+            return Err(denied("historical ordinary replay"));
+        }
         let initial = client.observe(&make_query()?)?;
-        if !initial.quiescent1015() { return Err(denied("independent transport lane has unresolved target")); }
+        if !initial.quiescent1015() {
+            return Err(denied("independent transport lane has unresolved target"));
+        }
         if frame.sequence == sequence {
-            let exact = checkpoint.as_ref().ok_or_else(|| denied("zero transport sequence"))?;
-            if exact.phase != TransportSequencePhase1014::Ordinary || initial.highwater != sequence || initial.committed_head != head || initial.record.as_ref() != Some(exact)
+            let exact = checkpoint
+                .as_ref()
+                .ok_or_else(|| denied("zero transport sequence"))?;
+            if exact.phase != TransportSequencePhase1014::Ordinary
+                || initial.highwater != sequence
+                || initial.committed_head != head
+                || initial.record.as_ref() != Some(exact)
                 || initial.signed_frame1017()? != *signed
-                || initial.evidence1019()!=historical.map_or(&[][..],|proof|proof.bytes())
-                || exact.proposal.frame_digest() != super::owner_resource1011::transport_contract1011(signed)? {
-                return Err(denied("ordinary transport retry differs from exact committed frame"));
+                || initial.evidence1019() != historical.map_or(&[][..], |proof| proof.bytes())
+                || exact.proposal.frame_digest()
+                    != super::owner_resource1011::transport_contract1011(signed)?
+            {
+                return Err(denied(
+                    "ordinary transport retry differs from exact committed frame",
+                ));
             }
             return Ok(());
         }
-        let proposal=if let Some(proof)=historical{
-            self.replication.preflight_joint_historical1025(&pins,signed,proof)?;
-            TransportSequenceAdmission1017::new_historical_ack1025(&pins,head,signed,proof,receiver)?
-        }else{
+        let proposal = if let Some(proof) = historical {
+            self.replication
+                .preflight_joint_historical1025(&pins, signed, proof)?;
+            TransportSequenceAdmission1017::new_historical_ack1025(
+                &pins, head, signed, proof, receiver,
+            )?
+        } else {
             if matches!(&frame.payload, ReplicationTransportPayload::PeerEvidence(_)) {
                 self.replication.preflight_joint_peer1018(&pins, signed)?;
             }
             TransportSequenceAdmission1017::new(&pins, head, signed, None, receiver)?
         };
-        let record = if initial.highwater == sequence && initial.committed_head == head && initial.record.is_none() {
+        let record = if initial.highwater == sequence
+            && initial.committed_head == head
+            && initial.record.is_none()
+        {
             client.propose(&proposal)?
         } else {
-            initial.record.ok_or_else(|| denied("independent lane advanced without exact ordinary record"))?
+            initial
+                .record
+                .ok_or_else(|| denied("independent lane advanced without exact ordinary record"))?
         };
-        if record.phase != TransportSequencePhase1014::Ordinary || &record.proposal != proposal.proposal()
-            || record.previous_event() != head || checkpoint.as_ref().map_or(0, |r| r.index()).checked_add(1) != Some(record.index()) {
-            return Err(denied("independent ordinary record is not exact next commit"));
+        if record.phase != TransportSequencePhase1014::Ordinary
+            || &record.proposal != proposal.proposal()
+            || record.previous_event() != head
+            || checkpoint.as_ref().map_or(0, |r| r.index()).checked_add(1) != Some(record.index())
+        {
+            return Err(denied(
+                "independent ordinary record is not exact next commit",
+            ));
         }
         let confirmed = client.observe(&make_query()?)?;
-        if !confirmed.quiescent1015() || confirmed.highwater != frame.sequence || confirmed.committed_head != record.head()
-            || confirmed.record.as_ref() != Some(&record) || confirmed.preimage1017() != proposal.preimage()
-            || confirmed.evidence1019()!=proposal.evidence1019() {
+        if !confirmed.quiescent1015()
+            || confirmed.highwater != frame.sequence
+            || confirmed.committed_head != record.head()
+            || confirmed.record.as_ref() != Some(&record)
+            || confirmed.preimage1017() != proposal.preimage()
+            || confirmed.evidence1019() != proposal.evidence1019()
+        {
             return Err(denied("independent ordinary commit lacks exact fresh head"));
         }
-        if let Some(proof)=historical{
-            self.with_durable_replication_mutation(|j|j.commit_joint_historical1025(&pins,&record,signed,proof))
-        }else if matches!(&frame.payload, ReplicationTransportPayload::PeerEvidence(_)) {
-            self.with_durable_replication_mutation(|j| j.commit_joint_transport1018(&pins,&record,signed))
+        if let Some(proof) = historical {
+            self.with_durable_replication_mutation(|j| {
+                j.commit_joint_historical1025(&pins, &record, signed, proof)
+            })
+        } else if matches!(&frame.payload, ReplicationTransportPayload::PeerEvidence(_)) {
+            self.with_durable_replication_mutation(|j| {
+                j.commit_joint_transport1018(&pins, &record, signed)
+            })
         } else {
-            self.with_durable_replication_mutation(|j| j.commit_anchored_transport1015(&pins,&record))
+            self.with_durable_replication_mutation(|j| {
+                j.commit_anchored_transport1015(&pins, &record)
+            })
         }
     }
 
@@ -1254,102 +1502,173 @@ impl DurableRevisionStore {
     /// retained committed prefix. This operation never proposes a remote event,
     /// publishes a target, or authorizes a Release.
     pub fn recover_next_ordinary_transport1016(
-        &mut self, trust: &TrustRootSet, signed: &SignedReplicationTransportFrame,
-        client: &crate::TcpTransportSequenceClient1014, receiver: &ed25519_dalek::SigningKey,
+        &mut self,
+        trust: &TrustRootSet,
+        signed: &SignedReplicationTransportFrame,
+        client: &crate::TcpTransportSequenceClient1014,
+        receiver: &ed25519_dalek::SigningKey,
     ) -> Result<(), DurabilityError> {
-        self.recover_retained_ordinary1017(trust, signed.frame.sequence, Some(signed), client, receiver,None)
+        self.recover_retained_ordinary1017(
+            trust,
+            signed.frame.sequence,
+            Some(signed),
+            client,
+            receiver,
+            None,
+        )
     }
 
     /// Explicit exact-next recovery from the independently retained canonical
     /// semantic frame. No caller-supplied preimage or new remote mutation is needed.
     /// Peer evidence and its exact transport checkpoint materialize atomically.
     pub fn recover_next_retained_ordinary_transport1017(
-        &mut self, trust: &TrustRootSet, sequence: u64,
-        client: &crate::TcpTransportSequenceClient1014, receiver: &ed25519_dalek::SigningKey,
+        &mut self,
+        trust: &TrustRootSet,
+        sequence: u64,
+        client: &crate::TcpTransportSequenceClient1014,
+        receiver: &ed25519_dalek::SigningKey,
     ) -> Result<(), DurabilityError> {
-        self.recover_retained_ordinary1017(trust, sequence, None, client, receiver,None)
+        self.recover_retained_ordinary1017(trust, sequence, None, client, receiver, None)
     }
 
     pub(super) fn recover_retained_ordinary1017(
-        &mut self, trust: &TrustRootSet, requested: u64, expected: Option<&SignedReplicationTransportFrame>,
-        client: &crate::TcpTransportSequenceClient1014, receiver: &ed25519_dalek::SigningKey,
-        historical:Option<&crate::historical_ack1025::HistoricalAckProjection1025>,
+        &mut self,
+        trust: &TrustRootSet,
+        requested: u64,
+        expected: Option<&SignedReplicationTransportFrame>,
+        client: &crate::TcpTransportSequenceClient1014,
+        receiver: &ed25519_dalek::SigningKey,
+        historical: Option<&crate::historical_ack1025::HistoricalAckProjection1025>,
     ) -> Result<(), DurabilityError> {
         use crate::{TransportSequencePhase1014, TransportSequenceQuery1014};
         let denied = |reason| DurabilityError::Protocol { offset: 0, reason };
-        if self.poisoned { return Err(DurabilityError::Poisoned); }
+        if self.poisoned {
+            return Err(DurabilityError::Poisoned);
+        }
         let pins = client.pins;
         let sender = ReplicaId::new(pins.sender);
-        if self.replication.transport_lane_pins1015(pins.epoch,sender) != Some(pins)
+        if self.replication.transport_lane_pins1015(pins.epoch, sender) != Some(pins)
             || receiver.verifying_key().to_bytes() != pins.receiver_key
-            || self.replication.current_membership().is_none_or(|m| m.epoch != pins.membership_epoch || !m.members.contains(&sender)) {
-            return Err(denied("ordinary prefix repair requires exact provisioned lane and receiver key"));
+            || self
+                .replication
+                .current_membership()
+                .is_none_or(|m| m.epoch != pins.membership_epoch || !m.members.contains(&sender))
+        {
+            return Err(denied(
+                "ordinary prefix repair requires exact provisioned lane and receiver key",
+            ));
         }
-        let checkpoint = self.replication.transport_checkpoint1015(pins.epoch,sender).cloned();
-        let (sequence, head, index) = checkpoint.as_ref().map_or((0,[0;32],0), |r| (r.proposal.sequence(),r.head(),r.index()));
-        if requested <= sequence { return Err(denied("ordinary prefix repair is not forward")); }
+        let checkpoint = self
+            .replication
+            .transport_checkpoint1015(pins.epoch, sender)
+            .cloned();
+        let (sequence, head, index) = checkpoint.as_ref().map_or((0, [0; 32], 0), |r| {
+            (r.proposal.sequence(), r.head(), r.index())
+        });
+        if requested <= sequence {
+            return Err(denied("ordinary prefix repair is not forward"));
+        }
         let q = match &checkpoint {
             Some(r) => TransportSequenceQuery1014::from_checkpoint(&pins, requested, r, receiver)?,
             None => TransportSequenceQuery1014::new(&pins, requested, receiver)?,
         };
         let reply = client.observe(&q)?;
         let signed = reply.signed_frame1017()?;
-        if crate::historical_ack1025::historical_peer1025(&signed).is_ok()!=historical.is_some()
-            || reply.evidence1019()!=historical.map_or(&[][..],|proof|proof.bytes()){
-            return Err(denied("ordinary repair requires exact historical native source projection"));
+        if crate::historical_ack1025::historical_peer1025(&signed).is_ok() != historical.is_some()
+            || reply.evidence1019() != historical.map_or(&[][..], |proof| proof.bytes())
+        {
+            return Err(denied(
+                "ordinary repair requires exact historical native source projection",
+            ));
         }
         if expected.is_some_and(|v| v != &signed) {
-            return Err(denied("ordinary prefix repair retained signed frame differs"));
+            return Err(denied(
+                "ordinary prefix repair retained signed frame differs",
+            ));
         }
-        let record = reply.record.ok_or_else(|| denied("ordinary prefix repair lacks committed record"))?;
+        let record = reply
+            .record
+            .ok_or_else(|| denied("ordinary prefix repair lacks committed record"))?;
         if record.phase != TransportSequencePhase1014::Ordinary
-            || record.proposal.sequence() != requested || signed.frame.sequence != requested
-            || record.proposal.previous() != head || record.previous_event() != head
+            || record.proposal.sequence() != requested
+            || signed.frame.sequence != requested
+            || record.proposal.previous() != head
+            || record.previous_event() != head
             || index.checked_add(1) != Some(record.index())
-            || record.proposal.frame_digest() != super::owner_resource1011::transport_contract1011(&signed)? {
-            return Err(denied("ordinary prefix repair would skip or substitute an effect"));
+            || record.proposal.frame_digest()
+                != super::owner_resource1011::transport_contract1011(&signed)?
+        {
+            return Err(denied(
+                "ordinary prefix repair would skip or substitute an effect",
+            ));
         }
         let policy = self.replication_transport_policy()?;
         let mut verifier = ReplicationTransportIngress::new();
-        verifier.accept(&policy,trust,&signed)?;
-        if let Some(proof)=historical{
-            self.replication.preflight_joint_historical1025(&pins,&signed,proof)?;
-            self.with_durable_replication_mutation(|j| j.commit_joint_historical1025(&pins,&record,&signed,proof))
-        }else if matches!(&signed.frame.payload, ReplicationTransportPayload::PeerEvidence(_)) {
-            self.with_durable_replication_mutation(|j| j.commit_joint_transport1018(&pins,&record,&signed))
+        verifier.accept(&policy, trust, &signed)?;
+        if let Some(proof) = historical {
+            self.replication
+                .preflight_joint_historical1025(&pins, &signed, proof)?;
+            self.with_durable_replication_mutation(|j| {
+                j.commit_joint_historical1025(&pins, &record, &signed, proof)
+            })
+        } else if matches!(
+            &signed.frame.payload,
+            ReplicationTransportPayload::PeerEvidence(_)
+        ) {
+            self.with_durable_replication_mutation(|j| {
+                j.commit_joint_transport1018(&pins, &record, &signed)
+            })
         } else {
-            self.with_durable_replication_mutation(|j| j.commit_anchored_transport1015(&pins,&record))
+            self.with_durable_replication_mutation(|j| {
+                j.commit_anchored_transport1015(&pins, &record)
+            })
         }
     }
 
     /// Commit exact locally observed native publication and transport high-water
     /// in one durable journal frame. Only the native wire path calls this method.
-    #[cfg(any(test, feature="legacy-testkit"))]
+    #[cfg(any(test, feature = "legacy-testkit"))]
     pub(super) fn durably_commit_transport_slot1012(
-        &mut self, trust: &TrustRootSet, signed: &SignedReplicationTransportFrame,
+        &mut self,
+        trust: &TrustRootSet,
+        signed: &SignedReplicationTransportFrame,
         binding: &crate::wsfr_generation999::ExecutionBinding1011,
-        target: [u8;32], installed: [u8;32], result: [u8;32],
+        target: [u8; 32],
+        installed: [u8; 32],
+        result: [u8; 32],
     ) -> Result<(), DurabilityError> {
         let policy = self.replication_transport_policy()?;
         let mut verifier = ReplicationTransportIngress::new();
         verifier.accept(&policy, trust, signed)?;
         if !matches!(&signed.frame.payload, ReplicationTransportPayload::PeerEvidence(peer)
             if matches!(&peer.evidence, crate::replication::ReplicationPeerEvidence::SourceIssue(issue)
-                if issue.origin == signed.frame.sender)) {
-            return Err(DurabilityError::Protocol { offset: 0, reason: "transport slot requires signed source issue" });
+                if issue.origin == signed.frame.sender))
+        {
+            return Err(DurabilityError::Protocol {
+                offset: 0,
+                reason: "transport slot requires signed source issue",
+            });
         }
         let receipt = crate::replication::authority::TransportSlotReceipt1012 {
-            epoch: signed.frame.trust_epoch, sender: signed.frame.sender, sequence: signed.frame.sequence,
-            signature_digest: kernel_auth::sha256(&signed.signature), execution: binding.digest1012(),
-            frame_digest: super::owner_resource1011::transport_contract1011(signed)?, target, installed, result,
+            epoch: signed.frame.trust_epoch,
+            sender: signed.frame.sender,
+            sequence: signed.frame.sequence,
+            signature_digest: kernel_auth::sha256(&signed.signature),
+            execution: binding.digest1012(),
+            frame_digest: super::owner_resource1011::transport_contract1011(signed)?,
+            target,
+            installed,
+            result,
         };
-        self.with_durable_replication_mutation(|replication| replication.commit_transport_slot1012(receipt))
+        self.with_durable_replication_mutation(|replication| {
+            replication.commit_transport_slot1012(receipt)
+        })
     }
 
     /// Authenticates one semantic transport frame against the durable peer policy and
     /// routes authority-bearing peer evidence into the replication journal.
     /// Advisory heartbeat/anti-entropy payloads never create durable authority.
-    #[cfg(any(test, feature="legacy-testkit"))]
+    #[cfg(any(test, feature = "legacy-testkit"))]
     pub fn durably_accept_replication_transport_frame(
         &mut self,
         ingress: &mut ReplicationTransportIngress,
@@ -1370,7 +1689,7 @@ impl DurableRevisionStore {
     /// Decodes the stateful physical wire lowering, authenticates the reconstructed
     /// semantic frame, and only then allows authority-bearing evidence to reach the
     /// durable replication journal.
-    #[cfg(any(test, feature="legacy-testkit"))]
+    #[cfg(any(test, feature = "legacy-testkit"))]
     pub fn durably_accept_replication_transport_bytes(
         &mut self,
         ingress: &mut ReplicationTransportIngress,
@@ -1398,15 +1717,22 @@ impl DurableRevisionStore {
             })
     }
 
-    #[cfg(any(test, feature="legacy-testkit"))]
+    #[cfg(any(test, feature = "legacy-testkit"))]
     fn apply_accepted_replication_transport_frame(
         &mut self,
         trust: &TrustRootSet,
         signed: SignedReplicationTransportFrame,
     ) -> Result<Option<ReplicationAuthenticationReceipt>, DurabilityError> {
         if self.replication.strict_transport1015()
-            && matches!(&signed.frame.payload, ReplicationTransportPayload::PeerEvidence(_)) {
-            return Err(DurabilityError::Protocol { offset:0, reason:"strict transport peer ingress requires atomic independent effect commit" });
+            && matches!(
+                &signed.frame.payload,
+                ReplicationTransportPayload::PeerEvidence(_)
+            )
+        {
+            return Err(DurabilityError::Protocol {
+                offset: 0,
+                reason: "strict transport peer ingress requires atomic independent effect commit",
+            });
         }
         let current_epoch = {
             let current =

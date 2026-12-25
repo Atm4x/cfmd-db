@@ -6,12 +6,14 @@ use kernel_semantics::BuiltinSemanticModuleSpec;
 use kernel_types::{ClientTransactionId, RevisionId, SchemaRevisionId};
 
 use crate::binary_codec::{
-    BinarySink, BinarySource, CountingBinarySink, Cursor, ReadBinarySource, StreamingBinarySink,
-    push_len, push_u64, push_u128, push_byte_frame1030, read_byte_frame_len1030, MAX_COLLECTION_LEN, MAX_CANONICAL_PAYLOAD_LEN,
+    BinarySink, BinarySource, CountingBinarySink, Cursor, MAX_CANONICAL_PAYLOAD_LEN,
+    MAX_COLLECTION_LEN, ReadBinarySource, StreamingBinarySink, push_byte_frame1030, push_len,
+    push_u64, push_u128, read_byte_frame_len1030,
 };
 use crate::descriptor::{
-    DurableArtifactCore, DurableCausalCheckpoint416, DurableCausalOutputImage416, DurableMaterializationSpec, DurablePhysicalArtifactSpec,
-    DurablePhysicalCheckpointImage, DurablePhysicalRelationImage,
+    DurableArtifactCore, DurableCausalCheckpoint416, DurableCausalOutputImage416,
+    DurableMaterializationSpec, DurablePhysicalArtifactSpec, DurablePhysicalCheckpointImage,
+    DurablePhysicalRelationImage,
 };
 use crate::domain::{
     DurableCommittedTransaction, DurableExternalFreshnessBinding, DurableMigrationComplement,
@@ -109,7 +111,9 @@ pub(crate) fn encode(metadata: &DurableStoreMetadata) -> Result<Vec<u8>, CodecEr
 }
 
 #[cfg(feature = "test-crash697")]
-pub(crate) fn encode_hostile_replay_fixture_h0003(metadata: &DurableStoreMetadata) -> Result<Vec<u8>, CodecError> {
+pub(crate) fn encode_hostile_replay_fixture_h0003(
+    metadata: &DurableStoreMetadata,
+) -> Result<Vec<u8>, CodecError> {
     let mut candidate = metadata.clone();
     let proof = candidate.replay_cut_h0001.take();
     let mut bytes = encode(&candidate)?;
@@ -169,7 +173,9 @@ pub(crate) fn encode_into(
         }
         push_u64(out, key.epoch.raw());
         push_u128(out, key.transaction_id.raw());
-        intent.validate_atomic_group_retry1213(key.transaction_id).map_err(|_| CodecError::CollectionTooLarge)?;
+        intent
+            .validate_atomic_group_retry1213(key.transaction_id)
+            .map_err(|_| CodecError::CollectionTooLarge)?;
         encode_committed_transaction(out, intent)?;
     }
     let mut modules = metadata.semantic_modules.clone();
@@ -204,7 +210,9 @@ pub(crate) fn encode_into(
     {
         out.extend_from_slice(&SEMANTIC_COMPILER_POLICY_TAG.to_le_bytes());
         out.extend_from_slice(&SEMANTIC_COMPILER_POLICY_VERSION.to_le_bytes());
-        out.push(u8::from(metadata.semantic_compiler_policy == crate::DurableSemanticCompilerPolicy::ExactI64V1));
+        out.push(u8::from(
+            metadata.semantic_compiler_policy == crate::DurableSemanticCompilerPolicy::ExactI64V1,
+        ));
     }
     if let Some(bytes) = &metadata.historical_generation_capsule660 {
         if bytes.len() > MAX_HISTORICAL_GENERATION_CAPSULE660 {
@@ -244,11 +252,16 @@ pub(crate) fn encode_into(
         }
         out.extend_from_slice(&RETAINED_PORTABLE_CHECKPOINT_TAG817.to_le_bytes());
         out.extend_from_slice(&RETAINED_PORTABLE_CHECKPOINT_VERSION817.to_le_bytes());
-        push_u64(out, u64::try_from(bytes.len()).map_err(|_| CodecError::LengthOverflow)?);
+        push_u64(
+            out,
+            u64::try_from(bytes.len()).map_err(|_| CodecError::LengthOverflow)?,
+        );
         out.immutable_frame1031(bytes);
     }
     if let Some(parent) = &metadata.fork_birth_parent845 {
-        if !parent.structurally_valid() { return Err(CodecError::LengthOverflow); }
+        if !parent.structurally_valid() {
+            return Err(CodecError::LengthOverflow);
+        }
         let signed = crate::replication::codec::encode_signed_peer_evidence(&parent.signed_source)
             .map_err(|_| CodecError::LengthOverflow)?;
         out.extend_from_slice(&FORK_BIRTH_PARENT_TAG845.to_le_bytes());
@@ -260,7 +273,9 @@ pub(crate) fn encode_into(
         out.extend_from_slice(&signed);
     }
     if let Some(proof) = &metadata.replay_cut_h0001 {
-        proof.verify_metadata(metadata).map_err(|_| CodecError::CollectionTooLarge)?;
+        proof
+            .verify_metadata(metadata)
+            .map_err(|_| CodecError::CollectionTooLarge)?;
         out.extend_from_slice(&REPLAY_CUT_TAG_H0001.to_le_bytes());
         out.extend_from_slice(&REPLAY_CUT_VERSION_H0001.to_le_bytes());
         proof.encode(out);
@@ -270,7 +285,9 @@ pub(crate) fn encode_into(
         out.extend_from_slice(&CARRIER_HISTORY_PINS_VERSION_H0018.to_le_bytes());
         push_len(out, metadata.carrier_history_pins_h0018.len())?;
         for (id, reference) in &metadata.carrier_history_pins_h0018 {
-            if *id != reference.id() { return Err(CodecError::CollectionTooLarge); }
+            if *id != reference.id() {
+                return Err(CodecError::CollectionTooLarge);
+            }
             reference.encode(out)?;
         }
     }
@@ -308,11 +325,14 @@ pub(crate) fn decode_from_reader(
 /// Decode the canonical stream and expose the exact C188 frame position to
 /// directory admission. The observer never supplies bytes or changes the codec.
 pub(crate) fn decode_directory_reader1033(
-    reader: &mut dyn Read, len: u64,
+    reader: &mut dyn Read,
+    len: u64,
     observe: &mut impl FnMut(u64, &crate::PhysicalImageBytes1032) -> Result<(), &'static str>,
 ) -> Result<DurableStoreMetadata, &'static str> {
     let mut cursor = ReadBinarySource::new(reader, len);
-    decode_from_cursor(&mut cursor, &mut |remaining, image| observe(len - remaining, image))
+    decode_from_cursor(&mut cursor, &mut |remaining, image| {
+        observe(len - remaining, image)
+    })
 }
 
 fn decode_from_cursor(
@@ -376,7 +396,8 @@ fn decode_from_cursor(
     let external_freshness = decode_external_freshness(cursor)?;
     let checkpoint_realization = decode_checkpoint_realization(cursor)?;
     let physical_checkpoint = decode_physical_checkpoint188(cursor, observe)?;
-    let causal_checkpoint416 = decode_causal_checkpoint416(cursor, physical_checkpoint.as_ref(), &materializations)?;
+    let causal_checkpoint416 =
+        decode_causal_checkpoint416(cursor, physical_checkpoint.as_ref(), &materializations)?;
     if cursor.u16()? != CHECKPOINT_ADOPTIONS_TAG568 {
         return Err("missing canonical checkpoint adoption certificate tag");
     }
@@ -392,13 +413,26 @@ fn decode_from_cursor(
         let branch = crate::replication::ReplicationBranchId::new(cursor.u128()?);
         let local_effect = RevisionEffectId(cursor.u128()?);
         let target_revision = RevisionId::new(cursor.u64()?);
-        if branch.raw() == 0 || checkpoint_adoptions568.insert(remote,
-            DurableCheckpointAdoption568 { branch, local_effect, target_revision }
-        ).is_some() {
+        if branch.raw() == 0
+            || checkpoint_adoptions568
+                .insert(
+                    remote,
+                    DurableCheckpointAdoption568 {
+                        branch,
+                        local_effect,
+                        target_revision,
+                    },
+                )
+                .is_some()
+        {
             return Err("invalid or duplicate checkpoint adoption identity");
         }
     }
-    let mut next_tag = if cursor.remaining() == 0 { None } else { Some(cursor.u16()?) };
+    let mut next_tag = if cursor.remaining() == 0 {
+        None
+    } else {
+        Some(cursor.u16()?)
+    };
     let semantic_compiler_policy = if next_tag == Some(SEMANTIC_COMPILER_POLICY_TAG) {
         if cursor.u16()? != SEMANTIC_COMPILER_POLICY_VERSION {
             return Err("unsupported durable semantic compiler descriptor version");
@@ -408,26 +442,41 @@ fn decode_from_cursor(
             1 => crate::DurableSemanticCompilerPolicy::ExactI64V1,
             _ => return Err("unsupported durable semantic compiler selection"),
         };
-        next_tag = if cursor.remaining() == 0 { None } else { Some(cursor.u16()?) };
+        next_tag = if cursor.remaining() == 0 {
+            None
+        } else {
+            Some(cursor.u16()?)
+        };
         policy
     } else {
         crate::DurableSemanticCompilerPolicy::Legacy
     };
-    let historical_generation_capsule660 = if next_tag == Some(HISTORICAL_GENERATION_CAPSULE_TAG660) {
+    let historical_generation_capsule660 = if next_tag == Some(HISTORICAL_GENERATION_CAPSULE_TAG660)
+    {
         if cursor.u16()? != HISTORICAL_GENERATION_CAPSULE_VERSION660 {
             return Err("unsupported historical generation capsule metadata version");
         }
         let len = read_byte_frame_len1030(cursor, MAX_HISTORICAL_GENERATION_CAPSULE660)?;
         let bytes = cursor.take_owned(len)?;
-        next_tag = if cursor.remaining() == 0 { None } else { Some(cursor.u16()?) };
+        next_tag = if cursor.remaining() == 0 {
+            None
+        } else {
+            Some(cursor.u16()?)
+        };
         Some(bytes)
-    } else { None };
+    } else {
+        None
+    };
     let early_source687 = if next_tag == Some(EARLY_SOURCE_TAG687) {
         if cursor.u16()? != EARLY_SOURCE_VERSION1035 {
             return Err("unsupported early source archive version");
         }
         let archive = crate::history_frames1034::HistoryFrames1034::read(cursor)?;
-        next_tag = if cursor.remaining() == 0 { None } else { Some(cursor.u16()?) };
+        next_tag = if cursor.remaining() == 0 {
+            None
+        } else {
+            Some(cursor.u16()?)
+        };
         Some(archive)
     } else {
         None
@@ -452,12 +501,18 @@ fn decode_from_cursor(
                 || key.epoch > current_idempotency_epoch
                 || committed_transactions.contains_key(&key)
             {
-                return Err("retired retry keys must be ordered, disjoint and in retry epoch range");
+                return Err(
+                    "retired retry keys must be ordered, disjoint and in retry epoch range",
+                );
             }
             retired_retry_keys744.insert(key);
             previous = Some(key);
         }
-        next_tag = if cursor.remaining() == 0 { None } else { Some(cursor.u16()?) };
+        next_tag = if cursor.remaining() == 0 {
+            None
+        } else {
+            Some(cursor.u16()?)
+        };
     }
     let retained_portable_checkpoint817 = if next_tag == Some(RETAINED_PORTABLE_CHECKPOINT_TAG817) {
         if cursor.u16()? != RETAINED_PORTABLE_CHECKPOINT_VERSION817 {
@@ -469,50 +524,89 @@ fn decode_from_cursor(
             return Err("retained portable checkpoint metadata exceeds bound");
         }
         let bytes = cursor.take_owned(len)?;
-        next_tag = if cursor.remaining() == 0 { None } else { Some(cursor.u16()?) };
+        next_tag = if cursor.remaining() == 0 {
+            None
+        } else {
+            Some(cursor.u16()?)
+        };
         Some(bytes)
-    } else { None };
+    } else {
+        None
+    };
     let fork_birth_parent845 = if next_tag == Some(FORK_BIRTH_PARENT_TAG845) {
         if cursor.u16()? != FORK_BIRTH_PARENT_VERSION845 {
             return Err("unsupported fork birth lineage version");
         }
         let cluster = crate::replication::ReplicationClusterId(
-            cursor.take_owned(32)?.try_into().map_err(|_| "fork parent cluster")?,
+            cursor
+                .take_owned(32)?
+                .try_into()
+                .map_err(|_| "fork parent cluster")?,
         );
         let fork_revision = RevisionId::new(cursor.u64()?);
         let causal_coverage_root = RevisionId::new(cursor.u64()?);
         let len = cursor.len()?;
-        if len == 0 || len > 4096 { return Err("fork birth signed parent length invalid"); }
-        let signed_source = crate::replication::codec::decode_signed_peer_evidence(
-            &cursor.take_owned(len)?,
-        )?;
+        if len == 0 || len > 4096 {
+            return Err("fork birth signed parent length invalid");
+        }
+        let signed_source =
+            crate::replication::codec::decode_signed_peer_evidence(&cursor.take_owned(len)?)?;
         let parent = crate::replication::ForkBirthParent845 {
-            cluster, signed_source, fork_revision, causal_coverage_root,
+            cluster,
+            signed_source,
+            fork_revision,
+            causal_coverage_root,
         };
-        if !parent.structurally_valid() { return Err("fork birth parent is not canonical"); }
-        next_tag = if cursor.remaining() == 0 { None } else { Some(cursor.u16()?) };
+        if !parent.structurally_valid() {
+            return Err("fork birth parent is not canonical");
+        }
+        next_tag = if cursor.remaining() == 0 {
+            None
+        } else {
+            Some(cursor.u16()?)
+        };
         Some(parent)
-    } else { None };
+    } else {
+        None
+    };
     let replay_cut_h0001 = if next_tag == Some(REPLAY_CUT_TAG_H0001) {
-        if cursor.u16()? != REPLAY_CUT_VERSION_H0001 { return Err("unsupported replay cut version"); }
+        if cursor.u16()? != REPLAY_CUT_VERSION_H0001 {
+            return Err("unsupported replay cut version");
+        }
         let proof = crate::ReplayCutAuthorityH0001::decode(cursor)?;
-        next_tag = if cursor.remaining() == 0 { None } else { Some(cursor.u16()?) };
+        next_tag = if cursor.remaining() == 0 {
+            None
+        } else {
+            Some(cursor.u16()?)
+        };
         Some(proof)
-    } else { None };
+    } else {
+        None
+    };
     let mut carrier_history_pins_h0018 = crate::store::CarrierHistoryPinsH0018::default();
     if next_tag == Some(CARRIER_HISTORY_PINS_TAG_H0018) {
-        if cursor.u16()? != CARRIER_HISTORY_PINS_VERSION_H0018 { return Err("unsupported Carrier history pin version"); }
+        if cursor.u16()? != CARRIER_HISTORY_PINS_VERSION_H0018 {
+            return Err("unsupported Carrier history pin version");
+        }
         let count = cursor.len()?;
-        if count == 0 { return Err("empty Carrier history pin appendix"); }
+        if count == 0 {
+            return Err("empty Carrier history pin appendix");
+        }
         let mut previous = None;
         for _ in 0..count {
             let reference = crate::HistoricalCarrierPinH0018::decode(cursor)?;
             let id = reference.id();
-            if previous.is_some_and(|prior| prior >= id) { return Err("Carrier history references not canonical"); }
+            if previous.is_some_and(|prior| prior >= id) {
+                return Err("Carrier history references not canonical");
+            }
             carrier_history_pins_h0018.insert(id, reference);
             previous = Some(id);
         }
-        next_tag = if cursor.remaining() == 0 { None } else { Some(cursor.u16()?) };
+        next_tag = if cursor.remaining() == 0 {
+            None
+        } else {
+            Some(cursor.u16()?)
+        };
     }
     if next_tag.is_some() {
         return Err("unsupported metadata appendix tag");
@@ -546,26 +640,29 @@ fn decode_from_cursor(
         checkpoint_adoptions568,
         semantic_compiler_policy,
     };
-    if let Some(proof) = &metadata.replay_cut_h0001 { proof.verify_metadata(&metadata)?; }
+    if let Some(proof) = &metadata.replay_cut_h0001 {
+        proof.verify_metadata(&metadata)?;
+    }
     Ok(metadata)
 }
 
 // A byte image is not a collection of logical values. C188/C416 already use
 // a u32 byte length on disk; keep that exact framing, but enforce the image
 // budget separately from the logical element-count budget.
-fn encode_checkpoint_image1030(
-    out: &mut impl BinarySink,
-    bytes: &[u8],
-) -> Result<(), CodecError> {
-    if bytes.len() > MAX_CANONICAL_PAYLOAD_LEN { return Err(CodecError::CollectionTooLarge); }
-    out.extend_from_slice(&u32::try_from(bytes.len()).map_err(|_| CodecError::LengthOverflow)?.to_le_bytes());
+fn encode_checkpoint_image1030(out: &mut impl BinarySink, bytes: &[u8]) -> Result<(), CodecError> {
+    if bytes.len() > MAX_CANONICAL_PAYLOAD_LEN {
+        return Err(CodecError::CollectionTooLarge);
+    }
+    out.extend_from_slice(
+        &u32::try_from(bytes.len())
+            .map_err(|_| CodecError::LengthOverflow)?
+            .to_le_bytes(),
+    );
     out.physical_frame1031(bytes);
     Ok(())
 }
 
-fn decode_checkpoint_image1030(
-    cursor: &mut impl BinarySource,
-) -> Result<Vec<u8>, &'static str> {
+fn decode_checkpoint_image1030(cursor: &mut impl BinarySource) -> Result<Vec<u8>, &'static str> {
     let len = read_byte_frame_len1030(cursor, MAX_CANONICAL_PAYLOAD_LEN)?;
     cursor.take_owned(len)
 }
@@ -590,8 +687,14 @@ fn encode_physical_checkpoint188(
     for relation in &image.relations {
         push_u128(out, relation.relation.raw());
         push_u64(out, relation.next_occurrence_slot);
-        if relation.bytes.len() > MAX_CANONICAL_PAYLOAD_LEN { return Err(CodecError::CollectionTooLarge); }
-        out.extend_from_slice(&u32::try_from(relation.bytes.len()).map_err(|_| CodecError::LengthOverflow)?.to_le_bytes());
+        if relation.bytes.len() > MAX_CANONICAL_PAYLOAD_LEN {
+            return Err(CodecError::CollectionTooLarge);
+        }
+        out.extend_from_slice(
+            &u32::try_from(relation.bytes.len())
+                .map_err(|_| CodecError::LengthOverflow)?
+                .to_le_bytes(),
+        );
         out.physical_image1032(&relation.bytes)?;
     }
     Ok(())
@@ -621,7 +724,11 @@ fn decode_physical_checkpoint188(
                 let remaining = cursor.remaining();
                 let bytes = crate::PhysicalImageBytes1032::decode_frame(cursor, len)?;
                 observe(remaining, &bytes)?;
-                relations.push(DurablePhysicalRelationImage { relation, next_occurrence_slot, bytes });
+                relations.push(DurablePhysicalRelationImage {
+                    relation,
+                    next_occurrence_slot,
+                    bytes,
+                });
             }
             let image = DurablePhysicalCheckpointImage {
                 revision,
@@ -644,8 +751,12 @@ fn encode_causal_checkpoint416(
         out.push(0);
         return Ok(());
     };
-    let physical = metadata.physical_checkpoint.as_ref().ok_or(CodecError::CollectionTooLarge)?;
-    bundle.validate416(physical, &metadata.materializations)
+    let physical = metadata
+        .physical_checkpoint
+        .as_ref()
+        .ok_or(CodecError::CollectionTooLarge)?;
+    bundle
+        .validate416(physical, &metadata.materializations)
         .map_err(|_| CodecError::CollectionTooLarge)?;
     out.push(1);
     push_u64(out, bundle.revision.raw());
@@ -672,7 +783,9 @@ fn decode_causal_checkpoint416(
         1 => {
             let revision = RevisionId::new(cursor.u64()?);
             let schema_revision = SchemaRevisionId::new(cursor.u64()?);
-            let digest: [u8; 32] = cursor.take_owned(32)?.try_into()
+            let digest: [u8; 32] = cursor
+                .take_owned(32)?
+                .try_into()
                 .map_err(|_| "invalid causal checkpoint digest")?;
             let count = cursor.len()?;
             if count > 100_000 {
@@ -687,7 +800,10 @@ fn decode_causal_checkpoint416(
                 });
             }
             let bundle = DurableCausalCheckpoint416 {
-                revision, schema_revision, physical_digest: digest, images,
+                revision,
+                schema_revision,
+                physical_digest: digest,
+                images,
             };
             let physical = physical.ok_or("causal checkpoint missing physical authority")?;
             bundle.validate416(physical, specs)?;
@@ -752,14 +868,18 @@ fn decode_external_freshness(
 ) -> Result<Option<DurableExternalFreshnessBinding>, &'static str> {
     match cursor.u8()? {
         0 => return Ok(None),
-        2 => {},
+        2 => {}
         _ => return Err("unsupported external freshness binding version"),
     }
     let mut store_id = [0_u8; 32];
     store_id.copy_from_slice(&cursor.take_owned(32)?);
-    let birth_nonce_h0014: [u8; 32] = cursor.take_owned(32)?.try_into()
+    let birth_nonce_h0014: [u8; 32] = cursor
+        .take_owned(32)?
+        .try_into()
         .map_err(|_| "invalid external freshness birth nonce")?;
-    if birth_nonce_h0014 == [0; 32] { return Err("zero external freshness birth nonce"); }
+    if birth_nonce_h0014 == [0; 32] {
+        return Err("zero external freshness birth nonce");
+    }
     let previous_generation_digest = if cursor.u8()? == 0 {
         let zero = cursor.take_owned(32)?;
         if zero.iter().any(|byte| *byte != 0) {

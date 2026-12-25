@@ -954,7 +954,10 @@ mod tests {
                 assert_eq!(new.len() + 1, old.len());
                 assert_eq!(new.iter().next(), old.iter().nth(1));
                 let old_nodes = old.handles.structural_node_count();
-                assert!(new.handles.shared_structural_node_count_with(&old.handles) >= old_nodes.saturating_sub(12));
+                assert!(
+                    new.handles.shared_structural_node_count_with(&old.handles)
+                        >= old_nodes.saturating_sub(12)
+                );
                 assert!(
                     !baseline.occurrences[&key]
                         .handles
@@ -980,7 +983,11 @@ mod tests {
         extensionally_equal(&next, &eager);
         let key = s.canonical_key(&first.removed[0]).unwrap();
         let next_bucket = &next.occurrences[&key];
-        assert_eq!(next_bucket.handles.len(), next_bucket.len(), "no retained tombstones");
+        assert_eq!(
+            next_bucket.handles.len(),
+            next_bucket.len(),
+            "no retained tombstones"
+        );
         assert_eq!(
             s.occurrences[&key].len(),
             512,

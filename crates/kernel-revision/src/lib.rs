@@ -592,25 +592,36 @@ pub struct FlatMembershipBasis1057<A: std::alloc::Allocator> {
 
 impl<A: std::alloc::Allocator> FlatMembershipBasis1057<A> {
     #[must_use]
-    pub fn memberships_changed(&self) -> bool { self.memberships_changed }
+    pub fn memberships_changed(&self) -> bool {
+        self.memberships_changed
+    }
 }
 
 /// Every relation capable of containing an object identity participates in
 /// the cascade incidence proof. Recursive type binders cannot synthesize a
 /// reference unless some scalar leaf contains one.
-pub fn object_incidence_relation_i0004(schema: &kernel_schema::Schema, relation: &kernel_schema::RelationDef) -> bool {
+pub fn object_incidence_relation_i0004(
+    schema: &kernel_schema::Schema,
+    relation: &kernel_schema::RelationDef,
+) -> bool {
     fn references(ty: &kernel_schema::TypeExpr) -> bool {
         use kernel_schema::{ScalarType, TypeExpr};
         match ty {
-            TypeExpr::Scalar(ScalarType::LiveEntityRef(_) | ScalarType::HistoricalEntityId(_)) => true,
+            TypeExpr::Scalar(ScalarType::LiveEntityRef(_) | ScalarType::HistoricalEntityId(_)) => {
+                true
+            }
             TypeExpr::Scalar(_) | TypeExpr::Var(_) => false,
             TypeExpr::Product(fields) | TypeExpr::Sum(fields) => fields.values().any(references),
-            TypeExpr::Option(child) | TypeExpr::Seq(child) | TypeExpr::Mu { body: child, .. }
-            | TypeExpr::Set { element: child, .. } | TypeExpr::Bag { element: child, .. } => references(child),
+            TypeExpr::Option(child)
+            | TypeExpr::Seq(child)
+            | TypeExpr::Mu { body: child, .. }
+            | TypeExpr::Set { element: child, .. }
+            | TypeExpr::Bag { element: child, .. } => references(child),
             TypeExpr::Map { key, value, .. } => references(key) || references(value),
         }
     }
-    schema.object(relation.id).is_some() || schema.owned_relationship(relation.id).is_some()
+    schema.object(relation.id).is_some()
+        || schema.owned_relationship(relation.id).is_some()
         || relation.columns.iter().any(references)
 }
 
@@ -620,95 +631,174 @@ pub fn object_incidence_relation_i0004(schema: &kernel_schema::Schema, relation:
 pub struct MigrationIncidenceCorrespondenceI0013<'a> {
     source: &'a SemanticContext,
     target: &'a SemanticContext,
-    mappings: std::borrow::Cow<'a,BTreeMap<kernel_types::SemanticId, Vec<usize>>>,
+    mappings: std::borrow::Cow<'a, BTreeMap<kernel_types::SemanticId, Vec<usize>>>,
 }
 
 /// Immutable named owner of already certified structural migration incidence.
 /// The maps cannot be rebound to a different source or target by a caller.
-#[derive(Debug,PartialEq,Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct OwnedMigrationIncidence1410 {
     source: SemanticContext,
     target: SemanticContext,
-    mappings: BTreeMap<kernel_types::SemanticId,Vec<usize>>,
+    mappings: BTreeMap<kernel_types::SemanticId, Vec<usize>>,
 }
 impl OwnedMigrationIncidence1410 {
-    pub fn borrow1410(&self)->MigrationIncidenceCorrespondenceI0013<'_>{
+    pub fn borrow1410(&self) -> MigrationIncidenceCorrespondenceI0013<'_> {
         MigrationIncidenceCorrespondenceI0013 {
-            source:&self.source,target:&self.target,mappings:std::borrow::Cow::Borrowed(&self.mappings),
+            source: &self.source,
+            target: &self.target,
+            mappings: std::borrow::Cow::Borrowed(&self.mappings),
         }
     }
 }
 impl<'a> MigrationIncidenceCorrespondenceI0013<'a> {
-    pub fn into_owned1410(self)->OwnedMigrationIncidence1410{
-        OwnedMigrationIncidence1410{
-            source:self.source.clone(),target:self.target.clone(),mappings:self.mappings.into_owned(),
+    pub fn into_owned1410(self) -> OwnedMigrationIncidence1410 {
+        OwnedMigrationIncidence1410 {
+            source: self.source.clone(),
+            target: self.target.clone(),
+            mappings: self.mappings.into_owned(),
         }
     }
-    pub fn certify(source: &'a SemanticContext, target: &'a SemanticContext,
-        mappings: BTreeMap<kernel_types::SemanticId, Vec<usize>>) -> Option<Self> {
+    pub fn certify(
+        source: &'a SemanticContext,
+        target: &'a SemanticContext,
+        mappings: BTreeMap<kernel_types::SemanticId, Vec<usize>>,
+    ) -> Option<Self> {
         let a = &source.schema;
         let b = &target.schema;
-        if a.objects().count() != b.objects().count() || a.owned_relationships().count() != b.owned_relationships().count() { return None; }
-        if a.objects().next().is_none() && a.owned_relationships().next().is_none() {
-            return mappings.is_empty().then_some(Self { source, target, mappings:std::borrow::Cow::Owned(mappings) });
+        if a.objects().count() != b.objects().count()
+            || a.owned_relationships().count() != b.owned_relationships().count()
+        {
+            return None;
         }
-        if !source.environment.definitionally_equivalent(&target.environment) || a.schema_access() != b.schema_access() { return None; }
-        let old = || a.relations().filter(|r| object_incidence_relation_i0004(a, r));
-        let new = b.relations().filter(|r| object_incidence_relation_i0004(b, r));
-        if !old().map(|r| r.id).eq(new.map(|r| r.id)) || old().count() != mappings.len() { return None; }
+        if a.objects().next().is_none() && a.owned_relationships().next().is_none() {
+            return mappings.is_empty().then_some(Self {
+                source,
+                target,
+                mappings: std::borrow::Cow::Owned(mappings),
+            });
+        }
+        if !source
+            .environment
+            .definitionally_equivalent(&target.environment)
+            || a.schema_access() != b.schema_access()
+        {
+            return None;
+        }
+        let old = || {
+            a.relations()
+                .filter(|r| object_incidence_relation_i0004(a, r))
+        };
+        let new = b
+            .relations()
+            .filter(|r| object_incidence_relation_i0004(b, r));
+        if !old().map(|r| r.id).eq(new.map(|r| r.id)) || old().count() != mappings.len() {
+            return None;
+        }
         for from in old() {
             let to = b.relation(from.id)?;
             let map = mappings.get(&from.id)?;
             let (eq_a, eq_b) = match (&from.semantics, &to.semantics) {
-                (RelationSemantics::Set { column_equivalences: x }, RelationSemantics::Set { column_equivalences: y })
-                | (RelationSemantics::Bag { column_equivalences: x }, RelationSemantics::Bag { column_equivalences: y }) => (x, y),
+                (
+                    RelationSemantics::Set {
+                        column_equivalences: x,
+                    },
+                    RelationSemantics::Set {
+                        column_equivalences: y,
+                    },
+                )
+                | (
+                    RelationSemantics::Bag {
+                        column_equivalences: x,
+                    },
+                    RelationSemantics::Bag {
+                        column_equivalences: y,
+                    },
+                ) => (x, y),
                 _ => return None,
             };
-            if map.len() != from.columns.len() || map.len() != to.columns.len()
-                || eq_a.len() != map.len() || eq_b.len() != map.len() { return None; }
+            if map.len() != from.columns.len()
+                || map.len() != to.columns.len()
+                || eq_a.len() != map.len()
+                || eq_b.len() != map.len()
+            {
+                return None;
+            }
             let mut used = BTreeSet::new();
             for (j, &i) in map.iter().enumerate() {
-                if !used.insert(i) || from.columns.get(i) != to.columns.get(j)
+                if !used.insert(i)
+                    || from.columns.get(i) != to.columns.get(j)
                     || eq_a.get(i) != eq_b.get(j)
-                    || a.relation_column_rules(from.id, i) != b.relation_column_rules(from.id, j) { return None; }
+                    || a.relation_column_rules(from.id, i) != b.relation_column_rules(from.id, j)
+                {
+                    return None;
+                }
                 // Arbitrary predicates over incidence column identities require
                 // their own conjugacy proof. Keep them outside new permutations.
-                if i != j && (!a.model_rules().is_empty() || !b.model_rules().is_empty()
-                    || a.relation_column_rules(from.id, i).iter().any(|r| matches!(r, kernel_schema::FieldRule::Expr(_)))) { return None; }
+                if i != j
+                    && (!a.model_rules().is_empty()
+                        || !b.model_rules().is_empty()
+                        || a.relation_column_rules(from.id, i)
+                            .iter()
+                            .any(|r| matches!(r, kernel_schema::FieldRule::Expr(_))))
+                {
+                    return None;
+                }
             }
-            if used.len() != map.len() || used.iter().copied().ne(0..map.len()) { return None; }
+            if used.len() != map.len() || used.iter().copied().ne(0..map.len()) {
+                return None;
+            }
         }
         for old in a.objects() {
             let new = b.object(old.relation)?;
             let from = a.relation_column_ordinal(old.relation, old.identity_column)?;
             let to = b.relation_column_ordinal(new.relation, new.identity_column)?;
-            if old.entity_type != new.entity_type || mappings.get(&old.relation)?.get(to) != Some(&from) { return None; }
+            if old.entity_type != new.entity_type
+                || mappings.get(&old.relation)?.get(to) != Some(&from)
+            {
+                return None;
+            }
         }
         for old in a.owned_relationships() {
             let new = b.owned_relationship(old.relation)?;
             let from = a.relation_column_ordinal(old.relation, old.target_column)?;
             let to = b.relation_column_ordinal(new.relation, new.target_column)?;
-            if old.target_relation != new.target_relation || old.orphan_policy != new.orphan_policy
-                || mappings.get(&old.relation)?.get(to) != Some(&from) { return None; }
+            if old.target_relation != new.target_relation
+                || old.orphan_policy != new.orphan_policy
+                || mappings.get(&old.relation)?.get(to) != Some(&from)
+            {
+                return None;
+            }
         }
-        Some(Self { source, target, mappings:std::borrow::Cow::Owned(mappings) })
+        Some(Self {
+            source,
+            target,
+            mappings: std::borrow::Cow::Owned(mappings),
+        })
     }
     pub fn certifies(&self, source: &SemanticContext, target: &SemanticContext) -> bool {
         self.source == source && self.target == target
     }
-    pub fn covers(&self, relation: kernel_types::SemanticId) -> bool { self.mappings.contains_key(&relation) }
+    pub fn covers(&self, relation: kernel_types::SemanticId) -> bool {
+        self.mappings.contains_key(&relation)
+    }
 }
 
 /// The nonrelation source graph transfers through a verified incidence
 /// correspondence, with independent target field and entity validation.
-pub fn preserves_migration_field_nonrelation_contract_i0007(a: &SemanticContext, b: &SemanticContext,
-    incidence: &MigrationIncidenceCorrespondenceI0013<'_>) -> bool {
+pub fn preserves_migration_field_nonrelation_contract_i0007(
+    a: &SemanticContext,
+    b: &SemanticContext,
+    incidence: &MigrationIncidenceCorrespondenceI0013<'_>,
+) -> bool {
     if !a.schema.migration_membership_equivalent_i0010(&b.schema) || !incidence.certifies(a, b) {
         return false;
     }
-    if [a,b].into_iter().any(|context| context.schema.capabilities().next().is_some()
-        || context.schema.all_entity_rules().next().is_some())
-        && !a.environment.definitionally_equivalent(&b.environment) {
+    if [a, b].into_iter().any(|context| {
+        context.schema.capabilities().next().is_some()
+            || context.schema.all_entity_rules().next().is_some()
+    }) && !a.environment.definitionally_equivalent(&b.environment)
+    {
         return false;
     }
     true
@@ -716,16 +806,20 @@ pub fn preserves_migration_field_nonrelation_contract_i0007(a: &SemanticContext,
 
 /// The source nonrelation certificate transfers only across identical
 /// membership, field and entity constraints and a certified incidence map.
-pub fn preserves_identity_nonrelation_contract_i0004(a: &SemanticContext, b: &SemanticContext,
-    incidence: &MigrationIncidenceCorrespondenceI0013<'_>) -> bool {
+pub fn preserves_identity_nonrelation_contract_i0004(
+    a: &SemanticContext,
+    b: &SemanticContext,
+    incidence: &MigrationIncidenceCorrespondenceI0013<'_>,
+) -> bool {
     a.schema.migration_base_equivalent(&b.schema)
         && a.schema.fields().eq(b.schema.fields())
         && a.schema.all_field_rules().eq(b.schema.all_field_rules())
         && a.schema.all_entity_rules().eq(b.schema.all_entity_rules())
-        && (a.schema.fields().next().is_none() && a.schema.capabilities().next().is_none()
+        && (a.schema.fields().next().is_none()
+            && a.schema.capabilities().next().is_none()
             && a.schema.all_entity_rules().next().is_none()
             || a.environment.definitionally_equivalent(&b.environment))
-        && incidence.certifies(a,b)
+        && incidence.certifies(a, b)
 }
 
 impl RowlessRevisionCandidate {
@@ -790,7 +884,8 @@ impl RowlessRevisionCandidate {
         let binding = SchemaBinding::certify_source_or_new(None, context, registry)
             .map_err(RevisionError::from_schema_authority_error)?;
         let view = non_relation_state.view();
-        let (dense_entities, extents) = Self::validate_checkpoint_nonrelation_basis1055(context, registry, view)?;
+        let (dense_entities, extents) =
+            Self::validate_checkpoint_nonrelation_basis1055(context, registry, view)?;
         let relation_ids = context
             .schema
             .relations()
@@ -809,9 +904,17 @@ impl RowlessRevisionCandidate {
                 let mut validation_error = None;
                 let mut ordinal = 0usize;
                 let visited = source.visit_rule_rows(relation, &mut |row| {
-                    if let Err(error) = kernel_validation::validate_checkpoint_relation_row_with_extents(
-                        context, registry, &extents, relation, ordinal, row, &compiled_rules,
-                    ) {
+                    if let Err(error) =
+                        kernel_validation::validate_checkpoint_relation_row_with_extents(
+                            context,
+                            registry,
+                            &extents,
+                            relation,
+                            ordinal,
+                            row,
+                            &compiled_rules,
+                        )
+                    {
                         validation_error = Some(error);
                         return Err(RuleEvaluationError::TypeMismatch);
                     }
@@ -824,7 +927,8 @@ impl RowlessRevisionCandidate {
                 }
                 visited.map_err(|_| RevisionError::InvalidRelationOnlyTransition)
             },
-        )?.ok_or(RevisionError::InvalidRelationOnlyTransition)?;
+        )?
+        .ok_or(RevisionError::InvalidRelationOnlyTransition)?;
         if live_refs.has_unresolved_targets() {
             return Err(RevisionError::InvalidRelationOnlyTransition);
         }
@@ -865,7 +969,10 @@ impl RowlessRevisionCandidate {
     /// positions and a separately pinned target physical cursor. The result
     /// still requires the runtime to admit the physical/causal commit root.
     pub fn derive_source_issued_relation_successor(
-        &self, id: RevisionId, registry: &SemanticRegistry, changes: &[RowlessRelationChange1052<'_>],
+        &self,
+        id: RevisionId,
+        registry: &SemanticRegistry,
+        changes: &[RowlessRelationChange1052<'_>],
         source: &(impl RelationRuleSource + RelationMutationSource),
         target: &(impl RelationRuleSource + RelationMutationSource),
     ) -> Result<Self, RevisionError> {
@@ -873,13 +980,22 @@ impl RowlessRevisionCandidate {
             return Err(RevisionError::InvalidRelationOnlyTransition);
         }
         let (refs, footprints) = self.advance_rowless_relation_refs1052(
-            registry, &self.dense_basis.type_extents, &self.dense_basis.entities, changes, target,
+            registry,
+            &self.dense_basis.type_extents,
+            &self.dense_basis.entities,
+            changes,
+            target,
         )?;
         let witnesses = self.advance_rowless_rule_witnesses1099(registry, changes, source)?;
         if std::env::var_os("CFMD_B1051_AUDIT_VMF").is_some() {
-            let independent = ModelRuleWitnessState::build_from_source(self.semantic_context(), registry, target)
-                .map_err(|_| RevisionError::InvalidTypedModel(ValidationError::ModelRuleEvaluation))?;
-            if independent != witnesses { return Err(RevisionError::InvalidRelationOnlyTransition); }
+            let independent =
+                ModelRuleWitnessState::build_from_source(self.semantic_context(), registry, target)
+                    .map_err(|_| {
+                        RevisionError::InvalidTypedModel(ValidationError::ModelRuleEvaluation)
+                    })?;
+            if independent != witnesses {
+                return Err(RevisionError::InvalidRelationOnlyTransition);
+            }
         }
         validate_model_rule_witnesses_for_relation_mutations(
             self.semantic_context(),
@@ -908,40 +1024,86 @@ impl RowlessRevisionCandidate {
     }
 
     fn advance_rowless_rule_witnesses1099(
-        &self, registry: &SemanticRegistry, changes: &[RowlessRelationChange1052<'_>],
+        &self,
+        registry: &SemanticRegistry,
+        changes: &[RowlessRelationChange1052<'_>],
         source: &dyn RelationRuleSource,
     ) -> Result<ModelRuleWitnessState, RevisionError> {
         let mut witnesses = self.model_rule_witnesses.clone();
-        if witnesses.is_empty() || changes.is_empty() { return Ok(witnesses); }
+        if witnesses.is_empty() || changes.is_empty() {
+            return Ok(witnesses);
+        }
         let plan = kernel_validation::CompiledRulePlan::compile(self.semantic_context());
         for change in changes {
-            witnesses = witnesses.apply_source_relation_delta1099(self.semantic_context(), registry, &plan, source,
-                change.relation, &change.footprint, change.removed_positions, change.inserted)
-                .map_err(|_| RevisionError::InvalidTypedModel(ValidationError::ModelRuleEvaluation))?;
+            witnesses = witnesses
+                .apply_source_relation_delta1099(
+                    self.semantic_context(),
+                    registry,
+                    &plan,
+                    source,
+                    change.relation,
+                    &change.footprint,
+                    change.removed_positions,
+                    change.inserted,
+                )
+                .map_err(|_| {
+                    RevisionError::InvalidTypedModel(ValidationError::ModelRuleEvaluation)
+                })?;
         }
         Ok(witnesses)
     }
 
     fn advance_rowless_relation_refs1052(
-        &self, registry: &SemanticRegistry, extents: &DenseTypeExtents,
-        ids: &DenseEntityIds, changes: &[RowlessRelationChange1052<'_>], target: &impl RelationRuleSource,
-    ) -> Result<(LiveRefSensitivityIndex, BTreeMap<kernel_types::SemanticId, RelationMutationFootprint>), RevisionError> {
+        &self,
+        registry: &SemanticRegistry,
+        extents: &DenseTypeExtents,
+        ids: &DenseEntityIds,
+        changes: &[RowlessRelationChange1052<'_>],
+        target: &impl RelationRuleSource,
+    ) -> Result<
+        (
+            LiveRefSensitivityIndex,
+            BTreeMap<kernel_types::SemanticId, RelationMutationFootprint>,
+        ),
+        RevisionError,
+    > {
         let mut refs = self.live_ref_sensitivity.clone();
         let mut footprints = BTreeMap::new();
         for change in changes {
-            if footprints.insert(change.relation, change.footprint.clone()).is_some() {
+            if footprints
+                .insert(change.relation, change.footprint.clone())
+                .is_some()
+            {
                 return Err(RevisionError::InvalidRelationOnlyTransition);
             }
             validate_relation_delta_insertions_rowless_with_extents(
-                &self.schema_binding, registry, extents, change.relation, change.inserted,
-            ).map_err(RevisionError::InvalidTypedModel)?;
+                &self.schema_binding,
+                registry,
+                extents,
+                change.relation,
+                change.inserted,
+            )
+            .map_err(RevisionError::InvalidTypedModel)?;
             refs = if let Some(order) = target.pin_native_order1117(change.relation) {
-                refs.with_native_relation_delta1117(change.relation, change.removed_positions,
-                    change.inserted, change.inserted_handles, change.replacements, order, ids)
+                refs.with_native_relation_delta1117(
+                    change.relation,
+                    change.removed_positions,
+                    change.inserted,
+                    change.inserted_handles,
+                    change.replacements,
+                    order,
+                    ids,
+                )
             } else {
-                refs.with_relation_finite_delta1052(change.relation, change.removed_positions,
-                    change.inserted, change.replacements, ids)
-            }.ok_or(RevisionError::InvalidRelationOnlyTransition)?;
+                refs.with_relation_finite_delta1052(
+                    change.relation,
+                    change.removed_positions,
+                    change.inserted,
+                    change.replacements,
+                    ids,
+                )
+            }
+            .ok_or(RevisionError::InvalidRelationOnlyTransition)?;
         }
         Ok((refs, footprints))
     }
@@ -949,32 +1111,60 @@ impl RowlessRevisionCandidate {
     /// Shared live/historical classification; the admitted source supplies the
     /// unchanged carrier and lifecycle proof. No second entity or row owner.
     pub fn derive_flat_membership_basis1057<A: std::alloc::Allocator + Copy>(
-        &self, view: kernel_model::ModelNonRelationView<'_>, allocator: A,
+        &self,
+        view: kernel_model::ModelNonRelationView<'_>,
+        allocator: A,
     ) -> Result<Option<FlatMembershipBasis1057<A>>, RevisionError> {
         self.derive_membership_basis1119(view, allocator, false)
     }
 
     fn derive_membership_basis1119<A: std::alloc::Allocator + Copy>(
-        &self, view: kernel_model::ModelNonRelationView<'_>, allocator: A, admitted_graph: bool,
+        &self,
+        view: kernel_model::ModelNonRelationView<'_>,
+        allocator: A,
+        admitted_graph: bool,
     ) -> Result<Option<FlatMembershipBasis1057<A>>, RevisionError> {
         let source = self.non_relation_view();
         let invalid = RevisionError::InvalidRelationOnlyTransition;
-        if !admitted_graph && (!source.lifecycle.keeps_alive.is_empty() || !view.lifecycle.keeps_alive.is_empty()) { return Ok(None); }
+        if !admitted_graph
+            && (!source.lifecycle.keeps_alive.is_empty() || !view.lifecycle.keeps_alive.is_empty())
+        {
+            return Ok(None);
+        }
         let mut entities = Vec::new_in(allocator);
-        view.lifecycle.entities.visit_exact_changes(&source.lifecycle.entities, |e, present, old| {
-            if present != old { entities.push((*e, present)); }
-        });
+        view.lifecycle.entities.visit_exact_changes(
+            &source.lifecycle.entities,
+            |e, present, old| {
+                if present != old {
+                    entities.push((*e, present));
+                }
+            },
+        );
         // Ordered exact diff already emits every changed coordinate once.
         // Equal immutable roots at both endpoints certify the identical diff.
         // Otherwise compare the ordered root stream without a second buffer.
-        if !admitted_graph && !(source.lifecycle.roots.shares_root_with(&source.lifecycle.entities)
-            && view.lifecycle.roots.shares_root_with(&view.lifecycle.entities)) {
+        if !admitted_graph
+            && !(source
+                .lifecycle
+                .roots
+                .shares_root_with(&source.lifecycle.entities)
+                && view
+                    .lifecycle
+                    .roots
+                    .shares_root_with(&view.lifecycle.entities))
+        {
             let mut expected = entities.iter();
             let mut equal = true;
-            view.lifecycle.roots.visit_exact_changes(&source.lifecycle.roots, |e, present, old| {
-                if present != old && expected.next() != Some(&(*e, present)) { equal = false; }
-            });
-            if !equal || expected.next().is_some() { return Err(invalid); }
+            view.lifecycle
+                .roots
+                .visit_exact_changes(&source.lifecycle.roots, |e, present, old| {
+                    if present != old && expected.next() != Some(&(*e, present)) {
+                        equal = false;
+                    }
+                });
+            if !equal || expected.next().is_some() {
+                return Err(invalid);
+            }
         }
         let mut changes = Vec::new_in(allocator);
         let mut catalog_changes = Vec::new_in(allocator);
@@ -982,10 +1172,14 @@ impl RowlessRevisionCandidate {
         for (&kind, before) in source.carriers {
             let after = match view.carriers.get(&kind) {
                 Some(after) => after,
-                None => { catalog_changes.push((kind, false)); &empty }
+                None => {
+                    catalog_changes.push((kind, false));
+                    &empty
+                }
             };
             if before.shares_root_with(&source.lifecycle.entities)
-                && after.shares_root_with(&view.lifecycle.entities) {
+                && after.shares_root_with(&view.lifecycle.entities)
+            {
                 changes.extend(entities.iter().map(|(entity, _)| (kind, *entity)));
                 continue;
             }
@@ -996,35 +1190,77 @@ impl RowlessRevisionCandidate {
                     changes.push((kind, *e));
                 }
             });
-            if !valid || entities.iter().any(|(e, present)| !*present && after.contains(e)) {
+            if !valid
+                || entities
+                    .iter()
+                    .any(|(e, present)| !*present && after.contains(e))
+            {
                 return Err(invalid);
             }
         }
         for (&kind, after) in view.carriers {
-            if source.carriers.contains_key(&kind) { continue; }
+            if source.carriers.contains_key(&kind) {
+                continue;
+            }
             catalog_changes.push((kind, true));
             for &entity in after {
-                if !view.lifecycle.entities.contains(&entity) { return Err(invalid); }
+                if !view.lifecycle.entities.contains(&entity) {
+                    return Err(invalid);
+                }
                 changes.push((kind, entity));
             }
         }
-        let memberships_changed = !entities.is_empty() || !changes.is_empty()
-            || !catalog_changes.is_empty();
-        let ids = if entities.iter().any(|(e, present)| *present && self.dense_basis.entities.local(*e).is_none()) {
-            Arc::new(self.dense_basis.entities.with_retained_sorted_additions1059(
-                entities.iter().filter_map(|(e, present)| present.then_some(*e)), allocator,
-            ).ok_or_else(|| invalid.clone())?)
-        } else { Arc::clone(&self.dense_basis.entities) };
+        let memberships_changed =
+            !entities.is_empty() || !changes.is_empty() || !catalog_changes.is_empty();
+        let ids = if entities
+            .iter()
+            .any(|(e, present)| *present && self.dense_basis.entities.local(*e).is_none())
+        {
+            Arc::new(
+                self.dense_basis
+                    .entities
+                    .with_retained_sorted_additions1059(
+                        entities
+                            .iter()
+                            .filter_map(|(e, present)| present.then_some(*e)),
+                        allocator,
+                    )
+                    .ok_or_else(|| invalid.clone())?,
+            )
+        } else {
+            Arc::clone(&self.dense_basis.entities)
+        };
         let mut losses = Vec::new_in(allocator);
-        losses.extend(entities.iter().filter_map(|(e, present)| (!present).then_some(*e)));
+        losses.extend(
+            entities
+                .iter()
+                .filter_map(|(e, present)| (!present).then_some(*e)),
+        );
         let extent_phase = cfmd_allocator::AllocationPhase::start("membership1059_extents");
-        let extents = self.dense_basis.type_extents.with_carrier_changes1057(
-            &self.semantic_context().schema, Arc::clone(&ids), view, &changes, &catalog_changes, allocator, &mut losses,
-        ).ok_or_else(|| invalid.clone())?;
+        let extents = self
+            .dense_basis
+            .type_extents
+            .with_carrier_changes1057(
+                &self.semantic_context().schema,
+                Arc::clone(&ids),
+                view,
+                &changes,
+                &catalog_changes,
+                allocator,
+                &mut losses,
+            )
+            .ok_or_else(|| invalid.clone())?;
         drop(extent_phase);
         losses.sort_unstable();
         losses.dedup();
-        Ok(Some(FlatMembershipBasis1057 { ids, extents, entity_changes: entities, membership_changes: changes, losses, memberships_changed }))
+        Ok(Some(FlatMembershipBasis1057 {
+            ids,
+            extents,
+            entity_changes: entities,
+            membership_changes: changes,
+            losses,
+            memberships_changed,
+        }))
     }
 
     /// Source-issued mixed derivative for flat lifecycle authority.
@@ -1035,16 +1271,29 @@ impl RowlessRevisionCandidate {
     /// Graph/capability/entity-rule transitions are a distinct validation
     /// class, not an alternative publication or row owner.
     pub fn derive_flat_mixed_successor1052(
-        &self, id: RevisionId, registry: &SemanticRegistry,
+        &self,
+        id: RevisionId,
+        registry: &SemanticRegistry,
         target_state: &kernel_model::ModelNonRelationState,
         changes: &[RowlessRelationChange1052<'_>],
         target: &impl RelationRuleSource,
     ) -> Result<Option<Self>, RevisionError> {
-        self.derive_mixed_successor_impl1119(id, registry, target_state, changes, None, target, false, true)
+        self.derive_mixed_successor_impl1119(
+            id,
+            registry,
+            target_state,
+            changes,
+            None,
+            target,
+            false,
+            true,
+        )
     }
 
     pub fn derive_flat_mixed_successor_from_source1118(
-        &self, id: RevisionId, registry: &SemanticRegistry,
+        &self,
+        id: RevisionId,
+        registry: &SemanticRegistry,
         target_state: &kernel_model::ModelNonRelationState,
         changes: &[RowlessRelationChange1052<'_>],
         source: &(impl RelationRuleSource + RelationMutationSource),
@@ -1053,25 +1302,51 @@ impl RowlessRevisionCandidate {
         if source.source_revision() != self.id || target.source_revision() != id {
             return Err(RevisionError::InvalidRelationOnlyTransition);
         }
-        self.derive_mixed_successor_impl1119(id, registry, target_state, changes, Some(source), target, false, true)
+        self.derive_mixed_successor_impl1119(
+            id,
+            registry,
+            target_state,
+            changes,
+            Some(source),
+            target,
+            false,
+            true,
+        )
     }
 
     /// Source semantic authority already admitted the complete nonrelation graph.
     /// Migration preserves those definitions and shares that immutable state,
     /// so only the target's dense coordinates and relation proofs need updating.
     pub fn derive_admitted_migration_mixed_successor1119(
-        &self, id: RevisionId, registry: &SemanticRegistry,
-        admitted_source: &Self, incidence: &MigrationIncidenceCorrespondenceI0013<'_>, changes: &[RowlessRelationChange1052<'_>],
+        &self,
+        id: RevisionId,
+        registry: &SemanticRegistry,
+        admitted_source: &Self,
+        incidence: &MigrationIncidenceCorrespondenceI0013<'_>,
+        changes: &[RowlessRelationChange1052<'_>],
         source: &(impl RelationRuleSource + RelationMutationSource),
         target: &(impl RelationRuleSource + RelationMutationSource),
     ) -> Result<Option<Self>, RevisionError> {
-        let a = admitted_source.semantic_context(); let b = self.semantic_context();
-        if source.source_revision() != self.id || target.source_revision() != id
-            || admitted_source.id.raw().checked_add(1) != Some(id.raw()) || self.id >= id
+        let a = admitted_source.semantic_context();
+        let b = self.semantic_context();
+        if source.source_revision() != self.id
+            || target.source_revision() != id
+            || admitted_source.id.raw().checked_add(1) != Some(id.raw())
+            || self.id >= id
             || !preserves_identity_nonrelation_contract_i0004(a, b, incidence)
-        { return Ok(None); }
-        self.derive_mixed_successor_impl1119(id, registry, &admitted_source.non_relation_state,
-            changes, Some(source), target, true, false)
+        {
+            return Ok(None);
+        }
+        self.derive_mixed_successor_impl1119(
+            id,
+            registry,
+            &admitted_source.non_relation_state,
+            changes,
+            Some(source),
+            target,
+            true,
+            false,
+        )
     }
 
     /// Target-epoch derivative from a certified private root and the exact
@@ -1079,29 +1354,52 @@ impl RowlessRevisionCandidate {
     /// require identical semantic environments and the independent target
     /// literal reference-loss preview before PREPARE.
     pub fn derive_migration_field_successor_i0002(
-        &self, id: RevisionId, registry: &SemanticRegistry, admitted_source: &Self,
-        incidence: &MigrationIncidenceCorrespondenceI0013<'_>, target_state: &kernel_model::ModelNonRelationState, changes: &[RowlessRelationChange1052<'_>],
+        &self,
+        id: RevisionId,
+        registry: &SemanticRegistry,
+        admitted_source: &Self,
+        incidence: &MigrationIncidenceCorrespondenceI0013<'_>,
+        target_state: &kernel_model::ModelNonRelationState,
+        changes: &[RowlessRelationChange1052<'_>],
         source: &(impl RelationRuleSource + RelationMutationSource),
         target: &(impl RelationRuleSource + RelationMutationSource),
     ) -> Result<Option<Self>, RevisionError> {
-        let before = self.non_relation_view(); let after = target_state.view();
+        let before = self.non_relation_view();
+        let after = target_state.view();
         let admitted = admitted_source.non_relation_view();
-        let a = admitted_source.semantic_context(); let b = self.semantic_context();
-        if source.source_revision() != self.id || target.source_revision() != id || self.id >= id
+        let a = admitted_source.semantic_context();
+        let b = self.semantic_context();
+        if source.source_revision() != self.id
+            || target.source_revision() != id
+            || self.id >= id
             || admitted_source.id.raw().checked_add(1) != Some(id.raw())
             || !preserves_migration_field_nonrelation_contract_i0007(a, b, incidence)
-            || !admitted.carriers.shares_storage_with(after.carriers) || !admitted.lifecycle.shares_storage_with(after.lifecycle) {
+            || !admitted.carriers.shares_storage_with(after.carriers)
+            || !admitted.lifecycle.shares_storage_with(after.lifecycle)
+        {
             return Ok(None);
         }
-        let same_graph = before.carriers.shares_storage_with(after.carriers) && before.lifecycle.shares_storage_with(after.lifecycle);
+        let same_graph = before.carriers.shares_storage_with(after.carriers)
+            && before.lifecycle.shares_storage_with(after.lifecycle);
         if !same_graph && !a.environment.definitionally_equivalent(&b.environment) {
             return Ok(None);
         }
-        self.derive_mixed_successor_impl1119(id, registry, target_state, changes, Some(source), target, true, true)
+        self.derive_mixed_successor_impl1119(
+            id,
+            registry,
+            target_state,
+            changes,
+            Some(source),
+            target,
+            true,
+            true,
+        )
     }
 
     fn derive_mixed_successor_impl1119(
-        &self, id: RevisionId, registry: &SemanticRegistry,
+        &self,
+        id: RevisionId,
+        registry: &SemanticRegistry,
         target_state: &kernel_model::ModelNonRelationState,
         changes: &[RowlessRelationChange1052<'_>],
         relation_source: Option<&dyn RelationRuleSource>,
@@ -1112,24 +1410,51 @@ impl RowlessRevisionCandidate {
         let source = self.non_relation_view();
         let view = target_state.view();
         let context = self.semantic_context();
-        if !admitted_graph && (!source.lifecycle.keeps_alive.is_empty() || !view.lifecycle.keeps_alive.is_empty())
-        { return Ok(None); }
-        if id == self.id { return Err(RevisionError::InvalidRelationOnlyTransition); }
+        if !admitted_graph
+            && (!source.lifecycle.keeps_alive.is_empty() || !view.lifecycle.keeps_alive.is_empty())
+        {
+            return Ok(None);
+        }
+        if id == self.id {
+            return Err(RevisionError::InvalidRelationOnlyTransition);
+        }
         let invalid = RevisionError::InvalidRelationOnlyTransition;
-        let Some(basis) = self.derive_membership_basis1119(view, cfmd_allocator::MetadataAllocation, admitted_graph)? else {
+        let Some(basis) = self.derive_membership_basis1119(
+            view,
+            cfmd_allocator::MetadataAllocation,
+            admitted_graph,
+        )?
+        else {
             return Ok(None);
         };
-        let FlatMembershipBasis1057 { ids, extents, entity_changes, membership_changes, losses, .. } = basis;
+        let FlatMembershipBasis1057 {
+            ids,
+            extents,
+            entity_changes,
+            membership_changes,
+            losses,
+            ..
+        } = basis;
         let lifecycle_phase = cfmd_allocator::AllocationPhase::start("membership1059_lifecycle");
         let lifecycle = if admitted_graph {
-            self.dense_basis.lifecycle.with_admitted_graph_changes1119(source.lifecycle, view.lifecycle,
-                Arc::clone(&ids), cfmd_allocator::MetadataAllocation)
+            self.dense_basis.lifecycle.with_admitted_graph_changes1119(
+                source.lifecycle,
+                view.lifecycle,
+                Arc::clone(&ids),
+                cfmd_allocator::MetadataAllocation,
+            )
         } else {
-            self.dense_basis.lifecycle.with_flat_root_changes1058(Arc::clone(&ids), entity_changes.iter().copied(), cfmd_allocator::MetadataAllocation)
-        }.ok_or_else(|| invalid.clone())?;
+            self.dense_basis.lifecycle.with_flat_root_changes1058(
+                Arc::clone(&ids),
+                entity_changes.iter().copied(),
+                cfmd_allocator::MetadataAllocation,
+            )
+        }
+        .ok_or_else(|| invalid.clone())?;
         drop(lifecycle_phase);
         let refs_phase = cfmd_allocator::AllocationPhase::start("membership1059_refs");
-        let (refs, _) = self.advance_rowless_relation_refs1052(registry, &extents, &ids, changes, target)?;
+        let (refs, _) =
+            self.advance_rowless_relation_refs1052(registry, &extents, &ids, changes, target)?;
         let refs = if source.fields.shares_storage_with(view.fields) {
             refs
         } else {
@@ -1137,9 +1462,16 @@ impl RowlessRevisionCandidate {
             refs.with_field_delta(source.fields, view.fields, &ids)
         };
         drop(refs_phase);
-        if refs.has_unresolved_targets() || entity_changes.iter().any(|(entity, present)| {
-            !*present && ids.local(*entity).is_some_and(|local| refs.has_consumers1052(local))
-        }) { return Err(invalid); }
+        if refs.has_unresolved_targets()
+            || entity_changes.iter().any(|(entity, present)| {
+                !*present
+                    && ids
+                        .local(*entity)
+                        .is_some_and(|local| refs.has_consumers1052(local))
+            })
+        {
+            return Err(invalid);
+        }
         // The target reverse index gives exact logical ranks after relation
         // changes. Only relations with surviving consumers of lost extents
         // are visited; no new ref index or materialized row catalog.
@@ -1148,7 +1480,8 @@ impl RowlessRevisionCandidate {
             let local = ids.local(entity).ok_or_else(|| invalid.clone())?;
             refs.visit_relation_consumer_positions1055(local, |relation, rank| {
                 affected.push((relation, rank));
-            }).ok_or_else(|| invalid.clone())?;
+            })
+            .ok_or_else(|| invalid.clone())?;
         }
         affected.sort_unstable();
         affected.dedup();
@@ -1169,18 +1502,26 @@ impl RowlessRevisionCandidate {
                 }).map_err(|_| invalid.clone())?;
             }
         }
-        let field_phase = cfmd_allocator::AllocationPhase::start("membership1062_sparse_field_validation");
+        let field_phase =
+            cfmd_allocator::AllocationPhase::start("membership1062_sparse_field_validation");
         // Source checkpoint has zero VMF, schema/registry authority is pinned,
         // and unchanged field constraints. Changed values, surviving field
         // owners losing membership and consumers of lost extents invalidate
         // the local field proof. Entity-level constraints are checked below.
         let mut field_coordinates = Vec::new_in(cfmd_allocator::MetadataAllocation);
-        view.fields.visit_exact_changes(source.fields, |coordinate, current, _| {
-            if current.is_some() { field_coordinates.push(*coordinate); }
-        });
+        view.fields
+            .visit_exact_changes(source.fields, |coordinate, current, _| {
+                if current.is_some() {
+                    field_coordinates.push(*coordinate);
+                }
+            });
         for entity in losses {
             let local = ids.local(entity).ok_or_else(|| invalid.clone())?;
-            field_coordinates.extend(view.fields.owner_field_ids1062(entity).map(|&field| (field, entity)));
+            field_coordinates.extend(
+                view.fields
+                    .owner_field_ids1062(entity)
+                    .map(|&field| (field, entity)),
+            );
             field_coordinates.extend(refs.field_consumer_coordinates1062(local).copied());
         }
         field_coordinates.sort_unstable();
@@ -1188,15 +1529,28 @@ impl RowlessRevisionCandidate {
         if !field_coordinates.is_empty() {
             let rules = kernel_validation::CompiledRulePlan::compile(context);
             for (field, entity) in field_coordinates {
-                let value = view.fields.get(&(field, entity)).ok_or_else(|| invalid.clone())?;
+                let value = view
+                    .fields
+                    .get(&(field, entity))
+                    .ok_or_else(|| invalid.clone())?;
                 kernel_validation::validate_checkpoint_field_with_extents1062(
                     context, registry, &extents, &rules, field, entity, value,
-                ).map_err(RevisionError::InvalidTypedModel)?;
-                registry.validate_values(context, std::iter::once(value))
-                    .map_err(|err| RevisionError::InvalidTypedModel(ValidationError::Semantic(err)))?;
+                )
+                .map_err(RevisionError::InvalidTypedModel)?;
+                registry
+                    .validate_values(context, std::iter::once(value))
+                    .map_err(|err| {
+                        RevisionError::InvalidTypedModel(ValidationError::Semantic(err))
+                    })?;
                 if !kernel_validation::checkpoint_value_has_zero_live_ref_measure1055(
-                    value, &kernel_validation::DynamicViolationLocation::Field { field, entity }, &extents,
-                ).map_err(RevisionError::InvalidTypedModel)? { return Err(invalid.clone()); }
+                    value,
+                    &kernel_validation::DynamicViolationLocation::Field { field, entity },
+                    &extents,
+                )
+                .map_err(RevisionError::InvalidTypedModel)?
+                {
+                    return Err(invalid.clone());
+                }
             }
         }
         drop(field_phase);
@@ -1205,52 +1559,81 @@ impl RowlessRevisionCandidate {
         // of required-field and same-entity rules. The migration branch
         // can skip this only for identical source/target constraints.
         // Transformed field successors independently validate target contracts.
-        if validate_entity_contracts && (context.schema.capabilities().next().is_some()
-            || context.schema.all_entity_rules().next().is_some()) {
+        if validate_entity_contracts
+            && (context.schema.capabilities().next().is_some()
+                || context.schema.all_entity_rules().next().is_some())
+        {
             let _phase = cfmd_allocator::AllocationPhase::start("ingress_i0004_entity_contracts");
             let mut affected = Vec::new_in(cfmd_allocator::MetadataAllocation);
             affected.extend(entity_changes.iter().map(|(entity, _)| *entity));
             affected.extend(membership_changes.iter().map(|(_, entity)| *entity));
-            view.fields.visit_exact_changes(source.fields, |(_, entity), _, _| affected.push(*entity));
+            view.fields
+                .visit_exact_changes(source.fields, |(_, entity), _, _| affected.push(*entity));
             affected.sort_unstable();
             affected.dedup();
             if !affected.is_empty() {
                 let rules = kernel_validation::CompiledRulePlan::compile(context);
                 kernel_validation::validate_changed_entity_contracts_i0004(
                     context, registry, view, &extents, &rules, &affected,
-                ).map_err(RevisionError::InvalidTypedModel)?;
+                )
+                .map_err(RevisionError::InvalidTypedModel)?;
             }
         }
         let witnesses = if let Some(source) = relation_source {
             self.advance_rowless_rule_witnesses1099(registry, changes, source)?
         } else {
-            ModelRuleWitnessState::build_from_source(context, registry, target)
-                .map_err(|_| RevisionError::InvalidTypedModel(ValidationError::ModelRuleEvaluation))?
+            ModelRuleWitnessState::build_from_source(context, registry, target).map_err(|_| {
+                RevisionError::InvalidTypedModel(ValidationError::ModelRuleEvaluation)
+            })?
         };
         for rule_index in 0..witnesses.len() {
             if !witnesses.is_satisfied(context, rule_index).map_err(|_| {
                 RevisionError::InvalidTypedModel(ValidationError::ModelRuleEvaluation)
-            })? { return Err(RevisionError::InvalidTypedModel(ValidationError::ModelRuleViolation { rule_index })); }
+            })? {
+                return Err(RevisionError::InvalidTypedModel(
+                    ValidationError::ModelRuleViolation { rule_index },
+                ));
+            }
         }
         if std::env::var_os("CFMD_B1051_AUDIT_VMF").is_some() {
-            let full = Self::build_checkpoint_from_admitted_source(id, context, registry, target_state.clone(), target)?;
+            let full = Self::build_checkpoint_from_admitted_source(
+                id,
+                context,
+                registry,
+                target_state.clone(),
+                target,
+            )?;
             if !extents.equivalent_memberships1052(&full.dense_basis.type_extents)
                 || lifecycle.live_entities() != full.dense_basis.lifecycle.live_entities()
                 || witnesses != full.model_rule_witnesses
                 || (0..ids.len()).any(|index| {
                     let entity = ids.external_at(index).expect("dense coordinate");
                     let actual = ids.local(entity).and_then(|local| refs.consumers(local));
-                    let expected = full.dense_basis.entities.local(entity)
+                    let expected = full
+                        .dense_basis
+                        .entities
+                        .local(entity)
                         .and_then(|local| full.live_ref_sensitivity.consumers(local));
                     actual != expected
-                }) { return Err(invalid); }
+                })
+            {
+                return Err(invalid);
+            }
         }
         Ok(Some(Self {
             id,
-            schema_binding: SchemaBinding::certify_source_or_new(Some(&self.schema_binding), context, registry)
-                .map_err(RevisionError::from_schema_authority_error)?,
+            schema_binding: SchemaBinding::certify_source_or_new(
+                Some(&self.schema_binding),
+                context,
+                registry,
+            )
+            .map_err(RevisionError::from_schema_authority_error)?,
             non_relation_state: target_state.clone(),
-            dense_basis: Arc::new(RevisionDenseBasis { entities: ids, lifecycle, type_extents: extents }),
+            dense_basis: Arc::new(RevisionDenseBasis {
+                entities: ids,
+                lifecycle,
+                type_extents: extents,
+            }),
             live_ref_sensitivity: refs,
             model_rule_witnesses: witnesses,
             relation_only_provenance: RelationOnlyProvenance::root(),
@@ -1275,12 +1658,17 @@ impl RowlessRevisionCandidate {
 
     /// Join independently admitted but exactly equal checkpoint schema owners.
     /// The semantic state is unchanged; registry validation is never bypassed.
-    pub fn bind_equal_schema1076(&mut self, binding: &SchemaBinding, registry: &SemanticRegistry) -> Result<(), RevisionError> {
+    pub fn bind_equal_schema1076(
+        &mut self,
+        binding: &SchemaBinding,
+        registry: &SemanticRegistry,
+    ) -> Result<(), RevisionError> {
         if binding.context() != self.semantic_context() {
             return Err(RevisionError::InvalidRelationOnlyTransition);
         }
-        self.schema_binding = SchemaBinding::certify_source_or_new(Some(binding), self.semantic_context(), registry)
-            .map_err(RevisionError::from_schema_authority_error)?;
+        self.schema_binding =
+            SchemaBinding::certify_source_or_new(Some(binding), self.semantic_context(), registry)
+                .map_err(RevisionError::from_schema_authority_error)?;
         Ok(())
     }
 
@@ -1294,8 +1682,12 @@ impl RowlessRevisionCandidate {
         self.non_relation_state.clone()
     }
 
-    pub fn bind_native_reference_orders1117(&mut self, source: &impl RelationRuleSource) -> Result<(), RevisionError> {
-        self.live_ref_sensitivity.bind_native_orders1117(|relation| source.pin_native_order1117(relation))
+    pub fn bind_native_reference_orders1117(
+        &mut self,
+        source: &impl RelationRuleSource,
+    ) -> Result<(), RevisionError> {
+        self.live_ref_sensitivity
+            .bind_native_orders1117(|relation| source.pin_native_order1117(relation))
             .ok_or(RevisionError::InvalidRelationOnlyTransition)
     }
 
@@ -1308,7 +1700,8 @@ impl RowlessRevisionCandidate {
             && self.non_relation_state == full.state.clone_non_relation_state()
             && self.dense_basis == full.dense_basis
             && self.live_ref_sensitivity.observationally_equivalent832(
-                &full.live_ref_sensitivity, &self.dense_basis.entities,
+                &full.live_ref_sensitivity,
+                &self.dense_basis.entities,
             )
             && self.model_rule_witnesses == full.model_rule_witnesses
             && self.relation_only_provenance == full.relation_only_provenance
@@ -1343,7 +1736,9 @@ impl RowlessRevisionCandidate {
     }
 
     #[must_use]
-    pub fn dense_lifecycle1119(&self) -> &DenseLifecycleProjection { &self.dense_basis.lifecycle }
+    pub fn dense_lifecycle1119(&self) -> &DenseLifecycleProjection {
+        &self.dense_basis.lifecycle
+    }
 
     #[must_use]
     pub fn dense_entity_ids(&self) -> Arc<DenseEntityIds> {
@@ -1602,7 +1997,9 @@ struct ObjectCarrierCertificate543 {
 }
 
 impl ObjectCarrierCertificate543 {
-    pub fn successor_witnesses(&self) -> &BTreeMap<kernel_types::SemanticId, kernel_query::RelationBaseWitness> {
+    pub fn successor_witnesses(
+        &self,
+    ) -> &BTreeMap<kernel_types::SemanticId, kernel_query::RelationBaseWitness> {
         &self.successor_witnesses
     }
 
@@ -1618,8 +2015,17 @@ impl ObjectCarrierCertificate543 {
         removed_positions: &BTreeMap<kernel_types::SemanticId, Vec<usize>>,
         source_witnesses: &BTreeMap<kernel_types::SemanticId, &kernel_query::RelationBaseWitness>,
     ) -> Result<(Revision, Option<CertifiedMixedTransitionProof>), RevisionError> {
-        let Self { source_revision, source_identity, carrier_effect, deltas, source_advances, .. } = self;
-        if source_revision != source.id || !Arc::ptr_eq(&source_identity, &source.relation_only_provenance.identity) {
+        let Self {
+            source_revision,
+            source_identity,
+            carrier_effect,
+            deltas,
+            source_advances,
+            ..
+        } = self;
+        if source_revision != source.id
+            || !Arc::ptr_eq(&source_identity, &source.relation_only_provenance.identity)
+        {
             return Err(RevisionError::InvalidRelationOnlyTransition);
         }
         let deletion_only = !removed_memberships.is_empty()
@@ -1627,21 +2033,36 @@ impl ObjectCarrierCertificate543 {
         if deletion_only {
             if let Some(effect) = carrier_effect {
                 let (revision, proof) = Revision::build_exact_object_delete_successor(
-                    target_revision, source, registry, state, removed_memberships,
-                    &deltas, removed_positions, effect,
+                    target_revision,
+                    source,
+                    registry,
+                    state,
+                    removed_memberships,
+                    &deltas,
+                    removed_positions,
+                    effect,
                 )?;
                 return Ok((revision, Some(proof.with_source_advances(source_advances))));
             }
         }
 
         let fast = Revision::build_certified_scalar_mixed_successor(
-            target_revision, source, registry, &state, &deltas,
-            source_witnesses, &source_advances,
+            target_revision,
+            source,
+            registry,
+            &state,
+            &deltas,
+            source_witnesses,
+            &source_advances,
         )?;
         let fast = fast.and_then(|revision| {
             let proof = CertifiedMixedTransitionProof::from_validated_scalar_mixed_successor(
-                source, &revision, &deltas, carrier_effect.as_ref()?.clone(),
-                source_witnesses, &source_advances,
+                source,
+                &revision,
+                &deltas,
+                carrier_effect.as_ref()?.clone(),
+                source_witnesses,
+                &source_advances,
             )?;
             Some((revision, proof))
         });
@@ -1650,7 +2071,11 @@ impl ObjectCarrierCertificate543 {
         } else {
             (
                 Revision::build_monotone_object_successor_with_source_witnesses(
-                    target_revision, source, registry, state, source_witnesses,
+                    target_revision,
+                    source,
+                    registry,
+                    state,
+                    source_witnesses,
                 )?,
                 None,
             )
@@ -1662,7 +2087,10 @@ impl ObjectCarrierCertificate543 {
                 )
             })
         });
-        Ok((revision, proof.map(|proof| proof.with_source_advances(source_advances))))
+        Ok((
+            revision,
+            proof.map(|proof| proof.with_source_advances(source_advances)),
+        ))
     }
 }
 
@@ -1683,18 +2111,28 @@ impl Revision {
                 return Err(RevisionError::InvalidRelationOnlyTransition);
             }
             let next = candidate.stage_relation_delta_carriers_with_receipt(
-                change.relation, target_revision, change.delta, change.witness, registry,
+                change.relation,
+                target_revision,
+                change.delta,
+                change.witness,
+                registry,
             )?;
             successor_witnesses.insert(change.relation, next.successor().clone());
             source_advances.insert(change.relation, next);
             deltas.insert(change.relation, change.delta.clone());
         }
         let (state, carrier_effect) = candidate.into_state_and_carrier_effect(target_revision)?;
-        Ok((state, ObjectCarrierCertificate543 {
-            source_revision: self.id,
-            source_identity: Arc::clone(&self.relation_only_provenance.identity),
-            carrier_effect, deltas, source_advances, successor_witnesses,
-        }))
+        Ok((
+            state,
+            ObjectCarrierCertificate543 {
+                source_revision: self.id,
+                source_identity: Arc::clone(&self.relation_only_provenance.identity),
+                carrier_effect,
+                deltas,
+                source_advances,
+                successor_witnesses,
+            },
+        ))
     }
 
     /// Derives the exact object successor from certified relation witnesses and
@@ -1710,9 +2148,12 @@ impl Revision {
         owned_target_constraints: &[(kernel_types::SemanticId, kernel_types::EntityId)],
         project: impl FnOnce(kernel_model::ModelNonRelationMut<'_>) -> Result<(), RevisionError>,
     ) -> Result<(Self, Option<CertifiedMixedTransitionProof>), RevisionError> {
-        let (mut state, certificate) = self.stage_object_carriers539(target_revision, registry, changes)?;
+        let (mut state, certificate) =
+            self.stage_object_carriers539(target_revision, registry, changes)?;
         for &(relation, target) in owned_target_constraints {
-            let witness = certificate.successor_witnesses.get(&relation)
+            let witness = certificate
+                .successor_witnesses
+                .get(&relation)
                 .or_else(|| source_witnesses.get(&relation).copied())
                 .ok_or(RevisionError::InvalidRelationOnlyTransition)?;
             if witness.historical_entity_occurrence_count(1, target) != 0 {
@@ -1721,20 +2162,32 @@ impl Revision {
         }
         let mut removed_positions = BTreeMap::<kernel_types::SemanticId, Vec<usize>>::new();
         if !removed_memberships.is_empty()
-            && certificate.deltas.values().all(|delta| delta.inserted.is_empty())
+            && certificate
+                .deltas
+                .values()
+                .all(|delta| delta.inserted.is_empty())
         {
             if let Some(effect) = certificate.carrier_effect.as_ref() {
                 for mutation in effect.mutations() {
-                    let Some(source) = mutation.source() else { continue; };
-                    let kernel_model::CarrierOwner::Relation(relation) = source.owner else { continue; };
+                    let Some(source) = mutation.source() else {
+                        continue;
+                    };
+                    let kernel_model::CarrierOwner::Relation(relation) = source.owner else {
+                        continue;
+                    };
                     if source.revision != self.id {
                         return Err(RevisionError::InvalidRelationOnlyTransition);
                     }
-                    let witness = source_witnesses.get(&relation)
+                    let witness = source_witnesses
+                        .get(&relation)
                         .ok_or(RevisionError::InvalidRelationOnlyTransition)?;
-                    let position = witness.logical_position_of_handle(source.occurrence)
+                    let position = witness
+                        .logical_position_of_handle(source.occurrence)
                         .ok_or(RevisionError::InvalidRelationOnlyTransition)?;
-                    removed_positions.entry(relation).or_default().push(position);
+                    removed_positions
+                        .entry(relation)
+                        .or_default()
+                        .push(position);
                 }
                 for positions in removed_positions.values_mut() {
                     positions.sort_unstable();
@@ -1744,8 +2197,13 @@ impl Revision {
         }
         project(state.non_relation_mut())?;
         certificate.into_successor(
-            state, target_revision, self, registry, removed_memberships,
-            &removed_positions, source_witnesses,
+            state,
+            target_revision,
+            self,
+            registry,
+            removed_memberships,
+            &removed_positions,
+            source_witnesses,
         )
     }
 }
@@ -4448,10 +4906,23 @@ mod tests {
         for entities in 0..16 {
             for roots in 0..16 {
                 let mut state = DatabaseState::default();
-                state.lifecycle.entities.extend((0..4).filter(|i| entities & (1 << i) != 0).map(|i| EntityId::new(i as u128 + 1)));
-                state.lifecycle.roots.extend((0..4).filter(|i| roots & (1 << i) != 0).map(|i| EntityId::new(i as u128 + 1)));
+                state.lifecycle.entities.extend(
+                    (0..4)
+                        .filter(|i| entities & (1 << i) != 0)
+                        .map(|i| EntityId::new(i as u128 + 1)),
+                );
+                state.lifecycle.roots.extend(
+                    (0..4)
+                        .filter(|i| roots & (1 << i) != 0)
+                        .map(|i| EntityId::new(i as u128 + 1)),
+                );
                 let expected = *state.lifecycle == state.lifecycle.normalize();
-                let actual = RowlessRevisionCandidate::validate_checkpoint_nonrelation_basis1055(&context, &registry, state.non_relation_view()).is_ok();
+                let actual = RowlessRevisionCandidate::validate_checkpoint_nonrelation_basis1055(
+                    &context,
+                    &registry,
+                    state.non_relation_view(),
+                )
+                .is_ok();
                 assert_eq!(actual, expected, "entities={entities}, roots={roots}");
             }
         }
@@ -4465,7 +4936,9 @@ mod tests {
         context.schema.include(kind, parent).unwrap();
         let state = |mask: usize, shared: bool| {
             let mut s = DatabaseState::default();
-            let ids = (0..4).filter(|i| mask & (1 << i) != 0).map(|i| EntityId::new(i as u128 + 1));
+            let ids = (0..4)
+                .filter(|i| mask & (1 << i) != 0)
+                .map(|i| EntityId::new(i as u128 + 1));
             s.lifecycle.entities.extend(ids);
             if shared {
                 s.lifecycle.roots = s.lifecycle.entities.clone();
@@ -4473,7 +4946,9 @@ mod tests {
             } else {
                 let snapshot = s.lifecycle.entities.clone();
                 s.lifecycle.roots.extend(snapshot.iter().copied());
-                s.model.carriers.insert(kind, s.lifecycle.entities.iter().copied().collect());
+                s.model
+                    .carriers
+                    .insert(kind, s.lifecycle.entities.iter().copied().collect());
             }
             s
         };
@@ -4481,26 +4956,62 @@ mod tests {
             for source_shared in [true, false] {
                 let original = state(before, source_shared);
                 let source = RowlessRevisionCandidate::build_checkpoint_from_admitted_source(
-                    RevisionId::new(1), &context, &registry, original.clone_non_relation_state(), &original,
-                ).unwrap();
+                    RevisionId::new(1),
+                    &context,
+                    &registry,
+                    original.clone_non_relation_state(),
+                    &original,
+                )
+                .unwrap();
                 for after in 0..16 {
                     for target_shared in [true, false] {
                         let target = state(after, target_shared);
-                        let basis = source.derive_flat_membership_basis1057(target.non_relation_view(), cfmd_allocator::HistoryScratchAllocation)
-                            .unwrap().unwrap();
-                        let full = RowlessRevisionCandidate::validate_checkpoint_nonrelation_basis1055(
-                            &context, &registry, target.non_relation_view()).unwrap();
+                        let basis = source
+                            .derive_flat_membership_basis1057(
+                                target.non_relation_view(),
+                                cfmd_allocator::HistoryScratchAllocation,
+                            )
+                            .unwrap()
+                            .unwrap();
+                        let full =
+                            RowlessRevisionCandidate::validate_checkpoint_nonrelation_basis1055(
+                                &context,
+                                &registry,
+                                target.non_relation_view(),
+                            )
+                            .unwrap();
                         assert!(basis.extents.equivalent_memberships1052(&full.1));
-                        let changes: Vec<_> = (0..4).filter(|i| (before ^ after) & (1 << i) != 0)
-                            .map(|i| (EntityId::new(i as u128 + 1), after & (1 << i) != 0)).collect();
+                        let changes: Vec<_> = (0..4)
+                            .filter(|i| (before ^ after) & (1 << i) != 0)
+                            .map(|i| (EntityId::new(i as u128 + 1), after & (1 << i) != 0))
+                            .collect();
                         assert_eq!(basis.entity_changes.as_slice(), changes);
                         assert_eq!(basis.memberships_changed(), before != after);
                         let mut invalid = target.clone();
                         invalid.lifecycle.roots.insert(EntityId::new(99));
-                        assert!(source.derive_flat_membership_basis1057(invalid.non_relation_view(), cfmd_allocator::HistoryScratchAllocation).is_err());
+                        assert!(
+                            source
+                                .derive_flat_membership_basis1057(
+                                    invalid.non_relation_view(),
+                                    cfmd_allocator::HistoryScratchAllocation
+                                )
+                                .is_err()
+                        );
                         let mut invalid = target.clone();
-                        invalid.model.carriers.get_mut(&kind).unwrap().insert(EntityId::new(99));
-                        assert!(source.derive_flat_membership_basis1057(invalid.non_relation_view(), cfmd_allocator::HistoryScratchAllocation).is_err());
+                        invalid
+                            .model
+                            .carriers
+                            .get_mut(&kind)
+                            .unwrap()
+                            .insert(EntityId::new(99));
+                        assert!(
+                            source
+                                .derive_flat_membership_basis1057(
+                                    invalid.non_relation_view(),
+                                    cfmd_allocator::HistoryScratchAllocation
+                                )
+                                .is_err()
+                        );
                     }
                 }
             }
@@ -4509,28 +5020,61 @@ mod tests {
 
     #[test]
     fn cont1052_flat_mixed_retirement_resurrection_and_overlapping_subtypes() {
-        let (left, right, parent, relation, eq) = (SemanticId::new(105201), SemanticId::new(105202),
-            SemanticId::new(105203), SemanticId::new(105204), SemanticId::new(105205));
+        let (left, right, parent, relation, eq) = (
+            SemanticId::new(105201),
+            SemanticId::new(105202),
+            SemanticId::new(105203),
+            SemanticId::new(105204),
+            SemanticId::new(105205),
+        );
         let (a, b, c) = (EntityId::new(30), EntityId::new(40), EntityId::new(10));
         let mut context = empty_context();
         let mut registry = SemanticRegistry::default();
         context.schema.include(left, parent).unwrap();
         context.schema.include(right, parent).unwrap();
-        context.environment.pin_module(eq, registry.install_equivalence(EquivalenceModule::LiveEntityIdExact(parent)));
-        context.schema.define_relation(kernel_schema::RelationDef {
-            id: relation, columns: vec![TypeExpr::Scalar(ScalarType::LiveEntityRef(parent))],
-            semantics: RelationSemantics::Bag { column_equivalences: vec![eq] },
-        }).unwrap();
-        let row = |id| vec![Value::LiveEntityRef { entity_type: parent, id }];
+        context.environment.pin_module(
+            eq,
+            registry.install_equivalence(EquivalenceModule::LiveEntityIdExact(parent)),
+        );
+        context
+            .schema
+            .define_relation(kernel_schema::RelationDef {
+                id: relation,
+                columns: vec![TypeExpr::Scalar(ScalarType::LiveEntityRef(parent))],
+                semantics: RelationSemantics::Bag {
+                    column_equivalences: vec![eq],
+                },
+            })
+            .unwrap();
+        let row = |id| {
+            vec![Value::LiveEntityRef {
+                entity_type: parent,
+                id,
+            }]
+        };
         let mut original = DatabaseState::default();
-        original.lifecycle.entities.extend([a,b]);
-        original.lifecycle.roots.extend([a,b]);
-        original.model.carriers.insert(left, [a,b].into_iter().collect());
-        original.model.carriers.insert(right, [a].into_iter().collect());
-        original.model.relations.insert(relation, vec![row(a),row(b),row(a)]);
+        original.lifecycle.entities.extend([a, b]);
+        original.lifecycle.roots.extend([a, b]);
+        original
+            .model
+            .carriers
+            .insert(left, [a, b].into_iter().collect());
+        original
+            .model
+            .carriers
+            .insert(right, [a].into_iter().collect());
+        original
+            .model
+            .relations
+            .insert(relation, vec![row(a), row(b), row(a)]);
         let source = RowlessRevisionCandidate::build_checkpoint_from_admitted_source(
-            RevisionId::new(1), &context, &registry, original.clone_non_relation_state(), &original,
-        ).unwrap();
+            RevisionId::new(1),
+            &context,
+            &registry,
+            original.clone_non_relation_state(),
+            &original,
+        )
+        .unwrap();
         let old_a = source.dense_entity_ids().local(a).unwrap();
         let old_b = source.dense_entity_ids().local(b).unwrap();
         let mut target = original.clone();
@@ -4538,203 +5082,559 @@ mod tests {
         target.lifecycle.roots.remove(&a);
         target.model.carriers.get_mut(&left).unwrap().remove(&a);
         target.model.carriers.get_mut(&right).unwrap().remove(&a);
-        assert!(source.derive_flat_mixed_successor1052(RevisionId::new(2), &registry,
-            &target.clone_non_relation_state(), &[], &target).is_err());
+        assert!(
+            source
+                .derive_flat_mixed_successor1052(
+                    RevisionId::new(2),
+                    &registry,
+                    &target.clone_non_relation_state(),
+                    &[],
+                    &target
+                )
+                .is_err()
+        );
         target.model.relations.insert(relation, vec![row(b)]);
-        let next = source.derive_flat_mixed_successor1052(RevisionId::new(2), &registry,
-            &target.clone_non_relation_state(), &[RowlessRelationChange1052 { relation, removed_positions: &[0,2], inserted: &[], inserted_handles: &[], replacements: &[], footprint: RelationMutationFootprint::full() }], &target)
-            .unwrap().unwrap();
+        let next = source
+            .derive_flat_mixed_successor1052(
+                RevisionId::new(2),
+                &registry,
+                &target.clone_non_relation_state(),
+                &[RowlessRelationChange1052 {
+                    relation,
+                    removed_positions: &[0, 2],
+                    inserted: &[],
+                    inserted_handles: &[],
+                    replacements: &[],
+                    footprint: RelationMutationFootprint::full(),
+                }],
+                &target,
+            )
+            .unwrap()
+            .unwrap();
         assert_eq!(next.dense_entity_ids().local(a), Some(old_a));
         assert_eq!(next.dense_entity_ids().local(b), Some(old_b));
-        for kind in [left,right,parent] { assert!(!next.dense_type_extents().contains(a,kind)); }
-        assert!(next.dense_type_extents().contains(b,parent));
-        assert!(source.dense_type_extents().contains(a,parent));
+        for kind in [left, right, parent] {
+            assert!(!next.dense_type_extents().contains(a, kind));
+        }
+        assert!(next.dense_type_extents().contains(b, parent));
+        assert!(source.dense_type_extents().contains(a, parent));
         assert!(next.live_ref_sensitivity().consumers(old_a).is_none());
         let mut invalid = target.clone();
         invalid.model.carriers.get_mut(&left).unwrap().insert(a);
-        assert!(next.derive_flat_mixed_successor1052(RevisionId::new(3), &registry,
-            &invalid.clone_non_relation_state(), &[], &invalid).is_err());
-        target.lifecycle.entities.extend([a,c]);
-        target.lifecycle.roots.extend([a,c]);
-        target.model.carriers.get_mut(&left).unwrap().extend([a,c]);
+        assert!(
+            next.derive_flat_mixed_successor1052(
+                RevisionId::new(3),
+                &registry,
+                &invalid.clone_non_relation_state(),
+                &[],
+                &invalid
+            )
+            .is_err()
+        );
+        target.lifecycle.entities.extend([a, c]);
+        target.lifecycle.roots.extend([a, c]);
+        target.model.carriers.get_mut(&left).unwrap().extend([a, c]);
         target.model.carriers.get_mut(&right).unwrap().insert(a);
-        let inserted = vec![row(a),row(c),row(a)];
-        target.model.relations.insert(relation, vec![row(b),row(a),row(c),row(a)]);
-        let restored = next.derive_flat_mixed_successor1052(RevisionId::new(3), &registry,
-            &target.clone_non_relation_state(), &[RowlessRelationChange1052 { relation, removed_positions: &[], inserted: &inserted, inserted_handles: &[], replacements: &[], footprint: RelationMutationFootprint::full() }], &target)
-            .unwrap().unwrap();
+        let inserted = vec![row(a), row(c), row(a)];
+        target
+            .model
+            .relations
+            .insert(relation, vec![row(b), row(a), row(c), row(a)]);
+        let restored = next
+            .derive_flat_mixed_successor1052(
+                RevisionId::new(3),
+                &registry,
+                &target.clone_non_relation_state(),
+                &[RowlessRelationChange1052 {
+                    relation,
+                    removed_positions: &[],
+                    inserted: &inserted,
+                    inserted_handles: &[],
+                    replacements: &[],
+                    footprint: RelationMutationFootprint::full(),
+                }],
+                &target,
+            )
+            .unwrap()
+            .unwrap();
         assert_eq!(restored.dense_entity_ids().local(a), Some(old_a));
         assert_eq!(restored.dense_entity_ids().local(b), Some(old_b));
         assert_eq!(restored.dense_entity_ids().local(c).unwrap().index(), 2);
-        assert_eq!(restored.live_ref_sensitivity().consumers(old_a).unwrap().relation_rows()[&relation], BTreeSet::from([1,3]));
+        assert_eq!(
+            restored
+                .live_ref_sensitivity()
+                .consumers(old_a)
+                .unwrap()
+                .relation_rows()[&relation],
+            BTreeSet::from([1, 3])
+        );
         let full = RowlessRevisionCandidate::build_checkpoint_from_admitted_source(
-            RevisionId::new(3), &context, &registry, target.clone_non_relation_state(), &target,
-        ).unwrap();
-        assert!(restored.dense_type_extents().equivalent_memberships1052(full.dense_type_extents()));
-        assert_eq!(restored.dense_basis.lifecycle.live_entities(), full.dense_basis.lifecycle.live_entities());
+            RevisionId::new(3),
+            &context,
+            &registry,
+            target.clone_non_relation_state(),
+            &target,
+        )
+        .unwrap();
+        assert!(
+            restored
+                .dense_type_extents()
+                .equivalent_memberships1052(full.dense_type_extents())
+        );
+        assert_eq!(
+            restored.dense_basis.lifecycle.live_entities(),
+            full.dense_basis.lifecycle.live_entities()
+        );
         // Update the first surviving Bag occurrence without moving it to the tail.
         let mut replacement_target = target.clone();
         replacement_target.lifecycle.entities.remove(&b);
         replacement_target.lifecycle.roots.remove(&b);
-        replacement_target.model.carriers.get_mut(&left).unwrap().remove(&b);
-        replacement_target.model.relations.insert(relation, vec![row(c),row(a),row(c),row(a)]);
+        replacement_target
+            .model
+            .carriers
+            .get_mut(&left)
+            .unwrap()
+            .remove(&b);
+        replacement_target
+            .model
+            .relations
+            .insert(relation, vec![row(c), row(a), row(c), row(a)]);
         let updates = vec![row(c)];
-        let replaced = restored.derive_flat_mixed_successor1052(RevisionId::new(4), &registry,
-            &replacement_target.clone_non_relation_state(), &[RowlessRelationChange1052 {
-                relation, removed_positions: &[0], inserted: &updates, inserted_handles: &[], replacements: &[(0,0)],
-                footprint: RelationMutationFootprint::full(),
-            }], &replacement_target).unwrap().unwrap();
+        let replaced = restored
+            .derive_flat_mixed_successor1052(
+                RevisionId::new(4),
+                &registry,
+                &replacement_target.clone_non_relation_state(),
+                &[RowlessRelationChange1052 {
+                    relation,
+                    removed_positions: &[0],
+                    inserted: &updates,
+                    inserted_handles: &[],
+                    replacements: &[(0, 0)],
+                    footprint: RelationMutationFootprint::full(),
+                }],
+                &replacement_target,
+            )
+            .unwrap()
+            .unwrap();
         let local_c = replaced.dense_entity_ids().local(c).unwrap();
-        assert_eq!(replaced.live_ref_sensitivity().consumers(local_c).unwrap().relation_rows()[&relation], BTreeSet::from([0,2]));
+        assert_eq!(
+            replaced
+                .live_ref_sensitivity()
+                .consumers(local_c)
+                .unwrap()
+                .relation_rows()[&relation],
+            BTreeSet::from([0, 2])
+        );
         assert!(replaced.live_ref_sensitivity().consumers(old_b).is_none());
         replacement_target.lifecycle.entities.remove(&c);
         replacement_target.lifecycle.roots.remove(&c);
-        replacement_target.model.carriers.get_mut(&left).unwrap().remove(&c);
-        replacement_target.model.relations.insert(relation, vec![row(a),row(a)]);
-        let removed = replaced.derive_flat_mixed_successor1052(RevisionId::new(5), &registry,
-            &replacement_target.clone_non_relation_state(), &[RowlessRelationChange1052 {
-                relation, removed_positions: &[0,2], inserted: &[], inserted_handles: &[], replacements: &[],
-                footprint: RelationMutationFootprint::full(),
-            }], &replacement_target).unwrap().unwrap();
+        replacement_target
+            .model
+            .carriers
+            .get_mut(&left)
+            .unwrap()
+            .remove(&c);
+        replacement_target
+            .model
+            .relations
+            .insert(relation, vec![row(a), row(a)]);
+        let removed = replaced
+            .derive_flat_mixed_successor1052(
+                RevisionId::new(5),
+                &registry,
+                &replacement_target.clone_non_relation_state(),
+                &[RowlessRelationChange1052 {
+                    relation,
+                    removed_positions: &[0, 2],
+                    inserted: &[],
+                    inserted_handles: &[],
+                    replacements: &[],
+                    footprint: RelationMutationFootprint::full(),
+                }],
+                &replacement_target,
+            )
+            .unwrap()
+            .unwrap();
         assert!(removed.live_ref_sensitivity().consumers(local_c).is_none());
-        assert_eq!(removed.live_ref_sensitivity().consumers(old_a).unwrap().relation_rows()[&relation], BTreeSet::from([0,1]));
+        assert_eq!(
+            removed
+                .live_ref_sensitivity()
+                .consumers(old_a)
+                .unwrap()
+                .relation_rows()[&relation],
+            BTreeSet::from([0, 1])
+        );
         let mut graph = target.clone();
-        graph.lifecycle.insert_keeps_alive(a,b);
-        assert!(restored.derive_flat_mixed_successor1052(RevisionId::new(4), &registry,
-            &graph.clone_non_relation_state(), &[], &graph).unwrap().is_none());
+        graph.lifecycle.insert_keeps_alive(a, b);
+        assert!(
+            restored
+                .derive_flat_mixed_successor1052(
+                    RevisionId::new(4),
+                    &registry,
+                    &graph.clone_non_relation_state(),
+                    &[],
+                    &graph
+                )
+                .unwrap()
+                .is_none()
+        );
         let mut malformed = target.clone();
         malformed.lifecycle.roots.remove(&a);
-        assert!(restored.derive_flat_mixed_successor1052(RevisionId::new(4), &registry,
-            &malformed.clone_non_relation_state(), &[], &malformed).is_err());
+        assert!(
+            restored
+                .derive_flat_mixed_successor1052(
+                    RevisionId::new(4),
+                    &registry,
+                    &malformed.clone_non_relation_state(),
+                    &[],
+                    &malformed
+                )
+                .is_err()
+        );
     }
 
     #[test]
     fn cont1061_flat_fields_preserve_actual_tags_and_reverse_consumers() {
-        let (parent, child, field, scalar) = (SemanticId::new(106101), SemanticId::new(106102),
-            SemanticId::new(106103), SemanticId::new(106104));
+        let (parent, child, field, scalar) = (
+            SemanticId::new(106101),
+            SemanticId::new(106102),
+            SemanticId::new(106103),
+            SemanticId::new(106104),
+        );
         let (a, b, c) = (EntityId::new(11), EntityId::new(22), EntityId::new(7));
         let mut context = empty_context();
         let registry = SemanticRegistry::default();
         context.schema.include(child, parent).unwrap();
-        context.schema.define_field(FieldDef { id: field, owner: parent,
-            value: TypeExpr::Scalar(ScalarType::LiveEntityRef(parent)) }).unwrap();
-        context.schema.define_field(FieldDef { id: scalar, owner: parent,
-            value: TypeExpr::Scalar(ScalarType::I64) }).unwrap();
+        context
+            .schema
+            .define_field(FieldDef {
+                id: field,
+                owner: parent,
+                value: TypeExpr::Scalar(ScalarType::LiveEntityRef(parent)),
+            })
+            .unwrap();
+        context
+            .schema
+            .define_field(FieldDef {
+                id: scalar,
+                owner: parent,
+                value: TypeExpr::Scalar(ScalarType::I64),
+            })
+            .unwrap();
         let mut source_state = DatabaseState::default();
-        source_state.lifecycle.entities.extend([a,b]);
-        source_state.lifecycle.roots.extend([a,b]);
-        source_state.model.carriers.insert(parent, [a,b].into_iter().collect());
-        source_state.model.carriers.insert(child, [b].into_iter().collect());
-        source_state.model.fields.insert((field,a), Value::LiveEntityRef { entity_type: child, id:b });
-        source_state.model.fields.insert((scalar,a), Value::I64(1));
+        source_state.lifecycle.entities.extend([a, b]);
+        source_state.lifecycle.roots.extend([a, b]);
+        source_state
+            .model
+            .carriers
+            .insert(parent, [a, b].into_iter().collect());
+        source_state
+            .model
+            .carriers
+            .insert(child, [b].into_iter().collect());
+        source_state.model.fields.insert(
+            (field, a),
+            Value::LiveEntityRef {
+                entity_type: child,
+                id: b,
+            },
+        );
+        source_state.model.fields.insert((scalar, a), Value::I64(1));
         let source = RowlessRevisionCandidate::build_checkpoint_from_admitted_source(
-            RevisionId::new(1), &context, &registry, source_state.clone_non_relation_state(), &source_state).unwrap();
+            RevisionId::new(1),
+            &context,
+            &registry,
+            source_state.clone_non_relation_state(),
+            &source_state,
+        )
+        .unwrap();
         let mut target = source_state.clone();
         target.model.carriers.get_mut(&child).unwrap().remove(&b);
         // b remains a parent, but its actual child tag has been lost.
-        assert!(source.derive_flat_mixed_successor1052(RevisionId::new(2), &registry,
-            &target.clone_non_relation_state(), &[], &target).is_err());
-        target.lifecycle.entities.insert(c); target.lifecycle.roots.insert(c);
+        assert!(
+            source
+                .derive_flat_mixed_successor1052(
+                    RevisionId::new(2),
+                    &registry,
+                    &target.clone_non_relation_state(),
+                    &[],
+                    &target
+                )
+                .is_err()
+        );
+        target.lifecycle.entities.insert(c);
+        target.lifecycle.roots.insert(c);
         target.model.carriers.get_mut(&parent).unwrap().insert(c);
-        target.model.fields.insert((field,a), Value::LiveEntityRef { entity_type: parent, id:c });
-        target.model.fields.insert((scalar,a), Value::I64(2));
-        target.model.fields.insert((field,c), Value::LiveEntityRef { entity_type: parent, id:a });
-        let next = source.derive_flat_mixed_successor1052(RevisionId::new(2), &registry,
-            &target.clone_non_relation_state(), &[], &target).unwrap().unwrap();
+        target.model.fields.insert(
+            (field, a),
+            Value::LiveEntityRef {
+                entity_type: parent,
+                id: c,
+            },
+        );
+        target.model.fields.insert((scalar, a), Value::I64(2));
+        target.model.fields.insert(
+            (field, c),
+            Value::LiveEntityRef {
+                entity_type: parent,
+                id: a,
+            },
+        );
+        let next = source
+            .derive_flat_mixed_successor1052(
+                RevisionId::new(2),
+                &registry,
+                &target.clone_non_relation_state(),
+                &[],
+                &target,
+            )
+            .unwrap()
+            .unwrap();
         let rebuilt = RowlessRevisionCandidate::build_checkpoint_from_admitted_source(
-            RevisionId::new(2), &context, &registry, target.clone_non_relation_state(), &target).unwrap();
-        assert!(next.dense_type_extents().equivalent_memberships1052(rebuilt.dense_type_extents()));
-        for entity in [a,b,c] {
-            assert_eq!(next.live_ref_sensitivity().consumers(next.dense_entity_ids().local(entity).unwrap()),
-                rebuilt.live_ref_sensitivity().consumers(rebuilt.dense_entity_ids().local(entity).unwrap()));
+            RevisionId::new(2),
+            &context,
+            &registry,
+            target.clone_non_relation_state(),
+            &target,
+        )
+        .unwrap();
+        assert!(
+            next.dense_type_extents()
+                .equivalent_memberships1052(rebuilt.dense_type_extents())
+        );
+        for entity in [a, b, c] {
+            assert_eq!(
+                next.live_ref_sensitivity()
+                    .consumers(next.dense_entity_ids().local(entity).unwrap()),
+                rebuilt
+                    .live_ref_sensitivity()
+                    .consumers(rebuilt.dense_entity_ids().local(entity).unwrap())
+            );
         }
-        assert!(source.live_ref_sensitivity().consumers(source.dense_entity_ids().local(b).unwrap()).is_some());
-        target.lifecycle.entities.remove(&c); target.lifecycle.roots.remove(&c);
+        assert!(
+            source
+                .live_ref_sensitivity()
+                .consumers(source.dense_entity_ids().local(b).unwrap())
+                .is_some()
+        );
+        target.lifecycle.entities.remove(&c);
+        target.lifecycle.roots.remove(&c);
         target.model.carriers.get_mut(&parent).unwrap().remove(&c);
-        assert!(next.derive_flat_mixed_successor1052(RevisionId::new(3), &registry,
-            &target.clone_non_relation_state(), &[], &target).is_err());
-        target.model.fields.remove(&(field,a)); target.model.fields.remove(&(field,c));
-        assert!(next.derive_flat_mixed_successor1052(RevisionId::new(3), &registry,
-            &target.clone_non_relation_state(), &[], &target).unwrap().is_some());
+        assert!(
+            next.derive_flat_mixed_successor1052(
+                RevisionId::new(3),
+                &registry,
+                &target.clone_non_relation_state(),
+                &[],
+                &target
+            )
+            .is_err()
+        );
+        target.model.fields.remove(&(field, a));
+        target.model.fields.remove(&(field, c));
+        assert!(
+            next.derive_flat_mixed_successor1052(
+                RevisionId::new(3),
+                &registry,
+                &target.clone_non_relation_state(),
+                &[],
+                &target
+            )
+            .unwrap()
+            .is_some()
+        );
     }
 
     #[test]
     fn cont1062_sparse_fields_exact_acceptance_against_full_vmf() {
-        let (parent, child, reference, scalar, unknown) = (SemanticId::new(106201), SemanticId::new(106202),
-            SemanticId::new(106203), SemanticId::new(106204), SemanticId::new(106205));
+        let (parent, child, reference, scalar, unknown) = (
+            SemanticId::new(106201),
+            SemanticId::new(106202),
+            SemanticId::new(106203),
+            SemanticId::new(106204),
+            SemanticId::new(106205),
+        );
         let (a, b) = (EntityId::new(11), EntityId::new(22));
         let mut context = empty_context();
         let registry = SemanticRegistry::default();
         context.schema.include(child, parent).unwrap();
-        context.schema.define_field(FieldDef { id: reference, owner: parent,
-            value: TypeExpr::Option(Box::new(TypeExpr::Scalar(ScalarType::LiveEntityRef(parent)))) }).unwrap();
-        context.schema.define_field(FieldDef { id: scalar, owner: child,
-            value: TypeExpr::Scalar(ScalarType::I64) }).unwrap();
-        context.schema.add_field_rule(scalar, kernel_schema::FieldRule::I64Range { min: Some(0), max: Some(9) }).unwrap();
-        let reference_value = |tag, id| Value::Option(Some(kernel_model::PayloadBox::new(Value::LiveEntityRef { entity_type: tag, id })));
+        context
+            .schema
+            .define_field(FieldDef {
+                id: reference,
+                owner: parent,
+                value: TypeExpr::Option(Box::new(TypeExpr::Scalar(ScalarType::LiveEntityRef(
+                    parent,
+                )))),
+            })
+            .unwrap();
+        context
+            .schema
+            .define_field(FieldDef {
+                id: scalar,
+                owner: child,
+                value: TypeExpr::Scalar(ScalarType::I64),
+            })
+            .unwrap();
+        context
+            .schema
+            .add_field_rule(
+                scalar,
+                kernel_schema::FieldRule::I64Range {
+                    min: Some(0),
+                    max: Some(9),
+                },
+            )
+            .unwrap();
+        let reference_value = |tag, id| {
+            Value::Option(Some(kernel_model::PayloadBox::new(Value::LiveEntityRef {
+                entity_type: tag,
+                id,
+            })))
+        };
         let mut base = DatabaseState::default();
-        base.lifecycle.entities.extend([a,b]); base.lifecycle.roots.extend([a,b]);
-        base.model.carriers.insert(parent, [a,b].into_iter().collect());
+        base.lifecycle.entities.extend([a, b]);
+        base.lifecycle.roots.extend([a, b]);
+        base.model
+            .carriers
+            .insert(parent, [a, b].into_iter().collect());
         base.model.carriers.insert(child, [b].into_iter().collect());
-        base.model.fields.insert((reference,a), reference_value(child,b));
-        base.model.fields.insert((scalar,b), Value::I64(1));
+        base.model
+            .fields
+            .insert((reference, a), reference_value(child, b));
+        base.model.fields.insert((scalar, b), Value::I64(1));
         let source = RowlessRevisionCandidate::build_checkpoint_from_admitted_source(
-            RevisionId::new(1), &context, &registry, base.clone_non_relation_state(), &base).unwrap();
+            RevisionId::new(1),
+            &context,
+            &registry,
+            base.clone_non_relation_state(),
+            &base,
+        )
+        .unwrap();
         let zero = |s: &DatabaseState, candidate: &RowlessRevisionCandidate| {
-            kernel_validation::dynamic_violation_measure(&context, &registry, s, candidate.dense_type_extents())
-                .is_ok_and(|measure| measure.is_zero())
+            kernel_validation::dynamic_violation_measure(
+                &context,
+                &registry,
+                s,
+                candidate.dense_type_extents(),
+            )
+            .is_ok_and(|measure| measure.is_zero())
         };
         assert!(zero(&base, &source));
         let mut cases = 0;
         let mut valid_count = 0;
-        for child_present in [false,true] {
-            for target_present in [false,true] {
+        for child_present in [false, true] {
+            for target_present in [false, true] {
                 for ref_mode in 0..6 {
                     for scalar_mode in 0..5 {
-                        for unknown_present in [false,true] {
-                            for rebuild_base in [false,true] {
+                        for unknown_present in [false, true] {
+                            for rebuild_base in [false, true] {
                                 let mut target = base.clone();
                                 if !child_present || !target_present {
                                     target.model.carriers.get_mut(&child).unwrap().remove(&b);
                                 }
                                 if !target_present {
                                     target.model.carriers.get_mut(&parent).unwrap().remove(&b);
-                                    target.lifecycle.entities.remove(&b); target.lifecycle.roots.remove(&b);
+                                    target.lifecycle.entities.remove(&b);
+                                    target.lifecycle.roots.remove(&b);
                                 }
                                 match ref_mode {
-                                    0 => {},
-                                    1 => { target.model.fields.remove(&(reference,a)); },
-                                    2 => { target.model.fields.insert((reference,a), Value::Option(None)); },
-                                    3 => { target.model.fields.insert((reference,a), reference_value(parent,b)); },
-                                    4 => { target.model.fields.insert((reference,a), reference_value(parent,a)); },
-                                    _ => { target.model.fields.insert((reference,a), Value::I64(1)); },
+                                    0 => {}
+                                    1 => {
+                                        target.model.fields.remove(&(reference, a));
+                                    }
+                                    2 => {
+                                        target
+                                            .model
+                                            .fields
+                                            .insert((reference, a), Value::Option(None));
+                                    }
+                                    3 => {
+                                        target
+                                            .model
+                                            .fields
+                                            .insert((reference, a), reference_value(parent, b));
+                                    }
+                                    4 => {
+                                        target
+                                            .model
+                                            .fields
+                                            .insert((reference, a), reference_value(parent, a));
+                                    }
+                                    _ => {
+                                        target.model.fields.insert((reference, a), Value::I64(1));
+                                    }
                                 }
                                 match scalar_mode {
-                                    0 => {},
-                                    1 => { target.model.fields.remove(&(scalar,b)); },
-                                    2 => { target.model.fields.insert((scalar,b), Value::I64(7)); },
-                                    3 => { target.model.fields.insert((scalar,b), Value::I64(10)); },
-                                    _ => { target.model.fields.insert((scalar,b), Value::Bool(true)); },
+                                    0 => {}
+                                    1 => {
+                                        target.model.fields.remove(&(scalar, b));
+                                    }
+                                    2 => {
+                                        target.model.fields.insert((scalar, b), Value::I64(7));
+                                    }
+                                    3 => {
+                                        target.model.fields.insert((scalar, b), Value::I64(10));
+                                    }
+                                    _ => {
+                                        target.model.fields.insert((scalar, b), Value::Bool(true));
+                                    }
                                 }
-                                if unknown_present { target.model.fields.insert((unknown,a), Value::Unit); }
+                                if unknown_present {
+                                    target.model.fields.insert((unknown, a), Value::Unit);
+                                }
                                 if rebuild_base {
-                                    target.model.fields = target.model.fields.iter().map(|(k,v)| (*k,v.clone())).collect::<BTreeMap<_,_>>().into();
+                                    target.model.fields = target
+                                        .model
+                                        .fields
+                                        .iter()
+                                        .map(|(k, v)| (*k, v.clone()))
+                                        .collect::<BTreeMap<_, _>>()
+                                        .into();
                                 }
-                                let full = RowlessRevisionCandidate::build_checkpoint_from_admitted_source(
-                                    RevisionId::new(2), &context, &registry, target.clone_non_relation_state(), &target);
-                                let valid = full.as_ref().is_ok_and(|candidate| zero(&target, candidate));
-                                let sparse = source.derive_flat_mixed_successor1052(RevisionId::new(2), &registry,
-                                    &target.clone_non_relation_state(), &[], &target);
-                                assert_eq!(sparse.as_ref().is_ok_and(|r| r.is_some()), valid,
-                                    "child={child_present} target={target_present} ref={ref_mode} scalar={scalar_mode} unknown={unknown_present} rebuilt={rebuild_base}");
+                                let full =
+                                    RowlessRevisionCandidate::build_checkpoint_from_admitted_source(
+                                        RevisionId::new(2),
+                                        &context,
+                                        &registry,
+                                        target.clone_non_relation_state(),
+                                        &target,
+                                    );
+                                let valid = full
+                                    .as_ref()
+                                    .is_ok_and(|candidate| zero(&target, candidate));
+                                let sparse = source.derive_flat_mixed_successor1052(
+                                    RevisionId::new(2),
+                                    &registry,
+                                    &target.clone_non_relation_state(),
+                                    &[],
+                                    &target,
+                                );
+                                assert_eq!(
+                                    sparse.as_ref().is_ok_and(|r| r.is_some()),
+                                    valid,
+                                    "child={child_present} target={target_present} ref={ref_mode} scalar={scalar_mode} unknown={unknown_present} rebuilt={rebuild_base}"
+                                );
                                 if valid {
                                     valid_count += 1;
                                     let derived = sparse.unwrap().unwrap();
                                     let rebuilt = full.unwrap();
-                                    assert!(derived.dense_type_extents().equivalent_memberships1052(rebuilt.dense_type_extents()));
-                                    for entity in [a,b] {
-                                        let consumers = |candidate: &RowlessRevisionCandidate| candidate.dense_entity_ids().local(entity)
-                                            .and_then(|local| candidate.live_ref_sensitivity().consumers(local));
+                                    assert!(
+                                        derived.dense_type_extents().equivalent_memberships1052(
+                                            rebuilt.dense_type_extents()
+                                        )
+                                    );
+                                    for entity in [a, b] {
+                                        let consumers = |candidate: &RowlessRevisionCandidate| {
+                                            candidate.dense_entity_ids().local(entity).and_then(
+                                                |local| {
+                                                    candidate
+                                                        .live_ref_sensitivity()
+                                                        .consumers(local)
+                                                },
+                                            )
+                                        };
                                         assert_eq!(consumers(&derived), consumers(&rebuilt));
                                     }
                                 }
@@ -4752,62 +5652,124 @@ mod tests {
 
     #[test]
     fn cont1057_flat_subtype_union_and_surviving_reference_oracle() {
-        let (left, right, parent, child, relation, eq) = (SemanticId::new(105701), SemanticId::new(105702),
-            SemanticId::new(105703), SemanticId::new(105704), SemanticId::new(105705), SemanticId::new(105706));
+        let (left, right, parent, child, relation, eq) = (
+            SemanticId::new(105701),
+            SemanticId::new(105702),
+            SemanticId::new(105703),
+            SemanticId::new(105704),
+            SemanticId::new(105705),
+            SemanticId::new(105706),
+        );
         let (a, b) = (EntityId::new(31), EntityId::new(32));
         let mut context = empty_context();
         let mut registry = SemanticRegistry::default();
         context.schema.include(left, parent).unwrap();
         context.schema.include(right, parent).unwrap();
         context.schema.include(child, left).unwrap();
-        context.environment.pin_module(eq, registry.install_equivalence(EquivalenceModule::LiveEntityIdExact(parent)));
-        context.schema.define_relation(kernel_schema::RelationDef {
-            id: relation, columns: vec![TypeExpr::Scalar(ScalarType::LiveEntityRef(parent))],
-            semantics: RelationSemantics::Bag { column_equivalences: vec![eq] },
-        }).unwrap();
+        context.environment.pin_module(
+            eq,
+            registry.install_equivalence(EquivalenceModule::LiveEntityIdExact(parent)),
+        );
+        context
+            .schema
+            .define_relation(kernel_schema::RelationDef {
+                id: relation,
+                columns: vec![TypeExpr::Scalar(ScalarType::LiveEntityRef(parent))],
+                semantics: RelationSemantics::Bag {
+                    column_equivalences: vec![eq],
+                },
+            })
+            .unwrap();
         let kinds = [left, right, parent, child];
-        let row = |kind, id| vec![Value::LiveEntityRef { entity_type: kind, id }];
+        let row = |kind, id| {
+            vec![Value::LiveEntityRef {
+                entity_type: kind,
+                id,
+            }]
+        };
         let state = |mask: usize, tag| {
             let mut s = DatabaseState::default();
-            s.lifecycle.entities.extend([a,b]); s.lifecycle.roots.extend([a,b]);
+            s.lifecycle.entities.extend([a, b]);
+            s.lifecycle.roots.extend([a, b]);
             for (i, kind) in kinds.into_iter().enumerate() {
                 let mut members = vec![b];
-                if mask & (1 << i) != 0 { members.push(a); }
+                if mask & (1 << i) != 0 {
+                    members.push(a);
+                }
                 s.model.carriers.insert(kind, members.into_iter().collect());
             }
-            s.model.relations.insert(relation, vec![row(parent,b), row(tag,a)]);
+            s.model
+                .relations
+                .insert(relation, vec![row(parent, b), row(tag, a)]);
             s
         };
         let vmf_zero = |s: &DatabaseState, extents: &DenseTypeExtents| {
-            kernel_validation::dynamic_violation_measure(&context, &registry, s, extents).unwrap().is_zero()
+            kernel_validation::dynamic_violation_measure(&context, &registry, s, extents)
+                .unwrap()
+                .is_zero()
         };
         let mut cases = 0;
         for tag in kinds {
             for before in 0..16 {
                 let original = state(before, tag);
                 let Ok(source) = RowlessRevisionCandidate::build_checkpoint_from_admitted_source(
-                    RevisionId::new(1), &context, &registry, original.clone_non_relation_state(), &original,
-                ) else { continue; };
-                if !vmf_zero(&original, source.dense_type_extents()) { continue; }
+                    RevisionId::new(1),
+                    &context,
+                    &registry,
+                    original.clone_non_relation_state(),
+                    &original,
+                ) else {
+                    continue;
+                };
+                if !vmf_zero(&original, source.dense_type_extents()) {
+                    continue;
+                }
                 for after in 0..16 {
                     let target = state(after, tag);
-                    let full_basis = RowlessRevisionCandidate::validate_checkpoint_nonrelation_basis1055(
-                        &context, &registry, target.non_relation_view(),
-                    ).unwrap();
-                    let basis = source.derive_flat_membership_basis1057(target.non_relation_view(), cfmd_allocator::HistoryScratchAllocation)
-                        .unwrap().unwrap();
+                    let full_basis =
+                        RowlessRevisionCandidate::validate_checkpoint_nonrelation_basis1055(
+                            &context,
+                            &registry,
+                            target.non_relation_view(),
+                        )
+                        .unwrap();
+                    let basis = source
+                        .derive_flat_membership_basis1057(
+                            target.non_relation_view(),
+                            cfmd_allocator::HistoryScratchAllocation,
+                        )
+                        .unwrap()
+                        .unwrap();
                     assert!(basis.extents.equivalent_memberships1052(&full_basis.1));
                     assert!(Arc::ptr_eq(&basis.ids, &source.dense_basis.entities));
                     let full = RowlessRevisionCandidate::build_checkpoint_from_admitted_source(
-                        RevisionId::new(2), &context, &registry, target.clone_non_relation_state(), &target,
+                        RevisionId::new(2),
+                        &context,
+                        &registry,
+                        target.clone_non_relation_state(),
+                        &target,
                     );
-                    let valid = full.as_ref().is_ok_and(|full| vmf_zero(&target, full.dense_type_extents()));
-                    let derived = source.derive_flat_mixed_successor1052(RevisionId::new(2), &registry,
-                        &target.clone_non_relation_state(), &[], &target);
-                    assert_eq!(derived.is_ok(), valid, "tag={tag:?}, before={before}, after={after}");
+                    let valid = full
+                        .as_ref()
+                        .is_ok_and(|full| vmf_zero(&target, full.dense_type_extents()));
+                    let derived = source.derive_flat_mixed_successor1052(
+                        RevisionId::new(2),
+                        &registry,
+                        &target.clone_non_relation_state(),
+                        &[],
+                        &target,
+                    );
+                    assert_eq!(
+                        derived.is_ok(),
+                        valid,
+                        "tag={tag:?}, before={before}, after={after}"
+                    );
                     if valid {
                         let next = derived.unwrap().unwrap();
-                        assert!(next.dense_type_extents().equivalent_memberships1052(full.unwrap().dense_type_extents()));
+                        assert!(
+                            next.dense_type_extents()
+                                .equivalent_memberships1052(full.unwrap().dense_type_extents())
+                        );
                     }
                     cases += 1;
                 }
@@ -4817,17 +5779,58 @@ mod tests {
         // Reference ranks must be from the target after removals, not HEAD.
         let original = state(3, left);
         let source = RowlessRevisionCandidate::build_checkpoint_from_admitted_source(
-            RevisionId::new(1), &context, &registry, original.clone_non_relation_state(), &original,
-        ).unwrap();
+            RevisionId::new(1),
+            &context,
+            &registry,
+            original.clone_non_relation_state(),
+            &original,
+        )
+        .unwrap();
         let mut target = state(2, left);
-        target.model.relations.insert(relation, vec![row(left,a)]);
-        let change = RowlessRelationChange1052 { relation, removed_positions: &[0], inserted: &[], inserted_handles: &[], replacements: &[], footprint: RelationMutationFootprint::full() };
-        assert!(source.derive_flat_mixed_successor1052(RevisionId::new(2), &registry,
-            &target.clone_non_relation_state(), &[change], &target).is_err());
-        target.model.relations.insert(relation, vec![row(parent,b)]);
-        let change = RowlessRelationChange1052 { relation, removed_positions: &[1], inserted: &[], inserted_handles: &[], replacements: &[], footprint: RelationMutationFootprint::full() };
-        assert!(source.derive_flat_mixed_successor1052(RevisionId::new(2), &registry,
-            &target.clone_non_relation_state(), &[change], &target).unwrap().is_some());
+        target.model.relations.insert(relation, vec![row(left, a)]);
+        let change = RowlessRelationChange1052 {
+            relation,
+            removed_positions: &[0],
+            inserted: &[],
+            inserted_handles: &[],
+            replacements: &[],
+            footprint: RelationMutationFootprint::full(),
+        };
+        assert!(
+            source
+                .derive_flat_mixed_successor1052(
+                    RevisionId::new(2),
+                    &registry,
+                    &target.clone_non_relation_state(),
+                    &[change],
+                    &target
+                )
+                .is_err()
+        );
+        target
+            .model
+            .relations
+            .insert(relation, vec![row(parent, b)]);
+        let change = RowlessRelationChange1052 {
+            relation,
+            removed_positions: &[1],
+            inserted: &[],
+            inserted_handles: &[],
+            replacements: &[],
+            footprint: RelationMutationFootprint::full(),
+        };
+        assert!(
+            source
+                .derive_flat_mixed_successor1052(
+                    RevisionId::new(2),
+                    &registry,
+                    &target.clone_non_relation_state(),
+                    &[change],
+                    &target
+                )
+                .unwrap()
+                .is_some()
+        );
     }
 
     #[test]
@@ -4949,12 +5952,13 @@ mod tests {
         let independent = kernel_semantics::SchemaAuthority::certify(&context, &registry).unwrap();
         let mut candidate = source.into_rowless_candidate();
         assert!(!candidate.schema_binding().same_authority(&independent));
-        candidate.bind_equal_schema1076(&independent, &registry).unwrap();
+        candidate
+            .bind_equal_schema1076(&independent, &registry)
+            .unwrap();
         assert!(candidate.schema_binding().same_authority(&independent));
         let forged = kernel_semantics::SchemaAuthority::certify(&altered, &registry).unwrap();
         assert!(candidate.bind_equal_schema1076(&forged, &registry).is_err());
         assert!(candidate.schema_binding().same_authority(&independent));
-
     }
 
     #[test]
@@ -6140,10 +7144,12 @@ mod tests {
         )
         .unwrap();
 
-        let inserted = vec![vec![Value::Option(Some(kernel_model::PayloadBox::new(Value::LiveEntityRef {
-            entity_type: person,
-            id: target,
-        })))]];
+        let inserted = vec![vec![Value::Option(Some(kernel_model::PayloadBox::new(
+            Value::LiveEntityRef {
+                entity_type: person,
+                id: target,
+            },
+        )))]];
         let advanced = appended
             .live_ref_sensitivity
             .with_relation_delta(relation, &[], &inserted, &appended.dense_basis.entities)
@@ -7636,23 +8642,35 @@ mod tests {
         let mut context = empty_context();
         let mut registry = SemanticRegistry::default();
         context.environment.pin_module(
-            equivalence, registry.install_equivalence(EquivalenceModule::I64Exact),
+            equivalence,
+            registry.install_equivalence(EquivalenceModule::I64Exact),
         );
-        context.schema.define_relation(kernel_schema::RelationDef {
-            id: relation,
-            columns: vec![TypeExpr::Scalar(ScalarType::I64)],
-            semantics: RelationSemantics::Bag {
-                column_equivalences: vec![equivalence],
-            },
-        }).unwrap();
+        context
+            .schema
+            .define_relation(kernel_schema::RelationDef {
+                id: relation,
+                columns: vec![TypeExpr::Scalar(ScalarType::I64)],
+                semantics: RelationSemantics::Bag {
+                    column_equivalences: vec![equivalence],
+                },
+            })
+            .unwrap();
         let rows = vec![vec![Value::I64(3)], vec![Value::I64(3)]];
         let mut state = DatabaseState::default();
         state.model.relations.insert(relation, rows.clone());
         let mut source = Revision::build(RevisionId::new(1), &context, &registry, state).unwrap();
-        let result_type = RelExpr::Scan(relation).typecheck(&context, &registry).unwrap();
+        let result_type = RelExpr::Scan(relation)
+            .typecheck(&context, &registry)
+            .unwrap();
         let witness = RelationBaseWitness::build(
-            source.id(), relation, &rows, result_type.clone(), &context, &registry,
-        ).unwrap();
+            source.id(),
+            relation,
+            &rows,
+            result_type.clone(),
+            &context,
+            &registry,
+        )
+        .unwrap();
         source.bind_relation_carrier_authority(&witness).unwrap();
         let delta = RelationDelta {
             removed: vec![vec![Value::I64(3)]],
@@ -7660,53 +8678,111 @@ mod tests {
             result_type: result_type.clone(),
         };
         let stale_witness = RelationBaseWitness::build(
-            RevisionId::new(539), relation, &rows, result_type.clone(), &context, &registry,
-        ).unwrap();
+            RevisionId::new(539),
+            relation,
+            &rows,
+            result_type.clone(),
+            &context,
+            &registry,
+        )
+        .unwrap();
         assert!(matches!(
             source.stage_object_carriers539(
-                RevisionId::new(2), &registry,
-                &[ObjectCarrierDelta539 { relation, delta: &delta, witness: &stale_witness }],
+                RevisionId::new(2),
+                &registry,
+                &[ObjectCarrierDelta539 {
+                    relation,
+                    delta: &delta,
+                    witness: &stale_witness
+                }],
             ),
             Err(RevisionError::InvalidRelationOnlyTransition)
         ));
-        let change = ObjectCarrierDelta539 { relation, delta: &delta, witness: &witness };
-        let (prepared_state, prepared) = source.stage_object_carriers539(
-            RevisionId::new(2), &registry, &[change],
-        ).unwrap();
+        let change = ObjectCarrierDelta539 {
+            relation,
+            delta: &delta,
+            witness: &witness,
+        };
+        let (prepared_state, prepared) = source
+            .stage_object_carriers539(RevisionId::new(2), &registry, &[change])
+            .unwrap();
         let successor_witness = prepared.successor_witnesses().get(&relation).unwrap();
         assert_eq!(successor_witness.occurrence_count(), 2);
         let expected_state = prepared_state.clone();
-        let (actual, proof) = prepared.into_successor(
-            prepared_state, RevisionId::new(2), &source, &registry, &[], &BTreeMap::new(),
-            &BTreeMap::from([(relation, &witness)]),
-        ).unwrap();
+        let (actual, proof) = prepared
+            .into_successor(
+                prepared_state,
+                RevisionId::new(2),
+                &source,
+                &registry,
+                &[],
+                &BTreeMap::new(),
+                &BTreeMap::from([(relation, &witness)]),
+            )
+            .unwrap();
         let oracle = Revision::build_monotone_object_successor_with_source_witnesses(
-            RevisionId::new(2), &source, &registry, expected_state,
+            RevisionId::new(2),
+            &source,
+            &registry,
+            expected_state,
             &BTreeMap::from([(relation, &witness)]),
-        ).unwrap();
+        )
+        .unwrap();
         assert_eq!(actual.state(), oracle.state());
         assert_eq!(actual.state().model.relations[&relation].len(), 2);
-        assert_eq!(actual.state().model.relations[&relation].get(0), Some(&vec![Value::I64(3)]));
-        assert_eq!(actual.state().model.relations[&relation].get(1), Some(&vec![Value::I64(9)]));
+        assert_eq!(
+            actual.state().model.relations[&relation].get(0),
+            Some(&vec![Value::I64(3)])
+        );
+        assert_eq!(
+            actual.state().model.relations[&relation].get(1),
+            Some(&vec![Value::I64(9)])
+        );
         if let Some(proof) = proof {
             assert_eq!(proof.source_revision(), source.id());
             assert_eq!(proof.target_revision(), actual.id());
         }
-        let foreign = Revision::build(RevisionId::new(1), &context, &registry, source.state().clone()).unwrap();
-        let (foreign_state, foreign_prepared) = source.stage_object_carriers539(
-            RevisionId::new(2), &registry,
-            &[ObjectCarrierDelta539 { relation, delta: &delta, witness: &witness }],
-        ).unwrap();
+        let foreign = Revision::build(
+            RevisionId::new(1),
+            &context,
+            &registry,
+            source.state().clone(),
+        )
+        .unwrap();
+        let (foreign_state, foreign_prepared) = source
+            .stage_object_carriers539(
+                RevisionId::new(2),
+                &registry,
+                &[ObjectCarrierDelta539 {
+                    relation,
+                    delta: &delta,
+                    witness: &witness,
+                }],
+            )
+            .unwrap();
         assert!(matches!(
             foreign_prepared.into_successor(
-                foreign_state, RevisionId::new(2), &foreign, &registry, &[], &BTreeMap::new(),
+                foreign_state,
+                RevisionId::new(2),
+                &foreign,
+                &registry,
+                &[],
+                &BTreeMap::new(),
                 &BTreeMap::from([(relation, &witness)]),
             ),
             Err(RevisionError::InvalidRelationOnlyTransition)
         ));
         let duplicate = [
-            ObjectCarrierDelta539 { relation, delta: &delta, witness: &witness },
-            ObjectCarrierDelta539 { relation, delta: &delta, witness: &witness },
+            ObjectCarrierDelta539 {
+                relation,
+                delta: &delta,
+                witness: &witness,
+            },
+            ObjectCarrierDelta539 {
+                relation,
+                delta: &delta,
+                witness: &witness,
+            },
         ];
         assert!(matches!(
             source.stage_object_carriers539(RevisionId::new(2), &registry, &duplicate),

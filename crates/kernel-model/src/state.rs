@@ -49,8 +49,12 @@ impl FiniteModel {
                 carrier.retain(|entity| live.contains(entity));
             }
         }
-        let retired_owners = self.fields.field_owners().copied()
-            .filter(|owner| !live.contains(owner)).collect::<BTreeSet<_>>();
+        let retired_owners = self
+            .fields
+            .field_owners()
+            .copied()
+            .filter(|owner| !live.contains(owner))
+            .collect::<BTreeSet<_>>();
         if !retired_owners.is_empty() {
             self.fields.remove_owners(&retired_owners);
         }

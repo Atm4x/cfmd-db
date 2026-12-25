@@ -202,7 +202,10 @@ impl ReplicationAuthoritySemanticSnapshot {
             usize::from(self.historical_trust_anchor861.is_some()),
             self.historical_trust_transitions861.len(),
             self.source_installations.len(),
-            self.transport_lanes1015.values().map(|lane| 1 + lane.records.len()).sum(),
+            self.transport_lanes1015
+                .values()
+                .map(|lane| 1 + lane.records.len())
+                .sum(),
             self.transport_commits913.len(),
             self.transport_slots1012.len(),
             self.historical_replacements922.len() + self.source_historical_acks923.len(),
@@ -411,31 +414,66 @@ impl ReplicationAuthoritySemanticSnapshot {
         }
         emit_record(emit, &policy_record)?;
         if let Some(enrollment) = &self.receiver_witness_enrollment980 {
-            if self.peer_auth_policy.as_ref().is_none_or(|p| p.cluster != enrollment.cluster) {
-                return Err(DurabilityError::Protocol { offset: 0, reason: "witness enrollment lacks matching peer policy" });
+            if self
+                .peer_auth_policy
+                .as_ref()
+                .is_none_or(|p| p.cluster != enrollment.cluster)
+            {
+                return Err(DurabilityError::Protocol {
+                    offset: 0,
+                    reason: "witness enrollment lacks matching peer policy",
+                });
             }
-            emit_blob_record(emit, RECORD_RECEIVER_WITNESS_ENROLLMENT980, enrollment.encode())?;
+            emit_blob_record(
+                emit,
+                RECORD_RECEIVER_WITNESS_ENROLLMENT980,
+                enrollment.encode(),
+            )?;
         }
         if let Some(enrollment) = self.external_receiver_enrollment976 {
-            if self.peer_auth_policy.as_ref().is_none_or(|p| p.cluster != enrollment.cluster) {
-                return Err(DurabilityError::Protocol { offset: 0, reason: "receiver enrollment cluster has no matching peer policy" });
+            if self
+                .peer_auth_policy
+                .as_ref()
+                .is_none_or(|p| p.cluster != enrollment.cluster)
+            {
+                return Err(DurabilityError::Protocol {
+                    offset: 0,
+                    reason: "receiver enrollment cluster has no matching peer policy",
+                });
             }
-            emit_blob_record(emit, RECORD_RECEIVER_EXTERNAL_ENROLLMENT976,
-                crate::source_external_fence974::encode_enrollment976(enrollment))?;
+            emit_blob_record(
+                emit,
+                RECORD_RECEIVER_EXTERNAL_ENROLLMENT976,
+                crate::source_external_fence974::encode_enrollment976(enrollment),
+            )?;
         }
         for observed in self.observed_external_floors978.values() {
-            emit_blob_record(emit, RECORD_OBSERVED_EXTERNAL_FLOOR978,
-                super::super::observed_external_floor978::encode_observed978(*observed))?;
+            emit_blob_record(
+                emit,
+                RECORD_OBSERVED_EXTERNAL_FLOOR978,
+                super::super::observed_external_floor978::encode_observed978(*observed),
+            )?;
         }
         if let Some(anchor) = &self.historical_trust_anchor861 {
-            emit_blob_record(emit, RECORD_HISTORICAL_TRUST_ANCHOR,
-                crate::replication::historical_trust_journal::encode_trust_anchor861(anchor)?)?;
+            emit_blob_record(
+                emit,
+                RECORD_HISTORICAL_TRUST_ANCHOR,
+                crate::replication::historical_trust_journal::encode_trust_anchor861(anchor)?,
+            )?;
             for transition in &self.historical_trust_transitions861 {
-                emit_blob_record(emit, RECORD_HISTORICAL_TRUST_TRANSITION,
-                    crate::replication::historical_trust_journal::encode_trust_transition861(transition)?)?;
+                emit_blob_record(
+                    emit,
+                    RECORD_HISTORICAL_TRUST_TRANSITION,
+                    crate::replication::historical_trust_journal::encode_trust_transition861(
+                        transition,
+                    )?,
+                )?;
             }
         } else if !self.historical_trust_transitions861.is_empty() {
-            return Err(DurabilityError::Protocol {offset:0,reason:"trust transitions without anchored genesis"});
+            return Err(DurabilityError::Protocol {
+                offset: 0,
+                reason: "trust transitions without anchored genesis",
+            });
         }
         for (digest, receipt) in &self.authenticated_evidence {
             let mut record = vec![RECORD_AUTHENTICATED_EVIDENCE];
@@ -463,74 +501,158 @@ impl ReplicationAuthoritySemanticSnapshot {
         emit: &mut impl FnMut(&[u8]) -> Result<(), DurabilityError>,
     ) -> Result<(), DurabilityError> {
         for (key, signed) in &self.source_issues {
-            let crate::replication::ReplicationPeerEvidence::SourceIssue(issue) = &signed.evidence else {
-                return Err(DurabilityError::Protocol { offset: 0, reason: "origin source issue semantic kind mismatch" });
+            let crate::replication::ReplicationPeerEvidence::SourceIssue(issue) = &signed.evidence
+            else {
+                return Err(DurabilityError::Protocol {
+                    offset: 0,
+                    reason: "origin source issue semantic kind mismatch",
+                });
             };
-            if *key != (issue.membership_epoch, issue.origin, issue.branch, issue.source_generation) {
-                return Err(DurabilityError::Protocol { offset: 0, reason: "origin source issue semantic key mismatch" });
+            if *key
+                != (
+                    issue.membership_epoch,
+                    issue.origin,
+                    issue.branch,
+                    issue.source_generation,
+                )
+            {
+                return Err(DurabilityError::Protocol {
+                    offset: 0,
+                    reason: "origin source issue semantic key mismatch",
+                });
             }
-            emit_blob_record(emit, RECORD_SIGNED_SOURCE_ISSUE, encode_signed_peer_evidence(signed)?)?;
+            emit_blob_record(
+                emit,
+                RECORD_SIGNED_SOURCE_ISSUE,
+                encode_signed_peer_evidence(signed)?,
+            )?;
         }
         for (key, digest) in &self.native_source_births859 {
             let Some(signed) = self.source_issues.get(key) else {
-                return Err(DurabilityError::Protocol { offset: 0, reason: "orphan native source birth in semantic authority" });
+                return Err(DurabilityError::Protocol {
+                    offset: 0,
+                    reason: "orphan native source birth in semantic authority",
+                });
             };
             let receipt = authentication_receipt(signed)?;
             if receipt.proof_digest != *digest {
-                return Err(DurabilityError::Protocol { offset: 0, reason: "native source birth semantic proof mismatch" });
+                return Err(DurabilityError::Protocol {
+                    offset: 0,
+                    reason: "native source birth semantic proof mismatch",
+                });
             }
-            emit_blob_record(emit, RECORD_NATIVE_SOURCE_BIRTH, encode_signed_peer_evidence(signed)?)?;
+            emit_blob_record(
+                emit,
+                RECORD_NATIVE_SOURCE_BIRTH,
+                encode_signed_peer_evidence(signed)?,
+            )?;
         }
         for (&(epoch, origin, branch, generation), &birth) in &self.retirement_preparations968 {
             let key = (epoch, origin, branch, generation);
             let Some(signed) = self.source_issues.get(&key) else {
-                return Err(DurabilityError::Protocol { offset: 0, reason: "retirement preparation has no source issue" });
+                return Err(DurabilityError::Protocol {
+                    offset: 0,
+                    reason: "retirement preparation has no source issue",
+                });
             };
             if self.native_source_births859.get(&key) != Some(&birth) {
-                return Err(DurabilityError::Protocol { offset: 0, reason: "retirement preparation lost original birth commitment" });
+                return Err(DurabilityError::Protocol {
+                    offset: 0,
+                    reason: "retirement preparation lost original birth commitment",
+                });
             }
-            let crate::replication::ReplicationPeerEvidence::SourceIssue(issue) = signed.evidence else {
-                return Err(DurabilityError::Protocol { offset: 0, reason: "retirement preparation wrong issue kind" });
+            let crate::replication::ReplicationPeerEvidence::SourceIssue(issue) = signed.evidence
+            else {
+                return Err(DurabilityError::Protocol {
+                    offset: 0,
+                    reason: "retirement preparation wrong issue kind",
+                });
             };
-            emit_blob_record(emit, RECORD_SOURCE_RETIREMENT_PREPARE968,
-                super::super::source_retirement968::encode_preparation968(&issue, birth))?;
+            emit_blob_record(
+                emit,
+                RECORD_SOURCE_RETIREMENT_PREPARE968,
+                super::super::source_retirement968::encode_preparation968(&issue, birth),
+            )?;
         }
         for (key, roster) in &self.owner_rosters969 {
-            if *key != (roster.source.membership_epoch, roster.source.origin,
-                    roster.source.branch, roster.source.source_generation)
+            if *key
+                != (
+                    roster.source.membership_epoch,
+                    roster.source.origin,
+                    roster.source.branch,
+                    roster.source.source_generation,
+                )
                 || self.retirement_preparations968.get(key) != Some(&roster.birth_commitment)
             {
-                return Err(DurabilityError::Protocol { offset: 0, reason: "semantic owner roster has no source-qualified preparation" });
+                return Err(DurabilityError::Protocol {
+                    offset: 0,
+                    reason: "semantic owner roster has no source-qualified preparation",
+                });
             }
-            emit_blob_record(emit, RECORD_SOURCE_OWNER_ROSTER969,
-                super::super::owner_roster969::encode_roster969(roster)?)?;
+            emit_blob_record(
+                emit,
+                RECORD_SOURCE_OWNER_ROSTER969,
+                super::super::owner_roster969::encode_roster969(roster)?,
+            )?;
         }
         for (key, signed) in &self.reader_admissions970 {
-            let crate::replication::ReplicationPeerEvidence::ReaderCapability970(value) = signed.evidence else {
-                return Err(DurabilityError::Protocol { offset: 0, reason: "reader admission semantic kind mismatch" });
+            let crate::replication::ReplicationPeerEvidence::ReaderCapability970(value) =
+                signed.evidence
+            else {
+                return Err(DurabilityError::Protocol {
+                    offset: 0,
+                    reason: "reader admission semantic kind mismatch",
+                });
             };
             if *key != super::super::reader_capability970::capability_key970(&value) {
-                return Err(DurabilityError::Protocol { offset: 0, reason: "reader admission semantic key mismatch" });
+                return Err(DurabilityError::Protocol {
+                    offset: 0,
+                    reason: "reader admission semantic key mismatch",
+                });
             }
-            emit_blob_record(emit, RECORD_READER_ADMISSION970, encode_signed_peer_evidence(signed)?)?;
+            emit_blob_record(
+                emit,
+                RECORD_READER_ADMISSION970,
+                encode_signed_peer_evidence(signed)?,
+            )?;
         }
         for (key, signed) in &self.reader_releases970 {
-            let crate::replication::ReplicationPeerEvidence::ReaderRelease970(value) = signed.evidence else {
-                return Err(DurabilityError::Protocol { offset: 0, reason: "reader release semantic kind mismatch" });
+            let crate::replication::ReplicationPeerEvidence::ReaderRelease970(value) =
+                signed.evidence
+            else {
+                return Err(DurabilityError::Protocol {
+                    offset: 0,
+                    reason: "reader release semantic kind mismatch",
+                });
             };
             if *key != super::super::reader_capability970::capability_key970(&value.admission)
                 || !self.reader_admissions970.contains_key(key)
-            { return Err(DurabilityError::Protocol { offset: 0, reason: "reader release lacks admission" }); }
-            emit_blob_record(emit, RECORD_READER_RELEASE970, encode_signed_peer_evidence(signed)?)?;
+            {
+                return Err(DurabilityError::Protocol {
+                    offset: 0,
+                    reason: "reader release lacks admission",
+                });
+            }
+            emit_blob_record(
+                emit,
+                RECORD_READER_RELEASE970,
+                encode_signed_peer_evidence(signed)?,
+            )?;
         }
         for (key, lane) in &self.transport_lanes1015 {
             if *key != (lane.pins.epoch, ReplicaId::new(lane.pins.sender)) {
-                return Err(DurabilityError::Protocol { offset: 0, reason: "transport lane key mismatch" });
+                return Err(DurabilityError::Protocol {
+                    offset: 0,
+                    reason: "transport lane key mismatch",
+                });
             }
             emit_blob_record(emit, RECORD_TRANSPORT_LANE1015, lane.genesis.clone())?;
             for record in &lane.records {
-                emit_blob_record(emit, RECORD_TRANSPORT_ANCHORED1015,
-                    super::super::transport_lane1015::encode_commit1015(&lane.pins, record))?;
+                emit_blob_record(
+                    emit,
+                    RECORD_TRANSPORT_ANCHORED1015,
+                    super::super::transport_lane1015::encode_commit1015(&lane.pins, record),
+                )?;
             }
         }
         for ((epoch, sender), (sequence, proof)) in &self.transport_commits913 {
@@ -542,25 +664,58 @@ impl ReplicationAuthoritySemanticSnapshot {
             emit_record(emit, &record)?;
         }
         for (slot, receipt) in &self.transport_slots1012 {
-            if slot != &receipt.execution { return Err(DurabilityError::Protocol { offset: 0, reason: "transport slot key mismatch" }); }
+            if slot != &receipt.execution {
+                return Err(DurabilityError::Protocol {
+                    offset: 0,
+                    reason: "transport slot key mismatch",
+                });
+            }
             emit_blob_record(emit, RECORD_TRANSPORT_SLOT1012, receipt.encode())?;
         }
         for (key, signed) in &self.source_installations {
-            let crate::replication::ReplicationPeerEvidence::InstalledSource(value) = &signed.evidence else {
-                return Err(DurabilityError::Protocol { offset: 0, reason: "source installation semantic kind mismatch" });
+            let crate::replication::ReplicationPeerEvidence::InstalledSource(value) =
+                &signed.evidence
+            else {
+                return Err(DurabilityError::Protocol {
+                    offset: 0,
+                    reason: "source installation semantic kind mismatch",
+                });
             };
-            if *key != (value.source.membership_epoch, value.source.origin,
-                value.source.branch, value.source.source_generation, value.installer) {
-                return Err(DurabilityError::Protocol { offset: 0, reason: "source installation semantic key mismatch" });
+            if *key
+                != (
+                    value.source.membership_epoch,
+                    value.source.origin,
+                    value.source.branch,
+                    value.source.source_generation,
+                    value.installer,
+                )
+            {
+                return Err(DurabilityError::Protocol {
+                    offset: 0,
+                    reason: "source installation semantic key mismatch",
+                });
             }
-            emit_blob_record(emit, RECORD_SIGNED_SOURCE_INSTALL, encode_signed_peer_evidence(signed)?)?;
+            emit_blob_record(
+                emit,
+                RECORD_SIGNED_SOURCE_INSTALL,
+                encode_signed_peer_evidence(signed)?,
+            )?;
         }
         for (&key, &(src_rev, dst_rev, digest)) in &self.historical_replacements922 {
             let (epoch, origin, branch, generation, installer, effect) = key;
-            if self.source_issues.get(&(epoch, origin, branch, generation)).is_none()
-                || self.source_installations.get(&(epoch, origin, branch, generation, installer)).is_none()
+            if self
+                .source_issues
+                .get(&(epoch, origin, branch, generation))
+                .is_none()
+                || self
+                    .source_installations
+                    .get(&(epoch, origin, branch, generation, installer))
+                    .is_none()
             {
-                return Err(DurabilityError::Protocol {offset:0, reason:"orphan historical replacement semantic owner"});
+                return Err(DurabilityError::Protocol {
+                    offset: 0,
+                    reason: "orphan historical replacement semantic owner",
+                });
             }
             let mut record = vec![RECORD_HISTORICAL_REPLACEMENT922];
             push_u64(&mut record, epoch);
@@ -574,20 +729,44 @@ impl ReplicationAuthoritySemanticSnapshot {
             push_digest(&mut record, digest);
             emit_record(emit, &record)?;
         }
-        for (&(epoch,origin,branch,generation,installer,effect), signed) in &self.source_historical_acks923 {
-            let crate::replication::ReplicationPeerEvidence::HistoricalOwnerAck923(ack)=signed.evidence else {
-                return Err(DurabilityError::Protocol{offset:0,reason:"source historical ACK evidence type mismatch"});
+        for (&(epoch, origin, branch, generation, installer, effect), signed) in
+            &self.source_historical_acks923
+        {
+            let crate::replication::ReplicationPeerEvidence::HistoricalOwnerAck923(ack) =
+                signed.evidence
+            else {
+                return Err(DurabilityError::Protocol {
+                    offset: 0,
+                    reason: "source historical ACK evidence type mismatch",
+                });
             };
-            if (epoch,origin,branch,generation,installer,effect) !=
-                (ack.source.membership_epoch,ack.source.origin,ack.source.branch,
-                 ack.source.source_generation,ack.installer,ack.effect) {
-                return Err(DurabilityError::Protocol{offset:0,reason:"source historical ACK key mismatch"});
+            if (epoch, origin, branch, generation, installer, effect)
+                != (
+                    ack.source.membership_epoch,
+                    ack.source.origin,
+                    ack.source.branch,
+                    ack.source.source_generation,
+                    ack.installer,
+                    ack.effect,
+                )
+            {
+                return Err(DurabilityError::Protocol {
+                    offset: 0,
+                    reason: "source historical ACK key mismatch",
+                });
             }
-            emit_blob_record(emit,RECORD_SIGNED_HISTORICAL_ACK923,encode_signed_peer_evidence(signed)?)?;
+            emit_blob_record(
+                emit,
+                RECORD_SIGNED_HISTORICAL_ACK923,
+                encode_signed_peer_evidence(signed)?,
+            )?;
         }
         for floor in self.pinned_remote_source_floors925.values() {
-            emit_blob_record(emit, RECORD_REMOTE_SOURCE_FLOOR925,
-                super::super::remote_floor925::encode_remote_source_floor925(floor))?;
+            emit_blob_record(
+                emit,
+                RECORD_REMOTE_SOURCE_FLOOR925,
+                super::super::remote_floor925::encode_remote_source_floor925(floor),
+            )?;
         }
         for (key, witness) in &self.checkpoint_install_acks {
             let ack = witness.ack();
@@ -909,14 +1088,15 @@ impl SemanticAuthorityRecordDecoder {
                 self.apply_decision_record(tag, payload)
             }
             RECORD_PEER_AUTH_POLICY..=RECORD_AUTHENTICATED_EVIDENCE_INDEX
-            | RECORD_HISTORICAL_TRUST_ANCHOR | RECORD_HISTORICAL_TRUST_TRANSITION
-            | RECORD_TRANSPORT_COMMIT913 | RECORD_TRANSPORT_SLOT1012
-            | RECORD_TRANSPORT_LANE1015 | RECORD_TRANSPORT_ANCHORED1015
+            | RECORD_HISTORICAL_TRUST_ANCHOR
+            | RECORD_HISTORICAL_TRUST_TRANSITION
+            | RECORD_TRANSPORT_COMMIT913
+            | RECORD_TRANSPORT_SLOT1012
+            | RECORD_TRANSPORT_LANE1015
+            | RECORD_TRANSPORT_ANCHORED1015
             | RECORD_RECEIVER_EXTERNAL_ENROLLMENT976
             | RECORD_OBSERVED_EXTERNAL_FLOOR978
-            | RECORD_RECEIVER_WITNESS_ENROLLMENT980 => {
-                self.apply_security_record(tag, payload)
-            }
+            | RECORD_RECEIVER_WITNESS_ENROLLMENT980 => self.apply_security_record(tag, payload),
             RECORD_JOINT_MEMBERSHIP_ACK..=RECORD_QUORUM_AVAILABILITY
             | RECORD_CHECKPOINT_INSTALL_ACK
             | RECORD_SIGNED_CHECKPOINT_INSTALL
@@ -1079,7 +1259,12 @@ impl SemanticAuthorityRecordDecoder {
                 insert_unique(
                     &mut self.snapshot.effect_votes,
                     key,
-                    crate::replication::ReplicationEffectVote { voter: key.2, membership_epoch: key.0, effect, effect_digest },
+                    crate::replication::ReplicationEffectVote {
+                        voter: key.2,
+                        membership_epoch: key.0,
+                        effect,
+                        effect_digest,
+                    },
                     "duplicate effect vote",
                 )
             }
@@ -1209,20 +1394,31 @@ impl SemanticAuthorityRecordDecoder {
     fn apply_security_record(&mut self, tag: u8, payload: &[u8]) -> Result<(), &'static str> {
         match tag {
             RECORD_TRANSPORT_LANE1015 => {
-                let lane = super::super::transport_lane1015::TransportLaneCheckpoint1015::decode_genesis(payload)
+                let lane =
+                    super::super::transport_lane1015::TransportLaneCheckpoint1015::decode_genesis(
+                        payload,
+                    )
                     .map_err(|_| "invalid semantic transport lane genesis")?;
-                insert_unique(&mut self.snapshot.transport_lanes1015,
-                    (lane.pins.epoch, ReplicaId::new(lane.pins.sender)), lane,
-                    "duplicate semantic transport lane pins")
+                insert_unique(
+                    &mut self.snapshot.transport_lanes1015,
+                    (lane.pins.epoch, ReplicaId::new(lane.pins.sender)),
+                    lane,
+                    "duplicate semantic transport lane pins",
+                )
             }
-            RECORD_TRANSPORT_ANCHORED1015 => {
-                super::super::transport_lane1015::append_decoded1015(&mut self.snapshot.transport_lanes1015, payload)
-                    .map_err(|_| "invalid semantic anchored transport commit")
-            }
+            RECORD_TRANSPORT_ANCHORED1015 => super::super::transport_lane1015::append_decoded1015(
+                &mut self.snapshot.transport_lanes1015,
+                payload,
+            )
+            .map_err(|_| "invalid semantic anchored transport commit"),
             RECORD_TRANSPORT_SLOT1012 => {
                 let receipt = super::super::TransportSlotReceipt1012::decode(payload)?;
-                insert_unique(&mut self.snapshot.transport_slots1012, receipt.execution, receipt,
-                    "duplicate transport execution slot semantic record")
+                insert_unique(
+                    &mut self.snapshot.transport_slots1012,
+                    receipt.execution,
+                    receipt,
+                    "duplicate transport execution slot semantic record",
+                )
             }
             RECORD_TRANSPORT_COMMIT913 => {
                 let mut c = Cursor::new(payload);
@@ -1234,9 +1430,12 @@ impl SemanticAuthorityRecordDecoder {
                 if epoch == 0 || sender.raw() == 0 || sequence == 0 {
                     return Err("invalid transport commit semantic record");
                 }
-                insert_unique(&mut self.snapshot.transport_commits913,
-                    (epoch, sender), (sequence, digest),
-                    "duplicate transport commit semantic record")
+                insert_unique(
+                    &mut self.snapshot.transport_commits913,
+                    (epoch, sender),
+                    (sequence, digest),
+                    "duplicate transport commit semantic record",
+                )
             }
             RECORD_PEER_AUTH_POLICY => {
                 singleton_once(
@@ -1258,7 +1457,12 @@ impl SemanticAuthorityRecordDecoder {
                 let value = crate::ReceiverWitnessEnrollment980::decode(payload)?;
                 if self.snapshot.receiver_witness_enrollment980.is_some()
                     || self.snapshot.external_receiver_enrollment976.is_some()
-                    || self.snapshot.peer_auth_policy.as_ref().is_none_or(|p| p.cluster != value.cluster) {
+                    || self
+                        .snapshot
+                        .peer_auth_policy
+                        .as_ref()
+                        .is_none_or(|p| p.cluster != value.cluster)
+                {
                     return Err("duplicate or invalid receiver witness set");
                 }
                 self.snapshot.receiver_witness_enrollment980 = Some(value);
@@ -1266,17 +1470,31 @@ impl SemanticAuthorityRecordDecoder {
             }
             RECORD_OBSERVED_EXTERNAL_FLOOR978 => {
                 let value = super::super::observed_external_floor978::decode_observed978(payload)?;
-                if self.snapshot.external_receiver_enrollment976.is_none_or(|e| e.anchor_identity != value.anchor_identity) {
+                if self
+                    .snapshot
+                    .external_receiver_enrollment976
+                    .is_none_or(|e| e.anchor_identity != value.anchor_identity)
+                {
                     return Err("observed external floor without enrolled anchor");
                 }
                 let key = (value.source.origin, value.source.branch);
-                insert_unique(&mut self.snapshot.observed_external_floors978, key, value, "duplicate signed external observation")
+                insert_unique(
+                    &mut self.snapshot.observed_external_floors978,
+                    key,
+                    value,
+                    "duplicate signed external observation",
+                )
             }
             RECORD_RECEIVER_EXTERNAL_ENROLLMENT976 => {
                 let value = crate::source_external_fence974::decode_enrollment976(payload)?;
                 if self.snapshot.external_receiver_enrollment976.is_some()
                     || self.snapshot.receiver_witness_enrollment980.is_some()
-                    || self.snapshot.peer_auth_policy.as_ref().is_none_or(|p| p.cluster != value.cluster) {
+                    || self
+                        .snapshot
+                        .peer_auth_policy
+                        .as_ref()
+                        .is_none_or(|p| p.cluster != value.cluster)
+                {
                     return Err("duplicate or non-member receiver enrollment");
                 }
                 self.snapshot.external_receiver_enrollment976 = Some(value);
@@ -1284,18 +1502,23 @@ impl SemanticAuthorityRecordDecoder {
             }
             RECORD_HISTORICAL_TRUST_ANCHOR => {
                 if self.snapshot.historical_trust_anchor861.is_some()
-                    || !self.snapshot.historical_trust_transitions861.is_empty() {
+                    || !self.snapshot.historical_trust_transitions861.is_empty()
+                {
                     return Err("duplicate or out of order historical trust anchor");
                 }
                 self.snapshot.historical_trust_anchor861 = Some(
-                    crate::replication::historical_trust_journal::decode_trust_anchor861(payload)?);
+                    crate::replication::historical_trust_journal::decode_trust_anchor861(payload)?,
+                );
                 Ok(())
             }
             RECORD_HISTORICAL_TRUST_TRANSITION => {
                 if self.snapshot.historical_trust_anchor861.is_none() {
                     return Err("historical trust transition without genesis");
                 }
-                let next = crate::replication::historical_trust_journal::decode_trust_transition861(payload)?;
+                let next =
+                    crate::replication::historical_trust_journal::decode_trust_transition861(
+                        payload,
+                    )?;
                 self.snapshot.historical_trust_transitions861.push(next);
                 Ok(())
             }
@@ -1338,198 +1561,439 @@ impl SemanticAuthorityRecordDecoder {
             RECORD_READER_ADMISSION970 | RECORD_READER_RELEASE970 => {
                 let signed = decode_signed_peer_evidence(payload)?;
                 let (key, is_release) = match signed.evidence {
-                    crate::replication::ReplicationPeerEvidence::ReaderCapability970(value) if tag == RECORD_READER_ADMISSION970 =>
-                        (super::super::reader_capability970::capability_key970(&value), false),
-                    crate::replication::ReplicationPeerEvidence::ReaderRelease970(value) if tag == RECORD_READER_RELEASE970 =>
-                        (super::super::reader_capability970::capability_key970(&value.admission), true),
+                    crate::replication::ReplicationPeerEvidence::ReaderCapability970(value)
+                        if tag == RECORD_READER_ADMISSION970 =>
+                    {
+                        (
+                            super::super::reader_capability970::capability_key970(&value),
+                            false,
+                        )
+                    }
+                    crate::replication::ReplicationPeerEvidence::ReaderRelease970(value)
+                        if tag == RECORD_READER_RELEASE970 =>
+                    {
+                        (
+                            super::super::reader_capability970::capability_key970(&value.admission),
+                            true,
+                        )
+                    }
                     _ => return Err("reader capability semantic kind mismatch"),
                 };
-                let receipt = authentication_receipt(&signed).map_err(|_| "reader evidence receipt invalid")?;
-                if self.snapshot.authenticated_evidence.get(&receipt.proof_digest) != Some(&receipt) {
+                let receipt = authentication_receipt(&signed)
+                    .map_err(|_| "reader evidence receipt invalid")?;
+                if self
+                    .snapshot
+                    .authenticated_evidence
+                    .get(&receipt.proof_digest)
+                    != Some(&receipt)
+                {
                     return Err("reader capability lacks authenticated evidence receipt");
                 }
                 if is_release {
                     if !self.snapshot.reader_admissions970.contains_key(&key) {
                         return Err("reader release precedes admission");
                     }
-                    insert_unique(&mut self.snapshot.reader_releases970, key, signed, "duplicate reader release")
+                    insert_unique(
+                        &mut self.snapshot.reader_releases970,
+                        key,
+                        signed,
+                        "duplicate reader release",
+                    )
                 } else {
-                    if !self.snapshot.owner_rosters969.contains_key(&(key.0, key.1, key.2, key.3)) {
+                    if !self
+                        .snapshot
+                        .owner_rosters969
+                        .contains_key(&(key.0, key.1, key.2, key.3))
+                    {
                         return Err("reader admission precedes known owner roster");
                     }
-                    insert_unique(&mut self.snapshot.reader_admissions970, key, signed, "duplicate reader admission")
+                    insert_unique(
+                        &mut self.snapshot.reader_admissions970,
+                        key,
+                        signed,
+                        "duplicate reader admission",
+                    )
                 }
             }
             RECORD_SOURCE_OWNER_ROSTER969 => {
                 let roster = super::super::owner_roster969::decode_roster969(payload)?;
-                let key = (roster.source.membership_epoch, roster.source.origin,
-                    roster.source.branch, roster.source.source_generation);
-                if self.snapshot.retirement_preparations968.get(&key) != Some(&roster.birth_commitment) {
+                let key = (
+                    roster.source.membership_epoch,
+                    roster.source.origin,
+                    roster.source.branch,
+                    roster.source.source_generation,
+                );
+                if self.snapshot.retirement_preparations968.get(&key)
+                    != Some(&roster.birth_commitment)
+                {
                     return Err("semantic owner roster has no prepared native source");
                 }
-                insert_unique(&mut self.snapshot.owner_rosters969, key, roster,
-                    "duplicate semantic source owner roster")
+                insert_unique(
+                    &mut self.snapshot.owner_rosters969,
+                    key,
+                    roster,
+                    "duplicate semantic source owner roster",
+                )
             }
             RECORD_SOURCE_RETIREMENT_PREPARE968 => {
-                let (issue, birth) = super::super::source_retirement968::decode_preparation968(payload)?;
-                let key = (issue.membership_epoch, issue.origin, issue.branch, issue.source_generation);
+                let (issue, birth) =
+                    super::super::source_retirement968::decode_preparation968(payload)?;
+                let key = (
+                    issue.membership_epoch,
+                    issue.origin,
+                    issue.branch,
+                    issue.source_generation,
+                );
                 let Some(signed) = self.snapshot.source_issues.get(&key) else {
                     return Err("retirement preparation missing source issue");
                 };
-                if signed.evidence != crate::replication::ReplicationPeerEvidence::SourceIssue(issue)
-                    || self.snapshot.native_source_births859.get(&key) != Some(&birth) {
+                if signed.evidence
+                    != crate::replication::ReplicationPeerEvidence::SourceIssue(issue)
+                    || self.snapshot.native_source_births859.get(&key) != Some(&birth)
+                {
                     return Err("retirement preparation mismatched native birth");
                 }
-                insert_unique(&mut self.snapshot.retirement_preparations968, key, birth,
-                    "duplicate source retirement preparation")
+                insert_unique(
+                    &mut self.snapshot.retirement_preparations968,
+                    key,
+                    birth,
+                    "duplicate source retirement preparation",
+                )
             }
             RECORD_REMOTE_SOURCE_FLOOR925 => {
-                let floor=super::super::remote_floor925::decode_remote_source_floor925(payload)?;
-                let key=(floor.source.origin, floor.source.branch, floor.installer,
-                    floor.source.membership_epoch, floor.source.source_generation, floor.effect);
-                let source=self.snapshot.source_issues.get(&(floor.source.membership_epoch,
-                    floor.source.origin, floor.source.branch, floor.source.source_generation))
+                let floor = super::super::remote_floor925::decode_remote_source_floor925(payload)?;
+                let key = (
+                    floor.source.origin,
+                    floor.source.branch,
+                    floor.installer,
+                    floor.source.membership_epoch,
+                    floor.source.source_generation,
+                    floor.effect,
+                );
+                let source = self
+                    .snapshot
+                    .source_issues
+                    .get(&(
+                        floor.source.membership_epoch,
+                        floor.source.origin,
+                        floor.source.branch,
+                        floor.source.source_generation,
+                    ))
                     .ok_or("remote floor source issue missing")?;
-                let installation=self.snapshot.source_installations.get(&(floor.source.membership_epoch,
-                    floor.source.origin, floor.source.branch, floor.source.source_generation, floor.installer))
+                let installation = self
+                    .snapshot
+                    .source_installations
+                    .get(&(
+                        floor.source.membership_epoch,
+                        floor.source.origin,
+                        floor.source.branch,
+                        floor.source.source_generation,
+                        floor.installer,
+                    ))
                     .ok_or("remote floor installation missing")?;
-                let crate::replication::ReplicationPeerEvidence::InstalledSource(installed)=installation.evidence
-                    else {return Err("remote floor installation kind");};
-                if source.evidence!=crate::replication::ReplicationPeerEvidence::SourceIssue(floor.source)
-                    || installed.source!=floor.source || installed.installer!=floor.installer
-                    || self.snapshot.historical_replacements922.get(&(floor.source.membership_epoch,
-                        floor.source.origin,floor.source.branch,floor.source.source_generation,
-                        floor.installer,floor.effect)).is_none()
-                    || floor.carrier_digest.0==[0;32]
-                {return Err("remote floor semantic witness mismatch");}
-                insert_unique(&mut self.snapshot.pinned_remote_source_floors925,key,floor,
-                    "duplicate remote source floor in semantic base")
+                let crate::replication::ReplicationPeerEvidence::InstalledSource(installed) =
+                    installation.evidence
+                else {
+                    return Err("remote floor installation kind");
+                };
+                if source.evidence
+                    != crate::replication::ReplicationPeerEvidence::SourceIssue(floor.source)
+                    || installed.source != floor.source
+                    || installed.installer != floor.installer
+                    || self
+                        .snapshot
+                        .historical_replacements922
+                        .get(&(
+                            floor.source.membership_epoch,
+                            floor.source.origin,
+                            floor.source.branch,
+                            floor.source.source_generation,
+                            floor.installer,
+                            floor.effect,
+                        ))
+                        .is_none()
+                    || floor.carrier_digest.0 == [0; 32]
+                {
+                    return Err("remote floor semantic witness mismatch");
+                }
+                insert_unique(
+                    &mut self.snapshot.pinned_remote_source_floors925,
+                    key,
+                    floor,
+                    "duplicate remote source floor in semantic base",
+                )
             }
             RECORD_SIGNED_HISTORICAL_ACK923 => {
-                let signed=decode_signed_peer_evidence(payload)?;
-                let crate::replication::ReplicationPeerEvidence::HistoricalOwnerAck923(ack)=signed.evidence else {
+                let signed = decode_signed_peer_evidence(payload)?;
+                let crate::replication::ReplicationPeerEvidence::HistoricalOwnerAck923(ack) =
+                    signed.evidence
+                else {
                     return Err("signed historical source ACK type mismatch");
                 };
-                let receipt=authentication_receipt(&signed).map_err(|_|"invalid historical ACK proof")?;
-                if self.snapshot.authenticated_evidence.get(&receipt.proof_digest)!=Some(&receipt)
+                let receipt =
+                    authentication_receipt(&signed).map_err(|_| "invalid historical ACK proof")?;
+                if self
+                    .snapshot
+                    .authenticated_evidence
+                    .get(&receipt.proof_digest)
+                    != Some(&receipt)
                     || self.snapshot.authenticated_evidence_index.get(&(
-                        receipt.trust_epoch,receipt.voter,receipt.payload_digest))!=Some(&receipt.signer)
-                    || self.snapshot.native_source_births859.get(&(
-                        ack.source.membership_epoch,ack.source.origin,ack.source.branch,ack.source.source_generation)).is_none()
-                {return Err("unbound source historical ACK authentication");}
-                let source=self.snapshot.source_issues.get(&(
-                    ack.source.membership_epoch,ack.source.origin,ack.source.branch,ack.source.source_generation))
+                        receipt.trust_epoch,
+                        receipt.voter,
+                        receipt.payload_digest,
+                    )) != Some(&receipt.signer)
+                    || self
+                        .snapshot
+                        .native_source_births859
+                        .get(&(
+                            ack.source.membership_epoch,
+                            ack.source.origin,
+                            ack.source.branch,
+                            ack.source.source_generation,
+                        ))
+                        .is_none()
+                {
+                    return Err("unbound source historical ACK authentication");
+                }
+                let source = self
+                    .snapshot
+                    .source_issues
+                    .get(&(
+                        ack.source.membership_epoch,
+                        ack.source.origin,
+                        ack.source.branch,
+                        ack.source.source_generation,
+                    ))
                     .ok_or("source ACK issue not present")?;
-                let install=self.snapshot.source_installations.get(&(
-                    ack.source.membership_epoch,ack.source.origin,ack.source.branch,ack.source.source_generation,ack.installer))
+                let install = self
+                    .snapshot
+                    .source_installations
+                    .get(&(
+                        ack.source.membership_epoch,
+                        ack.source.origin,
+                        ack.source.branch,
+                        ack.source.source_generation,
+                        ack.installer,
+                    ))
                     .ok_or("source ACK installation not present")?;
-                let crate::replication::ReplicationPeerEvidence::SourceIssue(original)=source.evidence else {
+                let crate::replication::ReplicationPeerEvidence::SourceIssue(original) =
+                    source.evidence
+                else {
                     return Err("source ACK issue has wrong kind");
                 };
-                let crate::replication::ReplicationPeerEvidence::InstalledSource(installed)=install.evidence else {
+                let crate::replication::ReplicationPeerEvidence::InstalledSource(installed) =
+                    install.evidence
+                else {
                     return Err("source ACK installer has wrong kind");
                 };
-                if original!=ack.source || installed.source!=ack.source || installed.installer!=ack.installer
-                    || receipt.voter!=ack.installer || ack.source_revision>=ack.target_revision
-                    || super::super::historical_replacement922::replacement_digest922(source,install,
-                        ack.effect,ack.source_revision,ack.target_revision)
-                        .map_err(|_|"invalid historical ACK transferred proof")?!=ack.transfer_digest
-                {return Err("source historical ACK semantic proof mismatch");}
-                insert_unique(&mut self.snapshot.source_historical_acks923,
-                    (ack.source.membership_epoch,ack.source.origin,ack.source.branch,
-                     ack.source.source_generation,ack.installer,ack.effect),signed,
-                    "duplicate source historical ACK semantic record")
+                if original != ack.source
+                    || installed.source != ack.source
+                    || installed.installer != ack.installer
+                    || receipt.voter != ack.installer
+                    || ack.source_revision >= ack.target_revision
+                    || super::super::historical_replacement922::replacement_digest922(
+                        source,
+                        install,
+                        ack.effect,
+                        ack.source_revision,
+                        ack.target_revision,
+                    )
+                    .map_err(|_| "invalid historical ACK transferred proof")?
+                        != ack.transfer_digest
+                {
+                    return Err("source historical ACK semantic proof mismatch");
+                }
+                insert_unique(
+                    &mut self.snapshot.source_historical_acks923,
+                    (
+                        ack.source.membership_epoch,
+                        ack.source.origin,
+                        ack.source.branch,
+                        ack.source.source_generation,
+                        ack.installer,
+                        ack.effect,
+                    ),
+                    signed,
+                    "duplicate source historical ACK semantic record",
+                )
             }
             RECORD_HISTORICAL_REPLACEMENT922 => {
                 let mut c = Cursor::new(payload);
-                let epoch=c.u64()?;
-                let origin=ReplicaId::new(c.u64()?);
-                let branch=crate::replication::ReplicationBranchId::new(c.u128()?);
-                let generation=c.u64()?;
-                let installer=ReplicaId::new(c.u64()?);
-                let effect=RevisionEffectId(c.u128()?);
-                let source_revision=RevisionId::new(c.u64()?);
-                let target_revision=RevisionId::new(c.u64()?);
-                let digest=take_digest(&mut c)?;
+                let epoch = c.u64()?;
+                let origin = ReplicaId::new(c.u64()?);
+                let branch = crate::replication::ReplicationBranchId::new(c.u128()?);
+                let generation = c.u64()?;
+                let installer = ReplicaId::new(c.u64()?);
+                let effect = RevisionEffectId(c.u128()?);
+                let source_revision = RevisionId::new(c.u64()?);
+                let target_revision = RevisionId::new(c.u64()?);
+                let digest = take_digest(&mut c)?;
                 c.finish()?;
-                let source = self.snapshot.source_issues.get(&(epoch, origin, branch, generation))
+                let source = self
+                    .snapshot
+                    .source_issues
+                    .get(&(epoch, origin, branch, generation))
                     .ok_or("historical replacement source issue absent")?;
-                let installed = self.snapshot.source_installations.get(&(epoch, origin, branch, generation, installer))
+                let installed = self
+                    .snapshot
+                    .source_installations
+                    .get(&(epoch, origin, branch, generation, installer))
                     .ok_or("historical replacement installed source absent")?;
-                let crate::replication::ReplicationPeerEvidence::SourceIssue(issue) = source.evidence
-                    else {return Err("historical replacement source evidence is not issue");};
-                let crate::replication::ReplicationPeerEvidence::InstalledSource(receipt) = installed.evidence
-                    else {return Err("historical replacement receiver evidence is not installation");};
-                if epoch==0 || origin.raw()==0 || installer.raw()==0 || generation==0
-                    || issue.membership_epoch!=epoch || issue.origin!=origin
-                    || issue.branch!=branch || issue.source_generation!=generation
-                    || receipt.source!=issue || receipt.installer!=installer
-                    || source_revision>=target_revision || digest.0==[0;32]
+                let crate::replication::ReplicationPeerEvidence::SourceIssue(issue) =
+                    source.evidence
+                else {
+                    return Err("historical replacement source evidence is not issue");
+                };
+                let crate::replication::ReplicationPeerEvidence::InstalledSource(receipt) =
+                    installed.evidence
+                else {
+                    return Err("historical replacement receiver evidence is not installation");
+                };
+                if epoch == 0
+                    || origin.raw() == 0
+                    || installer.raw() == 0
+                    || generation == 0
+                    || issue.membership_epoch != epoch
+                    || issue.origin != origin
+                    || issue.branch != branch
+                    || issue.source_generation != generation
+                    || receipt.source != issue
+                    || receipt.installer != installer
+                    || source_revision >= target_revision
+                    || digest.0 == [0; 32]
                     || super::super::historical_replacement922::replacement_digest922(
-                        source, installed, effect, source_revision, target_revision,
-                    ).map_err(|_| "historical replacement proof cannot be decoded")? != digest
-                {return Err("historical replacement semantic proof mismatch");}
-                insert_unique(&mut self.snapshot.historical_replacements922,
-                    (epoch,origin,branch,generation,installer,effect),
-                    (source_revision,target_revision,digest),
-                    "duplicate historical replacement semantic record")
+                        source,
+                        installed,
+                        effect,
+                        source_revision,
+                        target_revision,
+                    )
+                    .map_err(|_| "historical replacement proof cannot be decoded")?
+                        != digest
+                {
+                    return Err("historical replacement semantic proof mismatch");
+                }
+                insert_unique(
+                    &mut self.snapshot.historical_replacements922,
+                    (epoch, origin, branch, generation, installer, effect),
+                    (source_revision, target_revision, digest),
+                    "duplicate historical replacement semantic record",
+                )
             }
 
             RECORD_SIGNED_SOURCE_ISSUE => {
                 let signed = decode_signed_peer_evidence(payload)?;
-                let crate::replication::ReplicationPeerEvidence::SourceIssue(issue) = &signed.evidence else {
+                let crate::replication::ReplicationPeerEvidence::SourceIssue(issue) =
+                    &signed.evidence
+                else {
                     return Err("signed source issue record has wrong evidence kind");
                 };
                 let receipt = authentication_receipt(&signed)
                     .map_err(|_| "invalid source issue proof digest")?;
-                if self.snapshot.authenticated_evidence.get(&receipt.proof_digest) != Some(&receipt)
+                if self
+                    .snapshot
+                    .authenticated_evidence
+                    .get(&receipt.proof_digest)
+                    != Some(&receipt)
                     || self.snapshot.authenticated_evidence_index.get(&(
-                        receipt.trust_epoch, receipt.voter, receipt.payload_digest,
-                    )) != Some(&receipt.signer) {
+                        receipt.trust_epoch,
+                        receipt.voter,
+                        receipt.payload_digest,
+                    )) != Some(&receipt.signer)
+                {
                     return Err("source issue does not match authenticated authority receipts");
                 }
-                insert_unique(&mut self.snapshot.source_issues,
-                    (issue.membership_epoch, issue.origin, issue.branch, issue.source_generation),
-                    signed, "duplicate signed origin source issue")
+                insert_unique(
+                    &mut self.snapshot.source_issues,
+                    (
+                        issue.membership_epoch,
+                        issue.origin,
+                        issue.branch,
+                        issue.source_generation,
+                    ),
+                    signed,
+                    "duplicate signed origin source issue",
+                )
             }
             RECORD_NATIVE_SOURCE_BIRTH => {
                 let signed = decode_signed_peer_evidence(payload)?;
-                let crate::replication::ReplicationPeerEvidence::SourceIssue(issue) = &signed.evidence else {
+                let crate::replication::ReplicationPeerEvidence::SourceIssue(issue) =
+                    &signed.evidence
+                else {
                     return Err("native source birth has wrong evidence kind");
                 };
-                let key = (issue.membership_epoch, issue.origin, issue.branch, issue.source_generation);
+                let key = (
+                    issue.membership_epoch,
+                    issue.origin,
+                    issue.branch,
+                    issue.source_generation,
+                );
                 if self.snapshot.source_issues.get(&key) != Some(&signed) {
                     return Err("native source birth lacks exact signed source record");
                 }
                 let receipt = authentication_receipt(&signed)
                     .map_err(|_| "native source birth has invalid proof digest")?;
-                insert_unique(&mut self.snapshot.native_source_births859, key,
-                    receipt.proof_digest, "duplicate native source birth in semantic authority")
+                insert_unique(
+                    &mut self.snapshot.native_source_births859,
+                    key,
+                    receipt.proof_digest,
+                    "duplicate native source birth in semantic authority",
+                )
             }
             RECORD_SIGNED_SOURCE_INSTALL => {
                 let signed = decode_signed_peer_evidence(payload)?;
-                let crate::replication::ReplicationPeerEvidence::InstalledSource(value) = &signed.evidence else {
+                let crate::replication::ReplicationPeerEvidence::InstalledSource(value) =
+                    &signed.evidence
+                else {
                     return Err("signed source install record has wrong evidence kind");
                 };
                 let receipt = authentication_receipt(&signed)
                     .map_err(|_| "invalid source install proof digest")?;
-                if self.snapshot.authenticated_evidence.get(&receipt.proof_digest) != Some(&receipt)
+                if self
+                    .snapshot
+                    .authenticated_evidence
+                    .get(&receipt.proof_digest)
+                    != Some(&receipt)
                     || self.snapshot.authenticated_evidence_index.get(&(
-                        receipt.trust_epoch, receipt.voter, receipt.payload_digest
-                    )) != Some(&receipt.signer) {
-                    return Err("source installation does not match authenticated authority receipts");
+                        receipt.trust_epoch,
+                        receipt.voter,
+                        receipt.payload_digest,
+                    )) != Some(&receipt.signer)
+                {
+                    return Err(
+                        "source installation does not match authenticated authority receipts",
+                    );
                 }
-                if !self.snapshot.source_issues.get(&(
-                    value.source.membership_epoch, value.source.origin,
-                    value.source.branch, value.source.source_generation
-                )).is_some_and(|origin| origin.evidence ==
-                    crate::replication::ReplicationPeerEvidence::SourceIssue(value.source)) {
+                if !self
+                    .snapshot
+                    .source_issues
+                    .get(&(
+                        value.source.membership_epoch,
+                        value.source.origin,
+                        value.source.branch,
+                        value.source.source_generation,
+                    ))
+                    .is_some_and(|origin| {
+                        origin.evidence
+                            == crate::replication::ReplicationPeerEvidence::SourceIssue(
+                                value.source,
+                            )
+                    })
+                {
                     return Err("source installation missing original origin source issue");
                 }
-                insert_unique(&mut self.snapshot.source_installations,
-                    (value.source.membership_epoch, value.source.origin,
-                        value.source.branch, value.source.source_generation, value.installer),
-                    signed, "duplicate signed source installation")
+                insert_unique(
+                    &mut self.snapshot.source_installations,
+                    (
+                        value.source.membership_epoch,
+                        value.source.origin,
+                        value.source.branch,
+                        value.source.source_generation,
+                        value.installer,
+                    ),
+                    signed,
+                    "duplicate signed source installation",
+                )
             }
             RECORD_CHECKPOINT_INSTALL_ACK => {
                 let ack = decode_checkpoint_install_ack828(payload)?;
@@ -1686,10 +2150,15 @@ impl SemanticAuthorityRecordDecoder {
         self,
     ) -> Result<ReplicationAuthoritySemanticSnapshot, &'static str> {
         if let Some(anchor) = &self.snapshot.historical_trust_anchor861 {
-            let roots = anchor.root_set().map_err(|_| "historical trust anchor invalid")?;
+            let roots = anchor
+                .root_set()
+                .map_err(|_| "historical trust anchor invalid")?;
             let verified = crate::replication::verify_historical_trust_chain861(
-                &roots, &anchor.policy, &self.snapshot.historical_trust_transitions861)
-                .map_err(|_| "historical trust carrier has invalid signatures or epochs")?;
+                &roots,
+                &anchor.policy,
+                &self.snapshot.historical_trust_transitions861,
+            )
+            .map_err(|_| "historical trust carrier has invalid signatures or epochs")?;
             if self.snapshot.peer_auth_policy.as_ref() != Some(&verified.policy) {
                 return Err("historical trust carrier policy disagrees with signed head");
             }
@@ -1698,74 +2167,148 @@ impl SemanticAuthorityRecordDecoder {
             return Err("replication semantic authority carrier is missing singleton state");
         }
         for lane in self.snapshot.transport_lanes1015.values() {
-            if self.snapshot.transport_commits913.keys().any(|(epoch, _)| *epoch >= lane.pins.epoch) {
+            if self
+                .snapshot
+                .transport_commits913
+                .keys()
+                .any(|(epoch, _)| *epoch >= lane.pins.epoch)
+            {
                 return Err("unanchored transport history crosses strict cutover");
             }
-            if let Some(policy) = self.snapshot.peer_auth_policy.as_ref().filter(|p| p.trust_epoch == lane.pins.epoch) {
-                if policy.cluster.0 != lane.pins.cluster || policy.peer_keys.get(&ReplicaId::new(lane.pins.sender)) != Some(&kernel_auth::key_id(&lane.pins.sender_key)) {
+            if let Some(policy) = self
+                .snapshot
+                .peer_auth_policy
+                .as_ref()
+                .filter(|p| p.trust_epoch == lane.pins.epoch)
+            {
+                if policy.cluster.0 != lane.pins.cluster
+                    || policy.peer_keys.get(&ReplicaId::new(lane.pins.sender))
+                        != Some(&kernel_auth::key_id(&lane.pins.sender_key))
+                {
                     return Err("semantic transport lane disagrees with durable peer policy");
                 }
             }
         }
-        let exact_effect = |id, digest, position| self.snapshot.effects.get(&id).is_some_and(|e|
-            e.ordered_by.position == position && e.vote_digest1044().ok() == Some(digest));
+        let exact_effect = |id, digest, position| {
+            self.snapshot.effects.get(&id).is_some_and(|e| {
+                e.ordered_by.position == position && e.vote_digest1044().ok() == Some(digest)
+            })
+        };
         for ((epoch, position, voter), vote) in &self.snapshot.effect_votes {
-            if vote.membership_epoch != *epoch || vote.voter != *voter || !exact_effect(vote.effect, vote.effect_digest, *position) {
+            if vote.membership_epoch != *epoch
+                || vote.voter != *voter
+                || !exact_effect(vote.effect, vote.effect_digest, *position)
+            {
                 return Err("semantic carrier vote differs from durable effect envelope");
             }
         }
         for ((epoch, term, position, voter), vote) in &self.snapshot.decision_votes {
-            if vote.membership_epoch != *epoch || vote.term != *term || vote.position != *position || vote.voter != *voter || !exact_effect(vote.effect, vote.effect_digest, *position) {
+            if vote.membership_epoch != *epoch
+                || vote.term != *term
+                || vote.position != *position
+                || vote.voter != *voter
+                || !exact_effect(vote.effect, vote.effect_digest, *position)
+            {
                 return Err("semantic carrier decision vote differs from durable effect envelope");
             }
         }
         for (position, lock) in &self.snapshot.decision_locks {
-            if lock.position != *position || !exact_effect(lock.effect, lock.effect_digest, *position) {
+            if lock.position != *position
+                || !exact_effect(lock.effect, lock.effect_digest, *position)
+            {
                 return Err("semantic carrier decision lock differs from durable effect envelope");
             }
         }
         let mut sequences = BTreeSet::new();
-        let mut anchored_historical=BTreeSet::new();
+        let mut anchored_historical = BTreeSet::new();
         for lane in self.snapshot.transport_lanes1015.values() {
             for effect in &lane.records {
                 if let Some(frame) = &effect.peer_frame1018 {
-                    let signed = effect.record.proposal.verify_preimage1017(frame, &lane.pins)
+                    let signed = effect
+                        .record
+                        .proposal
+                        .verify_preimage1017(frame, &lane.pins)
                         .map_err(|_| "joint transport semantic preimage invalid")?;
-                    let peer = if let Some(evidence)=effect.historical_evidence1025.as_deref(){
-                        let (peer,ack)=crate::historical_ack1025::historical_peer1025(&signed).map_err(|_|"joint historical semantic kind invalid")?;
-                        let birth=crate::historical_ack1025::HistoricalAckProjection1025::verify(evidence,ack,&lane.pins).map_err(|_|"joint historical resource projection invalid")?;
-                        let key=(ack.source.membership_epoch,ack.source.origin,ack.source.branch,ack.source.source_generation);
-                        if self.snapshot.native_source_births859.get(&key)!=Some(&birth){return Err("joint historical original birth differs");}
-                        anchored_historical.insert(authentication_receipt(peer).map_err(|_|"joint historical receipt invalid")?.proof_digest);
+                    let peer = if let Some(evidence) = effect.historical_evidence1025.as_deref() {
+                        let (peer, ack) = crate::historical_ack1025::historical_peer1025(&signed)
+                            .map_err(|_| "joint historical semantic kind invalid")?;
+                        let birth = crate::historical_ack1025::HistoricalAckProjection1025::verify(
+                            evidence, ack, &lane.pins,
+                        )
+                        .map_err(|_| "joint historical resource projection invalid")?;
+                        let key = (
+                            ack.source.membership_epoch,
+                            ack.source.origin,
+                            ack.source.branch,
+                            ack.source.source_generation,
+                        );
+                        if self.snapshot.native_source_births859.get(&key) != Some(&birth) {
+                            return Err("joint historical original birth differs");
+                        }
+                        anchored_historical.insert(
+                            authentication_receipt(peer)
+                                .map_err(|_| "joint historical receipt invalid")?
+                                .proof_digest,
+                        );
                         peer
-                    }else{
-                        if effect.target.is_some() { super::super::joint_transport1018::target_peer1020(&signed) } else { super::super::joint_transport1018::ordinary_peer1018(&signed) }
-                            .map_err(|_| "joint transport semantic kind invalid")?
+                    } else {
+                        if effect.target.is_some() {
+                            super::super::joint_transport1018::target_peer1020(&signed)
+                        } else {
+                            super::super::joint_transport1018::ordinary_peer1018(&signed)
+                        }
+                        .map_err(|_| "joint transport semantic kind invalid")?
                     };
-                    let receipt = authentication_receipt(peer).map_err(|_| "joint transport receipt invalid")?;
-                    if self.snapshot.authenticated_evidence.get(&receipt.proof_digest) != Some(&receipt)
-                        || self.snapshot.authenticated_evidence_index.get(&(receipt.trust_epoch, receipt.voter, receipt.payload_digest)) != Some(&receipt.signer) {
+                    let receipt = authentication_receipt(peer)
+                        .map_err(|_| "joint transport receipt invalid")?;
+                    if self
+                        .snapshot
+                        .authenticated_evidence
+                        .get(&receipt.proof_digest)
+                        != Some(&receipt)
+                        || self.snapshot.authenticated_evidence_index.get(&(
+                            receipt.trust_epoch,
+                            receipt.voter,
+                            receipt.payload_digest,
+                        )) != Some(&receipt.signer)
+                    {
                         return Err("joint transport missing exact authority receipt");
                     }
                     self.snapshot.validate_joint_peer_projection1018(peer)?;
                 }
                 if let Some(slot) = effect.slot(&lane.pins) {
-                    if self.snapshot.transport_slots1012.contains_key(&slot.execution) {
+                    if self
+                        .snapshot
+                        .transport_slots1012
+                        .contains_key(&slot.execution)
+                    {
                         return Err("anchored target conflicts with prior local execution slot");
                     }
                 }
             }
         }
-        for signed in self.snapshot.source_historical_acks923.values(){
-            let receipt=authentication_receipt(signed).map_err(|_|"historical ACK receipt invalid")?;
-            if self.snapshot.transport_lanes1015.contains_key(&(signed.trust_epoch,receipt.voter))
-                && !anchored_historical.contains(&receipt.proof_digest){return Err("strict historical ACK missing joint resource projection");}
+        for signed in self.snapshot.source_historical_acks923.values() {
+            let receipt =
+                authentication_receipt(signed).map_err(|_| "historical ACK receipt invalid")?;
+            if self
+                .snapshot
+                .transport_lanes1015
+                .contains_key(&(signed.trust_epoch, receipt.voter))
+                && !anchored_historical.contains(&receipt.proof_digest)
+            {
+                return Err("strict historical ACK missing joint resource projection");
+            }
         }
         for receipt in self.snapshot.transport_slots1012.values() {
-            let (last, proof) = self.snapshot.transport_commits913.get(&(receipt.epoch, receipt.sender))
+            let (last, proof) = self
+                .snapshot
+                .transport_commits913
+                .get(&(receipt.epoch, receipt.sender))
                 .ok_or("transport slot lacks high-water")?;
-            if receipt.sequence > *last || (receipt.sequence == *last && receipt.signature_digest != *proof)
-                || !sequences.insert((receipt.epoch, receipt.sender, receipt.sequence)) {
+            if receipt.sequence > *last
+                || (receipt.sequence == *last && receipt.signature_digest != *proof)
+                || !sequences.insert((receipt.epoch, receipt.sender, receipt.sequence))
+            {
                 return Err("transport slot conflicts with durable high-water or another slot");
             }
         }

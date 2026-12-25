@@ -27,15 +27,25 @@ impl PinnedReadCursorH0006 {
         let file = {
             let reader = File::open(_path)?;
             if reader.metadata()?.len() != original.metadata()?.len() {
-                return Err(io::Error::other("independent read handle differs from pinned file length"));
+                return Err(io::Error::other(
+                    "independent read handle differs from pinned file length",
+                ));
             }
             reader
         };
-        Ok(Self { file, position: 0, stats: PinnedReadStatsH0006::default() })
+        Ok(Self {
+            file,
+            position: 0,
+            stats: PinnedReadStatsH0006::default(),
+        })
     }
 
-    pub(crate) fn len(&self) -> io::Result<u64> { Ok(self.file.metadata()?.len()) }
-    pub(crate) fn stats(&self) -> PinnedReadStatsH0006 { self.stats }
+    pub(crate) fn len(&self) -> io::Result<u64> {
+        Ok(self.file.metadata()?.len())
+    }
+    pub(crate) fn stats(&self) -> PinnedReadStatsH0006 {
+        self.stats
+    }
 }
 
 impl Read for PinnedReadCursorH0006 {
@@ -50,9 +60,20 @@ impl Read for PinnedReadCursorH0006 {
             self.file.seek(SeekFrom::Start(self.position))?;
             self.file.read(out)?
         };
-        self.position = self.position.checked_add(n as u64).ok_or_else(|| io::Error::other("read offset overflow"))?;
-        self.stats.bytes = self.stats.bytes.checked_add(n as u64).ok_or_else(|| io::Error::other("read byte count overflow"))?;
-        self.stats.calls = self.stats.calls.checked_add(1).ok_or_else(|| io::Error::other("read call count overflow"))?;
+        self.position = self
+            .position
+            .checked_add(n as u64)
+            .ok_or_else(|| io::Error::other("read offset overflow"))?;
+        self.stats.bytes = self
+            .stats
+            .bytes
+            .checked_add(n as u64)
+            .ok_or_else(|| io::Error::other("read byte count overflow"))?;
+        self.stats.calls = self
+            .stats
+            .calls
+            .checked_add(1)
+            .ok_or_else(|| io::Error::other("read call count overflow"))?;
         Ok(n)
     }
 }
@@ -63,7 +84,8 @@ impl Seek for PinnedReadCursorH0006 {
             SeekFrom::Start(offset) => Some(offset),
             SeekFrom::Current(delta) => self.position.checked_add_signed(delta),
             SeekFrom::End(delta) => self.len()?.checked_add_signed(delta),
-        }.ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "invalid pinned read offset"))?;
+        }
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "invalid pinned read offset"))?;
         Ok(self.position)
     }
 }

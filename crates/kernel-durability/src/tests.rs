@@ -210,10 +210,13 @@ fn value_codec_roundtrips_all_shapes() {
             entity_type: SemanticId::new(4),
             id: EntityId::new(5),
         },
-        Value::Product(BTreeMap::from([(
-            SemanticId::new(6),
-            Value::Option(Some(kernel_model::PayloadBox::new(Value::I64(8)))),
-        )]).into()),
+        Value::Product(
+            BTreeMap::from([(
+                SemanticId::new(6),
+                Value::Option(Some(kernel_model::PayloadBox::new(Value::I64(8)))),
+            )])
+            .into(),
+        ),
         Value::Variant {
             tag: SemanticId::new(9),
             value: kernel_model::PayloadBox::new(Value::Seq(vec![Value::Bool(false)].into())),
@@ -455,7 +458,9 @@ fn relation_data_intent_and_prepare_scale_with_delta_not_target_snapshot() {
                 descriptor.target_revision,
                 &descriptor.intent,
             ),
-        )].into_iter().collect(),
+        )]
+        .into_iter()
+        .collect(),
         retired_retry_keys744: Default::default(),
         semantic_modules: Vec::new(),
         next_revision_effect_id: 0,
@@ -470,7 +475,7 @@ fn relation_data_intent_and_prepare_scale_with_delta_not_target_snapshot() {
         early_source687: None,
         retained_portable_checkpoint817: None,
         fork_birth_parent845: None,
-            replay_cut_h0001: None,
+        replay_cut_h0001: None,
     })
     .unwrap();
 
@@ -806,7 +811,9 @@ fn mixed_revision_intent_roundtrips_compactly_and_reconstructs_exact_target() {
                 descriptor.target_revision,
                 &descriptor.intent,
             ),
-        )].into_iter().collect(),
+        )]
+        .into_iter()
+        .collect(),
         retired_retry_keys744: Default::default(),
         semantic_modules: Vec::new(),
         next_revision_effect_id: 0,
@@ -821,7 +828,7 @@ fn mixed_revision_intent_roundtrips_compactly_and_reconstructs_exact_target() {
         early_source687: None,
         retained_portable_checkpoint817: None,
         fork_birth_parent845: None,
-            replay_cut_h0001: None,
+        replay_cut_h0001: None,
     };
     let encoded_metadata = metadata::encode(&metadata_value).unwrap();
     assert_eq!(metadata::decode(&encoded_metadata).unwrap(), metadata_value);
@@ -1274,34 +1281,57 @@ fn cont820_original_physical_root_tag17_roundtrips_and_rejects_mixed_issuers() {
         source_issued_finite656: false,
         source_issued_query722: false,
         original_target_physical_digest819: None,
-        row_local_preimages718:Default::default(),
+        row_local_preimages718: Default::default(),
     });
     let legacy = encode_prepare_payload(&prepare).unwrap();
-    assert_eq!(decode_prepare_payload(RevisionId::new(82_001), &legacy).unwrap(), prepare);
-    prepare.physical_transition.as_mut().unwrap().original_target_physical_digest819 =
-        Some([0x82; 32]);
+    assert_eq!(
+        decode_prepare_payload(RevisionId::new(82_001), &legacy).unwrap(),
+        prepare
+    );
+    prepare
+        .physical_transition
+        .as_mut()
+        .unwrap()
+        .original_target_physical_digest819 = Some([0x82; 32]);
     let encoded = encode_prepare_payload(&prepare).unwrap();
     assert_eq!(encoded.len(), legacy.len() + 32);
     assert_ne!(encoded, legacy);
-    assert_eq!(decode_prepare_payload(RevisionId::new(82_001), &encoded).unwrap(), prepare);
-    assert_eq!(encode_prepare_payload(
-        &decode_prepare_payload(RevisionId::new(82_001), &encoded).unwrap()
-    ).unwrap(), encoded);
+    assert_eq!(
+        decode_prepare_payload(RevisionId::new(82_001), &encoded).unwrap(),
+        prepare
+    );
+    assert_eq!(
+        encode_prepare_payload(&decode_prepare_payload(RevisionId::new(82_001), &encoded).unwrap())
+            .unwrap(),
+        encoded
+    );
     assert!(decode_prepare_payload(RevisionId::new(82_002), &encoded).is_err());
     let mut corrupted = encoded.clone();
     let at = corrupted.len() - 48;
     corrupted[at] ^= 0x01;
     assert!(decode_prepare_payload(RevisionId::new(82_001), &corrupted).is_err());
     let mut mixed = prepare.clone();
-    mixed.physical_transition.as_mut().unwrap().source_issued_finite656 = true;
+    mixed
+        .physical_transition
+        .as_mut()
+        .unwrap()
+        .source_issued_finite656 = true;
     assert!(encode_prepare_payload(&mixed).is_err());
     let mut mixed = prepare.clone();
-    mixed.physical_transition.as_mut().unwrap().source_issued_query722 = true;
+    mixed
+        .physical_transition
+        .as_mut()
+        .unwrap()
+        .source_issued_query722 = true;
     assert!(encode_prepare_payload(&mixed).is_err());
     let mut mixed = prepare.clone();
-    std::sync::Arc::make_mut(&mut mixed.physical_transition.as_mut().unwrap().relations).push(DurablePhysicalRelationImage { next_occurrence_slot: 0,
-        relation: SemanticId::new(11), bytes: vec![5].into(),
-    });
+    std::sync::Arc::make_mut(&mut mixed.physical_transition.as_mut().unwrap().relations).push(
+        DurablePhysicalRelationImage {
+            next_occurrence_slot: 0,
+            relation: SemanticId::new(11),
+            bytes: vec![5].into(),
+        },
+    );
     assert!(encode_prepare_payload(&mixed).is_err());
     let mut mixed = prepare;
     mixed.physical_transition.as_mut().unwrap().incremental = false;
@@ -1316,12 +1346,13 @@ fn cont187_physical_prepare_authority_is_revision_bound_and_tamper_evident() {
         source_revision: RevisionId::new(33),
         target_revision: RevisionId::new(34),
         target_schema_revision: SchemaRevisionId::new(7),
-        relations: std::sync::Arc::new(vec![DurablePhysicalRelationImage { next_occurrence_slot: 21,
+        relations: std::sync::Arc::new(vec![DurablePhysicalRelationImage {
+            next_occurrence_slot: 21,
             relation: SemanticId::new(11),
             bytes: vec![0x01, 0x07, 0xAB, 0xCD].into(),
         }]),
         transition_receipt438: None,
-        row_local_preimages718:Default::default(),
+        row_local_preimages718: Default::default(),
         source_issued_finite656: false,
         source_issued_query722: false,
         original_target_physical_digest819: None,
@@ -1345,11 +1376,13 @@ fn cont187_physical_prepare_authority_is_revision_bound_and_tamper_evident() {
         .source_revision = RevisionId::new(32);
     assert!(encode_prepare_payload(&wrong_source).is_err());
     let mut duplicate = prepare;
-    std::sync::Arc::make_mut(&mut duplicate.physical_transition.as_mut().unwrap().relations)
-        .push(DurablePhysicalRelationImage { next_occurrence_slot: 0,
+    std::sync::Arc::make_mut(&mut duplicate.physical_transition.as_mut().unwrap().relations).push(
+        DurablePhysicalRelationImage {
+            next_occurrence_slot: 0,
             relation: SemanticId::new(11),
             bytes: vec![1].into(),
-        });
+        },
+    );
     assert!(encode_prepare_payload(&duplicate).is_err());
 }
 
@@ -1361,12 +1394,13 @@ fn rnd114_physical_schema_binding_rejects_wrong_target_even_with_recomputed_dige
         source_revision: RevisionId::new(33),
         target_revision: RevisionId::new(34),
         target_schema_revision: SchemaRevisionId::new(7),
-        relations: std::sync::Arc::new(vec![DurablePhysicalRelationImage { next_occurrence_slot: 0,
+        relations: std::sync::Arc::new(vec![DurablePhysicalRelationImage {
+            next_occurrence_slot: 0,
             relation: SemanticId::new(11),
             bytes: vec![1, 2, 3].into(),
         }]),
         transition_receipt438: None,
-        row_local_preimages718:Default::default(),
+        row_local_preimages718: Default::default(),
         source_issued_finite656: false,
         source_issued_query722: false,
         original_target_physical_digest819: None,
@@ -1468,34 +1502,63 @@ fn cont438_single_persisted_transition_receipt_is_wal_bound_and_fail_closed() {
             causal_observations: 0,
             relational_causal_observations: 0,
         }),
-        row_local_preimages718:Default::default(),
+        row_local_preimages718: Default::default(),
         source_issued_finite656: false,
         source_issued_query722: false,
         original_target_physical_digest819: None,
     });
-    prepare.physical_transition.as_mut().unwrap().transition_receipt438
-        .as_mut().unwrap().ownership_proof439 = Some(crate::DurableOwnershipProof439 {
-            affected_targets: 2,
-            orphan_deletions: 1,
-            digest: [0x5a; 32],
-        });
+    prepare
+        .physical_transition
+        .as_mut()
+        .unwrap()
+        .transition_receipt438
+        .as_mut()
+        .unwrap()
+        .ownership_proof439 = Some(crate::DurableOwnershipProof439 {
+        affected_targets: 2,
+        orphan_deletions: 1,
+        digest: [0x5a; 32],
+    });
     // Old CONT439 wire frames remain readable; the new lifecycle section
     // uses its own tag rather than reinterpreting the old ownership payload.
     let bytes = encode_prepare_payload(&prepare).unwrap();
-    assert_eq!(decode_prepare_payload(RevisionId::new(72), &bytes).unwrap(), prepare);
-    prepare.physical_transition.as_mut().unwrap().transition_receipt438
-        .as_mut().unwrap().lifecycle_proof441 = Some(crate::DurableLifecycleProof441 {
-            touched_entities: 2, removed_entities: 1, digest: [0x7b; 32],
-        });
+    assert_eq!(
+        decode_prepare_payload(RevisionId::new(72), &bytes).unwrap(),
+        prepare
+    );
+    prepare
+        .physical_transition
+        .as_mut()
+        .unwrap()
+        .transition_receipt438
+        .as_mut()
+        .unwrap()
+        .lifecycle_proof441 = Some(crate::DurableLifecycleProof441 {
+        touched_entities: 2,
+        removed_entities: 1,
+        digest: [0x7b; 32],
+    });
     let extended = encode_prepare_payload(&prepare).unwrap();
     assert_ne!(bytes, extended);
-    assert_eq!(decode_prepare_payload(RevisionId::new(72), &extended).unwrap(), prepare);
+    assert_eq!(
+        decode_prepare_payload(RevisionId::new(72), &extended).unwrap(),
+        prepare
+    );
     let mut corrupt_lifecycle = extended.clone();
     corrupt_lifecycle[extended.len() - 34] ^= 0x80;
     assert!(decode_prepare_payload(RevisionId::new(72), &corrupt_lifecycle).is_err());
     let mut malformed_lifecycle = prepare.clone();
-    malformed_lifecycle.physical_transition.as_mut().unwrap().transition_receipt438
-        .as_mut().unwrap().lifecycle_proof441.as_mut().unwrap().removed_entities = 3;
+    malformed_lifecycle
+        .physical_transition
+        .as_mut()
+        .unwrap()
+        .transition_receipt438
+        .as_mut()
+        .unwrap()
+        .lifecycle_proof441
+        .as_mut()
+        .unwrap()
+        .removed_entities = 3;
     assert!(encode_prepare_payload(&malformed_lifecycle).is_err());
     let mut corrupted = bytes.clone();
     // The receipt is included in the same authenticated PREPARE payload.
@@ -1503,57 +1566,104 @@ fn cont438_single_persisted_transition_receipt_is_wal_bound_and_fail_closed() {
     corrupted[offset] ^= 0x80;
     assert!(decode_prepare_payload(RevisionId::new(72), &corrupted).is_err());
     let mut forged = prepare.clone();
-    forged.physical_transition.as_mut().unwrap().transition_receipt438
-        .as_mut().unwrap().field_patches = 1;
+    forged
+        .physical_transition
+        .as_mut()
+        .unwrap()
+        .transition_receipt438
+        .as_mut()
+        .unwrap()
+        .field_patches = 1;
     assert!(encode_prepare_payload(&forged).is_err());
     let mut malformed_owner = prepare.clone();
-    malformed_owner.physical_transition.as_mut().unwrap().transition_receipt438
-        .as_mut().unwrap().ownership_proof439.as_mut().unwrap().orphan_deletions = 3;
+    malformed_owner
+        .physical_transition
+        .as_mut()
+        .unwrap()
+        .transition_receipt438
+        .as_mut()
+        .unwrap()
+        .ownership_proof439
+        .as_mut()
+        .unwrap()
+        .orphan_deletions = 3;
     assert!(encode_prepare_payload(&malformed_owner).is_err());
     let mut forged = prepare;
-    forged.physical_transition.as_mut().unwrap().transition_receipt438
-        .as_mut().unwrap().relations[0].inserted_count = 2;
+    forged
+        .physical_transition
+        .as_mut()
+        .unwrap()
+        .transition_receipt438
+        .as_mut()
+        .unwrap()
+        .relations[0]
+        .inserted_count = 2;
     assert!(encode_prepare_payload(&forged).is_err());
 }
 
 #[test]
 fn cont454_carrier_only_cascade_origin_validates_wal_without_second_row_payload() {
-    use std::sync::Arc;
     use kernel_model::Carrier;
     use kernel_semantics::{CarrierCommitEffect, CarrierMutation, SourceOccurrenceHandle};
     use kernel_types::StableRowHandle;
+    use std::sync::Arc;
 
     let source = RevisionId::new(81);
     let target = RevisionId::new(82);
     let relation = SemanticId::new(11);
     let generated_relation = SemanticId::new(12);
-    let semantic_revision = kernel_types::SemanticRevision::new(SchemaRevisionId::new(7), SemanticEnvId::new(9));
+    let semantic_revision =
+        kernel_types::SemanticRevision::new(SchemaRevisionId::new(7), SemanticEnvId::new(9));
     let raw_row = vec![Value::I64(10)];
     let generated_row = vec![Value::I64(20)];
     let origin = DurableCascadeOrigin {
-        source_revision: source, semantic_revision,
+        source_revision: source,
+        semantic_revision,
         relations: vec![DurableCascadeRelationOrigin {
-            relation, removed_prefix: 1, inserted_prefix: 0,
+            relation,
+            removed_prefix: 1,
+            inserted_prefix: 0,
         }],
         model: DurableCascadeModelOrigin::default(),
     };
     let mut prepare = descriptor(81, 82, Value::I64(10));
     prepare.intent = DurableTransactionIntent::MixedRevision {
-        source_revision: source, target_revision: target, semantic_revision,
+        source_revision: source,
+        target_revision: target,
+        semantic_revision,
         relation_mutations: vec![DurableRelationMutation {
-            relation, inserted: Vec::new(), removed: vec![raw_row.clone()],
-            object_field_writes: Vec::new(), authorization: DurableRelationAuthorization::default(),
-        }].into(),
-        model_delta: DurableModelDelta::default(), client_guard_digest: None,
-        causal_observations: Vec::new(), causal_observation_groups: Vec::new(),
-        relational_causal_observations: Vec::new(), semantic_modules: Vec::new(),
+            relation,
+            inserted: Vec::new(),
+            removed: vec![raw_row.clone()],
+            object_field_writes: Vec::new(),
+            authorization: DurableRelationAuthorization::default(),
+        }]
+        .into(),
+        model_delta: DurableModelDelta::default(),
+        client_guard_digest: None,
+        causal_observations: Vec::new(),
+        causal_observation_groups: Vec::new(),
+        relational_causal_observations: Vec::new(),
+        semantic_modules: Vec::new(),
     };
     let carrier_delete = |relation, slot, row: Vec<Value>| {
-        let occurrence = StableRowHandle { slot, generation: 0 };
+        let occurrence = StableRowHandle {
+            slot,
+            generation: 0,
+        };
         CarrierMutation::Delete {
-            source: SourceOccurrenceHandle::new(source, kernel_model::CarrierOwner::Relation(relation), occurrence),
-            old: Arc::new(Carrier::new_relation_occurrence(relation, Arc::new(row),
-                source, occurrence, Arc::from([]))),
+            source: SourceOccurrenceHandle::new(
+                source,
+                kernel_model::CarrierOwner::Relation(relation),
+                occurrence,
+            ),
+            old: Arc::new(Carrier::new_relation_occurrence(
+                relation,
+                Arc::new(row),
+                source,
+                occurrence,
+                Arc::from([]),
+            )),
         }
     };
     let mutations = vec![
@@ -1562,7 +1672,8 @@ fn cont454_carrier_only_cascade_origin_validates_wal_without_second_row_payload(
         carrier_delete(generated_relation, 3, generated_row),
     ];
     prepare.change = DurableRevisionChange::MixedRevision {
-        semantic_revision, relation_mutations: Vec::new(),
+        semantic_revision,
+        relation_mutations: Vec::new(),
         model_delta: DurableModelDelta::from_parts(crate::DurableModelDeltaFields {
             lifecycle_entities_removed: (vec![EntityId::new(31)]).into(),
             ..Default::default()
@@ -1571,78 +1682,163 @@ fn cont454_carrier_only_cascade_origin_validates_wal_without_second_row_payload(
         carrier_effect: Some(CarrierCommitEffect::new(source, target, mutations)),
     };
     let make_proof = |relation, removed_count| DurableRelationProof438 {
-        relation, source_page_digest: [1; 32], target_page_digest: [2; 32],
-        p08_handle_digest: [3; 32], removed_count, inserted_count: 0,
+        relation,
+        source_page_digest: [1; 32],
+        target_page_digest: [2; 32],
+        p08_handle_digest: [3; 32],
+        removed_count,
+        inserted_count: 0,
     };
     prepare.physical_transition = Some(DurablePhysicalTransitionImage {
-        incremental: true, source_revision: source, target_revision: target,
-        target_schema_revision: SchemaRevisionId::new(7), relations: std::sync::Arc::new(Vec::new()),
+        incremental: true,
+        source_revision: source,
+        target_revision: target,
+        target_schema_revision: SchemaRevisionId::new(7),
+        relations: std::sync::Arc::new(Vec::new()),
         transition_receipt438: Some(DurableTransitionReceipt438 {
             cascade_origin453: Some(origin),
             ownership_proof439: Some(DurableOwnershipProof439 {
-                affected_targets: 1, orphan_deletions: 1, digest: [5; 32],
+                affected_targets: 1,
+                orphan_deletions: 1,
+                digest: [5; 32],
             }),
             lifecycle_proof441: Some(DurableLifecycleProof441 {
-                touched_entities: 1, removed_entities: 1, digest: [6; 32],
+                touched_entities: 1,
+                removed_entities: 1,
+                digest: [6; 32],
             }),
             relations: vec![make_proof(relation, 2), make_proof(generated_relation, 1)],
-            field_patches: 0, lifecycle_changes: 1, ownership_changes: 0,
-            causal_observations: 0, relational_causal_observations: 0,
+            field_patches: 0,
+            lifecycle_changes: 1,
+            ownership_changes: 0,
+            causal_observations: 0,
+            relational_causal_observations: 0,
         }),
-        row_local_preimages718:Default::default(),
+        row_local_preimages718: Default::default(),
         source_issued_finite656: false,
         source_issued_query722: false,
         original_target_physical_digest819: None,
     });
     assert!(prepare.change.matches_canonical_intent(&prepare.intent));
-    let receipt = prepare.physical_transition.as_ref().unwrap().transition_receipt438.as_ref().unwrap();
+    let receipt = prepare
+        .physical_transition
+        .as_ref()
+        .unwrap()
+        .transition_receipt438
+        .as_ref()
+        .unwrap();
     assert_eq!(receipt.validate_intent(&prepare.intent), Ok(()));
-    assert_eq!(receipt.validate_realized_cascade454(&prepare.change), Ok(()));
-    assert_eq!(receipt.cascade_origin453.as_ref().unwrap().validate_against(source, &prepare.intent, &prepare.change), Ok(()));
+    assert_eq!(
+        receipt.validate_realized_cascade454(&prepare.change),
+        Ok(())
+    );
+    assert_eq!(
+        receipt
+            .cascade_origin453
+            .as_ref()
+            .unwrap()
+            .validate_against(source, &prepare.intent, &prepare.change),
+        Ok(())
+    );
     let payload = encode_prepare_payload(&prepare).unwrap();
     assert_eq!(decode_prepare_payload(target, &payload).unwrap(), prepare);
     let mut mixed = prepare.clone();
     let inserted_row = vec![Value::I64(77)];
-    if let DurableTransactionIntent::MixedRevision { relation_mutations, .. } = &mut mixed.intent {
+    if let DurableTransactionIntent::MixedRevision {
+        relation_mutations, ..
+    } = &mut mixed.intent
+    {
         relation_mutations[0].inserted.push(inserted_row.clone());
     }
-    mixed.physical_transition.as_mut().unwrap().transition_receipt438.as_mut().unwrap()
-        .cascade_origin453.as_mut().unwrap().relations[0].inserted_prefix = 1;
-    mixed.physical_transition.as_mut().unwrap().transition_receipt438.as_mut().unwrap()
-        .relations[0].inserted_count = 1;
+    mixed
+        .physical_transition
+        .as_mut()
+        .unwrap()
+        .transition_receipt438
+        .as_mut()
+        .unwrap()
+        .cascade_origin453
+        .as_mut()
+        .unwrap()
+        .relations[0]
+        .inserted_prefix = 1;
+    mixed
+        .physical_transition
+        .as_mut()
+        .unwrap()
+        .transition_receipt438
+        .as_mut()
+        .unwrap()
+        .relations[0]
+        .inserted_count = 1;
     if let DurableRevisionChange::MixedRevision { carrier_effect, .. } = &mut mixed.change {
         let mut edits = carrier_effect.take().unwrap().mutations().to_vec();
         edits.push(CarrierMutation::Create {
-            new: Arc::new(Carrier::new_relation_occurrence(relation,
-                Arc::new(inserted_row), target,
-                StableRowHandle { slot: 5, generation: 0 }, Arc::from([]))),
+            new: Arc::new(Carrier::new_relation_occurrence(
+                relation,
+                Arc::new(inserted_row),
+                target,
+                StableRowHandle {
+                    slot: 5,
+                    generation: 0,
+                },
+                Arc::from([]),
+            )),
         });
         *carrier_effect = Some(CarrierCommitEffect::new(source, target, edits));
     }
     let mixed_bytes = encode_prepare_payload(&mixed).unwrap();
     assert_eq!(decode_prepare_payload(target, &mixed_bytes).unwrap(), mixed);
     let mut tampered_create = mixed;
-    if let DurableRevisionChange::MixedRevision { carrier_effect, .. } = &mut tampered_create.change {
+    if let DurableRevisionChange::MixedRevision { carrier_effect, .. } = &mut tampered_create.change
+    {
         let mut edits = carrier_effect.take().unwrap().mutations().to_vec();
         *edits.last_mut().unwrap() = CarrierMutation::Create {
-            new: Arc::new(Carrier::new_relation_occurrence(relation,
-                Arc::new(vec![Value::I64(78)]), target,
-                StableRowHandle { slot: 5, generation: 0 }, Arc::from([]))),
+            new: Arc::new(Carrier::new_relation_occurrence(
+                relation,
+                Arc::new(vec![Value::I64(78)]),
+                target,
+                StableRowHandle {
+                    slot: 5,
+                    generation: 0,
+                },
+                Arc::from([]),
+            )),
         };
         *carrier_effect = Some(CarrierCommitEffect::new(source, target, edits));
     }
     assert!(encode_prepare_payload(&tampered_create).is_err());
     let mut missing_generated = prepare.clone();
-    missing_generated.physical_transition.as_mut().unwrap().transition_receipt438
-        .as_mut().unwrap().relations.pop();
+    missing_generated
+        .physical_transition
+        .as_mut()
+        .unwrap()
+        .transition_receipt438
+        .as_mut()
+        .unwrap()
+        .relations
+        .pop();
     assert!(encode_prepare_payload(&missing_generated).is_err());
     let mut wrong_count = prepare.clone();
-    wrong_count.physical_transition.as_mut().unwrap().transition_receipt438
-        .as_mut().unwrap().relations[0].removed_count = 1;
+    wrong_count
+        .physical_transition
+        .as_mut()
+        .unwrap()
+        .transition_receipt438
+        .as_mut()
+        .unwrap()
+        .relations[0]
+        .removed_count = 1;
     assert!(encode_prepare_payload(&wrong_count).is_err());
     let mut wrong_model = prepare.clone();
-    wrong_model.physical_transition.as_mut().unwrap().transition_receipt438
-        .as_mut().unwrap().lifecycle_changes = 0;
+    wrong_model
+        .physical_transition
+        .as_mut()
+        .unwrap()
+        .transition_receipt438
+        .as_mut()
+        .unwrap()
+        .lifecycle_changes = 0;
     assert!(encode_prepare_payload(&wrong_model).is_err());
     let mut wrong_prefix = prepare.clone();
     if let DurableRevisionChange::MixedRevision { carrier_effect, .. } = &mut wrong_prefix.change {
@@ -1652,7 +1848,8 @@ fn cont454_carrier_only_cascade_origin_validates_wal_without_second_row_payload(
     }
     assert!(encode_prepare_payload(&wrong_prefix).is_err());
     let mut repeated_handle = prepare.clone();
-    if let DurableRevisionChange::MixedRevision { carrier_effect, .. } = &mut repeated_handle.change {
+    if let DurableRevisionChange::MixedRevision { carrier_effect, .. } = &mut repeated_handle.change
+    {
         let mut edits = carrier_effect.take().unwrap().mutations().to_vec();
         edits[1] = edits[0].clone();
         *carrier_effect = Some(CarrierCommitEffect::new(source, target, edits));
@@ -1668,7 +1865,10 @@ fn cont454_carrier_only_cascade_origin_validates_wal_without_second_row_payload(
     }
     assert!(encode_prepare_payload(&wrong_source).is_err());
     let mut missing_original = prepare;
-    if let DurableTransactionIntent::MixedRevision { relation_mutations, .. } = &mut missing_original.intent {
+    if let DurableTransactionIntent::MixedRevision {
+        relation_mutations, ..
+    } = &mut missing_original.intent
+    {
         relation_mutations[0].removed[0] = vec![Value::I64(123)];
     }
     assert!(encode_prepare_payload(&missing_original).is_err());
@@ -1677,11 +1877,14 @@ fn cont454_carrier_only_cascade_origin_validates_wal_without_second_row_payload(
 #[test]
 fn cont453_cascade_origin_is_wal_bound_to_original_bag_intent_and_realized_delta() {
     let mut prepare = descriptor(71, 72, Value::I64(10));
-    let semantic_revision = kernel_types::SemanticRevision::new(SchemaRevisionId::new(7), SemanticEnvId::new(9));
+    let semantic_revision =
+        kernel_types::SemanticRevision::new(SchemaRevisionId::new(7), SemanticEnvId::new(9));
     let relation = SemanticId::new(11);
     let row = vec![Value::I64(10)];
     let original = DurableRelationMutation {
-        relation, removed: vec![row.clone()], inserted: Vec::new(),
+        relation,
+        removed: vec![row.clone()],
+        inserted: Vec::new(),
         object_field_writes: Vec::new(),
         authorization: DurableRelationAuthorization::default(),
     };
@@ -1705,20 +1908,30 @@ fn cont453_cascade_origin_is_wal_bound_to_original_bag_intent_and_realized_delta
         semantic_modules: Vec::new(),
     };
     prepare.change = DurableRevisionChange::MixedRevision {
-        semantic_revision, relation_mutations: vec![realized.clone()],
-        model_delta: realized_model.clone(), model_complement: None,
+        semantic_revision,
+        relation_mutations: vec![realized.clone()],
+        model_delta: realized_model.clone(),
+        model_complement: None,
         carrier_effect: None,
     };
     let origin = DurableCascadeOrigin {
-        source_revision: RevisionId::new(71), semantic_revision,
+        source_revision: RevisionId::new(71),
+        semantic_revision,
         relations: vec![DurableCascadeRelationOrigin {
-            relation, removed_prefix: 1, inserted_prefix: 0,
+            relation,
+            removed_prefix: 1,
+            inserted_prefix: 0,
         }],
         model: DurableCascadeModelOrigin::default(),
     };
     let origin_bytes = origin.encode_canonical().unwrap();
-    assert_eq!(DurableCascadeOrigin::decode_canonical(&origin_bytes).unwrap(), origin);
-    assert!(DurableCascadeOrigin::decode_canonical(&origin_bytes[..origin_bytes.len() - 1]).is_err());
+    assert_eq!(
+        DurableCascadeOrigin::decode_canonical(&origin_bytes).unwrap(),
+        origin
+    );
+    assert!(
+        DurableCascadeOrigin::decode_canonical(&origin_bytes[..origin_bytes.len() - 1]).is_err()
+    );
     let mut trailing = origin_bytes.clone();
     trailing.push(0);
     assert!(DurableCascadeOrigin::decode_canonical(&trailing).is_err());
@@ -1727,55 +1940,108 @@ fn cont453_cascade_origin_is_wal_bound_to_original_bag_intent_and_realized_delta
     assert!(DurableCascadeOrigin::decode_canonical(&malformed).is_err());
     prepare.physical_transition = Some(DurablePhysicalTransitionImage {
         incremental: true,
-        source_revision: RevisionId::new(71), target_revision: RevisionId::new(72),
+        source_revision: RevisionId::new(71),
+        target_revision: RevisionId::new(72),
         target_schema_revision: SchemaRevisionId::new(7),
         relations: std::sync::Arc::new(Vec::new()),
         transition_receipt438: Some(DurableTransitionReceipt438 {
             cascade_origin453: Some(origin.clone()),
             lifecycle_proof441: Some(DurableLifecycleProof441 {
-                touched_entities: 1, removed_entities: 1, digest: [0x53; 32],
+                touched_entities: 1,
+                removed_entities: 1,
+                digest: [0x53; 32],
             }),
             ownership_proof439: Some(DurableOwnershipProof439 {
-                affected_targets: 1, orphan_deletions: 1, digest: [0x45; 32],
+                affected_targets: 1,
+                orphan_deletions: 1,
+                digest: [0x45; 32],
             }),
             relations: vec![DurableRelationProof438 {
-                relation, source_page_digest: [1; 32],
-                target_page_digest: [2; 32], p08_handle_digest: [3; 32],
-                removed_count: 2, inserted_count: 0,
+                relation,
+                source_page_digest: [1; 32],
+                target_page_digest: [2; 32],
+                p08_handle_digest: [3; 32],
+                removed_count: 2,
+                inserted_count: 0,
             }],
-            field_patches: 0, lifecycle_changes: 1, ownership_changes: 0,
-            causal_observations: 0, relational_causal_observations: 0,
+            field_patches: 0,
+            lifecycle_changes: 1,
+            ownership_changes: 0,
+            causal_observations: 0,
+            relational_causal_observations: 0,
         }),
-        row_local_preimages718:Default::default(),
+        row_local_preimages718: Default::default(),
         source_issued_finite656: false,
         source_issued_query722: false,
         original_target_physical_digest819: None,
     });
     let bytes = encode_prepare_payload(&prepare).unwrap();
-    assert_eq!(decode_prepare_payload(RevisionId::new(72), &bytes).unwrap(), prepare);
+    assert_eq!(
+        decode_prepare_payload(RevisionId::new(72), &bytes).unwrap(),
+        prepare
+    );
     let mut corrupted = bytes.clone();
     corrupted[bytes.len() - 33] ^= 1;
     assert!(decode_prepare_payload(RevisionId::new(72), &corrupted).is_err());
     let mut wrong_prefix = prepare.clone();
-    wrong_prefix.physical_transition.as_mut().unwrap().transition_receipt438
-        .as_mut().unwrap().cascade_origin453.as_mut().unwrap().relations[0].removed_prefix = 2;
+    wrong_prefix
+        .physical_transition
+        .as_mut()
+        .unwrap()
+        .transition_receipt438
+        .as_mut()
+        .unwrap()
+        .cascade_origin453
+        .as_mut()
+        .unwrap()
+        .relations[0]
+        .removed_prefix = 2;
     assert!(encode_prepare_payload(&wrong_prefix).is_err());
     let mut wrong_source = prepare.clone();
-    wrong_source.physical_transition.as_mut().unwrap().transition_receipt438
-        .as_mut().unwrap().cascade_origin453.as_mut().unwrap().source_revision = RevisionId::new(70);
+    wrong_source
+        .physical_transition
+        .as_mut()
+        .unwrap()
+        .transition_receipt438
+        .as_mut()
+        .unwrap()
+        .cascade_origin453
+        .as_mut()
+        .unwrap()
+        .source_revision = RevisionId::new(70);
     assert!(encode_prepare_payload(&wrong_source).is_err());
     let mut wrong_model = prepare.clone();
-    wrong_model.physical_transition.as_mut().unwrap().transition_receipt438
-        .as_mut().unwrap().cascade_origin453.as_mut().unwrap().model.lifecycle_entities_removed.push(0);
+    wrong_model
+        .physical_transition
+        .as_mut()
+        .unwrap()
+        .transition_receipt438
+        .as_mut()
+        .unwrap()
+        .cascade_origin453
+        .as_mut()
+        .unwrap()
+        .model
+        .lifecycle_entities_removed
+        .push(0);
     assert!(encode_prepare_payload(&wrong_model).is_err());
     let mut wrong_bag = prepare.clone();
-    if let DurableTransactionIntent::MixedRevision { relation_mutations, .. } = &mut wrong_bag.intent {
+    if let DurableTransactionIntent::MixedRevision {
+        relation_mutations, ..
+    } = &mut wrong_bag.intent
+    {
         relation_mutations[0].removed.push(vec![Value::I64(10)]);
     }
     assert!(encode_prepare_payload(&wrong_bag).is_err());
     let mut no_ownership = prepare;
-    no_ownership.physical_transition.as_mut().unwrap().transition_receipt438
-        .as_mut().unwrap().ownership_proof439 = None;
+    no_ownership
+        .physical_transition
+        .as_mut()
+        .unwrap()
+        .transition_receipt438
+        .as_mut()
+        .unwrap()
+        .ownership_proof439 = None;
     assert!(encode_prepare_payload(&no_ownership).is_err());
 }
 
@@ -1783,23 +2049,31 @@ fn cont453_cascade_origin_is_wal_bound_to_original_bag_intent_and_realized_delta
 fn cont566_wal_remote_adoption_is_one_canonical_prepare_identity() {
     let mut base = descriptor(1, 2, Value::I64(17));
     let vanilla = encode_prepare_payload(&base).unwrap();
-    assert_eq!(decode_prepare_payload(RevisionId::new(2), &vanilla).unwrap(), base);
-
-    let remote = crate::replication::replicated_effect_id(
-        crate::replication::ReplicaId::new(8), 23,
+    assert_eq!(
+        decode_prepare_payload(RevisionId::new(2), &vanilla).unwrap(),
+        base
     );
+
+    let remote =
+        crate::replication::replicated_effect_id(crate::replication::ReplicaId::new(8), 23);
     base.remote_adoption566 = Some(DurableRemoteAdoption566 {
         remote_effect: remote,
         branch: crate::replication::ReplicationBranchId::new(901),
     });
     let encoded = encode_prepare_payload(&base).unwrap();
-    assert_eq!(decode_prepare_payload(RevisionId::new(2), &encoded).unwrap(), base);
+    assert_eq!(
+        decode_prepare_payload(RevisionId::new(2), &encoded).unwrap(),
+        base
+    );
     assert_ne!(encoded, vanilla);
     assert_eq!(encoded.len(), vanilla.len() + 33);
 
     let mut local_namespace = base.clone();
-    local_namespace.remote_adoption566.as_mut().unwrap().remote_effect =
-        kernel_change::RevisionEffectId(19);
+    local_namespace
+        .remote_adoption566
+        .as_mut()
+        .unwrap()
+        .remote_effect = kernel_change::RevisionEffectId(19);
     assert!(encode_prepare_payload(&local_namespace).is_err());
     let mut empty_branch = base.clone();
     empty_branch.remote_adoption566.as_mut().unwrap().branch =
@@ -1829,7 +2103,7 @@ fn cont656_finite_issuer_mode_refuses_forged_non_carrier_and_historical_envelope
         target_schema_revision: SchemaRevisionId::new(7),
         relations: std::sync::Arc::new(Vec::new()),
         transition_receipt438: None,
-        row_local_preimages718:Default::default(),
+        row_local_preimages718: Default::default(),
         source_issued_finite656: false,
         source_issued_query722: false,
         original_target_physical_digest819: None,
@@ -1837,12 +2111,26 @@ fn cont656_finite_issuer_mode_refuses_forged_non_carrier_and_historical_envelope
     let historical = encode_prepare_payload(&prepare).unwrap();
     let decoded = decode_prepare_payload(RevisionId::new(74), &historical).unwrap();
     assert!(!decoded.physical_transition.unwrap().source_issued_finite656);
-    prepare.physical_transition.as_mut().unwrap().source_issued_finite656 = true;
+    prepare
+        .physical_transition
+        .as_mut()
+        .unwrap()
+        .source_issued_finite656 = true;
     assert!(encode_prepare_payload(&prepare).is_err());
-    prepare.physical_transition.as_mut().unwrap().source_issued_finite656 = false;
-    prepare.physical_transition.as_mut().unwrap().source_issued_query722 = true;
-    assert!(encode_prepare_payload(&prepare).is_err(),
-        "non-migration WAL cannot claim native Query provenance");
+    prepare
+        .physical_transition
+        .as_mut()
+        .unwrap()
+        .source_issued_finite656 = false;
+    prepare
+        .physical_transition
+        .as_mut()
+        .unwrap()
+        .source_issued_query722 = true;
+    assert!(
+        encode_prepare_payload(&prepare).is_err(),
+        "non-migration WAL cannot claim native Query provenance"
+    );
 }
 
 #[test]
@@ -1856,10 +2144,13 @@ fn cont718_row_local_preimage_codec_requires_forward_archive_authority() {
         environment: SemanticEnvironment::new(SemanticEnvId::new(1)),
     };
     let program = kernel_transport::SchemaMigrationProgram::new(
-        context, Vec::new(),
+        context,
+        Vec::new(),
         vec![kernel_transport::MigrationRelationRewrite::Rows(
             kernel_transport::MigrationRowRewrite {
-                source_relation: relation, target_relation: relation, columns: Vec::new(),
+                source_relation: relation,
+                target_relation: relation,
+                columns: Vec::new(),
             },
         )],
     );
@@ -1876,79 +2167,173 @@ fn cont718_row_local_preimage_codec_requires_forward_archive_authority() {
         source_revision,
         target_revision,
         target_schema_revision: SchemaRevisionId::new(719),
-        relations: std::sync::Arc::new(vec![DurablePhysicalRelationImage { next_occurrence_slot: 0,
-            relation, bytes: vec![1, 2, 3].into(),
+        relations: std::sync::Arc::new(vec![DurablePhysicalRelationImage {
+            next_occurrence_slot: 0,
+            relation,
+            bytes: vec![1, 2, 3].into(),
         }]),
         transition_receipt438: None,
         source_issued_finite656: false,
         source_issued_query722: false,
         original_target_physical_digest819: None,
         row_local_preimages718: vec![DurableRowLocalPreimage718 {
-            source_revision, target_revision,
-            source_relation: relation, target_relation: relation,
+            source_revision,
+            target_revision,
+            source_relation: relation,
+            target_relation: relation,
             source_next_occurrence_slot719: Some(7),
-            old_occurrences: crate::RowLocalPreimages1095::from_ordered([(kernel_types::StableRowHandle {
-                slot: 3, generation: 2,
-            }, vec![Value::I64((1_i64 << 53) + 1)])]).unwrap(),
-        }].into(),
+            old_occurrences: crate::RowLocalPreimages1095::from_ordered([(
+                kernel_types::StableRowHandle {
+                    slot: 3,
+                    generation: 2,
+                },
+                vec![Value::I64((1_i64 << 53) + 1)],
+            )])
+            .unwrap(),
+        }]
+        .into(),
     };
     let descriptor = |retention| {
         let mut descriptor = DurableRevisionDescriptor::schema_migration_program(
-            ClientTransactionId::new(718), source_revision, target_revision,
-            program.clone(), DurableMigrationComplement::from_capsule(capsule.clone(), retention),
+            ClientTransactionId::new(718),
+            source_revision,
+            target_revision,
+            program.clone(),
+            DurableMigrationComplement::from_capsule(capsule.clone(), retention),
             &registry,
-        ).unwrap();
+        )
+        .unwrap();
         descriptor.physical_transition = Some(image.clone());
         descriptor
     };
     let forever = descriptor(ComplementRetention::Forever);
     let encoded = encode_prepare_payload(&forever).unwrap();
-    assert_eq!(decode_prepare_payload(target_revision, &encoded).unwrap(), forever);
+    assert_eq!(
+        decode_prepare_payload(target_revision, &encoded).unwrap(),
+        forever
+    );
     let mut legacy = forever.clone();
-    legacy.physical_transition.as_mut().unwrap().row_local_preimages718.edit1601()[0]
+    legacy
+        .physical_transition
+        .as_mut()
+        .unwrap()
+        .row_local_preimages718
+        .edit1601()[0]
         .source_next_occurrence_slot719 = None;
     let old_encoded = encode_prepare_payload(&legacy).unwrap();
-    assert_eq!(decode_prepare_payload(target_revision, &old_encoded).unwrap(), legacy,
-        "existing CONT718 mode 13 must survive decoding and re-encoding");
-    assert_eq!(encode_prepare_payload(&decode_prepare_payload(target_revision, &old_encoded).unwrap())
-        .unwrap(), old_encoded);
-    assert_ne!(encoded, old_encoded, "frontier mode must use a distinct WAL tag");
+    assert_eq!(
+        decode_prepare_payload(target_revision, &old_encoded).unwrap(),
+        legacy,
+        "existing CONT718 mode 13 must survive decoding and re-encoding"
+    );
+    assert_eq!(
+        encode_prepare_payload(&decode_prepare_payload(target_revision, &old_encoded).unwrap())
+            .unwrap(),
+        old_encoded
+    );
+    assert_ne!(
+        encoded, old_encoded,
+        "frontier mode must use a distinct WAL tag"
+    );
     let mut wrong = forever.clone();
-    wrong.physical_transition.as_mut().unwrap().row_local_preimages718.edit1601()[0]
+    wrong
+        .physical_transition
+        .as_mut()
+        .unwrap()
+        .row_local_preimages718
+        .edit1601()[0]
         .source_next_occurrence_slot719 = Some(3);
-    assert!(encode_prepare_payload(&wrong).is_err(), "frontier must exceed the last live slot");
-    let first = forever.physical_transition.as_ref().unwrap().row_local_preimages718[0]
-        .old_occurrences.iter().next().unwrap().clone();
-    assert!(crate::RowLocalPreimages1095::from_ordered([first.clone(),
-        (kernel_types::StableRowHandle {slot: 3, generation: 3}, vec![Value::I64(14)])]).is_err(),
-        "B1 must not reuse slot even across generations");
+    assert!(
+        encode_prepare_payload(&wrong).is_err(),
+        "frontier must exceed the last live slot"
+    );
+    let first = forever
+        .physical_transition
+        .as_ref()
+        .unwrap()
+        .row_local_preimages718[0]
+        .old_occurrences
+        .iter()
+        .next()
+        .unwrap()
+        .clone();
+    assert!(
+        crate::RowLocalPreimages1095::from_ordered([
+            first.clone(),
+            (
+                kernel_types::StableRowHandle {
+                    slot: 3,
+                    generation: 3
+                },
+                vec![Value::I64(14)]
+            )
+        ])
+        .is_err(),
+        "B1 must not reuse slot even across generations"
+    );
     let mut wrong = forever.clone();
-    wrong.physical_transition.as_mut().unwrap().row_local_preimages718.edit1601().clear();
-    assert!(encode_prepare_payload(&wrong).is_ok(),
-        "existing full-revision migration paths must remain compatible without RowLocal proof");
+    wrong
+        .physical_transition
+        .as_mut()
+        .unwrap()
+        .row_local_preimages718
+        .edit1601()
+        .clear();
+    assert!(
+        encode_prepare_payload(&wrong).is_ok(),
+        "existing full-revision migration paths must remain compatible without RowLocal proof"
+    );
     let mut wrong = forever.clone();
-    wrong.physical_transition.as_mut().unwrap().row_local_preimages718.edit1601()[0].source_relation =
-        SemanticId::new(999);
+    wrong
+        .physical_transition
+        .as_mut()
+        .unwrap()
+        .row_local_preimages718
+        .edit1601()[0]
+        .source_relation = SemanticId::new(999);
     assert!(encode_prepare_payload(&wrong).is_err(), "unbound relation");
-    assert!(crate::RowLocalPreimages1095::from_ordered([first.clone(), first]).is_err(), "reused old handle");
+    assert!(
+        crate::RowLocalPreimages1095::from_ordered([first.clone(), first]).is_err(),
+        "reused old handle"
+    );
     // CONT1042's normative Forget contract retains required native forward
     // replay archives but discards local inverse complement authority.
     let forgotten = descriptor(ComplementRetention::Forget);
-    let crate::DurableTransactionIntent::SchemaMigration { migration_complement, .. } = &forgotten.intent else { panic!("migration intent required") };
+    let crate::DurableTransactionIntent::SchemaMigration {
+        migration_complement,
+        ..
+    } = &forgotten.intent
+    else {
+        panic!("migration intent required")
+    };
     assert!(migration_complement.allows_native_forward_archive1042());
     assert!(!migration_complement.retains_permanent_source_preimage718());
     let encoded = encode_prepare_payload(&forgotten).unwrap();
-    assert_eq!(decode_prepare_payload(target_revision, &encoded).unwrap(), forgotten);
+    assert_eq!(
+        decode_prepare_payload(target_revision, &encoded).unwrap(),
+        forgotten
+    );
     for retention in [
         ComplementRetention::UntilRevision(RevisionId::new(720)),
         ComplementRetention::UntilEpoch(720),
     ] {
         let mut scoped = descriptor(retention);
-        assert!(encode_prepare_payload(&scoped).is_err(),
-            "retention-scoped policy must not permit indefinitely persisted old raw");
-        scoped.physical_transition.as_mut().unwrap().row_local_preimages718.edit1601().clear();
+        assert!(
+            encode_prepare_payload(&scoped).is_err(),
+            "retention-scoped policy must not permit indefinitely persisted old raw"
+        );
+        scoped
+            .physical_transition
+            .as_mut()
+            .unwrap()
+            .row_local_preimages718
+            .edit1601()
+            .clear();
         let encoded = encode_prepare_payload(&scoped).unwrap();
-        assert_eq!(decode_prepare_payload(target_revision, &encoded).unwrap(), scoped);
+        assert_eq!(
+            decode_prepare_payload(target_revision, &encoded).unwrap(),
+            scoped
+        );
     }
 }
 
@@ -1965,7 +2350,9 @@ fn cont723_joint_query_rowlocal_mode16_requires_complete_forward_witness() {
         environment: SemanticEnvironment::new(SemanticEnvId::new(724)),
     };
     let program = kernel_transport::SchemaMigrationProgram::new(
-        context, Vec::new(), vec![
+        context,
+        Vec::new(),
+        vec![
             kernel_transport::MigrationRelationRewrite::Rows(
                 kernel_transport::MigrationRowRewrite {
                     source_relation: rows_target,
@@ -1973,12 +2360,10 @@ fn cont723_joint_query_rowlocal_mode16_requires_complete_forward_witness() {
                     columns: Vec::new(),
                 },
             ),
-            kernel_transport::MigrationRelationRewrite::Query(
-                kernel_transport::RelationRewrite {
-                    target_relation: query_target,
-                    transform: kernel_query::RelExpr::Scan(source_query),
-                },
-            ),
+            kernel_transport::MigrationRelationRewrite::Query(kernel_transport::RelationRewrite {
+                target_relation: query_target,
+                transform: kernel_query::RelExpr::Scan(source_query),
+            }),
         ],
     );
     let capsule = ComplementCapsule {
@@ -1991,29 +2376,57 @@ fn cont723_joint_query_rowlocal_mode16_requires_complete_forward_witness() {
     };
     let descriptor = |retention| {
         let mut descriptor = DurableRevisionDescriptor::schema_migration_program(
-            ClientTransactionId::new(723), source_revision, target_revision,
-            program.clone(), DurableMigrationComplement::from_capsule(capsule.clone(), retention),
+            ClientTransactionId::new(723),
+            source_revision,
+            target_revision,
+            program.clone(),
+            DurableMigrationComplement::from_capsule(capsule.clone(), retention),
             &registry,
-        ).unwrap();
+        )
+        .unwrap();
         descriptor.physical_transition = Some(DurablePhysicalTransitionImage {
             incremental: false,
             source_revision,
             target_revision,
             target_schema_revision: SchemaRevisionId::new(724),
             relations: std::sync::Arc::new(vec![
-                DurablePhysicalRelationImage { next_occurrence_slot: 0, relation: rows_target, bytes: vec![1].into() },
-                DurablePhysicalRelationImage { next_occurrence_slot: 0, relation: query_target, bytes: vec![2].into() },
+                DurablePhysicalRelationImage {
+                    next_occurrence_slot: 0,
+                    relation: rows_target,
+                    bytes: vec![1].into(),
+                },
+                DurablePhysicalRelationImage {
+                    next_occurrence_slot: 0,
+                    relation: query_target,
+                    bytes: vec![2].into(),
+                },
             ]),
             transition_receipt438: None,
             row_local_preimages718: vec![DurableRowLocalPreimage718 {
-                source_revision, target_revision,
-                source_relation: rows_target, target_relation: rows_target,
+                source_revision,
+                target_revision,
+                source_relation: rows_target,
+                target_relation: rows_target,
                 source_next_occurrence_slot719: Some(4),
                 old_occurrences: crate::RowLocalPreimages1095::from_ordered([
-                    (kernel_types::StableRowHandle { slot: 0, generation: 0 }, vec![Value::I64(1)]),
-                    (kernel_types::StableRowHandle { slot: 2, generation: 0 }, vec![Value::I64(3)]),
-                ]).unwrap(),
-            }].into(),
+                    (
+                        kernel_types::StableRowHandle {
+                            slot: 0,
+                            generation: 0,
+                        },
+                        vec![Value::I64(1)],
+                    ),
+                    (
+                        kernel_types::StableRowHandle {
+                            slot: 2,
+                            generation: 0,
+                        },
+                        vec![Value::I64(3)],
+                    ),
+                ])
+                .unwrap(),
+            }]
+            .into(),
             source_issued_finite656: false,
             source_issued_query722: true,
             original_target_physical_digest819: None,
@@ -2022,40 +2435,85 @@ fn cont723_joint_query_rowlocal_mode16_requires_complete_forward_witness() {
     };
     let valid = descriptor(ComplementRetention::Forever);
     let encoded = encode_prepare_payload(&valid).unwrap();
-    assert_eq!(decode_prepare_payload(target_revision, &encoded).unwrap(), valid);
-    assert_eq!(encode_prepare_payload(&decode_prepare_payload(target_revision, &encoded).unwrap())
-        .unwrap(), encoded);
+    assert_eq!(
+        decode_prepare_payload(target_revision, &encoded).unwrap(),
+        valid
+    );
+    assert_eq!(
+        encode_prepare_payload(&decode_prepare_payload(target_revision, &encoded).unwrap())
+            .unwrap(),
+        encoded
+    );
     let mut forged = valid.clone();
-    forged.physical_transition.as_mut().unwrap().row_local_preimages718.edit1601().clear();
-    assert!(encode_prepare_payload(&forged).is_err(),
-        "a mixed Query issuer cannot omit the RowLocal source preimage");
+    forged
+        .physical_transition
+        .as_mut()
+        .unwrap()
+        .row_local_preimages718
+        .edit1601()
+        .clear();
+    assert!(
+        encode_prepare_payload(&forged).is_err(),
+        "a mixed Query issuer cannot omit the RowLocal source preimage"
+    );
     let mut forged = valid.clone();
-    forged.physical_transition.as_mut().unwrap().row_local_preimages718.edit1601()[0]
+    forged
+        .physical_transition
+        .as_mut()
+        .unwrap()
+        .row_local_preimages718
+        .edit1601()[0]
         .source_next_occurrence_slot719 = None;
-    assert!(encode_prepare_payload(&forged).is_err(),
-        "mixed provenance must never downgrade to an unfrontiered WAL mode");
+    assert!(
+        encode_prepare_payload(&forged).is_err(),
+        "mixed provenance must never downgrade to an unfrontiered WAL mode"
+    );
     let mut forged = valid.clone();
-    forged.physical_transition.as_mut().unwrap().row_local_preimages718.edit1601()[0]
+    forged
+        .physical_transition
+        .as_mut()
+        .unwrap()
+        .row_local_preimages718
+        .edit1601()[0]
         .source_relation = SemanticId::new(999);
     assert!(encode_prepare_payload(&forged).is_err());
     let mut forged = valid.clone();
     std::sync::Arc::make_mut(&mut forged.physical_transition.as_mut().unwrap().relations).pop();
-    assert!(encode_prepare_payload(&forged).is_err(),
-        "a mixed issuer without a query target physical image is incomplete");
+    assert!(
+        encode_prepare_payload(&forged).is_err(),
+        "a mixed issuer without a query target physical image is incomplete"
+    );
     let forgotten = descriptor(ComplementRetention::Forget);
-    let crate::DurableTransactionIntent::SchemaMigration { migration_complement, .. } = &forgotten.intent else { panic!("migration intent required") };
+    let crate::DurableTransactionIntent::SchemaMigration {
+        migration_complement,
+        ..
+    } = &forgotten.intent
+    else {
+        panic!("migration intent required")
+    };
     assert!(migration_complement.allows_native_forward_archive1042());
     assert!(!migration_complement.retains_permanent_source_preimage718());
     let encoded = encode_prepare_payload(&forgotten).unwrap();
-    assert_eq!(decode_prepare_payload(target_revision, &encoded).unwrap(), forgotten);
+    assert_eq!(
+        decode_prepare_payload(target_revision, &encoded).unwrap(),
+        forgotten
+    );
     let mut incomplete = forgotten;
-    incomplete.physical_transition.as_mut().unwrap().row_local_preimages718.edit1601().clear();
+    incomplete
+        .physical_transition
+        .as_mut()
+        .unwrap()
+        .row_local_preimages718
+        .edit1601()
+        .clear();
     assert!(encode_prepare_payload(&incomplete).is_err());
     for retention in [
         ComplementRetention::UntilRevision(RevisionId::new(725)),
         ComplementRetention::UntilEpoch(725),
     ] {
-        assert!(encode_prepare_payload(&descriptor(retention)).is_err(),
-            "retention-scoped source raw cannot be embedded in mode 16");
+        assert!(
+            encode_prepare_payload(&descriptor(retention)).is_err(),
+            "retention-scoped source raw cannot be embedded in mode 16"
+        );
     }
 }

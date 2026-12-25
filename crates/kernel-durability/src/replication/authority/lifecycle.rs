@@ -298,7 +298,10 @@ impl ReplicationAuthorityJournal {
     }
 
     #[must_use]
-    pub(crate) fn effect_envelope1044(&self, id: RevisionEffectId) -> Option<&ReplicatedEffectEnvelope> {
+    pub(crate) fn effect_envelope1044(
+        &self,
+        id: RevisionEffectId,
+    ) -> Option<&ReplicatedEffectEnvelope> {
         self.effects.get(&id)
     }
 
@@ -370,7 +373,7 @@ impl ReplicationAuthorityJournal {
                     position: lock.position,
                     term: lock.term,
                     effect: lock.effect,
-                effect_digest: lock.effect_digest,
+                    effect_digest: lock.effect_digest,
                 });
         let locks = matching.by_ref().take(limit).collect();
         let complete = matching.next().is_none();

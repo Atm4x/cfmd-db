@@ -1,4 +1,6 @@
-use crate::binary_codec::{BinarySink, BinarySource, Cursor, push_len, push_u32, push_u64, push_u128};
+use crate::binary_codec::{
+    BinarySink, BinarySource, Cursor, push_len, push_u32, push_u64, push_u128,
+};
 use crate::domain::{
     DurableCascadeModelOrigin, DurableCascadeOrigin, DurableCascadeRelationOrigin,
     DurableCascadeSetOrigin,
@@ -29,7 +31,10 @@ fn decode_indices(cursor: &mut impl BinarySource) -> Result<Vec<u32>, &'static s
     Ok(result)
 }
 
-fn encode_sets(out: &mut impl BinarySink, origins: &[DurableCascadeSetOrigin]) -> Result<(), CodecError> {
+fn encode_sets(
+    out: &mut impl BinarySink,
+    origins: &[DurableCascadeSetOrigin],
+) -> Result<(), CodecError> {
     push_len(out, origins.len())?;
     for origin in origins {
         push_u32(out, origin.index);
@@ -40,7 +45,9 @@ fn encode_sets(out: &mut impl BinarySink, origins: &[DurableCascadeSetOrigin]) -
     Ok(())
 }
 
-fn decode_sets(cursor: &mut impl BinarySource) -> Result<Vec<DurableCascadeSetOrigin>, &'static str> {
+fn decode_sets(
+    cursor: &mut impl BinarySource,
+) -> Result<Vec<DurableCascadeSetOrigin>, &'static str> {
     let count = cursor.len()?;
     let mut origins = Vec::with_capacity(cursor.bounded_capacity(count));
     let mut previous = None;
@@ -65,8 +72,13 @@ fn decode_sets(cursor: &mut impl BinarySource) -> Result<Vec<DurableCascadeSetOr
     Ok(origins)
 }
 
-pub(crate) fn encode_origin(out: &mut impl BinarySink, origin: &DurableCascadeOrigin) -> Result<(), CodecError> {
-    origin.validate_shape().map_err(|_| CodecError::LengthOverflow)?;
+pub(crate) fn encode_origin(
+    out: &mut impl BinarySink,
+    origin: &DurableCascadeOrigin,
+) -> Result<(), CodecError> {
+    origin
+        .validate_shape()
+        .map_err(|_| CodecError::LengthOverflow)?;
     out.push(1);
     push_u64(out, origin.source_revision.raw());
     push_u64(out, origin.semantic_revision.schema.raw());
@@ -88,7 +100,9 @@ pub(crate) fn encode_origin(out: &mut impl BinarySink, origin: &DurableCascadeOr
     Ok(())
 }
 
-pub(crate) fn decode_origin(cursor: &mut impl BinarySource) -> Result<DurableCascadeOrigin, &'static str> {
+pub(crate) fn decode_origin(
+    cursor: &mut impl BinarySource,
+) -> Result<DurableCascadeOrigin, &'static str> {
     if cursor.u8()? != 1 {
         return Err("invalid cascade origin format version");
     }
@@ -121,7 +135,12 @@ pub(crate) fn decode_origin(cursor: &mut impl BinarySource) -> Result<DurableCas
         lifecycle_roots_removed: decode_indices(cursor)?,
         lifecycle_keeps_alive: decode_sets(cursor)?,
     };
-    let origin = DurableCascadeOrigin { source_revision, semantic_revision, relations, model };
+    let origin = DurableCascadeOrigin {
+        source_revision,
+        semantic_revision,
+        relations,
+        model,
+    };
     origin.validate_shape()?;
     Ok(origin)
 }

@@ -5,11 +5,11 @@ mod runtime;
 mod simulated;
 
 #[cfg(any(test, feature = "legacy-testkit"))]
+pub(crate) use recovery::certify_original_raw_suffix809;
+#[cfg(any(test, feature = "legacy-testkit"))]
 pub use recovery::scan_wal;
 #[cfg(any(test, feature = "legacy-testkit"))]
-pub(crate) use recovery::{WalRegionScanSpec, scan_wal_stream_seeded, scan_wal_envelope_frontier};
-#[cfg(any(test, feature = "legacy-testkit"))]
-pub(crate) use recovery::certify_original_raw_suffix809;
+pub(crate) use recovery::{WalRegionScanSpec, scan_wal_envelope_frontier, scan_wal_stream_seeded};
 pub(crate) use runtime::RuntimeRevisionWal;
 #[cfg(any(test, feature = "legacy-testkit"))]
 pub use simulated::SimulatedRevisionWal;

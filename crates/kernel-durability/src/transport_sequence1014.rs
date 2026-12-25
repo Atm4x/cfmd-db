@@ -8,21 +8,23 @@ use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use crate::replication_transport::{decode_retained_transport1017, encode_retained_transport1017};
 use crate::wsfr_generation999::strict_verify;
 use crate::{
     DurabilityError, SignedReplicationTransportFrame, replication_transport_signing_message,
 };
-use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
-use kernel_auth::{sha256, key_id};
-use crate::replication_transport::{encode_retained_transport1017, decode_retained_transport1017};
 use crate::{ReplicationPeerEvidence, ReplicationTransportPayload};
+use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
+use kernel_auth::{key_id, sha256};
 
-#[cfg(target_os="linux")]
+#[cfg(target_os = "linux")]
 mod cutover1024;
-#[cfg(target_os="linux")]
-pub use cutover1024::{ManagedCutoverSpec1024,ManagedCutoverPhase1024,ManagedCutoverObservation1024};
-#[cfg(target_os="linux")]
+#[cfg(target_os = "linux")]
 use cutover1024::ManagedCutover1024;
+#[cfg(target_os = "linux")]
+pub use cutover1024::{
+    ManagedCutoverObservation1024, ManagedCutoverPhase1024, ManagedCutoverSpec1024,
+};
 
 const FRAME_DOMAIN: &[u8] = b"CFMD-REPLICATION-TRANSPORT-v3\0";
 const FRAME_LEN: usize = FRAME_DOMAIN.len() + 32 + 8 + 8 + 8 + 1 + 32;
@@ -38,9 +40,14 @@ pub(crate) const QUERY_LEN: usize = 4 + 32 + 8 + 8 + 32 + 32 + 64;
 pub(crate) const REPLY_LEN: usize = 4 + 32 + 32 + 8 + 32 + 8 + 32 + 1 + 2 * RECORD_LEN + 8 + 64;
 const MAX_FRAME1017: usize = crate::binary_codec::MAX_CANONICAL_PAYLOAD_LEN + 131;
 const MAX_EVIDENCE1019: usize = 16 * 1024;
-pub(crate) const MAX_ACK_EVIDENCE1025:usize=crate::binary_codec::MAX_CANONICAL_PAYLOAD_LEN-4096;
-fn bounded_material1025(frame:usize,evidence:usize)->bool{
-    frame<=MAX_FRAME1017 && evidence<=MAX_ACK_EVIDENCE1025 && frame.checked_add(evidence).is_some_and(|n|n<=MAX_FRAME1017+MAX_EVIDENCE1019)
+pub(crate) const MAX_ACK_EVIDENCE1025: usize =
+    crate::binary_codec::MAX_CANONICAL_PAYLOAD_LEN - 4096;
+fn bounded_material1025(frame: usize, evidence: usize) -> bool {
+    frame <= MAX_FRAME1017
+        && evidence <= MAX_ACK_EVIDENCE1025
+        && frame
+            .checked_add(evidence)
+            .is_some_and(|n| n <= MAX_FRAME1017 + MAX_EVIDENCE1019)
 }
 const MAX_ADMISSION1017: usize = 4 + PROPOSAL_LEN + 8 + MAX_FRAME1017 + MAX_EVIDENCE1019;
 const MAX_EVENT1017: usize = 4 + RECORD_LEN + 8 + MAX_FRAME1017 + MAX_EVIDENCE1019;
@@ -97,7 +104,7 @@ pub struct TransportLanePins1014 {
     pub receiver_key: [u8; 32],
     pub custodian_key: [u8; 32],
     pub authority_key: [u8; 32],
-    pub target_roster_commitment1019: [u8;32],
+    pub target_roster_commitment1019: [u8; 32],
 }
 impl TransportLanePins1014 {
     pub(crate) fn bytes(&self) -> Vec<u8> {
@@ -122,8 +129,17 @@ impl TransportLanePins1014 {
         if b.len() != Self::ENCODED_LEN1015 || &b[..5] != b"TSPN9" {
             return Err(invalid("transport local lane pins shape"));
         }
-        let pins = Self { cluster: array(b, 5), epoch: number(b, 37), sender: number(b, 45),
-            sender_key: array(b, 53), receiver_key: array(b, 85), custodian_key: array(b, 117), authority_key: array(b, 149), membership_epoch: number(b, 181), target_roster_commitment1019: array(b,189) };
+        let pins = Self {
+            cluster: array(b, 5),
+            epoch: number(b, 37),
+            sender: number(b, 45),
+            sender_key: array(b, 53),
+            receiver_key: array(b, 85),
+            custodian_key: array(b, 117),
+            authority_key: array(b, 149),
+            membership_epoch: number(b, 181),
+            target_roster_commitment1019: array(b, 189),
+        };
         pins.validate()?;
         Ok(pins)
     }
@@ -131,7 +147,8 @@ impl TransportLanePins1014 {
         sha256(&self.bytes()).0
     }
     pub(crate) fn validate(&self) -> Result<(), DurabilityError> {
-        if self.cluster == ZERO || self.epoch == 0 || self.sender == 0 || self.membership_epoch == 0 {
+        if self.cluster == ZERO || self.epoch == 0 || self.sender == 0 || self.membership_epoch == 0
+        {
             return Err(invalid("transport lane zero coordinate"));
         }
         let mut keys = [
@@ -186,7 +203,11 @@ impl TransportSequenceProposal1014 {
         b.extend_from_slice(&message);
         b.extend_from_slice(&frame.signature);
         b.extend_from_slice(&sha256(preimage).0);
-        b.extend_from_slice(&if evidence.is_empty() { ZERO } else { sha256(evidence).0 });
+        b.extend_from_slice(&if evidence.is_empty() {
+            ZERO
+        } else {
+            sha256(evidence).0
+        });
         let s = sign(PROPOSAL_DOMAIN, &b, receiver);
         b.extend_from_slice(&s);
         Self::decode(&b, pins)
@@ -197,12 +218,20 @@ impl TransportSequenceProposal1014 {
             return Err(invalid("transport proposal lane/shape"));
         }
         let mode = b[68];
-        let evidence_digest=array::<32>(b,133+FRAME_LEN+64+32);
+        let evidence_digest = array::<32>(b, 133 + FRAME_LEN + 64 + 32);
         let fixture = {
-            #[cfg(test)] { pins.target_roster_commitment1019==test_roster1019() }
-            #[cfg(not(test))] { false }
+            #[cfg(test)]
+            {
+                pins.target_roster_commitment1019 == test_roster1019()
+            }
+            #[cfg(not(test))]
+            {
+                false
+            }
         };
-        if mode==1 && evidence_digest==ZERO && !fixture { return Err(invalid("transport proposal evidence mode commitment")); }
+        if mode == 1 && evidence_digest == ZERO && !fixture {
+            return Err(invalid("transport proposal evidence mode commitment"));
+        }
         let execution = array::<32>(b, 69);
         let intent = array::<32>(b, 101);
         if !((mode == 0 && execution == ZERO && intent == ZERO)
@@ -217,8 +246,8 @@ impl TransportSequenceProposal1014 {
             || number(message, d + 32) != pins.epoch
             || number(message, d + 40) != pins.sender
             || number(message, d + 48) == 0
-            || !(1..=5).contains(&message[d+56])
-            || (mode==0 && evidence_digest!=ZERO && message[d+56]!=1)
+            || !(1..=5).contains(&message[d + 56])
+            || (mode == 0 && evidence_digest != ZERO && message[d + 56] != 1)
         {
             return Err(invalid("transport proposal sender coordinates"));
         }
@@ -246,7 +275,9 @@ impl TransportSequenceProposal1014 {
     pub fn is_target(&self) -> bool {
         self.bytes[68] == 1
     }
-    pub(crate) fn is_peer_evidence1017(&self) -> bool { self.bytes[133 + FRAME_DOMAIN.len() + 56] == 1 }
+    pub(crate) fn is_peer_evidence1017(&self) -> bool {
+        self.bytes[133 + FRAME_DOMAIN.len() + 56] == 1
+    }
     pub fn execution(&self) -> [u8; 32] {
         array(&self.bytes, 69)
     }
@@ -256,35 +287,72 @@ impl TransportSequenceProposal1014 {
     pub(crate) fn signature_digest1015(&self) -> kernel_auth::Sha256Digest {
         sha256(&self.bytes[133 + FRAME_LEN..133 + FRAME_LEN + 64])
     }
-    pub fn preimage_commitment1017(&self) -> [u8;32] {
+    pub fn preimage_commitment1017(&self) -> [u8; 32] {
         array(&self.bytes, 133 + FRAME_LEN + 64)
     }
-    pub fn evidence_commitment1019(&self) -> [u8;32] {
+    pub fn evidence_commitment1019(&self) -> [u8; 32] {
         array(&self.bytes, 133 + FRAME_LEN + 64 + 32)
     }
-    fn evidence_budget1025(&self)->usize{
-        if self.is_target(){MAX_EVIDENCE1019}else if self.evidence_commitment1019()!=ZERO{MAX_ACK_EVIDENCE1025}else{0}
+    fn evidence_budget1025(&self) -> usize {
+        if self.is_target() {
+            MAX_EVIDENCE1019
+        } else if self.evidence_commitment1019() != ZERO {
+            MAX_ACK_EVIDENCE1025
+        } else {
+            0
+        }
     }
-    pub(crate) fn verify_evidence_digest1019(&self, evidence: &[u8], pins: &TransportLanePins1014) -> Result<(),DurabilityError> {
-        if evidence.len() > self.evidence_budget1025() || self.evidence_commitment1019() != if evidence.is_empty() { ZERO } else { sha256(evidence).0 } {
+    pub(crate) fn verify_evidence_digest1019(
+        &self,
+        evidence: &[u8],
+        pins: &TransportLanePins1014,
+    ) -> Result<(), DurabilityError> {
+        if evidence.len() > self.evidence_budget1025()
+            || self.evidence_commitment1019()
+                != if evidence.is_empty() {
+                    ZERO
+                } else {
+                    sha256(evidence).0
+                }
+        {
             return Err(invalid("transport exact target evidence commitment"));
         }
         if self.is_target() && evidence.is_empty() {
             #[cfg(test)]
-            if self.is_target() && evidence.is_empty() && pins.target_roster_commitment1019 == test_roster1019() { return Ok(()); }
-            return Err(invalid("transport target admission requires original evidence"));
+            if self.is_target()
+                && evidence.is_empty()
+                && pins.target_roster_commitment1019 == test_roster1019()
+            {
+                return Ok(());
+            }
+            return Err(invalid(
+                "transport target admission requires original evidence",
+            ));
         }
-        if self.is_target() && !evidence.is_empty() { evidence_parts1019(evidence)?; }
+        if self.is_target() && !evidence.is_empty() {
+            evidence_parts1019(evidence)?;
+        }
         Ok(())
     }
-    pub(crate) fn verify_preimage1017(&self, bytes: &[u8], pins: &TransportLanePins1014) -> Result<SignedReplicationTransportFrame, DurabilityError> {
-        if bytes.is_empty() || bytes.len() > MAX_FRAME1017 || sha256(bytes).0 != self.preimage_commitment1017() {
+    pub(crate) fn verify_preimage1017(
+        &self,
+        bytes: &[u8],
+        pins: &TransportLanePins1014,
+    ) -> Result<SignedReplicationTransportFrame, DurabilityError> {
+        if bytes.is_empty()
+            || bytes.len() > MAX_FRAME1017
+            || sha256(bytes).0 != self.preimage_commitment1017()
+        {
             return Err(invalid("transport exact preimage commitment"));
         }
         let frame = decode_retained_transport1017(bytes)?;
         let message = replication_transport_signing_message(&frame.frame)?;
-        if message != self.bytes[133..133 + FRAME_LEN] || frame.signature != array::<64>(&self.bytes, 133 + FRAME_LEN) {
-            return Err(invalid("transport semantic preimage differs from signed message"));
+        if message != self.bytes[133..133 + FRAME_LEN]
+            || frame.signature != array::<64>(&self.bytes, 133 + FRAME_LEN)
+        {
+            return Err(invalid(
+                "transport semantic preimage differs from signed message",
+            ));
         }
         let mut target = false;
         let mut historical = false;
@@ -294,57 +362,98 @@ impl TransportSequenceProposal1014 {
             ReplicationTransportPayload::AntiEntropyRequest(v) => Some(v.membership_epoch),
             ReplicationTransportPayload::AntiEntropyChunk(v) => Some(v.membership_epoch),
             ReplicationTransportPayload::PeerEvidence(peer) => {
-            if peer.trust_epoch != pins.epoch || peer.signer != key_id(&pins.sender_key)
-                || crate::replication::codec::transport_evidence_voter(&peer.evidence).raw() != pins.sender {
-                return Err(invalid("transport nested actor/epoch/key mismatch"));
-            }
-            let nested = crate::replication_peer_evidence_signing_message(frame.frame.cluster, peer.trust_epoch, peer.signer, &peer.evidence)?;
-            strict_verify(pins.sender_key, &nested, peer.signature)?;
-            match &peer.evidence {
-                ReplicationPeerEvidence::TermPromise(v) => Some(v.membership_epoch),
-                ReplicationPeerEvidence::LeaderVote(v) => Some(v.membership_epoch),
-                ReplicationPeerEvidence::EffectVote(v) => Some(v.membership_epoch),
-                ReplicationPeerEvidence::MembershipVote(v) => Some(v.previous_membership_epoch),
-                ReplicationPeerEvidence::DecisionVote(v) => Some(v.membership_epoch),
-                ReplicationPeerEvidence::JointMembershipAck(v) => Some(v.previous_membership_epoch),
-                ReplicationPeerEvidence::RecoveryAck(v) => Some(v.membership_epoch),
-                ReplicationPeerEvidence::CheckpointInstallAck(v) => Some(v.membership_epoch),
-                ReplicationPeerEvidence::SourceIssue(v) => {
-                    target = true;
-                    if v.branch.raw() == 0 || v.source_generation == 0 || v.checkpoint_revision.raw() == 0
-                        || [v.manifest_root, v.semantic_digest, v.physical_digest, v.retained_suffix_digest].iter().any(|h| h.0 == ZERO) {
-                        return Err(invalid("transport invalid source issue binding"));
+                if peer.trust_epoch != pins.epoch
+                    || peer.signer != key_id(&pins.sender_key)
+                    || crate::replication::codec::transport_evidence_voter(&peer.evidence).raw()
+                        != pins.sender
+                {
+                    return Err(invalid("transport nested actor/epoch/key mismatch"));
+                }
+                let nested = crate::replication_peer_evidence_signing_message(
+                    frame.frame.cluster,
+                    peer.trust_epoch,
+                    peer.signer,
+                    &peer.evidence,
+                )?;
+                strict_verify(pins.sender_key, &nested, peer.signature)?;
+                match &peer.evidence {
+                    ReplicationPeerEvidence::TermPromise(v) => Some(v.membership_epoch),
+                    ReplicationPeerEvidence::LeaderVote(v) => Some(v.membership_epoch),
+                    ReplicationPeerEvidence::EffectVote(v) => Some(v.membership_epoch),
+                    ReplicationPeerEvidence::MembershipVote(v) => Some(v.previous_membership_epoch),
+                    ReplicationPeerEvidence::DecisionVote(v) => Some(v.membership_epoch),
+                    ReplicationPeerEvidence::JointMembershipAck(v) => {
+                        Some(v.previous_membership_epoch)
                     }
-                    Some(v.membership_epoch)
+                    ReplicationPeerEvidence::RecoveryAck(v) => Some(v.membership_epoch),
+                    ReplicationPeerEvidence::CheckpointInstallAck(v) => Some(v.membership_epoch),
+                    ReplicationPeerEvidence::SourceIssue(v) => {
+                        target = true;
+                        if v.branch.raw() == 0
+                            || v.source_generation == 0
+                            || v.checkpoint_revision.raw() == 0
+                            || [
+                                v.manifest_root,
+                                v.semantic_digest,
+                                v.physical_digest,
+                                v.retained_suffix_digest,
+                            ]
+                            .iter()
+                            .any(|h| h.0 == ZERO)
+                        {
+                            return Err(invalid("transport invalid source issue binding"));
+                        }
+                        Some(v.membership_epoch)
+                    }
+                    ReplicationPeerEvidence::InstalledSource(v) => Some(v.source.membership_epoch),
+                    ReplicationPeerEvidence::HistoricalOwnerAck923(v) => {
+                        historical = true;
+                        Some(v.source.membership_epoch)
+                    }
+                    // Source-qualified reader effects may refer to a historical source.
+                    // Their exact effect semantics belong to the durable authority.
+                    ReplicationPeerEvidence::ReaderCapability970(v) => {
+                        if v.source.membership_epoch == 0
+                            || v.source.membership_epoch > pins.membership_epoch
+                        {
+                            return Err(invalid("transport reader source epoch"));
+                        }
+                        None
+                    }
+                    ReplicationPeerEvidence::ReaderRelease970(v) => {
+                        if v.admission.source.membership_epoch == 0
+                            || v.admission.source.membership_epoch > pins.membership_epoch
+                        {
+                            return Err(invalid("transport reader source epoch"));
+                        }
+                        None
+                    }
                 }
-                ReplicationPeerEvidence::InstalledSource(v) => Some(v.source.membership_epoch),
-                ReplicationPeerEvidence::HistoricalOwnerAck923(v) => { historical=true; Some(v.source.membership_epoch) },
-                // Source-qualified reader effects may refer to a historical source.
-                // Their exact effect semantics belong to the durable authority.
-                ReplicationPeerEvidence::ReaderCapability970(v) => {
-                    if v.source.membership_epoch == 0 || v.source.membership_epoch > pins.membership_epoch { return Err(invalid("transport reader source epoch")); }
-                    None
-                }
-                ReplicationPeerEvidence::ReaderRelease970(v) => {
-                    if v.admission.source.membership_epoch == 0 || v.admission.source.membership_epoch > pins.membership_epoch { return Err(invalid("transport reader source epoch")); }
-                    None
-                }
-            }
             }
         };
-        if membership.is_some_and(|m| m != pins.membership_epoch) { return Err(invalid("transport membership epoch differs from lane pin")); }
-        if target != self.is_target() || (!target && historical != (self.evidence_commitment1019()!=ZERO)) {
-            return Err(invalid("transport operation mode differs from semantic preimage"));
+        if membership.is_some_and(|m| m != pins.membership_epoch) {
+            return Err(invalid("transport membership epoch differs from lane pin"));
+        }
+        if target != self.is_target()
+            || (!target && historical != (self.evidence_commitment1019() != ZERO))
+        {
+            return Err(invalid(
+                "transport operation mode differs from semantic preimage",
+            ));
         }
         Ok(frame)
     }
-    pub(crate) fn verify_material1025(&self, frame:&[u8], evidence:&[u8], pins:&TransportLanePins1014)
-        -> Result<SignedReplicationTransportFrame,DurabilityError>{
-        let signed=self.verify_preimage1017(frame,pins)?;
-        self.verify_evidence_digest1019(evidence,pins)?;
-        if !self.is_target() && !evidence.is_empty(){
-            let (_,ack)=crate::historical_ack1025::historical_peer1025(&signed)?;
-            crate::historical_ack1025::HistoricalAckProjection1025::verify(evidence,ack,pins)?;
+    pub(crate) fn verify_material1025(
+        &self,
+        frame: &[u8],
+        evidence: &[u8],
+        pins: &TransportLanePins1014,
+    ) -> Result<SignedReplicationTransportFrame, DurabilityError> {
+        let signed = self.verify_preimage1017(frame, pins)?;
+        self.verify_evidence_digest1019(evidence, pins)?;
+        if !self.is_target() && !evidence.is_empty() {
+            let (_, ack) = crate::historical_ack1025::historical_peer1025(&signed)?;
+            crate::historical_ack1025::HistoricalAckProjection1025::verify(evidence, ack, pins)?;
         }
         Ok(signed)
     }
@@ -364,149 +473,354 @@ pub struct TransportSequenceAdmission1017 {
 }
 impl std::ops::Deref for TransportSequenceAdmission1017 {
     type Target = TransportSequenceProposal1014;
-    fn deref(&self) -> &Self::Target { &self.proposal }
+    fn deref(&self) -> &Self::Target {
+        &self.proposal
+    }
 }
 impl TransportSequenceAdmission1017 {
-    pub fn new(pins: &TransportLanePins1014, previous: [u8;32], frame: &SignedReplicationTransportFrame,
-        target: Option<([u8;32],[u8;32])>, receiver: &SigningKey) -> Result<Self, DurabilityError> {
+    pub fn new(
+        pins: &TransportLanePins1014,
+        previous: [u8; 32],
+        frame: &SignedReplicationTransportFrame,
+        target: Option<([u8; 32], [u8; 32])>,
+        receiver: &SigningKey,
+    ) -> Result<Self, DurabilityError> {
         Self::build1019(pins, previous, frame, target, receiver, &[])
     }
-    pub(crate) fn new_historical_ack1025(pins:&TransportLanePins1014,previous:[u8;32],frame:&SignedReplicationTransportFrame,
-        proof:&crate::historical_ack1025::HistoricalAckProjection1025,receiver:&SigningKey)->Result<Self,DurabilityError>{
+    pub(crate) fn new_historical_ack1025(
+        pins: &TransportLanePins1014,
+        previous: [u8; 32],
+        frame: &SignedReplicationTransportFrame,
+        proof: &crate::historical_ack1025::HistoricalAckProjection1025,
+        receiver: &SigningKey,
+    ) -> Result<Self, DurabilityError> {
         crate::historical_ack1025::historical_peer1025(frame)?;
-        Self::build1019(pins,previous,frame,None,receiver,proof.bytes())
+        Self::build1019(pins, previous, frame, None, receiver, proof.bytes())
     }
-    pub fn new_target1019(pins: &TransportLanePins1014, previous: [u8;32], frame: &SignedReplicationTransportFrame,
-        target_pins: &TransportTargetPins1019, evidence: &crate::WsfrTargetEvidenceBytes1014<'_>, receiver: &SigningKey) -> Result<Self, DurabilityError> {
+    pub fn new_target1019(
+        pins: &TransportLanePins1014,
+        previous: [u8; 32],
+        frame: &SignedReplicationTransportFrame,
+        target_pins: &TransportTargetPins1019,
+        evidence: &crate::WsfrTargetEvidenceBytes1014<'_>,
+        receiver: &SigningKey,
+    ) -> Result<Self, DurabilityError> {
         let verified = crate::VerifiedWsfrTargetEvidence1014::verify(&target_pins.wsfr, evidence)?;
         let encoded = encode_evidence1019(evidence)?;
-        let admission=Self::build1019(pins, previous, frame, Some((verified.execution_digest(), verified.intent_commitment())), receiver, &encoded)?;
-        verify_target1019(admission.proposal(),admission.preimage(),admission.evidence1019(),pins,std::slice::from_ref(target_pins))?;
+        let admission = Self::build1019(
+            pins,
+            previous,
+            frame,
+            Some((verified.execution_digest(), verified.intent_commitment())),
+            receiver,
+            &encoded,
+        )?;
+        verify_target1019(
+            admission.proposal(),
+            admission.preimage(),
+            admission.evidence1019(),
+            pins,
+            std::slice::from_ref(target_pins),
+        )?;
         Ok(admission)
     }
-    fn build1019(pins: &TransportLanePins1014, previous: [u8;32], frame: &SignedReplicationTransportFrame,
-        target: Option<([u8;32],[u8;32])>, receiver: &SigningKey, evidence: &[u8]) -> Result<Self, DurabilityError> {
+    fn build1019(
+        pins: &TransportLanePins1014,
+        previous: [u8; 32],
+        frame: &SignedReplicationTransportFrame,
+        target: Option<([u8; 32], [u8; 32])>,
+        receiver: &SigningKey,
+        evidence: &[u8],
+    ) -> Result<Self, DurabilityError> {
         let preimage = encode_retained_transport1017(frame)?;
-        let proposal = TransportSequenceProposal1014::new_metadata1017(pins, previous, frame, target, receiver, &preimage, evidence)?;
+        let proposal = TransportSequenceProposal1014::new_metadata1017(
+            pins, previous, frame, target, receiver, &preimage, evidence,
+        )?;
         let mut bytes = b"TAP9".to_vec();
         bytes.extend_from_slice(proposal.encode());
         append_material1019(&mut bytes, &preimage, evidence);
         Self::decode(&bytes, pins)
     }
     pub fn decode(bytes: &[u8], pins: &TransportLanePins1014) -> Result<Self, DurabilityError> {
-        if bytes.len() < 4 + PROPOSAL_LEN + 8 || bytes.len() > MAX_ADMISSION1017 || &bytes[..4] != b"TAP9" {
+        if bytes.len() < 4 + PROPOSAL_LEN + 8
+            || bytes.len() > MAX_ADMISSION1017
+            || &bytes[..4] != b"TAP9"
+        {
             return Err(invalid("transport admission envelope shape"));
         }
-        let (frame, evidence) = material1019(&bytes[4+PROPOSAL_LEN..])?;
+        let (frame, evidence) = material1019(&bytes[4 + PROPOSAL_LEN..])?;
         let proposal = TransportSequenceProposal1014::decode(&bytes[4..4 + PROPOSAL_LEN], pins)?;
-        proposal.verify_material1025(frame,evidence,pins)?;
-        Ok(Self { bytes: bytes.to_vec(), proposal })
+        proposal.verify_material1025(frame, evidence, pins)?;
+        Ok(Self {
+            bytes: bytes.to_vec(),
+            proposal,
+        })
     }
-    pub fn encode(&self) -> &[u8] { &self.bytes }
-    pub fn proposal(&self) -> &TransportSequenceProposal1014 { &self.proposal }
-    pub fn preimage(&self) -> &[u8] { material1019(&self.bytes[4+PROPOSAL_LEN..]).expect("validated material").0 }
-    pub fn evidence1019(&self) -> &[u8] { material1019(&self.bytes[4+PROPOSAL_LEN..]).expect("validated material").1 }
+    pub fn encode(&self) -> &[u8] {
+        &self.bytes
+    }
+    pub fn proposal(&self) -> &TransportSequenceProposal1014 {
+        &self.proposal
+    }
+    pub fn preimage(&self) -> &[u8] {
+        material1019(&self.bytes[4 + PROPOSAL_LEN..])
+            .expect("validated material")
+            .0
+    }
+    pub fn evidence1019(&self) -> &[u8] {
+        material1019(&self.bytes[4 + PROPOSAL_LEN..])
+            .expect("validated material")
+            .1
+    }
 }
 
 pub(crate) fn append_material1019(b: &mut Vec<u8>, frame: &[u8], evidence: &[u8]) {
     b.extend_from_slice(&(frame.len() as u32).to_le_bytes());
     b.extend_from_slice(&(evidence.len() as u32).to_le_bytes());
-    b.extend_from_slice(frame); b.extend_from_slice(evidence);
+    b.extend_from_slice(frame);
+    b.extend_from_slice(evidence);
 }
 pub(crate) fn material1019(b: &[u8]) -> Result<(&[u8], &[u8]), DurabilityError> {
-    if b.len()<8 { return Err(invalid("transport material header")); }
-    let n=u32::from_le_bytes(array(b,0)) as usize;
-    let e=u32::from_le_bytes(array(b,4)) as usize;
-    if !bounded_material1025(n,e) || b.len()!=8+n+e { return Err(invalid("transport material lengths")); }
-    Ok((&b[8..8+n], &b[8+n..]))
+    if b.len() < 8 {
+        return Err(invalid("transport material header"));
+    }
+    let n = u32::from_le_bytes(array(b, 0)) as usize;
+    let e = u32::from_le_bytes(array(b, 4)) as usize;
+    if !bounded_material1025(n, e) || b.len() != 8 + n + e {
+        return Err(invalid("transport material lengths"));
+    }
+    Ok((&b[8..8 + n], &b[8 + n..]))
 }
-fn encode_evidence1019(e: &crate::WsfrTargetEvidenceBytes1014<'_>) -> Result<Vec<u8>,DurabilityError> {
-    let mut b=b"WTE9".to_vec();
-    for x in [e.request,e.finalized_cohort,e.finalized_ack,e.execution,e.intent] {
-        if x.is_empty() || x.len()>MAX_EVIDENCE1019 || b.len()+4+x.len()>MAX_EVIDENCE1019 { return Err(invalid("transport target evidence exceeds budget")); }
-        b.extend_from_slice(&(x.len() as u32).to_le_bytes()); b.extend_from_slice(x);
+fn encode_evidence1019(
+    e: &crate::WsfrTargetEvidenceBytes1014<'_>,
+) -> Result<Vec<u8>, DurabilityError> {
+    let mut b = b"WTE9".to_vec();
+    for x in [
+        e.request,
+        e.finalized_cohort,
+        e.finalized_ack,
+        e.execution,
+        e.intent,
+    ] {
+        if x.is_empty() || x.len() > MAX_EVIDENCE1019 || b.len() + 4 + x.len() > MAX_EVIDENCE1019 {
+            return Err(invalid("transport target evidence exceeds budget"));
+        }
+        b.extend_from_slice(&(x.len() as u32).to_le_bytes());
+        b.extend_from_slice(x);
     }
     Ok(b)
 }
-pub(crate) fn evidence_parts1019(b: &[u8]) -> Result<crate::WsfrTargetEvidenceBytes1014<'_>, DurabilityError> {
-    if b.len()<4 || b.len()>MAX_EVIDENCE1019 || &b[..4]!=b"WTE9" { return Err(invalid("transport target evidence shape")); }
-    let mut rest=&b[4..]; let mut parts=[&[][..];5];
-    for p in &mut parts {
-        if rest.len()<4 { return Err(invalid("transport target evidence truncated")); }
-        let n=u32::from_le_bytes(array(rest,0)) as usize;
-        if n==0 || n>rest.len()-4 { return Err(invalid("transport target evidence component length")); }
-        *p=&rest[4..4+n]; rest=&rest[4+n..];
+pub(crate) fn evidence_parts1019(
+    b: &[u8],
+) -> Result<crate::WsfrTargetEvidenceBytes1014<'_>, DurabilityError> {
+    if b.len() < 4 || b.len() > MAX_EVIDENCE1019 || &b[..4] != b"WTE9" {
+        return Err(invalid("transport target evidence shape"));
     }
-    if !rest.is_empty() { return Err(invalid("transport target evidence trailing bytes")); }
-    Ok(crate::WsfrTargetEvidenceBytes1014 {request:parts[0],finalized_cohort:parts[1],finalized_ack:parts[2],execution:parts[3],intent:parts[4]})
+    let mut rest = &b[4..];
+    let mut parts = [&[][..]; 5];
+    for p in &mut parts {
+        if rest.len() < 4 {
+            return Err(invalid("transport target evidence truncated"));
+        }
+        let n = u32::from_le_bytes(array(rest, 0)) as usize;
+        if n == 0 || n > rest.len() - 4 {
+            return Err(invalid("transport target evidence component length"));
+        }
+        *p = &rest[4..4 + n];
+        rest = &rest[4 + n..];
+    }
+    if !rest.is_empty() {
+        return Err(invalid("transport target evidence trailing bytes"));
+    }
+    Ok(crate::WsfrTargetEvidenceBytes1014 {
+        request: parts[0],
+        finalized_cohort: parts[1],
+        finalized_ack: parts[2],
+        execution: parts[3],
+        intent: parts[4],
+    })
 }
 
 /// Immutable administrator-provisioned source and target namespace, never taken from admission.
 #[derive(Clone, Debug)]
 pub struct TransportTargetPins1019 {
     pub wsfr: crate::WsfrTargetEvidencePins1014,
-    pub authority_resource: [u8;32],
-    pub destination: [u8;32],
+    pub authority_resource: [u8; 32],
+    pub destination: [u8; 32],
 }
 impl TransportTargetPins1019 {
     /// Trusted administrator-side binding of exact local authority and destination.
-    pub fn for_local_target1021(wsfr:crate::WsfrTargetEvidencePins1014,authority:&Path,target:&Path)->Result<Self,DurabilityError>{
-        let result=Self{wsfr,authority_resource:crate::store::owner_resource1011::resource1011(authority)?,destination:crate::store::owner_resource1011::destination1011(target)?};
+    pub fn for_local_target1021(
+        wsfr: crate::WsfrTargetEvidencePins1014,
+        authority: &Path,
+        target: &Path,
+    ) -> Result<Self, DurabilityError> {
+        let result = Self {
+            wsfr,
+            authority_resource: crate::store::owner_resource1011::resource1011(authority)?,
+            destination: crate::store::owner_resource1011::destination1011(target)?,
+        };
         Self::roster_commitment(std::slice::from_ref(&result))?;
         Ok(result)
     }
-    pub fn roster_commitment(roster: &[Self]) -> Result<[u8;32],DurabilityError> {
-        if roster.is_empty() { return Ok(ZERO); }
-        if roster.len()>32 { return Err(invalid("transport target roster exceeds bound")); }
-        let mut entries=Vec::with_capacity(roster.len());
-        let mut seen=std::collections::BTreeSet::new();
-        for p in roster {
-            let w=&p.wsfr;
-            if w.source.lineage()==ZERO || w.source.epoch()==0 || w.enrollment.0==ZERO || p.authority_resource==ZERO || p.destination==ZERO || !(2..=32).contains(&w.witness_keys.len()) || !seen.insert((w.source,p.destination)) { return Err(invalid("transport target roster invalid or duplicate")); }
-            let mut witnesses=w.witness_keys.clone(); witnesses.sort_unstable();
-            let mut keys=witnesses.clone(); keys.extend([w.source.issuer_key_bytes992(),w.principal,w.generation_authority]); keys.sort_unstable();
-            if keys.windows(2).any(|x|x[0]==x[1]) || keys.iter().any(|k|VerifyingKey::from_bytes(k).map_or(true,|v|v.is_weak())) { return Err(invalid("transport target roster keys invalid or duplicated")); }
-            let mut b=Vec::new(); b.extend_from_slice(&w.source.lineage()); b.extend_from_slice(&w.source.epoch().to_le_bytes());
-            for v in [w.source.issuer_key_bytes992(),w.enrollment.0,w.principal,w.generation_authority,p.authority_resource,p.destination] { b.extend_from_slice(&v); }
-            b.push(witnesses.len() as u8); for k in witnesses { b.extend_from_slice(&k); } entries.push(b);
+    pub fn roster_commitment(roster: &[Self]) -> Result<[u8; 32], DurabilityError> {
+        if roster.is_empty() {
+            return Ok(ZERO);
         }
-        entries.sort_unstable(); let mut b=b"CFMD/TRANSPORT-TARGET-ROSTER/1019/V1\0".to_vec(); b.push(entries.len() as u8);
-        for entry in entries { b.extend_from_slice(&entry); }
+        if roster.len() > 32 {
+            return Err(invalid("transport target roster exceeds bound"));
+        }
+        let mut entries = Vec::with_capacity(roster.len());
+        let mut seen = std::collections::BTreeSet::new();
+        for p in roster {
+            let w = &p.wsfr;
+            if w.source.lineage() == ZERO
+                || w.source.epoch() == 0
+                || w.enrollment.0 == ZERO
+                || p.authority_resource == ZERO
+                || p.destination == ZERO
+                || !(2..=32).contains(&w.witness_keys.len())
+                || !seen.insert((w.source, p.destination))
+            {
+                return Err(invalid("transport target roster invalid or duplicate"));
+            }
+            let mut witnesses = w.witness_keys.clone();
+            witnesses.sort_unstable();
+            let mut keys = witnesses.clone();
+            keys.extend([
+                w.source.issuer_key_bytes992(),
+                w.principal,
+                w.generation_authority,
+            ]);
+            keys.sort_unstable();
+            if keys.windows(2).any(|x| x[0] == x[1])
+                || keys
+                    .iter()
+                    .any(|k| VerifyingKey::from_bytes(k).map_or(true, |v| v.is_weak()))
+            {
+                return Err(invalid(
+                    "transport target roster keys invalid or duplicated",
+                ));
+            }
+            let mut b = Vec::new();
+            b.extend_from_slice(&w.source.lineage());
+            b.extend_from_slice(&w.source.epoch().to_le_bytes());
+            for v in [
+                w.source.issuer_key_bytes992(),
+                w.enrollment.0,
+                w.principal,
+                w.generation_authority,
+                p.authority_resource,
+                p.destination,
+            ] {
+                b.extend_from_slice(&v);
+            }
+            b.push(witnesses.len() as u8);
+            for k in witnesses {
+                b.extend_from_slice(&k);
+            }
+            entries.push(b);
+        }
+        entries.sort_unstable();
+        let mut b = b"CFMD/TRANSPORT-TARGET-ROSTER/1019/V1\0".to_vec();
+        b.push(entries.len() as u8);
+        for entry in entries {
+            b.extend_from_slice(&entry);
+        }
         Ok(sha256(&b).0)
     }
 }
 #[cfg(test)]
-pub(crate) fn test_roster1019() -> [u8;32] { sha256(b"CFMD/TEST-ONLY/SYNTHETIC-TARGET-STATE-MACHINE/1019").0 }
+pub(crate) fn test_roster1019() -> [u8; 32] {
+    sha256(b"CFMD/TEST-ONLY/SYNTHETIC-TARGET-STATE-MACHINE/1019").0
+}
 
-pub(crate) fn validate_roster1019(pins:&TransportLanePins1014, roster:&[TransportTargetPins1019]) -> Result<(),DurabilityError> {
+pub(crate) fn validate_roster1019(
+    pins: &TransportLanePins1014,
+    roster: &[TransportTargetPins1019],
+) -> Result<(), DurabilityError> {
     #[cfg(test)]
-    if roster.is_empty() && pins.target_roster_commitment1019==test_roster1019() { return Ok(()); }
-    if TransportTargetPins1019::roster_commitment(roster)? != pins.target_roster_commitment1019 { return Err(invalid("transport immutable target roster commitment differs")); }
+    if roster.is_empty() && pins.target_roster_commitment1019 == test_roster1019() {
+        return Ok(());
+    }
+    if TransportTargetPins1019::roster_commitment(roster)? != pins.target_roster_commitment1019 {
+        return Err(invalid(
+            "transport immutable target roster commitment differs",
+        ));
+    }
     for p in roster {
-        if p.wsfr.source.issuer_key_bytes992()!=pins.sender_key || p.wsfr.principal==pins.custodian_key || p.wsfr.principal==pins.authority_key || p.wsfr.principal==pins.receiver_key
-            || p.wsfr.generation_authority==pins.custodian_key || p.wsfr.generation_authority==pins.authority_key || p.wsfr.generation_authority==pins.receiver_key
-            || p.wsfr.witness_keys.iter().any(|k| *k==pins.custodian_key || *k==pins.authority_key || *k==pins.receiver_key) { return Err(invalid("transport target roster roles conflict")); }
+        if p.wsfr.source.issuer_key_bytes992() != pins.sender_key
+            || p.wsfr.principal == pins.custodian_key
+            || p.wsfr.principal == pins.authority_key
+            || p.wsfr.principal == pins.receiver_key
+            || p.wsfr.generation_authority == pins.custodian_key
+            || p.wsfr.generation_authority == pins.authority_key
+            || p.wsfr.generation_authority == pins.receiver_key
+            || p.wsfr.witness_keys.iter().any(|k| {
+                *k == pins.custodian_key || *k == pins.authority_key || *k == pins.receiver_key
+            })
+        {
+            return Err(invalid("transport target roster roles conflict"));
+        }
     }
     Ok(())
 }
 
-fn verify_target1019(p: &TransportSequenceProposal1014, frame: &[u8], evidence: &[u8], pins:&TransportLanePins1014, roster:&[TransportTargetPins1019]) -> Result<Option<crate::VerifiedWsfrTargetEvidence1014>,DurabilityError> {
-    let signed=p.verify_material1025(frame,evidence,pins)?;
-    if !p.is_target() { return Ok(None); }
+fn verify_target1019(
+    p: &TransportSequenceProposal1014,
+    frame: &[u8],
+    evidence: &[u8],
+    pins: &TransportLanePins1014,
+    roster: &[TransportTargetPins1019],
+) -> Result<Option<crate::VerifiedWsfrTargetEvidence1014>, DurabilityError> {
+    let signed = p.verify_material1025(frame, evidence, pins)?;
+    if !p.is_target() {
+        return Ok(None);
+    }
     #[cfg(test)]
-    if evidence.is_empty() && pins.target_roster_commitment1019==test_roster1019() { return Ok(None); }
-    let ReplicationTransportPayload::PeerEvidence(peer)=&signed.frame.payload else { return Err(invalid("target frame is not peer evidence")); };
-    let ReplicationPeerEvidence::SourceIssue(issue)=&peer.evidence else { return Err(invalid("target frame is not SourceIssue")); };
-    let source=crate::WsfrSource982::from_authenticated_issue1019(signed.frame.cluster,issue,pins.sender_key);
-    let material=evidence_parts1019(evidence)?;
+    if evidence.is_empty() && pins.target_roster_commitment1019 == test_roster1019() {
+        return Ok(None);
+    }
+    let ReplicationTransportPayload::PeerEvidence(peer) = &signed.frame.payload else {
+        return Err(invalid("target frame is not peer evidence"));
+    };
+    let ReplicationPeerEvidence::SourceIssue(issue) = &peer.evidence else {
+        return Err(invalid("target frame is not SourceIssue"));
+    };
+    let source = crate::WsfrSource982::from_authenticated_issue1019(
+        signed.frame.cluster,
+        issue,
+        pins.sender_key,
+    );
+    let material = evidence_parts1019(evidence)?;
     // Destination is decoded only for lookup; the verifier authenticates it before acceptance.
-    let destination=material.intent.get(36..68).ok_or_else(||invalid("target intent destination missing"))?;
-    let admin=roster.iter().find(|x|x.wsfr.source==source && x.destination.as_slice()==destination).ok_or_else(||invalid("transport target source/destination not provisioned"))?;
-    let verified=crate::VerifiedWsfrTargetEvidence1014::verify(&admin.wsfr,&material)?;
-    let context=crate::store::owner_resource1011::context1011(4,&[admin.authority_resource,admin.destination,p.frame_digest()]);
-    if verified.source_commitment()!=crate::store::owner_resource1011::target_source_commitment1013(issue)
-        || verified.context()!=context || verified.destination()!=admin.destination || verified.execution_digest()!=p.execution() || verified.intent_commitment()!=p.intent() {
-        return Err(invalid("transport target execution/source/namespace binding mismatch"));
+    let destination = material
+        .intent
+        .get(36..68)
+        .ok_or_else(|| invalid("target intent destination missing"))?;
+    let admin = roster
+        .iter()
+        .find(|x| x.wsfr.source == source && x.destination.as_slice() == destination)
+        .ok_or_else(|| invalid("transport target source/destination not provisioned"))?;
+    let verified = crate::VerifiedWsfrTargetEvidence1014::verify(&admin.wsfr, &material)?;
+    let context = crate::store::owner_resource1011::context1011(
+        4,
+        &[
+            admin.authority_resource,
+            admin.destination,
+            p.frame_digest(),
+        ],
+    );
+    if verified.source_commitment()
+        != crate::store::owner_resource1011::target_source_commitment1013(issue)
+        || verified.context() != context
+        || verified.destination() != admin.destination
+        || verified.execution_digest() != p.execution()
+        || verified.intent_commitment() != p.intent()
+    {
+        return Err(invalid(
+            "transport target execution/source/namespace binding mismatch",
+        ));
     }
     Ok(Some(verified))
 }
@@ -743,19 +1057,33 @@ fn read_exact_file(path: &Path, len: usize) -> Result<Vec<u8>, DurabilityError> 
     }
     Ok(b)
 }
-fn read_event1017(path: &Path, pins: &TransportLanePins1014, roster: &[TransportTargetPins1019]) -> Result<(TransportSequenceRecord1014, Vec<u8>, Vec<u8>), DurabilityError> {
+fn read_event1017(
+    path: &Path,
+    pins: &TransportLanePins1014,
+    roster: &[TransportTargetPins1019],
+) -> Result<(TransportSequenceRecord1014, Vec<u8>, Vec<u8>), DurabilityError> {
     let m = fs::symlink_metadata(path)?;
-    if !m.is_file() || m.file_type().is_symlink() || m.len() > MAX_EVENT1017 as u64 || m.len() < (12 + RECORD_LEN) as u64 {
+    if !m.is_file()
+        || m.file_type().is_symlink()
+        || m.len() > MAX_EVENT1017 as u64
+        || m.len() < (12 + RECORD_LEN) as u64
+    {
         return Err(invalid("transport event file shape"));
     }
     let bytes = read_exact_file(path, m.len() as usize)?;
-    if &bytes[..4] != b"TEV9" { return Err(invalid("transport event envelope shape")); }
-    let record=TransportSequenceRecord1014::decode(&bytes[4..4+RECORD_LEN],pins)?;
-    let (preimage,evidence)=material1019(&bytes[4+RECORD_LEN..])?;
-    if record.phase==TransportSequencePhase1014::TargetCommitted {
-        if !preimage.is_empty() || !evidence.is_empty() { return Err(invalid("target commit contains duplicate material")); }
-    } else { verify_target1019(&record.proposal,preimage,evidence,pins,roster)?; }
-    Ok((record,preimage.to_vec(),evidence.to_vec()))
+    if &bytes[..4] != b"TEV9" {
+        return Err(invalid("transport event envelope shape"));
+    }
+    let record = TransportSequenceRecord1014::decode(&bytes[4..4 + RECORD_LEN], pins)?;
+    let (preimage, evidence) = material1019(&bytes[4 + RECORD_LEN..])?;
+    if record.phase == TransportSequencePhase1014::TargetCommitted {
+        if !preimage.is_empty() || !evidence.is_empty() {
+            return Err(invalid("target commit contains duplicate material"));
+        }
+    } else {
+        verify_target1019(&record.proposal, preimage, evidence, pins, roster)?;
+    }
+    Ok((record, preimage.to_vec(), evidence.to_vec()))
 }
 
 fn durable_new(dir: &Path, name: &str, bytes: &[u8]) -> Result<(), DurabilityError> {
@@ -800,25 +1128,56 @@ pub struct TransportSequenceLedger1014 {
     _lock: File,
     state: LaneState,
     poisoned: bool,
-    #[cfg(target_os="linux")]
+    #[cfg(target_os = "linux")]
     cutover1024: Option<ManagedCutover1024>,
 }
 impl TransportSequenceLedger1014 {
-    pub fn provision(dir: &Path, pins: TransportLanePins1014, signer: SigningKey) -> Result<Self, DurabilityError> {
-        Self::provision_with_targets1019(dir,pins,signer,Vec::new())
+    pub fn provision(
+        dir: &Path,
+        pins: TransportLanePins1014,
+        signer: SigningKey,
+    ) -> Result<Self, DurabilityError> {
+        Self::provision_with_targets1019(dir, pins, signer, Vec::new())
     }
-    pub fn provision_with_targets1019(dir: &Path, pins: TransportLanePins1014, signer: SigningKey, roster: Vec<TransportTargetPins1019>) -> Result<Self, DurabilityError> {
-        Self::provision_with_targets_inner1024(dir,pins,signer,roster,None)
+    pub fn provision_with_targets1019(
+        dir: &Path,
+        pins: TransportLanePins1014,
+        signer: SigningKey,
+        roster: Vec<TransportTargetPins1019>,
+    ) -> Result<Self, DurabilityError> {
+        Self::provision_with_targets_inner1024(dir, pins, signer, roster, None)
     }
-    fn provision_with_targets_inner1024(dir:&Path,pins:TransportLanePins1014,signer:SigningKey,roster:Vec<TransportTargetPins1019>,managed_closing:Option<&[u8]>)->Result<Self,DurabilityError>{
-        Self::provision_inner1025(dir,pins,signer,roster,managed_closing,None)
+    fn provision_with_targets_inner1024(
+        dir: &Path,
+        pins: TransportLanePins1014,
+        signer: SigningKey,
+        roster: Vec<TransportTargetPins1019>,
+        managed_closing: Option<&[u8]>,
+    ) -> Result<Self, DurabilityError> {
+        Self::provision_inner1025(dir, pins, signer, roster, managed_closing, None)
     }
-    pub fn provision_historical_source1025(dir:&Path,pins:TransportLanePins1014,signer:SigningKey,source:crate::TransportHistoricalSourcePin1025)->Result<Self,DurabilityError>{
-        Self::provision_inner1025(dir,pins,signer,Vec::new(),None,Some(source))
+    pub fn provision_historical_source1025(
+        dir: &Path,
+        pins: TransportLanePins1014,
+        signer: SigningKey,
+        source: crate::TransportHistoricalSourcePin1025,
+    ) -> Result<Self, DurabilityError> {
+        Self::provision_inner1025(dir, pins, signer, Vec::new(), None, Some(source))
     }
-    fn provision_inner1025(dir:&Path,pins:TransportLanePins1014,signer:SigningKey,roster:Vec<TransportTargetPins1019>,managed_closing:Option<&[u8]>,source:Option<crate::TransportHistoricalSourcePin1025>)->Result<Self,DurabilityError>{
+    fn provision_inner1025(
+        dir: &Path,
+        pins: TransportLanePins1014,
+        signer: SigningKey,
+        roster: Vec<TransportTargetPins1019>,
+        managed_closing: Option<&[u8]>,
+        source: Option<crate::TransportHistoricalSourcePin1025>,
+    ) -> Result<Self, DurabilityError> {
         pins.validate()?;
-        if let Some(source)=source {source.verify_lane(&pins)?;} else {validate_roster1019(&pins,&roster)?;}
+        if let Some(source) = source {
+            source.verify_lane(&pins)?;
+        } else {
+            validate_roster1019(&pins, &roster)?;
+        }
         if signer.verifying_key().to_bytes() != pins.authority_key {
             return Err(invalid("transport ledger wrong authority key"));
         }
@@ -836,7 +1195,10 @@ impl TransportSequenceLedger1014 {
         lock.try_lock()
             .map_err(|_| invalid("transport ledger already locked"))?;
         lock.sync_all()?;
-        let mut immutable=pins.bytes();if let Some(closing)=managed_closing{immutable.extend_from_slice(closing);}
+        let mut immutable = pins.bytes();
+        if let Some(closing) = managed_closing {
+            immutable.extend_from_slice(closing);
+        }
         durable_new(dir, PINS, &immutable)?;
         Ok(Self {
             dir: dir.to_owned(),
@@ -846,25 +1208,56 @@ impl TransportSequenceLedger1014 {
             _lock: lock,
             state: LaneState::default(),
             poisoned: false,
-            #[cfg(target_os="linux")]
+            #[cfg(target_os = "linux")]
             cutover1024: None,
         })
     }
-    pub fn open(dir: &Path, pins: TransportLanePins1014, signer: SigningKey) -> Result<Self, DurabilityError> {
-        Self::open_with_targets1019(dir,pins,signer,Vec::new())
+    pub fn open(
+        dir: &Path,
+        pins: TransportLanePins1014,
+        signer: SigningKey,
+    ) -> Result<Self, DurabilityError> {
+        Self::open_with_targets1019(dir, pins, signer, Vec::new())
     }
-    pub fn open_with_targets1019(dir: &Path, pins: TransportLanePins1014, signer: SigningKey, roster: Vec<TransportTargetPins1019>) -> Result<Self, DurabilityError> {
-        Self::open_with_targets_inner1024(dir,pins,signer,roster,None)
+    pub fn open_with_targets1019(
+        dir: &Path,
+        pins: TransportLanePins1014,
+        signer: SigningKey,
+        roster: Vec<TransportTargetPins1019>,
+    ) -> Result<Self, DurabilityError> {
+        Self::open_with_targets_inner1024(dir, pins, signer, roster, None)
     }
-    fn open_with_targets_inner1024(dir: &Path, pins: TransportLanePins1014, signer: SigningKey, roster: Vec<TransportTargetPins1019>, managed_closing:Option<&[u8]>) -> Result<Self, DurabilityError> {
-        Self::open_inner1025(dir,pins,signer,roster,managed_closing,None)
+    fn open_with_targets_inner1024(
+        dir: &Path,
+        pins: TransportLanePins1014,
+        signer: SigningKey,
+        roster: Vec<TransportTargetPins1019>,
+        managed_closing: Option<&[u8]>,
+    ) -> Result<Self, DurabilityError> {
+        Self::open_inner1025(dir, pins, signer, roster, managed_closing, None)
     }
-    pub fn open_historical_source1025(dir:&Path,pins:TransportLanePins1014,signer:SigningKey,source:crate::TransportHistoricalSourcePin1025)->Result<Self,DurabilityError>{
-        Self::open_inner1025(dir,pins,signer,Vec::new(),None,Some(source))
+    pub fn open_historical_source1025(
+        dir: &Path,
+        pins: TransportLanePins1014,
+        signer: SigningKey,
+        source: crate::TransportHistoricalSourcePin1025,
+    ) -> Result<Self, DurabilityError> {
+        Self::open_inner1025(dir, pins, signer, Vec::new(), None, Some(source))
     }
-    fn open_inner1025(dir:&Path,pins:TransportLanePins1014,signer:SigningKey,roster:Vec<TransportTargetPins1019>,managed_closing:Option<&[u8]>,source:Option<crate::TransportHistoricalSourcePin1025>)->Result<Self,DurabilityError>{
+    fn open_inner1025(
+        dir: &Path,
+        pins: TransportLanePins1014,
+        signer: SigningKey,
+        roster: Vec<TransportTargetPins1019>,
+        managed_closing: Option<&[u8]>,
+        source: Option<crate::TransportHistoricalSourcePin1025>,
+    ) -> Result<Self, DurabilityError> {
         pins.validate()?;
-        if let Some(source)=source {source.verify_lane(&pins)?;} else {validate_roster1019(&pins,&roster)?;}
+        if let Some(source) = source {
+            source.verify_lane(&pins)?;
+        } else {
+            validate_roster1019(&pins, &roster)?;
+        }
         if signer.verifying_key().to_bytes() != pins.authority_key {
             return Err(invalid("transport ledger wrong authority key"));
         }
@@ -882,7 +1275,10 @@ impl TransportSequenceLedger1014 {
             .open(dir.join(LOCK))?;
         lock.try_lock()
             .map_err(|_| invalid("transport ledger already locked"))?;
-        let mut immutable=pins.bytes();if let Some(closing)=managed_closing{immutable.extend_from_slice(closing);}
+        let mut immutable = pins.bytes();
+        if let Some(closing) = managed_closing {
+            immutable.extend_from_slice(closing);
+        }
         if read_exact_file(&dir.join(PINS), immutable.len())? != immutable {
             return Err(invalid("transport ledger immutable pins differ"));
         }
@@ -893,8 +1289,10 @@ impl TransportSequenceLedger1014 {
             let n = name
                 .to_str()
                 .ok_or_else(|| invalid("transport ledger noncanonical file name"))?;
-            #[cfg(target_os="linux")]
-            if managed_closing.is_some() && n==cutover1024::DRAINED {continue;}
+            #[cfg(target_os = "linux")]
+            if managed_closing.is_some() && n == cutover1024::DRAINED {
+                continue;
+            }
             if [LOCK, PINS, PENDING].contains(&n) {
                 continue;
             }
@@ -925,7 +1323,7 @@ impl TransportSequenceLedger1014 {
             _lock: lock,
             state,
             poisoned: false,
-            #[cfg(target_os="linux")]
+            #[cfg(target_os = "linux")]
             cutover1024: None,
         })
     }
@@ -961,11 +1359,15 @@ impl TransportSequenceLedger1014 {
         )?;
         self.state.validate(&r)?;
         if phase == TransportSequencePhase1014::TargetCommitted {
-            if !preimage.is_empty() || !evidence.is_empty() { return Err(invalid("target commit duplicate material")); }
-        } else { verify_target1019(&r.proposal,preimage,evidence,&self.pins,&self.roster)?; }
+            if !preimage.is_empty() || !evidence.is_empty() {
+                return Err(invalid("target commit duplicate material"));
+            }
+        } else {
+            verify_target1019(&r.proposal, preimage, evidence, &self.pins, &self.roster)?;
+        }
         let mut event = b"TEV9".to_vec();
         event.extend_from_slice(r.encode());
-        append_material1019(&mut event,preimage,evidence);
+        append_material1019(&mut event, preimage, evidence);
         if let Err(e) = durable_new(&self.dir, &event_name(index), &event) {
             self.poisoned = true;
             return Err(e);
@@ -980,11 +1382,18 @@ impl TransportSequenceLedger1014 {
         self.check()?;
         let admission = TransportSequenceAdmission1017::decode(proposal.encode(), &self.pins)?;
         let p = admission.proposal().clone();
-        #[cfg(target_os="linux")]
+        #[cfg(target_os = "linux")]
         self.check_managed_proposal1024(&p)?;
         if let Some(r) = self.state.committed.get(&p.sequence()) {
             return if r.proposal == p {
-                if self.retained_material1019(r)? != (admission.preimage().to_vec(),admission.evidence1019().to_vec()) { return Err(invalid("transport historical preimage differs")); }
+                if self.retained_material1019(r)?
+                    != (
+                        admission.preimage().to_vec(),
+                        admission.evidence1019().to_vec(),
+                    )
+                {
+                    return Err(invalid("transport historical preimage differs"));
+                }
                 Ok(r.clone())
             } else {
                 Err(invalid("transport historical sequence already bound"))
@@ -992,7 +1401,14 @@ impl TransportSequenceLedger1014 {
         }
         if let Some(r) = &self.state.pending {
             return if r.proposal == p {
-                if self.retained_material1019(r)? != (admission.preimage().to_vec(),admission.evidence1019().to_vec()) { return Err(invalid("transport pending preimage differs")); }
+                if self.retained_material1019(r)?
+                    != (
+                        admission.preimage().to_vec(),
+                        admission.evidence1019().to_vec(),
+                    )
+                {
+                    return Err(invalid("transport pending preimage differs"));
+                }
                 Ok(r.clone())
             } else {
                 Err(invalid("transport lane has unresolved target"))
@@ -1003,14 +1419,20 @@ impl TransportSequenceLedger1014 {
         } else {
             TransportSequencePhase1014::Ordinary
         };
-        self.append(phase, p, None, admission.preimage(), admission.evidence1019())
+        self.append(
+            phase,
+            p,
+            None,
+            admission.preimage(),
+            admission.evidence1019(),
+        )
     }
     pub fn commit_target(
         &mut self,
         observation: &TransportTargetObservation1014,
     ) -> Result<TransportSequenceRecord1014, DurabilityError> {
         self.check()?;
-        #[cfg(target_os="linux")]
+        #[cfg(target_os = "linux")]
         self.check_managed_commit1024()?;
         let o = TransportTargetObservation1014::decode(observation.encode(), &self.pins)?;
         if let Some(r) = self
@@ -1043,17 +1465,41 @@ impl TransportSequenceLedger1014 {
             &[],
         )
     }
-    fn retained_preimage1017(&self, record: &TransportSequenceRecord1014) -> Result<Vec<u8>, DurabilityError> {
+    fn retained_preimage1017(
+        &self,
+        record: &TransportSequenceRecord1014,
+    ) -> Result<Vec<u8>, DurabilityError> {
         Ok(self.retained_material1019(record)?.0)
     }
-    fn retained_material1019(&self, record: &TransportSequenceRecord1014) -> Result<(Vec<u8>,Vec<u8>), DurabilityError> {
-        let (disk, preimage, evidence) = read_event1017(&self.dir.join(event_name(record.index())), &self.pins,&self.roster)?;
-        if &disk != record { return Err(invalid("transport retained event differs")); }
-        if record.phase != TransportSequencePhase1014::TargetCommitted { return Ok((preimage,evidence)); }
-        let original = self.state.prepared.get(&record.proposal.sequence()).ok_or_else(|| invalid("missing transport prepare preimage"))?;
-        let (disk, preimage,evidence) = read_event1017(&self.dir.join(event_name(original.index())), &self.pins,&self.roster)?;
-        if &disk != original { return Err(invalid("transport retained prepare differs")); }
-        Ok((preimage,evidence))
+    fn retained_material1019(
+        &self,
+        record: &TransportSequenceRecord1014,
+    ) -> Result<(Vec<u8>, Vec<u8>), DurabilityError> {
+        let (disk, preimage, evidence) = read_event1017(
+            &self.dir.join(event_name(record.index())),
+            &self.pins,
+            &self.roster,
+        )?;
+        if &disk != record {
+            return Err(invalid("transport retained event differs"));
+        }
+        if record.phase != TransportSequencePhase1014::TargetCommitted {
+            return Ok((preimage, evidence));
+        }
+        let original = self
+            .state
+            .prepared
+            .get(&record.proposal.sequence())
+            .ok_or_else(|| invalid("missing transport prepare preimage"))?;
+        let (disk, preimage, evidence) = read_event1017(
+            &self.dir.join(event_name(original.index())),
+            &self.pins,
+            &self.roster,
+        )?;
+        if &disk != original {
+            return Err(invalid("transport retained prepare differs"));
+        }
+        Ok((preimage, evidence))
     }
     pub fn observe(
         &self,
@@ -1063,8 +1509,14 @@ impl TransportSequenceLedger1014 {
         let q = TransportSequenceQuery1014::decode(query.encode(), &self.pins)?;
         let (local_sequence, local_head) = q.checkpoint();
         if local_sequence != 0 {
-            let local = self.state.committed.get(&local_sequence).filter(|r| r.head() == local_head)
-                .ok_or_else(|| invalid("transport query checkpoint not in independent committed history"))?;
+            let local = self
+                .state
+                .committed
+                .get(&local_sequence)
+                .filter(|r| r.head() == local_head)
+                .ok_or_else(|| {
+                    invalid("transport query checkpoint not in independent committed history")
+                })?;
             self.retained_preimage1017(local)?;
         }
         let r = self.state.committed.get(&q.sequence()).or_else(|| {
@@ -1086,14 +1538,20 @@ impl TransportSequenceLedger1014 {
             None => b.resize(b.len() + RECORD_LEN, 0),
         }
         if let Some(r) = r.filter(|r| r.phase == TransportSequencePhase1014::TargetCommitted) {
-            let prepared = self.state.prepared.get(&r.proposal.sequence())
+            let prepared = self
+                .state
+                .prepared
+                .get(&r.proposal.sequence())
                 .ok_or_else(|| invalid("transport committed target lost original prepare"))?;
             b.extend_from_slice(prepared.encode());
         } else {
             b.resize(b.len() + RECORD_LEN, 0);
         }
-        let (preimage,evidence) = match r { Some(r) => self.retained_material1019(r)?, None => (Vec::new(),Vec::new()) };
-        append_material1019(&mut b,&preimage,&evidence);
+        let (preimage, evidence) = match r {
+            Some(r) => self.retained_material1019(r)?,
+            None => (Vec::new(), Vec::new()),
+        };
+        append_material1019(&mut b, &preimage, &evidence);
         let s = sign(REPLY_DOMAIN, &b, &self.signer);
         b.extend_from_slice(&s);
         TransportSequenceReply1014::decode(&b, &q, &self.pins)
@@ -1168,8 +1626,16 @@ impl TransportSequenceQuery1014 {
         }
         Ok(Self { bytes: b.to_vec() })
     }
-    pub(crate) fn verify_receiver1015(&self, pins: &TransportLanePins1014) -> Result<(),DurabilityError> {
-        verify(QUERY_DOMAIN,&self.bytes[..QUERY_LEN-64],array(&self.bytes,QUERY_LEN-64),pins.receiver_key)
+    pub(crate) fn verify_receiver1015(
+        &self,
+        pins: &TransportLanePins1014,
+    ) -> Result<(), DurabilityError> {
+        verify(
+            QUERY_DOMAIN,
+            &self.bytes[..QUERY_LEN - 64],
+            array(&self.bytes, QUERY_LEN - 64),
+            pins.receiver_key,
+        )
     }
     pub fn encode(&self) -> &[u8] {
         &self.bytes
@@ -1205,14 +1671,15 @@ impl TransportSequenceReply1014 {
         pins: &TransportLanePins1014,
     ) -> Result<Self, DurabilityError> {
         TransportSequenceQuery1014::decode(q.encode(), pins)?;
-        if b.len() < REPLY_LEN || b.len() > REPLY_LEN + MAX_FRAME1017 + MAX_EVIDENCE1019
+        if b.len() < REPLY_LEN
+            || b.len() > REPLY_LEN + MAX_FRAME1017 + MAX_EVIDENCE1019
             || &b[..4] != b"TSA9"
             || array::<32>(b, 4) != pins.commitment()
             || array::<32>(b, 36) != sha256(q.encode()).0
         {
             return Err(invalid("transport sequence reply challenge mismatch"));
         }
-        let (preimage,evidence)=material1019(&b[149+2*RECORD_LEN..b.len()-64])?;
+        let (preimage, evidence) = material1019(&b[149 + 2 * RECORD_LEN..b.len() - 64])?;
         verify(
             REPLY_DOMAIN,
             &b[..b.len() - 64],
@@ -1258,15 +1725,20 @@ impl TransportSequenceReply1014 {
             return Err(invalid("transport reply omitted exact checkpoint"));
         }
         let raw_prepare = &b[149 + RECORD_LEN..149 + 2 * RECORD_LEN];
-        let prepared = if let Some(committed) = record.as_ref()
-            .filter(|r| r.phase == TransportSequencePhase1014::TargetCommitted) {
+        let prepared = if let Some(committed) = record
+            .as_ref()
+            .filter(|r| r.phase == TransportSequencePhase1014::TargetCommitted)
+        {
             let p = TransportSequenceRecord1014::decode(raw_prepare, pins)?;
             if p.phase != TransportSequencePhase1014::Prepared
                 || p.proposal != committed.proposal
                 || p.previous_event() != p.proposal.previous()
                 || p.index().checked_add(1) != Some(committed.index())
                 || p.head() != committed.previous_event()
-                || committed.observation.as_ref().is_none_or(|o| o.reservation() != p.head())
+                || committed
+                    .observation
+                    .as_ref()
+                    .is_none_or(|o| o.reservation() != p.head())
             {
                 return Err(invalid("transport reply exact prepared pair mismatch"));
             }
@@ -1277,8 +1749,11 @@ impl TransportSequenceReply1014 {
             }
             None
         };
-        if let Some(r) = &record { r.proposal.verify_material1025(preimage,evidence,pins)?; }
-        else if !preimage.is_empty() || !evidence.is_empty() { return Err(invalid("transport absent reply includes material")); }
+        if let Some(r) = &record {
+            r.proposal.verify_material1025(preimage, evidence, pins)?;
+        } else if !preimage.is_empty() || !evidence.is_empty() {
+            return Err(invalid("transport absent reply includes material"));
+        }
         Ok(Self {
             bytes: b.to_vec(),
             highwater,
@@ -1290,17 +1765,40 @@ impl TransportSequenceReply1014 {
     pub fn encode(&self) -> &[u8] {
         &self.bytes
     }
-    pub fn preimage1017(&self) -> &[u8] { material1019(&self.bytes[149+2*RECORD_LEN..self.bytes.len()-64]).expect("validated reply").0 }
-    pub fn evidence1019(&self) -> &[u8] { material1019(&self.bytes[149+2*RECORD_LEN..self.bytes.len()-64]).expect("validated reply").1 }
-    pub fn verify_retained_target1019(&self, query:&TransportSequenceQuery1014, pins:&TransportLanePins1014,
-        roster:&[TransportTargetPins1019]) -> Result<crate::VerifiedWsfrTargetEvidence1014,DurabilityError> {
-        validate_roster1019(pins,roster)?;
-        let exact=Self::decode(self.encode(),query,pins)?;
-        let record=exact.record.as_ref().ok_or_else(||invalid("transport reply lacks target record"))?;
-        verify_target1019(&record.proposal,exact.preimage1017(),exact.evidence1019(),pins,roster)?
-            .ok_or_else(||invalid("transport reply is not verified real target evidence"))
+    pub fn preimage1017(&self) -> &[u8] {
+        material1019(&self.bytes[149 + 2 * RECORD_LEN..self.bytes.len() - 64])
+            .expect("validated reply")
+            .0
     }
-    pub fn signed_frame1017(&self) -> Result<SignedReplicationTransportFrame, DurabilityError> { decode_retained_transport1017(self.preimage1017()) }
+    pub fn evidence1019(&self) -> &[u8] {
+        material1019(&self.bytes[149 + 2 * RECORD_LEN..self.bytes.len() - 64])
+            .expect("validated reply")
+            .1
+    }
+    pub fn verify_retained_target1019(
+        &self,
+        query: &TransportSequenceQuery1014,
+        pins: &TransportLanePins1014,
+        roster: &[TransportTargetPins1019],
+    ) -> Result<crate::VerifiedWsfrTargetEvidence1014, DurabilityError> {
+        validate_roster1019(pins, roster)?;
+        let exact = Self::decode(self.encode(), query, pins)?;
+        let record = exact
+            .record
+            .as_ref()
+            .ok_or_else(|| invalid("transport reply lacks target record"))?;
+        verify_target1019(
+            &record.proposal,
+            exact.preimage1017(),
+            exact.evidence1019(),
+            pins,
+            roster,
+        )?
+        .ok_or_else(|| invalid("transport reply is not verified real target evidence"))
+    }
+    pub fn signed_frame1017(&self) -> Result<SignedReplicationTransportFrame, DurabilityError> {
+        decode_retained_transport1017(self.preimage1017())
+    }
     /// Original authority-signed Prepared event, retained across subsequent commits.
     /// This is historical evidence, not a publication permit.
     pub fn prepared1016(&self) -> Option<&TransportSequenceRecord1014> {
@@ -1369,8 +1867,8 @@ impl TcpTransportSequenceServer1014 {
                 b"TAP9" => 0,
                 b"TSO9" => OBSERVATION_LEN,
                 b"TSQ9" => QUERY_LEN,
-                #[cfg(target_os="linux")]
-                b"TAQ4" => 4+QUERY_LEN,
+                #[cfg(target_os = "linux")]
+                b"TAQ4" => 4 + QUERY_LEN,
                 _ => return Err(invalid("transport sequence RPC magic")),
             };
             let mut b = magic.to_vec();
@@ -1378,11 +1876,23 @@ impl TcpTransportSequenceServer1014 {
                 b.resize(12 + PROPOSAL_LEN, 0);
                 stream.read_exact(&mut b[4..])?;
                 let frame_len = u32::from_le_bytes(array(&b, 4 + PROPOSAL_LEN)) as usize;
-                let evidence_len=u32::from_le_bytes(array(&b,8+PROPOSAL_LEN)) as usize;
-                let proposal=TransportSequenceProposal1014::decode(&b[4..4+PROPOSAL_LEN], &self.ledger.pins)?;
-                if frame_len == 0 || !bounded_material1025(frame_len,evidence_len) || evidence_len>proposal.evidence_budget1025() { return Err(invalid("transport admission exceeds bound")); }
-                (&mut stream).take((frame_len+evidence_len) as u64).read_to_end(&mut b)?;
-                if b.len() != 12 + PROPOSAL_LEN + frame_len+evidence_len { return Err(invalid("transport admission truncated")); }
+                let evidence_len = u32::from_le_bytes(array(&b, 8 + PROPOSAL_LEN)) as usize;
+                let proposal = TransportSequenceProposal1014::decode(
+                    &b[4..4 + PROPOSAL_LEN],
+                    &self.ledger.pins,
+                )?;
+                if frame_len == 0
+                    || !bounded_material1025(frame_len, evidence_len)
+                    || evidence_len > proposal.evidence_budget1025()
+                {
+                    return Err(invalid("transport admission exceeds bound"));
+                }
+                (&mut stream)
+                    .take((frame_len + evidence_len) as u64)
+                    .read_to_end(&mut b)?;
+                if b.len() != 12 + PROPOSAL_LEN + frame_len + evidence_len {
+                    return Err(invalid("transport admission truncated"));
+                }
             } else {
                 b.resize(len, 0);
                 stream.read_exact(&mut b[4..])?;
@@ -1400,9 +1910,9 @@ impl TcpTransportSequenceServer1014 {
                     let o = TransportTargetObservation1014::decode(&b, &self.ledger.pins)?;
                     Ok(self.ledger.commit_target(&o)?.encode().to_vec())
                 }
-                #[cfg(target_os="linux")]
+                #[cfg(target_os = "linux")]
                 b"TAQ4" => {
-                    let q=TransportSequenceQuery1014::decode(&b[4..],&self.ledger.pins)?;
+                    let q = TransportSequenceQuery1014::decode(&b[4..], &self.ledger.pins)?;
                     self.ledger.observe_managed_target1024(&q)
                 }
                 _ => {
@@ -1415,7 +1925,9 @@ impl TcpTransportSequenceServer1014 {
             Ok(b) => {
                 #[cfg(test)]
                 if std::env::var_os("CFMD_CONT1021_DROP_PREPARE_RESPONSE").is_some()
-                    && TransportSequenceRecord1014::decode(&b,&self.ledger.pins).is_ok_and(|r|r.phase==TransportSequencePhase1014::Prepared) {
+                    && TransportSequenceRecord1014::decode(&b, &self.ledger.pins)
+                        .is_ok_and(|r| r.phase == TransportSequencePhase1014::Prepared)
+                {
                     return Ok(());
                 }
                 stream.write_all(&[1])?;
@@ -1435,7 +1947,12 @@ impl TcpTransportSequenceClient1014 {
     fn exchange(&self, request: &[u8], len: usize) -> Result<Vec<u8>, DurabilityError> {
         self.exchange_bounded1017(request, len, len)
     }
-    fn exchange_bounded1017(&self, request: &[u8], min: usize, max: usize) -> Result<Vec<u8>, DurabilityError> {
+    fn exchange_bounded1017(
+        &self,
+        request: &[u8],
+        min: usize,
+        max: usize,
+    ) -> Result<Vec<u8>, DurabilityError> {
         let mut s = TcpStream::connect_timeout(&self.address, Duration::from_secs(5))?;
         s.set_read_timeout(Some(Duration::from_secs(5)))?;
         s.set_write_timeout(Some(Duration::from_secs(5)))?;
@@ -1489,7 +2006,15 @@ impl TcpTransportSequenceClient1014 {
         &self,
         q: &TransportSequenceQuery1014,
     ) -> Result<TransportSequenceReply1014, DurabilityError> {
-        TransportSequenceReply1014::decode(&self.exchange_bounded1017(q.encode(), REPLY_LEN, REPLY_LEN + MAX_FRAME1017 + MAX_EVIDENCE1019)?, q, &self.pins)
+        TransportSequenceReply1014::decode(
+            &self.exchange_bounded1017(
+                q.encode(),
+                REPLY_LEN,
+                REPLY_LEN + MAX_FRAME1017 + MAX_EVIDENCE1019,
+            )?,
+            q,
+            &self.pins,
+        )
     }
 }
 
@@ -1908,54 +2433,126 @@ pub(crate) mod tests {
         let pending = ledger.observe(&pending_q).unwrap();
         assert_eq!(pending.record.as_ref(), Some(&prepared));
         assert!(pending.prepared1016().is_none());
-        let o = f.observation(prepared.head(), [52; 32], [53; 32], &f.custodian).unwrap();
+        let o = f
+            .observation(prepared.head(), [52; 32], [53; 32], &f.custodian)
+            .unwrap();
         let committed = ledger.commit_target(&o).unwrap();
-        let later = ledger.propose(&f.proposal(committed.head(), 3, 3, None)).unwrap();
+        let later = ledger
+            .propose(&f.proposal(committed.head(), 3, 3, None))
+            .unwrap();
         drop(ledger);
         let ledger = f.open();
-        let q = TransportSequenceQuery1014::from_checkpoint(&f.pins, 2, &later, &f.receiver).unwrap();
+        let q =
+            TransportSequenceQuery1014::from_checkpoint(&f.pins, 2, &later, &f.receiver).unwrap();
         let reply = ledger.observe(&q).unwrap();
         assert_eq!(reply.record.as_ref(), Some(&committed));
         assert_eq!(reply.prepared1016(), Some(&prepared));
         let mut invalid_pairs = 0;
-        let verify_bad = |base: &TransportSequenceReply1014, q: &TransportSequenceQuery1014, aux: &[u8]| {
-            let mut b = base.encode().to_vec();
-            b[149 + RECORD_LEN..149 + 2 * RECORD_LEN].copy_from_slice(aux);
-            let end = b.len()-64;
-            let signature = sign(REPLY_DOMAIN, &b[..end], &f.authority);
-            b[end..].copy_from_slice(&signature);
-            assert!(TransportSequenceReply1014::decode(&b, q, &f.pins).is_err());
-        };
-        let wrong_index = TransportSequenceRecord1014::create(7, first.head(), TransportSequencePhase1014::Prepared, p.proposal().clone(), None, &f.pins, &f.authority).unwrap();
-        let wrong_previous = TransportSequenceRecord1014::create(2, [99;32], TransportSequencePhase1014::Prepared, p.proposal().clone(), None, &f.pins, &f.authority).unwrap();
-        let crossed = TransportSequenceRecord1014::create(2, first.head(), TransportSequencePhase1014::Prepared, f.proposal(first.head(), 2, 99, Some(([50;32],[51;32]))).proposal().clone(), None, &f.pins, &f.authority).unwrap();
-        let mut damaged = prepared.encode().to_vec(); damaged[RECORD_LEN-1] ^= 1;
-        for aux in [&vec![0; RECORD_LEN][..], first.encode(), committed.encode(), wrong_index.encode(), wrong_previous.encode(), crossed.encode(), &damaged] {
-            verify_bad(&reply, &q, aux); invalid_pairs += 1;
+        let verify_bad =
+            |base: &TransportSequenceReply1014, q: &TransportSequenceQuery1014, aux: &[u8]| {
+                let mut b = base.encode().to_vec();
+                b[149 + RECORD_LEN..149 + 2 * RECORD_LEN].copy_from_slice(aux);
+                let end = b.len() - 64;
+                let signature = sign(REPLY_DOMAIN, &b[..end], &f.authority);
+                b[end..].copy_from_slice(&signature);
+                assert!(TransportSequenceReply1014::decode(&b, q, &f.pins).is_err());
+            };
+        let wrong_index = TransportSequenceRecord1014::create(
+            7,
+            first.head(),
+            TransportSequencePhase1014::Prepared,
+            p.proposal().clone(),
+            None,
+            &f.pins,
+            &f.authority,
+        )
+        .unwrap();
+        let wrong_previous = TransportSequenceRecord1014::create(
+            2,
+            [99; 32],
+            TransportSequencePhase1014::Prepared,
+            p.proposal().clone(),
+            None,
+            &f.pins,
+            &f.authority,
+        )
+        .unwrap();
+        let crossed = TransportSequenceRecord1014::create(
+            2,
+            first.head(),
+            TransportSequencePhase1014::Prepared,
+            f.proposal(first.head(), 2, 99, Some(([50; 32], [51; 32])))
+                .proposal()
+                .clone(),
+            None,
+            &f.pins,
+            &f.authority,
+        )
+        .unwrap();
+        let mut damaged = prepared.encode().to_vec();
+        damaged[RECORD_LEN - 1] ^= 1;
+        for aux in [
+            &vec![0; RECORD_LEN][..],
+            first.encode(),
+            committed.encode(),
+            wrong_index.encode(),
+            wrong_previous.encode(),
+            crossed.encode(),
+            &damaged,
+        ] {
+            verify_bad(&reply, &q, aux);
+            invalid_pairs += 1;
         }
-        for seq in [1,3,4] {
-            let query = f.query(seq); let ordinary_or_absent = ledger.observe(&query).unwrap();
+        for seq in [1, 3, 4] {
+            let query = f.query(seq);
+            let ordinary_or_absent = ledger.observe(&query).unwrap();
             assert!(ordinary_or_absent.prepared1016().is_none());
-            verify_bad(&ordinary_or_absent, &query, prepared.encode()); invalid_pairs += 1;
+            verify_bad(&ordinary_or_absent, &query, prepared.encode());
+            invalid_pairs += 1;
         }
-        verify_bad(&pending, &pending_q, prepared.encode()); invalid_pairs += 1;
-        let replay = TransportSequenceQuery1014::from_checkpoint(&f.pins, 2, &later, &f.receiver).unwrap();
+        verify_bad(&pending, &pending_q, prepared.encode());
+        invalid_pairs += 1;
+        let replay =
+            TransportSequenceQuery1014::from_checkpoint(&f.pins, 2, &later, &f.receiver).unwrap();
         assert!(TransportSequenceReply1014::decode(reply.encode(), &replay, &f.pins).is_err());
-        let mut old = q.encode().to_vec(); old[..4].copy_from_slice(b"TSQ4");
-        let sig = sign(QUERY_DOMAIN, &old[..QUERY_LEN-64], &f.receiver); old[QUERY_LEN-64..].copy_from_slice(&sig);
+        let mut old = q.encode().to_vec();
+        old[..4].copy_from_slice(b"TSQ4");
+        let sig = sign(QUERY_DOMAIN, &old[..QUERY_LEN - 64], &f.receiver);
+        old[QUERY_LEN - 64..].copy_from_slice(&sig);
         assert!(TransportSequenceQuery1014::decode(&old, &f.pins).is_err());
-        let mut old_reply = reply.encode().to_vec(); old_reply[..4].copy_from_slice(b"TSA4");
-        let end = old_reply.len()-64; let sig = sign(REPLY_DOMAIN, &old_reply[..end], &f.authority); old_reply[end..].copy_from_slice(&sig);
+        let mut old_reply = reply.encode().to_vec();
+        old_reply[..4].copy_from_slice(b"TSA4");
+        let end = old_reply.len() - 64;
+        let sig = sign(REPLY_DOMAIN, &old_reply[..end], &f.authority);
+        old_reply[end..].copy_from_slice(&sig);
         assert!(TransportSequenceReply1014::decode(&old_reply, &q, &f.pins).is_err());
-        println!("CONT1016 authority-resigned invalid auxiliary prepares={invalid_pairs}, replay and old magic denied");
-        drop(ledger); fs::remove_dir_all(f.root).unwrap();
+        println!(
+            "CONT1016 authority-resigned invalid auxiliary prepares={invalid_pairs}, replay and old magic denied"
+        );
+        drop(ledger);
+        fs::remove_dir_all(f.root).unwrap();
     }
 
-    fn unchecked_admission1017(f: &Fixture, frame: &SignedReplicationTransportFrame, target: bool, preimage: &[u8]) -> Vec<u8> {
-        let metadata = TransportSequenceProposal1014::new_metadata1017(&f.pins, ZERO, frame,
-            target.then_some(([50;32],[51;32])), &f.receiver, preimage, &[]).unwrap();
-        let mut b = b"TAP9".to_vec(); b.extend_from_slice(metadata.encode());
-        append_material1019(&mut b,preimage,&[]); b
+    fn unchecked_admission1017(
+        f: &Fixture,
+        frame: &SignedReplicationTransportFrame,
+        target: bool,
+        preimage: &[u8],
+    ) -> Vec<u8> {
+        let metadata = TransportSequenceProposal1014::new_metadata1017(
+            &f.pins,
+            ZERO,
+            frame,
+            target.then_some(([50; 32], [51; 32])),
+            &f.receiver,
+            preimage,
+            &[],
+        )
+        .unwrap();
+        let mut b = b"TAP9".to_vec();
+        b.extend_from_slice(metadata.encode());
+        append_material1019(&mut b, preimage, &[]);
+        b
     }
 
     #[test]
@@ -1965,57 +2562,125 @@ pub(crate) mod tests {
         let source = f.frame(1, 1, true);
         let ordinary_bytes = encode_retained_transport1017(&ordinary).unwrap();
         let source_bytes = encode_retained_transport1017(&source).unwrap();
-        let mut bad = vec![unchecked_admission1017(&f, &source, false, &source_bytes),
+        let mut bad = vec![
+            unchecked_admission1017(&f, &source, false, &source_bytes),
             unchecked_admission1017(&f, &ordinary, true, &ordinary_bytes),
-            unchecked_admission1017(&f, &source, true, &ordinary_bytes)];
+            unchecked_admission1017(&f, &source, true, &ordinary_bytes),
+        ];
         let mut raw = unchecked_admission1017(&f, &ordinary, false, &ordinary_bytes);
-        bad.push(raw[4..4+PROPOSAL_LEN].to_vec()); // metadata alone, even correctly signed, is not admission
-        let mut old = raw[4..4+PROPOSAL_LEN].to_vec(); old[..4].copy_from_slice(b"TSP4"); bad.push(old);
-        raw.pop(); bad.push(raw);
+        bad.push(raw[4..4 + PROPOSAL_LEN].to_vec()); // metadata alone, even correctly signed, is not admission
+        let mut old = raw[4..4 + PROPOSAL_LEN].to_vec();
+        old[..4].copy_from_slice(b"TSP4");
+        bad.push(old);
+        raw.pop();
+        bad.push(raw);
         let mut raw = unchecked_admission1017(&f, &ordinary, false, &ordinary_bytes);
-        raw.push(0); bad.push(raw);
+        raw.push(0);
+        bad.push(raw);
         let mut raw = unchecked_admission1017(&f, &ordinary, false, &ordinary_bytes);
-        raw[4+PROPOSAL_LEN..8+PROPOSAL_LEN].copy_from_slice(&u32::MAX.to_le_bytes()); raw.truncate(8+PROPOSAL_LEN); bad.push(raw);
+        raw[4 + PROPOSAL_LEN..8 + PROPOSAL_LEN].copy_from_slice(&u32::MAX.to_le_bytes());
+        raw.truncate(8 + PROPOSAL_LEN);
+        bad.push(raw);
         let mut stale = ordinary.clone();
-        if let ReplicationTransportPayload::Heartbeat(v) = &mut stale.frame.payload { v.membership_epoch += 1; }
-        stale.signature = f.sender.sign(&replication_transport_signing_message(&stale.frame).unwrap()).to_bytes();
-        bad.push(unchecked_admission1017(&f, &stale, false, &encode_retained_transport1017(&stale).unwrap()));
+        if let ReplicationTransportPayload::Heartbeat(v) = &mut stale.frame.payload {
+            v.membership_epoch += 1;
+        }
+        stale.signature = f
+            .sender
+            .sign(&replication_transport_signing_message(&stale.frame).unwrap())
+            .to_bytes();
+        bad.push(unchecked_admission1017(
+            &f,
+            &stale,
+            false,
+            &encode_retained_transport1017(&stale).unwrap(),
+        ));
         for fault in 0..3 {
             let mut wrong = source.clone();
-            let ReplicationTransportPayload::PeerEvidence(peer) = &mut wrong.frame.payload else { unreachable!() };
+            let ReplicationTransportPayload::PeerEvidence(peer) = &mut wrong.frame.payload else {
+                unreachable!()
+            };
             if fault == 0 {
-                let ReplicationPeerEvidence::SourceIssue(v) = &mut peer.evidence else { unreachable!() };
-                v.origin = ReplicaId::new(f.pins.sender+1);
-            } else if fault == 1 { peer.trust_epoch += 1; }
-            peer.signature = f.sender.sign(&replication_peer_evidence_signing_message(wrong.frame.cluster, peer.trust_epoch, peer.signer, &peer.evidence).unwrap()).to_bytes();
-            if fault == 2 { peer.signature[0] ^= 1; }
-            wrong.signature = f.sender.sign(&replication_transport_signing_message(&wrong.frame).unwrap()).to_bytes();
-            bad.push(unchecked_admission1017(&f, &wrong, true, &encode_retained_transport1017(&wrong).unwrap()));
+                let ReplicationPeerEvidence::SourceIssue(v) = &mut peer.evidence else {
+                    unreachable!()
+                };
+                v.origin = ReplicaId::new(f.pins.sender + 1);
+            } else if fault == 1 {
+                peer.trust_epoch += 1;
+            }
+            peer.signature = f
+                .sender
+                .sign(
+                    &replication_peer_evidence_signing_message(
+                        wrong.frame.cluster,
+                        peer.trust_epoch,
+                        peer.signer,
+                        &peer.evidence,
+                    )
+                    .unwrap(),
+                )
+                .to_bytes();
+            if fault == 2 {
+                peer.signature[0] ^= 1;
+            }
+            wrong.signature = f
+                .sender
+                .sign(&replication_transport_signing_message(&wrong.frame).unwrap())
+                .to_bytes();
+            bad.push(unchecked_admission1017(
+                &f,
+                &wrong,
+                true,
+                &encode_retained_transport1017(&wrong).unwrap(),
+            ));
         }
         let ledger = f.provision();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let client = TcpTransportSequenceClient1014 { address: listener.local_addr().unwrap(), pins: f.pins };
+        let client = TcpTransportSequenceClient1014 {
+            address: listener.local_addr().unwrap(),
+            pins: f.pins,
+        };
         let count = bad.len();
         let worker = std::thread::spawn(move || {
             let mut server = TcpTransportSequenceServer1014::new(listener, ledger);
-            for _ in 0..count+3 { server.serve_one().unwrap(); }
+            for _ in 0..count + 3 {
+                server.serve_one().unwrap();
+            }
         });
         for (i, raw) in bad.iter().enumerate() {
-            assert!(client.exchange(raw, RECORD_LEN).is_err(), "raw negative admission {i} accepted");
-            assert!(!f.path().join(event_name(1)).exists(), "denied admission persisted {i}");
+            assert!(
+                client.exchange(raw, RECORD_LEN).is_err(),
+                "raw negative admission {i} accepted"
+            );
+            assert!(
+                !f.path().join(event_name(1)).exists(),
+                "denied admission persisted {i}"
+            );
         }
-        let ordinary = f.proposal(ZERO,1,1,None);
+        let ordinary = f.proposal(ZERO, 1, 1, None);
         let r = client.propose(&ordinary).unwrap();
-        let target = f.proposal(r.head(),2,2,Some(([50;32],[51;32])));
+        let target = f.proposal(r.head(), 2, 2, Some(([50; 32], [51; 32])));
         let t = client.propose(&target).unwrap();
-        assert_eq!(t.phase,TransportSequencePhase1014::Prepared);
-        assert_eq!(client.observe(&f.query(2)).unwrap().preimage1017(),target.preimage());
+        assert_eq!(t.phase, TransportSequencePhase1014::Prepared);
+        assert_eq!(
+            client.observe(&f.query(2)).unwrap().preimage1017(),
+            target.preimage()
+        );
         worker.join().unwrap();
-        let ledger=f.open();
-        assert_eq!(ledger.observe(&f.query(1)).unwrap().preimage1017(),ordinary.preimage());
-        assert_eq!(ledger.observe(&f.query(2)).unwrap().preimage1017(),target.preimage());
-        println!("CONT1017 raw TCP wrong-mode controls, nested signatures, bounds, old metadata: {count} denials, two cold positive controls");
-        drop(ledger); fs::remove_dir_all(f.root).unwrap();
+        let ledger = f.open();
+        assert_eq!(
+            ledger.observe(&f.query(1)).unwrap().preimage1017(),
+            ordinary.preimage()
+        );
+        assert_eq!(
+            ledger.observe(&f.query(2)).unwrap().preimage1017(),
+            target.preimage()
+        );
+        println!(
+            "CONT1017 raw TCP wrong-mode controls, nested signatures, bounds, old metadata: {count} denials, two cold positive controls"
+        );
+        drop(ledger);
+        fs::remove_dir_all(f.root).unwrap();
     }
 
     #[test]
@@ -2024,193 +2689,563 @@ pub(crate) mod tests {
         let mut ledger = f.provision();
         let voter = ReplicaId::new(f.pins.sender);
         let recovery = ReplicationPeerEvidence::RecoveryAck(crate::ReplicationRecoveryAck {
-            voter, membership_epoch: f.pins.membership_epoch, recovery_term: 2, leader: voter,
-            locks: (1..=1024).map(|n| crate::ReplicationLockSummary {position:n, term:1, effect:kernel_change::RevisionEffectId(n as u128), effect_digest:Sha256Digest([0xA1;32])}).collect(),
+            voter,
+            membership_epoch: f.pins.membership_epoch,
+            recovery_term: 2,
+            leader: voter,
+            locks: (1..=1024)
+                .map(|n| crate::ReplicationLockSummary {
+                    position: n,
+                    term: 1,
+                    effect: kernel_change::RevisionEffectId(n as u128),
+                    effect_digest: Sha256Digest([0xA1; 32]),
+                })
+                .collect(),
         });
-        let membership = ReplicationPeerEvidence::MembershipVote(crate::ReplicationMembershipVote {
-            voter, previous_membership_epoch: f.pins.membership_epoch, term:2,
-            next:crate::ReplicationMembership {epoch:f.pins.membership_epoch+1, members:(1..=1024).map(ReplicaId::new).collect(),quorum_size:513},
-        });
-        let mut head=ZERO; let mut expected=Vec::new();
-        for (i, evidence) in [recovery,membership].into_iter().enumerate() {
-            let mut frame=f.frame(i as u64+1,1,false);
-            let signer=key_id(&f.pins.sender_key);
-            let signature=f.sender.sign(&replication_peer_evidence_signing_message(frame.frame.cluster,f.pins.epoch,signer,&evidence).unwrap()).to_bytes();
-            frame.frame.payload=ReplicationTransportPayload::PeerEvidence(SignedReplicationPeerEvidence {trust_epoch:f.pins.epoch, signer, evidence, signature});
-            frame.signature=f.sender.sign(&replication_transport_signing_message(&frame.frame).unwrap()).to_bytes();
+        let membership =
+            ReplicationPeerEvidence::MembershipVote(crate::ReplicationMembershipVote {
+                voter,
+                previous_membership_epoch: f.pins.membership_epoch,
+                term: 2,
+                next: crate::ReplicationMembership {
+                    epoch: f.pins.membership_epoch + 1,
+                    members: (1..=1024).map(ReplicaId::new).collect(),
+                    quorum_size: 513,
+                },
+            });
+        let mut head = ZERO;
+        let mut expected = Vec::new();
+        for (i, evidence) in [recovery, membership].into_iter().enumerate() {
+            let mut frame = f.frame(i as u64 + 1, 1, false);
+            let signer = key_id(&f.pins.sender_key);
+            let signature = f
+                .sender
+                .sign(
+                    &replication_peer_evidence_signing_message(
+                        frame.frame.cluster,
+                        f.pins.epoch,
+                        signer,
+                        &evidence,
+                    )
+                    .unwrap(),
+                )
+                .to_bytes();
+            frame.frame.payload =
+                ReplicationTransportPayload::PeerEvidence(SignedReplicationPeerEvidence {
+                    trust_epoch: f.pins.epoch,
+                    signer,
+                    evidence,
+                    signature,
+                });
+            frame.signature = f
+                .sender
+                .sign(&replication_transport_signing_message(&frame.frame).unwrap())
+                .to_bytes();
             assert!(crate::encode_signed_replication_transport_frame(&frame).is_err());
-            let p=TransportSequenceAdmission1017::new(&f.pins,head,&frame,None,&f.receiver).unwrap();
-            assert!(p.preimage().len()>8192);
-            let r=ledger.propose(&p).unwrap(); head=r.head();
-            expected.push((frame,p.preimage().to_vec()));
+            let p = TransportSequenceAdmission1017::new(&f.pins, head, &frame, None, &f.receiver)
+                .unwrap();
+            assert!(p.preimage().len() > 8192);
+            let r = ledger.propose(&p).unwrap();
+            head = r.head();
+            expected.push((frame, p.preimage().to_vec()));
         }
         drop(ledger);
-        let ledger=f.open();
-        for (i,(frame,bytes)) in expected.iter().enumerate() {
-            let q=f.query(i as u64+1); let reply=ledger.observe(&q).unwrap();
-            assert_eq!(reply.signed_frame1017().unwrap(),*frame); assert_eq!(reply.preimage1017(),bytes);
-            let mut wrong=reply.encode().to_vec(); wrong[REPLY_LEN-64]^=1;
-            let end=wrong.len()-64; let sig=sign(REPLY_DOMAIN,&wrong[..end],&f.authority); wrong[end..].copy_from_slice(&sig);
-            assert!(TransportSequenceReply1014::decode(&wrong,&q,&f.pins).is_err());
+        let ledger = f.open();
+        for (i, (frame, bytes)) in expected.iter().enumerate() {
+            let q = f.query(i as u64 + 1);
+            let reply = ledger.observe(&q).unwrap();
+            assert_eq!(reply.signed_frame1017().unwrap(), *frame);
+            assert_eq!(reply.preimage1017(), bytes);
+            let mut wrong = reply.encode().to_vec();
+            wrong[REPLY_LEN - 64] ^= 1;
+            let end = wrong.len() - 64;
+            let sig = sign(REPLY_DOMAIN, &wrong[..end], &f.authority);
+            wrong[end..].copy_from_slice(&sig);
+            assert!(TransportSequenceReply1014::decode(&wrong, &q, &f.pins).is_err());
         }
-        let path=f.path().join(event_name(1)); let original=fs::read(&path).unwrap();
-        let mut stripped=original[..12+RECORD_LEN].to_vec(); stripped[4+RECORD_LEN..].fill(0);
-        fs::write(&path,&stripped).unwrap(); assert!(ledger.observe(&f.query(1)).is_err());
+        let path = f.path().join(event_name(1));
+        let original = fs::read(&path).unwrap();
+        let mut stripped = original[..12 + RECORD_LEN].to_vec();
+        stripped[4 + RECORD_LEN..].fill(0);
+        fs::write(&path, &stripped).unwrap();
+        assert!(ledger.observe(&f.query(1)).is_err());
         drop(ledger);
-        let mut substituted=original[..12+RECORD_LEN].to_vec();
-        substituted[4+RECORD_LEN..8+RECORD_LEN].copy_from_slice(&(expected[1].1.len() as u32).to_le_bytes()); substituted.extend_from_slice(&expected[1].1);
-        let mut tampered=original.clone(); *tampered.last_mut().unwrap()^=1;
-        let mut trailing=original.clone(); trailing.push(0);
-        for bytes in [stripped,substituted,tampered,trailing,original[..original.len()-1].to_vec()] {
-            fs::write(&path,bytes).unwrap(); assert!(TransportSequenceLedger1014::open(&f.path(),f.pins,f.authority.clone()).is_err());
+        let mut substituted = original[..12 + RECORD_LEN].to_vec();
+        substituted[4 + RECORD_LEN..8 + RECORD_LEN]
+            .copy_from_slice(&(expected[1].1.len() as u32).to_le_bytes());
+        substituted.extend_from_slice(&expected[1].1);
+        let mut tampered = original.clone();
+        *tampered.last_mut().unwrap() ^= 1;
+        let mut trailing = original.clone();
+        trailing.push(0);
+        for bytes in [
+            stripped,
+            substituted,
+            tampered,
+            trailing,
+            original[..original.len() - 1].to_vec(),
+        ] {
+            fs::write(&path, bytes).unwrap();
+            assert!(
+                TransportSequenceLedger1014::open(&f.path(), f.pins, f.authority.clone()).is_err()
+            );
         }
-        fs::write(&path,original).unwrap(); drop(f.open());
+        fs::write(&path, original).unwrap();
+        drop(f.open());
         fs::remove_dir_all(f.root).unwrap();
-        println!("CONT1017 stateful semantic frames 2/2, cold corruption 5/5, re-signed reply corruptions 2/2");
+        println!(
+            "CONT1017 stateful semantic frames 2/2, cold corruption 5/5, re-signed reply corruptions 2/2"
+        );
     }
 
     #[cfg(target_os = "linux")]
-    pub(crate) fn real_target_admin1019(root:&Path) -> (TransportLanePins1014,TransportTargetPins1019) {
-        let b=fs::read(root.join("admin-target-config")).unwrap();
-        let n=TransportLanePins1014::ENCODED_LEN1015;
-        let pins=TransportLanePins1014::decode_pins1015(&b[..n]).unwrap();
-        let b=&b[n..];
-        let source=crate::WsfrSource982 {lineage:array(b,0),epoch:number(b,32),issuer_key:array(b,40)};
-        let w=crate::WsfrTargetEvidencePins1014 {source,enrollment:Sha256Digest(array(b,72)),principal:array(b,104),generation_authority:array(b,136),witness_keys:b[232..].chunks_exact(32).map(|k|k.try_into().unwrap()).collect()};
-        let admin=TransportTargetPins1019 {wsfr:w,authority_resource:array(b,168),destination:array(b,200)};
-        assert_eq!(TransportTargetPins1019::roster_commitment(std::slice::from_ref(&admin)).unwrap(),pins.target_roster_commitment1019);
-        (pins,admin)
+    pub(crate) fn real_target_admin1019(
+        root: &Path,
+    ) -> (TransportLanePins1014, TransportTargetPins1019) {
+        let b = fs::read(root.join("admin-target-config")).unwrap();
+        let n = TransportLanePins1014::ENCODED_LEN1015;
+        let pins = TransportLanePins1014::decode_pins1015(&b[..n]).unwrap();
+        let b = &b[n..];
+        let source = crate::WsfrSource982 {
+            lineage: array(b, 0),
+            epoch: number(b, 32),
+            issuer_key: array(b, 40),
+        };
+        let w = crate::WsfrTargetEvidencePins1014 {
+            source,
+            enrollment: Sha256Digest(array(b, 72)),
+            principal: array(b, 104),
+            generation_authority: array(b, 136),
+            witness_keys: b[232..]
+                .chunks_exact(32)
+                .map(|k| k.try_into().unwrap())
+                .collect(),
+        };
+        let admin = TransportTargetPins1019 {
+            wsfr: w,
+            authority_resource: array(b, 168),
+            destination: array(b, 200),
+        };
+        assert_eq!(
+            TransportTargetPins1019::roster_commitment(std::slice::from_ref(&admin)).unwrap(),
+            pins.target_roster_commitment1019
+        );
+        (pins, admin)
     }
     #[cfg(target_os = "linux")]
     #[test]
     fn cont1019_real_target_transport_child() {
-        let Some(root)=std::env::var_os("CFMD_CONT1019_REAL_CHILD") else {return;};
-        let root=PathBuf::from(root);
-        let (pins,admin)=real_target_admin1019(&root);
-        let ledger=TransportSequenceLedger1014::open_with_targets1019(&root.join("ledger"),pins,SigningKey::from_bytes(&[204;32]),vec![admin]).unwrap();
-        let listener=TcpListener::bind("127.0.0.1:0").unwrap();
-        fs::write(root.join("ready"),listener.local_addr().unwrap().to_string()).unwrap();
-        TcpTransportSequenceServer1014::new(listener,ledger).serve_one().unwrap();
+        let Some(root) = std::env::var_os("CFMD_CONT1019_REAL_CHILD") else {
+            return;
+        };
+        let root = PathBuf::from(root);
+        let (pins, admin) = real_target_admin1019(&root);
+        let ledger = TransportSequenceLedger1014::open_with_targets1019(
+            &root.join("ledger"),
+            pins,
+            SigningKey::from_bytes(&[204; 32]),
+            vec![admin],
+        )
+        .unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        fs::write(
+            root.join("ready"),
+            listener.local_addr().unwrap().to_string(),
+        )
+        .unwrap();
+        TcpTransportSequenceServer1014::new(listener, ledger)
+            .serve_one()
+            .unwrap();
     }
     #[cfg(target_os = "linux")]
-    fn real_target_rpc1019(root:&Path,pins:TransportLanePins1014,kill:Option<&str>,request:&[u8],reply:bool) -> (Result<Vec<u8>,DurabilityError>,std::process::ExitStatus) {
-        let ready=root.join("ready"); let _=fs::remove_file(&ready);
-        let mut command=std::process::Command::new(std::env::current_exe().unwrap());
-        command.args(["--exact","transport_sequence1014::tests::cont1019_real_target_transport_child","--nocapture"]).env("CFMD_CONT1019_REAL_CHILD",root);
-        if let Some(k)=kill {command.env("CFMD_CONT1014_KILL",k);}
-        let mut child=command.spawn().unwrap();
-        let end=std::time::Instant::now()+Duration::from_secs(10);
-        let address=loop {
-            if let Ok(s)=fs::read_to_string(&ready) {if let Ok(a)=s.parse::<SocketAddr>() {break a;}}
-            if std::time::Instant::now()>=end || child.try_wait().unwrap().is_some() {let _=child.kill();let _=child.wait();panic!("real target serializer child not ready");}
+    fn real_target_rpc1019(
+        root: &Path,
+        pins: TransportLanePins1014,
+        kill: Option<&str>,
+        request: &[u8],
+        reply: bool,
+    ) -> (Result<Vec<u8>, DurabilityError>, std::process::ExitStatus) {
+        let ready = root.join("ready");
+        let _ = fs::remove_file(&ready);
+        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+        command
+            .args([
+                "--exact",
+                "transport_sequence1014::tests::cont1019_real_target_transport_child",
+                "--nocapture",
+            ])
+            .env("CFMD_CONT1019_REAL_CHILD", root);
+        if let Some(k) = kill {
+            command.env("CFMD_CONT1014_KILL", k);
+        }
+        let mut child = command.spawn().unwrap();
+        let end = std::time::Instant::now() + Duration::from_secs(10);
+        let address = loop {
+            if let Ok(s) = fs::read_to_string(&ready) {
+                if let Ok(a) = s.parse::<SocketAddr>() {
+                    break a;
+                }
+            }
+            if std::time::Instant::now() >= end || child.try_wait().unwrap().is_some() {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("real target serializer child not ready");
+            }
             std::thread::sleep(Duration::from_millis(10));
         };
-        let client=TcpTransportSequenceClient1014{address,pins};
-        let result=if reply {client.exchange_bounded1017(request,REPLY_LEN,REPLY_LEN+MAX_FRAME1017+MAX_EVIDENCE1019)} else {client.exchange(request,RECORD_LEN)};
-        (result,child.wait().unwrap())
+        let client = TcpTransportSequenceClient1014 { address, pins };
+        let result = if reply {
+            client.exchange_bounded1017(
+                request,
+                REPLY_LEN,
+                REPLY_LEN + MAX_FRAME1017 + MAX_EVIDENCE1019,
+            )
+        } else {
+            client.exchange(request, RECORD_LEN)
+        };
+        (result, child.wait().unwrap())
     }
     /// Real WSFR owner files come from the separate witness/authority process harness,
     /// not a synthetic target tuple. Custodian observation below tests retention only.
     #[cfg(target_os = "linux")]
-    pub(crate) fn exercise_real_target_admission1019(root:&Path, frame:&SignedReplicationTransportFrame, sender:&SigningKey, receiver:&SigningKey, owner:&SigningKey,
-        admin:TransportTargetPins1019, material:&crate::WsfrTargetEvidenceBytes1014<'_>) {
+    pub(crate) fn exercise_real_target_admission1019(
+        root: &Path,
+        frame: &SignedReplicationTransportFrame,
+        sender: &SigningKey,
+        receiver: &SigningKey,
+        owner: &SigningKey,
+        admin: TransportTargetPins1019,
+        material: &crate::WsfrTargetEvidenceBytes1014<'_>,
+    ) {
         use std::os::unix::process::ExitStatusExt;
-        let authority=SigningKey::from_bytes(&[204;32]); let custodian=SigningKey::from_bytes(&[205;32]);
-        let pins=TransportLanePins1014 {cluster:frame.frame.cluster.0,epoch:frame.frame.trust_epoch,sender:frame.frame.sender.raw(),membership_epoch:1,
-            sender_key:sender.verifying_key().to_bytes(),receiver_key:receiver.verifying_key().to_bytes(),custodian_key:custodian.verifying_key().to_bytes(),authority_key:authority.verifying_key().to_bytes(),
-            target_roster_commitment1019:TransportTargetPins1019::roster_commitment(std::slice::from_ref(&admin)).unwrap()};
-        let verified=crate::VerifiedWsfrTargetEvidence1014::verify(&admin.wsfr,material).unwrap();
-        let tuple=(verified.execution_digest(),verified.intent_commitment());
-        let original=encode_evidence1019(material).unwrap();
-        let good=TransportSequenceAdmission1017::new_target1019(&pins,ZERO,frame,&admin,material,receiver).unwrap();
-        assert_eq!(good.evidence1019(),original);
-        assert!(TransportSequenceAdmission1017::new(&pins,ZERO,frame,Some(tuple),receiver).is_err());
-        let raw=|frame:&SignedReplicationTransportFrame, tuple:Option<([u8;32],[u8;32])>, evidence:&[u8]| {
-            // Build raw signed metadata even when local decoder would deny it.
-            let preimage=encode_retained_transport1017(frame).unwrap();
-            let mut metadata=good.proposal().encode().to_vec();
-            metadata[68]=u8::from(tuple.is_some());
-            let (e,i)=tuple.unwrap_or((ZERO,ZERO));metadata[69..101].copy_from_slice(&e);metadata[101..133].copy_from_slice(&i);
-            metadata[133..133+FRAME_LEN].copy_from_slice(&replication_transport_signing_message(&frame.frame).unwrap());
-            metadata[133+FRAME_LEN..133+FRAME_LEN+64].copy_from_slice(&frame.signature);
-            metadata[133+FRAME_LEN+64..133+FRAME_LEN+96].copy_from_slice(&sha256(&preimage).0);
-            metadata[133+FRAME_LEN+96..133+FRAME_LEN+128].copy_from_slice(&if evidence.is_empty(){ZERO}else{sha256(evidence).0});
-            let sig=sign(PROPOSAL_DOMAIN,&metadata[..PROPOSAL_LEN-64],receiver);metadata[PROPOSAL_LEN-64..].copy_from_slice(&sig);
-            let mut b=b"TAP9".to_vec();b.extend_from_slice(&metadata);append_material1019(&mut b,&preimage,evidence);b
+        let authority = SigningKey::from_bytes(&[204; 32]);
+        let custodian = SigningKey::from_bytes(&[205; 32]);
+        let pins = TransportLanePins1014 {
+            cluster: frame.frame.cluster.0,
+            epoch: frame.frame.trust_epoch,
+            sender: frame.frame.sender.raw(),
+            membership_epoch: 1,
+            sender_key: sender.verifying_key().to_bytes(),
+            receiver_key: receiver.verifying_key().to_bytes(),
+            custodian_key: custodian.verifying_key().to_bytes(),
+            authority_key: authority.verifying_key().to_bytes(),
+            target_roster_commitment1019: TransportTargetPins1019::roster_commitment(
+                std::slice::from_ref(&admin),
+            )
+            .unwrap(),
         };
-        let mut b=pins.bytes(); let w=&admin.wsfr;
-        b.extend_from_slice(&w.source.lineage());b.extend_from_slice(&w.source.epoch().to_le_bytes());
-        for v in [w.source.issuer_key_bytes992(),w.enrollment.0,w.principal,w.generation_authority,admin.authority_resource,admin.destination] {b.extend_from_slice(&v);}
-        for k in &w.witness_keys {b.extend_from_slice(k);}
-        let mut negatives=Vec::new();
-        negatives.push(raw(frame,Some(tuple),&[]));
-        negatives.push(raw(frame,None,&original));
-        negatives.push(raw(frame,Some(([99;32],tuple.1)),&original));
-        negatives.push(raw(frame,Some((tuple.0,[99;32])),&original));
-        let mut old=good.encode().to_vec();old[..4].copy_from_slice(b"TAP7");negatives.push(old);
-        let parts=[material.request,material.finalized_cohort,material.finalized_ack,material.execution,material.intent];
-        let encode_parts=|x:&[Vec<u8>]| encode_evidence1019(&crate::WsfrTargetEvidenceBytes1014 {request:&x[0],finalized_cohort:&x[1],finalized_ack:&x[2],execution:&x[3],intent:&x[4]}).unwrap();
-        for i in 0..5 {let mut x:Vec<_>=parts.iter().map(|x|x.to_vec()).collect();let n=x[i].len()-1;x[i][n]^=1;negatives.push(raw(frame,Some(tuple),&encode_parts(&x)));}
+        let verified =
+            crate::VerifiedWsfrTargetEvidence1014::verify(&admin.wsfr, material).unwrap();
+        let tuple = (verified.execution_digest(), verified.intent_commitment());
+        let original = encode_evidence1019(material).unwrap();
+        let good = TransportSequenceAdmission1017::new_target1019(
+            &pins, ZERO, frame, &admin, material, receiver,
+        )
+        .unwrap();
+        assert_eq!(good.evidence1019(), original);
+        assert!(
+            TransportSequenceAdmission1017::new(&pins, ZERO, frame, Some(tuple), receiver).is_err()
+        );
+        let raw = |frame: &SignedReplicationTransportFrame,
+                   tuple: Option<([u8; 32], [u8; 32])>,
+                   evidence: &[u8]| {
+            // Build raw signed metadata even when local decoder would deny it.
+            let preimage = encode_retained_transport1017(frame).unwrap();
+            let mut metadata = good.proposal().encode().to_vec();
+            metadata[68] = u8::from(tuple.is_some());
+            let (e, i) = tuple.unwrap_or((ZERO, ZERO));
+            metadata[69..101].copy_from_slice(&e);
+            metadata[101..133].copy_from_slice(&i);
+            metadata[133..133 + FRAME_LEN]
+                .copy_from_slice(&replication_transport_signing_message(&frame.frame).unwrap());
+            metadata[133 + FRAME_LEN..133 + FRAME_LEN + 64].copy_from_slice(&frame.signature);
+            metadata[133 + FRAME_LEN + 64..133 + FRAME_LEN + 96]
+                .copy_from_slice(&sha256(&preimage).0);
+            metadata[133 + FRAME_LEN + 96..133 + FRAME_LEN + 128].copy_from_slice(&if evidence
+                .is_empty()
+            {
+                ZERO
+            } else {
+                sha256(evidence).0
+            });
+            let sig = sign(PROPOSAL_DOMAIN, &metadata[..PROPOSAL_LEN - 64], receiver);
+            metadata[PROPOSAL_LEN - 64..].copy_from_slice(&sig);
+            let mut b = b"TAP9".to_vec();
+            b.extend_from_slice(&metadata);
+            append_material1019(&mut b, &preimage, evidence);
+            b
+        };
+        let mut b = pins.bytes();
+        let w = &admin.wsfr;
+        b.extend_from_slice(&w.source.lineage());
+        b.extend_from_slice(&w.source.epoch().to_le_bytes());
+        for v in [
+            w.source.issuer_key_bytes992(),
+            w.enrollment.0,
+            w.principal,
+            w.generation_authority,
+            admin.authority_resource,
+            admin.destination,
+        ] {
+            b.extend_from_slice(&v);
+        }
+        for k in &w.witness_keys {
+            b.extend_from_slice(k);
+        }
+        let mut negatives = Vec::new();
+        negatives.push(raw(frame, Some(tuple), &[]));
+        negatives.push(raw(frame, None, &original));
+        negatives.push(raw(frame, Some(([99; 32], tuple.1)), &original));
+        negatives.push(raw(frame, Some((tuple.0, [99; 32])), &original));
+        let mut old = good.encode().to_vec();
+        old[..4].copy_from_slice(b"TAP7");
+        negatives.push(old);
+        let parts = [
+            material.request,
+            material.finalized_cohort,
+            material.finalized_ack,
+            material.execution,
+            material.intent,
+        ];
+        let encode_parts = |x: &[Vec<u8>]| {
+            encode_evidence1019(&crate::WsfrTargetEvidenceBytes1014 {
+                request: &x[0],
+                finalized_cohort: &x[1],
+                finalized_ack: &x[2],
+                execution: &x[3],
+                intent: &x[4],
+            })
+            .unwrap()
+        };
+        for i in 0..5 {
+            let mut x: Vec<_> = parts.iter().map(|x| x.to_vec()).collect();
+            let n = x[i].len() - 1;
+            x[i][n] ^= 1;
+            negatives.push(raw(frame, Some(tuple), &encode_parts(&x)));
+        }
         // Authentically re-sign WGX2 and WXI3, changing context; independently pinned namespace must reject.
         for i in 0..3 {
-            let mut x:Vec<_>=parts.iter().map(|x|x.to_vec()).collect();
-            if i==0 { x[3][132]^=1;let n=x[3].len()-64;let sig=sign(b"CFMD/WSFR/RESOURCE-EXECUTION/1013/V2\0",&x[3][..n],owner);x[3][n..].copy_from_slice(&sig);let digest=sha256(&x[3]).0;x[4][4..36].copy_from_slice(&digest); }
-            else if i==1 {x[4][36]^=1;} else {x[4][100]^=1;}
-            let n=x[4].len()-64;let sig=sign(b"CFMD/WSFR/TARGET-PUBLICATION-INTENT/1013/V1\0",&x[4][..n],owner);x[4][n..].copy_from_slice(&sig);
-            let altered=crate::WsfrTargetEvidenceBytes1014{request:&x[0],finalized_cohort:&x[1],finalized_ack:&x[2],execution:&x[3],intent:&x[4]};
-            let v=crate::VerifiedWsfrTargetEvidence1014::verify(&admin.wsfr,&altered).unwrap();
-            negatives.push(raw(frame,Some((v.execution_digest(),v.intent_commitment())),&encode_parts(&x)));
+            let mut x: Vec<_> = parts.iter().map(|x| x.to_vec()).collect();
+            if i == 0 {
+                x[3][132] ^= 1;
+                let n = x[3].len() - 64;
+                let sig = sign(b"CFMD/WSFR/RESOURCE-EXECUTION/1013/V2\0", &x[3][..n], owner);
+                x[3][n..].copy_from_slice(&sig);
+                let digest = sha256(&x[3]).0;
+                x[4][4..36].copy_from_slice(&digest);
+            } else if i == 1 {
+                x[4][36] ^= 1;
+            } else {
+                x[4][100] ^= 1;
+            }
+            let n = x[4].len() - 64;
+            let sig = sign(
+                b"CFMD/WSFR/TARGET-PUBLICATION-INTENT/1013/V1\0",
+                &x[4][..n],
+                owner,
+            );
+            x[4][n..].copy_from_slice(&sig);
+            let altered = crate::WsfrTargetEvidenceBytes1014 {
+                request: &x[0],
+                finalized_cohort: &x[1],
+                finalized_ack: &x[2],
+                execution: &x[3],
+                intent: &x[4],
+            };
+            let v = crate::VerifiedWsfrTargetEvidence1014::verify(&admin.wsfr, &altered).unwrap();
+            negatives.push(raw(
+                frame,
+                Some((v.execution_digest(), v.intent_commitment())),
+                &encode_parts(&x),
+            ));
         }
         // Fully sender-signed different SourceIssue cannot reuse real journal.
-        let mut other=frame.clone();
-        let ReplicationTransportPayload::PeerEvidence(peer)=&mut other.frame.payload else {unreachable!()};
-        let ReplicationPeerEvidence::SourceIssue(issue)=&mut peer.evidence else {unreachable!()};
-        issue.source_generation+=1;
-        peer.signature=sender.sign(&replication_peer_evidence_signing_message(other.frame.cluster,peer.trust_epoch,peer.signer,&peer.evidence).unwrap()).to_bytes();
-        other.signature=sender.sign(&replication_transport_signing_message(&other.frame).unwrap()).to_bytes();
-        negatives.push(raw(&other,Some(tuple),&original));
-        let mut heartbeat=frame.clone();heartbeat.frame.payload=ReplicationTransportPayload::Heartbeat(ReplicationHeartbeat{membership_epoch:1,term:1,logical_tick:1});
-        heartbeat.signature=sender.sign(&replication_transport_signing_message(&heartbeat.frame).unwrap()).to_bytes();
-        negatives.push(raw(&heartbeat,Some(tuple),&original));
-        let mut oversized=good.encode()[..12+PROPOSAL_LEN].to_vec();oversized[8+PROPOSAL_LEN..12+PROPOSAL_LEN].copy_from_slice(&((MAX_EVIDENCE1019+1) as u32).to_le_bytes());negatives.push(oversized);
-        for (i,boundary) in ["write","sync","rename","dirsync"].into_iter().enumerate() {
-            let dir=root.join(format!("real-transport-{i}"));fs::create_dir(&dir).unwrap();fs::write(dir.join("admin-target-config"),&b).unwrap();
-            assert!(TransportSequenceLedger1014::provision(&dir.join("ledger"),pins,authority.clone()).is_err());
-            drop(TransportSequenceLedger1014::provision_with_targets1019(&dir.join("ledger"),pins,authority.clone(),vec![admin.clone()]).unwrap());
-            if i==0 {
-                for (j,n) in negatives.iter().enumerate() { let (r,status)=real_target_rpc1019(&dir,pins,None,n,false); assert!(status.success());assert!(r.is_err(),"real target negative {j} accepted");assert!(!dir.join("ledger").join(event_name(1)).exists()); }
-                let mut wrong=admin.clone();wrong.wsfr.witness_keys.pop();assert!(TransportSequenceLedger1014::open_with_targets1019(&dir.join("ledger"),pins,authority.clone(),vec![wrong]).is_err());
-                assert!(TransportSequenceLedger1014::open(&dir.join("ledger"),pins,authority.clone()).is_err());
+        let mut other = frame.clone();
+        let ReplicationTransportPayload::PeerEvidence(peer) = &mut other.frame.payload else {
+            unreachable!()
+        };
+        let ReplicationPeerEvidence::SourceIssue(issue) = &mut peer.evidence else {
+            unreachable!()
+        };
+        issue.source_generation += 1;
+        peer.signature = sender
+            .sign(
+                &replication_peer_evidence_signing_message(
+                    other.frame.cluster,
+                    peer.trust_epoch,
+                    peer.signer,
+                    &peer.evidence,
+                )
+                .unwrap(),
+            )
+            .to_bytes();
+        other.signature = sender
+            .sign(&replication_transport_signing_message(&other.frame).unwrap())
+            .to_bytes();
+        negatives.push(raw(&other, Some(tuple), &original));
+        let mut heartbeat = frame.clone();
+        heartbeat.frame.payload = ReplicationTransportPayload::Heartbeat(ReplicationHeartbeat {
+            membership_epoch: 1,
+            term: 1,
+            logical_tick: 1,
+        });
+        heartbeat.signature = sender
+            .sign(&replication_transport_signing_message(&heartbeat.frame).unwrap())
+            .to_bytes();
+        negatives.push(raw(&heartbeat, Some(tuple), &original));
+        let mut oversized = good.encode()[..12 + PROPOSAL_LEN].to_vec();
+        oversized[8 + PROPOSAL_LEN..12 + PROPOSAL_LEN]
+            .copy_from_slice(&((MAX_EVIDENCE1019 + 1) as u32).to_le_bytes());
+        negatives.push(oversized);
+        for (i, boundary) in ["write", "sync", "rename", "dirsync"]
+            .into_iter()
+            .enumerate()
+        {
+            let dir = root.join(format!("real-transport-{i}"));
+            fs::create_dir(&dir).unwrap();
+            fs::write(dir.join("admin-target-config"), &b).unwrap();
+            assert!(
+                TransportSequenceLedger1014::provision(
+                    &dir.join("ledger"),
+                    pins,
+                    authority.clone()
+                )
+                .is_err()
+            );
+            drop(
+                TransportSequenceLedger1014::provision_with_targets1019(
+                    &dir.join("ledger"),
+                    pins,
+                    authority.clone(),
+                    vec![admin.clone()],
+                )
+                .unwrap(),
+            );
+            if i == 0 {
+                for (j, n) in negatives.iter().enumerate() {
+                    let (r, status) = real_target_rpc1019(&dir, pins, None, n, false);
+                    assert!(status.success());
+                    assert!(r.is_err(), "real target negative {j} accepted");
+                    assert!(!dir.join("ledger").join(event_name(1)).exists());
+                }
+                let mut wrong = admin.clone();
+                wrong.wsfr.witness_keys.pop();
+                assert!(
+                    TransportSequenceLedger1014::open_with_targets1019(
+                        &dir.join("ledger"),
+                        pins,
+                        authority.clone(),
+                        vec![wrong]
+                    )
+                    .is_err()
+                );
+                assert!(
+                    TransportSequenceLedger1014::open(&dir.join("ledger"), pins, authority.clone())
+                        .is_err()
+                );
             }
-            let cut=format!("{}:{boundary}",event_name(1));
-            let (r,status)=real_target_rpc1019(&dir,pins,Some(&cut),good.encode(),false);assert!(r.is_err());assert_eq!(status.signal(),Some(9));
-            let published=i>=2;assert_eq!(dir.join("ledger").join(event_name(1)).exists(),published);
-            let query=TransportSequenceQuery1014::new(&pins,frame.frame.sequence,receiver).unwrap();
-            let (r,status)=real_target_rpc1019(&dir,pins,None,query.encode(),true);assert!(status.success());
-            let observed=TransportSequenceReply1014::decode(&r.unwrap(),&query,&pins).unwrap();assert_eq!(observed.record.is_some(),published);
-            if published {assert_eq!(observed.evidence1019(),original);}
-            let (r,status)=real_target_rpc1019(&dir,pins,None,good.encode(),false);assert!(status.success());
-            let prepared=TransportSequenceRecord1014::decode(&r.unwrap(),&pins).unwrap();assert_eq!(prepared.phase,TransportSequencePhase1014::Prepared);
-            let msg=TransportTargetObservation1014::signing_message(&pins,prepared.head(),[71;32],[72;32]);
-            let o=TransportTargetObservation1014::from_signature(&pins,prepared.head(),[71;32],[72;32],custodian.sign(&msg).to_bytes()).unwrap();
-            let (r,status)=real_target_rpc1019(&dir,pins,None,o.encode(),false);assert!(status.success());let committed=TransportSequenceRecord1014::decode(&r.unwrap(),&pins).unwrap();
-            heartbeat.frame.sequence=frame.frame.sequence+1;heartbeat.signature=sender.sign(&replication_transport_signing_message(&heartbeat.frame).unwrap()).to_bytes();
-            let later=TransportSequenceAdmission1017::new(&pins,committed.head(),&heartbeat,None,receiver).unwrap();
-            let (r,status)=real_target_rpc1019(&dir,pins,None,later.encode(),false);assert!(status.success());let next=TransportSequenceRecord1014::decode(&r.unwrap(),&pins).unwrap();
-            let query=TransportSequenceQuery1014::from_checkpoint(&pins,frame.frame.sequence,&next,receiver).unwrap();
-            let (r,status)=real_target_rpc1019(&dir,pins,None,query.encode(),true);assert!(status.success());let observed=TransportSequenceReply1014::decode(&r.unwrap(),&query,&pins).unwrap();
-            assert_eq!(observed.record.as_ref(),Some(&committed));assert_eq!(observed.prepared1016(),Some(&prepared));assert_eq!(observed.evidence1019(),original);assert_eq!(observed.preimage1017(),good.preimage());
-            let exact=observed.verify_retained_target1019(&query,&pins,std::slice::from_ref(&admin)).unwrap();
-            assert_eq!(exact.execution_digest(),tuple.0);assert_eq!(exact.intent_commitment(),tuple.1);
-            let mut wrong=admin.clone();wrong.authority_resource[0]^=1;
-            assert!(observed.verify_retained_target1019(&query,&pins,&[wrong]).is_err());
-            if i==0 {
-                let event=dir.join("ledger").join(event_name(1));let original_event=fs::read(&event).unwrap();let mut bad=original_event.clone();*bad.last_mut().unwrap()^=1;fs::write(&event,&bad).unwrap();
-                assert!(TransportSequenceLedger1014::open_with_targets1019(&dir.join("ledger"),pins,authority.clone(),vec![admin.clone()]).is_err());fs::write(&event,original_event).unwrap();
+            let cut = format!("{}:{boundary}", event_name(1));
+            let (r, status) = real_target_rpc1019(&dir, pins, Some(&cut), good.encode(), false);
+            assert!(r.is_err());
+            assert_eq!(status.signal(), Some(9));
+            let published = i >= 2;
+            assert_eq!(dir.join("ledger").join(event_name(1)).exists(), published);
+            let query =
+                TransportSequenceQuery1014::new(&pins, frame.frame.sequence, receiver).unwrap();
+            let (r, status) = real_target_rpc1019(&dir, pins, None, query.encode(), true);
+            assert!(status.success());
+            let observed = TransportSequenceReply1014::decode(&r.unwrap(), &query, &pins).unwrap();
+            assert_eq!(observed.record.is_some(), published);
+            if published {
+                assert_eq!(observed.evidence1019(), original);
             }
-            println!("CONT1019 real WSFR target admission SIGKILL {boundary} and cold exact evidence PASS");
+            let (r, status) = real_target_rpc1019(&dir, pins, None, good.encode(), false);
+            assert!(status.success());
+            let prepared = TransportSequenceRecord1014::decode(&r.unwrap(), &pins).unwrap();
+            assert_eq!(prepared.phase, TransportSequencePhase1014::Prepared);
+            let msg = TransportTargetObservation1014::signing_message(
+                &pins,
+                prepared.head(),
+                [71; 32],
+                [72; 32],
+            );
+            let o = TransportTargetObservation1014::from_signature(
+                &pins,
+                prepared.head(),
+                [71; 32],
+                [72; 32],
+                custodian.sign(&msg).to_bytes(),
+            )
+            .unwrap();
+            let (r, status) = real_target_rpc1019(&dir, pins, None, o.encode(), false);
+            assert!(status.success());
+            let committed = TransportSequenceRecord1014::decode(&r.unwrap(), &pins).unwrap();
+            heartbeat.frame.sequence = frame.frame.sequence + 1;
+            heartbeat.signature = sender
+                .sign(&replication_transport_signing_message(&heartbeat.frame).unwrap())
+                .to_bytes();
+            let later = TransportSequenceAdmission1017::new(
+                &pins,
+                committed.head(),
+                &heartbeat,
+                None,
+                receiver,
+            )
+            .unwrap();
+            let (r, status) = real_target_rpc1019(&dir, pins, None, later.encode(), false);
+            assert!(status.success());
+            let next = TransportSequenceRecord1014::decode(&r.unwrap(), &pins).unwrap();
+            let query = TransportSequenceQuery1014::from_checkpoint(
+                &pins,
+                frame.frame.sequence,
+                &next,
+                receiver,
+            )
+            .unwrap();
+            let (r, status) = real_target_rpc1019(&dir, pins, None, query.encode(), true);
+            assert!(status.success());
+            let observed = TransportSequenceReply1014::decode(&r.unwrap(), &query, &pins).unwrap();
+            assert_eq!(observed.record.as_ref(), Some(&committed));
+            assert_eq!(observed.prepared1016(), Some(&prepared));
+            assert_eq!(observed.evidence1019(), original);
+            assert_eq!(observed.preimage1017(), good.preimage());
+            let exact = observed
+                .verify_retained_target1019(&query, &pins, std::slice::from_ref(&admin))
+                .unwrap();
+            assert_eq!(exact.execution_digest(), tuple.0);
+            assert_eq!(exact.intent_commitment(), tuple.1);
+            let mut wrong = admin.clone();
+            wrong.authority_resource[0] ^= 1;
+            assert!(
+                observed
+                    .verify_retained_target1019(&query, &pins, &[wrong])
+                    .is_err()
+            );
+            if i == 0 {
+                let event = dir.join("ledger").join(event_name(1));
+                let original_event = fs::read(&event).unwrap();
+                let mut bad = original_event.clone();
+                *bad.last_mut().unwrap() ^= 1;
+                fs::write(&event, &bad).unwrap();
+                assert!(
+                    TransportSequenceLedger1014::open_with_targets1019(
+                        &dir.join("ledger"),
+                        pins,
+                        authority.clone(),
+                        vec![admin.clone()]
+                    )
+                    .is_err()
+                );
+                fs::write(&event, original_event).unwrap();
+            }
+            println!(
+                "CONT1019 real WSFR target admission SIGKILL {boundary} and cold exact evidence PASS"
+            );
         }
-        println!("CONT1019 actual WSFR files, {} raw TCP denials, 4 SIGKILL, exact historical evidence; observation is test-only, not custody",negatives.len());
+        println!(
+            "CONT1019 actual WSFR files, {} raw TCP denials, 4 SIGKILL, exact historical evidence; observation is test-only, not custody",
+            negatives.len()
+        );
     }
 
     #[cfg(target_os = "linux")]
@@ -2273,7 +3308,15 @@ pub(crate) mod tests {
             address,
             pins: f.pins,
         }
-        .exchange_bounded1017(request, if request.starts_with(b"TSQ9") { REPLY_LEN } else { len }, len);
+        .exchange_bounded1017(
+            request,
+            if request.starts_with(b"TSQ9") {
+                REPLY_LEN
+            } else {
+                len
+            },
+            len,
+        );
         let status = child.wait().unwrap();
         (response, status)
     }
@@ -2357,8 +3400,12 @@ pub(crate) mod tests {
                 assert!(past.record.is_some());
                 if phase != 1 {
                     let committed = past.record.as_ref().unwrap();
-                    let original = fs::read(f.path().join(event_name(committed.index() - 1))).unwrap();
-                    assert_eq!(past.prepared1016().unwrap().encode(), &original[4..4+RECORD_LEN]);
+                    let original =
+                        fs::read(f.path().join(event_name(committed.index() - 1))).unwrap();
+                    assert_eq!(
+                        past.prepared1016().unwrap().encode(),
+                        &original[4..4 + RECORD_LEN]
+                    );
                     assert_eq!(past.preimage1017(), proposal.preimage());
                 } else {
                     assert!(past.prepared1016().is_none());
@@ -2369,10 +3416,18 @@ pub(crate) mod tests {
                         .is_err()
                 );
                 drop(ledger);
-                let q = TransportSequenceQuery1014::from_checkpoint(&f.pins, seq, &next, &f.receiver).unwrap();
-                let (reply, status) = rpc_child(&f, None, q.encode(), REPLY_LEN + MAX_FRAME1017 + MAX_EVIDENCE1019);
+                let q =
+                    TransportSequenceQuery1014::from_checkpoint(&f.pins, seq, &next, &f.receiver)
+                        .unwrap();
+                let (reply, status) = rpc_child(
+                    &f,
+                    None,
+                    q.encode(),
+                    REPLY_LEN + MAX_FRAME1017 + MAX_EVIDENCE1019,
+                );
                 assert!(status.success());
-                let recovered = TransportSequenceReply1014::decode(&reply.unwrap(), &q, &f.pins).unwrap();
+                let recovered =
+                    TransportSequenceReply1014::decode(&reply.unwrap(), &q, &f.pins).unwrap();
                 assert_eq!(recovered.record, past.record);
                 assert_eq!(recovered.prepared1016(), past.prepared1016());
                 fs::remove_dir_all(&f.root).unwrap();

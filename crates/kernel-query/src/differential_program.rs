@@ -1,5 +1,4 @@
 mod ordered_occurrence1105;
-pub use ordered_occurrence1105::*;
 use super::{
     BTreeMap, BTreeSet, Change, CompiledDeltaProgram, FactorBlockerProgram, Impact,
     MaterializedGroupDeltaState, MaterializedJoinDeltaState, MaterializedSetSupportState,
@@ -9,6 +8,7 @@ use super::{
     rel_delta_filter_columns, rel_delta_filter_order_const, rel_delta_project_bag,
     rel_delta_project_set, rel_delta_scan, rel_impact_by_recompute, relation_column_equivalences,
 };
+pub use ordered_occurrence1105::*;
 
 /// Exact differential class of a relational operator.
 ///

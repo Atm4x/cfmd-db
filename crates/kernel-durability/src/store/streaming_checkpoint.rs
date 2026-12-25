@@ -1,15 +1,18 @@
 use super::checkpoint_storage::{
     DEFAULT_CHECKPOINT_CHUNK_SIZE, MAX_CHECKPOINT_LEN, checkpoint_chunk_count,
-    read_checkpoint_generation, read_checkpoint_generation_source_native, write_chunked_checkpoint_root,
+    read_checkpoint_generation, read_checkpoint_generation_source_native,
+    write_chunked_checkpoint_root,
 };
 use super::file_io::sync_directory;
 use super::freshness::ExternalFreshnessState;
 use super::generation_layout::{
-    checkpoint_chunk_path, checkpoint_stream_spool_path, metadata_path, next_generation,
-    native_causal_path, prepared_capsule_path, realization_path,
+    checkpoint_chunk_path, checkpoint_stream_spool_path, metadata_path, native_causal_path,
+    next_generation, prepared_capsule_path, realization_path,
 };
 use super::manifest::{ManifestRecord, publish_manifest_with_hook};
-use super::metadata_storage::{read_published_metadata_owned1035, write_metadata_root1035, VerifiedMetadataRoot1035};
+use super::metadata_storage::{
+    VerifiedMetadataRoot1035, read_published_metadata_owned1035, write_metadata_root1035,
+};
 use super::prepared_capsule::{
     PreparedCutCapsule, encode_prepared_cut_capsule, read_prepared_cut_capsule_file,
     write_prepared_cut_capsule,
@@ -19,10 +22,13 @@ use super::realization_storage::{
     read_published_factorized_realization, write_factorized_realization_file,
 };
 use super::single_file_backend::{
-    FactorizedRealizationSectionSource, MetadataSectionSource, RevisionSectionSource, SourceNativeRevisionSection550, CompactNativeRevisionSection1074,
+    CompactNativeRevisionSection1074, FactorizedRealizationSectionSource, MetadataSectionSource,
+    RevisionSectionSource, SourceNativeRevisionSection550,
 };
+use super::{CheckpointAuthority, SourceIssuedCheckpointLineage457};
 use super::{DurableGenerationReceipt, DurableRevisionStore, StreamingCheckpointProgress};
 use crate::binary_codec::{crc32c, crc32c_update};
+use crate::native_causal_journal::NativeCausalAppendJournal;
 use crate::realization::DurableFactorizedRealization;
 use crate::replication::authority::ReplicationAuthorityFrameSlice;
 use crate::runtime::{CodecError, DurabilityError, TailStatus};
@@ -30,23 +36,22 @@ use crate::single_file::{
     CarriedNativePublication, HistoricalGenerationArchive, SingleFileSectionInput,
     SingleFileSectionKind, SingleFileSectionSource,
 };
-use crate::native_causal_journal::NativeCausalAppendJournal;
 use crate::{checkpoint, metadata};
 use kernel_realization::{FactorizedRealizationRoot, PhysicalAtomStore};
 use kernel_revision::{Revision, RowlessRevisionCandidate};
-use std::sync::Arc;
-use super::{CheckpointAuthority, SourceIssuedCheckpointLineage457};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 #[derive(Debug)]
 enum StreamingCheckpointPhysical {
     NativeDirectory {
         metadata_root: VerifiedMetadataRoot1035,
         early_source687: Option<super::portable_history::EarlySourceArchive1028>,
-        historical_sources660: Option<std::collections::BTreeMap<kernel_change::RevisionEffectId, Vec<u8>>>,
+        historical_sources660:
+            Option<std::collections::BTreeMap<kernel_change::RevisionEffectId, Vec<u8>>>,
         capsule_crc32c: u32,
         physical_realization: Option<DurableFactorizedRealization>,
         physical_binding: Option<metadata::DurableCheckpointRealizationBinding>,
@@ -100,23 +105,45 @@ fn replication_prefix(
 #[derive(Debug)]
 enum StreamCutH0013 {
     Full(Revision),
-    Native { head: RowlessRevisionCandidate, source: Arc<dyn SourceIssuedCheckpointLineage457> },
+    Native {
+        head: RowlessRevisionCandidate,
+        source: Arc<dyn SourceIssuedCheckpointLineage457>,
+    },
 }
 impl StreamCutH0013 {
     fn id(&self) -> kernel_types::RevisionId {
-        match self { Self::Full(r) => r.id(), Self::Native { head, .. } => head.id() }
+        match self {
+            Self::Full(r) => r.id(),
+            Self::Native { head, .. } => head.id(),
+        }
     }
-    fn with_section<T>(&self, single: bool, metadata: &metadata::DurableStoreMetadata,
-        f: impl FnOnce(&dyn SingleFileSectionSource) -> Result<T, DurabilityError>) -> Result<T, DurabilityError> {
+    fn with_section<T>(
+        &self,
+        single: bool,
+        metadata: &metadata::DurableStoreMetadata,
+        f: impl FnOnce(&dyn SingleFileSectionSource) -> Result<T, DurabilityError>,
+    ) -> Result<T, DurabilityError> {
         match self {
             Self::Full(r) => f(&RevisionSectionSource(r)),
-            Self::Native { head, source } if single => f(&CompactNativeRevisionSection1074 { head, source: source.as_ref(),
-                receipts: checkpoint::ReceiptIndex1074::new(&metadata.revision_effects)? }),
-            Self::Native { head, source } => f(&SourceNativeRevisionSection550 { head, source: source.as_ref() }),
+            Self::Native { head, source } if single => f(&CompactNativeRevisionSection1074 {
+                head,
+                source: source.as_ref(),
+                receipts: checkpoint::ReceiptIndex1074::new(&metadata.revision_effects)?,
+            }),
+            Self::Native { head, source } => f(&SourceNativeRevisionSection550 {
+                head,
+                source: source.as_ref(),
+            }),
         }
     }
     fn into_authority(self) -> CheckpointAuthority {
-        match self { Self::Full(r) => CheckpointAuthority::Full(r), Self::Native { head, source } => CheckpointAuthority::Rowless { semantic: head, physical: source } }
+        match self {
+            Self::Full(r) => CheckpointAuthority::Full(r),
+            Self::Native { head, source } => CheckpointAuthority::Rowless {
+                semantic: head,
+                physical: source,
+            },
+        }
     }
 }
 
@@ -133,17 +160,24 @@ struct NativeStreamStampH0013 {
 }
 impl NativeStreamStampH0013 {
     fn capture(store: &DurableRevisionStore) -> Self {
-        Self { generation: store.generation, coverage: store.causal_coverage_root,
-            current_epoch: store.current_idempotency_epoch, minimum_epoch: store.minimum_retry_epoch,
-            retired: store.retired_retry_keys744.clone() }
+        Self {
+            generation: store.generation,
+            coverage: store.causal_coverage_root,
+            current_epoch: store.current_idempotency_epoch,
+            minimum_epoch: store.minimum_retry_epoch,
+            retired: store.retired_retry_keys744.clone(),
+        }
     }
     fn current(&self, store: &DurableRevisionStore) -> bool {
-        self.generation == store.generation && self.coverage == store.causal_coverage_root
+        self.generation == store.generation
+            && self.coverage == store.causal_coverage_root
             && self.current_epoch == store.current_idempotency_epoch
             && self.minimum_epoch == store.minimum_retry_epoch
             && self.retired.shares_root_with(&store.retired_retry_keys744)
-            && store.portable_relation_archive1049() && store.external_freshness.is_none()
-            && store.retained_portable_checkpoint817.is_none() && store.fork_birth_parent845.is_none()
+            && store.portable_relation_archive1049()
+            && store.external_freshness.is_none()
+            && store.retained_portable_checkpoint817.is_none()
+            && store.fork_birth_parent845.is_none()
             && store.checkpoint_realization.is_none()
     }
 }
@@ -170,7 +204,9 @@ pub(super) struct StreamingCheckpointJob {
     failed: bool,
 }
 
-fn checkpoint_stream_summary(source: &dyn SingleFileSectionSource) -> Result<(usize, u32), DurabilityError> {
+fn checkpoint_stream_summary(
+    source: &dyn SingleFileSectionSource,
+) -> Result<(usize, u32), DurabilityError> {
     let mut encoded_len = 0_usize;
     let mut full_crc = !0_u32;
     source.write_to(&mut |bytes| {
@@ -203,8 +239,8 @@ fn prepare_checkpoint_encoding(
         });
     }
 
-    let encoded_len = usize::try_from(source.plaintext_len()?)
-        .map_err(|_| DurabilityError::PayloadTooLarge)?;
+    let encoded_len =
+        usize::try_from(source.plaintext_len()?).map_err(|_| DurabilityError::PayloadTooLarge)?;
     if encoded_len > MAX_CHECKPOINT_LEN {
         return Err(DurabilityError::PayloadTooLarge);
     }
@@ -417,7 +453,12 @@ impl DurableRevisionStore {
         chunk_size: usize,
         physical_realization: Option<DurableFactorizedRealization>,
     ) -> Result<StreamingCheckpointProgress, DurabilityError> {
-        self.begin_streaming_cut_h0013(StreamCutH0013::Full(revision.clone()), chunk_size, physical_realization, None)
+        self.begin_streaming_cut_h0013(
+            StreamCutH0013::Full(revision.clone()),
+            chunk_size,
+            physical_realization,
+            None,
+        )
     }
 
     /// Issue a streaming successor from pinned native B1, retaining the
@@ -431,42 +472,76 @@ impl DurableRevisionStore {
         recipes: Vec<crate::DurablePhysicalArtifactSpec>,
         cores: Vec<crate::DurableArtifactCore>,
         chunk_size: usize,
-        replay: impl FnOnce(&super::recovery::HistoricalEpochMaterial, kernel_types::RevisionId)
-            -> Result<super::ReplayCutResultH0001, DurabilityError>,
+        replay: impl FnOnce(
+            &super::recovery::HistoricalEpochMaterial,
+            kernel_types::RevisionId,
+        ) -> Result<super::ReplayCutResultH0001, DurabilityError>,
     ) -> Result<StreamingCheckpointProgress, DurabilityError> {
         let _phase = cfmd_allocator::AllocationPhase::start("h0013_native_stream_begin");
-        let reject = || DurabilityError::Protocol { offset: 0, reason: "native successor stream requires a healthy proof-bearing relation cut" };
-        if self.poisoned || self.streaming_checkpoint.is_some() || self.backend.is_volatile()
-            || !self.backend.capabilities().streaming_checkpoint || chunk_size == 0
-            || self.durable_head != head.id() || head.id() <= self.checkpoint.id()
-            || source.source_revision() != head.id() || source.semantic_context() != head.semantic_context()
+        let reject = || DurabilityError::Protocol {
+            offset: 0,
+            reason: "native successor stream requires a healthy proof-bearing relation cut",
+        };
+        if self.poisoned
+            || self.streaming_checkpoint.is_some()
+            || self.backend.is_volatile()
+            || !self.backend.capabilities().streaming_checkpoint
+            || chunk_size == 0
+            || self.durable_head != head.id()
+            || head.id() <= self.checkpoint.id()
+            || source.source_revision() != head.id()
+            || source.semantic_context() != head.semantic_context()
             || self.retained_replay_origin_h0003()?.is_none()
-            || !self.portable_relation_archive1049() || self.external_freshness.is_some()
-            || self.checkpoint_realization.is_some() || self.retained_portable_checkpoint817.is_some()
-            || self.fork_birth_parent845.is_some() || physical.revision != head.id()
+            || !self.portable_relation_archive1049()
+            || self.external_freshness.is_some()
+            || self.checkpoint_realization.is_some()
+            || self.retained_portable_checkpoint817.is_some()
+            || self.fork_birth_parent845.is_some()
+            || physical.revision != head.id()
             || physical.schema_revision != head.semantic_context().schema.revision
-        { return Err(reject()); }
-        physical.validate().map_err(|reason| DurabilityError::Protocol { offset: 0, reason })?;
+        {
+            return Err(reject());
+        }
+        physical
+            .validate()
+            .map_err(|reason| DurabilityError::Protocol { offset: 0, reason })?;
         source.certify_lineage457()?;
         source.certify_physical_image457(&physical)?;
         source.certify_artifact_cut458(&recipes, &cores)?;
         RowlessRevisionCandidate::build_checkpoint_from_admitted_source(
-            head.id(), head.semantic_context(), &self.semantic_registry, head.clone_non_relation_state(),
+            head.id(),
+            head.semantic_context(),
+            &self.semantic_registry,
+            head.clone_non_relation_state(),
             &super::bootstrap::PinnedNativeRuleRows(source.as_ref()),
-        ).map_err(|_| reject())?;
-        causal.certify_required_coverage416(&physical, &self.materialization_specs, head.semantic_context())
+        )
+        .map_err(|_| reject())?;
+        causal
+            .certify_required_coverage416(
+                &physical,
+                &self.materialization_specs,
+                head.semantic_context(),
+            )
             .map_err(|reason| DurabilityError::Protocol { offset: 0, reason })?;
-        self.wal.durability_barrier().inspect_err(|_| self.poisoned = true)?;
+        self.wal
+            .durability_barrier()
+            .inspect_err(|_| self.poisoned = true)?;
         let archive = self.issue_early_source687()?.ok_or_else(reject)?;
         let closure = archive.composed_closure1034()?;
         self.certify_relation_archive1046(&closure, head.id())?;
         let material = closure.into_material()?;
-        material.certify_replay_cut_h0001(material.causal_output_checkpoint416().ok_or_else(reject)?)
+        material
+            .certify_replay_cut_h0001(material.causal_output_checkpoint416().ok_or_else(reject)?)
             .map_err(|reason| DurabilityError::Protocol { offset: 0, reason })?;
         let result = replay(&material, head.id())?;
-        if result.head.id() != head.id() || result.head.semantic_context() != head.semantic_context()
+        if result.head.id() != head.id()
+            || result.head.semantic_context() != head.semantic_context()
             || result.head.clone_non_relation_state() != head.clone_non_relation_state()
-            || result.physical != physical || result.causal != causal { return Err(reject()); }
+            || result.physical != physical
+            || result.causal != causal
+        {
+            return Err(reject());
+        }
         self.certify_replay_transfer_h0003(None, Some(&archive))?;
         let mut metadata = self.streaming_metadata_record();
         metadata.physical_checkpoint = Some(physical);
@@ -474,12 +549,23 @@ impl DurableRevisionStore {
         metadata.physical_artifacts = recipes;
         metadata.artifact_cores = cores;
         metadata.early_source687 = Some(archive.shared_bytes());
-        self.begin_streaming_cut_h0013(StreamCutH0013::Native { head, source }, chunk_size, None, Some((metadata, Some(archive))))
+        self.begin_streaming_cut_h0013(
+            StreamCutH0013::Native { head, source },
+            chunk_size,
+            None,
+            Some((metadata, Some(archive))),
+        )
     }
 
-    fn begin_streaming_cut_h0013(&mut self, cut: StreamCutH0013, chunk_size: usize,
+    fn begin_streaming_cut_h0013(
+        &mut self,
+        cut: StreamCutH0013,
+        chunk_size: usize,
         physical_realization: Option<DurableFactorizedRealization>,
-        native: Option<(metadata::DurableStoreMetadata, Option<super::portable_history::EarlySourceArchive1028>)>,
+        native: Option<(
+            metadata::DurableStoreMetadata,
+            Option<super::portable_history::EarlySourceArchive1028>,
+        )>,
     ) -> Result<StreamingCheckpointProgress, DurabilityError> {
         self.require_no_carrier_history_pins_h0018()?;
         if !self.backend.capabilities().streaming_checkpoint {
@@ -503,16 +589,22 @@ impl DurableRevisionStore {
                 reason: "streaming checkpoint requires nonzero chunk size at durable head",
             });
         }
-        let replay_transfer = match &cut { StreamCutH0013::Full(r) => self.pinned_replay_transfer_h0003(r)?, _ => None };
+        let replay_transfer = match &cut {
+            StreamCutH0013::Full(r) => self.pinned_replay_transfer_h0003(r)?,
+            _ => None,
+        };
         self.certify_checkpoint_remote_adoptions568()?;
         self.wal
             .durability_barrier()
             .inspect_err(|_| self.poisoned = true)?;
         let wal_first_lsn = self.wal.next_lsn();
         let native_cut = native.is_some();
-        let (mut metadata_record, native_archive) = native.unwrap_or_else(|| (self.streaming_metadata_record(), None));
-        let (planned_generation, encoding) = cut.with_section(self.backend.is_single_file(), &metadata_record,
-            |section| prepare_store_checkpoint_encoding(self, section, chunk_size))?;
+        let (mut metadata_record, native_archive) =
+            native.unwrap_or_else(|| (self.streaming_metadata_record(), None));
+        let (planned_generation, encoding) =
+            cut.with_section(self.backend.is_single_file(), &metadata_record, |section| {
+                prepare_store_checkpoint_encoding(self, section, chunk_size)
+            })?;
         let PreparedCheckpointEncoding {
             spool,
             spool_digest,
@@ -533,8 +625,14 @@ impl DurableRevisionStore {
         }
         let (generation, physical) = if self.backend.is_single_file() {
             let generation = planned_generation;
-            self.certify_replay_transfer_h0003(metadata_record.replay_cut_h0001,
-                if native_cut { native_archive.as_ref() } else { replay_transfer.as_ref().and(self.early_source687.as_ref()) })?;
+            self.certify_replay_transfer_h0003(
+                metadata_record.replay_cut_h0001,
+                if native_cut {
+                    native_archive.as_ref()
+                } else {
+                    replay_transfer.as_ref().and(self.early_source687.as_ref())
+                },
+            )?;
             let carry_start_offset = self.wal.current_end_offset()?;
             let prepared_bytes = encode_prepared_cut_capsule(&prepared_capsule)?;
             let replication_cut_frames = self.replication.single_file_live_frame_count();
@@ -552,26 +650,38 @@ impl DurableRevisionStore {
             let directory = self.backend.directory_root()?.to_path_buf();
             let generation = planned_generation;
             if self.retained_portable_checkpoint817.is_some() {
-                return Err(DurabilityError::Protocol {offset: 0,
-                    reason: "streaming rotation cannot silently drop a retained portable source"});
+                return Err(DurabilityError::Protocol {
+                    offset: 0,
+                    reason: "streaming rotation cannot silently drop a retained portable source",
+                });
             }
             self.certify_retained_historical_source_closure745()?;
-            let early_source687 = if native_cut { native_archive } else if replay_transfer.is_some() {
+            let early_source687 = if native_cut {
+                native_archive
+            } else if replay_transfer.is_some() {
                 self.early_source687.clone()
             } else {
                 self.issue_early_source_at_cut1035(Some(&prepared_capsule))?
             };
-            self.certify_replay_transfer_h0003(metadata_record.replay_cut_h0001, early_source687.as_ref())?;
-            metadata_record.early_source687 = early_source687.as_ref()
+            self.certify_replay_transfer_h0003(
+                metadata_record.replay_cut_h0001,
+                early_source687.as_ref(),
+            )?;
+            metadata_record.early_source687 = early_source687
+                .as_ref()
                 .map(super::portable_history::EarlySourceArchive1028::shared_bytes);
             let historical_sources660 = if !self.portable_historical_epochs.is_empty() {
                 let capsule = self.issue_historical_generation_capsule660()?;
                 let sources = super::portable_history::decode_generation_capsule660(&capsule)?;
                 metadata_record.historical_generation_capsule660 = Some(capsule);
                 Some(sources)
-            } else { None };
+            } else {
+                None
+            };
             self.certify_retained_publication_sources747(
-                metadata_record.early_source687.as_ref(), metadata_record.historical_generation_capsule660.as_deref())?;
+                metadata_record.early_source687.as_ref(),
+                metadata_record.historical_generation_capsule660.as_deref(),
+            )?;
             let capsule_crc32c = write_prepared_cut_capsule(
                 &prepared_capsule_path(&directory, generation),
                 &prepared_capsule,
@@ -586,17 +696,27 @@ impl DurableRevisionStore {
                 })
                 .transpose()?;
             metadata_record.checkpoint_realization = physical_binding;
-            let metadata_root = write_metadata_root1035(&metadata_path(&directory, generation), &metadata_record,
-                Some(self.backend.published_metadata1035()?.prior_root(&directory)?))?;
+            let metadata_root = write_metadata_root1035(
+                &metadata_path(&directory, generation),
+                &metadata_record,
+                Some(
+                    self.backend
+                        .published_metadata1035()?
+                        .prior_root(&directory)?,
+                ),
+            )?;
             sync_directory(&directory)?;
-            (generation, StreamingCheckpointPhysical::NativeDirectory {
-                metadata_root,
-                early_source687,
-                historical_sources660,
-                capsule_crc32c,
-                physical_realization,
-                physical_binding,
-            })
+            (
+                generation,
+                StreamingCheckpointPhysical::NativeDirectory {
+                    metadata_root,
+                    early_source687,
+                    historical_sources660,
+                    capsule_crc32c,
+                    physical_realization,
+                    physical_binding,
+                },
+            )
         };
         self.streaming_checkpoint = Some(StreamingCheckpointJob {
             generation,
@@ -634,7 +754,11 @@ impl DurableRevisionStore {
             physical_artifacts: self.physical_artifact_specs.clone(),
             artifact_cores: self.artifact_cores.clone(),
             migration_complements: self.migration_complements.iter().cloned().collect(),
-            historical_epoch_anchors: self.historical_epoch_anchors.iter().map(|(id,anchor)|(*id,*anchor)).collect(),
+            historical_epoch_anchors: self
+                .historical_epoch_anchors
+                .iter()
+                .map(|(id, anchor)| (*id, *anchor))
+                .collect(),
             carrier_history_pins_h0018: self.carrier_history_pins_h0018.clone(),
             committed_transactions: self.committed_transactions.clone(),
             retired_retry_keys744: self.retired_retry_keys744.clone(),
@@ -743,13 +867,19 @@ impl DurableRevisionStore {
         if self.poisoned {
             return Err(DurabilityError::Poisoned);
         }
-        if self.streaming_checkpoint.as_ref().and_then(|job| job.native_stamp.as_ref())
-            .is_some_and(|stamp| !stamp.current(self)) {
+        if self
+            .streaming_checkpoint
+            .as_ref()
+            .and_then(|job| job.native_stamp.as_ref())
+            .is_some_and(|stamp| !stamp.current(self))
+        {
             // A stale stream is private work, not authority. Keep the live
             // administrative state and allow a fresh native cut to be issued.
             self.streaming_checkpoint.take();
-            return Err(DurabilityError::Protocol { offset: 0,
-                reason: "native successor stream administrative authority changed" });
+            return Err(DurabilityError::Protocol {
+                offset: 0,
+                reason: "native successor stream administrative authority changed",
+            });
         }
         self.wal
             .durability_barrier()
@@ -773,8 +903,14 @@ impl DurableRevisionStore {
                 physical_realization,
                 physical_binding,
             } => self.finalize_native_directory_streaming_checkpoint(
-                job, checkpoint_crc32c, metadata_root, early_source687, historical_sources660, capsule_crc32c,
-                physical_realization, physical_binding,
+                job,
+                checkpoint_crc32c,
+                metadata_root,
+                early_source687,
+                historical_sources660,
+                capsule_crc32c,
+                physical_realization,
+                physical_binding,
             ),
             StreamingCheckpointPhysical::SingleFile {
                 carry_start_offset,
@@ -799,30 +935,45 @@ impl DurableRevisionStore {
         checkpoint_crc32c: u32,
         metadata_root: VerifiedMetadataRoot1035,
         early_source687: Option<super::portable_history::EarlySourceArchive1028>,
-        historical_sources660: Option<std::collections::BTreeMap<kernel_change::RevisionEffectId, Vec<u8>>>,
+        historical_sources660: Option<
+            std::collections::BTreeMap<kernel_change::RevisionEffectId, Vec<u8>>,
+        >,
         capsule_crc32c: u32,
         physical_realization: Option<DurableFactorizedRealization>,
         physical_binding: Option<metadata::DurableCheckpointRealizationBinding>,
     ) -> Result<DurableGenerationReceipt, DurabilityError> {
         let directory = self.backend.directory_root()?.to_path_buf();
         let seeds = job.prepared_capsule.scan_seeds();
-        let frontier = self.revision_effect_frontiers.get(&job.cut_revision.id())
-            .cloned().unwrap_or_default();
+        let frontier = self
+            .revision_effect_frontiers
+            .get(&job.cut_revision.id())
+            .cloned()
+            .unwrap_or_default();
         let path = native_causal_path(&directory, job.generation);
         let mut candidate = NativeCausalAppendJournal::create_with_cut_seeds(
-            &path, job.generation, job.cut_revision.id(), job.wal_first_lsn,
-            &frontier, &seeds,
+            &path,
+            job.generation,
+            job.cut_revision.id(),
+            job.wal_first_lsn,
+            &frontier,
+            &seeds,
         )?;
-        self.wal.native_mut().ok_or(DurabilityError::Protocol {offset: 0,
-            reason: "native streaming publisher lost its original causal source"})?
+        self.wal
+            .native_mut()
+            .ok_or(DurabilityError::Protocol {
+                offset: 0,
+                reason: "native streaming publisher lost its original causal source",
+            })?
             .carry_since_cut(&mut candidate, job.wal_first_lsn)?;
         let scan = candidate.state().recovery_scan();
         if candidate.state().head != self.durable_head
             || scan.next_lsn() != self.wal.next_lsn()
             || !matches!(scan.tail_status(), TailStatus::Clean)
         {
-            return Err(DurabilityError::Protocol {offset: 0,
-                reason: "native streaming causal carry does not match committed head and LSN"});
+            return Err(DurabilityError::Protocol {
+                offset: 0,
+                reason: "native streaming causal carry does not match committed head and LSN",
+            });
         }
         let metadata_crc32c = metadata_root.checksum();
         let manifest = ManifestRecord {
@@ -836,53 +987,84 @@ impl DurableRevisionStore {
             prepared_capsule_crc32c: capsule_crc32c,
         };
         let verified = match &job.cut_revision {
-            StreamCutH0013::Full(r) => read_checkpoint_generation(&directory, manifest, &self.semantic_registry)?.id() == r.id(),
+            StreamCutH0013::Full(r) => {
+                read_checkpoint_generation(&directory, manifest, &self.semantic_registry)?.id()
+                    == r.id()
+            }
             StreamCutH0013::Native { head, source } => {
-                let observed = read_checkpoint_generation_source_native(&directory, manifest, source.as_ref())?;
-                observed.revision == head.id() && &observed.semantic_context == head.semantic_context()
+                let observed = read_checkpoint_generation_source_native(
+                    &directory,
+                    manifest,
+                    source.as_ref(),
+                )?;
+                observed.revision == head.id()
+                    && &observed.semantic_context == head.semantic_context()
                     && observed.non_relation_state == head.clone_non_relation_state()
             }
         };
-        if !verified { return Err(DurabilityError::Protocol {offset: 0, reason: "streaming checkpoint differs from pinned cut"}); }
-        let (metadata, published_metadata) = read_published_metadata_owned1035(&directory, manifest)?;
+        if !verified {
+            return Err(DurabilityError::Protocol {
+                offset: 0,
+                reason: "streaming checkpoint differs from pinned cut",
+            });
+        }
+        let (metadata, published_metadata) =
+            read_published_metadata_owned1035(&directory, manifest)?;
         if !metadata_root.same_root(published_metadata.root()) {
-            return Err(DurabilityError::Corruption {offset: 0,
-                reason: "streaming native metadata modified before publication"});
+            return Err(DurabilityError::Corruption {
+                offset: 0,
+                reason: "streaming native metadata modified before publication",
+            });
         }
         read_prepared_cut_capsule_file(
-            &prepared_capsule_path(&directory, job.generation), capsule_crc32c)?;
+            &prepared_capsule_path(&directory, job.generation),
+            capsule_crc32c,
+        )?;
         if let Some(binding) = physical_binding {
-            let verified = read_published_factorized_realization(&directory, job.generation, binding)?;
+            let verified =
+                read_published_factorized_realization(&directory, job.generation, binding)?;
             if verified.revision() != job.cut_revision.id() {
-                return Err(DurabilityError::Protocol {offset: 0,
-                    reason: "native streaming physical realization does not match cut"});
+                return Err(DurabilityError::Protocol {
+                    offset: 0,
+                    reason: "native streaming physical realization does not match cut",
+                });
             }
         }
         sync_directory(&directory)?;
         let mut publication = PublicationAttempt::default();
-        if let Err(error) = publish_manifest_with_hook(
-            &directory, manifest, &mut NoStoreFault, &mut publication,
-        ) {
-            if publication.requires_recovery_after_error() { self.poisoned = true; }
+        if let Err(error) =
+            publish_manifest_with_hook(&directory, manifest, &mut NoStoreFault, &mut publication)
+        {
+            if publication.requires_recovery_after_error() {
+                self.poisoned = true;
+            }
             return Err(error);
         }
-        self.backend.replace_published_metadata1035(published_metadata)?;
+        self.backend
+            .replace_published_metadata1035(published_metadata)?;
         self.early_source687 = early_source687;
         if let Some(sources) = historical_sources660 {
             self.portable_historical_epochs = sources.into();
         }
         let digest = kernel_auth::AuthorityDigest(candidate.state().root);
-        self.prepared_transactions.retain_published_generation(
-            job.wal_first_lsn, job.prepared_capsule.prepare_lsns());
+        self.prepared_transactions
+            .retain_published_generation(job.wal_first_lsn, job.prepared_capsule.prepare_lsns());
         self.generation = job.generation;
-        if matches!(&job.cut_revision, StreamCutH0013::Native { .. }) { self.install_native_stream_metadata_h0013(&metadata); }
+        if matches!(&job.cut_revision, StreamCutH0013::Native { .. }) {
+            self.install_native_stream_metadata_h0013(&metadata);
+        }
         self.checkpoint = job.cut_revision.into_authority();
         self.checkpoint_realization = physical_realization;
         self.wal = candidate.into();
         self.advance_external_freshness_generation_with_digest(
-            self.generation, self.wal.last_lsn(), digest)?;
-        Ok(DurableGenerationReceipt {generation: self.generation,
-            base_revision: self.checkpoint.id()})
+            self.generation,
+            self.wal.last_lsn(),
+            digest,
+        )?;
+        Ok(DurableGenerationReceipt {
+            generation: self.generation,
+            base_revision: self.checkpoint.id(),
+        })
     }
 
     #[allow(
@@ -903,7 +1085,9 @@ impl DurableRevisionStore {
             offset: 0,
             reason: "SingleFile streaming checkpoint requires native CFNA issuer",
         })?;
-        let active_end = native.region_start().checked_add(native.region_len())
+        let active_end = native
+            .region_start()
+            .checked_add(native.region_len())
             .ok_or(DurabilityError::PayloadTooLarge)?;
         if carry_start_offset < native.region_start()
             || carry_start_offset > active_end
@@ -914,8 +1098,11 @@ impl DurableRevisionStore {
                 reason: "native SingleFile streaming cut left the certified journal range",
             });
         }
-        let frontier = self.revision_effect_frontiers.get(&job.cut_revision.id())
-            .cloned().unwrap_or_default();
+        let frontier = self
+            .revision_effect_frontiers
+            .get(&job.cut_revision.id())
+            .cloned()
+            .unwrap_or_default();
         let metadata_source = MetadataSectionSource(metadata_record);
         let replication_frames = replication_prefix(&self.replication, replication_cut_frames)?;
         let replication_source = ReplicationAuthorityFrameSlice::new(replication_frames);
@@ -933,57 +1120,70 @@ impl DurableRevisionStore {
                 checkpoint_revision: self.checkpoint.id(),
                 durable_head: self.durable_head,
             });
-        let view = job.cut_revision.with_section(true, metadata_record, |checkpoint_source| {
-        let mut sections = vec![
-            SingleFileSectionInput::streaming(
-                SingleFileSectionKind::Checkpoint,
-                0,
-                checkpoint_source,
-            ),
-            SingleFileSectionInput::streaming(SingleFileSectionKind::Metadata, 0, &metadata_source),
-            SingleFileSectionInput::bytes(
-                SingleFileSectionKind::PreparedCapsule,
-                0,
-                prepared_bytes,
-            ),
-        ];
-        let physical_source = physical_realization
-            .as_ref()
-            .map(FactorizedRealizationSectionSource);
-        if let Some(source) = physical_source.as_ref() {
-            sections.push(SingleFileSectionInput::streaming(
-                SingleFileSectionKind::PhysicalArtifact,
-                0,
-                source,
-            ));
-        }
-        let (backend, wal) = (&mut self.backend, &mut self.wal);
-        let container = backend.single_file_container()?;
-        container
-            .publish_generation_with_native_suffix_h0017(
-                wal.native_ref().ok_or(DurabilityError::Protocol {
-                    offset: 0,
-                    reason: "native SingleFile streaming publisher has no CFNA issuer",
-                })?,
-                crate::single_file::NativePublicationSuffixH0017::Carry(CarriedNativePublication {
-                    first_lsn: job.wal_first_lsn,
-                    base_revision: job.cut_revision.id(),
-                    expected_durable_revision: self.durable_head,
-                    frontier: &frontier,
-                    seeded_prepares: &seeds,
-                }),
-                &sections,
-                &replication_source,
-                archive_outgoing,
-                &retained_historical_generations,
-                &retained_historical_effects,
-                &mut |_| Ok(()),
-            )
-            .inspect_err(|_| self.poisoned = true)
-        })?;
+        let view = job
+            .cut_revision
+            .with_section(true, metadata_record, |checkpoint_source| {
+                let mut sections = vec![
+                    SingleFileSectionInput::streaming(
+                        SingleFileSectionKind::Checkpoint,
+                        0,
+                        checkpoint_source,
+                    ),
+                    SingleFileSectionInput::streaming(
+                        SingleFileSectionKind::Metadata,
+                        0,
+                        &metadata_source,
+                    ),
+                    SingleFileSectionInput::bytes(
+                        SingleFileSectionKind::PreparedCapsule,
+                        0,
+                        prepared_bytes,
+                    ),
+                ];
+                let physical_source = physical_realization
+                    .as_ref()
+                    .map(FactorizedRealizationSectionSource);
+                if let Some(source) = physical_source.as_ref() {
+                    sections.push(SingleFileSectionInput::streaming(
+                        SingleFileSectionKind::PhysicalArtifact,
+                        0,
+                        source,
+                    ));
+                }
+                let (backend, wal) = (&mut self.backend, &mut self.wal);
+                let container = backend.single_file_container()?;
+                container
+                    .publish_generation_with_native_suffix_h0017(
+                        wal.native_ref().ok_or(DurabilityError::Protocol {
+                            offset: 0,
+                            reason: "native SingleFile streaming publisher has no CFNA issuer",
+                        })?,
+                        crate::single_file::NativePublicationSuffixH0017::Carry(
+                            CarriedNativePublication {
+                                first_lsn: job.wal_first_lsn,
+                                base_revision: job.cut_revision.id(),
+                                expected_durable_revision: self.durable_head,
+                                frontier: &frontier,
+                                seeded_prepares: &seeds,
+                            },
+                        ),
+                        &sections,
+                        &replication_source,
+                        archive_outgoing,
+                        &retained_historical_generations,
+                        &retained_historical_effects,
+                        &mut |_| Ok(()),
+                    )
+                    .inspect_err(|_| self.poisoned = true)
+            })?;
         let container = self.backend.single_file_container()?;
         let (wal, reopened_scan) = container
-            .open_native_journal_recovered(job.cut_revision.id(), view.journal_first_lsn, &frontier, &seeds)
+            .open_native_journal_recovered(
+                job.cut_revision.id(),
+                view.journal_first_lsn,
+                &frontier,
+                &seeds,
+            )
             .inspect_err(|_| self.poisoned = true)?;
         if reopened_scan.durable_revision() != self.durable_head
             || reopened_scan.next_lsn() != self.wal.next_lsn()
@@ -1000,7 +1200,10 @@ impl DurableRevisionStore {
         self.generation = view.generation;
         if matches!(&job.cut_revision, StreamCutH0013::Native { .. }) {
             self.install_native_stream_metadata_h0013(metadata_record);
-            self.early_source687 = metadata_record.early_source687.clone().map(super::portable_history::EarlySourceArchive1028::from_persisted);
+            self.early_source687 = metadata_record
+                .early_source687
+                .clone()
+                .map(super::portable_history::EarlySourceArchive1028::from_persisted);
         }
         self.checkpoint = job.cut_revision.into_authority();
         self.checkpoint_realization = physical_realization;
@@ -1020,10 +1223,13 @@ impl DurableRevisionStore {
     }
 
     fn install_native_stream_metadata_h0013(&mut self, metadata: &metadata::DurableStoreMetadata) {
-        self.physical_checkpoint.clone_from(&metadata.physical_checkpoint);
-        self.causal_checkpoint416.clone_from(&metadata.causal_checkpoint416);
+        self.physical_checkpoint
+            .clone_from(&metadata.physical_checkpoint);
+        self.causal_checkpoint416
+            .clone_from(&metadata.causal_checkpoint416);
         self.replay_cut_h0001 = metadata.replay_cut_h0001;
-        self.physical_artifact_specs.clone_from(&metadata.physical_artifacts);
+        self.physical_artifact_specs
+            .clone_from(&metadata.physical_artifacts);
         self.artifact_cores.clone_from(&metadata.artifact_cores);
     }
 
@@ -1039,11 +1245,14 @@ impl DurableRevisionStore {
             offset: 0,
             reason: "streaming checkpoint chunks are not complete",
         })?;
-        let native_carry = matches!(job.physical.as_ref(),
-            Some(StreamingCheckpointPhysical::NativeDirectory {..}));
-        if job.failed || (!native_carry &&
-            (job.mirrored_lsn != self.wal.last_lsn()
-                || job.durable_shadow_lsn != job.mirrored_lsn))
+        let native_carry = matches!(
+            job.physical.as_ref(),
+            Some(StreamingCheckpointPhysical::NativeDirectory { .. })
+        );
+        if job.failed
+            || (!native_carry
+                && (job.mirrored_lsn != self.wal.last_lsn()
+                    || job.durable_shadow_lsn != job.mirrored_lsn))
         {
             return Err(DurabilityError::Protocol {
                 offset: 0,

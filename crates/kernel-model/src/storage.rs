@@ -239,22 +239,42 @@ impl RelationRowsDeltaRoot {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct CarrierOrderedBase1106 {
     rows: Vec<Arc<Carrier>>,
-    ranks: Option<PersistentOrdMap<kernel_types::StableRowHandle,usize>>,
+    ranks: Option<PersistentOrdMap<kernel_types::StableRowHandle, usize>>,
 }
 impl std::ops::Deref for CarrierOrderedBase1106 {
-    type Target=Vec<Arc<Carrier>>;
-    fn deref(&self)->&Self::Target{&self.rows}
+    type Target = Vec<Arc<Carrier>>;
+    fn deref(&self) -> &Self::Target {
+        &self.rows
+    }
 }
 impl CarrierOrderedBase1106 {
-    fn new(rows:Vec<Arc<Carrier>>)->Option<Self>{
-        let ranks=if rows.windows(2).all(|p|p[0].occurrence().slot<p[1].occurrence().slot){None}else{
-            let mut ranks=PersistentOrdMap::default();let mut slots=PersistentOrdSet::default();
-            for (rank,carrier) in rows.iter().enumerate(){let h=carrier.occurrence();if !slots.insert(h.slot)||ranks.insert(h,rank).is_some(){return None;}}
+    fn new(rows: Vec<Arc<Carrier>>) -> Option<Self> {
+        let ranks = if rows
+            .windows(2)
+            .all(|p| p[0].occurrence().slot < p[1].occurrence().slot)
+        {
+            None
+        } else {
+            let mut ranks = PersistentOrdMap::default();
+            let mut slots = PersistentOrdSet::default();
+            for (rank, carrier) in rows.iter().enumerate() {
+                let h = carrier.occurrence();
+                if !slots.insert(h.slot) || ranks.insert(h, rank).is_some() {
+                    return None;
+                }
+            }
             Some(ranks)
-        };Some(Self{rows,ranks})
+        };
+        Some(Self { rows, ranks })
     }
-    fn rank(&self,handle:kernel_types::StableRowHandle)->Option<usize>{
-        match &self.ranks{Some(ranks)=>ranks.get(&handle).copied(),None=>self.rows.binary_search_by_key(&handle,|carrier|carrier.occurrence()).ok()}
+    fn rank(&self, handle: kernel_types::StableRowHandle) -> Option<usize> {
+        match &self.ranks {
+            Some(ranks) => ranks.get(&handle).copied(),
+            None => self
+                .rows
+                .binary_search_by_key(&handle, |carrier| carrier.occurrence())
+                .ok(),
+        }
     }
 }
 
@@ -305,7 +325,10 @@ impl CarrierRelationRowsDeltaRoot {
         relation: SemanticId,
         updates: &[(usize, Arc<Carrier>)],
     ) -> Option<Self> {
-        let base_survivors = self.base.len().checked_sub(self.removed_base_positions.len())?;
+        let base_survivors = self
+            .base
+            .len()
+            .checked_sub(self.removed_base_positions.len())?;
         let mut base_changes = Vec::with_capacity(updates.len().min(base_survivors));
         let mut tail_changes = Vec::new();
         let mut previous = None;
@@ -326,7 +349,10 @@ impl CarrierRelationRowsDeltaRoot {
             previous = Some(*position);
         }
         let mut next = self.clone();
-        if !next.replaced_base_positions.patch_sorted_unique_owned(&base_changes) {
+        if !next
+            .replaced_base_positions
+            .patch_sorted_unique_owned(&base_changes)
+        {
             return None;
         }
         for (index, carrier) in tail_changes {
@@ -474,7 +500,9 @@ impl SharedRelationRows {
         }) {
             return None;
         }
-        Some(Self(SharedRelationRowsRepr::CarrierMaterialized(Arc::new(CarrierOrderedBase1106::new(rows)?))))
+        Some(Self(SharedRelationRowsRepr::CarrierMaterialized(Arc::new(
+            CarrierOrderedBase1106::new(rows)?,
+        ))))
     }
 
     /// Consumes a freshly decoded legacy row image without copying its values.
@@ -592,25 +620,29 @@ impl SharedRelationRows {
         updated: &[(usize, Arc<Carrier>)],
         created: Vec<Arc<Carrier>>,
     ) -> Option<Self> {
-        if updated.iter().any(|(position, _)| removed_positions.binary_search(position).is_ok()) {
+        if updated
+            .iter()
+            .any(|(position, _)| removed_positions.binary_search(position).is_ok())
+        {
             return None;
         }
         let with_updates = match &self.0 {
-            SharedRelationRowsRepr::CarrierMaterialized(base) => {
-                CarrierRelationRowsDeltaRoot {
-                    base: Arc::clone(base),
-                    removed_base_positions: PersistentOrdSet::default(),
-                    replaced_base_positions: PersistentOrdMap::default(),
-                    inserted_tail: PersistentVec::default(),
-                }.apply_source_updates(relation, updated)?
+            SharedRelationRowsRepr::CarrierMaterialized(base) => CarrierRelationRowsDeltaRoot {
+                base: Arc::clone(base),
+                removed_base_positions: PersistentOrdSet::default(),
+                replaced_base_positions: PersistentOrdMap::default(),
+                inserted_tail: PersistentVec::default(),
             }
+            .apply_source_updates(relation, updated)?,
             SharedRelationRowsRepr::CarrierDeltaRoot(root) => {
                 root.apply_source_updates(relation, updated)?
             }
             _ => return None,
         };
-        Self(SharedRelationRowsRepr::CarrierDeltaRoot(Arc::new(with_updates)))
-            .patch_carriers_persistent(relation, removed_positions, created)
+        Self(SharedRelationRowsRepr::CarrierDeltaRoot(Arc::new(
+            with_updates,
+        )))
+        .patch_carriers_persistent(relation, removed_positions, created)
     }
 
     /// Identical immutable row roots certify exact physical and ordered row equality.
@@ -662,8 +694,10 @@ impl SharedRelationRows {
                 && old
                     .removed_base_positions
                     .shares_root_with(&next.removed_base_positions)
-                && old.replaced_base_positions.shares_root_with(&next.replaced_base_positions)
-                    && old.inserted_tail.is_exact_prefix_of(&next.inserted_tail) =>
+                && old
+                    .replaced_base_positions
+                    .shares_root_with(&next.replaced_base_positions)
+                && old.inserted_tail.is_exact_prefix_of(&next.inserted_tail) =>
             {
                 (old.inserted_tail.len()..next.inserted_tail.len())
                     .map(|index| next.inserted_tail.get(index)?.relation_row().cloned())
@@ -680,7 +714,8 @@ impl SharedRelationRows {
                 SharedRelationRowsRepr::CarrierDeltaRoot(next),
             ) if Arc::ptr_eq(source_rows, &next.base)
                 && next.removed_base_positions.is_empty()
-                && next.replaced_base_positions.is_empty() => {
+                && next.replaced_base_positions.is_empty() =>
+            {
                 next.inserted_tail
                     .iter()
                     .map(|carrier| carrier.relation_row().cloned())
@@ -717,7 +752,9 @@ impl SharedRelationRows {
                     && old
                         .removed_base_positions
                         .shares_root_with(&next.removed_base_positions)
-                    && old.replaced_base_positions.shares_root_with(&next.replaced_base_positions)
+                    && old
+                        .replaced_base_positions
+                        .shares_root_with(&next.replaced_base_positions)
                     && old.inserted_tail.is_exact_prefix_of(&next.inserted_tail)
                     && next.inserted_tail.len() - old.inserted_tail.len() == expected.len()
                     && next
@@ -775,7 +812,9 @@ impl SharedRelationRows {
     /// Transfer a freshly formed immutable row array into its next owner.
     /// No implicit clone/rebuild for an already-shared or persistent source.
     pub fn into_fresh_materialized_rows1698(self) -> Option<Vec<Vec<Value>>> {
-        let SharedRelationRowsRepr::Materialized(rows) = self.0 else { return None };
+        let SharedRelationRowsRepr::Materialized(rows) = self.0 else {
+            return None;
+        };
         Arc::into_inner(rows)
     }
 
@@ -801,7 +840,9 @@ impl SharedRelationRows {
                         .enumerate()
                         .filter(|(index, _)| !root.removed_base_positions.contains(index))
                         .map(|(index, carrier)| {
-                            root.replaced_base_positions.get(&index).unwrap_or(carrier)
+                            root.replaced_base_positions
+                                .get(&index)
+                                .unwrap_or(carrier)
                                 .relation_row()
                                 .expect("relation Carrier payload")
                                 .clone()
@@ -1003,9 +1044,11 @@ impl SharedRelationRows {
                         .replaced_base_positions
                         .structural_node_count()
                         .saturating_sub(
-                            current.replaced_base_positions.shared_structural_node_count_with(
-                                &previous.replaced_base_positions,
-                            ),
+                            current
+                                .replaced_base_positions
+                                .shared_structural_node_count_with(
+                                    &previous.replaced_base_positions,
+                                ),
                         )
                     + current
                         .inserted_tail
@@ -1385,64 +1428,96 @@ impl<T: Ord + Clone> FieldIncidenceSet1065<T> {
         match values {
             [] => Self::Empty,
             [a] => Self::One(key(a).clone()),
-            [a,b] => Self::Two(key(a).clone(),key(b).clone()),
-            _ => Self::Many(PersistentOrdSet::from_sorted_unique_by1065(values,key).expect("sorted incidence")),
+            [a, b] => Self::Two(key(a).clone(), key(b).clone()),
+            _ => Self::Many(
+                PersistentOrdSet::from_sorted_unique_by1065(values, key).expect("sorted incidence"),
+            ),
         }
     }
     fn extend_sorted_by<D>(&mut self, values: &[D], key: impl Fn(&D) -> &T) {
-        if self.is_empty() { *self = Self::from_sorted_by(values,key); return; }
-        if let Self::Many(set) = self && set.append_disjoint_sorted_by1065(values,&key) { return; }
-        for value in values { self.insert(key(value).clone()); }
+        if self.is_empty() {
+            *self = Self::from_sorted_by(values, key);
+            return;
+        }
+        if let Self::Many(set) = self
+            && set.append_disjoint_sorted_by1065(values, &key)
+        {
+            return;
+        }
+        for value in values {
+            self.insert(key(value).clone());
+        }
     }
     fn len(&self) -> usize {
-        match self { Self::Empty => 0, Self::One(_) => 1, Self::Two(..) => 2, Self::Many(v) => v.len() }
+        match self {
+            Self::Empty => 0,
+            Self::One(_) => 1,
+            Self::Two(..) => 2,
+            Self::Many(v) => v.len(),
+        }
     }
-    fn is_empty(&self) -> bool { self.len() == 0 }
+    fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
     fn iter(&self) -> impl Iterator<Item = &T> {
         let (a, b, many) = match self {
-            Self::Empty => (None,None,None),
+            Self::Empty => (None, None, None),
             Self::One(a) => (Some(a), None, None),
-            Self::Two(a,b) => (Some(a), Some(b), None),
+            Self::Two(a, b) => (Some(a), Some(b), None),
             Self::Many(v) => (None, None, Some(v)),
         };
-        a.into_iter().chain(b).chain(many.into_iter().flat_map(PersistentOrdSet::iter))
+        a.into_iter()
+            .chain(b)
+            .chain(many.into_iter().flat_map(PersistentOrdSet::iter))
     }
     fn insert(&mut self, value: T) {
         match self {
             Self::Empty => *self = Self::One(value),
-            Self::One(a) if *a == value => {},
+            Self::One(a) if *a == value => {}
             Self::One(a) => {
-                *self = if *a < value { Self::Two(a.clone(),value) } else { Self::Two(value,a.clone()) };
+                *self = if *a < value {
+                    Self::Two(a.clone(), value)
+                } else {
+                    Self::Two(value, a.clone())
+                };
             }
-            Self::Two(a,b) if *a == value || *b == value => {},
-            Self::Two(a,b) => {
+            Self::Two(a, b) if *a == value || *b == value => {}
+            Self::Two(a, b) => {
                 let mut set = PersistentOrdSet::default();
-                set.insert(a.clone()); set.insert(b.clone()); set.insert(value);
+                set.insert(a.clone());
+                set.insert(b.clone());
+                set.insert(value);
                 *self = Self::Many(set);
             }
-            Self::Many(v) => { v.insert(value); }
+            Self::Many(v) => {
+                v.insert(value);
+            }
         }
     }
     fn remove(&mut self, value: &T) {
         match self {
             Self::One(a) if a == value => *self = Self::Empty,
-            Self::Two(a,b) if a == value => *self = Self::One(b.clone()),
-            Self::Two(a,b) if b == value => *self = Self::One(a.clone()),
+            Self::Two(a, b) if a == value => *self = Self::One(b.clone()),
+            Self::Two(a, b) if b == value => *self = Self::One(a.clone()),
             Self::Many(v) => {
                 v.remove(value);
                 match v.len() {
                     0 => *self = Self::Empty,
-                    1 => { let value = v.iter().next().unwrap().clone(); *self = Self::One(value); },
+                    1 => {
+                        let value = v.iter().next().unwrap().clone();
+                        *self = Self::One(value);
+                    }
                     2 => {
                         let mut it = v.iter();
-                        let pair = Self::Two(it.next().unwrap().clone(),it.next().unwrap().clone());
+                        let pair =
+                            Self::Two(it.next().unwrap().clone(), it.next().unwrap().clone());
                         drop(it);
                         *self = pair;
                     }
                     _ => {}
                 }
             }
-            _ => {},
+            _ => {}
         }
     }
 }
@@ -1456,35 +1531,60 @@ enum FieldIncidenceTypes1065 {
 
 impl FieldIncidenceTypes1065 {
     fn get(&self, ty: &SemanticId) -> Option<&FieldIncidenceSet1065<ModelFieldKey>> {
-        match self { Self::Empty => None, Self::One(t,s) => (t == ty).then_some(s), Self::Many(v) => v.get(ty) }
+        match self {
+            Self::Empty => None,
+            Self::One(t, s) => (t == ty).then_some(s),
+            Self::Many(v) => v.get(ty),
+        }
     }
     fn get_mut(&mut self, ty: &SemanticId) -> Option<&mut FieldIncidenceSet1065<ModelFieldKey>> {
-        match self { Self::Empty => None, Self::One(t,s) => (t == ty).then_some(s), Self::Many(v) => v.get_mut(ty) }
+        match self {
+            Self::Empty => None,
+            Self::One(t, s) => (t == ty).then_some(s),
+            Self::Many(v) => v.get_mut(ty),
+        }
     }
     fn values(&self) -> impl Iterator<Item = &FieldIncidenceSet1065<ModelFieldKey>> {
-        let (single, many) = match self { Self::Empty => (None,None), Self::One(_,s) => (Some(s),None), Self::Many(v) => (None,Some(v)) };
-        single.into_iter().chain(many.into_iter().flat_map(PersistentOrdMap::values))
+        let (single, many) = match self {
+            Self::Empty => (None, None),
+            Self::One(_, s) => (Some(s), None),
+            Self::Many(v) => (None, Some(v)),
+        };
+        single
+            .into_iter()
+            .chain(many.into_iter().flat_map(PersistentOrdMap::values))
     }
-    fn is_empty(&self) -> bool { matches!(self, Self::Empty) }
+    fn is_empty(&self) -> bool {
+        matches!(self, Self::Empty)
+    }
     fn insert(&mut self, ty: SemanticId, set: FieldIncidenceSet1065<ModelFieldKey>) {
         match self {
-            Self::Empty => *self = Self::One(ty,set),
-            Self::One(t,s) if *t == ty => *s = set,
-            Self::One(t,s) => {
-                let mut v = PersistentOrdMap::default(); v.insert(*t,s.clone()); v.insert(ty,set); *self = Self::Many(v);
+            Self::Empty => *self = Self::One(ty, set),
+            Self::One(t, s) if *t == ty => *s = set,
+            Self::One(t, s) => {
+                let mut v = PersistentOrdMap::default();
+                v.insert(*t, s.clone());
+                v.insert(ty, set);
+                *self = Self::Many(v);
             }
-            Self::Many(v) => { v.insert(ty,set); }
+            Self::Many(v) => {
+                v.insert(ty, set);
+            }
         }
     }
     fn remove(&mut self, ty: &SemanticId) {
         match self {
-            Self::One(t,_) if t == ty => *self = Self::Empty,
+            Self::One(t, _) if t == ty => *self = Self::Empty,
             Self::Many(v) => {
                 v.remove(ty);
-                if v.is_empty() { *self = Self::Empty; }
-                else if v.len() == 1 { let (ty,set) = v.iter().next().unwrap(); *self = Self::One(*ty,set.clone()); }
+                if v.is_empty() {
+                    *self = Self::Empty;
+                } else if v.len() == 1 {
+                    let (ty, set) = v.iter().next().unwrap();
+                    *self = Self::One(*ty, set.clone());
+                }
             }
-            _ => {},
+            _ => {}
         }
     }
 }
@@ -1492,18 +1592,31 @@ impl FieldIncidenceTypes1065 {
 // Sorted staging is operation-local; all final pages are the existing
 // PersistentAllocation owners. No coordinate or value shadow is retained.
 fn publish_field_additions1065<K: Ord + Clone, V: Clone, A: std::alloc::Allocator>(
-    map: &mut PersistentOrdMap<K,V>, edits: Vec<(K,V),A>,
+    map: &mut PersistentOrdMap<K, V>,
+    edits: Vec<(K, V), A>,
 ) {
-    if edits.is_empty() { return; }
+    if edits.is_empty() {
+        return;
+    }
     if map.is_empty() {
         *map = PersistentOrdMap::from_sorted_unique_in1059(edits).expect("sorted field additions");
-    } else if map.iter().next_back().is_some_and(|(key,_)| key < &edits[0].0) {
+    } else if map
+        .iter()
+        .next_back()
+        .is_some_and(|(key, _)| key < &edits[0].0)
+    {
         assert!(map.append_disjoint_sorted_suffix_in1059(edits));
-    } else if edits.len() > 32 && map.rank_before(&edits.last().unwrap().0)
-        .saturating_sub(map.rank_before(&edits[0].0)) <= edits.len().saturating_mul(4) {
-        assert!(map.upsert_sorted_by1064(&edits,|_,_,v|v.clone()));
+    } else if edits.len() > 32
+        && map
+            .rank_before(&edits.last().unwrap().0)
+            .saturating_sub(map.rank_before(&edits[0].0))
+            <= edits.len().saturating_mul(4)
+    {
+        assert!(map.upsert_sorted_by1064(&edits, |_, _, v| v.clone()));
     } else {
-        for (key,value) in edits { map.insert(key,value); }
+        for (key, value) in edits {
+            map.insert(key, value);
+        }
     }
 }
 
@@ -1513,41 +1626,55 @@ type FieldReferenceEvent1065 = (kernel_types::EntityId, SemanticId, ModelFieldKe
 fn add_field_incidence1065<A: std::alloc::Allocator + Copy>(
     owner_index: &mut PersistentOrdMap<kernel_types::EntityId, FieldIncidenceSet1065<SemanticId>>,
     reference_index: &mut PersistentOrdMap<kernel_types::EntityId, FieldIncidenceTypes1065>,
-    mut owners: Vec<FieldOwnerEvent1065,A>, mut refs: Vec<FieldReferenceEvent1065,A>, allocator: A,
+    mut owners: Vec<FieldOwnerEvent1065, A>,
+    mut refs: Vec<FieldReferenceEvent1065, A>,
+    allocator: A,
 ) {
     let _phase = cfmd_allocator::AllocationPhase::start("fields1065_incidence_publish");
     owners.sort_unstable();
-    debug_assert!(owners.windows(2).all(|p|p[0]<p[1]));
-    refs.sort_unstable(); refs.dedup();
+    debug_assert!(owners.windows(2).all(|p| p[0] < p[1]));
+    refs.sort_unstable();
+    refs.dedup();
     let mut owner_edits = Vec::new_in(allocator);
     let mut begin = 0;
     while begin < owners.len() {
         let owner = owners[begin].0;
-        let end = begin + owners[begin..].partition_point(|e|e.0==owner);
+        let end = begin + owners[begin..].partition_point(|e| e.0 == owner);
         let group = &owners[begin..end];
         let fields = if let Some(source) = owner_index.get(&owner) {
-            let mut next = source.clone(); next.extend_sorted_by(group,|e|&e.1); next
-        } else { FieldIncidenceSet1065::from_sorted_by(group,|e|&e.1) };
-        owner_edits.push((owner,fields)); begin = end;
+            let mut next = source.clone();
+            next.extend_sorted_by(group, |e| &e.1);
+            next
+        } else {
+            FieldIncidenceSet1065::from_sorted_by(group, |e| &e.1)
+        };
+        owner_edits.push((owner, fields));
+        begin = end;
     }
-    publish_field_additions1065(owner_index,owner_edits);
+    publish_field_additions1065(owner_index, owner_edits);
     let mut reference_edits = Vec::new_in(allocator);
     begin = 0;
     while begin < refs.len() {
         let id = refs[begin].0;
-        let end = begin + refs[begin..].partition_point(|e|e.0==id);
-        let mut types = reference_index.get(&id).cloned().unwrap_or(FieldIncidenceTypes1065::Empty);
+        let end = begin + refs[begin..].partition_point(|e| e.0 == id);
+        let mut types = reference_index
+            .get(&id)
+            .cloned()
+            .unwrap_or(FieldIncidenceTypes1065::Empty);
         while begin < end {
             let ty = refs[begin].1;
-            let type_end = begin + refs[begin..end].partition_point(|e|e.1==ty);
+            let type_end = begin + refs[begin..end].partition_point(|e| e.1 == ty);
             let group = &refs[begin..type_end];
-            if let Some(set) = types.get_mut(&ty) { set.extend_sorted_by(group,|e|&e.2); }
-            else { types.insert(ty,FieldIncidenceSet1065::from_sorted_by(group,|e|&e.2)); }
+            if let Some(set) = types.get_mut(&ty) {
+                set.extend_sorted_by(group, |e| &e.2);
+            } else {
+                types.insert(ty, FieldIncidenceSet1065::from_sorted_by(group, |e| &e.2));
+            }
             begin = type_end;
         }
-        reference_edits.push((id,types));
+        reference_edits.push((id, types));
     }
-    publish_field_additions1065(reference_index,reference_edits);
+    publish_field_additions1065(reference_index, reference_edits);
 }
 
 /// Finite coordinate authority: one immutable B-tree base and an exact
@@ -1560,10 +1687,7 @@ pub struct ModelFields {
     len: usize,
     // Source-issued reverse incidence derivative; values remain exclusively
     // in `base`/`delta`, never copied into this index.
-    entity_incidence: PersistentOrdMap<
-        kernel_types::EntityId,
-        FieldIncidenceTypes1065,
-    >,
+    entity_incidence: PersistentOrdMap<kernel_types::EntityId, FieldIncidenceTypes1065>,
     owner_coordinates: PersistentOrdMap<kernel_types::EntityId, FieldIncidenceSet1065<SemanticId>>,
 }
 
@@ -1585,15 +1709,21 @@ impl From<BTreeMap<ModelFieldKey, Value>> for ModelFields {
     fn from(base: BTreeMap<ModelFieldKey, Value>) -> Self {
         let _phase = cfmd_allocator::AllocationPhase::start("fields1065_cold_build");
         let allocator = cfmd_allocator::MetadataAllocation;
-        let mut owners = Vec::with_capacity_in(base.len(),allocator);
+        let mut owners = Vec::with_capacity_in(base.len(), allocator);
         let mut refs = Vec::new_in(allocator);
-        for (coordinate,value) in &base {
-            owners.push((coordinate.1,coordinate.0));
-            value.visit_typed_entity_references(&mut |ty,id|refs.push((id,ty,*coordinate)));
+        for (coordinate, value) in &base {
+            owners.push((coordinate.1, coordinate.0));
+            value.visit_typed_entity_references(&mut |ty, id| refs.push((id, ty, *coordinate)));
         }
         let mut owner_coordinates = PersistentOrdMap::default();
         let mut entity_incidence = PersistentOrdMap::default();
-        add_field_incidence1065(&mut owner_coordinates,&mut entity_incidence,owners,refs,allocator);
+        add_field_incidence1065(
+            &mut owner_coordinates,
+            &mut entity_incidence,
+            owners,
+            refs,
+            allocator,
+        );
         Self {
             len: base.len(),
             base: Arc::new(base),
@@ -1611,8 +1741,14 @@ impl ModelFields {
     }
 
     /// Borrow the existing source-issued owner incidence without copying values.
-    pub fn owner_field_ids1062(&self, owner: kernel_types::EntityId) -> impl Iterator<Item = &SemanticId> {
-        self.owner_coordinates.get(&owner).into_iter().flat_map(FieldIncidenceSet1065::iter)
+    pub fn owner_field_ids1062(
+        &self,
+        owner: kernel_types::EntityId,
+    ) -> impl Iterator<Item = &SemanticId> {
+        self.owner_coordinates
+            .get(&owner)
+            .into_iter()
+            .flat_map(FieldIncidenceSet1065::iter)
     }
 
     /// Exact number of retained coordinates for this owner, independent of their values.
@@ -1645,10 +1781,17 @@ impl ModelFields {
     fn update_owner_coordinates(&mut self, coordinate: ModelFieldKey, inserted: bool) {
         let (field, owner) = coordinate;
         if let Some(fields) = self.owner_coordinates.get_mut(&owner) {
-            if inserted { fields.insert(field); } else { fields.remove(&field); }
-            if fields.is_empty() { self.owner_coordinates.remove(&owner); }
+            if inserted {
+                fields.insert(field);
+            } else {
+                fields.remove(&field);
+            }
+            if fields.is_empty() {
+                self.owner_coordinates.remove(&owner);
+            }
         } else if inserted {
-            self.owner_coordinates.insert(owner, FieldIncidenceSet1065::One(field));
+            self.owner_coordinates
+                .insert(owner, FieldIncidenceSet1065::One(field));
         }
     }
 
@@ -1718,7 +1861,8 @@ impl ModelFields {
     /// type. Every mutation owns the same delta edge as the ModelFields value;
     /// no independent retained row or field-value catalog is introduced.
     fn collect_entity_references1063<A: std::alloc::Allocator>(
-        value: Option<&Value>, identities: &mut Vec<(SemanticId, kernel_types::EntityId), A>,
+        value: Option<&Value>,
+        identities: &mut Vec<(SemanticId, kernel_types::EntityId), A>,
     ) {
         identities.clear();
         if let Some(value) = value {
@@ -1731,30 +1875,57 @@ impl ModelFields {
     }
 
     fn update_entity_incidence1063(
-        &mut self, coordinate: ModelFieldKey,
-        old: &[(SemanticId, kernel_types::EntityId)], new: &[(SemanticId, kernel_types::EntityId)],
+        &mut self,
+        coordinate: ModelFieldKey,
+        old: &[(SemanticId, kernel_types::EntityId)],
+        new: &[(SemanticId, kernel_types::EntityId)],
     ) {
         let (mut i, mut j) = (0, 0);
         while i < old.len() || j < new.len() {
             let ((entity_type, id), inserted) = match (old.get(i), new.get(j)) {
-                (Some(a), Some(b)) if a == b => { i += 1; j += 1; continue; }
-                (Some(a), Some(b)) if a < b => { i += 1; (*a, false) }
-                (Some(_), Some(b)) | (None, Some(b)) => { j += 1; (*b, true) }
-                (Some(a), None) => { i += 1; (*a, false) }
+                (Some(a), Some(b)) if a == b => {
+                    i += 1;
+                    j += 1;
+                    continue;
+                }
+                (Some(a), Some(b)) if a < b => {
+                    i += 1;
+                    (*a, false)
+                }
+                (Some(_), Some(b)) | (None, Some(b)) => {
+                    j += 1;
+                    (*b, true)
+                }
+                (Some(a), None) => {
+                    i += 1;
+                    (*a, false)
+                }
                 (None, None) => break,
             };
             if let Some(by_type) = self.entity_incidence.get_mut(&id) {
                 if let Some(coordinates) = by_type.get_mut(&entity_type) {
-                    if inserted { coordinates.insert(coordinate); }
-                    else { coordinates.remove(&coordinate); }
-                    if coordinates.is_empty() { by_type.remove(&entity_type); }
+                    if inserted {
+                        coordinates.insert(coordinate);
+                    } else {
+                        coordinates.remove(&coordinate);
+                    }
+                    if coordinates.is_empty() {
+                        by_type.remove(&entity_type);
+                    }
                 } else if inserted {
                     by_type.insert(entity_type, FieldIncidenceSet1065::One(coordinate));
                 }
-                if by_type.is_empty() { self.entity_incidence.remove(&id); }
+                if by_type.is_empty() {
+                    self.entity_incidence.remove(&id);
+                }
             } else if inserted {
-                self.entity_incidence.insert(id,
-                    FieldIncidenceTypes1065::One(entity_type, FieldIncidenceSet1065::One(coordinate)));
+                self.entity_incidence.insert(
+                    id,
+                    FieldIncidenceTypes1065::One(
+                        entity_type,
+                        FieldIncidenceSet1065::One(coordinate),
+                    ),
+                );
             }
         }
     }
@@ -1808,7 +1979,10 @@ impl ModelFields {
     /// Shared exact field write. Returning the preimage is optional: the WAL
     /// already owns its complement and must not clone discarded preimages.
     fn write1063<A: std::alloc::Allocator>(
-        &mut self, key: ModelFieldKey, value: Option<Value>, take_previous: bool,
+        &mut self,
+        key: ModelFieldKey,
+        value: Option<Value>,
+        take_previous: bool,
         before_refs: &mut Vec<(SemanticId, kernel_types::EntityId), A>,
         after_refs: &mut Vec<(SemanticId, kernel_types::EntityId), A>,
     ) -> Option<Value> {
@@ -1820,48 +1994,81 @@ impl ModelFields {
         let has_value = value.is_some();
         Self::collect_entity_references1063(old, before_refs);
         Self::collect_entity_references1063(value.as_ref(), after_refs);
-        if had_value != has_value { self.update_owner_coordinates(key, has_value); }
+        if had_value != has_value {
+            self.update_owner_coordinates(key, has_value);
+        }
         self.update_entity_incidence1063(key, before_refs, after_refs);
         if had_value != has_value {
-            if has_value { self.len += 1; } else { self.len -= 1; }
+            if has_value {
+                self.len += 1;
+            } else {
+                self.len -= 1;
+            }
         }
-        if self.delta.is_empty() && let Some(base) = Arc::get_mut(&mut self.base) {
-            let old = match value { Some(v) => base.insert(key, v), None => base.remove(&key) };
+        if self.delta.is_empty()
+            && let Some(base) = Arc::get_mut(&mut self.base)
+        {
+            let old = match value {
+                Some(v) => base.insert(key, v),
+                None => base.remove(&key),
+            };
             return if take_previous { old } else { None };
         }
-        let old = if take_previous { self.get(&key).cloned() } else { None };
-        if self.base.get(&key) == value.as_ref() { self.delta.remove(&key); }
-        else { self.delta.insert(key, value); }
+        let old = if take_previous {
+            self.get(&key).cloned()
+        } else {
+            None
+        };
+        if self.base.get(&key) == value.as_ref() {
+            self.delta.remove(&key);
+        } else {
+            self.delta.insert(key, value);
+        }
         old
     }
 
     pub fn insert(&mut self, key: ModelFieldKey, value: Value) -> Option<Value> {
-        self.write1063(key, Some(value), true,
+        self.write1063(
+            key,
+            Some(value),
+            true,
             &mut Vec::new_in(cfmd_allocator::MetadataAllocation),
-            &mut Vec::new_in(cfmd_allocator::MetadataAllocation))
+            &mut Vec::new_in(cfmd_allocator::MetadataAllocation),
+        )
     }
 
     pub fn remove(&mut self, key: &ModelFieldKey) -> Option<Value> {
-        self.write1063(*key, None, true,
+        self.write1063(
+            *key,
+            None,
+            true,
             &mut Vec::new_in(cfmd_allocator::MetadataAllocation),
-            &mut Vec::new_in(cfmd_allocator::MetadataAllocation))
+            &mut Vec::new_in(cfmd_allocator::MetadataAllocation),
+        )
     }
 
     /// Apply the existing ordered write stream, including repeated coordinates.
     /// All temporary typed identities are operation-local and reused. This is
     /// not an independent batch authority; canonicality is checked by the caller.
-    pub fn apply_writes1063<'a>(&mut self, writes: impl IntoIterator<Item = (ModelFieldKey, Option<&'a Value>)>) {
+    pub fn apply_writes1063<'a>(
+        &mut self,
+        writes: impl IntoIterator<Item = (ModelFieldKey, Option<&'a Value>)>,
+    ) {
         self.apply_writes_in1063(writes, cfmd_allocator::MetadataAllocation);
     }
 
     pub fn apply_writes_in1063<'a, A: std::alloc::Allocator + Copy>(
-        &mut self, writes: impl IntoIterator<Item = (ModelFieldKey, Option<&'a Value>)>, allocator: A,
+        &mut self,
+        writes: impl IntoIterator<Item = (ModelFieldKey, Option<&'a Value>)>,
+        allocator: A,
     ) {
         let _phase = cfmd_allocator::AllocationPhase::start("fields1063_apply_writes");
         let mut before = Vec::new_in(allocator);
         let mut after = Vec::new_in(allocator);
         for (key, value) in writes {
-            if self.get(&key) == value { continue; }
+            if self.get(&key) == value {
+                continue;
+            }
             self.write1063(key, value.cloned(), false, &mut before, &mut after);
         }
     }
@@ -1869,32 +2076,52 @@ impl ModelFields {
     /// Canonical WAL streams can publish new coordinates as one sorted batch.
     /// General repeated/interleaved writes keep the exact scalar semantics.
     pub fn apply_canonical_writes_in1065<'a, A, I>(&mut self, writes: I, allocator: A)
-    where A: std::alloc::Allocator + Copy,
-          I: ExactSizeIterator<Item=(ModelFieldKey,Option<&'a Value>)> + Clone,
+    where
+        A: std::alloc::Allocator + Copy,
+        I: ExactSizeIterator<Item = (ModelFieldKey, Option<&'a Value>)> + Clone,
     {
         let mut previous = None;
-        if writes.len() < 32 || !writes.clone().all(|(key,value)| {
-            let ordered = previous.is_none_or(|p|p<key); previous = Some(key);
-            ordered && value.is_some() && !self.base.contains_key(&key) && !self.delta.contains_key(&key)
-        }) {
-            self.apply_writes_in1063(writes,allocator); return;
+        if writes.len() < 32
+            || !writes.clone().all(|(key, value)| {
+                let ordered = previous.is_none_or(|p| p < key);
+                previous = Some(key);
+                ordered
+                    && value.is_some()
+                    && !self.base.contains_key(&key)
+                    && !self.delta.contains_key(&key)
+            })
+        {
+            self.apply_writes_in1063(writes, allocator);
+            return;
         }
         let _phase = cfmd_allocator::AllocationPhase::start("fields1063_apply_writes");
         let _bulk = cfmd_allocator::AllocationPhase::start("fields1065_fresh_batch");
-        let mut owners = Vec::with_capacity_in(writes.len(),allocator);
+        let mut owners = Vec::with_capacity_in(writes.len(), allocator);
         let mut refs = Vec::new_in(allocator);
-        let mut fields = Vec::with_capacity_in(writes.len(),allocator);
-        for (key,value) in writes {
+        let mut fields = Vec::with_capacity_in(writes.len(), allocator);
+        for (key, value) in writes {
             let value = value.expect("certified fresh field");
-            owners.push((key.1,key.0));
-            value.visit_typed_entity_references(&mut |ty,id|refs.push((id,ty,key)));
-            fields.push((key,Some(value.clone())));
+            owners.push((key.1, key.0));
+            value.visit_typed_entity_references(&mut |ty, id| refs.push((id, ty, key)));
+            fields.push((key, Some(value.clone())));
         }
-        add_field_incidence1065(&mut self.owner_coordinates,&mut self.entity_incidence,owners,refs,allocator);
+        add_field_incidence1065(
+            &mut self.owner_coordinates,
+            &mut self.entity_incidence,
+            owners,
+            refs,
+            allocator,
+        );
         self.len += fields.len();
-        if self.delta.is_empty() && let Some(base) = Arc::get_mut(&mut self.base) {
-            for (key,value) in fields { base.insert(key,value.unwrap()); }
-        } else { publish_field_additions1065(&mut self.delta,fields); }
+        if self.delta.is_empty()
+            && let Some(base) = Arc::get_mut(&mut self.base)
+        {
+            for (key, value) in fields {
+                base.insert(key, value.unwrap());
+            }
+        } else {
+            publish_field_additions1065(&mut self.delta, fields);
+        }
     }
 
     pub fn retain(&mut self, mut keep: impl FnMut(&ModelFieldKey, &Value) -> bool) {
@@ -1940,24 +2167,24 @@ impl ModelFields {
         }
         let _phase = cfmd_allocator::AllocationPhase::start("fields1062_exact_diff");
         if self.shares_base_with(other) {
-            self.delta.visit_exact_changes(&other.delta, |key, before, after| {
-                let before = match before {
-                    Some(patch) => patch.as_ref(),
-                    None => self.base.get(key),
-                };
-                let after = match after {
-                    Some(patch) => patch.as_ref(),
-                    None => other.base.get(key),
-                };
-                if before != after {
-                    visit(key, before, after);
-                }
-            });
+            self.delta
+                .visit_exact_changes(&other.delta, |key, before, after| {
+                    let before = match before {
+                        Some(patch) => patch.as_ref(),
+                        None => self.base.get(key),
+                    };
+                    let after = match after {
+                        Some(patch) => patch.as_ref(),
+                        None => other.base.get(key),
+                    };
+                    if before != after {
+                        visit(key, before, after);
+                    }
+                });
         } else {
             visit_union_field_values(self.iter(), other.iter(), visit);
         }
     }
-
 }
 
 fn visit_union_field_values<'a>(
@@ -2104,12 +2331,15 @@ mod cont443_model_field_reference_incidence_tests {
             entity_type: type_b,
             id: entity,
         };
-        let both = Value::Seq(vec![
-            reference_a.clone(),
-            reference_a.clone(),
-            reference_b.clone(),
-            reference_b.clone(),
-        ].into());
+        let both = Value::Seq(
+            vec![
+                reference_a.clone(),
+                reference_a.clone(),
+                reference_b.clone(),
+                reference_b.clone(),
+            ]
+            .into(),
+        );
         let mut fields = ModelFields::from(BTreeMap::from([
             (coord, both.clone()),
             (other_coord, reference_b.clone()),
@@ -2221,9 +2451,11 @@ mod cont443_model_field_reference_incidence_tests {
                             id: referenced,
                         },
                         4,
-                    )].into(),
+                    )]
+                    .into(),
                 },
-            )].into(),
+            )]
+            .into(),
         };
         let mut original = ModelFields::from(BTreeMap::from([(key, nested.clone())]));
         assert_eq!(original.entity_reference_coordinate_count(referenced), 1);
@@ -2272,13 +2504,20 @@ mod cont451_owner_coordinate_tests {
         for index in 0..2_048_u128 {
             let owner = EntityId::new(50_000 + index);
             expected.insert((SemanticId::new(51_001), owner), Value::I64(index as i64));
-            expected.insert((SemanticId::new(51_002), owner), Value::HistoricalEntityId {
-                entity_type: ref_type, id: target,
-            });
+            expected.insert(
+                (SemanticId::new(51_002), owner),
+                Value::HistoricalEntityId {
+                    entity_type: ref_type,
+                    id: target,
+                },
+            );
         }
         let frozen = ModelFields::from(expected.clone());
         assert_eq!(frozen.len(), 4_096);
-        assert_eq!(frozen.typed_entity_reference_coordinate_count(ref_type, target), 2_048);
+        assert_eq!(
+            frozen.typed_entity_reference_coordinate_count(ref_type, target),
+            2_048
+        );
         let mut next = frozen.clone();
         for index in 0..32_u128 {
             let owner = EntityId::new(50_000 + index);
@@ -2286,14 +2525,26 @@ mod cont451_owner_coordinate_tests {
             next.insert(key, Value::I64(-1));
             expected.insert(key, Value::I64(-1));
         }
-        next.insert((SemanticId::new(51_003), EntityId::new(50_013)), Value::I64(90));
-        expected.insert((SemanticId::new(51_003), EntityId::new(50_013)), Value::I64(90));
+        next.insert(
+            (SemanticId::new(51_003), EntityId::new(50_013)),
+            Value::I64(90),
+        );
+        expected.insert(
+            (SemanticId::new(51_003), EntityId::new(50_013)),
+            Value::I64(90),
+        );
         next.remove(&(SemanticId::new(51_002), EntityId::new(50_025)));
         expected.remove(&(SemanticId::new(51_002), EntityId::new(50_025)));
         assert_eq!(next.owner_field_count(EntityId::new(50_013)), 3);
         assert_eq!(next.owner_field_count(EntityId::new(50_025)), 1);
-        let removed_owners: BTreeSet<EntityId> = [EntityId::new(50_013), EntityId::new(50_025),
-            EntityId::new(50_099), EntityId::new(999_999)].into_iter().collect();
+        let removed_owners: BTreeSet<EntityId> = [
+            EntityId::new(50_013),
+            EntityId::new(50_025),
+            EntityId::new(50_099),
+            EntityId::new(999_999),
+        ]
+        .into_iter()
+        .collect();
         expected.retain(|&(_, owner), _| !removed_owners.contains(&owner));
         assert_eq!(next.remove_owners(&removed_owners), 6);
         assert_eq!(next.remove_owners(&removed_owners), 0);
@@ -2303,63 +2554,117 @@ mod cont451_owner_coordinate_tests {
             assert_eq!(next.owner_field_count(owner), 0);
         }
         assert_eq!(next.owner_field_count(EntityId::new(50_100)), 2);
-        assert_eq!(next.typed_entity_reference_coordinate_count(ref_type, target), 2_045);
-        assert_eq!(frozen.typed_entity_reference_coordinate_count(ref_type, target), 2_048);
+        assert_eq!(
+            next.typed_entity_reference_coordinate_count(ref_type, target),
+            2_045
+        );
+        assert_eq!(
+            frozen.typed_entity_reference_coordinate_count(ref_type, target),
+            2_048
+        );
         assert_eq!(frozen.owner_field_count(EntityId::new(50_013)), 2);
-        assert!(frozen.get(&(SemanticId::new(51_002), EntityId::new(50_025))).is_some());
+        assert!(
+            frozen
+                .get(&(SemanticId::new(51_002), EntityId::new(50_025)))
+                .is_some()
+        );
         let rebuilt = ModelFields::from(expected);
         assert_eq!(next, rebuilt);
-        assert_eq!(next.owner_field_count(EntityId::new(50_100)),
-            rebuilt.owner_field_count(EntityId::new(50_100)));
+        assert_eq!(
+            next.owner_field_count(EntityId::new(50_100)),
+            rebuilt.owner_field_count(EntityId::new(50_100))
+        );
     }
 
     #[test]
     fn cont1065_fresh_batch_matches_scalar_across_pinned_bases_and_domains() {
-        let field = |i: u128| SemanticId::new(106510+i);
-        let owner = |i: u128| EntityId::new(100+i);
-        let value = |i: u128| Value::Seq(vec![
-            Value::LiveEntityRef { entity_type:field(10+i%2), id:EntityId::new(i%17) },
-            Value::HistoricalEntityId { entity_type:field(10+i%2), id:EntityId::new(i%17) },
-            Value::HistoricalEntityId { entity_type:field(11+i%2), id:EntityId::new(i%17) },
-        ].into());
+        let field = |i: u128| SemanticId::new(106510 + i);
+        let owner = |i: u128| EntityId::new(100 + i);
+        let value = |i: u128| {
+            Value::Seq(
+                vec![
+                    Value::LiveEntityRef {
+                        entity_type: field(10 + i % 2),
+                        id: EntityId::new(i % 17),
+                    },
+                    Value::HistoricalEntityId {
+                        entity_type: field(10 + i % 2),
+                        id: EntityId::new(i % 17),
+                    },
+                    Value::HistoricalEntityId {
+                        entity_type: field(11 + i % 2),
+                        id: EntityId::new(i % 17),
+                    },
+                ]
+                .into(),
+            )
+        };
         let mut actual = ModelFields::default();
         let mut scalar = ModelFields::default();
         for batch in 0..8u128 {
             let pinned = actual.clone();
-            let before = scalar.iter().map(|(k,v)|(*k,v.clone())).collect::<BTreeMap<_,_>>();
+            let before = scalar
+                .iter()
+                .map(|(k, v)| (*k, v.clone()))
+                .collect::<BTreeMap<_, _>>();
             let mut writes = BTreeMap::new();
             for i in 0..128u128 {
-                let n = batch*128+i;
-                writes.insert((field(1),owner(n)),Some(value(n)));
-                writes.insert((field(2),owner(n)),Some(value(n+5)));
-                writes.insert((field(3),owner(i)),Some(Value::I64(n as i64)));
+                let n = batch * 128 + i;
+                writes.insert((field(1), owner(n)), Some(value(n)));
+                writes.insert((field(2), owner(n)), Some(value(n + 5)));
+                writes.insert((field(3), owner(i)), Some(Value::I64(n as i64)));
             }
             // First batch and all later new-coordinate-only batches reach
             // sorted bulk; mixed existing coordinates exercise general writes.
-            if batch%2==0 {
-                writes.retain(|k,_|!scalar.contains_key(k));
-                actual.apply_canonical_writes_in1065(writes.iter().map(|(k,v)|(*k,v.as_ref())),cfmd_allocator::MetadataAllocation);
+            if batch % 2 == 0 {
+                writes.retain(|k, _| !scalar.contains_key(k));
+                actual.apply_canonical_writes_in1065(
+                    writes.iter().map(|(k, v)| (*k, v.as_ref())),
+                    cfmd_allocator::MetadataAllocation,
+                );
             } else {
-                actual.apply_canonical_writes_in1065(writes.iter().map(|(k,v)|(*k,v.as_ref())),cfmd_allocator::HistoryScratchAllocation);
+                actual.apply_canonical_writes_in1065(
+                    writes.iter().map(|(k, v)| (*k, v.as_ref())),
+                    cfmd_allocator::HistoryScratchAllocation,
+                );
             }
-            for (k,v) in writes {scalar.insert(k,v.unwrap());}
+            for (k, v) in writes {
+                scalar.insert(k, v.unwrap());
+            }
             assert!(actual.iter().eq(scalar.iter()));
-            assert_eq!(actual.owner_coordinates,scalar.owner_coordinates);
-            assert_eq!(actual.entity_incidence,scalar.entity_incidence);
+            assert_eq!(actual.owner_coordinates, scalar.owner_coordinates);
+            assert_eq!(actual.entity_incidence, scalar.entity_incidence);
             assert!(pinned.iter().eq(before.iter()));
-            let cold=ModelFields::from(scalar.iter().map(|(k,v)|(*k,v.clone())).collect::<BTreeMap<_,_>>());
-            assert_eq!(cold.entity_incidence,scalar.entity_incidence);
-            assert_eq!(cold.owner_coordinates,scalar.owner_coordinates);
+            let cold = ModelFields::from(
+                scalar
+                    .iter()
+                    .map(|(k, v)| (*k, v.clone()))
+                    .collect::<BTreeMap<_, _>>(),
+            );
+            assert_eq!(cold.entity_incidence, scalar.entity_incidence);
+            assert_eq!(cold.owner_coordinates, scalar.owner_coordinates);
         }
-        let key=(field(1),owner(1));
-        let original=scalar.get(&key).unwrap().clone();
-        let v=Value::I64(12);
-        let writes=(0..64).map(|i|(key,if i%2==0 {Some(&v)} else {None})).chain(std::iter::once((key,Some(&original)))).collect::<Vec<_>>();
-        actual.apply_canonical_writes_in1065(writes.iter().copied(),cfmd_allocator::HistoryScratchAllocation);
-        for (k,v) in writes {if let Some(v)=v {scalar.insert(k,v.clone());} else {scalar.remove(&k);}}
+        let key = (field(1), owner(1));
+        let original = scalar.get(&key).unwrap().clone();
+        let v = Value::I64(12);
+        let writes = (0..64)
+            .map(|i| (key, if i % 2 == 0 { Some(&v) } else { None }))
+            .chain(std::iter::once((key, Some(&original))))
+            .collect::<Vec<_>>();
+        actual.apply_canonical_writes_in1065(
+            writes.iter().copied(),
+            cfmd_allocator::HistoryScratchAllocation,
+        );
+        for (k, v) in writes {
+            if let Some(v) = v {
+                scalar.insert(k, v.clone());
+            } else {
+                scalar.remove(&k);
+            }
+        }
         assert!(actual.iter().eq(scalar.iter()));
-        assert_eq!(actual.owner_coordinates,scalar.owner_coordinates);
-        assert_eq!(actual.entity_incidence,scalar.entity_incidence);
+        assert_eq!(actual.owner_coordinates, scalar.owner_coordinates);
+        assert_eq!(actual.entity_incidence, scalar.entity_incidence);
     }
 
     #[test]
@@ -2368,17 +2673,17 @@ mod cont451_owner_coordinate_tests {
         let other_ty = SemanticId::new(106502);
         let id = EntityId::new(17);
         let owner = EntityId::new(18);
-        let coordinate = |i: u128| (SemanticId::new(20+i),owner);
-        let value = |t| Value::LiveEntityRef { entity_type:t, id };
+        let coordinate = |i: u128| (SemanticId::new(20 + i), owner);
+        let value = |t| Value::LiveEntityRef { entity_type: t, id };
         let mut actual = ModelFields::default();
         let mut expected = BTreeMap::new();
         for i in 0..6 {
-            let v = value(if i == 5 {other_ty} else {ty});
-            actual.insert(coordinate(i),v.clone());
-            expected.insert(coordinate(i),v);
+            let v = value(if i == 5 { other_ty } else { ty });
+            actual.insert(coordinate(i), v.clone());
+            expected.insert(coordinate(i), v);
             let rebuild = ModelFields::from(expected.clone());
-            assert_eq!(actual.owner_coordinates,rebuild.owner_coordinates);
-            assert_eq!(actual.entity_incidence,rebuild.entity_incidence);
+            assert_eq!(actual.owner_coordinates, rebuild.owner_coordinates);
+            assert_eq!(actual.entity_incidence, rebuild.entity_incidence);
         }
         let pinned = actual.clone();
         let original = expected.clone();
@@ -2386,8 +2691,8 @@ mod cont451_owner_coordinate_tests {
             actual.remove(&coordinate(i));
             expected.remove(&coordinate(i));
             let rebuild = ModelFields::from(expected.clone());
-            assert_eq!(actual.owner_coordinates,rebuild.owner_coordinates);
-            assert_eq!(actual.entity_incidence,rebuild.entity_incidence);
+            assert_eq!(actual.owner_coordinates, rebuild.owner_coordinates);
+            assert_eq!(actual.entity_incidence, rebuild.entity_incidence);
             assert!(pinned.iter().eq(original.iter()));
         }
         assert!(actual.is_empty());
@@ -2397,11 +2702,25 @@ mod cont451_owner_coordinate_tests {
     #[test]
     fn cont1063_field_write_stream_preserves_exact_nested_incidence() {
         let key = |i: u128| (SemanticId::new(106300 + i % 4), EntityId::new(1 + i / 4));
-        let value = |i: u128| Value::Seq(vec![
-            Value::LiveEntityRef { entity_type: SemanticId::new(7 + i % 3), id: EntityId::new(10 + i % 5) },
-            Value::HistoricalEntityId { entity_type: SemanticId::new(8 + i % 3), id: EntityId::new(10 + i % 5) },
-            Value::HistoricalEntityId { entity_type: SemanticId::new(8 + i % 3), id: EntityId::new(10 + i % 5) },
-        ].into());
+        let value = |i: u128| {
+            Value::Seq(
+                vec![
+                    Value::LiveEntityRef {
+                        entity_type: SemanticId::new(7 + i % 3),
+                        id: EntityId::new(10 + i % 5),
+                    },
+                    Value::HistoricalEntityId {
+                        entity_type: SemanticId::new(8 + i % 3),
+                        id: EntityId::new(10 + i % 5),
+                    },
+                    Value::HistoricalEntityId {
+                        entity_type: SemanticId::new(8 + i % 3),
+                        id: EntityId::new(10 + i % 5),
+                    },
+                ]
+                .into(),
+            )
+        };
         let baseline: BTreeMap<_, _> = (0..256).map(|i| (key(i), value(i))).collect();
         let pinned = ModelFields::from(baseline.clone());
         let mut actual = pinned.clone();
@@ -2409,21 +2728,34 @@ mod cont451_owner_coordinate_tests {
         let mut oracle = baseline.clone();
         let mut rng = 1063u64;
         for step in 0..64 {
-            let writes: Vec<_> = (0..32).map(|j| {
-                rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1);
-                let k = key((rng % 384) as u128);
-                let v = match (j + step) % 4 { 0 => None, 1 => Some(Value::I64(j)), _ => Some(value((rng >> 13) as u128)) };
-                (k, v)
-            }).collect();
+            let writes: Vec<_> = (0..32)
+                .map(|j| {
+                    rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1);
+                    let k = key((rng % 384) as u128);
+                    let v = match (j + step) % 4 {
+                        0 => None,
+                        1 => Some(Value::I64(j)),
+                        _ => Some(value((rng >> 13) as u128)),
+                    };
+                    (k, v)
+                })
+                .collect();
             if step % 2 == 0 {
                 actual.apply_writes1063(writes.iter().map(|(k, v)| (*k, v.as_ref())));
             } else {
-                actual.apply_writes_in1063(writes.iter().map(|(k, v)| (*k, v.as_ref())),
-                    cfmd_allocator::HistoryScratchAllocation);
+                actual.apply_writes_in1063(
+                    writes.iter().map(|(k, v)| (*k, v.as_ref())),
+                    cfmd_allocator::HistoryScratchAllocation,
+                );
             }
             for (k, v) in writes {
-                if let Some(v) = v { scalar.insert(k, v.clone()); oracle.insert(k, v); }
-                else { scalar.remove(&k); oracle.remove(&k); }
+                if let Some(v) = v {
+                    scalar.insert(k, v.clone());
+                    oracle.insert(k, v);
+                } else {
+                    scalar.remove(&k);
+                    oracle.remove(&k);
+                }
             }
             let rebuilt = ModelFields::from(oracle.clone());
             assert!(actual.iter().eq(oracle.iter()));
@@ -2439,46 +2771,87 @@ mod cont451_owner_coordinate_tests {
     fn cont1062_exact_field_delta_skips_shared_pages_and_preserves_tombstones() {
         let field = SemanticId::new(106201);
         let coordinate = |i: u128| (field, EntityId::new(i + 1));
-        let base_values = (0..256).map(|i| (coordinate(i), Value::I64(i as i64))).collect::<BTreeMap<_,_>>();
+        let base_values = (0..256)
+            .map(|i| (coordinate(i), Value::I64(i as i64)))
+            .collect::<BTreeMap<_, _>>();
         let base = ModelFields::from(base_values);
         let mut retained = base.clone();
-        for i in 256..8192 { retained.insert(coordinate(i), Value::I64(i as i64)); }
-        for i in 0..64 { retained.insert(coordinate(i), Value::I64(-(i as i64) - 1)); }
-        for i in 64..96 { retained.remove(&coordinate(i)); }
+        for i in 256..8192 {
+            retained.insert(coordinate(i), Value::I64(i as i64));
+        }
+        for i in 0..64 {
+            retained.insert(coordinate(i), Value::I64(-(i as i64) - 1));
+        }
+        for i in 64..96 {
+            retained.remove(&coordinate(i));
+        }
         let old = retained.clone();
         let mut target = retained.clone();
-        let mut expected = old.iter().map(|(k,v)| (*k,v.clone())).collect::<BTreeMap<_,_>>();
-        let oracle = |a: &ModelFields, b: &ModelFields, a_values: &BTreeMap<ModelFieldKey,Value>, b_values: &BTreeMap<ModelFieldKey,Value>| {
-            let keys = a_values.keys().chain(b_values.keys()).copied().collect::<BTreeSet<_>>();
-            let desired = keys.into_iter().filter_map(|k| {
-                let a = a_values.get(&k); let b = b_values.get(&k);
-                (a != b).then(|| (k, a.cloned(), b.cloned()))
-            }).collect::<Vec<_>>();
+        let mut expected = old
+            .iter()
+            .map(|(k, v)| (*k, v.clone()))
+            .collect::<BTreeMap<_, _>>();
+        let oracle = |a: &ModelFields,
+                      b: &ModelFields,
+                      a_values: &BTreeMap<ModelFieldKey, Value>,
+                      b_values: &BTreeMap<ModelFieldKey, Value>| {
+            let keys = a_values
+                .keys()
+                .chain(b_values.keys())
+                .copied()
+                .collect::<BTreeSet<_>>();
+            let desired = keys
+                .into_iter()
+                .filter_map(|k| {
+                    let a = a_values.get(&k);
+                    let b = b_values.get(&k);
+                    (a != b).then(|| (k, a.cloned(), b.cloned()))
+                })
+                .collect::<Vec<_>>();
             let mut got = Vec::new();
-            a.visit_exact_changes(b, |k,x,y| got.push((*k,x.cloned(),y.cloned())));
+            a.visit_exact_changes(b, |k, x, y| got.push((*k, x.cloned(), y.cloned())));
             assert_eq!(got, desired);
         };
         let mut rng = 1062u64;
         let old_values = expected.clone();
         for step in 0..256 {
             rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1);
-            let i = if step < 96 { step } else { (rng % 9000) as u128 };
+            let i = if step < 96 {
+                step
+            } else {
+                (rng % 9000) as u128
+            };
             let key = coordinate(i);
             match step % 4 {
-                0 => { target.remove(&key); expected.remove(&key); },
-                1 => { let value = Value::I64(i as i64); target.insert(key,value.clone()); expected.insert(key,value); },
-                2 => { let value = Value::F64Bits(rng); target.insert(key,value.clone()); expected.insert(key,value); },
-                _ => { let value = Value::I64(-(i as i64)-1); target.insert(key,value.clone()); expected.insert(key,value); },
+                0 => {
+                    target.remove(&key);
+                    expected.remove(&key);
+                }
+                1 => {
+                    let value = Value::I64(i as i64);
+                    target.insert(key, value.clone());
+                    expected.insert(key, value);
+                }
+                2 => {
+                    let value = Value::F64Bits(rng);
+                    target.insert(key, value.clone());
+                    expected.insert(key, value);
+                }
+                _ => {
+                    let value = Value::I64(-(i as i64) - 1);
+                    target.insert(key, value.clone());
+                    expected.insert(key, value);
+                }
             }
             if step % 17 == 0 {
                 assert!(old.shares_base_with(&target));
-                oracle(&old,&target,&old_values,&expected);
-                oracle(&target,&old,&expected,&old_values);
+                oracle(&old, &target, &old_values, &expected);
+                oracle(&target, &old, &expected, &old_values);
             }
         }
         let rebuilt = ModelFields::from(expected.clone());
-        oracle(&target,&rebuilt,&expected,&expected);
-        oracle(&old,&rebuilt,&old_values,&expected);
+        oracle(&target, &rebuilt, &expected, &expected);
+        oracle(&old, &rebuilt, &old_values, &expected);
         assert!(old.iter().eq(old_values.iter()));
         assert!(target.iter().eq(expected.iter()));
         assert_eq!(old.owner_field_count(EntityId::new(65)), 0);
@@ -2575,18 +2948,28 @@ mod pass643_append_certificate_tests {
     }
 }
 
-
 #[test]
 fn cont1698_fresh_rewrite_rows_transfer_the_same_backing() {
-    let source_rows=vec![vec![Value::I64(13)],vec![Value::I64(27)]];
-    let outer=source_rows.as_ptr();
-    let first=source_rows[0].as_ptr();
-    let fresh=SharedRelationRows::from(source_rows);
-    let same=fresh.into_fresh_materialized_rows1698().unwrap();
-    assert_eq!(same.as_ptr(),outer);
-    assert_eq!(same[0].as_ptr(),first);
-    let original=SharedRelationRows::from(same);
-    assert!(original.clone().into_fresh_materialized_rows1698().is_none());
-    assert_eq!(original.iter().next(),Some(&vec![Value::I64(13)]));
-    assert_eq!(original.into_fresh_materialized_rows1698().unwrap().as_ptr(),outer);
+    let source_rows = vec![vec![Value::I64(13)], vec![Value::I64(27)]];
+    let outer = source_rows.as_ptr();
+    let first = source_rows[0].as_ptr();
+    let fresh = SharedRelationRows::from(source_rows);
+    let same = fresh.into_fresh_materialized_rows1698().unwrap();
+    assert_eq!(same.as_ptr(), outer);
+    assert_eq!(same[0].as_ptr(), first);
+    let original = SharedRelationRows::from(same);
+    assert!(
+        original
+            .clone()
+            .into_fresh_materialized_rows1698()
+            .is_none()
+    );
+    assert_eq!(original.iter().next(), Some(&vec![Value::I64(13)]));
+    assert_eq!(
+        original
+            .into_fresh_materialized_rows1698()
+            .unwrap()
+            .as_ptr(),
+        outer
+    );
 }

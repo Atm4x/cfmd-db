@@ -8,8 +8,10 @@ use crate::domain::{DurableRevisionEffectRecord, IdempotencyEpoch};
 use crate::metadata;
 use crate::runtime::CodecError;
 
-pub(crate) fn encode_atomic_group1213(out: &mut impl crate::binary_codec::BinarySink,
-    group: Option<crate::DurableAtomicGroup1213>) {
+pub(crate) fn encode_atomic_group1213(
+    out: &mut impl crate::binary_codec::BinarySink,
+    group: Option<crate::DurableAtomicGroup1213>,
+) {
     match group {
         None => out.push(0),
         Some(group) => {
@@ -23,15 +25,17 @@ pub(crate) fn encode_atomic_group1213(out: &mut impl crate::binary_codec::Binary
     }
 }
 
-pub(crate) fn decode_atomic_group1213(cursor: &mut impl crate::binary_codec::BinarySource)
-    -> Result<Option<crate::DurableAtomicGroup1213>, &'static str> {
+pub(crate) fn decode_atomic_group1213(
+    cursor: &mut impl crate::binary_codec::BinarySource,
+) -> Result<Option<crate::DurableAtomicGroup1213>, &'static str> {
     match cursor.u8()? {
         0 => Ok(None),
         1 => Ok(Some(crate::DurableAtomicGroup1213 {
             first_transaction: ClientTransactionId::new(cursor.u128()?),
             formation: RevisionId::new(cursor.u64()?),
             final_target: RevisionId::new(cursor.u64()?),
-            members: cursor.u16()?, ordinal: cursor.u16()?,
+            members: cursor.u16()?,
+            ordinal: cursor.u16()?,
         })),
         _ => Err("invalid original atomic group tag"),
     }

@@ -62,7 +62,12 @@ impl ClientIntentGuardDigest {
         Self(bytes)
     }
     pub fn group_historical1217(self) -> Option<(u128, RevisionId)> {
-        (self.0[..8] == *b"CFGI1217").then(|| (u128::from_le_bytes(self.0[8..24].try_into().unwrap()), RevisionId::new(u64::from_le_bytes(self.0[24..].try_into().unwrap()))))
+        (self.0[..8] == *b"CFGI1217").then(|| {
+            (
+                u128::from_le_bytes(self.0[8..24].try_into().unwrap()),
+                RevisionId::new(u64::from_le_bytes(self.0[24..].try_into().unwrap())),
+            )
+        })
     }
 
     #[must_use]
@@ -77,7 +82,10 @@ impl ClientIntentGuardDigest {
 const NATIVE_LOCAL_EPOCH_DOMAIN1042: [u8; 8] = *b"CFLE1042";
 
 #[must_use]
-pub fn native_local_epoch_guard1042(owner: [u8; 16], source: RevisionId) -> ClientIntentGuardDigest {
+pub fn native_local_epoch_guard1042(
+    owner: [u8; 16],
+    source: RevisionId,
+) -> ClientIntentGuardDigest {
     let mut bytes = [0; 32];
     bytes[..8].copy_from_slice(&NATIVE_LOCAL_EPOCH_DOMAIN1042);
     bytes[8..16].copy_from_slice(&source.raw().to_le_bytes());
@@ -86,9 +94,11 @@ pub fn native_local_epoch_guard1042(owner: [u8; 16], source: RevisionId) -> Clie
 }
 
 #[must_use]
-pub(crate) fn is_native_local_epoch_guard1042(guard: ClientIntentGuardDigest, source: RevisionId) -> bool {
-    guard.0[..8] == NATIVE_LOCAL_EPOCH_DOMAIN1042
-        && guard.0[8..16] == source.raw().to_le_bytes()
+pub(crate) fn is_native_local_epoch_guard1042(
+    guard: ClientIntentGuardDigest,
+    source: RevisionId,
+) -> bool {
+    guard.0[..8] == NATIVE_LOCAL_EPOCH_DOMAIN1042 && guard.0[8..16] == source.raw().to_le_bytes()
 }
 
 /// The unguarded, empty-coordinate typed Plan transport needs only the
@@ -108,15 +118,19 @@ pub fn native_unguarded_plan_guard1050(formation: RevisionId) -> ClientIntentGua
 
 /// Decode only the exact reserved formation identity, never a proof of its history.
 pub fn native_unguarded_plan_formation1154(guard: ClientIntentGuardDigest) -> Option<RevisionId> {
-    if guard.0[..8] != NATIVE_UNGUARDED_PLAN_DOMAIN1050 { return None; }
+    if guard.0[..8] != NATIVE_UNGUARDED_PLAN_DOMAIN1050 {
+        return None;
+    }
     let formation = RevisionId::new(u64::from_le_bytes(guard.0[8..16].try_into().unwrap()));
     (guard == native_unguarded_plan_guard1050(formation)).then_some(formation)
 }
 
 pub(crate) fn is_native_unguarded_plan_guard1050(
-    guard: ClientIntentGuardDigest, publication_source: RevisionId,
+    guard: ClientIntentGuardDigest,
+    publication_source: RevisionId,
 ) -> bool {
-    native_unguarded_plan_formation1154(guard).is_some_and(|formation| formation <= publication_source)
+    native_unguarded_plan_formation1154(guard)
+        .is_some_and(|formation| formation <= publication_source)
 }
 
 /// Hosted retry identity commits to the original formation and canonical request,
@@ -125,14 +139,20 @@ pub(crate) fn is_native_unguarded_plan_guard1050(
 const NATIVE_HOSTED_EPOCH_DOMAIN1042: [u8; 8] = *b"CFHE1042";
 
 pub fn native_hosted_epoch_guard1042(
-    source: RevisionId, schema: u64, environment: u64,
+    source: RevisionId,
+    schema: u64,
+    environment: u64,
     mutations: &[DurableRelationMutation],
 ) -> Result<ClientIntentGuardDigest, CodecError> {
     use sha2::{Digest, Sha256};
     struct HashSink(Sha256);
     impl crate::binary_codec::BinarySink for HashSink {
-        fn push(&mut self, byte: u8) { self.0.update([byte]); }
-        fn extend_from_slice(&mut self, bytes: &[u8]) { self.0.update(bytes); }
+        fn push(&mut self, byte: u8) {
+            self.0.update([byte]);
+        }
+        fn extend_from_slice(&mut self, bytes: &[u8]) {
+            self.0.update(bytes);
+        }
     }
     let mut sink = HashSink(Sha256::new());
     sink.0.update(NATIVE_HOSTED_EPOCH_DOMAIN1042);
@@ -185,22 +205,50 @@ pub(crate) fn native_epoch_mixed_inverse_origin865<'a>(
     original: &super::causal::DurableRevisionEffectRecord,
     migration: &'a super::causal::DurableRevisionEffectRecord,
     count: usize,
-) -> Option<(&'a kernel_transport::SchemaMigrationProgram, &'a super::historical::DurableMigrationComplement)> {
-    if original.validate_identity().is_err() || migration.validate_identity().is_err()
-        || original.target_revision != migration.source_revision { return None; }
+) -> Option<(
+    &'a kernel_transport::SchemaMigrationProgram,
+    &'a super::historical::DurableMigrationComplement,
+)> {
+    if original.validate_identity().is_err()
+        || migration.validate_identity().is_err()
+        || original.target_revision != migration.source_revision
+    {
+        return None;
+    }
     let DurableRevisionChange::MixedRevision {
-        carrier_effect: Some(carrier), model_delta, model_complement: Some(reverse), ..
-    } = &original.change else { return None; };
-    if carrier.is_empty() || model_delta.is_empty() || reverse.is_empty()
+        carrier_effect: Some(carrier),
+        model_delta,
+        model_complement: Some(reverse),
+        ..
+    } = &original.change
+    else {
+        return None;
+    };
+    if carrier.is_empty()
+        || model_delta.is_empty()
+        || reverse.is_empty()
         || carrier.inverse_requirements640().ok()?.len() != count
-    { return None; }
-    let DurableTransactionIntent::SchemaMigration { program, migration_complement, .. } = &migration.intent else { return None; };
+    {
+        return None;
+    }
+    let DurableTransactionIntent::SchemaMigration {
+        program,
+        migration_complement,
+        ..
+    } = &migration.intent
+    else {
+        return None;
+    };
     if !matches!(migration.change, DurableRevisionChange::SchemaMigration)
-        || program.relation_rewrites().iter().any(|rewrite|
-            !matches!(rewrite, kernel_transport::MigrationRelationRewrite::Rows(_)))
+        || program
+            .relation_rewrites()
+            .iter()
+            .any(|rewrite| !matches!(rewrite, kernel_transport::MigrationRelationRewrite::Rows(_)))
         || !migration_complement.retains_permanent_source_preimage718()
         || migration_complement.target_schema != program.target().schema.revision
-    { return None; }
+    {
+        return None;
+    }
     Some((program, migration_complement))
 }
 
@@ -216,8 +264,11 @@ pub fn native_epoch_mixed_inverse_guard865(
     target: RevisionId,
     count: usize,
 ) -> Option<ClientIntentGuardDigest> {
-    if migration.target_revision != source || source.raw().checked_add(1) != Some(target.raw()) { return None; }
-    let (_, migration_complement) = native_epoch_mixed_inverse_origin865(original, migration, count)?;
+    if migration.target_revision != source || source.raw().checked_add(1) != Some(target.raw()) {
+        return None;
+    }
+    let (_, migration_complement) =
+        native_epoch_mixed_inverse_origin865(original, migration, count)?;
     let mut bytes = b"cfmd.native-epoch-mixed-inverse.865\0".to_vec();
     bytes.extend_from_slice(&transaction.raw().to_le_bytes());
     for id in [original.id.0, migration.id.0] {
@@ -229,7 +280,12 @@ pub fn native_epoch_mixed_inverse_guard865(
     for tx in [original.transaction_id, migration.transaction_id] {
         bytes.extend_from_slice(&tx.raw().to_le_bytes());
     }
-    for revision in [original.source_revision, original.target_revision, source, target] {
+    for revision in [
+        original.source_revision,
+        original.target_revision,
+        source,
+        target,
+    ] {
         bytes.extend_from_slice(&revision.raw().to_le_bytes());
     }
     bytes.extend_from_slice(&migration_complement.source_schema.raw().to_le_bytes());
@@ -480,31 +536,75 @@ pub struct DurableGroupObservationIdentity1219 {
 }
 
 impl DurableGroupObservationIdentity1219 {
-    pub fn new(source: RevisionId, mut scalar: Vec<DurableCausalObservationCoordinate>,
-        mut joint: Vec<DurableCausalObservationGroup>, mut relational: Vec<DurableRelationalCausalObservation>) -> Option<Self> {
-        scalar.sort(); scalar.dedup();
+    pub fn new(
+        source: RevisionId,
+        mut scalar: Vec<DurableCausalObservationCoordinate>,
+        mut joint: Vec<DurableCausalObservationGroup>,
+        mut relational: Vec<DurableRelationalCausalObservation>,
+    ) -> Option<Self> {
+        scalar.sort();
+        scalar.dedup();
         joint.sort();
         relational.sort_by_key(|item| item.observation_id);
-        if scalar.is_empty() && joint.is_empty() && relational.is_empty() { return None; }
+        if scalar.is_empty() && joint.is_empty() && relational.is_empty() {
+            return None;
+        }
         if joint.windows(2).any(|w| w[0].group_id == w[1].group_id)
-            || joint.iter().any(|g| g.observed_fields.is_empty() || g.observed_fields.windows(2).any(|w| w[0].0 >= w[1].0))
-            || relational.windows(2).any(|w| w[0].observation_id == w[1].observation_id)
-            || relational.iter().any(|o| o.observed_revision > source
-                || relational.first().is_none_or(|first| first.observed_revision != o.observed_revision)
-                || o.source_transition_epoch.is_none()
-                || o.intent_prefix.segments_oldest_first().iter().any(|segment| segment.is_empty())) { return None; }
-        Some(Self { source, scalar, joint, relational })
+            || joint.iter().any(|g| {
+                g.observed_fields.is_empty()
+                    || g.observed_fields.windows(2).any(|w| w[0].0 >= w[1].0)
+            })
+            || relational
+                .windows(2)
+                .any(|w| w[0].observation_id == w[1].observation_id)
+            || relational.iter().any(|o| {
+                o.observed_revision > source
+                    || relational
+                        .first()
+                        .is_none_or(|first| first.observed_revision != o.observed_revision)
+                    || o.source_transition_epoch.is_none()
+                    || o.intent_prefix
+                        .segments_oldest_first()
+                        .iter()
+                        .any(|segment| segment.is_empty())
+            })
+        {
+            return None;
+        }
+        Some(Self {
+            source,
+            scalar,
+            joint,
+            relational,
+        })
     }
 
-    pub fn source(&self) -> RevisionId { self.source }
-    pub fn scalar(&self) -> &[DurableCausalObservationCoordinate] { &self.scalar }
-    pub fn joint(&self) -> &[DurableCausalObservationGroup] { &self.joint }
-    pub fn relational(&self) -> &[DurableRelationalCausalObservation] { &self.relational }
+    pub fn source(&self) -> RevisionId {
+        self.source
+    }
+    pub fn scalar(&self) -> &[DurableCausalObservationCoordinate] {
+        &self.scalar
+    }
+    pub fn joint(&self) -> &[DurableCausalObservationGroup] {
+        &self.joint
+    }
+    pub fn relational(&self) -> &[DurableRelationalCausalObservation] {
+        &self.relational
+    }
 
     pub(crate) fn from_intent(intent: &DurableTransactionIntent) -> Option<Self> {
-        if !intent.client_guard_digest().is_some_and(ClientIntentGuardDigest::is_atomic_group_guarded1219) { return None; }
-        Self::new(intent.source_revision()?, intent.causal_observations().to_vec(),
-            intent.causal_observation_groups().to_vec(), intent.relational_causal_observations().to_vec())
+        if !intent
+            .client_guard_digest()
+            .is_some_and(ClientIntentGuardDigest::is_atomic_group_guarded1219)
+        {
+            return None;
+        }
+        Self::new(
+            intent.source_revision()?,
+            intent.causal_observations().to_vec(),
+            intent.causal_observation_groups().to_vec(),
+            intent.relational_causal_observations().to_vec(),
+        )
     }
 }
 
@@ -598,118 +698,152 @@ pub struct DurableModelDeltaFields {
 /// a descriptor, its receipt, captured lineage or replay authority shares
 /// this payload. Intent and realized semantics are still distinct fields;
 /// callers can independently derive and compare either value in full.
-#[derive(Debug,Clone,Default)]
+#[derive(Debug, Clone, Default)]
 pub struct DurableModelDelta(Option<cfmd_allocator::PayloadBox<DurableModelDeltaFields>>);
 
-static EMPTY_MODEL_DELTA1705: DurableModelDeltaFields=DurableModelDeltaFields {
-    carriers:Vec::new(),fields:Vec::new(),lifecycle_entities_inserted:cfmd_allocator::PayloadVec::new(),
-    lifecycle_entities_removed:cfmd_allocator::PayloadVec::new(),lifecycle_roots_inserted:cfmd_allocator::PayloadVec::new(),
-    lifecycle_roots_removed:cfmd_allocator::PayloadVec::new(),lifecycle_keeps_alive:Vec::new(),
+static EMPTY_MODEL_DELTA1705: DurableModelDeltaFields = DurableModelDeltaFields {
+    carriers: Vec::new(),
+    fields: Vec::new(),
+    lifecycle_entities_inserted: cfmd_allocator::PayloadVec::new(),
+    lifecycle_entities_removed: cfmd_allocator::PayloadVec::new(),
+    lifecycle_roots_inserted: cfmd_allocator::PayloadVec::new(),
+    lifecycle_roots_removed: cfmd_allocator::PayloadVec::new(),
+    lifecycle_keeps_alive: Vec::new(),
 };
 
 impl DurableModelDeltaFields {
     /// Record-local lossless coalescing of identical member arrays. Semantic
     /// roles still carry their own signs, scopes and target-present flags;
     /// only immutable ordered payload bytes share an owner. No digest proof.
-    fn share_identical_rosters1711(&mut self){
+    fn share_identical_rosters1711(&mut self) {
         use cfmd_allocator::PayloadVec;
-        use std::{cmp::Ordering,collections::BTreeSet};
-        #[derive(PartialEq,Eq)]
+        use std::{cmp::Ordering, collections::BTreeSet};
+        #[derive(PartialEq, Eq)]
         struct Roster(PayloadVec<EntityId>);
         impl Ord for Roster {
-            fn cmp(&self,other:&Self)->Ordering{
-                self.0.len().cmp(&other.0.len()).then_with(||self.0.cmp(&other.0))
+            fn cmp(&self, other: &Self) -> Ordering {
+                self.0
+                    .len()
+                    .cmp(&other.0.len())
+                    .then_with(|| self.0.cmp(&other.0))
             }
         }
         impl PartialOrd for Roster {
-            fn partial_cmp(&self,other:&Self)->Option<Ordering>{Some(self.cmp(other))}
+            fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+                Some(self.cmp(other))
+            }
         }
-        let mut owners=BTreeSet::<Roster>::new();
-        let mut share=|payload:&mut PayloadVec<EntityId>|{
-            if payload.is_empty(){return;}
-            let key=Roster(payload.clone());
-            if let Some(owner)=owners.get(&key){
-                if !payload.ptr_eq(&owner.0){*payload=owner.0.clone();}
-            }else{owners.insert(key);}
+        let mut owners = BTreeSet::<Roster>::new();
+        let mut share = |payload: &mut PayloadVec<EntityId>| {
+            if payload.is_empty() {
+                return;
+            }
+            let key = Roster(payload.clone());
+            if let Some(owner) = owners.get(&key) {
+                if !payload.ptr_eq(&owner.0) {
+                    *payload = owner.0.clone();
+                }
+            } else {
+                owners.insert(key);
+            }
         };
         share(&mut self.lifecycle_entities_inserted);
         share(&mut self.lifecycle_entities_removed);
         share(&mut self.lifecycle_roots_inserted);
         share(&mut self.lifecycle_roots_removed);
-        for patch in &mut self.carriers{share(&mut patch.inserted);share(&mut patch.removed);}
+        for patch in &mut self.carriers {
+            share(&mut patch.inserted);
+            share(&mut patch.removed);
+        }
     }
 }
 
 impl DurableModelDelta {
-    pub fn from_parts(mut parts:DurableModelDeltaFields)->Self{
-        if parts==EMPTY_MODEL_DELTA1705{Self::default()}
-        else{
+    pub fn from_parts(mut parts: DurableModelDeltaFields) -> Self {
+        if parts == EMPTY_MODEL_DELTA1705 {
+            Self::default()
+        } else {
             parts.share_identical_rosters1711();
             Self(Some(cfmd_allocator::PayloadBox::new(parts)))
         }
     }
     /// The canonical decoder admitted every member array into its exact
     /// record-local pool; do not compare/allocate those same rosters twice.
-    pub(crate) fn from_checked_roster_parts1711(parts:DurableModelDeltaFields)->Self{
-        if parts==EMPTY_MODEL_DELTA1705{Self::default()}
-        else{Self(Some(cfmd_allocator::PayloadBox::new(parts)))}
+    pub(crate) fn from_checked_roster_parts1711(parts: DurableModelDeltaFields) -> Self {
+        if parts == EMPTY_MODEL_DELTA1705 {
+            Self::default()
+        } else {
+            Self(Some(cfmd_allocator::PayloadBox::new(parts)))
+        }
     }
-    pub fn into_parts(self)->DurableModelDeltaFields{
-        self.0.map_or_else(DurableModelDeltaFields::default,|p|p.into_inner())
+    pub fn into_parts(self) -> DurableModelDeltaFields {
+        self.0
+            .map_or_else(DurableModelDeltaFields::default, |p| p.into_inner())
     }
-    pub fn shares_owner1705(&self,other:&Self)->bool{
-        match (&self.0,&other.0){
-            (Some(a),Some(b))=>a.ptr_eq(b),(None,None)=>true,_=>false,
+    pub fn shares_owner1705(&self, other: &Self) -> bool {
+        match (&self.0, &other.0) {
+            (Some(a), Some(b)) => a.ptr_eq(b),
+            (None, None) => true,
+            _ => false,
         }
     }
 }
 impl std::ops::Deref for DurableModelDelta {
-    type Target=DurableModelDeltaFields;
-    fn deref(&self)->&Self::Target{
-        self.0.as_ref().map_or(&EMPTY_MODEL_DELTA1705,|p|p.as_ref())
+    type Target = DurableModelDeltaFields;
+    fn deref(&self) -> &Self::Target {
+        self.0
+            .as_ref()
+            .map_or(&EMPTY_MODEL_DELTA1705, |p| p.as_ref())
     }
 }
 impl std::ops::DerefMut for DurableModelDelta {
-    fn deref_mut(&mut self)->&mut Self::Target{
-        self.0.get_or_insert_with(||cfmd_allocator::PayloadBox::new(DurableModelDeltaFields::default())).make_mut()
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.0
+            .get_or_insert_with(|| {
+                cfmd_allocator::PayloadBox::new(DurableModelDeltaFields::default())
+            })
+            .make_mut()
     }
 }
 impl PartialEq for DurableModelDelta {
-    fn eq(&self,other:&Self)->bool {
-        self.shares_owner1705(other)||std::ops::Deref::deref(self)==std::ops::Deref::deref(other)
+    fn eq(&self, other: &Self) -> bool {
+        self.shares_owner1705(other)
+            || std::ops::Deref::deref(self) == std::ops::Deref::deref(other)
     }
 }
 impl Eq for DurableModelDelta {}
 
 #[cfg(test)]
 #[test]
-fn cont1705_model_payload_clone_and_copy_on_write_keep_exact_durable_identity(){
-    let frozen=DurableModelDelta::from_parts(DurableModelDeltaFields{
+fn cont1705_model_payload_clone_and_copy_on_write_keep_exact_durable_identity() {
+    let frozen = DurableModelDelta::from_parts(DurableModelDeltaFields {
         lifecycle_entities_inserted: (1..=4096).map(EntityId::new).collect(),
         lifecycle_roots_inserted: (1..=4096).map(EntityId::new).collect(),
         ..Default::default()
     });
-    let independent=DurableModelDelta::from_parts((&*frozen).clone());
+    let independent = DurableModelDelta::from_parts((&*frozen).clone());
     assert!(!frozen.shares_owner1705(&independent));
-    assert_eq!(frozen,independent);
-    let mut shared=frozen.clone();
+    assert_eq!(frozen, independent);
+    let mut shared = frozen.clone();
     assert!(frozen.shares_owner1705(&shared));
-    let before=shared.lifecycle_entities_inserted.as_ptr();
-    assert_eq!(before,frozen.lifecycle_entities_inserted.as_ptr());
+    let before = shared.lifecycle_entities_inserted.as_ptr();
+    assert_eq!(before, frozen.lifecycle_entities_inserted.as_ptr());
     shared.lifecycle_roots_inserted.push(EntityId::new(4097));
-    assert_eq!(frozen,independent);
+    assert_eq!(frozen, independent);
     assert!(!frozen.shares_owner1705(&shared));
-    assert_ne!(frozen,shared);
-    assert_eq!(frozen.lifecycle_roots_inserted.len(),4096);
-    let mut empty=DurableModelDelta::default();
-    let _=empty.fields.as_mut_slice();
-    assert_eq!(empty,DurableModelDelta::default());
+    assert_ne!(frozen, shared);
+    assert_eq!(frozen.lifecycle_roots_inserted.len(), 4096);
+    let mut empty = DurableModelDelta::default();
+    let _ = empty.fields.as_mut_slice();
+    assert_eq!(empty, DurableModelDelta::default());
 }
 
 /// Reusable operation-local coordinates for exact model roundtrips.
 /// The caller selects the lifetime/domain; no model root or payload is retained.
 #[derive(Debug)]
-pub struct HistoricalModelRoundtripScratch1056<A: std::alloc::Allocator = cfmd_allocator::HistoryScratchAllocation> {
+pub struct HistoricalModelRoundtripScratch1056<
+    A: std::alloc::Allocator = cfmd_allocator::HistoryScratchAllocation,
+> {
     members: Vec<(EntityId, usize, bool), A>,
     carriers: Vec<(SemanticId, bool, usize), A>,
     edges: Vec<(EntityId, bool, usize), A>,
@@ -728,7 +862,9 @@ impl<A: std::alloc::Allocator + Copy> HistoricalModelRoundtripScratch1056<A> {
 }
 
 impl Default for HistoricalModelRoundtripScratch1056 {
-    fn default() -> Self { Self::new_in(cfmd_allocator::HistoryScratchAllocation) }
+    fn default() -> Self {
+        Self::new_in(cfmd_allocator::HistoryScratchAllocation)
+    }
 }
 
 /// Compare forward(reverse(after)) with after on one set coordinate. An
@@ -736,7 +872,8 @@ impl Default for HistoricalModelRoundtripScratch1056 {
 /// Otherwise only mentioned members can differ. Last writes win, including
 /// noncanonical duplicate/overlapping edits (same semantics as apply_to).
 fn model_set_roundtrip1056<'a, A: std::alloc::Allocator>(
-    before_count: Option<usize>, before_contains: impl Fn(EntityId) -> bool,
+    before_count: Option<usize>,
+    before_contains: impl Fn(EntityId) -> bool,
     patches: impl Iterator<Item = (bool, &'a [EntityId], &'a [EntityId])>,
     events: &mut Vec<(EntityId, usize, bool), A>,
 ) -> bool {
@@ -749,18 +886,30 @@ fn model_set_roundtrip1056<'a, A: std::alloc::Allocator>(
             reset = true;
         }
         present = target_present;
-        if !present { continue; }
-        for &entity in removed { events.push((entity, events.len(), false)); }
-        for &entity in inserted { events.push((entity, events.len(), true)); }
+        if !present {
+            continue;
+        }
+        for &entity in removed {
+            events.push((entity, events.len(), false));
+        }
+        for &entity in inserted {
+            events.push((entity, events.len(), true));
+        }
     }
-    if present != before_count.is_some() { return false; }
-    if !present { return true; }
+    if present != before_count.is_some() {
+        return false;
+    }
+    if !present {
+        return true;
+    }
     events.sort_unstable_by_key(|&(entity, sequence, _)| (entity, sequence));
     let mut restored = 0usize;
     for group in events.chunk_by(|a, b| a.0 == b.0) {
         let &(entity, _, final_present) = group.last().expect("nonempty group");
         let original = before_contains(entity);
-        if final_present != original { return false; }
+        if final_present != original {
+            return false;
+        }
         restored += usize::from(original);
     }
     // No unrelated original member may be lost by a whole-container reset.
@@ -768,20 +917,43 @@ fn model_set_roundtrip1056<'a, A: std::alloc::Allocator>(
 }
 
 fn model_map_roundtrip1056<K: Copy + Ord, P, A: std::alloc::Allocator>(
-    reverse: &[P], forward: &[P], key: impl Fn(&P) -> K,
+    reverse: &[P],
+    forward: &[P],
+    key: impl Fn(&P) -> K,
     parts: impl for<'a> Fn(&'a P) -> (bool, &'a [EntityId], &'a [EntityId]),
-    before_count: impl Fn(K) -> Option<usize>, before_contains: impl Fn(K, EntityId) -> bool,
+    before_count: impl Fn(K) -> Option<usize>,
+    before_contains: impl Fn(K, EntityId) -> bool,
     coordinates: &mut Vec<(K, bool, usize), A>,
     members: &mut Vec<(EntityId, usize, bool), A>,
 ) -> bool {
     coordinates.clear();
-    coordinates.extend(reverse.iter().enumerate().map(|(i, patch)| (key(patch), false, i)));
-    coordinates.extend(forward.iter().enumerate().map(|(i, patch)| (key(patch), true, i)));
+    coordinates.extend(
+        reverse
+            .iter()
+            .enumerate()
+            .map(|(i, patch)| (key(patch), false, i)),
+    );
+    coordinates.extend(
+        forward
+            .iter()
+            .enumerate()
+            .map(|(i, patch)| (key(patch), true, i)),
+    );
     coordinates.sort_unstable();
     coordinates.chunk_by(|a, b| a.0 == b.0).all(|group| {
         let coordinate = group[0].0;
-        model_set_roundtrip1056(before_count(coordinate), |entity| before_contains(coordinate, entity),
-            group.iter().map(|&(_, forward_patch, i)| parts(if forward_patch { &forward[i] } else { &reverse[i] })), members)
+        model_set_roundtrip1056(
+            before_count(coordinate),
+            |entity| before_contains(coordinate, entity),
+            group.iter().map(|&(_, forward_patch, i)| {
+                parts(if forward_patch {
+                    &forward[i]
+                } else {
+                    &reverse[i]
+                })
+            }),
+            members,
+        )
     })
 }
 
@@ -791,34 +963,114 @@ impl DurableModelDelta {
     /// as self and the forward delta as reverse, over the source endpoint.
     /// This does not authorize records or prove the canonical complement.
     pub fn certifies_reverse_roundtrip1056<A: std::alloc::Allocator>(
-        &self, reverse: &Self, after: kernel_model::ModelNonRelationView<'_>,
+        &self,
+        reverse: &Self,
+        after: kernel_model::ModelNonRelationView<'_>,
         scratch: &mut HistoricalModelRoundtripScratch1056<A>,
     ) -> bool {
-        if !model_map_roundtrip1056(&reverse.carriers, &self.carriers,
-            |p| p.carrier, |p| (p.target_present, &p.inserted, &p.removed),
+        if !model_map_roundtrip1056(
+            &reverse.carriers,
+            &self.carriers,
+            |p| p.carrier,
+            |p| (p.target_present, &p.inserted, &p.removed),
             |kind| after.carriers.get(&kind).map(|set| set.len()),
-            |kind, entity| after.carriers.get(&kind).is_some_and(|set| set.contains(&entity)),
-            &mut scratch.carriers, &mut scratch.members) { return false; }
-        if !model_map_roundtrip1056(&reverse.lifecycle_keeps_alive, &self.lifecycle_keeps_alive,
-            |p| p.parent, |p| (p.target_present, &p.inserted, &p.removed),
-            |parent| after.lifecycle.keeps_alive.get(&parent).map(|set| set.len()),
-            |parent, entity| after.lifecycle.keeps_alive.get(&parent).is_some_and(|set| set.contains(&entity)),
-            &mut scratch.edges, &mut scratch.members) { return false; }
-        if !model_set_roundtrip1056(Some(after.lifecycle.entities.len()), |entity| after.lifecycle.entities.contains(&entity),
-            [(true, reverse.lifecycle_entities_inserted.as_slice(), reverse.lifecycle_entities_removed.as_slice()),
-             (true, self.lifecycle_entities_inserted.as_slice(), self.lifecycle_entities_removed.as_slice())].into_iter(),
-            &mut scratch.members) { return false; }
-        if !model_set_roundtrip1056(Some(after.lifecycle.roots.len()), |entity| after.lifecycle.roots.contains(&entity),
-            [(true, reverse.lifecycle_roots_inserted.as_slice(), reverse.lifecycle_roots_removed.as_slice()),
-             (true, self.lifecycle_roots_inserted.as_slice(), self.lifecycle_roots_removed.as_slice())].into_iter(),
-            &mut scratch.members) { return false; }
+            |kind, entity| {
+                after
+                    .carriers
+                    .get(&kind)
+                    .is_some_and(|set| set.contains(&entity))
+            },
+            &mut scratch.carriers,
+            &mut scratch.members,
+        ) {
+            return false;
+        }
+        if !model_map_roundtrip1056(
+            &reverse.lifecycle_keeps_alive,
+            &self.lifecycle_keeps_alive,
+            |p| p.parent,
+            |p| (p.target_present, &p.inserted, &p.removed),
+            |parent| {
+                after
+                    .lifecycle
+                    .keeps_alive
+                    .get(&parent)
+                    .map(|set| set.len())
+            },
+            |parent, entity| {
+                after
+                    .lifecycle
+                    .keeps_alive
+                    .get(&parent)
+                    .is_some_and(|set| set.contains(&entity))
+            },
+            &mut scratch.edges,
+            &mut scratch.members,
+        ) {
+            return false;
+        }
+        if !model_set_roundtrip1056(
+            Some(after.lifecycle.entities.len()),
+            |entity| after.lifecycle.entities.contains(&entity),
+            [
+                (
+                    true,
+                    reverse.lifecycle_entities_inserted.as_slice(),
+                    reverse.lifecycle_entities_removed.as_slice(),
+                ),
+                (
+                    true,
+                    self.lifecycle_entities_inserted.as_slice(),
+                    self.lifecycle_entities_removed.as_slice(),
+                ),
+            ]
+            .into_iter(),
+            &mut scratch.members,
+        ) {
+            return false;
+        }
+        if !model_set_roundtrip1056(
+            Some(after.lifecycle.roots.len()),
+            |entity| after.lifecycle.roots.contains(&entity),
+            [
+                (
+                    true,
+                    reverse.lifecycle_roots_inserted.as_slice(),
+                    reverse.lifecycle_roots_removed.as_slice(),
+                ),
+                (
+                    true,
+                    self.lifecycle_roots_inserted.as_slice(),
+                    self.lifecycle_roots_removed.as_slice(),
+                ),
+            ]
+            .into_iter(),
+            &mut scratch.members,
+        ) {
+            return false;
+        }
         scratch.fields.clear();
-        scratch.fields.extend(reverse.fields.iter().enumerate().map(|(i, p)| ((p.field, p.owner), false, i)));
-        scratch.fields.extend(self.fields.iter().enumerate().map(|(i, p)| ((p.field, p.owner), true, i)));
+        scratch.fields.extend(
+            reverse
+                .fields
+                .iter()
+                .enumerate()
+                .map(|(i, p)| ((p.field, p.owner), false, i)),
+        );
+        scratch.fields.extend(
+            self.fields
+                .iter()
+                .enumerate()
+                .map(|(i, p)| ((p.field, p.owner), true, i)),
+        );
         scratch.fields.sort_unstable();
         scratch.fields.chunk_by(|a, b| a.0 == b.0).all(|group| {
             let &(coordinate, forward, i) = group.last().expect("nonempty group");
-            let patch = if forward { &self.fields[i] } else { &reverse.fields[i] };
+            let patch = if forward {
+                &self.fields[i]
+            } else {
+                &reverse.fields[i]
+            };
             patch.value.as_ref() == after.fields.get(&coordinate)
         })
     }
@@ -960,9 +1212,19 @@ impl DurableModelDelta {
                     _ => {}
                 },
             );
-            let (lifecycle_roots_inserted, lifecycle_roots_removed) = if source.lifecycle.roots.shares_root_with(&source.lifecycle.entities)
-                && target.lifecycle.roots.shares_root_with(&target.lifecycle.entities) {
-                (lifecycle_entities_inserted.clone(), lifecycle_entities_removed.clone())
+            let (lifecycle_roots_inserted, lifecycle_roots_removed) = if source
+                .lifecycle
+                .roots
+                .shares_root_with(&source.lifecycle.entities)
+                && target
+                    .lifecycle
+                    .roots
+                    .shares_root_with(&target.lifecycle.entities)
+            {
+                (
+                    lifecycle_entities_inserted.clone(),
+                    lifecycle_entities_removed.clone(),
+                )
             } else {
                 let mut inserted = Vec::new();
                 let mut removed = Vec::new();
@@ -1104,22 +1366,29 @@ impl DurableModelDelta {
     /// A canonical patch is strictly ordered and changes each coordinate once.
     #[must_use]
     pub fn certifies_canonical_pair1063(
-        &self, inverse: &Self, source: kernel_model::ModelNonRelationView<'_>,
+        &self,
+        inverse: &Self,
+        source: kernel_model::ModelNonRelationView<'_>,
     ) -> bool {
         let _phase = cfmd_allocator::AllocationPhase::start("model1063_canonical_pair");
         fn ordered<T: Ord>(values: &[T]) -> bool {
             values.windows(2).all(|p| p[0] < p[1])
         }
         fn members(
-            inserted: &[EntityId], removed: &[EntityId],
+            inserted: &[EntityId],
+            removed: &[EntityId],
             contains: impl Fn(&EntityId) -> bool,
         ) -> bool {
-            ordered(inserted) && ordered(removed)
+            ordered(inserted)
+                && ordered(removed)
                 && inserted.iter().all(|id| !contains(id))
                 && removed.iter().all(contains)
         }
         fn container(
-            before: Option<usize>, after: bool, inserted: &[EntityId], removed: &[EntityId],
+            before: Option<usize>,
+            after: bool,
+            inserted: &[EntityId],
+            removed: &[EntityId],
             contains: impl Fn(&EntityId) -> bool,
         ) -> bool {
             // Deleting a container must enumerate every old member; no hidden
@@ -1134,41 +1403,105 @@ impl DurableModelDelta {
             || self.lifecycle_entities_removed != inverse.lifecycle_entities_inserted
             || self.lifecycle_roots_inserted != inverse.lifecycle_roots_removed
             || self.lifecycle_roots_removed != inverse.lifecycle_roots_inserted
-            || !members(&self.lifecycle_entities_inserted, &self.lifecycle_entities_removed,
-                |id| source.lifecycle.entities.contains(id)) { return false; }
-        let same_root_edit = source.lifecycle.roots.shares_root_with(&source.lifecycle.entities)
+            || !members(
+                &self.lifecycle_entities_inserted,
+                &self.lifecycle_entities_removed,
+                |id| source.lifecycle.entities.contains(id),
+            )
+        {
+            return false;
+        }
+        let same_root_edit = source
+            .lifecycle
+            .roots
+            .shares_root_with(&source.lifecycle.entities)
             && self.lifecycle_roots_inserted == self.lifecycle_entities_inserted
             && self.lifecycle_roots_removed == self.lifecycle_entities_removed;
-        if !same_root_edit && !members(&self.lifecycle_roots_inserted, &self.lifecycle_roots_removed,
-                |id| source.lifecycle.roots.contains(id)) { return false; }
+        if !same_root_edit
+            && !members(
+                &self.lifecycle_roots_inserted,
+                &self.lifecycle_roots_removed,
+                |id| source.lifecycle.roots.contains(id),
+            )
+        {
+            return false;
+        }
         if self.carriers.len() != inverse.carriers.len()
-            || !self.carriers.windows(2).all(|p| p[0].carrier < p[1].carrier) { return false; }
+            || !self
+                .carriers
+                .windows(2)
+                .all(|p| p[0].carrier < p[1].carrier)
+        {
+            return false;
+        }
         for (f, r) in self.carriers.iter().zip(&inverse.carriers) {
             let before = source.carriers.get(&f.carrier);
-            let same_entity_edit = f.target_present && (!f.inserted.is_empty() || !f.removed.is_empty())
+            let same_entity_edit = f.target_present
+                && (!f.inserted.is_empty() || !f.removed.is_empty())
                 && before.is_some_and(|set| set.shares_root_with(&source.lifecycle.entities))
                 && f.inserted == self.lifecycle_entities_inserted
                 && f.removed == self.lifecycle_entities_removed;
-            if r.carrier != f.carrier || r.target_present != before.is_some()
-                || r.inserted != f.removed || r.removed != f.inserted
-                || (!same_entity_edit && !container(before.map(|s| s.len()), f.target_present, &f.inserted, &f.removed,
-                    |id| before.is_some_and(|s| s.contains(id)))) { return false; }
+            if r.carrier != f.carrier
+                || r.target_present != before.is_some()
+                || r.inserted != f.removed
+                || r.removed != f.inserted
+                || (!same_entity_edit
+                    && !container(
+                        before.map(|s| s.len()),
+                        f.target_present,
+                        &f.inserted,
+                        &f.removed,
+                        |id| before.is_some_and(|s| s.contains(id)),
+                    ))
+            {
+                return false;
+            }
         }
         if self.fields.len() != inverse.fields.len()
-            || !self.fields.windows(2).all(|p| (p[0].field, p[0].owner) < (p[1].field, p[1].owner)) { return false; }
+            || !self
+                .fields
+                .windows(2)
+                .all(|p| (p[0].field, p[0].owner) < (p[1].field, p[1].owner))
+        {
+            return false;
+        }
         for (f, r) in self.fields.iter().zip(&inverse.fields) {
             let before = source.fields.get(&(f.field, f.owner));
-            if (f.field, f.owner) != (r.field, r.owner) || f.value.as_ref() == before
-                || r.value.as_ref() != before { return false; }
+            if (f.field, f.owner) != (r.field, r.owner)
+                || f.value.as_ref() == before
+                || r.value.as_ref() != before
+            {
+                return false;
+            }
         }
         if self.lifecycle_keeps_alive.len() != inverse.lifecycle_keeps_alive.len()
-            || !self.lifecycle_keeps_alive.windows(2).all(|p| p[0].parent < p[1].parent) { return false; }
-        for (f, r) in self.lifecycle_keeps_alive.iter().zip(&inverse.lifecycle_keeps_alive) {
+            || !self
+                .lifecycle_keeps_alive
+                .windows(2)
+                .all(|p| p[0].parent < p[1].parent)
+        {
+            return false;
+        }
+        for (f, r) in self
+            .lifecycle_keeps_alive
+            .iter()
+            .zip(&inverse.lifecycle_keeps_alive)
+        {
             let before = source.lifecycle.keeps_alive.get(&f.parent);
-            if r.parent != f.parent || r.target_present != before.is_some()
-                || r.inserted != f.removed || r.removed != f.inserted
-                || !container(before.map(|s| s.len()), f.target_present, &f.inserted, &f.removed,
-                    |id| before.is_some_and(|s| s.contains(id))) { return false; }
+            if r.parent != f.parent
+                || r.target_present != before.is_some()
+                || r.inserted != f.removed
+                || r.removed != f.inserted
+                || !container(
+                    before.map(|s| s.len()),
+                    f.target_present,
+                    &f.inserted,
+                    &f.removed,
+                    |id| before.is_some_and(|s| s.contains(id)),
+                )
+            {
+                return false;
+            }
         }
         true
     }
@@ -1184,51 +1517,82 @@ impl DurableModelDelta {
     }
 
     pub fn apply_to_nonrelation_in1063<A: std::alloc::Allocator + Copy>(
-        &self, mut state: kernel_model::ModelNonRelationMut<'_>, allocator: A,
+        &self,
+        mut state: kernel_model::ModelNonRelationMut<'_>,
+        allocator: A,
     ) {
         let _phase = cfmd_allocator::AllocationPhase::start("model1063_apply");
         {
             let _phase = cfmd_allocator::AllocationPhase::start("model1063_membership");
-            let entity_changed = !self.lifecycle_entities_removed.is_empty() || !self.lifecycle_entities_inserted.is_empty();
-            let shares_entity_edit = |patch: &DurableCarrierPatch| patch.target_present
-                && patch.inserted == self.lifecycle_entities_inserted
-                && patch.removed == self.lifecycle_entities_removed;
-            let source_entities = (entity_changed && self.carriers.iter().any(|patch| shares_entity_edit(patch)
-                && state.carriers.get(&patch.carrier).map_or_else(|| state.lifecycle.entities.is_empty(),
-                    |members| members.shares_root_with(&state.lifecycle.entities))))
-                .then(|| state.lifecycle.entities.clone());
-            let root_changed = !self.lifecycle_roots_removed.is_empty() || !self.lifecycle_roots_inserted.is_empty();
-            if entity_changed && self.lifecycle_entities_inserted == self.lifecycle_roots_inserted
+            let entity_changed = !self.lifecycle_entities_removed.is_empty()
+                || !self.lifecycle_entities_inserted.is_empty();
+            let shares_entity_edit = |patch: &DurableCarrierPatch| {
+                patch.target_present
+                    && patch.inserted == self.lifecycle_entities_inserted
+                    && patch.removed == self.lifecycle_entities_removed
+            };
+            let source_entities = (entity_changed
+                && self.carriers.iter().any(|patch| {
+                    shares_entity_edit(patch)
+                        && state.carriers.get(&patch.carrier).map_or_else(
+                            || state.lifecycle.entities.is_empty(),
+                            |members| members.shares_root_with(&state.lifecycle.entities),
+                        )
+                }))
+            .then(|| state.lifecycle.entities.clone());
+            let root_changed = !self.lifecycle_roots_removed.is_empty()
+                || !self.lifecycle_roots_inserted.is_empty();
+            if entity_changed
+                && self.lifecycle_entities_inserted == self.lifecycle_roots_inserted
                 && self.lifecycle_entities_removed == self.lifecycle_roots_removed
-                && (state.lifecycle.entities.shares_root_with(&state.lifecycle.roots)
-                    || (state.lifecycle.keeps_alive.is_empty() && state.lifecycle.entities == state.lifecycle.roots))
+                && (state
+                    .lifecycle
+                    .entities
+                    .shares_root_with(&state.lifecycle.roots)
+                    || (state.lifecycle.keeps_alive.is_empty()
+                        && state.lifecycle.entities == state.lifecycle.roots))
             {
                 let _phase = cfmd_allocator::AllocationPhase::start("model1068_shared_lifecycle");
                 let lifecycle = &mut **state.lifecycle;
                 lifecycle.entities.apply_member_delta1063(
-                    &self.lifecycle_entities_inserted, &self.lifecycle_entities_removed);
+                    &self.lifecycle_entities_inserted,
+                    &self.lifecycle_entities_removed,
+                );
                 lifecycle.roots = lifecycle.entities.clone();
             } else {
                 if entity_changed {
                     state.lifecycle.entities.apply_member_delta1063(
-                        &self.lifecycle_entities_inserted, &self.lifecycle_entities_removed);
+                        &self.lifecycle_entities_inserted,
+                        &self.lifecycle_entities_removed,
+                    );
                 }
                 if root_changed {
                     state.lifecycle.roots.apply_member_delta1063(
-                        &self.lifecycle_roots_inserted, &self.lifecycle_roots_removed);
+                        &self.lifecycle_roots_inserted,
+                        &self.lifecycle_roots_removed,
+                    );
                 }
             }
             for patch in &self.carriers {
                 if patch.target_present {
                     let shared = source_entities.as_ref().is_some_and(|before| {
-                        shares_entity_edit(patch) && state.carriers.get(&patch.carrier)
-                            .map_or_else(|| before.is_empty(), |members| members.shares_root_with(before))
+                        shares_entity_edit(patch)
+                            && state.carriers.get(&patch.carrier).map_or_else(
+                                || before.is_empty(),
+                                |members| members.shares_root_with(before),
+                            )
                     });
                     if shared {
-                        let _phase = cfmd_allocator::AllocationPhase::start("model1068_shared_carrier");
-                        state.carriers.insert(patch.carrier, state.lifecycle.entities.clone());
+                        let _phase =
+                            cfmd_allocator::AllocationPhase::start("model1068_shared_carrier");
+                        state
+                            .carriers
+                            .insert(patch.carrier, state.lifecycle.entities.clone());
                     } else {
-                        state.carriers.entry(patch.carrier).or_default()
+                        state
+                            .carriers
+                            .entry(patch.carrier)
+                            .or_default()
                             .apply_member_delta1063(&patch.inserted, &patch.removed);
                     }
                 } else {
@@ -1240,8 +1604,15 @@ impl DurableModelDelta {
                     if let Some(children) = state.lifecycle.keeps_alive.get_mut(&patch.parent) {
                         children.apply_member_delta1063(&patch.inserted, &patch.removed);
                     } else {
-                        state.lifecycle.keeps_alive.insert(patch.parent, Default::default());
-                        state.lifecycle.keeps_alive.get_mut(&patch.parent).expect("inserted container")
+                        state
+                            .lifecycle
+                            .keeps_alive
+                            .insert(patch.parent, Default::default());
+                        state
+                            .lifecycle
+                            .keeps_alive
+                            .get_mut(&patch.parent)
+                            .expect("inserted container")
                             .apply_member_delta1063(&patch.inserted, &patch.removed);
                     }
                 } else {
@@ -1249,9 +1620,12 @@ impl DurableModelDelta {
                 }
             }
         }
-        state.fields.apply_canonical_writes_in1065(self.fields.iter().map(|patch| {
-            ((patch.field, patch.owner), patch.value.as_ref())
-        }), allocator);
+        state.fields.apply_canonical_writes_in1065(
+            self.fields
+                .iter()
+                .map(|patch| ((patch.field, patch.owner), patch.value.as_ref())),
+            allocator,
+        );
     }
 }
 
@@ -1290,20 +1664,35 @@ impl DurableRelationMutation {
     /// issuance, causal import and retired exact group retry identity.
     pub(crate) fn group_cascade1215(mutations: &[Self]) -> bool {
         mutations.iter().any(|m| !m.removed.is_empty())
-            && mutations.iter().all(|m| m.authorization.relation_write && m.object_field_writes.is_empty())
+            && mutations
+                .iter()
+                .all(|m| m.authorization.relation_write && m.object_field_writes.is_empty())
     }
 
     pub(crate) fn group_annotations1215(mutations: &[Self], delta: &DurableModelDelta) -> bool {
         if mutations.iter().any(|m| !m.object_field_writes.is_empty())
-            && delta.fields.windows(2).any(|p| (p[0].field,p[0].owner) >= (p[1].field,p[1].owner)) { return false; }
+            && delta
+                .fields
+                .windows(2)
+                .any(|p| (p[0].field, p[0].owner) >= (p[1].field, p[1].owner))
+        {
+            return false;
+        }
         let mut seen = std::collections::BTreeSet::new();
         mutations.iter().all(|m| {
-            (m.object_field_writes.is_empty() || (m.authorization.relation_write
-                && (!m.inserted.is_empty() || !m.removed.is_empty())))
-                && m.object_field_writes.windows(2).all(|w| (w[0].owner,w[0].field) < (w[1].owner,w[1].field))
+            (m.object_field_writes.is_empty()
+                || (m.authorization.relation_write
+                    && (!m.inserted.is_empty() || !m.removed.is_empty())))
+                && m.object_field_writes
+                    .windows(2)
+                    .all(|w| (w[0].owner, w[0].field) < (w[1].owner, w[1].field))
                 && m.object_field_writes.iter().all(|w| {
-                    seen.insert((w.field,w.owner)) && delta.fields.binary_search_by_key(&(w.field,w.owner), |p| (p.field,p.owner)).ok()
-                        .is_some_and(|i| delta.fields[i].value.as_ref() == Some(&w.value))
+                    seen.insert((w.field, w.owner))
+                        && delta
+                            .fields
+                            .binary_search_by_key(&(w.field, w.owner), |p| (p.field, p.owner))
+                            .ok()
+                            .is_some_and(|i| delta.fields[i].value.as_ref() == Some(&w.value))
                 })
         })
     }
@@ -1398,19 +1787,42 @@ impl DurableRevisionChange {
     /// projection without allocating a second projection of either endpoint.
     pub fn matches_causal_projection1069(&self, projected: &Self) -> bool {
         match (self, projected) {
-            (Self::RelationData { semantic_revision, carrier_effect: Some(carrier), .. },
-             Self::RelationData { semantic_revision: target_semantic, relation_mutations,
-                 carrier_effect: Some(target_carrier) }) => {
-                semantic_revision == target_semantic && relation_mutations.is_empty()
+            (
+                Self::RelationData {
+                    semantic_revision,
+                    carrier_effect: Some(carrier),
+                    ..
+                },
+                Self::RelationData {
+                    semantic_revision: target_semantic,
+                    relation_mutations,
+                    carrier_effect: Some(target_carrier),
+                },
+            ) => {
+                semantic_revision == target_semantic
+                    && relation_mutations.is_empty()
                     && carrier == target_carrier
             }
-            (Self::MixedRevision { semantic_revision, model_delta, model_complement,
-                 carrier_effect: Some(carrier), .. },
-             Self::MixedRevision { semantic_revision: target_semantic, relation_mutations,
-                 model_delta: target_delta, model_complement: target_complement,
-                 carrier_effect: Some(target_carrier) }) => {
-                semantic_revision == target_semantic && relation_mutations.is_empty()
-                    && model_delta == target_delta && model_complement == target_complement
+            (
+                Self::MixedRevision {
+                    semantic_revision,
+                    model_delta,
+                    model_complement,
+                    carrier_effect: Some(carrier),
+                    ..
+                },
+                Self::MixedRevision {
+                    semantic_revision: target_semantic,
+                    relation_mutations,
+                    model_delta: target_delta,
+                    model_complement: target_complement,
+                    carrier_effect: Some(target_carrier),
+                },
+            ) => {
+                semantic_revision == target_semantic
+                    && relation_mutations.is_empty()
+                    && model_delta == target_delta
+                    && model_complement == target_complement
                     && carrier == target_carrier
             }
             _ => self == projected,
@@ -1671,8 +2083,12 @@ impl<'a> From<&'a DurableClientIntent> for DurableClientIntentView<'a> {
                 target: encoded_target_revision,
                 materializations: materializations.as_deref(),
             },
-            DurableClientIntent::SchemaMigration { program, migration_complement } => {
-                Self::SchemaMigration { program, migration_complement: migration_complement.as_ref() }
+            DurableClientIntent::SchemaMigration {
+                program,
+                migration_complement,
+            } => Self::SchemaMigration {
+                program,
+                migration_complement: migration_complement.as_ref(),
             },
         }
     }
@@ -1735,9 +2151,14 @@ impl<'a> From<&'a DurableTransactionIntent> for DurableClientIntentView<'a> {
                 target: encoded_target_revision,
                 materializations: materializations.as_deref(),
             },
-            DurableTransactionIntent::SchemaMigration { program, migration_complement, .. } => {
-                Self::SchemaMigration { program, migration_complement: Some(migration_complement) }
-            }
+            DurableTransactionIntent::SchemaMigration {
+                program,
+                migration_complement,
+                ..
+            } => Self::SchemaMigration {
+                program,
+                migration_complement: Some(migration_complement),
+            },
         }
     }
 }
@@ -1770,7 +2191,9 @@ impl DurableCommittedIntentAuthority {
 impl PartialEq for DurableCommittedIntentAuthority {
     fn eq(&self, other: &Self) -> bool {
         let same_retired_identity = match (self, other) {
-            (Self::RetiredCarrierH0002(a), Self::RetiredCarrierH0002(b)) => a.identity == b.identity,
+            (Self::RetiredCarrierH0002(a), Self::RetiredCarrierH0002(b)) => {
+                a.identity == b.identity
+            }
             (Self::RetiredCarrierH0002(_), _) | (_, Self::RetiredCarrierH0002(_)) => false,
             _ => true,
         };
@@ -1783,7 +2206,7 @@ impl Eq for DurableCommittedIntentAuthority {}
 pub struct DurableCommittedTransaction {
     pub target_revision: RevisionId,
     pub intent: DurableCommittedIntentAuthority,
-    native_cohort_retry_identity1162: Result<Option<[u8;32]>,CodecError>,
+    native_cohort_retry_identity1162: Result<Option<[u8; 32]>, CodecError>,
     atomic_group_retry1213: Option<(crate::DurableAtomicGroup1213, RevisionId)>,
     guarded_group_retry1219: Option<Arc<DurableGroupObservationIdentity1219>>,
 }
@@ -1795,8 +2218,14 @@ impl DurableCommittedTransaction {
         intent: &DurableTransactionIntent,
     ) -> Self {
         Self::from_client_intent(target_revision, intent.client_intent_owned())
-            .with_native_cohort_retry_identity1162(crate::metadata::native_cohort_retry_identity1162(intent.relational_causal_observations()))
-            .with_guarded_group_retry1219(DurableGroupObservationIdentity1219::from_intent(intent).map(Arc::new))
+            .with_native_cohort_retry_identity1162(
+                crate::metadata::native_cohort_retry_identity1162(
+                    intent.relational_causal_observations(),
+                ),
+            )
+            .with_guarded_group_retry1219(
+                DurableGroupObservationIdentity1219::from_intent(intent).map(Arc::new),
+            )
     }
 
     #[must_use]
@@ -1814,9 +2243,16 @@ impl DurableCommittedTransaction {
     pub fn from_effect(effect: Arc<super::causal::DurableRevisionEffectRecord>) -> Self {
         Self {
             target_revision: effect.target_revision,
-            native_cohort_retry_identity1162: crate::metadata::native_cohort_retry_identity1162(effect.intent.relational_causal_observations()),
-            atomic_group_retry1213: effect.atomic_group1213.map(|group| (group, effect.source_revision)),
-            guarded_group_retry1219: DurableGroupObservationIdentity1219::from_intent(&effect.intent).map(Arc::new),
+            native_cohort_retry_identity1162: crate::metadata::native_cohort_retry_identity1162(
+                effect.intent.relational_causal_observations(),
+            ),
+            atomic_group_retry1213: effect
+                .atomic_group1213
+                .map(|group| (group, effect.source_revision)),
+            guarded_group_retry1219: DurableGroupObservationIdentity1219::from_intent(
+                &effect.intent,
+            )
+            .map(Arc::new),
             intent: DurableCommittedIntentAuthority::Effect(effect),
         }
     }
@@ -1834,15 +2270,19 @@ impl DurableCommittedTransaction {
     pub(crate) fn shared_effect(&self) -> Option<&Arc<super::causal::DurableRevisionEffectRecord>> {
         match &self.intent {
             DurableCommittedIntentAuthority::Effect(effect) => Some(effect),
-            DurableCommittedIntentAuthority::Sealed(_) | DurableCommittedIntentAuthority::RetiredCarrierH0002(_) => None,
+            DurableCommittedIntentAuthority::Sealed(_)
+            | DurableCommittedIntentAuthority::RetiredCarrierH0002(_) => None,
         }
     }
 
-    pub(crate) fn native_cohort_retry_identity1162(&self) -> Result<Option<[u8;32]>,CodecError> {
+    pub(crate) fn native_cohort_retry_identity1162(&self) -> Result<Option<[u8; 32]>, CodecError> {
         self.native_cohort_retry_identity1162
     }
 
-    pub(crate) fn with_native_cohort_retry_identity1162(mut self, identity: Result<Option<[u8;32]>,CodecError>) -> Self {
+    pub(crate) fn with_native_cohort_retry_identity1162(
+        mut self,
+        identity: Result<Option<[u8; 32]>, CodecError>,
+    ) -> Self {
         self.native_cohort_retry_identity1162 = identity;
         self
     }
@@ -1851,7 +2291,10 @@ impl DurableCommittedTransaction {
         self.atomic_group_retry1213
     }
 
-    pub(crate) fn with_atomic_group_retry1213(mut self, identity: Option<(crate::DurableAtomicGroup1213, RevisionId)>) -> Self {
+    pub(crate) fn with_atomic_group_retry1213(
+        mut self,
+        identity: Option<(crate::DurableAtomicGroup1213, RevisionId)>,
+    ) -> Self {
         self.atomic_group_retry1213 = identity;
         self
     }
@@ -1860,37 +2303,94 @@ impl DurableCommittedTransaction {
         self.guarded_group_retry1219.as_deref()
     }
 
-    pub(crate) fn with_guarded_group_retry1219(mut self, identity: Option<Arc<DurableGroupObservationIdentity1219>>) -> Self {
+    pub(crate) fn with_guarded_group_retry1219(
+        mut self,
+        identity: Option<Arc<DurableGroupObservationIdentity1219>>,
+    ) -> Self {
         self.guarded_group_retry1219 = identity;
         self
     }
 
-    pub(crate) fn validate_atomic_group_retry1213(&self, tx: ClientTransactionId) -> Result<(), &'static str> {
-        let guarded = self.client_guard_digest().is_some_and(ClientIntentGuardDigest::is_atomic_group_guarded1219);
-        if guarded != self.guarded_group_retry1219.is_some() || (guarded && self.atomic_group_retry1213.is_none()) {
+    pub(crate) fn validate_atomic_group_retry1213(
+        &self,
+        tx: ClientTransactionId,
+    ) -> Result<(), &'static str> {
+        let guarded = self
+            .client_guard_digest()
+            .is_some_and(ClientIntentGuardDigest::is_atomic_group_guarded1219);
+        if guarded != self.guarded_group_retry1219.is_some()
+            || (guarded && self.atomic_group_retry1213.is_none())
+        {
             return Err("guarded group retry lacks exact observation identity");
         }
         if let Some((group, source)) = self.atomic_group_retry1213 {
             group.validate(tx, source, self.target_revision)?;
-            if self.guarded_group_retry1219().is_some_and(|identity| identity.source() != source) {
+            if self
+                .guarded_group_retry1219()
+                .is_some_and(|identity| identity.source() != source)
+            {
                 return Err("guarded group retry belongs to another prefix");
             }
             let plain = match self.borrowed_client_intent() {
-                DurableClientIntentView::RelationData { guard, retention805: None, mutations, .. }
-                    if guard.is_none() || guard == Some(ClientIntentGuardDigest::atomic_group_guarded1219()) =>
-                    !mutations.is_empty() && mutations.iter().all(|m| m.object_field_writes.is_empty()),
-                DurableClientIntentView::RelationData { guard: Some(guard), retention805: None, mutations, .. }
-                    if guard.group_historical1217().is_some_and(|(_,target)|target<=source) =>
-                    !mutations.is_empty() && mutations.iter().all(|m| m.object_field_writes.is_empty() && m.authorization == DurableRelationAuthorization::default()),
-                DurableClientIntentView::MixedRevision { guard, delta, mutations, .. }
-                    if guard.is_none() || guard == Some(ClientIntentGuardDigest::atomic_group_guarded1219()) =>
-                    !delta.is_empty() && DurableRelationMutation::group_annotations1215(mutations, delta),
-                DurableClientIntentView::MixedRevision { guard: Some(guard), delta, mutations, .. }
-                    if guard.group_historical1217().is_some_and(|(_,target)|target<=source) =>
-                    !delta.is_empty() && mutations.iter().all(|m| m.object_field_writes.is_empty() && m.authorization == DurableRelationAuthorization::default()),
-                DurableClientIntentView::MixedRevision { guard: Some(guard), mutations, .. }
-                    if guard.is_atomic_group_cascade1215() =>
-                    DurableRelationMutation::group_cascade1215(mutations),
+                DurableClientIntentView::RelationData {
+                    guard,
+                    retention805: None,
+                    mutations,
+                    ..
+                } if guard.is_none()
+                    || guard == Some(ClientIntentGuardDigest::atomic_group_guarded1219()) =>
+                {
+                    !mutations.is_empty()
+                        && mutations.iter().all(|m| m.object_field_writes.is_empty())
+                }
+                DurableClientIntentView::RelationData {
+                    guard: Some(guard),
+                    retention805: None,
+                    mutations,
+                    ..
+                } if guard
+                    .group_historical1217()
+                    .is_some_and(|(_, target)| target <= source) =>
+                {
+                    !mutations.is_empty()
+                        && mutations.iter().all(|m| {
+                            m.object_field_writes.is_empty()
+                                && m.authorization == DurableRelationAuthorization::default()
+                        })
+                }
+                DurableClientIntentView::MixedRevision {
+                    guard,
+                    delta,
+                    mutations,
+                    ..
+                } if guard.is_none()
+                    || guard == Some(ClientIntentGuardDigest::atomic_group_guarded1219()) =>
+                {
+                    !delta.is_empty()
+                        && DurableRelationMutation::group_annotations1215(mutations, delta)
+                }
+                DurableClientIntentView::MixedRevision {
+                    guard: Some(guard),
+                    delta,
+                    mutations,
+                    ..
+                } if guard
+                    .group_historical1217()
+                    .is_some_and(|(_, target)| target <= source) =>
+                {
+                    !delta.is_empty()
+                        && mutations.iter().all(|m| {
+                            m.object_field_writes.is_empty()
+                                && m.authorization == DurableRelationAuthorization::default()
+                        })
+                }
+                DurableClientIntentView::MixedRevision {
+                    guard: Some(guard),
+                    mutations,
+                    ..
+                } if guard.is_atomic_group_cascade1215() => {
+                    DurableRelationMutation::group_cascade1215(mutations)
+                }
                 _ => false,
             };
             if !plain || (!guarded && self.native_cohort_retry_identity1162 != Ok(None)) {
@@ -1903,11 +2403,25 @@ impl DurableCommittedTransaction {
     /// Bind exact original observations even after causal retirement. The
     /// compact canonical digest is retry identity only, not a replay proof.
     #[must_use]
-    pub fn matches_native_cohort_retry1162(&self, requested: &[DurableRelationalCausalObservation]) -> bool {
-        let (Ok(saved),Ok(proposed)) = (self.native_cohort_retry_identity1162(),crate::metadata::native_cohort_retry_identity1162(requested)) else { return false; };
-        if saved != proposed { return false; }
-        if saved.is_none() { return true; }
-        let Some(effect) = self.shared_effect() else { return true; };
+    pub fn matches_native_cohort_retry1162(
+        &self,
+        requested: &[DurableRelationalCausalObservation],
+    ) -> bool {
+        let (Ok(saved), Ok(proposed)) = (
+            self.native_cohort_retry_identity1162(),
+            crate::metadata::native_cohort_retry_identity1162(requested),
+        ) else {
+            return false;
+        };
+        if saved != proposed {
+            return false;
+        }
+        if saved.is_none() {
+            return true;
+        }
+        let Some(effect) = self.shared_effect() else {
+            return true;
+        };
         let mut ordered = requested.to_vec();
         ordered.sort_by_key(|item| item.observation_id);
         effect.intent.relational_causal_observations() == ordered.as_slice()
@@ -1922,21 +2436,47 @@ impl DurableCommittedTransaction {
     }
 
     pub(crate) fn retire_effect_h0002(&self) -> Result<Self, CodecError> {
-        let Some(effect) = self.shared_effect() else { return Ok(self.clone()); };
+        let Some(effect) = self.shared_effect() else {
+            return Ok(self.clone());
+        };
         let intent = self.client_intent_owned();
-        if let DurableRevisionChange::RelationData { carrier_effect: Some(carrier), .. } = &effect.change {
-            return Ok(Self::from_retired_carrier_h0002(self.target_revision, intent, [
-                crate::metadata::carrier_retry_digest_h0002(carrier, false)?,
-                crate::metadata::carrier_retry_digest_h0002(carrier, true)?,
-            ]).with_native_cohort_retry_identity1162(self.native_cohort_retry_identity1162).with_atomic_group_retry1213(self.atomic_group_retry1213).with_guarded_group_retry1219(self.guarded_group_retry1219.clone()));
+        if let DurableRevisionChange::RelationData {
+            carrier_effect: Some(carrier),
+            ..
+        } = &effect.change
+        {
+            return Ok(Self::from_retired_carrier_h0002(
+                self.target_revision,
+                intent,
+                [
+                    crate::metadata::carrier_retry_digest_h0002(carrier, false)?,
+                    crate::metadata::carrier_retry_digest_h0002(carrier, true)?,
+                ],
+            )
+            .with_native_cohort_retry_identity1162(self.native_cohort_retry_identity1162)
+            .with_atomic_group_retry1213(self.atomic_group_retry1213)
+            .with_guarded_group_retry1219(self.guarded_group_retry1219.clone()));
         }
-        Ok(Self::from_client_intent(self.target_revision, intent).with_native_cohort_retry_identity1162(self.native_cohort_retry_identity1162).with_atomic_group_retry1213(self.atomic_group_retry1213).with_guarded_group_retry1219(self.guarded_group_retry1219.clone()))
+        Ok(Self::from_client_intent(self.target_revision, intent)
+            .with_native_cohort_retry_identity1162(self.native_cohort_retry_identity1162)
+            .with_atomic_group_retry1213(self.atomic_group_retry1213)
+            .with_guarded_group_retry1219(self.guarded_group_retry1219.clone()))
     }
 
-    pub(crate) fn from_retired_carrier_h0002(target_revision: RevisionId, intent: DurableClientIntent,
-        identity: [[u8; 32]; 2]) -> Self {
-        Self { target_revision, intent: DurableCommittedIntentAuthority::RetiredCarrierH0002(
-            Arc::new(RetiredCarrierIntentH0002 { intent, identity })), native_cohort_retry_identity1162: Ok(None), atomic_group_retry1213: None, guarded_group_retry1219: None }
+    pub(crate) fn from_retired_carrier_h0002(
+        target_revision: RevisionId,
+        intent: DurableClientIntent,
+        identity: [[u8; 32]; 2],
+    ) -> Self {
+        Self {
+            target_revision,
+            intent: DurableCommittedIntentAuthority::RetiredCarrierH0002(Arc::new(
+                RetiredCarrierIntentH0002 { intent, identity },
+            )),
+            native_cohort_retry_identity1162: Ok(None),
+            atomic_group_retry1213: None,
+            guarded_group_retry1219: None,
+        }
     }
 
     pub(crate) fn retired_carrier_identity_h0002(&self) -> Option<[[u8; 32]; 2]> {
@@ -1949,12 +2489,19 @@ impl DurableCommittedTransaction {
     /// Only the committed retry ledger may admit an exact finite retry once
     /// its original causal record is legally retired. This is not live effect
     /// or inverse authority. The digest assumes SHA-256 collision resistance.
-    pub fn matches_retired_carrier_h0002(&self, submitted: &kernel_semantics::CarrierCommitEffect,
-        guard: ClientIntentGuardDigest) -> bool {
-        let Some(identity) = self.retired_carrier_identity_h0002() else { return false; };
+    pub fn matches_retired_carrier_h0002(
+        &self,
+        submitted: &kernel_semantics::CarrierCommitEffect,
+        guard: ClientIntentGuardDigest,
+    ) -> bool {
+        let Some(identity) = self.retired_carrier_identity_h0002() else {
+            return false;
+        };
         let include_order = !submitted.delete_order1110().is_empty();
         self.target_revision == submitted.target_revision()
-            && self.client_guard_digest().is_none_or(|saved| saved == guard)
+            && self
+                .client_guard_digest()
+                .is_none_or(|saved| saved == guard)
             && crate::metadata::carrier_retry_digest_h0002(submitted, include_order)
                 .is_ok_and(|digest| digest == identity[usize::from(include_order)])
     }
@@ -1962,7 +2509,8 @@ impl DurableCommittedTransaction {
     #[must_use]
     pub fn same_client_intent(&self, requested: &DurableTransactionIntent) -> bool {
         self.borrowed_client_intent() == DurableClientIntentView::from(requested)
-            && self.guarded_group_retry1219() == DurableGroupObservationIdentity1219::from_intent(requested).as_ref()
+            && self.guarded_group_retry1219()
+                == DurableGroupObservationIdentity1219::from_intent(requested).as_ref()
             && self.matches_native_cohort_retry1162(requested.relational_causal_observations())
     }
 
@@ -2100,7 +2648,11 @@ impl DurableTransactionIntent {
                 encoded_target_revision: encoded_target_revision.clone(),
                 materializations: materializations.clone(),
             },
-            Self::SchemaMigration { program, migration_complement, .. } => DurableClientIntent::SchemaMigration {
+            Self::SchemaMigration {
+                program,
+                migration_complement,
+                ..
+            } => DurableClientIntent::SchemaMigration {
                 program: program.clone(),
                 migration_complement: Some(migration_complement.clone()),
             },
@@ -2586,7 +3138,7 @@ impl DurableTransactionIntent {
             target_revision,
             program,
             migration_complement,
-            semantic_modules:Arc::new(semantic_modules),
+            semantic_modules: Arc::new(semantic_modules),
         })
     }
 
@@ -2664,7 +3216,10 @@ fn cont1050_unguarded_plan_retry_identity_is_exact_and_bounded() {
     let mut forged = current;
     forged.0[31] ^= 1;
     assert!(!is_native_unguarded_plan_guard1050(forged, source));
-    assert!(!is_native_unguarded_plan_guard1050(ClientIntentGuardDigest::canonical(b"unrelated"), source));
+    assert!(!is_native_unguarded_plan_guard1050(
+        ClientIntentGuardDigest::canonical(b"unrelated"),
+        source
+    ));
 }
 
 #[cfg(test)]
@@ -2679,26 +3234,43 @@ mod cont1056_sparse_model_roundtrip_tests {
     }
 
     fn entities(seed: &mut u64) -> Vec<EntityId> {
-        (0..next(seed, 5)).map(|_| EntityId::new(next(seed, 5) as u128)).collect()
+        (0..next(seed, 5))
+            .map(|_| EntityId::new(next(seed, 5) as u128))
+            .collect()
     }
 
     fn patch(seed: &mut u64) -> DurableModelDelta {
-        let carriers = (0..next(seed, 4)).map(|_| DurableCarrierPatch {
-            carrier: SemanticId::new(next(seed, 3) as u128), target_present: next(seed, 2) == 1,
-            inserted: (entities(seed)).into(), removed: (entities(seed)).into(),
-        }).collect();
-        let fields = (0..next(seed, 5)).map(|_| DurableFieldPatch {
-            field: SemanticId::new(next(seed, 3) as u128), owner: EntityId::new(next(seed, 5) as u128),
-            value: (next(seed, 2) == 1).then(|| Value::I64(next(seed, 3) as i64)),
-        }).collect();
-        let lifecycle_keeps_alive = (0..next(seed, 4)).map(|_| DurableKeepsAlivePatch {
-            parent: EntityId::new(next(seed, 5) as u128), target_present: next(seed, 2) == 1,
-            inserted: entities(seed), removed: entities(seed),
-        }).collect();
+        let carriers = (0..next(seed, 4))
+            .map(|_| DurableCarrierPatch {
+                carrier: SemanticId::new(next(seed, 3) as u128),
+                target_present: next(seed, 2) == 1,
+                inserted: (entities(seed)).into(),
+                removed: (entities(seed)).into(),
+            })
+            .collect();
+        let fields = (0..next(seed, 5))
+            .map(|_| DurableFieldPatch {
+                field: SemanticId::new(next(seed, 3) as u128),
+                owner: EntityId::new(next(seed, 5) as u128),
+                value: (next(seed, 2) == 1).then(|| Value::I64(next(seed, 3) as i64)),
+            })
+            .collect();
+        let lifecycle_keeps_alive = (0..next(seed, 4))
+            .map(|_| DurableKeepsAlivePatch {
+                parent: EntityId::new(next(seed, 5) as u128),
+                target_present: next(seed, 2) == 1,
+                inserted: entities(seed),
+                removed: entities(seed),
+            })
+            .collect();
         DurableModelDelta::from_parts(crate::DurableModelDeltaFields {
-            carriers, fields, lifecycle_keeps_alive,
-            lifecycle_entities_inserted: (entities(seed)).into(), lifecycle_entities_removed: (entities(seed)).into(),
-            lifecycle_roots_inserted: (entities(seed)).into(), lifecycle_roots_removed: (entities(seed)).into(),
+            carriers,
+            fields,
+            lifecycle_keeps_alive,
+            lifecycle_entities_inserted: (entities(seed)).into(),
+            lifecycle_entities_removed: (entities(seed)).into(),
+            lifecycle_roots_inserted: (entities(seed)).into(),
+            lifecycle_roots_removed: (entities(seed)).into(),
         })
     }
 
@@ -2711,32 +3283,60 @@ mod cont1056_sparse_model_roundtrip_tests {
             let mut source = DatabaseState::default();
             let initial = entities(&mut rng);
             source.lifecycle.entities.extend(initial.iter().copied());
-            if i % 3 == 0 { source.lifecycle.roots.extend(entities(&mut rng)); }
-            else { source.lifecycle.roots.extend(initial.iter().copied()); }
+            if i % 3 == 0 {
+                source.lifecycle.roots.extend(entities(&mut rng));
+            } else {
+                source.lifecycle.roots.extend(initial.iter().copied());
+            }
             let original = source.clone();
             let mut d = patch(&mut rng);
             if i % 2 == 0 {
                 d.lifecycle_roots_inserted = d.lifecycle_entities_inserted.clone();
                 d.lifecycle_roots_removed = d.lifecycle_entities_removed.clone();
             }
-            let mut expected_entities: BTreeSet<_> = source.lifecycle.entities.iter().copied().collect();
+            let mut expected_entities: BTreeSet<_> =
+                source.lifecycle.entities.iter().copied().collect();
             let mut expected_roots: BTreeSet<_> = source.lifecycle.roots.iter().copied().collect();
-            for e in &d.lifecycle_entities_removed { expected_entities.remove(e); }
+            for e in &d.lifecycle_entities_removed {
+                expected_entities.remove(e);
+            }
             expected_entities.extend(d.lifecycle_entities_inserted.iter().copied());
-            for e in &d.lifecycle_roots_removed { expected_roots.remove(e); }
+            for e in &d.lifecycle_roots_removed {
+                expected_roots.remove(e);
+            }
             expected_roots.extend(d.lifecycle_roots_inserted.iter().copied());
             let should_share = source.lifecycle.entities == source.lifecycle.roots
                 && d.lifecycle_entities_inserted == d.lifecycle_roots_inserted
                 && d.lifecycle_entities_removed == d.lifecycle_roots_removed
-                && (!d.lifecycle_entities_inserted.is_empty() || !d.lifecycle_entities_removed.is_empty());
+                && (!d.lifecycle_entities_inserted.is_empty()
+                    || !d.lifecycle_entities_removed.is_empty());
             d.apply_to(&mut source);
-            assert!(source.lifecycle.entities.iter().copied().eq(expected_entities));
+            assert!(
+                source
+                    .lifecycle
+                    .entities
+                    .iter()
+                    .copied()
+                    .eq(expected_entities)
+            );
             assert!(source.lifecycle.roots.iter().copied().eq(expected_roots));
             if should_share {
-                assert!(source.lifecycle.entities.shares_root_with(&source.lifecycle.roots));
+                assert!(
+                    source
+                        .lifecycle
+                        .entities
+                        .shares_root_with(&source.lifecycle.roots)
+                );
                 shared_cases += 1;
             }
-            assert!(original.lifecycle.entities.iter().copied().eq(initial.iter().copied().collect::<BTreeSet<_>>()));
+            assert!(
+                original
+                    .lifecycle
+                    .entities
+                    .iter()
+                    .copied()
+                    .eq(initial.iter().copied().collect::<BTreeSet<_>>())
+            );
         }
         assert!(shared_cases > 500);
     }
@@ -2751,31 +3351,73 @@ mod cont1056_sparse_model_roundtrip_tests {
             let mut source = DatabaseState::default();
             source.lifecycle.entities.extend(entities(&mut rng));
             source.lifecycle.roots = source.lifecycle.entities.clone();
-            if i % 3 != 0 { source.model.carriers.insert(kind, source.lifecycle.entities.clone()); }
-            source.model.carriers.insert(other, entities(&mut rng).into_iter().collect());
+            if i % 3 != 0 {
+                source
+                    .model
+                    .carriers
+                    .insert(kind, source.lifecycle.entities.clone());
+            }
+            source
+                .model
+                .carriers
+                .insert(other, entities(&mut rng).into_iter().collect());
             let old = source.clone();
             let mut d = patch(&mut rng);
             d.carriers.clear();
-            let members=(d.lifecycle_entities_inserted.clone(),d.lifecycle_entities_removed.clone());
-            d.carriers.push(DurableCarrierPatch { carrier: kind, target_present: true,
-                inserted: (members.0).into(), removed: (members.1).into()});
-            if i % 3 == 0 { d.carriers.push(DurableCarrierPatch { carrier: kind, target_present: false,
-                inserted: (Vec::new()).into(), removed: (Vec::new()).into()}); }
-            if i % 5 == 0 { d.carriers.push(DurableCarrierPatch { carrier: kind, target_present: true,
-                inserted: (entities(&mut rng)).into(), removed: (entities(&mut rng)).into()}); }
-            if i % 7 == 0 {
-                let members=(d.lifecycle_entities_inserted.clone(),d.lifecycle_entities_removed.clone());
-                d.carriers.push(DurableCarrierPatch { carrier: other, target_present: true,
-                    inserted: (members.0).into(), removed: (members.1).into()});
+            let members = (
+                d.lifecycle_entities_inserted.clone(),
+                d.lifecycle_entities_removed.clone(),
+            );
+            d.carriers.push(DurableCarrierPatch {
+                carrier: kind,
+                target_present: true,
+                inserted: (members.0).into(),
+                removed: (members.1).into(),
+            });
+            if i % 3 == 0 {
+                d.carriers.push(DurableCarrierPatch {
+                    carrier: kind,
+                    target_present: false,
+                    inserted: (Vec::new()).into(),
+                    removed: (Vec::new()).into(),
+                });
             }
-            let mut expected: BTreeMap<_, BTreeSet<_>> = old.model.carriers.iter()
-                .map(|(&k, v)| (k, v.iter().copied().collect())).collect();
+            if i % 5 == 0 {
+                d.carriers.push(DurableCarrierPatch {
+                    carrier: kind,
+                    target_present: true,
+                    inserted: (entities(&mut rng)).into(),
+                    removed: (entities(&mut rng)).into(),
+                });
+            }
+            if i % 7 == 0 {
+                let members = (
+                    d.lifecycle_entities_inserted.clone(),
+                    d.lifecycle_entities_removed.clone(),
+                );
+                d.carriers.push(DurableCarrierPatch {
+                    carrier: other,
+                    target_present: true,
+                    inserted: (members.0).into(),
+                    removed: (members.1).into(),
+                });
+            }
+            let mut expected: BTreeMap<_, BTreeSet<_>> = old
+                .model
+                .carriers
+                .iter()
+                .map(|(&k, v)| (k, v.iter().copied().collect()))
+                .collect();
             for p in &d.carriers {
                 if p.target_present {
                     let set = expected.entry(p.carrier).or_default();
-                    for id in &p.removed { set.remove(id); }
+                    for id in &p.removed {
+                        set.remove(id);
+                    }
                     set.extend(p.inserted.iter().copied());
-                } else { expected.remove(&p.carrier); }
+                } else {
+                    expected.remove(&p.carrier);
+                }
             }
             d.apply_to(&mut source);
             assert_eq!(source.model.carriers.len(), expected.len());
@@ -2786,7 +3428,12 @@ mod cont1056_sparse_model_roundtrip_tests {
                 assert!(source.model.carriers[&kind].shares_root_with(&source.lifecycle.entities));
                 shared += 1;
             }
-            assert!(old.model.carriers.get(&kind).is_none_or(|v| v.shares_root_with(&old.lifecycle.entities)));
+            assert!(
+                old.model
+                    .carriers
+                    .get(&kind)
+                    .is_none_or(|v| v.shares_root_with(&old.lifecycle.entities))
+            );
         }
         assert!(shared > 1000);
     }
@@ -2795,32 +3442,52 @@ mod cont1056_sparse_model_roundtrip_tests {
     fn cont1068_shared_membership_certificate_rejects_forged_pairs() {
         use std::collections::BTreeSet;
         let kind = SemanticId::new(106803);
-        let set = |mask: usize| (0..4).filter(|i| mask & (1 << i) != 0)
-            .map(|i| EntityId::new(i as u128 + 1)).collect::<BTreeSet<_>>();
+        let set = |mask: usize| {
+            (0..4)
+                .filter(|i| mask & (1 << i) != 0)
+                .map(|i| EntityId::new(i as u128 + 1))
+                .collect::<BTreeSet<_>>()
+        };
         for before in 0..16 {
             let mut source = DatabaseState::default();
             source.lifecycle.entities.extend(set(before));
             source.lifecycle.roots = source.lifecycle.entities.clone();
-            source.model.carriers.insert(kind, source.lifecycle.entities.clone());
+            source
+                .model
+                .carriers
+                .insert(kind, source.lifecycle.entities.clone());
             for after in 0..16 {
                 let old = set(before);
                 let new = set(after);
                 let inserted: Vec<_> = new.difference(&old).copied().collect();
                 let removed: Vec<_> = old.difference(&new).copied().collect();
                 let mut forward = DurableModelDelta::from_parts(crate::DurableModelDeltaFields {
-                    lifecycle_entities_inserted: (inserted.clone()).into(), lifecycle_entities_removed: (removed.clone()).into(),
-                    lifecycle_roots_inserted: (inserted.clone()).into(), lifecycle_roots_removed: (removed.clone()).into(),
+                    lifecycle_entities_inserted: (inserted.clone()).into(),
+                    lifecycle_entities_removed: (removed.clone()).into(),
+                    lifecycle_roots_inserted: (inserted.clone()).into(),
+                    lifecycle_roots_removed: (removed.clone()).into(),
                     ..Default::default()
                 });
                 if before != after {
-                    forward.carriers.push(DurableCarrierPatch { carrier: kind, target_present: true,
-                        inserted: inserted.into(), removed: removed.into()});
+                    forward.carriers.push(DurableCarrierPatch {
+                        carrier: kind,
+                        target_present: true,
+                        inserted: inserted.into(),
+                        removed: removed.into(),
+                    });
                 }
                 let inverse = forward.complement_from_source(&source);
                 assert!(forward.certifies_canonical_pair1063(&inverse, source.non_relation_view()));
                 let mut target = source.clone();
                 forward.apply_to(&mut target);
-                assert!(target.lifecycle.entities.iter().copied().eq(new.iter().copied()));
+                assert!(
+                    target
+                        .lifecycle
+                        .entities
+                        .iter()
+                        .copied()
+                        .eq(new.iter().copied())
+                );
                 assert_eq!(DurableModelDelta::between(&source, &target), forward);
                 let mut forged = inverse.clone();
                 forged.lifecycle_roots_inserted.push(EntityId::new(99));
@@ -2830,14 +3497,23 @@ mod cont1056_sparse_model_roundtrip_tests {
                 forged.lifecycle_entities_inserted.push(EntityId::new(99));
                 forged.lifecycle_roots_inserted = forged.lifecycle_entities_inserted.clone();
                 let forged_inverse = forged.complement_from_source(&source);
-                assert!(!forged.certifies_canonical_pair1063(&forged_inverse, source.non_relation_view()));
+                assert!(
+                    !forged
+                        .certifies_canonical_pair1063(&forged_inverse, source.non_relation_view())
+                );
                 if before != after {
                     let mut forged = forward.clone();
                     forged.carriers[0].target_present = false;
                     // A deletion may be valid only if it enumerates the complete source.
                     let expected = after == 0;
                     let forged_inverse = forged.complement_from_source(&source);
-                    assert_eq!(forged.certifies_canonical_pair1063(&forged_inverse, source.non_relation_view()), expected);
+                    assert_eq!(
+                        forged.certifies_canonical_pair1063(
+                            &forged_inverse,
+                            source.non_relation_view()
+                        ),
+                        expected
+                    );
                 }
             }
         }
@@ -2859,10 +3535,20 @@ mod cont1056_sparse_model_roundtrip_tests {
                 0 => forward = patch(&mut seed),
                 1 => inverse = patch(&mut seed),
                 2 => forward.fields.reverse(),
-                3 => if let Some(p) = forward.carriers.first().cloned() { forward.carriers.push(p); },
-                4 => if let Some(p) = forward.lifecycle_keeps_alive.first_mut() { p.target_present = !p.target_present; },
-                5 => { forward.lifecycle_entities_inserted.push(EntityId::new(0)); },
-                _ => {},
+                3 => {
+                    if let Some(p) = forward.carriers.first().cloned() {
+                        forward.carriers.push(p);
+                    }
+                }
+                4 => {
+                    if let Some(p) = forward.lifecycle_keeps_alive.first_mut() {
+                        p.target_present = !p.target_present;
+                    }
+                }
+                5 => {
+                    forward.lifecycle_entities_inserted.push(EntityId::new(0));
+                }
+                _ => {}
             }
             let mut actual = source.clone();
             forward.apply_to(&mut actual);
@@ -2874,7 +3560,9 @@ mod cont1056_sparse_model_roundtrip_tests {
                 accepted += 1;
                 inverse.apply_to(&mut actual);
                 assert_eq!(actual, source);
-            } else { rejected += 1; }
+            } else {
+                rejected += 1;
+            }
         }
         assert!(accepted > 1000 && rejected > 1000);
     }
@@ -2883,7 +3571,8 @@ mod cont1056_sparse_model_roundtrip_tests {
     fn cont1056_sparse_roundtrip_matches_independent_full_model_oracle() {
         let mut seed = 0x71d1_490b_47ef_03a9;
         let mut scratch = HistoricalModelRoundtripScratch1056::default();
-        let mut live_scratch = HistoricalModelRoundtripScratch1056::new_in(cfmd_allocator::MetadataAllocation);
+        let mut live_scratch =
+            HistoricalModelRoundtripScratch1056::new_in(cfmd_allocator::MetadataAllocation);
         let mut accepted = 0usize;
         let mut rejected = 0usize;
         for i in 0..8192 {
@@ -2891,19 +3580,39 @@ mod cont1056_sparse_model_roundtrip_tests {
             patch(&mut seed).apply_to(&mut after);
             let mut before = after.clone();
             patch(&mut seed).apply_to(&mut before);
-            let reverse = if i % 3 == 0 { patch(&mut seed) } else { DurableModelDelta::between(&after, &before) };
-            let forward = if i % 3 == 1 { DurableModelDelta::between(&before, &after) } else { patch(&mut seed) };
-            let result = forward.certifies_reverse_roundtrip1056(&reverse, after.non_relation_view(), &mut scratch);
+            let reverse = if i % 3 == 0 {
+                patch(&mut seed)
+            } else {
+                DurableModelDelta::between(&after, &before)
+            };
+            let forward = if i % 3 == 1 {
+                DurableModelDelta::between(&before, &after)
+            } else {
+                patch(&mut seed)
+            };
+            let result = forward.certifies_reverse_roundtrip1056(
+                &reverse,
+                after.non_relation_view(),
+                &mut scratch,
+            );
             let mut oracle = after.clone();
             reverse.apply_to(&mut oracle);
             forward.apply_to(&mut oracle);
             assert_eq!(result, oracle == after, "case {i}");
-            let result = reverse.certifies_reverse_roundtrip1056(&forward, after.non_relation_view(), &mut live_scratch);
+            let result = reverse.certifies_reverse_roundtrip1056(
+                &forward,
+                after.non_relation_view(),
+                &mut live_scratch,
+            );
             let mut oracle = after.clone();
             forward.apply_to(&mut oracle);
             reverse.apply_to(&mut oracle);
             assert_eq!(result, oracle == after, "opposite orientation {i}");
-            let result = forward.certifies_reverse_roundtrip1056(&reverse, after.non_relation_view(), &mut scratch);
+            let result = forward.certifies_reverse_roundtrip1056(
+                &reverse,
+                after.non_relation_view(),
+                &mut scratch,
+            );
             accepted += usize::from(result);
             rejected += usize::from(!result);
         }
@@ -2917,18 +3626,42 @@ mod cont1056_sparse_model_roundtrip_tests {
         let b = EntityId::new(2);
         let mut after = DatabaseState::default();
         after.model.carriers.entry(kind).or_default().extend([a, b]);
-        let reverse = DurableModelDelta::from_parts(crate::DurableModelDeltaFields { carriers: vec![DurableCarrierPatch {
-            carrier: kind, target_present: false, inserted: (vec![]).into(), removed: (vec![]).into(),
-        }], ..Default::default() });
-        let mut forward = DurableModelDelta::from_parts(crate::DurableModelDeltaFields { carriers: vec![DurableCarrierPatch {
-            carrier: kind, target_present: true, inserted: (vec![a]).into(), removed: (vec![]).into(),
-        }], ..Default::default() });
+        let reverse = DurableModelDelta::from_parts(crate::DurableModelDeltaFields {
+            carriers: vec![DurableCarrierPatch {
+                carrier: kind,
+                target_present: false,
+                inserted: (vec![]).into(),
+                removed: (vec![]).into(),
+            }],
+            ..Default::default()
+        });
+        let mut forward = DurableModelDelta::from_parts(crate::DurableModelDeltaFields {
+            carriers: vec![DurableCarrierPatch {
+                carrier: kind,
+                target_present: true,
+                inserted: (vec![a]).into(),
+                removed: (vec![]).into(),
+            }],
+            ..Default::default()
+        });
         let mut scratch = HistoricalModelRoundtripScratch1056::default();
-        assert!(!forward.certifies_reverse_roundtrip1056(&reverse, after.non_relation_view(), &mut scratch));
+        assert!(!forward.certifies_reverse_roundtrip1056(
+            &reverse,
+            after.non_relation_view(),
+            &mut scratch
+        ));
         forward.carriers[0].inserted.push(b);
-        assert!(forward.certifies_reverse_roundtrip1056(&reverse, after.non_relation_view(), &mut scratch));
+        assert!(forward.certifies_reverse_roundtrip1056(
+            &reverse,
+            after.non_relation_view(),
+            &mut scratch
+        ));
         forward.carriers[0].target_present = false;
-        assert!(!forward.certifies_reverse_roundtrip1056(&reverse, after.non_relation_view(), &mut scratch));
+        assert!(!forward.certifies_reverse_roundtrip1056(
+            &reverse,
+            after.non_relation_view(),
+            &mut scratch
+        ));
     }
 }
 
@@ -2936,30 +3669,45 @@ mod cont1056_sparse_model_roundtrip_tests {
 #[test]
 fn cont1069_borrowed_causal_projection_matches_owned_oracle() {
     let semantic = SemanticRevision::new(
-        kernel_types::SchemaRevisionId::new(1), kernel_types::SemanticEnvId::new(2),
+        kernel_types::SchemaRevisionId::new(1),
+        kernel_types::SemanticEnvId::new(2),
     );
     let carrier = kernel_semantics::CarrierCommitEffect::new(
-        RevisionId::new(1), RevisionId::new(2), Vec::new(),
+        RevisionId::new(1),
+        RevisionId::new(2),
+        Vec::new(),
     );
     let mutations = vec![DurableRelationMutation {
-        relation: SemanticId::new(3), inserted: vec![vec![Value::I64(5)]],
-        removed: Vec::new(), object_field_writes: Vec::new(),
+        relation: SemanticId::new(3),
+        inserted: vec![vec![Value::I64(5)]],
+        removed: Vec::new(),
+        object_field_writes: Vec::new(),
         authorization: DurableRelationAuthorization::default(),
     }];
-    let mut variants = vec![DurableRevisionChange::FullRevision,
-        DurableRevisionChange::FullRevisionAndMaterializations, DurableRevisionChange::SchemaMigration];
+    let mut variants = vec![
+        DurableRevisionChange::FullRevision,
+        DurableRevisionChange::FullRevisionAndMaterializations,
+        DurableRevisionChange::SchemaMigration,
+    ];
     for use_carrier in [false, true] {
         for nonempty in [false, true] {
             let carrier_effect = use_carrier.then(|| carrier.clone());
-            let relation_mutations = if nonempty { mutations.clone() } else { Vec::new() };
+            let relation_mutations = if nonempty {
+                mutations.clone()
+            } else {
+                Vec::new()
+            };
             variants.push(DurableRevisionChange::RelationData {
-                semantic_revision: semantic, relation_mutations: relation_mutations.clone(),
+                semantic_revision: semantic,
+                relation_mutations: relation_mutations.clone(),
                 carrier_effect: carrier_effect.clone(),
             });
             for complement in [None, Some(Box::new(DurableModelDelta::default()))] {
                 variants.push(DurableRevisionChange::MixedRevision {
-                    semantic_revision: semantic, relation_mutations: relation_mutations.clone(),
-                    model_delta: DurableModelDelta::default(), model_complement: complement,
+                    semantic_revision: semantic,
+                    relation_mutations: relation_mutations.clone(),
+                    model_delta: DurableModelDelta::default(),
+                    model_complement: complement,
                     carrier_effect: carrier_effect.clone(),
                 });
             }
@@ -2967,7 +3715,10 @@ fn cont1069_borrowed_causal_projection_matches_owned_oracle() {
     }
     for left in &variants {
         for right in &variants {
-            assert_eq!(left.matches_causal_projection1069(right), left.canonical_causal_projection() == *right);
+            assert_eq!(
+                left.matches_causal_projection1069(right),
+                left.canonical_causal_projection() == *right
+            );
         }
     }
 }

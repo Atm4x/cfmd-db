@@ -2,14 +2,18 @@
 //! No second directory of Vec-owned class pages is needed.
 use super::{CanonicalRowKey, OccurrenceBucket};
 use crate::ReplayBackingAllocation1257;
-use kernel_persistent::{AllocatedOrdMap1257,PersistentOrdMapStorageProbe};
+use kernel_persistent::{AllocatedOrdMap1257, PersistentOrdMapStorageProbe};
 
-pub(super) type CanonicalClassPages=AllocatedOrdMap1257<CanonicalRowKey,OccurrenceBucket,ReplayBackingAllocation1257>;
-pub(super) type CanonicalClassPagesProbe=PersistentOrdMapStorageProbe<CanonicalRowKey,OccurrenceBucket,ReplayBackingAllocation1257>;
+pub(super) type CanonicalClassPages =
+    AllocatedOrdMap1257<CanonicalRowKey, OccurrenceBucket, ReplayBackingAllocation1257>;
+pub(super) type CanonicalClassPagesProbe =
+    PersistentOrdMapStorageProbe<CanonicalRowKey, OccurrenceBucket, ReplayBackingAllocation1257>;
 
-pub(super) fn from_sorted_class_pages1681(entries:Vec<(CanonicalRowKey,OccurrenceBucket)>)->Option<CanonicalClassPages>{
-    let n=entries.len();
-    CanonicalClassPages::from_sorted_compact_stream1655(entries.into_iter(),n,Default::default())
+pub(super) fn from_sorted_class_pages1681(
+    entries: Vec<(CanonicalRowKey, OccurrenceBucket)>,
+) -> Option<CanonicalClassPages> {
+    let n = entries.len();
+    CanonicalClassPages::from_sorted_compact_stream1655(entries.into_iter(), n, Default::default())
 }
 
 #[cfg(test)]
@@ -77,8 +81,7 @@ mod tests {
             verify(&snapshot, &original);
         }
         assert!(!current.shares_root_with(&snapshot));
-        let independent =
-            from_sorted_class_pages1681(expected.into_iter().collect()).unwrap();
+        let independent = from_sorted_class_pages1681(expected.into_iter().collect()).unwrap();
         assert_eq!(current, independent);
         assert!(!current.shares_root_with(&independent));
     }

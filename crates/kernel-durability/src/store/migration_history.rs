@@ -13,11 +13,17 @@ use crate::domain::{
 use crate::runtime::DurabilityError;
 
 type MigrationComplementKey = (SchemaRevisionId, SchemaRevisionId);
-pub(super) type MigrationComplementIndex=kernel_persistent::PersistentOrdMap<MigrationComplementKey,usize>;
-fn complement_index_source1481(index:&MigrationComplementIndex,source:SchemaRevisionId)->Option<usize>{
-    let lower=(source,SchemaRevisionId::new(0));
-    index.iter_from_rank1103(index.rank_before(&lower)).next()
-        .and_then(|((actual,_),position)|(*actual==source).then_some(*position))
+pub(super) type MigrationComplementIndex =
+    kernel_persistent::PersistentOrdMap<MigrationComplementKey, usize>;
+fn complement_index_source1481(
+    index: &MigrationComplementIndex,
+    source: SchemaRevisionId,
+) -> Option<usize> {
+    let lower = (source, SchemaRevisionId::new(0));
+    index
+        .iter_from_rank1103(index.rank_before(&lower))
+        .next()
+        .and_then(|((actual, _), position)| (*actual == source).then_some(*position))
 }
 
 pub(super) fn migration_step_replay_compatible(
@@ -42,22 +48,36 @@ pub(super) fn migration_complement_key(
 }
 
 pub(super) trait ComplementAppender1318 {
-    fn complement_at(&self,index:usize)->&DurableMigrationComplement;
-    fn complement_len(&self)->usize;
-    fn append_complement(&mut self,step:DurableMigrationComplement);
-    fn last_complement(&self)->Option<&DurableMigrationComplement>{
-        self.complement_len().checked_sub(1).map(|pos|self.complement_at(pos))
+    fn complement_at(&self, index: usize) -> &DurableMigrationComplement;
+    fn complement_len(&self) -> usize;
+    fn append_complement(&mut self, step: DurableMigrationComplement);
+    fn last_complement(&self) -> Option<&DurableMigrationComplement> {
+        self.complement_len()
+            .checked_sub(1)
+            .map(|pos| self.complement_at(pos))
     }
 }
-impl ComplementAppender1318 for Vec<DurableMigrationComplement>{
-    fn complement_at(&self,index:usize)->&DurableMigrationComplement{&self[index]}
-    fn complement_len(&self)->usize{self.len()}
-    fn append_complement(&mut self,step:DurableMigrationComplement){self.push(step);}
+impl ComplementAppender1318 for Vec<DurableMigrationComplement> {
+    fn complement_at(&self, index: usize) -> &DurableMigrationComplement {
+        &self[index]
+    }
+    fn complement_len(&self) -> usize {
+        self.len()
+    }
+    fn append_complement(&mut self, step: DurableMigrationComplement) {
+        self.push(step);
+    }
 }
-impl ComplementAppender1318 for super::HistoricalComplements1318{
-    fn complement_at(&self,index:usize)->&DurableMigrationComplement{self.get(index).expect("live complement index")}
-    fn complement_len(&self)->usize{self.len()}
-    fn append_complement(&mut self,step:DurableMigrationComplement){self.push(step);}
+impl ComplementAppender1318 for super::HistoricalComplements1318 {
+    fn complement_at(&self, index: usize) -> &DurableMigrationComplement {
+        self.get(index).expect("live complement index")
+    }
+    fn complement_len(&self) -> usize {
+        self.len()
+    }
+    fn append_complement(&mut self, step: DurableMigrationComplement) {
+        self.push(step);
+    }
 }
 pub(super) fn validate_migration_complement_append(
     complements: &impl ComplementAppender1318,
@@ -84,8 +104,7 @@ pub(super) fn validate_migration_complement_append(
             reason: "migration complement chain is discontinuous",
         });
     }
-    if complement_index_source1481(index,complement.source_schema).is_some()
-    {
+    if complement_index_source1481(index, complement.source_schema).is_some() {
         return Err(DurabilityError::Protocol {
             offset: 0,
             reason: "migration complement chain revisits a schema revision",
@@ -173,7 +192,8 @@ impl<'a> MigrationCommitOverlay<'a> {
                 reason: "migration complement chain is discontinuous",
             });
         }
-        let source_seen = complement_index_source1481(self.index,complement.source_schema).is_some()
+        let source_seen = complement_index_source1481(self.index, complement.source_schema)
+            .is_some()
             || self.staged_sources.contains(&complement.source_schema);
         if source_seen {
             return Err(DurabilityError::Protocol {
@@ -212,7 +232,7 @@ pub(super) fn migration_complement_index(
     base_schema: SchemaRevisionId,
 ) -> Result<MigrationComplementIndex, DurabilityError> {
     let mut validated = Vec::with_capacity(complements.len());
-    let mut index=MigrationComplementIndex::default();
+    let mut index = MigrationComplementIndex::default();
     for complement in complements {
         append_migration_complement(&mut validated, &mut index, base_schema, complement.clone())?;
     }
@@ -225,8 +245,9 @@ fn allows_source_mixed_checkpoint_guard864(
     source: kernel_types::RevisionId,
     target: kernel_types::RevisionId,
 ) -> bool {
-    guard.is_none_or(|actual| actual
-        == crate::native_source_issued_finite_model_guard673(transaction, source, target))
+    guard.is_none_or(|actual| {
+        actual == crate::native_source_issued_finite_model_guard673(transaction, source, target)
+    })
 }
 
 /// Independently replay one original, retained RowLocal physical rank mapping
@@ -242,8 +263,11 @@ fn replays_original_row_local_inverse(
     use kernel_semantics::{CarrierInverseRequirement640 as Requirement, CarrierMutation};
     use kernel_transport::MigrationRelationRewrite;
 
-    let crate::domain::DurableTransactionIntent::SchemaMigration { program, .. } = &migration.intent
-    else { return false; };
+    let crate::domain::DurableTransactionIntent::SchemaMigration { program, .. } =
+        &migration.intent
+    else {
+        return false;
+    };
     let [MigrationRelationRewrite::Rows(rewrite)] = program.relation_rewrites() else {
         return false;
     };
@@ -251,9 +275,15 @@ fn replays_original_row_local_inverse(
         || original.target_revision != migration.source_revision
         || inverse.source_revision != migration.target_revision
         || inverse.target_revision.raw() != migration.target_revision.raw().saturating_add(1)
-    { return false; }
-    let Some(prefix) = material.recovery_scan()
-        .committed_prefix_through721(migration.source_revision) else { return false; };
+    {
+        return false;
+    }
+    let Some(prefix) = material
+        .recovery_scan()
+        .committed_prefix_through721(migration.source_revision)
+    else {
+        return false;
+    };
     if material.checkpoint().id() < migration.source_revision
         && !prefix.committed().iter().any(|step| {
             let candidate = &step.descriptor;
@@ -264,41 +294,68 @@ fn replays_original_row_local_inverse(
                 && candidate.intent == original.intent
                 && candidate.change.canonical_causal_projection() == original.change
         })
-    { return false; }
-    let Ok(transport) = program.verify(material.checkpoint().semantic_context(),
-        material.semantic_registry()) else { return false; };
-    let Some(committed_migration) = material.recovery_scan().committed().iter().find(|item|
+    {
+        return false;
+    }
+    let Ok(transport) = program.verify(
+        material.checkpoint().semantic_context(),
+        material.semantic_registry(),
+    ) else {
+        return false;
+    };
+    let Some(committed_migration) = material.recovery_scan().committed().iter().find(|item| {
         item.descriptor.source_revision == migration.source_revision
-        && item.descriptor.target_revision == migration.target_revision
-        && item.descriptor.revision_effect_id == Some(migration.id)
-    ) else { return false; };
-    let Some(image) = committed_migration.descriptor.physical_transition.as_ref()
-    else { return false; };
-    if image.validate().is_err() || image.incremental
-        || image.relations.binary_search_by_key(&rewrite.target_relation,
-            |item| item.relation).is_err()
-    { return false; }
-    let [witness] = image.row_local_preimages718.as_slice() else { return false; };
+            && item.descriptor.target_revision == migration.target_revision
+            && item.descriptor.revision_effect_id == Some(migration.id)
+    }) else {
+        return false;
+    };
+    let Some(image) = committed_migration.descriptor.physical_transition.as_ref() else {
+        return false;
+    };
+    if image.validate().is_err()
+        || image.incremental
+        || image
+            .relations
+            .binary_search_by_key(&rewrite.target_relation, |item| item.relation)
+            .is_err()
+    {
+        return false;
+    }
+    let [witness] = image.row_local_preimages718.as_slice() else {
+        return false;
+    };
     if witness.source_relation != rewrite.source_relation
         || witness.target_relation != rewrite.target_relation
         || witness.source_revision != migration.source_revision
         || witness.target_revision != migration.target_revision
         || witness.source_next_occurrence_slot719.is_none()
-    { return false; }
+    {
+        return false;
+    }
     let crate::domain::DurableRevisionChange::MixedRevision {
-        carrier_effect: Some(original_carrier), ..
-    } = &original.change else { return false; };
+        carrier_effect: Some(original_carrier),
+        ..
+    } = &original.change
+    else {
+        return false;
+    };
     let crate::domain::DurableRevisionChange::MixedRevision {
-        carrier_effect: Some(inverse_carrier), ..
-    } = &inverse.change else { return false; };
+        carrier_effect: Some(inverse_carrier),
+        ..
+    } = &inverse.change
+    else {
+        return false;
+    };
     let Ok(requirements) = original_carrier.inverse_requirements640() else {
         return false;
     };
     let [Requirement::Replace { current, previous }] = requirements.as_slice() else {
         return false;
     };
-    let [CarrierMutation::Update { source, old, new }] = inverse_carrier.mutations()
-    else { return false; };
+    let [CarrierMutation::Update { source, old, new }] = inverse_carrier.mutations() else {
+        return false;
+    };
     if current.owner() != CarrierOwner::Relation(rewrite.source_relation)
         || previous.owner() != current.owner()
         || old.owner() != CarrierOwner::Relation(rewrite.target_relation)
@@ -309,40 +366,85 @@ fn replays_original_row_local_inverse(
         || source.occurrence != old.occurrence()
         || new.occurrence() != old.occurrence()
         || new.source_revision() != inverse.target_revision
-    { return false; }
-    let Some(source_current) = current.relation_row() else { return false; };
-    let Some(source_previous) = previous.relation_row() else { return false; };
-    let Some(target_current) = old.relation_row() else { return false; };
-    let Some(target_previous) = new.relation_row() else { return false; };
-    let Some((rank, (_, source_row))) = witness.old_occurrences.iter().enumerate()
+    {
+        return false;
+    }
+    let Some(source_current) = current.relation_row() else {
+        return false;
+    };
+    let Some(source_previous) = previous.relation_row() else {
+        return false;
+    };
+    let Some(target_current) = old.relation_row() else {
+        return false;
+    };
+    let Some(target_previous) = new.relation_row() else {
+        return false;
+    };
+    let Some((rank, (_, source_row))) = witness
+        .old_occurrences
+        .iter()
+        .enumerate()
         .find(|(_, (handle, _))| *handle == current.occurrence())
-    else { return false; };
-    if source_row != source_current { return false; }
+    else {
+        return false;
+    };
+    if source_row != source_current {
+        return false;
+    }
     let Ok((before, after)) = transport.transport_row_local_inverse_pair868(
-        rewrite.target_relation, source_previous, source_current,
-    ) else { return false; };
-    if &before != target_previous || &after != target_current
+        rewrite.target_relation,
+        source_previous,
+        source_current,
+    ) else {
+        return false;
+    };
+    if &before != target_previous
+        || &after != target_current
         || old.occurrence() != current.occurrence()
-    { return false; }
-    let Some(definition) = transport.target().schema.relation(rewrite.target_relation)
-    else { return false; };
+    {
+        return false;
+    }
+    let Some(definition) = transport.target().schema.relation(rewrite.target_relation) else {
+        return false;
+    };
     let (is_set, equivalences) = match &definition.semantics {
-        kernel_schema::RelationSemantics::Set { column_equivalences } =>
-            (true, column_equivalences),
-        kernel_schema::RelationSemantics::Bag { column_equivalences } =>
-            (false, column_equivalences),
+        kernel_schema::RelationSemantics::Set {
+            column_equivalences,
+        } => (true, column_equivalences),
+        kernel_schema::RelationSemantics::Bag {
+            column_equivalences,
+        } => (false, column_equivalences),
     };
     if is_set {
-        let Ok(proposal) = kernel_query::canonical_row_key(&before, equivalences,
-            transport.target(), material.semantic_registry()) else { return false; };
+        let Ok(proposal) = kernel_query::canonical_row_key(
+            &before,
+            equivalences,
+            transport.target(),
+            material.semantic_registry(),
+        ) else {
+            return false;
+        };
         let mut retained = BTreeSet::new();
         for (position, (_, row)) in witness.old_occurrences.iter().enumerate() {
-            if position == rank { continue; }
+            if position == rank {
+                continue;
+            }
             let Ok(projected) = transport.transform_row_local_slice(rewrite.target_relation, row)
-            else { return false; };
-            let Ok(key) = kernel_query::canonical_row_key(&projected, equivalences,
-                transport.target(), material.semantic_registry()) else { return false; };
-            if key == proposal || !retained.insert(key) { return false; }
+            else {
+                return false;
+            };
+            let Ok(key) = kernel_query::canonical_row_key(
+                &projected,
+                equivalences,
+                transport.target(),
+                material.semantic_registry(),
+            ) else {
+                return false;
+            };
+            if key == proposal || !retained.insert(key) {
+                return false;
+            }
         }
     }
     true
@@ -354,37 +456,65 @@ pub(super) fn allows_native_epoch_mixed_checkpoint865(
     records: &[std::sync::Arc<crate::domain::DurableRevisionEffectRecord>],
     guard: crate::ClientIntentGuardDigest,
 ) -> bool {
-    let Some(migration) = records.iter().find(|prior|
-        prior.target_revision == record.source_revision
-    ) else { return false; };
-    let Some(original) = records.iter().find(|prior|
-        prior.target_revision == migration.source_revision
-    ) else { return false; };
+    let Some(migration) = records
+        .iter()
+        .find(|prior| prior.target_revision == record.source_revision)
+    else {
+        return false;
+    };
+    let Some(original) = records
+        .iter()
+        .find(|prior| prior.target_revision == migration.source_revision)
+    else {
+        return false;
+    };
     let crate::domain::DurableRevisionChange::MixedRevision {
         model_delta: original_forward,
         model_complement: Some(original_reverse),
-        carrier_effect: Some(carrier), ..
-    } = &original.change else { return false; };
+        carrier_effect: Some(carrier),
+        ..
+    } = &original.change
+    else {
+        return false;
+    };
     let crate::domain::DurableRevisionChange::MixedRevision {
         model_delta: inverse_forward,
-        model_complement: Some(inverse_reverse), ..
-    } = &record.change else { return false; };
-    let crate::domain::DurableTransactionIntent::SchemaMigration { program, .. } = &migration.intent
-    else { return false; };
-    let Some((expected_forward, expected_inverse)) = crate::domain::replay_sparse_epoch_inverse867(
-        original_forward, original_reverse, program,
-    ) else { return false; };
+        model_complement: Some(inverse_reverse),
+        ..
+    } = &record.change
+    else {
+        return false;
+    };
+    let crate::domain::DurableTransactionIntent::SchemaMigration { program, .. } =
+        &migration.intent
+    else {
+        return false;
+    };
+    let Some((expected_forward, expected_inverse)) =
+        crate::domain::replay_sparse_epoch_inverse867(original_forward, original_reverse, program)
+    else {
+        return false;
+    };
     if inverse_forward != &expected_inverse || inverse_reverse.as_ref() != &expected_forward {
         return false;
     }
     if !program.relation_rewrites().is_empty()
-        && !material.is_some_and(|material|
-            replays_original_row_local_inverse(material, original, migration, record))
-    { return false; }
-    let Ok(requirements) = carrier.inverse_requirements640() else { return false; };
+        && !material.is_some_and(|material| {
+            replays_original_row_local_inverse(material, original, migration, record)
+        })
+    {
+        return false;
+    }
+    let Ok(requirements) = carrier.inverse_requirements640() else {
+        return false;
+    };
     crate::native_epoch_mixed_inverse_guard865(
-        record.transaction_id, original, migration,
-        record.source_revision, record.target_revision, requirements.len(),
+        record.transaction_id,
+        original,
+        migration,
+        record.source_revision,
+        record.target_revision,
+        requirements.len(),
     ) == Some(guard)
 }
 
@@ -397,36 +527,63 @@ fn checkpoint_inverse_carrier_pair1041(
         return original.is_none_or(|effect| effect.is_empty())
             && inverse.is_none_or(|effect| effect.is_empty());
     };
-    let Ok(mut remaining) = original.inverse_requirements640() else { return false; };
+    let Ok(mut remaining) = original.inverse_requirements640() else {
+        return false;
+    };
     if inverse.inverse_requirements640().is_err() || remaining.len() != inverse.mutations().len() {
         return false;
     }
     let same = |a: &kernel_model::Carrier, b: &kernel_model::Carrier| {
-        a.owner() == b.owner() && a.occurrence() == b.occurrence()
+        a.owner() == b.owner()
+            && a.occurrence() == b.occurrence()
             && a.relation_row() == b.relation_row()
             && a.semantic_coordinates() == b.semantic_coordinates()
     };
     for mutation in inverse.mutations() {
-        let Some(index) = remaining.iter().position(|requirement| match (requirement, mutation) {
-            (Requirement::Retire { current }, CarrierMutation::Delete { old, .. }) => same(current, old),
-            (Requirement::Reinstate { previous }, CarrierMutation::Create { new }) =>
-                new.owner() == previous.owner() && new.occurrence() != previous.occurrence()
-                    && new.relation_row() == previous.relation_row()
-                    && new.semantic_coordinates() == previous.semantic_coordinates(),
-            (Requirement::Replace { current, previous }, CarrierMutation::Update { old, new, .. }) => {
-                if current.owner() != old.owner() || current.occurrence() != old.occurrence()
-                    || previous.owner() != new.owner() || previous.occurrence() != new.occurrence() {
-                    return false;
-                }
-                let (Some(pre), Some(post), Some(before), Some(after)) =
-                    (previous.relation_row(), current.relation_row(), old.relation_row(), new.relation_row())
-                else { return false; };
-                pre.len() == post.len() && pre.len() == before.len() && pre.len() == after.len()
-                    && pre.iter().zip(post).zip(before.iter().zip(after)).all(|((a,b),(c,d))|
-                        if a == b { c == d } else { c == b && d == a })
-            }
-            _ => false,
-        }) else { return false; };
+        let Some(index) =
+            remaining
+                .iter()
+                .position(|requirement| match (requirement, mutation) {
+                    (Requirement::Retire { current }, CarrierMutation::Delete { old, .. }) => {
+                        same(current, old)
+                    }
+                    (Requirement::Reinstate { previous }, CarrierMutation::Create { new }) => {
+                        new.owner() == previous.owner()
+                            && new.occurrence() != previous.occurrence()
+                            && new.relation_row() == previous.relation_row()
+                            && new.semantic_coordinates() == previous.semantic_coordinates()
+                    }
+                    (
+                        Requirement::Replace { current, previous },
+                        CarrierMutation::Update { old, new, .. },
+                    ) => {
+                        if current.owner() != old.owner()
+                            || current.occurrence() != old.occurrence()
+                            || previous.owner() != new.owner()
+                            || previous.occurrence() != new.occurrence()
+                        {
+                            return false;
+                        }
+                        let (Some(pre), Some(post), Some(before), Some(after)) = (
+                            previous.relation_row(),
+                            current.relation_row(),
+                            old.relation_row(),
+                            new.relation_row(),
+                        ) else {
+                            return false;
+                        };
+                        pre.len() == post.len()
+                            && pre.len() == before.len()
+                            && pre.len() == after.len()
+                            && pre.iter().zip(post).zip(before.iter().zip(after)).all(
+                                |((a, b), (c, d))| if a == b { c == d } else { c == b && d == a },
+                            )
+                    }
+                    _ => false,
+                })
+        else {
+            return false;
+        };
         remaining.swap_remove(index);
     }
     remaining.is_empty()
@@ -438,38 +595,88 @@ fn allows_retained_historical_inverse1041(
     guard: crate::ClientIntentGuardDigest,
 ) -> bool {
     use crate::domain::DurableRevisionChange as Change;
-    if let Some((id,target)) = guard.group_historical1217() {
-        let Some(original)=records.iter().find(|r| r.id.0==id && r.target_revision==target) else{return false;};
-        let mut cursor=record.source_revision;
-        let mut suffix=Vec::new_in(cfmd_allocator::HistoryScratchAllocation);
-        while cursor!=target {
-            let Some(edge)=records.iter().find(|r|r.target_revision==cursor) else{return false;};
-            if cursor<target || edge.source_revision>=cursor{return false;}
-            suffix.push(edge.as_ref());cursor=edge.source_revision;
+    if let Some((id, target)) = guard.group_historical1217() {
+        let Some(original) = records
+            .iter()
+            .find(|r| r.id.0 == id && r.target_revision == target)
+        else {
+            return false;
+        };
+        let mut cursor = record.source_revision;
+        let mut suffix = Vec::new_in(cfmd_allocator::HistoryScratchAllocation);
+        while cursor != target {
+            let Some(edge) = records.iter().find(|r| r.target_revision == cursor) else {
+                return false;
+            };
+            if cursor < target || edge.source_revision >= cursor {
+                return false;
+            }
+            suffix.push(edge.as_ref());
+            cursor = edge.source_revision;
         }
-        return record.validate_group_historical1217(original,suffix.into_iter().rev());
+        return record.validate_group_historical1217(original, suffix.into_iter().rev());
     }
     records.iter().any(|original| {
-        if original.target_revision > record.source_revision || original.validate_identity().is_err()
-            || records.iter().any(|edge| edge.source_revision >= original.target_revision
-                && edge.target_revision <= record.source_revision
-                && matches!(edge.change, Change::SchemaMigration)) {
+        if original.target_revision > record.source_revision
+            || original.validate_identity().is_err()
+            || records.iter().any(|edge| {
+                edge.source_revision >= original.target_revision
+                    && edge.target_revision <= record.source_revision
+                    && matches!(edge.change, Change::SchemaMigration)
+            })
+        {
             return false;
         }
         match (&original.change, &record.change) {
-            (Change::RelationData { semantic_revision: a, carrier_effect: Some(old), .. },
-             Change::RelationData { semantic_revision: b, carrier_effect: Some(new), .. }) =>
-                a == b && guard == crate::native_historical_inverse_of_guard851(
-                    original.id.0, original.target_revision, record.source_revision, old.mutations().len())
-                    && checkpoint_inverse_carrier_pair1041(Some(old), Some(new)),
-            (Change::MixedRevision { semantic_revision: a, carrier_effect: old, model_delta: forward,
-                model_complement: Some(reverse), .. },
-             Change::MixedRevision { semantic_revision: b, carrier_effect: new, model_delta: inverse,
-                model_complement: Some(complement), .. }) =>
-                a == b && guard == crate::native_historical_mixed_inverse_guard676(
-                    original.id.0, original.target_revision, record.source_revision)
-                    && forward == complement.as_ref() && inverse == reverse.as_ref()
-                    && checkpoint_inverse_carrier_pair1041(old.as_ref(), new.as_ref()),
+            (
+                Change::RelationData {
+                    semantic_revision: a,
+                    carrier_effect: Some(old),
+                    ..
+                },
+                Change::RelationData {
+                    semantic_revision: b,
+                    carrier_effect: Some(new),
+                    ..
+                },
+            ) => {
+                a == b
+                    && guard
+                        == crate::native_historical_inverse_of_guard851(
+                            original.id.0,
+                            original.target_revision,
+                            record.source_revision,
+                            old.mutations().len(),
+                        )
+                    && checkpoint_inverse_carrier_pair1041(Some(old), Some(new))
+            }
+            (
+                Change::MixedRevision {
+                    semantic_revision: a,
+                    carrier_effect: old,
+                    model_delta: forward,
+                    model_complement: Some(reverse),
+                    ..
+                },
+                Change::MixedRevision {
+                    semantic_revision: b,
+                    carrier_effect: new,
+                    model_delta: inverse,
+                    model_complement: Some(complement),
+                    ..
+                },
+            ) => {
+                a == b
+                    && guard
+                        == crate::native_historical_mixed_inverse_guard676(
+                            original.id.0,
+                            original.target_revision,
+                            record.source_revision,
+                        )
+                    && forward == complement.as_ref()
+                    && inverse == reverse.as_ref()
+                    && checkpoint_inverse_carrier_pair1041(old.as_ref(), new.as_ref())
+            }
             _ => false,
         }
     })
@@ -481,9 +688,21 @@ fn allows_group_identity_epoch_checkpoint1224(
     records: &[std::sync::Arc<crate::domain::DurableRevisionEffectRecord>],
     guard: crate::ClientIntentGuardDigest,
 ) -> bool {
-    let Some((id, target)) = guard.group_historical1217() else { return false; };
-    let Some(original) = records.iter().find(|r| r.id.0 == id && r.target_revision == target) else { return false; };
-    let crate::domain::DurableRevisionChange::MixedRevision { semantic_revision, .. } = &inverse.change else { return false; };
+    let Some((id, target)) = guard.group_historical1217() else {
+        return false;
+    };
+    let Some(original) = records
+        .iter()
+        .find(|r| r.id.0 == id && r.target_revision == target)
+    else {
+        return false;
+    };
+    let crate::domain::DurableRevisionChange::MixedRevision {
+        semantic_revision, ..
+    } = &inverse.change
+    else {
+        return false;
+    };
     original.certifies_identity_epoch_inverse_origin1224(migration, *semantic_revision)
         && allows_retained_historical_inverse1041(inverse, records, guard)
 }
@@ -492,13 +711,15 @@ fn certifies_exact_model_graph_complement695(
     forward: &crate::domain::DurableModelDelta,
     reverse: &crate::domain::DurableModelDelta,
 ) -> bool {
-    let strictly_ordered = |items: &[kernel_types::EntityId]| {
-        items.windows(2).all(|pair| pair[0] < pair[1])
-    };
+    let strictly_ordered =
+        |items: &[kernel_types::EntityId]| items.windows(2).all(|pair| pair[0] < pair[1]);
     let no_overlap = |inserted: &[kernel_types::EntityId], removed: &[kernel_types::EntityId]| {
         inserted.iter().all(|id| removed.binary_search(id).is_err())
     };
-    let container_pair = |before: bool, after: bool, inserted: &[kernel_types::EntityId], removed: &[kernel_types::EntityId]| {
+    let container_pair = |before: bool,
+                          after: bool,
+                          inserted: &[kernel_types::EntityId],
+                          removed: &[kernel_types::EntityId]| {
         (after || inserted.is_empty())
             && (before || removed.is_empty())
             && (before != after || !inserted.is_empty() || !removed.is_empty())
@@ -509,40 +730,67 @@ fn certifies_exact_model_graph_complement695(
         && forward.lifecycle_roots_inserted == reverse.lifecycle_roots_removed
         && forward.lifecycle_roots_removed == reverse.lifecycle_roots_inserted
         && [
-            &forward.lifecycle_entities_inserted, &forward.lifecycle_entities_removed,
-            &forward.lifecycle_roots_inserted, &forward.lifecycle_roots_removed,
-        ].into_iter().all(|entries| strictly_ordered(entries))
-        && no_overlap(&forward.lifecycle_entities_inserted, &forward.lifecycle_entities_removed)
-        && no_overlap(&forward.lifecycle_roots_inserted, &forward.lifecycle_roots_removed)
+            &forward.lifecycle_entities_inserted,
+            &forward.lifecycle_entities_removed,
+            &forward.lifecycle_roots_inserted,
+            &forward.lifecycle_roots_removed,
+        ]
+        .into_iter()
+        .all(|entries| strictly_ordered(entries))
+        && no_overlap(
+            &forward.lifecycle_entities_inserted,
+            &forward.lifecycle_entities_removed,
+        )
+        && no_overlap(
+            &forward.lifecycle_roots_inserted,
+            &forward.lifecycle_roots_removed,
+        )
         && forward.fields.len() == reverse.fields.len()
-        && forward.fields.iter().zip(&reverse.fields).all(|(a, b)| {
-            a.field == b.field && a.owner == b.owner && a.value != b.value
-        })
-        && forward.fields.windows(2).all(|items| {
-            (items[0].field, items[0].owner) < (items[1].field, items[1].owner)
-        })
+        && forward
+            .fields
+            .iter()
+            .zip(&reverse.fields)
+            .all(|(a, b)| a.field == b.field && a.owner == b.owner && a.value != b.value)
+        && forward
+            .fields
+            .windows(2)
+            .all(|items| (items[0].field, items[0].owner) < (items[1].field, items[1].owner))
         && forward.carriers.len() == reverse.carriers.len()
-        && forward.carriers.iter().zip(&reverse.carriers).all(|(a, b)| {
-            a.carrier == b.carrier
-                && container_pair(b.target_present, a.target_present, &a.inserted, &a.removed)
-                && a.inserted == b.removed && a.removed == b.inserted
-                && strictly_ordered(&a.inserted) && strictly_ordered(&a.removed)
-                && no_overlap(&a.inserted, &a.removed)
-        })
-        && forward.carriers.windows(2).all(|items| {
-            items[0].carrier < items[1].carrier
-        })
+        && forward
+            .carriers
+            .iter()
+            .zip(&reverse.carriers)
+            .all(|(a, b)| {
+                a.carrier == b.carrier
+                    && container_pair(b.target_present, a.target_present, &a.inserted, &a.removed)
+                    && a.inserted == b.removed
+                    && a.removed == b.inserted
+                    && strictly_ordered(&a.inserted)
+                    && strictly_ordered(&a.removed)
+                    && no_overlap(&a.inserted, &a.removed)
+            })
+        && forward
+            .carriers
+            .windows(2)
+            .all(|items| items[0].carrier < items[1].carrier)
         && forward.lifecycle_keeps_alive.len() == reverse.lifecycle_keeps_alive.len()
-        && forward.lifecycle_keeps_alive.iter().zip(&reverse.lifecycle_keeps_alive).all(|(a, b)| {
-            a.parent == b.parent
-                && container_pair(b.target_present, a.target_present, &a.inserted, &a.removed)
-                && a.inserted == b.removed && a.removed == b.inserted
-                && strictly_ordered(&a.inserted) && strictly_ordered(&a.removed)
-                && no_overlap(&a.inserted, &a.removed)
-        })
-        && forward.lifecycle_keeps_alive.windows(2).all(|items| {
-            items[0].parent < items[1].parent
-        })
+        && forward
+            .lifecycle_keeps_alive
+            .iter()
+            .zip(&reverse.lifecycle_keeps_alive)
+            .all(|(a, b)| {
+                a.parent == b.parent
+                    && container_pair(b.target_present, a.target_present, &a.inserted, &a.removed)
+                    && a.inserted == b.removed
+                    && a.removed == b.inserted
+                    && strictly_ordered(&a.inserted)
+                    && strictly_ordered(&a.removed)
+                    && no_overlap(&a.inserted, &a.removed)
+            })
+        && forward
+            .lifecycle_keeps_alive
+            .windows(2)
+            .all(|items| items[0].parent < items[1].parent)
 }
 
 impl DurableRevisionStore {
@@ -552,7 +800,9 @@ impl DurableRevisionStore {
     }
 
     #[must_use]
-    pub fn historical_epoch_anchors(&self) -> &kernel_persistent::PersistentOrdMap<RevisionEffectId, HistoricalEpochAnchor> {
+    pub fn historical_epoch_anchors(
+        &self,
+    ) -> &kernel_persistent::PersistentOrdMap<RevisionEffectId, HistoricalEpochAnchor> {
         &self.historical_epoch_anchors
     }
 
@@ -575,7 +825,8 @@ impl DurableRevisionStore {
     /// and pinned model fields before PREPARE. Lifecycle, ownership, guards,
     /// missing complements and legacy non-Carrier changes remain fail-closed.
     pub fn certify_native_migration_only_checkpoint661(&self) -> Result<(), DurabilityError> {
-        self.historical_causal_read1319().certify_historical_operator_classes721(false, &BTreeMap::new(), &BTreeSet::new())
+        self.historical_causal_read1319()
+            .certify_historical_operator_classes721(false, &BTreeMap::new(), &BTreeSet::new())
     }
 
     /// Admit RowLocal only under the existing canonical historical capsule.
@@ -585,8 +836,9 @@ impl DurableRevisionStore {
         &mut self,
         capsule: &[u8],
     ) -> Result<(), DurabilityError> {
-        let checked=self.check_historical_generation_capsule1438(capsule)?;
-        self.historical_causal_read1319().certify_native_historical_operators1452(checked.original1452())
+        let checked = self.check_historical_generation_capsule1438(capsule)?;
+        self.historical_causal_read1319()
+            .certify_native_historical_operators1452(checked.original1452())
     }
 
     /// Returns physical progress for every committed schema migration without
@@ -664,7 +916,10 @@ impl DurableRevisionStore {
         self.historical_epoch_anchors
             .values()
             .filter(|anchor| {
-                if self.portable_historical_epochs.contains_key(&anchor.effect_id) {
+                if self
+                    .portable_historical_epochs
+                    .contains_key(&anchor.effect_id)
+                {
                     return false;
                 }
                 let Some(physical) = realization else {
@@ -680,7 +935,11 @@ impl DurableRevisionStore {
                     })
             })
             .map(|anchor| anchor.generation)
-            .chain(self.carrier_history_pins_h0018.values().filter_map(|reference| reference.retained_generation1164()))
+            .chain(
+                self.carrier_history_pins_h0018
+                    .values()
+                    .filter_map(|reference| reference.retained_generation1164()),
+            )
             .collect()
     }
 
@@ -696,7 +955,8 @@ impl DurableRevisionStore {
         if source == target {
             return Ok(LocalHistoricalComplementChain::default());
         }
-        let Some(start_position)=complement_index_source1481(&self.migration_complement_index,source)
+        let Some(start_position) =
+            complement_index_source1481(&self.migration_complement_index, source)
         else {
             return Err(HistoricalComplementError::PathNotFound { source, target });
         };
@@ -889,11 +1149,15 @@ impl DurableRevisionStore {
             });
         }
         let mut rollback = Vec::new();
-        for index in 0..self.migration_complements.len(){
-            let complement=&self.migration_complements[index];
+        for index in 0..self.migration_complements.len() {
+            let complement = &self.migration_complements[index];
             if complement.release_is_due(revision.id(), epoch) {
                 rollback.push((index, complement.clone()));
-                let released = self.migration_complements.get_mut(index).expect("live complement").release_if_due(revision.id(), epoch);
+                let released = self
+                    .migration_complements
+                    .get_mut(index)
+                    .expect("live complement")
+                    .release_if_due(revision.id(), epoch);
                 debug_assert!(released);
             }
         }
@@ -903,7 +1167,7 @@ impl DurableRevisionStore {
         let result = self.rotate_checkpoint_current_specs_with_hook(revision, hook);
         if result.is_err() && !self.poisoned {
             for (index, previous) in rollback {
-                self.migration_complements.set(index,previous);
+                self.migration_complements.set(index, previous);
             }
         }
         result.map(Some)
@@ -944,51 +1208,113 @@ impl DurableRevisionStore {
 mod cont695_mixed_checkpoint_model_graph_contract_tests {
     use super::*;
     use crate::domain::DurableFieldPatch;
-    use kernel_types::{EntityId, SemanticId};
     use kernel_model::Value;
+    use kernel_types::{EntityId, SemanticId};
 
     #[test]
     fn cont1151_checkpoint_container_presence_pair_oracle() {
         use crate::domain::{DurableCarrierPatch, DurableKeepsAlivePatch, DurableModelDelta};
         let carrier = SemanticId::new(1151);
         let parent = EntityId::new(1151);
-        let members = [EntityId::new(1152), EntityId::new(1153), EntityId::new(1154)];
+        let members = [
+            EntityId::new(1152),
+            EntityId::new(1153),
+            EntityId::new(1154),
+        ];
         let mut states = vec![None];
         for mask in 0..8 {
-            states.push(Some(members.iter().enumerate().filter_map(|(i, member)|
-                ((mask & (1 << i)) != 0).then_some(*member)).collect::<Vec<_>>()));
+            states.push(Some(
+                members
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, member)| ((mask & (1 << i)) != 0).then_some(*member))
+                    .collect::<Vec<_>>(),
+            ));
         }
         let mut checked = 0;
         for before_present in [false, true] {
             for after_present in [false, true] {
                 for inserted_mask in 0..8 {
                     for removed_mask in 0..8 {
-                        let selected = |mask| members.iter().enumerate().filter_map(|(i, member)|
-                            ((mask & (1 << i)) != 0).then_some(*member)).collect::<Vec<_>>();
+                        let selected = |mask| {
+                            members
+                                .iter()
+                                .enumerate()
+                                .filter_map(|(i, member)| {
+                                    ((mask & (1 << i)) != 0).then_some(*member)
+                                })
+                                .collect::<Vec<_>>()
+                        };
                         let inserted = selected(inserted_mask);
                         let removed = selected(removed_mask);
-                        let expected = states.iter().any(|before| states.iter().any(|after| {
-                            if before.is_some() != before_present || after.is_some() != after_present
-                                || before == after { return false; }
-                            let b = before.as_deref().unwrap_or(&[]);
-                            let a = after.as_deref().unwrap_or(&[]);
-                            a.iter().filter(|m| !b.contains(m)).copied().eq(inserted.iter().copied())
-                                && b.iter().filter(|m| !a.contains(m)).copied().eq(removed.iter().copied())
-                        }));
-                        let forward = DurableModelDelta::from_parts(crate::DurableModelDeltaFields { carriers: vec![DurableCarrierPatch {
-                            carrier, target_present: after_present, inserted: (inserted.clone()).into(), removed: (removed.clone()).into(),
-                        }], ..Default::default() });
-                        let reverse = DurableModelDelta::from_parts(crate::DurableModelDeltaFields { carriers: vec![DurableCarrierPatch {
-                            carrier, target_present: before_present, inserted: (removed.clone()).into(), removed: (inserted.clone()).into(),
-                        }], ..Default::default() });
-                        assert_eq!(certifies_exact_model_graph_complement695(&forward, &reverse), expected);
-                        let forward = DurableModelDelta::from_parts(crate::DurableModelDeltaFields { lifecycle_keeps_alive: vec![DurableKeepsAlivePatch {
-                            parent, target_present: after_present, inserted: inserted.clone(), removed: removed.clone(),
-                        }], ..Default::default() });
-                        let reverse = DurableModelDelta::from_parts(crate::DurableModelDeltaFields { lifecycle_keeps_alive: vec![DurableKeepsAlivePatch {
-                            parent, target_present: before_present, inserted: removed, removed: inserted,
-                        }], ..Default::default() });
-                        assert_eq!(certifies_exact_model_graph_complement695(&forward, &reverse), expected);
+                        let expected = states.iter().any(|before| {
+                            states.iter().any(|after| {
+                                if before.is_some() != before_present
+                                    || after.is_some() != after_present
+                                    || before == after
+                                {
+                                    return false;
+                                }
+                                let b = before.as_deref().unwrap_or(&[]);
+                                let a = after.as_deref().unwrap_or(&[]);
+                                a.iter()
+                                    .filter(|m| !b.contains(m))
+                                    .copied()
+                                    .eq(inserted.iter().copied())
+                                    && b.iter()
+                                        .filter(|m| !a.contains(m))
+                                        .copied()
+                                        .eq(removed.iter().copied())
+                            })
+                        });
+                        let forward =
+                            DurableModelDelta::from_parts(crate::DurableModelDeltaFields {
+                                carriers: vec![DurableCarrierPatch {
+                                    carrier,
+                                    target_present: after_present,
+                                    inserted: (inserted.clone()).into(),
+                                    removed: (removed.clone()).into(),
+                                }],
+                                ..Default::default()
+                            });
+                        let reverse =
+                            DurableModelDelta::from_parts(crate::DurableModelDeltaFields {
+                                carriers: vec![DurableCarrierPatch {
+                                    carrier,
+                                    target_present: before_present,
+                                    inserted: (removed.clone()).into(),
+                                    removed: (inserted.clone()).into(),
+                                }],
+                                ..Default::default()
+                            });
+                        assert_eq!(
+                            certifies_exact_model_graph_complement695(&forward, &reverse),
+                            expected
+                        );
+                        let forward =
+                            DurableModelDelta::from_parts(crate::DurableModelDeltaFields {
+                                lifecycle_keeps_alive: vec![DurableKeepsAlivePatch {
+                                    parent,
+                                    target_present: after_present,
+                                    inserted: inserted.clone(),
+                                    removed: removed.clone(),
+                                }],
+                                ..Default::default()
+                            });
+                        let reverse =
+                            DurableModelDelta::from_parts(crate::DurableModelDeltaFields {
+                                lifecycle_keeps_alive: vec![DurableKeepsAlivePatch {
+                                    parent,
+                                    target_present: before_present,
+                                    inserted: removed,
+                                    removed: inserted,
+                                }],
+                                ..Default::default()
+                            });
+                        assert_eq!(
+                            certifies_exact_model_graph_complement695(&forward, &reverse),
+                            expected
+                        );
                         checked += 2;
                     }
                 }
@@ -1001,61 +1327,105 @@ mod cont695_mixed_checkpoint_model_graph_contract_tests {
     #[test]
     fn cont695_mixed_checkpoint_requires_exact_graph_and_field_complement() {
         let key = (SemanticId::new(6941), EntityId::new(6942));
-        let forward = crate::domain::DurableModelDelta::from_parts(crate::DurableModelDeltaFields {
-            fields: vec![DurableFieldPatch {
-                field: key.0, owner: key.1, value: Some(Value::I64(2)),
-            }],
-            ..Default::default()
-        });
-        let reverse = crate::domain::DurableModelDelta::from_parts(crate::DurableModelDeltaFields {
-            fields: vec![DurableFieldPatch {
-                field: key.0, owner: key.1, value: Some(Value::I64(1)),
-            }],
-            ..Default::default()
-        });
-        assert!(certifies_exact_model_graph_complement695(&forward, &reverse));
+        let forward =
+            crate::domain::DurableModelDelta::from_parts(crate::DurableModelDeltaFields {
+                fields: vec![DurableFieldPatch {
+                    field: key.0,
+                    owner: key.1,
+                    value: Some(Value::I64(2)),
+                }],
+                ..Default::default()
+            });
+        let reverse =
+            crate::domain::DurableModelDelta::from_parts(crate::DurableModelDeltaFields {
+                fields: vec![DurableFieldPatch {
+                    field: key.0,
+                    owner: key.1,
+                    value: Some(Value::I64(1)),
+                }],
+                ..Default::default()
+            });
+        assert!(certifies_exact_model_graph_complement695(
+            &forward, &reverse
+        ));
         let mut missing = reverse.clone();
         missing.fields.clear();
-        assert!(!certifies_exact_model_graph_complement695(&forward, &missing));
+        assert!(!certifies_exact_model_graph_complement695(
+            &forward, &missing
+        ));
         let mut identical = reverse.clone();
         identical.fields[0].value = Some(Value::I64(2));
-        assert!(!certifies_exact_model_graph_complement695(&forward, &identical));
+        assert!(!certifies_exact_model_graph_complement695(
+            &forward, &identical
+        ));
         let mut wrong_owner = reverse.clone();
         wrong_owner.fields[0].owner = EntityId::new(6943);
-        assert!(!certifies_exact_model_graph_complement695(&forward, &wrong_owner));
+        assert!(!certifies_exact_model_graph_complement695(
+            &forward,
+            &wrong_owner
+        ));
         let mut lifecycle = forward.clone();
-        lifecycle.lifecycle_entities_inserted.push(EntityId::new(6943));
-        assert!(!certifies_exact_model_graph_complement695(&lifecycle, &reverse));
+        lifecycle
+            .lifecycle_entities_inserted
+            .push(EntityId::new(6943));
+        assert!(!certifies_exact_model_graph_complement695(
+            &lifecycle, &reverse
+        ));
         let mut ownership = forward.clone();
-        ownership.lifecycle_keeps_alive.push(crate::domain::DurableKeepsAlivePatch {
-            parent: key.1, target_present: true,
-            inserted: vec![EntityId::new(6943)], removed: Vec::new(),
-        });
-        assert!(!certifies_exact_model_graph_complement695(&ownership, &reverse));
+        ownership
+            .lifecycle_keeps_alive
+            .push(crate::domain::DurableKeepsAlivePatch {
+                parent: key.1,
+                target_present: true,
+                inserted: vec![EntityId::new(6943)],
+                removed: Vec::new(),
+            });
+        assert!(!certifies_exact_model_graph_complement695(
+            &ownership, &reverse
+        ));
         let child = EntityId::new(6944);
         let mut graph_forward = forward.clone();
         graph_forward.lifecycle_entities_inserted.push(child);
-        graph_forward.lifecycle_keeps_alive.push(crate::domain::DurableKeepsAlivePatch {
-            parent: key.1, target_present: true,
-            inserted: vec![child], removed: Vec::new(),
-        });
+        graph_forward
+            .lifecycle_keeps_alive
+            .push(crate::domain::DurableKeepsAlivePatch {
+                parent: key.1,
+                target_present: true,
+                inserted: vec![child],
+                removed: Vec::new(),
+            });
         let mut graph_reverse = reverse.clone();
         graph_reverse.lifecycle_entities_removed.push(child);
-        graph_reverse.lifecycle_keeps_alive.push(crate::domain::DurableKeepsAlivePatch {
-            parent: key.1, target_present: false,
-            inserted: Vec::new(), removed: vec![child],
-        });
-        assert!(certifies_exact_model_graph_complement695(&graph_forward, &graph_reverse));
+        graph_reverse
+            .lifecycle_keeps_alive
+            .push(crate::domain::DurableKeepsAlivePatch {
+                parent: key.1,
+                target_present: false,
+                inserted: Vec::new(),
+                removed: vec![child],
+            });
+        assert!(certifies_exact_model_graph_complement695(
+            &graph_forward,
+            &graph_reverse
+        ));
         let mut missing_edge = graph_reverse.clone();
         missing_edge.lifecycle_keeps_alive.clear();
-        assert!(!certifies_exact_model_graph_complement695(&graph_forward, &missing_edge));
+        assert!(!certifies_exact_model_graph_complement695(
+            &graph_forward,
+            &missing_edge
+        ));
         let mut cross_parent = graph_reverse.clone();
         cross_parent.lifecycle_keeps_alive[0].parent = child;
-        assert!(!certifies_exact_model_graph_complement695(&graph_forward, &cross_parent));
+        assert!(!certifies_exact_model_graph_complement695(
+            &graph_forward,
+            &cross_parent
+        ));
         let mut duplicate = forward.clone();
-        let prior=duplicate.fields[0].clone();
+        let prior = duplicate.fields[0].clone();
         duplicate.fields.push(prior);
-        assert!(!certifies_exact_model_graph_complement695(&duplicate, &reverse));
+        assert!(!certifies_exact_model_graph_complement695(
+            &duplicate, &reverse
+        ));
     }
 }
 
@@ -1071,32 +1441,52 @@ mod native_mixed_checkpoint_guard864_tests {
         let source = RevisionId::new(864_010);
         let target = RevisionId::new(864_011);
         let exact = native_source_issued_finite_model_guard673(transaction, source, target);
-        assert!(allows_source_mixed_checkpoint_guard864(None, transaction, source, target));
-        assert!(allows_source_mixed_checkpoint_guard864(Some(exact), transaction, source, target));
-        assert!(!allows_source_mixed_checkpoint_guard864(
-            Some(exact), ClientTransactionId::new(864_002), source, target,
+        assert!(allows_source_mixed_checkpoint_guard864(
+            None,
+            transaction,
+            source,
+            target
+        ));
+        assert!(allows_source_mixed_checkpoint_guard864(
+            Some(exact),
+            transaction,
+            source,
+            target
         ));
         assert!(!allows_source_mixed_checkpoint_guard864(
-            Some(exact), transaction, target, source,
+            Some(exact),
+            ClientTransactionId::new(864_002),
+            source,
+            target,
         ));
         assert!(!allows_source_mixed_checkpoint_guard864(
-            Some(native_finite_ordinary_guard851(source, target)), transaction, source, target,
+            Some(exact),
+            transaction,
+            target,
+            source,
+        ));
+        assert!(!allows_source_mixed_checkpoint_guard864(
+            Some(native_finite_ordinary_guard851(source, target)),
+            transaction,
+            source,
+            target,
         ));
     }
 }
 
-impl super::portable_history::HistoricalCausalRead1319<'_>{
+impl super::portable_history::HistoricalCausalRead1319<'_> {
     fn certify_historical_operator_classes721(
         &self,
         allow_archived_relation_rewrites: bool,
         row_local_materials: &BTreeMap<RevisionEffectId, super::recovery::HistoricalEpochMaterial>,
         field_permutations: &BTreeSet<RevisionEffectId>,
     ) -> Result<(), DurabilityError> {
-        let records = self.revision_transition_records_back_to(
-            self.causal_coverage_root, self.durable_head,
-        )?.ok_or(DurabilityError::Protocol {
-            offset: 0, reason: "historical checkpoint lacks a complete primary causal chain",
-        })?;
+        let records = self
+            .revision_transition_records_back_to(self.causal_coverage_root, self.durable_head)?
+            .ok_or(DurabilityError::Protocol {
+                offset: 0,
+                reason: "historical checkpoint lacks a complete primary causal chain",
+            })?;
         // A guarded group effect may cross a checkpoint only when its
         // original receipt is present in the certified native archive before
         // a migration cut. The runtime independently replays the original
@@ -1104,31 +1494,56 @@ impl super::portable_history::HistoricalCausalRead1319<'_>{
         // Never infer source authority from the marker or retry ledger alone.
         let mut archived_guarded = BTreeSet::new();
         for (migration_id, material) in row_local_materials {
-            let Some(migration) = records.iter().find(|r| r.id == *migration_id) else { continue; };
-            let candidates = records.iter().filter(|r| {
-                r.source_revision >= material.checkpoint().id()
-                    && r.target_revision <= migration.source_revision
-                    && r.atomic_group1213.is_some()
-                    && r.validate_identity().is_ok()
-                    && matches!(&r.intent, crate::domain::DurableTransactionIntent::RelationData { .. }
-                        | crate::domain::DurableTransactionIntent::MixedRevision { .. })
-                    && r.intent.client_guard_digest().is_some_and(crate::ClientIntentGuardDigest::is_atomic_group_guarded1219)
-                    && r.intent.relational_causal_observations().iter().all(|o|
-                        o.observed_revision >= material.checkpoint().id()
-                        && o.observed_revision <= r.source_revision && o.source_transition_epoch.is_some())
-            }).collect::<Vec<_>>();
-            if candidates.is_empty() { continue; }
-            let evidence = material.certified_native_replay_evidence789(migration.source_revision)?;
+            let Some(migration) = records.iter().find(|r| r.id == *migration_id) else {
+                continue;
+            };
+            let candidates = records
+                .iter()
+                .filter(|r| {
+                    r.source_revision >= material.checkpoint().id()
+                        && r.target_revision <= migration.source_revision
+                        && r.atomic_group1213.is_some()
+                        && r.validate_identity().is_ok()
+                        && matches!(
+                            &r.intent,
+                            crate::domain::DurableTransactionIntent::RelationData { .. }
+                                | crate::domain::DurableTransactionIntent::MixedRevision { .. }
+                        )
+                        && r.intent.client_guard_digest().is_some_and(
+                            crate::ClientIntentGuardDigest::is_atomic_group_guarded1219,
+                        )
+                        && r.intent.relational_causal_observations().iter().all(|o| {
+                            o.observed_revision >= material.checkpoint().id()
+                                && o.observed_revision <= r.source_revision
+                                && o.source_transition_epoch.is_some()
+                        })
+                })
+                .collect::<Vec<_>>();
+            if candidates.is_empty() {
+                continue;
+            }
+            let evidence =
+                material.certified_native_replay_evidence789(migration.source_revision)?;
             for record in candidates {
-                if crate::PublishedNativeReplayEvidence557::receipt(&evidence, record.target_revision)
-                    .is_some_and(|receipt| receipt.as_ref() == record.as_ref()) {
+                if crate::PublishedNativeReplayEvidence557::receipt(
+                    &evidence,
+                    record.target_revision,
+                )
+                .is_some_and(|receipt| receipt.as_ref() == record.as_ref())
+                {
                     archived_guarded.insert(record.id);
                 }
             }
         }
-        let migration_count = records.iter().filter(|record| matches!(
-            record.intent, crate::domain::DurableTransactionIntent::SchemaMigration { .. }
-        )).count();
+        let migration_count = records
+            .iter()
+            .filter(|record| {
+                matches!(
+                    record.intent,
+                    crate::domain::DurableTransactionIntent::SchemaMigration { .. }
+                )
+            })
+            .count();
         if migration_count != self.historical_epoch_anchors.len()
             || records.iter().any(|record| {
                 if record.validate_identity().is_err() {
@@ -1230,57 +1645,83 @@ impl super::portable_history::HistoricalCausalRead1319<'_>{
     }
 
     pub(super) fn certify_native_historical_operators1452(
-        &self,original:&BTreeMap<RevisionEffectId,Vec<u8>>,
-    )->Result<(),DurabilityError>{
-        let records = self.revision_transition_records_back_to(
-            self.causal_coverage_root, self.durable_head,
-        )?.ok_or(DurabilityError::Protocol {
-            offset: 0, reason: "historical RowLocal cut has no complete causal ledger",
-        })?;
-        let rows = records.iter().filter(|record| match &record.intent {
-            crate::domain::DurableTransactionIntent::SchemaMigration { program, .. } =>
-                program.relation_rewrites().iter().any(|rewrite| matches!(rewrite,
-                    kernel_transport::MigrationRelationRewrite::Rows(_))),
-            _ => false,
-        }).collect::<Vec<_>>();
-        let queries = records.iter().filter(|record| match &record.intent {
-            crate::domain::DurableTransactionIntent::SchemaMigration { program, .. } =>
-                program.relation_rewrites().iter().any(|rewrite| matches!(rewrite,
-                    kernel_transport::MigrationRelationRewrite::Query(_))),
-            _ => false,
-        }).collect::<Vec<_>>();
+        &self,
+        original: &BTreeMap<RevisionEffectId, Vec<u8>>,
+    ) -> Result<(), DurabilityError> {
+        let records = self
+            .revision_transition_records_back_to(self.causal_coverage_root, self.durable_head)?
+            .ok_or(DurabilityError::Protocol {
+                offset: 0,
+                reason: "historical RowLocal cut has no complete causal ledger",
+            })?;
+        let rows = records
+            .iter()
+            .filter(|record| match &record.intent {
+                crate::domain::DurableTransactionIntent::SchemaMigration { program, .. } => {
+                    program.relation_rewrites().iter().any(|rewrite| {
+                        matches!(rewrite, kernel_transport::MigrationRelationRewrite::Rows(_))
+                    })
+                }
+                _ => false,
+            })
+            .collect::<Vec<_>>();
+        let queries = records
+            .iter()
+            .filter(|record| match &record.intent {
+                crate::domain::DurableTransactionIntent::SchemaMigration { program, .. } => {
+                    program.relation_rewrites().iter().any(|rewrite| {
+                        matches!(
+                            rewrite,
+                            kernel_transport::MigrationRelationRewrite::Query(_)
+                        )
+                    })
+                }
+                _ => false,
+            })
+            .collect::<Vec<_>>();
         if !queries.is_empty() {
             let certified = self.certify_query_checked_archive1452(original)?;
             if certified != queries.len() {
-                return Err(DurabilityError::Protocol { offset: 0,
-                    reason: "historical Query source count differs from archive" });
+                return Err(DurabilityError::Protocol {
+                    offset: 0,
+                    reason: "historical Query source count differs from archive",
+                });
             }
         }
         if !rows.is_empty() {
             let certified = self.certify_row_local_checked_archive1452(original)?;
             if certified != rows.len() {
                 return Err(DurabilityError::Protocol {
-                    offset: 0, reason: "historical RowLocal source count differs from archive",
+                    offset: 0,
+                    reason: "historical RowLocal source count differs from archive",
                 });
             }
         }
         let mut row_local_materials = BTreeMap::new();
         if !rows.is_empty() || !queries.is_empty() {
             for record in rows.iter().chain(queries.iter()) {
-                if row_local_materials.contains_key(&record.id){continue;}
-                let material = self.certified_checked_epoch_material1452(original,record.id)?;
-                let baseline = material.exact_physical_checkpoint721().ok_or(
-                    DurabilityError::Protocol {
-                        offset: 0, reason: "RowLocal checkpoint lacks archived native Physical baseline",
-                    },
-                )?;
+                if row_local_materials.contains_key(&record.id) {
+                    continue;
+                }
+                let material = self.certified_checked_epoch_material1452(original, record.id)?;
+                let baseline =
+                    material
+                        .exact_physical_checkpoint721()
+                        .ok_or(DurabilityError::Protocol {
+                            offset: 0,
+                            reason: "RowLocal checkpoint lacks archived native Physical baseline",
+                        })?;
                 if baseline.revision != material.checkpoint().id()
-                    || baseline.schema_revision != material.checkpoint().semantic_context().schema.revision
-                    || material.recovery_scan()
-                        .committed_prefix_through721(record.source_revision).is_none()
+                    || baseline.schema_revision
+                        != material.checkpoint().semantic_context().schema.revision
+                    || material
+                        .recovery_scan()
+                        .committed_prefix_through721(record.source_revision)
+                        .is_none()
                 {
                     return Err(DurabilityError::Protocol {
-                        offset: 0, reason: "RowLocal historical source has no exact physical WAL prefix",
+                        offset: 0,
+                        reason: "RowLocal historical source has no exact physical WAL prefix",
                     });
                 }
                 row_local_materials.insert(record.id, material);
@@ -1289,15 +1730,18 @@ impl super::portable_history::HistoricalCausalRead1319<'_>{
         let mut field_permutations = BTreeSet::new();
         for record in &records {
             if matches!(&record.intent, crate::domain::DurableTransactionIntent::SchemaMigration { program, .. }
-                if !program.field_rewrites().is_empty() && program.relation_rewrites().is_empty()) {
-                let material = self.certified_checked_epoch_material1452(original,record.id)?;
+                if !program.field_rewrites().is_empty() && program.relation_rewrites().is_empty())
+            {
+                let material = self.certified_checked_epoch_material1452(original, record.id)?;
                 if material.archived_field_permutation1225(record).is_some() {
                     field_permutations.insert(record.id);
                 }
             }
         }
         self.certify_historical_operator_classes721(
-            !rows.is_empty() || !queries.is_empty(), &row_local_materials, &field_permutations)
+            !rows.is_empty() || !queries.is_empty(),
+            &row_local_materials,
+            &field_permutations,
+        )
     }
-
 }

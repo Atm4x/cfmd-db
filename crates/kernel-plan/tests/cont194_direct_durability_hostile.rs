@@ -235,8 +235,10 @@ fn cont194_torn_uncommitted_wal_tail_never_publishes_physical_identity() {
         .unwrap()
         .write_all(&[0x43, 0x46, 0x4d])
         .unwrap();
-    assert!(DurableRuntime::open(&fixture.directory).is_err(),
-        "a partial native causal record without certified floor must fail closed");
+    assert!(
+        DurableRuntime::open(&fixture.directory).is_err(),
+        "a partial native causal record without certified floor must fail closed"
+    );
     fs::remove_dir_all(&fixture.directory).unwrap();
 }
 

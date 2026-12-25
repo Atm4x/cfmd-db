@@ -35,7 +35,8 @@ fn current_test_transactions() -> crate::store::RetryTransactionsH0008 {
                     removed: Vec::new(),
                     object_field_writes: Vec::new(),
                     authorization: crate::DurableRelationAuthorization::default(),
-                }].into(),
+                }]
+                .into(),
                 client_guard_digest: None,
                 causal_observations: Vec::new(),
                 causal_observation_groups: Vec::new(),
@@ -45,9 +46,9 @@ fn current_test_transactions() -> crate::store::RetryTransactionsH0008 {
                     intent_prefix: DurableIntentPrefix::empty(),
                     source_transition_epoch: None,
                     plan_factor_count_commitment700: None,
-            multi_root_count_receipt703: None,
-            mixed_count_sum_receipt707: None,
-            forest_cohort_receipt732: None,
+                    multi_root_count_receipt703: None,
+                    mixed_count_sum_receipt707: None,
+                    forest_cohort_receipt732: None,
                     query: kernel_query::RelExpr::Scan(SemanticId::new(9)),
                 }],
                 semantic_modules: Vec::new(),
@@ -140,7 +141,7 @@ fn metadata_roundtrip_covers_all_current_query_variants_and_transactions() {
         physical_artifacts: current_physical_artifact_specs(eq),
         migration_complements: Vec::new(),
         historical_epoch_anchors: BTreeMap::new(),
-            carrier_history_pins_h0018: Default::default(),
+        carrier_history_pins_h0018: Default::default(),
         committed_transactions: current_test_transactions(),
         retired_retry_keys744: Default::default(),
         semantic_modules: Vec::new(),
@@ -165,7 +166,8 @@ fn relation_rewrite_transaction_intent_roundtrips_in_metadata() {
             removed: Vec::new(),
             object_field_writes: Vec::new(),
             authorization: crate::DurableRelationAuthorization::default(),
-        }].into(),
+        }]
+        .into(),
         rewrite_intents: vec![crate::DurableRelationRewriteIntent {
             relation: SemanticId::new(10),
             rewrite_spec: SemanticId::new(110),
@@ -183,11 +185,13 @@ fn relation_rewrite_transaction_intent_roundtrips_in_metadata() {
         artifact_cores: Vec::new(),
         migration_complements: Vec::new(),
         historical_epoch_anchors: BTreeMap::new(),
-            carrier_history_pins_h0018: Default::default(),
+        carrier_history_pins_h0018: Default::default(),
         committed_transactions: [(
             DurableTransactionKey::new(IdempotencyEpoch::ZERO, transaction_id),
             DurableCommittedTransaction::from_descriptor_intent(RevisionId::new(16), &intent),
-        )].into_iter().collect(),
+        )]
+        .into_iter()
+        .collect(),
         retired_retry_keys744: Default::default(),
         semantic_modules: Vec::new(),
         next_revision_effect_id: 0,
@@ -235,14 +239,18 @@ fn relation_rewrite_transaction_intent_roundtrips_in_metadata() {
                 source_revision: RevisionId::new(14),
                 target_revision: RevisionId::new(16),
             }),
-        )].into_iter().collect(),
+        )]
+        .into_iter()
+        .collect(),
         revision_effect_frontiers: [
             (RevisionId::new(14), BTreeSet::new()),
             (
                 RevisionId::new(16),
                 BTreeSet::from([RevisionEffectId(transaction_id.raw())]),
             ),
-        ].into_iter().collect(),
+        ]
+        .into_iter()
+        .collect(),
         checkpoint_realization: None,
         physical_checkpoint: None,
         causal_checkpoint416: None,
@@ -251,7 +259,7 @@ fn relation_rewrite_transaction_intent_roundtrips_in_metadata() {
         early_source687: None,
         retained_portable_checkpoint817: None,
         fork_birth_parent845: None,
-            replay_cut_h0001: None,
+        replay_cut_h0001: None,
     };
     let bytes = encode(&metadata).unwrap();
     let mut expected = metadata.clone();
@@ -575,8 +583,10 @@ fn cont416_causal_checkpoint_is_bound_to_physical_metadata_and_manifest_input() 
     let physical = crate::DurablePhysicalCheckpointImage {
         revision: RevisionId::new(7),
         schema_revision: kernel_types::SchemaRevisionId::new(2),
-        relations: vec![crate::DurablePhysicalRelationImage { next_occurrence_slot: 17,
-            relation: SemanticId::new(3), bytes: vec![1, 2, 3, 4].into(),
+        relations: vec![crate::DurablePhysicalRelationImage {
+            next_occurrence_slot: 17,
+            relation: SemanticId::new(3),
+            bytes: vec![1, 2, 3, 4].into(),
         }],
     };
     let domain = crate::DurableCausalCheckpoint416::domain416(&physical);
@@ -591,10 +601,14 @@ fn cont416_causal_checkpoint_is_bound_to_physical_metadata_and_manifest_input() 
         revision: physical.revision,
         schema_revision: physical.schema_revision,
         physical_digest: crate::DurableCausalCheckpoint416::physical_digest416(&physical),
-        images: vec![crate::DurableCausalOutputImage416 { materialization: id, bytes }],
+        images: vec![crate::DurableCausalOutputImage416 {
+            materialization: id,
+            bytes,
+        }],
     };
     let specs = vec![crate::DurableMaterializationSpec {
-        id, query: RelExpr::Scan(SemanticId::new(3)),
+        id,
+        query: RelExpr::Scan(SemanticId::new(3)),
     }];
     bundle.validate416(&physical, &specs).unwrap();
     let metadata = DurableStoreMetadata {
@@ -606,14 +620,18 @@ fn cont416_causal_checkpoint_is_bound_to_physical_metadata_and_manifest_input() 
         early_source687: None,
         retained_portable_checkpoint817: None,
         fork_birth_parent845: None,
-            replay_cut_h0001: None,
+        replay_cut_h0001: None,
         ..DurableStoreMetadata::default()
     };
     let encoded = encode(&metadata).unwrap();
     assert_eq!(decode(&encoded).unwrap(), metadata);
 
     let mut substituted_physical = physical.clone();
-    { let mut bytes = substituted_physical.relations[0].bytes.to_vec().unwrap(); bytes[0] ^= 1; substituted_physical.relations[0].bytes = bytes.into(); }
+    {
+        let mut bytes = substituted_physical.relations[0].bytes.to_vec().unwrap();
+        bytes[0] ^= 1;
+        substituted_physical.relations[0].bytes = bytes.into();
+    }
     assert!(bundle.validate416(&substituted_physical, &specs).is_err());
     let mut substituted_frontier = physical.clone();
     substituted_frontier.relations[0].next_occurrence_slot -= 1;
@@ -635,7 +653,10 @@ fn cont416_causal_checkpoint_is_bound_to_physical_metadata_and_manifest_input() 
     assert!(encode(&metadata_without_root).is_err());
     let mut damaged = encoded;
     let needle = b"CFCO1123";
-    let image_start = damaged.windows(needle.len()).position(|v| v == needle).unwrap();
+    let image_start = damaged
+        .windows(needle.len())
+        .position(|v| v == needle)
+        .unwrap();
     damaged[image_start + 40] ^= 1;
     assert!(decode(&damaged).is_err());
 }
@@ -651,14 +672,20 @@ fn cont568_checkpoint_adoption_metadata_requires_exact_tag_and_unique_nonzero_br
     let mut metadata = DurableStoreMetadata::default();
     metadata.checkpoint_adoptions568.insert(remote, certificate);
     let bytes = encode(&metadata).unwrap();
-    assert_eq!(decode(&bytes).unwrap().checkpoint_adoptions568.get(&remote), Some(&certificate));
+    assert_eq!(
+        decode(&bytes).unwrap().checkpoint_adoptions568.get(&remote),
+        Some(&certificate)
+    );
     let mut corrupted = bytes.clone();
     let tag = 0xC568_u16.to_le_bytes();
     let index = corrupted.windows(2).rposition(|pair| pair == tag).unwrap();
     corrupted[index] = 0;
     assert!(decode(&corrupted).is_err());
-    metadata.checkpoint_adoptions568.get_mut(&remote).unwrap().branch =
-        crate::replication::ReplicationBranchId::new(0);
+    metadata
+        .checkpoint_adoptions568
+        .get_mut(&remote)
+        .unwrap()
+        .branch = crate::replication::ReplicationBranchId::new(0);
     assert!(decode(&encode(&metadata).unwrap()).is_err());
 }
 
@@ -681,46 +708,68 @@ fn cont623_migration_client_intent_checkpoint_version_and_fail_closed_legacy() {
         kernel_lens::ComplementRetention::Forever,
     );
     let intent = DurableClientIntent::SchemaMigration {
-        program: program.clone(), migration_complement: Some(complement.clone()),
+        program: program.clone(),
+        migration_complement: Some(complement.clone()),
     };
     let committed = DurableCommittedTransaction::from_client_intent(RevisionId::new(6235), intent);
     let mut encoded = Vec::new();
     super::intent_codec::encode_committed_transaction(&mut encoded, &committed).unwrap();
-    assert_eq!(&encoded[8..11], &[0, 0, 7], "ungrouped, unguarded canonical migration checkpoint tag");
-    let restored = super::intent_codec::decode_committed_transaction(
-        &mut Cursor::new(&encoded),
-    ).unwrap();
+    assert_eq!(
+        &encoded[8..11],
+        &[0, 0, 7],
+        "ungrouped, unguarded canonical migration checkpoint tag"
+    );
+    let restored =
+        super::intent_codec::decode_committed_transaction(&mut Cursor::new(&encoded)).unwrap();
     assert_eq!(restored, committed);
     let changed = DurableMigrationComplement {
         lens_spec: kernel_lens::LensSpecId(SemanticId::new(9999)),
         ..complement.clone()
     };
-    assert_ne!(restored.borrowed_client_intent(), DurableClientIntentView::SchemaMigration {
-        program: &program, migration_complement: Some(&changed),
-    });
-    assert_eq!(restored.borrowed_client_intent(), DurableClientIntentView::SchemaMigration {
-        program: &program, migration_complement: Some(&complement),
-    });
+    assert_ne!(
+        restored.borrowed_client_intent(),
+        DurableClientIntentView::SchemaMigration {
+            program: &program,
+            migration_complement: Some(&changed),
+        }
+    );
+    assert_eq!(
+        restored.borrowed_client_intent(),
+        DurableClientIntentView::SchemaMigration {
+            program: &program,
+            migration_complement: Some(&complement),
+        }
+    );
     let historical = DurableCommittedTransaction::from_client_intent(
-        RevisionId::new(6235), DurableClientIntent::SchemaMigration {
-            program: program.clone(), migration_complement: None,
+        RevisionId::new(6235),
+        DurableClientIntent::SchemaMigration {
+            program: program.clone(),
+            migration_complement: None,
         },
     );
     let mut historical_bytes = Vec::new();
     super::intent_codec::encode_committed_transaction(&mut historical_bytes, &historical).unwrap();
-    assert_eq!(&historical_bytes[8..11], &[0, 0, 6], "ungrouped, unguarded migration without complement tag");
-    let legacy = super::intent_codec::decode_committed_transaction(
-        &mut Cursor::new(&historical_bytes),
-    ).unwrap();
+    assert_eq!(
+        &historical_bytes[8..11],
+        &[0, 0, 6],
+        "ungrouped, unguarded migration without complement tag"
+    );
+    let legacy =
+        super::intent_codec::decode_committed_transaction(&mut Cursor::new(&historical_bytes))
+            .unwrap();
     assert_eq!(legacy, historical);
-    assert_ne!(legacy.borrowed_client_intent(), committed.borrowed_client_intent(),
-        "missing historical complement cannot be certified as matching any exact retry");
+    assert_ne!(
+        legacy.borrowed_client_intent(),
+        committed.borrowed_client_intent(),
+        "missing historical complement cannot be certified as matching any exact retry"
+    );
     let mut corrupted = encoded;
     let last_count = historical_bytes.len();
     corrupted[last_count..last_count + 4].copy_from_slice(&0_u32.to_le_bytes());
-    assert!(super::intent_codec::decode_committed_transaction(
-        &mut Cursor::new(&corrupted),
-    ).is_err(), "new tag requires exactly one complement");
+    assert!(
+        super::intent_codec::decode_committed_transaction(&mut Cursor::new(&corrupted),).is_err(),
+        "new tag requires exactly one complement"
+    );
 }
 
 #[test]
@@ -734,7 +783,10 @@ fn cont660_metadata_extension_is_versioned_and_legacy_bytes_are_unchanged() {
     assert_eq!(decode(&new_bytes).unwrap(), plain);
     assert_ne!(legacy_bytes, new_bytes);
     let mut bad_version = new_bytes.clone();
-    let position = bad_version.windows(2).position(|pair| pair == [0x60, 0xC6]).unwrap();
+    let position = bad_version
+        .windows(2)
+        .position(|pair| pair == [0x60, 0xC6])
+        .unwrap();
     bad_version[position + 2] = 2;
     assert!(decode(&bad_version).is_err());
     assert!(decode(&new_bytes[..new_bytes.len() - 1]).is_err());
@@ -751,7 +803,8 @@ fn cont692_observational_source_epoch_roundtrips_and_preserves_legacy_intents() 
         source_revision: RevisionId::new(69_200),
         target_revision: RevisionId::new(69_201),
         semantic_revision: kernel_types::SemanticRevision::new(
-            kernel_types::SchemaRevisionId::new(692), kernel_types::SemanticEnvId::new(1),
+            kernel_types::SchemaRevisionId::new(692),
+            kernel_types::SemanticEnvId::new(1),
         ),
         relation_mutations: Vec::new().into(),
         client_guard_digest: None,
@@ -778,13 +831,17 @@ fn cont692_observational_source_epoch_roundtrips_and_preserves_legacy_intents() 
         encode_transaction_intent(&mut encoded, &make(Some(epoch))).unwrap();
         assert_eq!(encoded.len(), legacy.len() + 8);
         let mut cursor = Cursor::new(&encoded);
-        assert_eq!(decode_transaction_intent(&mut cursor).unwrap(), make(Some(epoch)));
-        assert!(decode_transaction_intent(&mut Cursor::new(&encoded[..encoded.len() - 1])).is_err());
+        assert_eq!(
+            decode_transaction_intent(&mut cursor).unwrap(),
+            make(Some(epoch))
+        );
+        assert!(
+            decode_transaction_intent(&mut Cursor::new(&encoded[..encoded.len() - 1])).is_err()
+        );
     }
     let mut cursor = Cursor::new(&legacy);
     assert_eq!(decode_transaction_intent(&mut cursor).unwrap(), make(None));
 }
-
 
 #[test]
 fn cont700_versioned_plan_factor_count_proof_roundtrips_and_legacy_remains_unchanged() {
@@ -792,7 +849,8 @@ fn cont700_versioned_plan_factor_count_proof_roundtrips_and_legacy_remains_uncha
         source_revision: RevisionId::new(70_000),
         target_revision: RevisionId::new(70_001),
         semantic_revision: kernel_types::SemanticRevision::new(
-            kernel_types::SchemaRevisionId::new(700), kernel_types::SemanticEnvId::new(3),
+            kernel_types::SchemaRevisionId::new(700),
+            kernel_types::SemanticEnvId::new(3),
         ),
         relation_mutations: Vec::new().into(),
         client_guard_digest: None,
@@ -818,10 +876,14 @@ fn cont700_versioned_plan_factor_count_proof_roundtrips_and_legacy_remains_uncha
     let proof = [0xA7_u8; 32];
     encode_transaction_intent(&mut encoded, &make(Some(proof), Some(1))).unwrap();
     assert_eq!(encoded.len(), legacy.len() + 32);
-    assert_eq!(decode_transaction_intent(&mut Cursor::new(&encoded)).unwrap(),
-               make(Some(proof), Some(1)));
-    assert_eq!(decode_transaction_intent(&mut Cursor::new(&legacy)).unwrap(),
-               make(None, Some(1)));
+    assert_eq!(
+        decode_transaction_intent(&mut Cursor::new(&encoded)).unwrap(),
+        make(Some(proof), Some(1))
+    );
+    assert_eq!(
+        decode_transaction_intent(&mut Cursor::new(&legacy)).unwrap(),
+        make(None, Some(1))
+    );
     for truncated in 1..=32 {
         let cutoff = encoded.len() - truncated;
         assert!(decode_transaction_intent(&mut Cursor::new(&encoded[..cutoff])).is_err());
@@ -837,22 +899,32 @@ fn cont703_pfc2_multi_root_codec_requires_complete_ordered_group() {
     let join = RelExpr::JoinEq {
         left: Box::new(RelExpr::Scan(left)),
         right: Box::new(RelExpr::Scan(right)),
-        left_column: 0, right_column: 0, equivalence: eq,
+        left_column: 0,
+        right_column: 0,
+        equivalence: eq,
     };
     let queries = [
         RelExpr::Group {
             input: Box::new(join.clone()),
-            group_columns: vec![], group_equivalences: vec![],
-            aggregate: AggregateSpec::Count { result_equivalence: eq },
+            group_columns: vec![],
+            group_equivalences: vec![],
+            aggregate: AggregateSpec::Count {
+                result_equivalence: eq,
+            },
         },
         RelExpr::Group {
             input: Box::new(join),
-            group_columns: vec![0], group_equivalences: vec![eq],
-            aggregate: AggregateSpec::Count { result_equivalence: eq },
+            group_columns: vec![0],
+            group_equivalences: vec![eq],
+            aggregate: AggregateSpec::Count {
+                result_equivalence: eq,
+            },
         },
     ];
-    let mut observations = queries.into_iter().enumerate().map(|(root_index, query)| {
-        DurableRelationalCausalObservation {
+    let mut observations = queries
+        .into_iter()
+        .enumerate()
+        .map(|(root_index, query)| DurableRelationalCausalObservation {
             forest_cohort_receipt732: None,
             observation_id: root_index as u32 + 1,
             observed_revision: RevisionId::new(70_315),
@@ -868,33 +940,56 @@ fn cont703_pfc2_multi_root_codec_requires_complete_ordered_group() {
             }),
             mixed_count_sum_receipt707: None,
             query,
-        }
-    }).collect::<Vec<_>>();
-    let make = |items: &[DurableRelationalCausalObservation]| DurableTransactionIntent::RelationData {
-        source_revision: RevisionId::new(70_315),
-        target_revision: RevisionId::new(70_316),
-        semantic_revision: kernel_types::SemanticRevision::new(
-            kernel_types::SchemaRevisionId::new(1), kernel_types::SemanticEnvId::new(1),
-        ),
-        relation_mutations: Vec::new().into(), client_guard_digest: None,
-        causal_observations: Vec::new(), causal_observation_groups: Vec::new(),
-        relational_causal_observations: items.to_vec(), semantic_modules: Vec::new(),
-        retention805: None,
-    };
+        })
+        .collect::<Vec<_>>();
+    let make =
+        |items: &[DurableRelationalCausalObservation]| DurableTransactionIntent::RelationData {
+            source_revision: RevisionId::new(70_315),
+            target_revision: RevisionId::new(70_316),
+            semantic_revision: kernel_types::SemanticRevision::new(
+                kernel_types::SchemaRevisionId::new(1),
+                kernel_types::SemanticEnvId::new(1),
+            ),
+            relation_mutations: Vec::new().into(),
+            client_guard_digest: None,
+            causal_observations: Vec::new(),
+            causal_observation_groups: Vec::new(),
+            relational_causal_observations: items.to_vec(),
+            semantic_modules: Vec::new(),
+            retention805: None,
+        };
     let mut encoded = Vec::new();
     encode_transaction_intent(&mut encoded, &make(&observations)).unwrap();
-    assert_eq!(decode_transaction_intent(&mut Cursor::new(&encoded)).unwrap(), make(&observations));
+    assert_eq!(
+        decode_transaction_intent(&mut Cursor::new(&encoded)).unwrap(),
+        make(&observations)
+    );
     assert!(encode_transaction_intent(&mut Vec::new(), &make(&observations[..1])).is_err());
-    observations[1].multi_root_count_receipt703.as_mut().unwrap().root_index = 0;
+    observations[1]
+        .multi_root_count_receipt703
+        .as_mut()
+        .unwrap()
+        .root_index = 0;
     assert!(encode_transaction_intent(&mut Vec::new(), &make(&observations)).is_err());
-    observations[1].multi_root_count_receipt703.as_mut().unwrap().root_index = 1;
-    observations[1].multi_root_count_receipt703.as_mut().unwrap().transition_chain[0] ^= 1;
+    observations[1]
+        .multi_root_count_receipt703
+        .as_mut()
+        .unwrap()
+        .root_index = 1;
+    observations[1]
+        .multi_root_count_receipt703
+        .as_mut()
+        .unwrap()
+        .transition_chain[0] ^= 1;
     assert!(encode_transaction_intent(&mut Vec::new(), &make(&observations)).is_err());
-    observations[1].multi_root_count_receipt703.as_mut().unwrap().transition_chain[0] ^= 1;
+    observations[1]
+        .multi_root_count_receipt703
+        .as_mut()
+        .unwrap()
+        .transition_chain[0] ^= 1;
     observations[0].source_transition_epoch = None;
     assert!(encode_transaction_intent(&mut Vec::new(), &make(&observations)).is_err());
 }
-
 
 #[test]
 fn cont707_pfc3_codec_requires_complete_count_sum_pair_and_keeps_pfc2_legacy() {
@@ -904,28 +999,40 @@ fn cont707_pfc3_codec_requires_complete_count_sum_pair_and_keeps_pfc2_legacy() {
     let eq = SemanticId::new(101);
     let joined = RelExpr::JoinEq {
         left: Box::new(RelExpr::JoinEq {
-            left: Box::new(RelExpr::Scan(a)), right: Box::new(RelExpr::Scan(b)),
-            left_column: 0, right_column: 0, equivalence: eq,
+            left: Box::new(RelExpr::Scan(a)),
+            right: Box::new(RelExpr::Scan(b)),
+            left_column: 0,
+            right_column: 0,
+            equivalence: eq,
         }),
         right: Box::new(RelExpr::Scan(c)),
-        left_column: 0, right_column: 0, equivalence: eq,
+        left_column: 0,
+        right_column: 0,
+        equivalence: eq,
     };
     let queries = [
         RelExpr::Group {
             input: Box::new(joined.clone()),
-            group_columns: vec![0], group_equivalences: vec![eq],
-            aggregate: AggregateSpec::Count { result_equivalence: eq },
+            group_columns: vec![0],
+            group_equivalences: vec![eq],
+            aggregate: AggregateSpec::Count {
+                result_equivalence: eq,
+            },
         },
         RelExpr::Group {
             input: Box::new(joined),
-            group_columns: vec![0], group_equivalences: vec![eq],
+            group_columns: vec![0],
+            group_equivalences: vec![eq],
             aggregate: AggregateSpec::ExactF64Sum {
-                value_column: 2, result_equivalence: eq,
+                value_column: 2,
+                result_equivalence: eq,
             },
         },
     ];
-    let observations = queries.into_iter().enumerate().map(|(root, query)| {
-        DurableRelationalCausalObservation {
+    let observations = queries
+        .into_iter()
+        .enumerate()
+        .map(|(root, query)| DurableRelationalCausalObservation {
             forest_cohort_receipt732: None,
             observation_id: root as u32 + 1,
             observed_revision: RevisionId::new(707_002),
@@ -934,32 +1041,51 @@ fn cont707_pfc3_codec_requires_complete_count_sum_pair_and_keeps_pfc2_legacy() {
             plan_factor_count_commitment700: None,
             multi_root_count_receipt703: None,
             mixed_count_sum_receipt707: Some(DurableMixedCountSumReceipt707 {
-                group_commitment: [0x31; 32], operator_chain: [0x47; 32],
+                group_commitment: [0x31; 32],
+                operator_chain: [0x47; 32],
                 initial_revision: RevisionId::new(707_000),
-                root_index: root as u32, root_count: 2,
+                root_index: root as u32,
+                root_count: 2,
             }),
             query,
-        }
-    }).collect::<Vec<_>>();
-    let make = |items: &[DurableRelationalCausalObservation]| DurableTransactionIntent::RelationData {
-        source_revision: RevisionId::new(707_002),
-        target_revision: RevisionId::new(707_003),
-        semantic_revision: kernel_types::SemanticRevision::new(
-            kernel_types::SchemaRevisionId::new(1), kernel_types::SemanticEnvId::new(1)),
-        relation_mutations: Vec::new().into(), client_guard_digest: None,
-        causal_observations: Vec::new(), causal_observation_groups: Vec::new(),
-        relational_causal_observations: items.to_vec(), semantic_modules: Vec::new(),
-        retention805: None,
-    };
+        })
+        .collect::<Vec<_>>();
+    let make =
+        |items: &[DurableRelationalCausalObservation]| DurableTransactionIntent::RelationData {
+            source_revision: RevisionId::new(707_002),
+            target_revision: RevisionId::new(707_003),
+            semantic_revision: kernel_types::SemanticRevision::new(
+                kernel_types::SchemaRevisionId::new(1),
+                kernel_types::SemanticEnvId::new(1),
+            ),
+            relation_mutations: Vec::new().into(),
+            client_guard_digest: None,
+            causal_observations: Vec::new(),
+            causal_observation_groups: Vec::new(),
+            relational_causal_observations: items.to_vec(),
+            semantic_modules: Vec::new(),
+            retention805: None,
+        };
     let mut bytes = Vec::new();
     encode_transaction_intent(&mut bytes, &make(&observations)).unwrap();
-    assert_eq!(decode_transaction_intent(&mut Cursor::new(&bytes)).unwrap(), make(&observations));
+    assert_eq!(
+        decode_transaction_intent(&mut Cursor::new(&bytes)).unwrap(),
+        make(&observations)
+    );
     assert!(encode_transaction_intent(&mut Vec::new(), &make(&observations[..1])).is_err());
     let mut duplicate = observations.clone();
-    duplicate[1].mixed_count_sum_receipt707.as_mut().unwrap().root_index = 0;
+    duplicate[1]
+        .mixed_count_sum_receipt707
+        .as_mut()
+        .unwrap()
+        .root_index = 0;
     assert!(encode_transaction_intent(&mut Vec::new(), &make(&duplicate)).is_err());
     let mut wrong_chain = observations.clone();
-    wrong_chain[1].mixed_count_sum_receipt707.as_mut().unwrap().operator_chain[0] ^= 1;
+    wrong_chain[1]
+        .mixed_count_sum_receipt707
+        .as_mut()
+        .unwrap()
+        .operator_chain[0] ^= 1;
     assert!(encode_transaction_intent(&mut Vec::new(), &make(&wrong_chain)).is_err());
     let mut conflict = observations.clone();
     conflict[0].plan_factor_count_commitment700 = Some([4; 32]);
@@ -973,21 +1099,28 @@ fn cont707_pfc3_codec_requires_complete_count_sum_pair_and_keeps_pfc2_legacy() {
 fn cont732_forest_cohort_wal_manifest_preserves_independent_order_and_rejects_forgery() {
     let revision = RevisionId::new(732_000);
     let semantic_revision = kernel_types::SemanticRevision::new(
-        kernel_types::SchemaRevisionId::new(732), kernel_types::SemanticEnvId::new(1),
+        kernel_types::SchemaRevisionId::new(732),
+        kernel_types::SemanticEnvId::new(1),
     );
     let scan = RelExpr::Scan(SemanticId::new(732));
     let filtered = RelExpr::FilterEqConst {
-        input: Box::new(scan.clone()), column: 0,
-        value: Value::I64(5), equivalence: SemanticId::new(733),
+        input: Box::new(scan.clone()),
+        column: 0,
+        value: Value::I64(5),
+        equivalence: SemanticId::new(733),
     };
     let make_group = |first: u32, order: [RelExpr; 2]| {
-        let nodes = [(first, 0_u32, order[0].clone()),
-            (first + 1, 1_u32, order[1].clone())];
-        let commitment = crate::canonical_forest_cohort_commitment732(
-            revision, semantic_revision, 7, 3, &nodes,
-        ).unwrap();
-        order.into_iter().enumerate().map(|(index, query)| {
-            DurableRelationalCausalObservation {
+        let nodes = [
+            (first, 0_u32, order[0].clone()),
+            (first + 1, 1_u32, order[1].clone()),
+        ];
+        let commitment =
+            crate::canonical_forest_cohort_commitment732(revision, semantic_revision, 7, 3, &nodes)
+                .unwrap();
+        order
+            .into_iter()
+            .enumerate()
+            .map(|(index, query)| DurableRelationalCausalObservation {
                 observation_id: first + index as u32,
                 observed_revision: revision,
                 intent_prefix: DurableIntentPrefix::empty(),
@@ -996,51 +1129,77 @@ fn cont732_forest_cohort_wal_manifest_preserves_independent_order_and_rejects_fo
                 multi_root_count_receipt703: None,
                 mixed_count_sum_receipt707: None,
                 forest_cohort_receipt732: Some(DurableForestCohortReceipt732 {
-                    group_commitment: commitment, semantic_revision, native_source1160: None,
-                    root_index: index as u32, root_count: 2,
-                    root_node: index as u32, node_count: 3,
+                    group_commitment: commitment,
+                    semantic_revision,
+                    native_source1160: None,
+                    root_index: index as u32,
+                    root_count: 2,
+                    root_node: index as u32,
+                    node_count: 3,
                 }),
                 query,
-            }
-        }).collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>()
     };
     let mut observations = make_group(1, [scan.clone(), filtered.clone()]);
     observations.extend(make_group(3, [filtered, scan]));
-    let make = |items: &[DurableRelationalCausalObservation]| DurableTransactionIntent::RelationData {
-        source_revision: revision,
-        target_revision: RevisionId::new(revision.raw() + 1),
-        semantic_revision,
-        relation_mutations: Vec::new().into(), client_guard_digest: None,
-        causal_observations: Vec::new(), causal_observation_groups: Vec::new(),
-        relational_causal_observations: items.to_vec(), semantic_modules: Vec::new(),
-        retention805: None,
-    };
+    let make =
+        |items: &[DurableRelationalCausalObservation]| DurableTransactionIntent::RelationData {
+            source_revision: revision,
+            target_revision: RevisionId::new(revision.raw() + 1),
+            semantic_revision,
+            relation_mutations: Vec::new().into(),
+            client_guard_digest: None,
+            causal_observations: Vec::new(),
+            causal_observation_groups: Vec::new(),
+            relational_causal_observations: items.to_vec(),
+            semantic_modules: Vec::new(),
+            retention805: None,
+        };
     let mut bytes = Vec::new();
     encode_transaction_intent(&mut bytes, &make(&observations)).unwrap();
     let restored = decode_transaction_intent(&mut Cursor::new(&bytes)).unwrap();
     assert_eq!(restored, make(&observations));
     assert!(encode_transaction_intent(&mut Vec::new(), &make(&observations[..3])).is_err());
     let mut wrong_root = observations.clone();
-    wrong_root[1].forest_cohort_receipt732.as_mut().unwrap().root_index = 0;
+    wrong_root[1]
+        .forest_cohort_receipt732
+        .as_mut()
+        .unwrap()
+        .root_index = 0;
     assert!(encode_transaction_intent(&mut Vec::new(), &make(&wrong_root)).is_err());
     let mut wrong_digest = observations.clone();
-    wrong_digest[1].forest_cohort_receipt732.as_mut().unwrap().group_commitment[0] ^= 1;
+    wrong_digest[1]
+        .forest_cohort_receipt732
+        .as_mut()
+        .unwrap()
+        .group_commitment[0] ^= 1;
     assert!(encode_transaction_intent(&mut Vec::new(), &make(&wrong_digest)).is_err());
     let mut wrong_schema = observations.clone();
-    wrong_schema[1].forest_cohort_receipt732.as_mut().unwrap().semantic_revision =
-        kernel_types::SemanticRevision::new(kernel_types::SchemaRevisionId::new(733),
-            kernel_types::SemanticEnvId::new(1));
+    wrong_schema[1]
+        .forest_cohort_receipt732
+        .as_mut()
+        .unwrap()
+        .semantic_revision = kernel_types::SemanticRevision::new(
+        kernel_types::SchemaRevisionId::new(733),
+        kernel_types::SemanticEnvId::new(1),
+    );
     assert!(encode_transaction_intent(&mut Vec::new(), &make(&wrong_schema)).is_err());
     let mut reversed = observations.clone();
     reversed[2].query = reversed[3].query.clone();
     assert!(encode_transaction_intent(&mut Vec::new(), &make(&reversed)).is_err());
     for count in 1..=40 {
-        assert!(decode_transaction_intent(&mut Cursor::new(&bytes[..bytes.len()-count])).is_err());
+        assert!(
+            decode_transaction_intent(&mut Cursor::new(&bytes[..bytes.len() - count])).is_err()
+        );
     }
     let legacy = make(&[]);
     let mut legacy_bytes = Vec::new();
     encode_transaction_intent(&mut legacy_bytes, &legacy).unwrap();
-    assert_eq!(decode_transaction_intent(&mut Cursor::new(&legacy_bytes)).unwrap(), legacy);
+    assert_eq!(
+        decode_transaction_intent(&mut Cursor::new(&legacy_bytes)).unwrap(),
+        legacy
+    );
 }
 
 #[test]
@@ -1049,9 +1208,9 @@ fn cont743_terminal_causal_frontier_uses_existing_metadata_codec() {
     let predecessor = RevisionEffectId(5_042);
     let metadata = DurableStoreMetadata {
         causal_coverage_root: Some(boundary),
-        revision_effect_frontiers: [
-            (boundary, BTreeSet::from([predecessor])),
-        ].into_iter().collect(),
+        revision_effect_frontiers: [(boundary, BTreeSet::from([predecessor]))]
+            .into_iter()
+            .collect(),
         ..DurableStoreMetadata::default()
     };
     let encoded = encode(&metadata).unwrap();
@@ -1059,7 +1218,10 @@ fn cont743_terminal_causal_frontier_uses_existing_metadata_codec() {
     assert_eq!(decoded, metadata);
     assert_eq!(encode(&decoded).unwrap(), encoded);
     assert!(decoded.revision_effects.is_empty());
-    assert_eq!(decoded.revision_effect_frontiers[&boundary], BTreeSet::from([predecessor]));
+    assert_eq!(
+        decoded.revision_effect_frontiers[&boundary],
+        BTreeSet::from([predecessor])
+    );
 }
 
 #[test]
@@ -1080,13 +1242,19 @@ fn cont744_retired_retry_keys_share_canonical_checkpoint_with_live_retry() {
     metadata.retired_retry_keys744.insert(retained);
     assert!(encode(&metadata).is_err());
     metadata.retired_retry_keys744.remove(&retained);
-    metadata.retired_retry_keys744.insert(DurableTransactionKey::new(
-        IdempotencyEpoch::new(1), ClientTransactionId::new(22),
-    ));
+    metadata
+        .retired_retry_keys744
+        .insert(DurableTransactionKey::new(
+            IdempotencyEpoch::new(1),
+            ClientTransactionId::new(22),
+        ));
     assert!(encode(&metadata).is_err());
-    metadata.retired_retry_keys744.remove(&DurableTransactionKey::new(
-        IdempotencyEpoch::new(1), ClientTransactionId::new(22),
-    ));
+    metadata
+        .retired_retry_keys744
+        .remove(&DurableTransactionKey::new(
+            IdempotencyEpoch::new(1),
+            ClientTransactionId::new(22),
+        ));
     metadata.retired_retry_keys744 = Default::default();
     assert_eq!(decode(&encode(&metadata).unwrap()).unwrap(), metadata);
 }
@@ -1111,7 +1279,10 @@ fn cont805_relation_retention_is_canonical_wal_and_retry_identity() {
     let mut legacy_bytes = Vec::new();
     encode_transaction_intent(&mut legacy_bytes, &legacy).unwrap();
     assert_eq!(legacy_bytes[0], 1);
-    assert_eq!(decode_transaction_intent(&mut Cursor::new(&legacy_bytes)).unwrap(), legacy);
+    assert_eq!(
+        decode_transaction_intent(&mut Cursor::new(&legacy_bytes)).unwrap(),
+        legacy
+    );
     assert_eq!(legacy.relation_retention805(), None);
 
     for policy in [
@@ -1124,12 +1295,14 @@ fn cont805_relation_retention_is_canonical_wal_and_retry_identity() {
         let mut wal = Vec::new();
         encode_transaction_intent(&mut wal, &issued).unwrap();
         assert_eq!(wal[0], 7);
-        assert_eq!(decode_transaction_intent(&mut Cursor::new(&wal)).unwrap(), issued);
-        assert!(decode_transaction_intent(&mut Cursor::new(&wal[..wal.len()-1])).is_err());
-
-        let committed = DurableCommittedTransaction::from_descriptor_intent(
-            RevisionId::new(80_501), &issued,
+        assert_eq!(
+            decode_transaction_intent(&mut Cursor::new(&wal)).unwrap(),
+            issued
         );
+        assert!(decode_transaction_intent(&mut Cursor::new(&wal[..wal.len() - 1])).is_err());
+
+        let committed =
+            DurableCommittedTransaction::from_descriptor_intent(RevisionId::new(80_501), &issued);
         assert!(committed.same_client_intent(&issued));
         assert!(!committed.same_client_intent(&legacy));
         let mut retry_bytes = Vec::new();
@@ -1138,12 +1311,15 @@ fn cont805_relation_retention_is_canonical_wal_and_retry_identity() {
         let restored = decode_committed_transaction(&mut Cursor::new(&retry_bytes)).unwrap();
         assert_eq!(restored, committed);
         assert!(!restored.same_client_intent(&legacy));
-        assert!(decode_committed_transaction(&mut Cursor::new(
-            &retry_bytes[..retry_bytes.len()-1],
-        )).is_err());
+        assert!(
+            decode_committed_transaction(&mut Cursor::new(&retry_bytes[..retry_bytes.len() - 1],))
+                .is_err()
+        );
     }
 
-    let issued = legacy.clone().with_relation_retention805(RelationDataRetention805::Forever);
+    let issued = legacy
+        .clone()
+        .with_relation_retention805(RelationDataRetention805::Forever);
     let mut wal = Vec::new();
     encode_transaction_intent(&mut wal, &issued).unwrap();
     let version_byte = wal.len() - 2;
@@ -1155,10 +1331,14 @@ fn cont805_relation_retention_is_canonical_wal_and_retry_identity() {
     assert!(!RelationDataRetention805::Forever.release_is_due(RevisionId::new(80_900), 1000));
     assert!(!RelationDataRetention805::UntilEpoch(85).release_is_due(RevisionId::new(80_900), 84));
     assert!(RelationDataRetention805::UntilEpoch(85).release_is_due(RevisionId::new(80_900), 85));
-    assert!(!RelationDataRetention805::UntilRevision(RevisionId::new(80_510))
-        .release_is_due(RevisionId::new(80_509), 10));
-    assert!(RelationDataRetention805::UntilRevision(RevisionId::new(80_510))
-        .release_is_due(RevisionId::new(80_510), 10));
+    assert!(
+        !RelationDataRetention805::UntilRevision(RevisionId::new(80_510))
+            .release_is_due(RevisionId::new(80_509), 10)
+    );
+    assert!(
+        RelationDataRetention805::UntilRevision(RevisionId::new(80_510))
+            .release_is_due(RevisionId::new(80_510), 10)
+    );
 }
 
 #[test]
@@ -1166,7 +1346,12 @@ fn cont817_retained_portable_checkpoint_appendix_is_versioned_and_backward_compa
     let legacy = DurableStoreMetadata::default();
     let legacy_bytes = encode(&legacy).unwrap();
     assert_eq!(decode(&legacy_bytes).unwrap(), legacy);
-    assert!(decode(&legacy_bytes).unwrap().retained_portable_checkpoint817.is_none());
+    assert!(
+        decode(&legacy_bytes)
+            .unwrap()
+            .retained_portable_checkpoint817
+            .is_none()
+    );
 
     let mut with_cph1 = legacy;
     let cph1 = vec![0x43, 0x50, 0x48, 0x31, 0, 1, 2, 3];
@@ -1199,8 +1384,10 @@ fn cont1030_checkpoint_byte_frames_are_distinct_from_logical_counts() {
     let physical = crate::DurablePhysicalCheckpointImage {
         revision: RevisionId::new(7),
         schema_revision: kernel_types::SchemaRevisionId::new(2),
-        relations: vec![crate::DurablePhysicalRelationImage { next_occurrence_slot: 0,
-            relation, bytes: vec![0x5a; MAX_COLLECTION_LEN + 1].into(),
+        relations: vec![crate::DurablePhysicalRelationImage {
+            next_occurrence_slot: 0,
+            relation,
+            bytes: vec![0x5a; MAX_COLLECTION_LEN + 1].into(),
         }],
     };
     let mut causal = b"CFCO1123".to_vec();
@@ -1210,11 +1397,18 @@ fn cont1030_checkpoint_byte_frames_are_distinct_from_logical_counts() {
     causal.extend_from_slice(&crate::DurableCausalCheckpoint416::domain416(&physical));
     causal.resize(MAX_COLLECTION_LEN + 17, 0x6b);
     let metadata = DurableStoreMetadata {
-        materializations: vec![crate::DurableMaterializationSpec { id, query: RelExpr::Scan(relation) }],
+        materializations: vec![crate::DurableMaterializationSpec {
+            id,
+            query: RelExpr::Scan(relation),
+        }],
         causal_checkpoint416: Some(crate::DurableCausalCheckpoint416 {
-            revision: physical.revision, schema_revision: physical.schema_revision,
+            revision: physical.revision,
+            schema_revision: physical.schema_revision,
             physical_digest: crate::DurableCausalCheckpoint416::physical_digest416(&physical),
-            images: vec![crate::DurableCausalOutputImage416 { materialization: id, bytes: causal }],
+            images: vec![crate::DurableCausalOutputImage416 {
+                materialization: id,
+                bytes: causal,
+            }],
         }),
         physical_checkpoint: Some(physical),
         ..DurableStoreMetadata::default()
@@ -1222,51 +1416,105 @@ fn cont1030_checkpoint_byte_frames_are_distinct_from_logical_counts() {
     let encoded = encode(&metadata).unwrap();
     assert_eq!(decode(&encoded).unwrap(), metadata);
     let mut reader = std::io::Cursor::new(&encoded);
-    assert_eq!(super::aggregate::decode_from_reader(&mut reader, encoded.len() as u64).unwrap(), metadata);
+    assert_eq!(
+        super::aggregate::decode_from_reader(&mut reader, encoded.len() as u64).unwrap(),
+        metadata
+    );
     let mut streamed = Vec::new();
-    super::aggregate::stream(&metadata, &mut |bytes| { streamed.extend_from_slice(bytes); Ok(()) }).unwrap();
+    super::aggregate::stream(&metadata, &mut |bytes| {
+        streamed.extend_from_slice(bytes);
+        Ok(())
+    })
+    .unwrap();
     assert_eq!(streamed, encoded);
-    assert_eq!(super::aggregate::encoded_len(&metadata).unwrap(), encoded.len() as u64);
+    assert_eq!(
+        super::aggregate::encoded_len(&metadata).unwrap(),
+        encoded.len() as u64
+    );
     assert!(push_len(&mut Vec::new(), MAX_COLLECTION_LEN + 1).is_err());
     let mut huge = encoded.clone();
     let needle = [0x5a; 32];
-    let start = huge.windows(needle.len()).position(|v| v == needle).unwrap();
-    assert_eq!(&huge[start - 4..start], &((MAX_COLLECTION_LEN + 1) as u32).to_le_bytes());
+    let start = huge
+        .windows(needle.len())
+        .position(|v| v == needle)
+        .unwrap();
+    assert_eq!(
+        &huge[start - 4..start],
+        &((MAX_COLLECTION_LEN + 1) as u32).to_le_bytes()
+    );
     huge[start - 4..start].copy_from_slice(&((MAX_CANONICAL_PAYLOAD_LEN + 1) as u32).to_le_bytes());
     assert_eq!(decode(&huge).unwrap_err(), "byte frame exceeds bound");
-    assert_eq!(decode(&encoded[..start + 64]).unwrap_err(), "byte frame is truncated");
+    assert_eq!(
+        decode(&encoded[..start + 64]).unwrap_err(),
+        "byte frame is truncated"
+    );
     let mut reader = std::io::Cursor::new(&encoded[..start + 64]);
-    assert_eq!(super::aggregate::decode_from_reader(&mut reader, (start + 64) as u64).unwrap_err(), "byte frame is truncated");
+    assert_eq!(
+        super::aggregate::decode_from_reader(&mut reader, (start + 64) as u64).unwrap_err(),
+        "byte frame is truncated"
+    );
     let mut invalid = metadata;
-    { let mut bytes = invalid.physical_checkpoint.as_mut().unwrap().relations[0].bytes.to_vec().unwrap(); bytes.resize(MAX_CANONICAL_PAYLOAD_LEN + 1, 0); invalid.physical_checkpoint.as_mut().unwrap().relations[0].bytes = bytes.into(); }
-    assert!(matches!(encode(&invalid), Err(CodecError::CollectionTooLarge)));
+    {
+        let mut bytes = invalid.physical_checkpoint.as_mut().unwrap().relations[0]
+            .bytes
+            .to_vec()
+            .unwrap();
+        bytes.resize(MAX_CANONICAL_PAYLOAD_LEN + 1, 0);
+        invalid.physical_checkpoint.as_mut().unwrap().relations[0].bytes = bytes.into();
+    }
+    assert!(matches!(
+        encode(&invalid),
+        Err(CodecError::CollectionTooLarge)
+    ));
 }
 
 #[test]
 fn cont1030_borrowed_checkpoint_rows_append_exact_and_rollback_on_error() {
-    let rows = vec![vec![Value::I64(12), Value::Text("borrowed".into())], vec![Value::I64(9), Value::Unit]];
+    let rows = vec![
+        vec![Value::I64(12), Value::Text("borrowed".into())],
+        vec![Value::I64(9), Value::Unit],
+    ];
     let expected = crate::encode_checkpoint_rows(&rows).unwrap();
     let mut out = vec![0xab; 17];
-    crate::append_checkpoint_rows1030(&mut out, rows.len(), rows.iter().map(Vec::as_slice)).unwrap();
+    crate::append_checkpoint_rows1030(&mut out, rows.len(), rows.iter().map(Vec::as_slice))
+        .unwrap();
     assert_eq!(&out[17..], &expected);
     let before = out.clone();
-    assert!(crate::append_checkpoint_rows1030(&mut out, 1, rows.iter().map(Vec::as_slice)).is_err());
+    assert!(
+        crate::append_checkpoint_rows1030(&mut out, 1, rows.iter().map(Vec::as_slice)).is_err()
+    );
     assert_eq!(out, before);
-    assert!(crate::append_checkpoint_rows1030(&mut out, 3, rows.iter().map(Vec::as_slice)).is_err());
+    assert!(
+        crate::append_checkpoint_rows1030(&mut out, 3, rows.iter().map(Vec::as_slice)).is_err()
+    );
     assert_eq!(out, before);
 }
 
 #[test]
 fn cont1030_historical_capsule_byte_frame_and_typed_rows() {
     use crate::CheckpointCellRef1030 as Cell;
-    let metadata = DurableStoreMetadata { historical_generation_capsule660: Some(vec![0x31; 1_000_001]),
-        ..DurableStoreMetadata::default() };
+    let metadata = DurableStoreMetadata {
+        historical_generation_capsule660: Some(vec![0x31; 1_000_001]),
+        ..DurableStoreMetadata::default()
+    };
     let bytes = encode(&metadata).unwrap();
     assert_eq!(decode(&bytes).unwrap(), metadata);
-    let rows = vec![vec![Value::Unit, Value::Bool(true), Value::I64(-7), Value::F64Bits(0x8000000000000000),
-        Value::Text("текст".into()), Value::Option(Some(kernel_model::PayloadBox::new(Value::I64(5))))]];
-    let cells = [Some(Cell::Unit), Some(Cell::Bool(true)), Some(Cell::I64(-7)), Some(Cell::F64Bits(0x8000000000000000)),
-        Some(Cell::Text("текст")), Some(Cell::Value(&rows[0][5]))];
+    let rows = vec![vec![
+        Value::Unit,
+        Value::Bool(true),
+        Value::I64(-7),
+        Value::F64Bits(0x8000000000000000),
+        Value::Text("текст".into()),
+        Value::Option(Some(kernel_model::PayloadBox::new(Value::I64(5)))),
+    ]];
+    let cells = [
+        Some(Cell::Unit),
+        Some(Cell::Bool(true)),
+        Some(Cell::I64(-7)),
+        Some(Cell::F64Bits(0x8000000000000000)),
+        Some(Cell::Text("текст")),
+        Some(Cell::Value(&rows[0][5])),
+    ];
     let mut encoded = Vec::new();
     crate::append_checkpoint_cells1030(&mut encoded, 1, [(6, cells)]).unwrap();
     assert_eq!(encoded, crate::encode_checkpoint_rows(&rows).unwrap());
@@ -1281,56 +1529,157 @@ fn cont1030_historical_capsule_byte_frame_and_typed_rows() {
 fn cont1080_shared_intent_codec_and_cow_preserve_exact_retry_authority() {
     use super::intent_codec::{decode_transaction_intent, encode_transaction_intent};
     let mut intent = DurableTransactionIntent::RelationData {
-        source_revision: RevisionId::new(2), target_revision: RevisionId::new(3),
-        semantic_revision: kernel_types::SemanticRevision::new(kernel_types::SchemaRevisionId::new(1),kernel_types::SemanticEnvId::new(1)),
+        source_revision: RevisionId::new(2),
+        target_revision: RevisionId::new(3),
+        semantic_revision: kernel_types::SemanticRevision::new(
+            kernel_types::SchemaRevisionId::new(1),
+            kernel_types::SemanticEnvId::new(1),
+        ),
         relation_mutations: vec![DurableRelationMutation {
             relation: SemanticId::new(11),
-            inserted: (0..512).map(|i|vec![Value::I64(i), Value::Text(format!("immutable canonical intent payload {i}").into())]).collect(),
-            removed: vec![], object_field_writes: vec![], authorization: DurableRelationAuthorization::default(),
-        }].into(),
-        client_guard_digest: None, retention805: None, causal_observations: vec![], causal_observation_groups: vec![],
-        relational_causal_observations: vec![], semantic_modules: vec![],
+            inserted: (0..512)
+                .map(|i| {
+                    vec![
+                        Value::I64(i),
+                        Value::Text(format!("immutable canonical intent payload {i}").into()),
+                    ]
+                })
+                .collect(),
+            removed: vec![],
+            object_field_writes: vec![],
+            authorization: DurableRelationAuthorization::default(),
+        }]
+        .into(),
+        client_guard_digest: None,
+        retention805: None,
+        causal_observations: vec![],
+        causal_observation_groups: vec![],
+        relational_causal_observations: vec![],
+        semantic_modules: vec![],
     };
-    let mut encoded = Vec::new(); encode_transaction_intent(&mut encoded, &intent).unwrap();
+    let mut encoded = Vec::new();
+    encode_transaction_intent(&mut encoded, &intent).unwrap();
     let mut cursor = Cursor::new(&encoded);
-    let decoded = decode_transaction_intent(&mut cursor).unwrap(); cursor.finish().unwrap();
+    let decoded = decode_transaction_intent(&mut cursor).unwrap();
+    cursor.finish().unwrap();
     assert_eq!(intent, decoded);
     let clone = intent.clone();
     let client = intent.client_intent_owned();
-    if let (DurableTransactionIntent::RelationData { relation_mutations: a,.. },
-        DurableTransactionIntent::RelationData { relation_mutations: b,.. },
-        DurableClientIntent::RelationData { relation_mutations: c,.. }) = (&intent, &clone, &client) {
-        assert!(a.ptr_eq(b)); assert!(a.ptr_eq(c));
-    } else { panic!("wrong variant"); }
-    if let DurableTransactionIntent::RelationData {relation_mutations,..} = &mut intent {
+    if let (
+        DurableTransactionIntent::RelationData {
+            relation_mutations: a,
+            ..
+        },
+        DurableTransactionIntent::RelationData {
+            relation_mutations: b,
+            ..
+        },
+        DurableClientIntent::RelationData {
+            relation_mutations: c,
+            ..
+        },
+    ) = (&intent, &clone, &client)
+    {
+        assert!(a.ptr_eq(b));
+        assert!(a.ptr_eq(c));
+    } else {
+        panic!("wrong variant");
+    }
+    if let DurableTransactionIntent::RelationData {
+        relation_mutations, ..
+    } = &mut intent
+    {
         relation_mutations[0].inserted.push(vec![Value::I64(-1)]);
     }
-    assert_eq!(clone, decoded); assert_ne!(intent, clone);
-    let mut reencoded = Vec::new(); encode_transaction_intent(&mut reencoded, &clone).unwrap();
+    assert_eq!(clone, decoded);
+    assert_ne!(intent, clone);
+    let mut reencoded = Vec::new();
+    encode_transaction_intent(&mut reencoded, &clone).unwrap();
     assert_eq!(encoded, reencoded);
-    for cut in [0,1,33,encoded.len()/2,encoded.len()-1] {
+    for cut in [0, 1, 33, encoded.len() / 2, encoded.len() - 1] {
         assert!(decode_transaction_intent(&mut Cursor::new(&encoded[..cut])).is_err());
     }
 }
 
 #[test]
 fn cont1162_native_cohort_retry_metadata_preserves_original_manifest() {
-    let formation=RevisionId::new(11620);
-    let semantic_revision=kernel_types::SemanticRevision::new(kernel_types::SchemaRevisionId::new(3),kernel_types::SemanticEnvId::new(4));
-    let query=RelExpr::Scan(SemanticId::new(9));let seal=[7;32];
-    let manifest=crate::canonical_forest_cohort_commitment732(formation,semantic_revision,1,1,&[(7,0,query.clone())]).unwrap();
-    let observation=DurableRelationalCausalObservation{observation_id:7,observed_revision:formation,intent_prefix:DurableIntentPrefix::empty(),source_transition_epoch:Some(1),plan_factor_count_commitment700:None,multi_root_count_receipt703:None,mixed_count_sum_receipt707:None,forest_cohort_receipt732:Some(DurableForestCohortReceipt732{group_commitment:crate::native_forest_cohort_commitment1160(manifest,seal),native_source1160:Some(seal),semantic_revision,root_index:0,root_count:1,root_node:0,node_count:1}),query};
-    let intent=DurableTransactionIntent::RelationData{source_revision:RevisionId::new(11621),target_revision:RevisionId::new(11622),semantic_revision,relation_mutations:Vec::new().into(),client_guard_digest:None,causal_observations:Vec::new(),causal_observation_groups:Vec::new(),relational_causal_observations:vec![observation.clone()],semantic_modules:Vec::new(),retention805:None};
-    let committed=DurableCommittedTransaction::from_descriptor_intent(intent.target_revision(),&intent);
-    let retired=DurableCommittedTransaction::from_retired_carrier_h0002(intent.target_revision(),intent.client_intent_owned(),[[1;32],[2;32]]).with_native_cohort_retry_identity1162(committed.native_cohort_retry_identity1162());
-    for identity in [committed,retired] {
-        let mut bytes=Vec::new();encode_committed_transaction(&mut bytes,&identity).unwrap();
-        let restored=decode_committed_transaction(&mut Cursor::new(&bytes)).unwrap();assert_eq!(identity,restored);
+    let formation = RevisionId::new(11620);
+    let semantic_revision = kernel_types::SemanticRevision::new(
+        kernel_types::SchemaRevisionId::new(3),
+        kernel_types::SemanticEnvId::new(4),
+    );
+    let query = RelExpr::Scan(SemanticId::new(9));
+    let seal = [7; 32];
+    let manifest = crate::canonical_forest_cohort_commitment732(
+        formation,
+        semantic_revision,
+        1,
+        1,
+        &[(7, 0, query.clone())],
+    )
+    .unwrap();
+    let observation = DurableRelationalCausalObservation {
+        observation_id: 7,
+        observed_revision: formation,
+        intent_prefix: DurableIntentPrefix::empty(),
+        source_transition_epoch: Some(1),
+        plan_factor_count_commitment700: None,
+        multi_root_count_receipt703: None,
+        mixed_count_sum_receipt707: None,
+        forest_cohort_receipt732: Some(DurableForestCohortReceipt732 {
+            group_commitment: crate::native_forest_cohort_commitment1160(manifest, seal),
+            native_source1160: Some(seal),
+            semantic_revision,
+            root_index: 0,
+            root_count: 1,
+            root_node: 0,
+            node_count: 1,
+        }),
+        query,
+    };
+    let intent = DurableTransactionIntent::RelationData {
+        source_revision: RevisionId::new(11621),
+        target_revision: RevisionId::new(11622),
+        semantic_revision,
+        relation_mutations: Vec::new().into(),
+        client_guard_digest: None,
+        causal_observations: Vec::new(),
+        causal_observation_groups: Vec::new(),
+        relational_causal_observations: vec![observation.clone()],
+        semantic_modules: Vec::new(),
+        retention805: None,
+    };
+    let committed =
+        DurableCommittedTransaction::from_descriptor_intent(intent.target_revision(), &intent);
+    let retired = DurableCommittedTransaction::from_retired_carrier_h0002(
+        intent.target_revision(),
+        intent.client_intent_owned(),
+        [[1; 32], [2; 32]],
+    )
+    .with_native_cohort_retry_identity1162(committed.native_cohort_retry_identity1162());
+    for identity in [committed, retired] {
+        let mut bytes = Vec::new();
+        encode_committed_transaction(&mut bytes, &identity).unwrap();
+        let restored = decode_committed_transaction(&mut Cursor::new(&bytes)).unwrap();
+        assert_eq!(identity, restored);
         assert!(restored.same_client_intent(&intent));
-        assert!(!restored.same_client_intent(&intent.clone().with_relational_causal_observations(Vec::new())));
-        assert!(restored.matches_native_cohort_retry1162(std::slice::from_ref(&observation)));assert!(!restored.matches_native_cohort_retry1162(&[]));
-        let mut forged=observation.clone();forged.query=RelExpr::Scan(SemanticId::new(10));assert!(!restored.matches_native_cohort_retry1162(&[forged]));
-        let mut forged=observation.clone();let receipt=forged.forest_cohort_receipt732.as_mut().unwrap();receipt.native_source1160=Some([8;32]);receipt.group_commitment=crate::native_forest_cohort_commitment1160(manifest,[8;32]);assert!(!restored.matches_native_cohort_retry1162(&[forged]));
-        assert!(decode_committed_transaction(&mut Cursor::new(&bytes[..bytes.len()-1])).is_err());
+        assert!(
+            !restored.same_client_intent(
+                &intent
+                    .clone()
+                    .with_relational_causal_observations(Vec::new())
+            )
+        );
+        assert!(restored.matches_native_cohort_retry1162(std::slice::from_ref(&observation)));
+        assert!(!restored.matches_native_cohort_retry1162(&[]));
+        let mut forged = observation.clone();
+        forged.query = RelExpr::Scan(SemanticId::new(10));
+        assert!(!restored.matches_native_cohort_retry1162(&[forged]));
+        let mut forged = observation.clone();
+        let receipt = forged.forest_cohort_receipt732.as_mut().unwrap();
+        receipt.native_source1160 = Some([8; 32]);
+        receipt.group_commitment = crate::native_forest_cohort_commitment1160(manifest, [8; 32]);
+        assert!(!restored.matches_native_cohort_retry1162(&[forged]));
+        assert!(decode_committed_transaction(&mut Cursor::new(&bytes[..bytes.len() - 1])).is_err());
     }
 }

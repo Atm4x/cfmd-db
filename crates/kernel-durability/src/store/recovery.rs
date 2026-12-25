@@ -18,7 +18,9 @@ use super::generation_layout::{
     lock_directory, prepared_capsule_path, remove_orphan_checkpoint_stream_spools, wal_path,
 };
 use super::manifest::{ManifestRecord, read_current_manifest, read_manifest_generation};
-use super::metadata_storage::{read_published_metadata, read_published_metadata_owned1035, PublishedMetadata1035};
+use super::metadata_storage::{
+    PublishedMetadata1035, read_published_metadata, read_published_metadata_owned1035,
+};
 use super::migration_history::{
     MigrationComplementIndex, append_migration_complement, migration_complement_index,
 };
@@ -36,13 +38,13 @@ use crate::domain::{
     DurableTransactionIntent, DurableTransactionKey, HistoricalEpochAnchor, IdempotencyEpoch,
 };
 use crate::metadata;
+use crate::native_causal_journal::NativeCausalAppendJournal;
 use crate::platform_assurance::{
     SupportedDurabilityProfile, VerifiedDestructiveDurabilityCampaignEvidence,
     certify_supported_durability_platform,
 };
 use crate::runtime::{DurabilityError, RecoveryScan};
 use crate::wal::RuntimeRevisionWal;
-use crate::native_causal_journal::NativeCausalAppendJournal;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HistoricalEpochMaterial {
@@ -110,25 +112,56 @@ impl HistoricalEpochMaterial {
         if self.generation >= successor.generation {
             return Err(discontinuous_history1028());
         }
-        merge_early_causal_source687(self, successor.generation, &successor.checkpoint,
-            &successor.recovery_scan)
+        merge_early_causal_source687(
+            self,
+            successor.generation,
+            &successor.checkpoint,
+            &successor.recovery_scan,
+        )
     }
 
     /// Compose the exact active successor while retaining only its checkpoint
     /// seam for independent one-pass replay verification.
-    pub(super) fn append_replay_seam_h0005(self, successor: Self)
-        -> Result<(Self, Revision, Option<crate::DurablePhysicalCheckpointImage>,
-            Option<crate::DurableCausalCheckpoint416>), DurabilityError> {
+    pub(super) fn append_replay_seam_h0005(
+        self,
+        successor: Self,
+    ) -> Result<
+        (
+            Self,
+            Revision,
+            Option<crate::DurablePhysicalCheckpointImage>,
+            Option<crate::DurableCausalCheckpoint416>,
+        ),
+        DurabilityError,
+    > {
         if self.generation >= successor.generation {
             return Err(discontinuous_history1028());
         }
-        let HistoricalEpochMaterial { generation, checkpoint, recovery_scan, metadata, .. } = successor;
-        if self.checkpoint.id() >= checkpoint.id() { return Err(discontinuous_history1028()); }
+        let HistoricalEpochMaterial {
+            generation,
+            checkpoint,
+            recovery_scan,
+            metadata,
+            ..
+        } = successor;
+        if self.checkpoint.id() >= checkpoint.id() {
+            return Err(discontinuous_history1028());
+        }
         let mut chain = HistoricalCausalChain1028::start(self.checkpoint.id(), self.recovery_scan)?;
         chain.append(checkpoint.id(), recovery_scan)?;
-        let archive = Self::portable(generation, self.checkpoint, chain.finish()?,
-            self.semantic_registry, self.metadata);
-        Ok((archive, checkpoint, metadata.physical_checkpoint, metadata.causal_checkpoint416))
+        let archive = Self::portable(
+            generation,
+            self.checkpoint,
+            chain.finish()?,
+            self.semantic_registry,
+            self.metadata,
+        );
+        Ok((
+            archive,
+            checkpoint,
+            metadata.physical_checkpoint,
+            metadata.causal_checkpoint416,
+        ))
     }
 
     /// Replay-only receipts reconstructed from this *already admitted* historical
@@ -142,15 +175,20 @@ impl HistoricalEpochMaterial {
             offset: 0,
             reason: "historical WAL prefix lacks independently admitted causal receipt lineage",
         };
-        let prefix = self.recovery_scan.committed_prefix_through721(target)
+        let prefix = self
+            .recovery_scan
+            .committed_prefix_through721(target)
             .ok_or_else(invalid)?;
         let root = self.metadata.causal_coverage_root.ok_or_else(invalid)?;
-        if root > self.checkpoint.id() || self.recovery_scan.base_revision() != self.checkpoint.id() {
+        if root > self.checkpoint.id() || self.recovery_scan.base_revision() != self.checkpoint.id()
+        {
             return Err(invalid());
         }
         let (floor, effects, frontiers) = causal_ledger::recover_revision_effect_state(
-            Some(root), self.metadata.revision_effects.clone(),
-            self.metadata.revision_effect_frontiers.clone(), &prefix,
+            Some(root),
+            self.metadata.revision_effects.clone(),
+            self.metadata.revision_effect_frontiers.clone(),
+            &prefix,
         )?;
         causal_ledger::validate_revision_effect_state(floor, &effects, &frontiers)?;
         self.replay_evidence_from_ledger_h0005(&prefix, &effects)
@@ -159,38 +197,74 @@ impl HistoricalEpochMaterial {
     /// Identify an exact field permutation in the original admitted WAL.
     /// The caller still owes independent semantic and Physical replay of both endpoints.
     pub fn archived_field_permutation1225(
-        &self, record: &DurableRevisionEffectRecord,
+        &self,
+        record: &DurableRevisionEffectRecord,
     ) -> Option<kernel_transport::SchemaMigrationTransport> {
-        let DurableTransactionIntent::SchemaMigration { program, migration_complement, .. } = &record.intent else { return None; };
-        if program.field_rewrites().is_empty() || !program.relation_rewrites().is_empty()
+        let DurableTransactionIntent::SchemaMigration {
+            program,
+            migration_complement,
+            ..
+        } = &record.intent
+        else {
+            return None;
+        };
+        if program.field_rewrites().is_empty()
+            || !program.relation_rewrites().is_empty()
             || !migration_complement.retains_permanent_source_preimage718()
-            || !matches!(record.change, crate::domain::DurableRevisionChange::SchemaMigration)
+            || !matches!(
+                record.change,
+                crate::domain::DurableRevisionChange::SchemaMigration
+            )
             || self.exact_physical_checkpoint721().is_none()
-        { return None; }
+        {
+            return None;
+        }
         let mut context = self.checkpoint.semantic_context();
         let mut at = self.checkpoint.id();
         for commit in self.recovery_scan.committed() {
             let descriptor = &commit.descriptor;
-            if descriptor.source_revision != at { return None; }
+            if descriptor.source_revision != at {
+                return None;
+            }
             if at == record.source_revision {
                 if descriptor.target_revision != record.target_revision
                     || descriptor.revision_effect_id != Some(record.id)
                     || descriptor.intent != record.intent
-                    || !descriptor.change.matches_causal_projection1069(&record.change)
-                { return None; }
+                    || !descriptor
+                        .change
+                        .matches_causal_projection1069(&record.change)
+                {
+                    return None;
+                }
                 let image = descriptor.physical_transition.as_ref()?;
-                if image.source_revision != at || image.target_revision != record.target_revision
+                if image.source_revision != at
+                    || image.target_revision != record.target_revision
                     || image.target_schema_revision != program.target().schema.revision
-                    || image.source_issued_query722 || !image.row_local_preimages718.is_empty()
-                { return None; }
-                let evidence = self.certified_native_replay_evidence789(record.target_revision).ok()?;
-                if !evidence.receipt(record.target_revision).is_some_and(|r| r.as_ref() == record) { return None; }
+                    || image.source_issued_query722
+                    || !image.row_local_preimages718.is_empty()
+                {
+                    return None;
+                }
+                let evidence = self
+                    .certified_native_replay_evidence789(record.target_revision)
+                    .ok()?;
+                if !evidence
+                    .receipt(record.target_revision)
+                    .is_some_and(|r| r.as_ref() == record)
+                {
+                    return None;
+                }
                 let transport = program.verify(context, &self.semantic_registry).ok()?;
-                return transport.certifies_bijective_field_rename1225().then_some(transport);
+                return transport
+                    .certifies_bijective_field_rename1225()
+                    .then_some(transport);
             }
             match &descriptor.intent {
-                DurableTransactionIntent::SchemaMigration { program, .. } => context = program.target(),
-                DurableTransactionIntent::RelationData { .. } | DurableTransactionIntent::MixedRevision { .. } => {},
+                DurableTransactionIntent::SchemaMigration { program, .. } => {
+                    context = program.target()
+                }
+                DurableTransactionIntent::RelationData { .. }
+                | DurableTransactionIntent::MixedRevision { .. } => {}
                 _ => return None,
             }
             at = descriptor.target_revision;
@@ -199,15 +273,19 @@ impl HistoricalEpochMaterial {
     }
 
     pub(super) fn replay_evidence_from_ledger_h0005(
-        &self, scan: &RecoveryScan,
+        &self,
+        scan: &RecoveryScan,
         effects: &crate::store::CausalEffectsH0007,
     ) -> Result<impl PublishedNativeReplayEvidence557 + use<>, DurabilityError> {
-        let invalid = || DurabilityError::Protocol { offset: 0,
-            reason: "historical WAL prefix lacks independently admitted causal receipt lineage" };
+        let invalid = || DurabilityError::Protocol {
+            offset: 0,
+            reason: "historical WAL prefix lacks independently admitted causal receipt lineage",
+        };
         let mut receipts = BTreeMap::new();
         for committed in scan.committed() {
             let descriptor = &committed.descriptor;
-            let id = descriptor.revision_effect_id
+            let id = descriptor
+                .revision_effect_id
                 .unwrap_or(RevisionEffectId(descriptor.transaction_id.raw()));
             let receipt = effects.get(&id).ok_or_else(invalid)?;
             if receipt.validate_identity().is_err()
@@ -218,8 +296,12 @@ impl HistoricalEpochMaterial {
                 || receipt.transaction_epoch != descriptor.idempotency_epoch
                 || receipt.atomic_group1213 != descriptor.atomic_group1213()
                 || receipt.intent != descriptor.intent
-                || !descriptor.change.matches_causal_projection1069(&receipt.change)
-                || receipts.insert(descriptor.target_revision, std::sync::Arc::clone(receipt)).is_some()
+                || !descriptor
+                    .change
+                    .matches_causal_projection1069(&receipt.change)
+                || receipts
+                    .insert(descriptor.target_revision, std::sync::Arc::clone(receipt))
+                    .is_some()
             {
                 return Err(invalid());
             }
@@ -230,7 +312,6 @@ impl HistoricalEpochMaterial {
         })
     }
 
-
     /// Certify the complete causal prefix stored in a cold published checkpoint.
     /// The committed WAL may follow this checkpoint, but no later output events
     /// are inferred: the initial issuer's honesty also remains a separate proof.
@@ -238,9 +319,15 @@ impl HistoricalEpochMaterial {
         &self,
         candidate: &crate::DurableCausalCheckpoint416,
     ) -> Result<usize, &'static str> {
-        let persisted = self.metadata.causal_checkpoint416.as_ref()
+        let persisted = self
+            .metadata
+            .causal_checkpoint416
+            .as_ref()
             .ok_or("historical checkpoint has no published causal chronology")?;
-        let physical = self.metadata.physical_checkpoint.as_ref()
+        let physical = self
+            .metadata
+            .physical_checkpoint
+            .as_ref()
             .ok_or("historical checkpoint has no native physical baseline")?;
         if physical.revision != self.checkpoint.id()
             || physical.schema_revision != self.checkpoint.semantic_context().schema.revision
@@ -250,7 +337,11 @@ impl HistoricalEpochMaterial {
         {
             return Err("candidate differs from the published causal checkpoint prefix");
         }
-        persisted.validate_typed1177(physical, &self.metadata.materializations, self.checkpoint.semantic_context())?;
+        persisted.validate_typed1177(
+            physical,
+            &self.metadata.materializations,
+            self.checkpoint.semantic_context(),
+        )?;
         Ok(persisted.images.len())
     }
 
@@ -329,7 +420,9 @@ impl CanonicalDurableState {
             historical_epoch_anchors: self.historical_epoch_anchors,
             carrier_history_pins_h0018: self.carrier_history_pins_h0018,
             portable_historical_epochs: self.portable_historical_epochs,
-            early_source687: self.early_source687.map(super::portable_history::EarlySourceArchive1028::from_persisted),
+            early_source687: self
+                .early_source687
+                .map(super::portable_history::EarlySourceArchive1028::from_persisted),
             retained_portable_checkpoint817: self.retained_portable_checkpoint817,
             fork_birth_parent845: self.fork_birth_parent845,
             replay_cut_h0001: self.replay_cut_h0001,
@@ -434,19 +527,30 @@ pub(super) fn open_published_generation(
     };
     let path = super::generation_layout::native_causal_path(directory, manifest.generation);
     if !path.is_file() {
-        return Err(DurabilityError::Corruption {offset: 0,
-            reason: "published native CFNA journal is missing"});
+        return Err(DurabilityError::Corruption {
+            offset: 0,
+            reason: "published native CFNA journal is missing",
+        });
     }
-    let frontier = metadata.revision_effect_frontiers.get(&manifest.base_revision)
-        .cloned().unwrap_or_default();
-    let wal = NativeCausalAppendJournal::open_with_cut_seeds(&path, &frontier, &prepared_capsule.scan_seeds())?;
+    let frontier = metadata
+        .revision_effect_frontiers
+        .get(&manifest.base_revision)
+        .cloned()
+        .unwrap_or_default();
+    let wal = NativeCausalAppendJournal::open_with_cut_seeds(
+        &path,
+        &frontier,
+        &prepared_capsule.scan_seeds(),
+    )?;
     let scan = wal.state().recovery_scan();
     if wal.state().generation != manifest.generation
         || scan.base_revision() != checkpoint.id()
         || wal.state().next_lsn < manifest.wal_first_lsn
     {
-        return Err(DurabilityError::Protocol {offset: 0,
-            reason: "native published journal does not match manifest"});
+        return Err(DurabilityError::Protocol {
+            offset: 0,
+            reason: "native published journal does not match manifest",
+        });
     }
     if scan.next_lsn() <= manifest.published_tail_lsn {
         return Err(DurabilityError::Corruption {
@@ -491,18 +595,31 @@ pub(super) fn scan_published_causal_tail1028(
     metadata: &metadata::DurableStoreMetadata,
     base_revision: RevisionId,
 ) -> Result<RecoveryScan, DurabilityError> {
-    let frontier = metadata.revision_effect_frontiers.get(&manifest.base_revision)
-        .cloned().unwrap_or_default();
-    scan_published_causal_tail_with_frontier1035(directory, manifest, &frontier, base_revision, None)
+    let frontier = metadata
+        .revision_effect_frontiers
+        .get(&manifest.base_revision)
+        .cloned()
+        .unwrap_or_default();
+    scan_published_causal_tail_with_frontier1035(
+        directory,
+        manifest,
+        &frontier,
+        base_revision,
+        None,
+    )
 }
 
 pub(super) fn scan_published_causal_tail_with_frontier1035(
-    directory: &Path, manifest: ManifestRecord, frontier: &BTreeSet<RevisionEffectId>,
-    base_revision: RevisionId, expected_root: Option<[u8; 32]>,
+    directory: &Path,
+    manifest: ManifestRecord,
+    frontier: &BTreeSet<RevisionEffectId>,
+    base_revision: RevisionId,
+    expected_root: Option<[u8; 32]>,
 ) -> Result<RecoveryScan, DurabilityError> {
     if base_revision != manifest.base_revision {
         return Err(DurabilityError::Protocol {
-            offset: 0, reason: "manifest base revision does not match checkpoint",
+            offset: 0,
+            reason: "manifest base revision does not match checkpoint",
         });
     }
     let prepared_capsule = if manifest.prepared_capsule_crc32c == 0 {
@@ -514,21 +631,32 @@ pub(super) fn scan_published_causal_tail_with_frontier1035(
         )?
     };
     let path = super::generation_layout::native_causal_path(directory, manifest.generation);
-    let state = NativeCausalAppendJournal::read_with_cut_seeds(&path, frontier, &prepared_capsule.scan_seeds())?;
+    let state = NativeCausalAppendJournal::read_with_cut_seeds(
+        &path,
+        frontier,
+        &prepared_capsule.scan_seeds(),
+    )?;
     if expected_root.is_some_and(|root| root != state.root) {
-        return Err(DurabilityError::Corruption { offset: 0,
-            reason: "published causal tail differs from active native WAL owner" });
+        return Err(DurabilityError::Corruption {
+            offset: 0,
+            reason: "published causal tail differs from active native WAL owner",
+        });
     }
     if state.generation != manifest.generation || state.base_revision != base_revision {
-        return Err(DurabilityError::Protocol {offset: 0,
-            reason: "read-only native journal identity mismatch"});
+        return Err(DurabilityError::Protocol {
+            offset: 0,
+            reason: "read-only native journal identity mismatch",
+        });
     }
     let scan = state.recovery_scan();
     certify_published_manifest_tail_h0006(manifest, &scan)?;
     Ok(scan)
 }
 
-fn certify_published_manifest_tail_h0006(manifest: ManifestRecord, scan: &RecoveryScan) -> Result<(), DurabilityError> {
+fn certify_published_manifest_tail_h0006(
+    manifest: ManifestRecord,
+    scan: &RecoveryScan,
+) -> Result<(), DurabilityError> {
     if scan.next_lsn() <= manifest.published_tail_lsn {
         return Err(DurabilityError::Corruption {
             offset: scan.last_good_offset(),
@@ -558,13 +686,7 @@ fn recover_retry_ledger(
     minimum: IdempotencyEpoch,
     scan: &RecoveryScan,
     registry: &mut SemanticRegistry,
-) -> Result<
-    (
-        crate::store::RetryTransactionsH0008,
-        IdempotencyEpoch,
-    ),
-    DurabilityError,
-> {
+) -> Result<(crate::store::RetryTransactionsH0008, IdempotencyEpoch), DurabilityError> {
     let committed_transactions =
         merge_committed_transaction_intents(committed_transactions, scan, registry)?;
     let current = committed_transactions
@@ -644,11 +766,21 @@ pub(super) fn recover_canonical_state_with_authority382(
     generation: u64,
 ) -> Result<CanonicalDurableState, DurabilityError> {
     if let Some(proof) = &metadata.replay_cut_h0001 {
-        proof.verify_metadata(&metadata).and_then(|_| proof.verify_checkpoint(checkpoint.id(), checkpoint.semantic_context().revision(), generation))
+        proof
+            .verify_metadata(&metadata)
+            .and_then(|_| {
+                proof.verify_checkpoint(
+                    checkpoint.id(),
+                    checkpoint.semantic_context().revision(),
+                    generation,
+                )
+            })
             .map_err(|reason| DurabilityError::Protocol { offset: 0, reason })?;
     }
     super::portable_history::certify_persisted_original_relation_cph1_817(
-        &metadata, checkpoint.id(), scan,
+        &metadata,
+        checkpoint.id(),
+        scan,
     )?;
     let mut registry = rebuild_semantic_registry(&metadata)?;
     let minimum_retry_epoch = metadata.minimum_retry_epoch;
@@ -659,7 +791,11 @@ pub(super) fn recover_canonical_state_with_authority382(
         scan,
         &mut registry,
     )?;
-    if metadata.retired_retry_keys744.iter().any(|key| committed_transactions.contains_key(key)) {
+    if metadata
+        .retired_retry_keys744
+        .iter()
+        .any(|key| committed_transactions.contains_key(key))
+    {
         return Err(DurabilityError::Protocol {
             offset: 0,
             reason: "WAL retry resurrects a retired checkpoint identity",
@@ -699,7 +835,10 @@ pub(super) fn recover_canonical_state_with_authority382(
         }
     }
     for ((key, target), effect) in effects_by_retry_target {
-        if let Some(committed) = committed_transactions.get_mut(&key).filter(|c| c.target_revision == target) {
+        if let Some(committed) = committed_transactions
+            .get_mut(&key)
+            .filter(|c| c.target_revision == target)
+        {
             if !committed.same_client_intent(&effect.intent) {
                 return Err(DurabilityError::Protocol {
                     offset: 0,
@@ -708,15 +847,29 @@ pub(super) fn recover_canonical_state_with_authority382(
             }
             let rebound = DurableCommittedTransaction::from_effect(std::sync::Arc::clone(effect));
             if committed.atomic_group_retry1213() != rebound.atomic_group_retry1213() {
-                return Err(DurabilityError::Protocol { offset: 0, reason: "atomic group retry identity conflicts with retained effect" });
+                return Err(DurabilityError::Protocol {
+                    offset: 0,
+                    reason: "atomic group retry identity conflicts with retained effect",
+                });
             }
-            if committed.native_cohort_retry_identity1162()? != rebound.native_cohort_retry_identity1162()? {
-                return Err(DurabilityError::Protocol { offset: 0, reason: "native cohort retry identity conflicts with retained effect" });
+            if committed.native_cohort_retry_identity1162()?
+                != rebound.native_cohort_retry_identity1162()?
+            {
+                return Err(DurabilityError::Protocol {
+                    offset: 0,
+                    reason: "native cohort retry identity conflicts with retained effect",
+                });
             }
             if let Some(identity) = committed.retired_carrier_identity_h0002()
-                && rebound.retire_effect_h0002()?.retired_carrier_identity_h0002() != Some(identity) {
-                return Err(DurabilityError::Protocol { offset: 0,
-                    reason: "retired Carrier retry identity conflicts with retained effect" });
+                && rebound
+                    .retire_effect_h0002()?
+                    .retired_carrier_identity_h0002()
+                    != Some(identity)
+            {
+                return Err(DurabilityError::Protocol {
+                    offset: 0,
+                    reason: "retired Carrier retry identity conflicts with retained effect",
+                });
             }
             *committed = rebound;
         }
@@ -835,7 +988,7 @@ pub(super) fn recover_canonical_state_with_authority382(
         migration_complement_index,
         historical_epoch_anchors: historical_epoch_anchors.into_iter().collect(),
         carrier_history_pins_h0018: metadata.carrier_history_pins_h0018,
-        portable_historical_epochs:portable_historical_epochs.into(),
+        portable_historical_epochs: portable_historical_epochs.into(),
         early_source687: metadata.early_source687,
         retained_portable_checkpoint817: metadata.retained_portable_checkpoint817,
         fork_birth_parent845: metadata.fork_birth_parent845,
@@ -921,12 +1074,13 @@ pub(super) fn validate_replicated_authority(
                 offset: 0,
                 reason: "checkpoint adoption has no authoritative local causal record",
             })?;
-        let envelope = replication
-            .effect_envelope1044(*remote)
-            .ok_or(DurabilityError::Protocol {
-                offset: 0,
-                reason: "checkpoint adoption lost its durable remote effect",
-            })?;
+        let envelope =
+            replication
+                .effect_envelope1044(*remote)
+                .ok_or(DurabilityError::Protocol {
+                    offset: 0,
+                    reason: "checkpoint adoption lost its durable remote effect",
+                })?;
         if certificate.branch != envelope.branch
             || replication.effect_stage(*remote)
                 != Some(crate::replication::ReplicationEffectStage::Published)
@@ -983,7 +1137,10 @@ pub(super) fn validate_replicated_authority(
 }
 
 enum ReplayReadLayoutH0006 {
-    Directory{directory:std::path::PathBuf,published:super::metadata_storage::PublishedRelativeMetadata1320},
+    Directory {
+        directory: std::path::PathBuf,
+        published: super::metadata_storage::PublishedRelativeMetadata1320,
+    },
     SingleFile(crate::single_file::SingleFileReplayReaderH0006),
 }
 
@@ -1001,83 +1158,183 @@ pub(super) struct ReplayReadSourceH0006 {
 }
 
 fn invalid_replay_source_h0006() -> DurabilityError {
-    DurabilityError::Protocol { offset: 0, reason: "persisted replay generation differs from captured authority" }
+    DurabilityError::Protocol {
+        offset: 0,
+        reason: "persisted replay generation differs from captured authority",
+    }
 }
 
-fn checked_portable_epoch1280(bytes:&[u8],anchor:HistoricalEpochAnchor)->Result<HistoricalEpochMaterial,DurabilityError>{
-    let closure=super::portable_history::PortableHistoricalEpochClosure::decode(bytes)?;
-    if closure.effect_id!=anchor.effect_id || closure.checkpoint.id()!=anchor.source_revision
-        && !closure.recovery_scan.committed().iter().any(|entry|entry.descriptor.target_revision==anchor.source_revision){
-        return Err(DurabilityError::Protocol{offset:0,reason:"portable historical closure does not contain anchor source revision"});
+fn checked_portable_epoch1280(
+    bytes: &[u8],
+    anchor: HistoricalEpochAnchor,
+) -> Result<HistoricalEpochMaterial, DurabilityError> {
+    let closure = super::portable_history::PortableHistoricalEpochClosure::decode(bytes)?;
+    if closure.effect_id != anchor.effect_id
+        || closure.checkpoint.id() != anchor.source_revision
+            && !closure
+                .recovery_scan
+                .committed()
+                .iter()
+                .any(|entry| entry.descriptor.target_revision == anchor.source_revision)
+    {
+        return Err(DurabilityError::Protocol {
+            offset: 0,
+            reason: "portable historical closure does not contain anchor source revision",
+        });
     }
     closure.material()
 }
 
 fn certify_historical_material1280(
-    material:&mut HistoricalEpochMaterial, anchor:HistoricalEpochAnchor,
-)->Result<(),DurabilityError>{
-    let HistoricalEpochMaterial{generation,checkpoint,recovery_scan,semantic_registry,metadata}=material;
-    if *generation!=anchor.generation{return Err(invalid_replay_source_h0006());}
-    let _canonical=recover_canonical_state(metadata.clone(),checkpoint.clone(),recovery_scan,*generation)?;
-    if checkpoint.id()==anchor.source_revision{return Ok(());}
-    for committed in recovery_scan.committed(){
-        install_intent_semantic_modules(semantic_registry,&committed.descriptor.intent)?;
-        if committed.descriptor.target_revision==anchor.source_revision{return Ok(());}
+    material: &mut HistoricalEpochMaterial,
+    anchor: HistoricalEpochAnchor,
+) -> Result<(), DurabilityError> {
+    let HistoricalEpochMaterial {
+        generation,
+        checkpoint,
+        recovery_scan,
+        semantic_registry,
+        metadata,
+    } = material;
+    if *generation != anchor.generation {
+        return Err(invalid_replay_source_h0006());
     }
-    Err(DurabilityError::Protocol{offset:0,reason:"historical epoch anchor source revision is absent from its durable generation"})
+    let _canonical = recover_canonical_state(
+        metadata.clone(),
+        checkpoint.clone(),
+        recovery_scan,
+        *generation,
+    )?;
+    if checkpoint.id() == anchor.source_revision {
+        return Ok(());
+    }
+    for committed in recovery_scan.committed() {
+        install_intent_semantic_modules(semantic_registry, &committed.descriptor.intent)?;
+        if committed.descriptor.target_revision == anchor.source_revision {
+            return Ok(());
+        }
+    }
+    Err(DurabilityError::Protocol {
+        offset: 0,
+        reason: "historical epoch anchor source revision is absent from its durable generation",
+    })
 }
 
-type EarlyArchive1297=super::portable_history::EarlySourceArchive1028;
+type EarlyArchive1297 = super::portable_history::EarlySourceArchive1028;
 enum HistoricalEpochRead1280 {
-    Active(ReplayReadSourceH0006,HistoricalEpochAnchor,Option<HistoricalArchiveComposition1320>),
-    PublishedDirectory {directory:std::path::PathBuf,anchor:HistoricalEpochAnchor,
-        pin:super::backend::ReplayGenerationPinH0006,early:Option<HistoricalArchiveComposition1320>},
-    PublishedSingleFile(crate::single_file::SingleFileReplayReaderH0006,HistoricalEpochAnchor,
-        super::backend::ReplayGenerationPinH0006,Option<HistoricalArchiveComposition1320>),
-    Portable(std::sync::Arc<Vec<u8>>,HistoricalEpochAnchor),
+    Active(
+        ReplayReadSourceH0006,
+        HistoricalEpochAnchor,
+        Option<HistoricalArchiveComposition1320>,
+    ),
+    PublishedDirectory {
+        directory: std::path::PathBuf,
+        anchor: HistoricalEpochAnchor,
+        pin: super::backend::ReplayGenerationPinH0006,
+        early: Option<HistoricalArchiveComposition1320>,
+    },
+    PublishedSingleFile(
+        crate::single_file::SingleFileReplayReaderH0006,
+        HistoricalEpochAnchor,
+        super::backend::ReplayGenerationPinH0006,
+        Option<HistoricalArchiveComposition1320>,
+    ),
+    Portable(std::sync::Arc<Vec<u8>>, HistoricalEpochAnchor),
     Retained(HistoricalEpochMaterial),
 }
 
-struct HistoricalArchiveComposition1320{
-    early:EarlyArchive1297,
-    relative:Option<(super::portable_history::HistoricalCausalPin1319,PublishedRelativeCut1320)>,
+struct HistoricalArchiveComposition1320 {
+    early: EarlyArchive1297,
+    relative: Option<(
+        super::portable_history::HistoricalCausalPin1319,
+        PublishedRelativeCut1320,
+    )>,
 }
-pub(super) enum PublishedRelativeCut1320{
+pub(super) enum PublishedRelativeCut1320 {
     NotPublished,
-    Directory {directory:std::path::PathBuf,owner:super::metadata_storage::PublishedRelativeMetadata1320,
-        generation:u64,base:kernel_types::RevisionId,_pin:super::backend::ReplayGenerationPinH0006},
-    SingleFile {reader:crate::single_file::SingleFileReplayReaderH0006,generation:u64,
-        _pin:super::backend::ReplayGenerationPinH0006},
+    Directory {
+        directory: std::path::PathBuf,
+        owner: super::metadata_storage::PublishedRelativeMetadata1320,
+        generation: u64,
+        base: kernel_types::RevisionId,
+        _pin: super::backend::ReplayGenerationPinH0006,
+    },
+    SingleFile {
+        reader: crate::single_file::SingleFileReplayReaderH0006,
+        generation: u64,
+        _pin: super::backend::ReplayGenerationPinH0006,
+    },
 }
-impl PublishedRelativeCut1320{
-    pub(super) fn certify(self,root:kernel_types::RevisionId,early:Option<&EarlyArchive1297>)->Result<bool,DurabilityError>{
-        match self{
-            Self::NotPublished=>Ok(false),
-            Self::Directory{directory,owner,generation,base,_pin}=>owner.certify(&directory,generation,base,early.map(EarlyArchive1297::frames)),
-            Self::SingleFile{mut reader,generation,_pin}=>{
-                let view=reader.generation_view()?;
-                let metadata=reader.with_section_reader(crate::single_file::SingleFileSectionKind::Metadata,0,
-                    |input,len|metadata::decode_from_reader(input,len).map_err(|reason|DurabilityError::Corruption{offset:0,reason}))
-                    ?.ok_or(DurabilityError::Protocol{offset:0,reason:"relative source lacks published metadata"})?;
-                Ok(view.generation==generation&&reader.generation_view()?==view&&metadata.causal_coverage_root==Some(root))
+impl PublishedRelativeCut1320 {
+    pub(super) fn certify(
+        self,
+        root: kernel_types::RevisionId,
+        early: Option<&EarlyArchive1297>,
+    ) -> Result<bool, DurabilityError> {
+        match self {
+            Self::NotPublished => Ok(false),
+            Self::Directory {
+                directory,
+                owner,
+                generation,
+                base,
+                _pin,
+            } => owner.certify(
+                &directory,
+                generation,
+                base,
+                early.map(EarlyArchive1297::frames),
+            ),
+            Self::SingleFile {
+                mut reader,
+                generation,
+                _pin,
+            } => {
+                let view = reader.generation_view()?;
+                let metadata = reader
+                    .with_section_reader(
+                        crate::single_file::SingleFileSectionKind::Metadata,
+                        0,
+                        |input, len| {
+                            metadata::decode_from_reader(input, len)
+                                .map_err(|reason| DurabilityError::Corruption { offset: 0, reason })
+                        },
+                    )?
+                    .ok_or(DurabilityError::Protocol {
+                        offset: 0,
+                        reason: "relative source lacks published metadata",
+                    })?;
+                Ok(view.generation == generation
+                    && reader.generation_view()? == view
+                    && metadata.causal_coverage_root == Some(root))
             }
         }
     }
 }
 fn compose_archive1320(
-    material:HistoricalEpochMaterial,composition:Option<HistoricalArchiveComposition1320>,effect:RevisionEffectId,
-)->Result<HistoricalEpochMaterial,DurabilityError>{
-    if let Some(HistoricalArchiveComposition1320{early,relative})=composition{
-        if let Some(composed)=early.merge_before(material.generation,&material.checkpoint,&material.recovery_scan)?{
-            if let Some((authority,published))=relative{
-                let root=authority.root();
-                if composed.checkpoint().id()==root
-                    && material.metadata.causal_coverage_root==Some(root)
-                    && material.metadata.early_source687.as_ref()==Some(early.frames())
-                    && published.certify(root,Some(&early))?{
-                    let read=authority.read();
-                    early.visit_closures1028(|source|read.certify_published_early_source1048(source,root))?;
-                    return read.normalize_composed_relation_migration_source1048(effect,&composed);
+    material: HistoricalEpochMaterial,
+    composition: Option<HistoricalArchiveComposition1320>,
+    effect: RevisionEffectId,
+) -> Result<HistoricalEpochMaterial, DurabilityError> {
+    if let Some(HistoricalArchiveComposition1320 { early, relative }) = composition {
+        if let Some(composed) = early.merge_before(
+            material.generation,
+            &material.checkpoint,
+            &material.recovery_scan,
+        )? {
+            if let Some((authority, published)) = relative {
+                let root = authority.root();
+                if composed.checkpoint().id() == root
+                    && material.metadata.causal_coverage_root == Some(root)
+                    && material.metadata.early_source687.as_ref() == Some(early.frames())
+                    && published.certify(root, Some(&early))?
+                {
+                    let read = authority.read();
+                    early.visit_closures1028(|source| {
+                        read.certify_published_early_source1048(source, root)
+                    })?;
+                    return read
+                        .normalize_composed_relation_migration_source1048(effect, &composed);
                 }
             }
             return Ok(composed);
@@ -1085,54 +1342,76 @@ fn compose_archive1320(
     }
     Ok(material)
 }
-fn read_original_directory_parts1292(directory:&Path,manifest:ManifestRecord)
-    ->Result<(metadata::DurableStoreMetadata,Revision,RecoveryScan),DurabilityError>{
-    let metadata=read_published_metadata(directory,manifest)?;
-    let registry=rebuild_semantic_registry(&metadata)?;
-    let checkpoint=read_checkpoint_generation(directory,manifest,&registry)?;
-    let scan=scan_published_causal_tail1028(directory,manifest,&metadata,checkpoint.id())?;
-    Ok((metadata,checkpoint,scan))
+fn read_original_directory_parts1292(
+    directory: &Path,
+    manifest: ManifestRecord,
+) -> Result<(metadata::DurableStoreMetadata, Revision, RecoveryScan), DurabilityError> {
+    let metadata = read_published_metadata(directory, manifest)?;
+    let registry = rebuild_semantic_registry(&metadata)?;
+    let checkpoint = read_checkpoint_generation(directory, manifest, &registry)?;
+    let scan = scan_published_causal_tail1028(directory, manifest, &metadata, checkpoint.id())?;
+    Ok((metadata, checkpoint, scan))
 }
-fn certified_original_parts1292(anchor:HistoricalEpochAnchor,metadata:metadata::DurableStoreMetadata,checkpoint:Revision,recovery_scan:RecoveryScan)
-    ->Result<HistoricalEpochMaterial,DurabilityError>{
-    let semantic_registry=rebuild_semantic_registry(&metadata)?;
-    let mut material=HistoricalEpochMaterial{generation:anchor.generation,metadata,checkpoint,recovery_scan,semantic_registry};
-    certify_historical_material1280(&mut material,anchor)?;
+fn certified_original_parts1292(
+    anchor: HistoricalEpochAnchor,
+    metadata: metadata::DurableStoreMetadata,
+    checkpoint: Revision,
+    recovery_scan: RecoveryScan,
+) -> Result<HistoricalEpochMaterial, DurabilityError> {
+    let semantic_registry = rebuild_semantic_registry(&metadata)?;
+    let mut material = HistoricalEpochMaterial {
+        generation: anchor.generation,
+        metadata,
+        checkpoint,
+        recovery_scan,
+        semantic_registry,
+    };
+    certify_historical_material1280(&mut material, anchor)?;
     Ok(material)
 }
 impl HistoricalEpochRead1280 {
-    fn read(self)->Result<HistoricalEpochMaterial,DurabilityError>{
+    fn read(self) -> Result<HistoricalEpochMaterial, DurabilityError> {
         match self {
-            Self::Active(mut source,anchor,early)=>{
-                if let ReplayReadLayoutH0006::SingleFile(reader)=&mut source.layout {
-                    if let Some(bytes)=reader.portable_historical_epoch1280(anchor.effect_id)?{
-                        return checked_portable_epoch1280(&bytes,anchor);
+            Self::Active(mut source, anchor, early) => {
+                if let ReplayReadLayoutH0006::SingleFile(reader) = &mut source.layout {
+                    if let Some(bytes) = reader.portable_historical_epoch1280(anchor.effect_id)? {
+                        return checked_portable_epoch1280(&bytes, anchor);
                     }
                 }
-                let (mut material,_,_,_)=source.read()?;
-                certify_historical_material1280(&mut material,anchor)?;
-                compose_archive1320(material,early,anchor.effect_id)
-            },
-            Self::PublishedDirectory{directory,anchor,pin,early}=>{
-                let path=super::generation_layout::manifest_path(&directory,anchor.generation);
-                let bytes=super::manifest::read_manifest_bytes_bounded(&path)?;
-                let manifest=super::manifest::decode_manifest(&bytes)?;
-                if manifest.generation!=anchor.generation{return Err(invalid_replay_source_h0006());}
+                let (mut material, _, _, _) = source.read()?;
+                certify_historical_material1280(&mut material, anchor)?;
+                compose_archive1320(material, early, anchor.effect_id)
+            }
+            Self::PublishedDirectory {
+                directory,
+                anchor,
+                pin,
+                early,
+            } => {
+                let path = super::generation_layout::manifest_path(&directory, anchor.generation);
+                let bytes = super::manifest::read_manifest_bytes_bounded(&path)?;
+                let manifest = super::manifest::decode_manifest(&bytes)?;
+                if manifest.generation != anchor.generation {
+                    return Err(invalid_replay_source_h0006());
+                }
                 // The namespace lock and original generation pin prevent
                 // relocation/retirement; verify the original immutable issuer
                 // and exact manifest again after the detached archive read.
-                super::manifest::issued_root833(&directory,anchor.generation)?;
-                let (metadata,checkpoint,scan)=read_original_directory_parts1292(&directory,manifest)?;
-                let material=certified_original_parts1292(anchor,metadata,checkpoint,scan)?;
-                let material=compose_archive1320(material,early,anchor.effect_id)?;
-                if super::manifest::read_manifest_bytes_bounded(&path)?!=bytes{return Err(invalid_replay_source_h0006());}
+                super::manifest::issued_root833(&directory, anchor.generation)?;
+                let (metadata, checkpoint, scan) =
+                    read_original_directory_parts1292(&directory, manifest)?;
+                let material = certified_original_parts1292(anchor, metadata, checkpoint, scan)?;
+                let material = compose_archive1320(material, early, anchor.effect_id)?;
+                if super::manifest::read_manifest_bytes_bounded(&path)? != bytes {
+                    return Err(invalid_replay_source_h0006());
+                }
                 drop(pin);
                 Ok(material)
-            },
-            Self::PublishedSingleFile(mut reader,anchor,pin,early)=>{
+            }
+            Self::PublishedSingleFile(mut reader, anchor, pin, early) => {
                 use crate::single_file::SingleFileSectionKind as Kind;
-                if let Some(bytes)=reader.portable_historical_epoch1280(anchor.effect_id)?{
-                    return checked_portable_epoch1280(&bytes,anchor);
+                if let Some(bytes) = reader.portable_historical_epoch1280(anchor.effect_id)? {
+                    return checked_portable_epoch1280(&bytes, anchor);
                 }
                 let (metadata,checkpoint,scan)=reader.historical_epoch1292(anchor.generation,|reader,ordinal|{
                     let metadata=reader.with_section_reader(Kind::HistoricalMetadata,ordinal,|reader,len|{
@@ -1151,110 +1430,220 @@ impl HistoricalEpochRead1280 {
                     })?.unwrap_or_default();
                     Ok((metadata,checkpoint,prepared.scan_seeds()))
                 })?.ok_or(DurabilityError::Protocol{offset:0,reason:"single-file historical epoch archive is missing WAL authority"})?;
-                let material=certified_original_parts1292(anchor,metadata,checkpoint,scan)?;
-                let material=compose_archive1320(material,early,anchor.effect_id);
+                let material = certified_original_parts1292(anchor, metadata, checkpoint, scan)?;
+                let material = compose_archive1320(material, early, anchor.effect_id);
                 drop(pin);
                 material
-            },
-            Self::Portable(bytes,anchor)=>checked_portable_epoch1280(bytes.as_ref(),anchor),
-            Self::Retained(material)=>Ok(material),
+            }
+            Self::Portable(bytes, anchor) => checked_portable_epoch1280(bytes.as_ref(), anchor),
+            Self::Retained(material) => Ok(material),
         }
     }
 }
 
 impl ReplayReadSourceH0006 {
-    pub(super) fn wal_bytes(&self) -> u64 { self.wal.len() }
+    pub(super) fn wal_bytes(&self) -> u64 {
+        self.wal.len()
+    }
 
-    pub(super) fn read(self) -> Result<(HistoricalEpochMaterial, [u8; 32], crate::pinned_read_h0006::PinnedReadStatsH0006, crate::pinned_read_h0006::PinnedReadStatsH0006), DurabilityError> {
+    pub(super) fn read(
+        self,
+    ) -> Result<
+        (
+            HistoricalEpochMaterial,
+            [u8; 32],
+            crate::pinned_read_h0006::PinnedReadStatsH0006,
+            crate::pinned_read_h0006::PinnedReadStatsH0006,
+        ),
+        DurabilityError,
+    > {
         let _phase = cfmd_allocator::AllocationPhase::start("h0006_replay_read_unlocked");
-        let Self { layout, wal, generation, base, head, next_lsn, _pin } = self;
+        let Self {
+            layout,
+            wal,
+            generation,
+            base,
+            head,
+            next_lsn,
+            _pin,
+        } = self;
         let invalid = invalid_replay_source_h0006;
-        let (metadata, registry, checkpoint, scan, digest, wal_stats, section_stats) = match layout {
-            ReplayReadLayoutH0006::Directory{directory,published}=>{
-                let manifest_path=super::generation_layout::manifest_path(&directory,generation);
-                let manifest_bytes=super::manifest::read_manifest_bytes_bounded(&manifest_path)?;
-                let manifest=super::manifest::decode_manifest(&manifest_bytes)?;
-                published.certify_manifest1383(&directory,manifest)?;
-                super::manifest::issued_root833(&directory,generation)?;
+        let (metadata, registry, checkpoint, scan, digest, wal_stats, section_stats) = match layout
+        {
+            ReplayReadLayoutH0006::Directory {
+                directory,
+                published,
+            } => {
+                let manifest_path = super::generation_layout::manifest_path(&directory, generation);
+                let manifest_bytes = super::manifest::read_manifest_bytes_bounded(&manifest_path)?;
+                let manifest = super::manifest::decode_manifest(&manifest_bytes)?;
+                published.certify_manifest1383(&directory, manifest)?;
+                super::manifest::issued_root833(&directory, generation)?;
                 let metadata = read_published_metadata(&directory, manifest)?;
                 let registry = rebuild_semantic_registry(&metadata)?;
                 let checkpoint = read_checkpoint_generation(&directory, manifest, &registry)?;
-                let prepared = if manifest.prepared_capsule_crc32c == 0 { PreparedCutCapsule::default() }
-                    else { read_prepared_cut_capsule_file(&prepared_capsule_path(&directory, generation), manifest.prepared_capsule_crc32c)? };
-                let frontier = metadata.revision_effect_frontiers.get(&base).cloned().unwrap_or_default();
+                let prepared = if manifest.prepared_capsule_crc32c == 0 {
+                    PreparedCutCapsule::default()
+                } else {
+                    read_prepared_cut_capsule_file(
+                        &prepared_capsule_path(&directory, generation),
+                        manifest.prepared_capsule_crc32c,
+                    )?
+                };
+                let frontier = metadata
+                    .revision_effect_frontiers
+                    .get(&base)
+                    .cloned()
+                    .unwrap_or_default();
                 let (scan, digest, wal_stats) = wal.read(&frontier, &prepared.scan_seeds())?;
                 certify_published_manifest_tail_h0006(manifest, &scan)?;
                 if super::manifest::read_manifest_bytes_bounded(&manifest_path)? != manifest_bytes {
                     return Err(invalid());
                 }
-                (metadata, registry, checkpoint, scan, digest, wal_stats, Default::default())
+                (
+                    metadata,
+                    registry,
+                    checkpoint,
+                    scan,
+                    digest,
+                    wal_stats,
+                    Default::default(),
+                )
             }
             ReplayReadLayoutH0006::SingleFile(mut reader) => {
                 use crate::single_file::SingleFileSectionKind;
                 let view = reader.generation_view()?;
-                if view.generation != generation || view.journal_end.is_some() || view.journal_offset != wal.start() {
+                if view.generation != generation
+                    || view.journal_end.is_some()
+                    || view.journal_offset != wal.start()
+                {
                     return Err(invalid());
                 }
-                let metadata = reader.with_section_reader(SingleFileSectionKind::Metadata, 0,
-                    |r, len| metadata::decode_from_reader(r, len)
-                        .map_err(|reason| DurabilityError::Corruption { offset: 0, reason }),
-                )?.ok_or_else(invalid)?;
+                let metadata = reader
+                    .with_section_reader(SingleFileSectionKind::Metadata, 0, |r, len| {
+                        metadata::decode_from_reader(r, len)
+                            .map_err(|reason| DurabilityError::Corruption { offset: 0, reason })
+                    })?
+                    .ok_or_else(invalid)?;
                 let registry = rebuild_semantic_registry(&metadata)?;
-                let checkpoint = reader.with_section_reader(SingleFileSectionKind::Checkpoint, 0,
-                    |r, len| checkpoint::decode_revision_from_reader1074(r, len, &registry, &metadata),
-                )?.ok_or_else(invalid)?;
-                let prepared = reader.with_section_reader(SingleFileSectionKind::PreparedCapsule, 0, |r, len| {
-                    let size = usize::try_from(len).map_err(|_| DurabilityError::PayloadTooLarge)?;
-                    let mut bytes = Vec::new();
-                    bytes.try_reserve_exact(size).map_err(|_| DurabilityError::PayloadTooLarge)?;
-                    r.read_to_end(&mut bytes)?;
-                    decode_prepared_cut_capsule(&bytes)
-                })?.unwrap_or_default();
-                let frontier = metadata.revision_effect_frontiers.get(&base).cloned().unwrap_or_default();
+                let checkpoint = reader
+                    .with_section_reader(SingleFileSectionKind::Checkpoint, 0, |r, len| {
+                        checkpoint::decode_revision_from_reader1074(r, len, &registry, &metadata)
+                    })?
+                    .ok_or_else(invalid)?;
+                let prepared = reader
+                    .with_section_reader(SingleFileSectionKind::PreparedCapsule, 0, |r, len| {
+                        let size =
+                            usize::try_from(len).map_err(|_| DurabilityError::PayloadTooLarge)?;
+                        let mut bytes = Vec::new();
+                        bytes
+                            .try_reserve_exact(size)
+                            .map_err(|_| DurabilityError::PayloadTooLarge)?;
+                        r.read_to_end(&mut bytes)?;
+                        decode_prepared_cut_capsule(&bytes)
+                    })?
+                    .unwrap_or_default();
+                let frontier = metadata
+                    .revision_effect_frontiers
+                    .get(&base)
+                    .cloned()
+                    .unwrap_or_default();
                 let (scan, digest, wal_stats) = wal.read(&frontier, &prepared.scan_seeds())?;
-                if reader.generation_view()? != view { return Err(invalid()); }
-                (metadata, registry, checkpoint, scan, digest, wal_stats, reader.stats())
+                if reader.generation_view()? != view {
+                    return Err(invalid());
+                }
+                (
+                    metadata,
+                    registry,
+                    checkpoint,
+                    scan,
+                    digest,
+                    wal_stats,
+                    reader.stats(),
+                )
             }
         };
-        if checkpoint.id() != base || scan.base_revision() != base || scan.durable_revision() != head
-            || scan.next_lsn() != next_lsn || scan.tail_status() != &crate::runtime::TailStatus::Clean {
+        if checkpoint.id() != base
+            || scan.base_revision() != base
+            || scan.durable_revision() != head
+            || scan.next_lsn() != next_lsn
+            || scan.tail_status() != &crate::runtime::TailStatus::Clean
+        {
             return Err(invalid());
         }
         drop(_pin);
-        Ok((HistoricalEpochMaterial { generation, checkpoint, recovery_scan: scan,
-            semantic_registry: registry, metadata }, digest, wal_stats, section_stats))
+        Ok((
+            HistoricalEpochMaterial {
+                generation,
+                checkpoint,
+                recovery_scan: scan,
+                semantic_registry: registry,
+                metadata,
+            },
+            digest,
+            wal_stats,
+            section_stats,
+        ))
     }
 }
 
 impl DurableRevisionStore {
-    pub(super) fn pin_replay_read_source_h0006(&self) -> Result<ReplayReadSourceH0006, DurabilityError> {
+    pub(super) fn pin_replay_read_source_h0006(
+        &self,
+    ) -> Result<ReplayReadSourceH0006, DurabilityError> {
         self.pin_replay_read_source_with_stream1430(false)
     }
 
-    fn pin_replay_read_source_with_stream1430(&self,history_only:bool)->Result<ReplayReadSourceH0006,DurabilityError>{
+    fn pin_replay_read_source_with_stream1430(
+        &self,
+        history_only: bool,
+    ) -> Result<ReplayReadSourceH0006, DurabilityError> {
         let invalid = invalid_replay_source_h0006;
-        if self.poisoned || self.backend.is_volatile() || (!history_only&&self.streaming_checkpoint.is_some()) {
+        if self.poisoned
+            || self.backend.is_volatile()
+            || (!history_only && self.streaming_checkpoint.is_some())
+        {
             return Err(invalid());
         }
         let wal = self.wal.native_ref().ok_or_else(invalid)?;
         let generation = self.generation;
         let base = self.checkpoint.id();
-        if wal.state().generation != generation || wal.state().base_revision != base || wal.state().head != self.durable_head {
+        if wal.state().generation != generation
+            || wal.state().base_revision != base
+            || wal.state().head != self.durable_head
+        {
             return Err(invalid());
         }
         let pin = self.backend.pin_replay_generation_h0006(generation)?;
         let layout = if self.backend.is_single_file() {
             let reader = self.backend.single_file_replay_reader_h0006()?;
-            if reader.generation() != generation { return Err(invalid()); }
+            if reader.generation() != generation {
+                return Err(invalid());
+            }
             ReplayReadLayoutH0006::SingleFile(reader)
         } else {
             let directory = self.backend.directory_root()?.to_path_buf();
-            if wal.path()!=super::generation_layout::native_causal_path(&directory,generation){return Err(invalid());}
-            let published=self.backend.published_metadata1035()?.pin_relative1320(&directory,generation,base)?;
-            ReplayReadLayoutH0006::Directory{directory,published}
+            if wal.path() != super::generation_layout::native_causal_path(&directory, generation) {
+                return Err(invalid());
+            }
+            let published = self
+                .backend
+                .published_metadata1035()?
+                .pin_relative1320(&directory, generation, base)?;
+            ReplayReadLayoutH0006::Directory {
+                directory,
+                published,
+            }
         };
-        Ok(ReplayReadSourceH0006 { layout, wal: wal.pin_replay_range_h0006()?, generation, base,
-            head: self.durable_head, next_lsn: self.wal.next_lsn(), _pin: pin })
+        Ok(ReplayReadSourceH0006 {
+            layout,
+            wal: wal.pin_replay_range_h0006()?,
+            generation,
+            base,
+            head: self.durable_head,
+            next_lsn: self.wal.next_lsn(),
+            _pin: pin,
+        })
     }
 }
 
@@ -1263,32 +1652,56 @@ impl DurableRevisionStore {
     /// The returned one-shot reader owns only an existing generation lease;
     /// checkpoint/WAL decoding occurs after the caller releases the writer lock.
     pub fn pin_recovered_native_formation1163(
-        &self, token: crate::DurablePrepareToken, formation: RevisionId,
+        &self,
+        token: crate::DurablePrepareToken,
+        formation: RevisionId,
         max_records: u64,
-    ) -> Result<impl FnOnce() -> Result<HistoricalEpochMaterial, DurabilityError> + use<>, DurabilityError> {
+    ) -> Result<
+        impl FnOnce() -> Result<HistoricalEpochMaterial, DurabilityError> + use<>,
+        DurabilityError,
+    > {
         let invalid = invalid_replay_source_h0006;
-        let (live, descriptor) = self.recovered_native_prepare1154(token.transaction_id())?
+        let (live, descriptor) = self
+            .recovered_native_prepare1154(token.transaction_id())?
             .ok_or_else(invalid)?;
         let observations = descriptor.intent.relational_causal_observations();
-        let base = self.rowless_checkpoint_source_revision().ok_or_else(invalid)?;
-        if live != token || formation < base || formation < self.causal_coverage_root()
+        let base = self
+            .rowless_checkpoint_source_revision()
+            .ok_or_else(invalid)?;
+        if live != token
+            || formation < base
+            || formation < self.causal_coverage_root()
             || formation >= descriptor.source_revision
             || descriptor.source_revision.raw().saturating_sub(base.raw()) > max_records
-            || observations.is_empty() || observations.iter().any(|item|
-                item.observed_revision != formation || item.source_transition_epoch != Some(1)
-                    || !item.intent_prefix.is_empty() || item.forest_cohort_receipt732
-                        .is_none_or(|receipt| receipt.native_source1160.is_none()))
-        { return Err(invalid()); }
+            || observations.is_empty()
+            || observations.iter().any(|item| {
+                item.observed_revision != formation
+                    || item.source_transition_epoch != Some(1)
+                    || !item.intent_prefix.is_empty()
+                    || item
+                        .forest_cohort_receipt732
+                        .is_none_or(|receipt| receipt.native_source1160.is_none())
+            })
+        {
+            return Err(invalid());
+        }
         let source = self.pin_replay_read_source_h0006()?;
         Ok(move || {
             let (material, _, _, _) = source.read()?;
-            let mut exact = material.recovery_scan().unresolved_prepares().iter()
-                .filter(|(lsn, descriptor, crc)| *lsn == token.prepare_lsn()
-                    && *crc == token.prepare_payload_crc32c()
-                    && descriptor.transaction_id == token.transaction_id()
-                    && descriptor.target_revision == token.target_revision()
-                    && descriptor.revision_effect_id == Some(token.revision_effect_id()));
-            if exact.next().is_none() || exact.next().is_some() { return Err(invalid()); }
+            let mut exact = material
+                .recovery_scan()
+                .unresolved_prepares()
+                .iter()
+                .filter(|(lsn, descriptor, crc)| {
+                    *lsn == token.prepare_lsn()
+                        && *crc == token.prepare_payload_crc32c()
+                        && descriptor.transaction_id == token.transaction_id()
+                        && descriptor.target_revision == token.target_revision()
+                        && descriptor.revision_effect_id == Some(token.revision_effect_id())
+                });
+            if exact.next().is_none() || exact.next().is_some() {
+                return Err(invalid());
+            }
             Ok(material)
         })
     }
@@ -1301,27 +1714,55 @@ impl DurableRevisionStore {
     )]
     /// Scan the pinned Single-file native tail without decoding the semantic checkpoint.
     pub(super) fn read_pinned_single_file_tail1047(
-        &self, reader: &mut crate::single_file::SingleFileContainer,
-        view: &crate::SingleFileGenerationView, metadata: &metadata::DurableStoreMetadata,
+        &self,
+        reader: &mut crate::single_file::SingleFileContainer,
+        view: &crate::SingleFileGenerationView,
+        metadata: &metadata::DurableStoreMetadata,
     ) -> Result<RecoveryScan, DurabilityError> {
-        let invalid = || DurabilityError::Protocol { offset: 0,
-            reason: "current persisted generation differs from pinned native authority" };
+        let invalid = || DurabilityError::Protocol {
+            offset: 0,
+            reason: "current persisted generation differs from pinned native authority",
+        };
         let wal = self.wal.native_ref().ok_or_else(invalid)?;
         let base = self.checkpoint.id();
-        if view.generation != self.generation || view.journal_end.is_some()
-            || wal.path() != reader.path() || wal.region_start() != view.journal_offset
-            || wal.state().generation != self.generation || wal.state().base_revision != base
+        if view.generation != self.generation
+            || view.journal_end.is_some()
+            || wal.path() != reader.path()
+            || wal.region_start() != view.journal_offset
+            || wal.state().generation != self.generation
+            || wal.state().base_revision != base
             || wal.state().head != self.durable_head
-        { return Err(invalid()); }
-        let prepared = reader.read_section(crate::single_file::SingleFileSectionKind::PreparedCapsule, 0)?
-            .map_or_else(|| Ok(PreparedCutCapsule::default()), |bytes| decode_prepared_cut_capsule(&bytes))?;
-        let frontier = metadata.revision_effect_frontiers.get(&base).cloned().unwrap_or_default();
-        let scan = reader.scan_active_journal_bound1047(base, &frontier,
-            &prepared.scan_seeds(), Some(wal.state().root))?;
-        if reader.generation_view()? != *view || scan.base_revision() != base
-            || scan.durable_revision() != self.durable_head || scan.next_lsn() != self.wal.next_lsn()
+        {
+            return Err(invalid());
+        }
+        let prepared = reader
+            .read_section(
+                crate::single_file::SingleFileSectionKind::PreparedCapsule,
+                0,
+            )?
+            .map_or_else(
+                || Ok(PreparedCutCapsule::default()),
+                |bytes| decode_prepared_cut_capsule(&bytes),
+            )?;
+        let frontier = metadata
+            .revision_effect_frontiers
+            .get(&base)
+            .cloned()
+            .unwrap_or_default();
+        let scan = reader.scan_active_journal_bound1047(
+            base,
+            &frontier,
+            &prepared.scan_seeds(),
+            Some(wal.state().root),
+        )?;
+        if reader.generation_view()? != *view
+            || scan.base_revision() != base
+            || scan.durable_revision() != self.durable_head
+            || scan.next_lsn() != self.wal.next_lsn()
             || scan.tail_status() != &crate::runtime::TailStatus::Clean
-        { return Err(invalid()); }
+        {
+            return Err(invalid());
+        }
         Ok(scan)
     }
 
@@ -1331,8 +1772,10 @@ impl DurableRevisionStore {
     pub(super) fn read_current_persisted_material1047(
         &self,
     ) -> Result<(HistoricalEpochMaterial, [u8; 32]), DurabilityError> {
-        let invalid = || DurabilityError::Protocol { offset: 0,
-            reason: "current persisted generation differs from pinned native authority" };
+        let invalid = || DurabilityError::Protocol {
+            offset: 0,
+            reason: "current persisted generation differs from pinned native authority",
+        };
         if self.poisoned || self.backend.is_volatile() || self.streaming_checkpoint.is_some() {
             return Err(invalid());
         }
@@ -1349,61 +1792,111 @@ impl DurableRevisionStore {
             use crate::single_file::SingleFileSectionKind;
             let mut reader = self.backend.single_file_source_reader856()?;
             let view = reader.generation_view()?;
-            if view.generation != self.generation || view.journal_end.is_some()
-                || wal.path() != reader.path() || wal.region_start() != view.journal_offset
-            { return Err(invalid()); }
-            let metadata = reader.with_section_reader(SingleFileSectionKind::Metadata, 0,
-                |r, len| metadata::decode_from_reader(r, len)
-                    .map_err(|reason| DurabilityError::Corruption { offset: 0, reason }),
-            )?.ok_or_else(invalid)?;
+            if view.generation != self.generation
+                || view.journal_end.is_some()
+                || wal.path() != reader.path()
+                || wal.region_start() != view.journal_offset
+            {
+                return Err(invalid());
+            }
+            let metadata = reader
+                .with_section_reader(SingleFileSectionKind::Metadata, 0, |r, len| {
+                    metadata::decode_from_reader(r, len)
+                        .map_err(|reason| DurabilityError::Corruption { offset: 0, reason })
+                })?
+                .ok_or_else(invalid)?;
             let registry = rebuild_semantic_registry(&metadata)?;
-            let checkpoint = reader.with_section_reader(SingleFileSectionKind::Checkpoint, 0,
-                |r, len| checkpoint::decode_revision_from_reader1074(r, len, &registry, &metadata),
-            )?.ok_or_else(invalid)?;
+            let checkpoint = reader
+                .with_section_reader(SingleFileSectionKind::Checkpoint, 0, |r, len| {
+                    checkpoint::decode_revision_from_reader1074(r, len, &registry, &metadata)
+                })?
+                .ok_or_else(invalid)?;
             let scan = self.read_pinned_single_file_tail1047(&mut reader, &view, &metadata)?;
             (view.generation, metadata, registry, checkpoint, scan)
         } else {
             let directory = self.backend.directory_root()?;
             let manifest = read_current_manifest(directory)?;
-            if manifest.generation != self.generation || manifest.base_revision != self.checkpoint.id()
-                || wal.path() != super::generation_layout::native_causal_path(directory, manifest.generation)
-            { return Err(invalid()); }
+            if manifest.generation != self.generation
+                || manifest.base_revision != self.checkpoint.id()
+                || wal.path()
+                    != super::generation_layout::native_causal_path(directory, manifest.generation)
+            {
+                return Err(invalid());
+            }
             let metadata = read_published_metadata(directory, manifest)?;
             let registry = rebuild_semantic_registry(&metadata)?;
             let checkpoint = read_checkpoint_generation(directory, manifest, &registry)?;
-            let frontier = metadata.revision_effect_frontiers.get(&checkpoint.id())
-                .cloned().unwrap_or_default();
-            let scan = scan_published_causal_tail_with_frontier1035(directory, manifest,
-                &frontier, checkpoint.id(), Some(root))?;
-            if read_current_manifest(directory)? != manifest { return Err(invalid()); }
+            let frontier = metadata
+                .revision_effect_frontiers
+                .get(&checkpoint.id())
+                .cloned()
+                .unwrap_or_default();
+            let scan = scan_published_causal_tail_with_frontier1035(
+                directory,
+                manifest,
+                &frontier,
+                checkpoint.id(),
+                Some(root),
+            )?;
+            if read_current_manifest(directory)? != manifest {
+                return Err(invalid());
+            }
             (manifest.generation, metadata, registry, checkpoint, scan)
         };
-        if checkpoint.id() != self.checkpoint.id() || scan.base_revision() != checkpoint.id()
-            || scan.durable_revision() != self.durable_head || scan.next_lsn() != self.wal.next_lsn()
+        if checkpoint.id() != self.checkpoint.id()
+            || scan.base_revision() != checkpoint.id()
+            || scan.durable_revision() != self.durable_head
+            || scan.next_lsn() != self.wal.next_lsn()
             || scan.tail_status() != &crate::runtime::TailStatus::Clean
             || wal.active_region_sha2561047()? != digest
-        { return Err(invalid()); }
-        Ok((HistoricalEpochMaterial { generation, checkpoint, recovery_scan: scan,
-            semantic_registry: registry, metadata }, digest))
+        {
+            return Err(invalid());
+        }
+        Ok((
+            HistoricalEpochMaterial {
+                generation,
+                checkpoint,
+                recovery_scan: scan,
+                semantic_registry: registry,
+                metadata,
+            },
+            digest,
+        ))
     }
 
     /// Independently admits the current committed native Physical generation.
-    pub fn current_persisted_material1047(&self) -> Result<HistoricalEpochMaterial, DurabilityError> {
+    pub fn current_persisted_material1047(
+        &self,
+    ) -> Result<HistoricalEpochMaterial, DurabilityError> {
         let (material, _) = self.read_current_persisted_material1047()?;
-        let _ = recover_canonical_state(material.metadata.clone(), material.checkpoint.clone(),
-            &material.recovery_scan, material.generation)?;
-        if material.metadata.physical_checkpoint.as_ref().is_none_or(|image| {
-            image.revision != material.checkpoint.id() || image.validate().is_err()
-        }) {
-            return Err(DurabilityError::Protocol { offset: 0,
-                reason: "current committed epoch is not a matching native physical generation" });
+        let _ = recover_canonical_state(
+            material.metadata.clone(),
+            material.checkpoint.clone(),
+            &material.recovery_scan,
+            material.generation,
+        )?;
+        if material
+            .metadata
+            .physical_checkpoint
+            .as_ref()
+            .is_none_or(|image| {
+                image.revision != material.checkpoint.id() || image.validate().is_err()
+            })
+        {
+            return Err(DurabilityError::Protocol {
+                offset: 0,
+                reason: "current committed epoch is not a matching native physical generation",
+            });
         }
         Ok(material)
     }
 
     /// Shared original physical generation reader, without a portable substitute.
-    pub(super) fn read_historical_generation_parts_h0018(&mut self, requested_generation: u64)
-        -> Result<(u64, metadata::DurableStoreMetadata, Revision, RecoveryScan), DurabilityError> {
+    pub(super) fn read_historical_generation_parts_h0018(
+        &mut self,
+        requested_generation: u64,
+    ) -> Result<(u64, metadata::DurableStoreMetadata, Revision, RecoveryScan), DurabilityError>
+    {
         let (generation, metadata, checkpoint, scan) = if self.backend.is_single_file() {
             let active_generation = self.generation;
             let container = self.backend.single_file_container()?;
@@ -1434,7 +1927,12 @@ impl DurableRevisionStore {
                         crate::single_file::SingleFileSectionKind::Checkpoint,
                         0,
                         |reader, len| {
-                            checkpoint::decode_revision_from_reader1074(reader, len, &initial_registry, &metadata)
+                            checkpoint::decode_revision_from_reader1074(
+                                reader,
+                                len,
+                                &initial_registry,
+                                &metadata,
+                            )
                         },
                     )?
                     .ok_or(DurabilityError::Corruption {
@@ -1450,10 +1948,16 @@ impl DurableRevisionStore {
                         || Ok(PreparedCutCapsule::default()),
                         |bytes| decode_prepared_cut_capsule(&bytes),
                     )?;
-                let frontier = metadata.revision_effect_frontiers.get(&checkpoint.id())
-                    .cloned().unwrap_or_default();
-                let scan = container
-                    .scan_active_journal_read_only(checkpoint.id(), &frontier, &prepared.scan_seeds())?;
+                let frontier = metadata
+                    .revision_effect_frontiers
+                    .get(&checkpoint.id())
+                    .cloned()
+                    .unwrap_or_default();
+                let scan = container.scan_active_journal_read_only(
+                    checkpoint.id(),
+                    &frontier,
+                    &prepared.scan_seeds(),
+                )?;
                 (view.generation, metadata, checkpoint, scan)
             } else {
                 let metadata = container
@@ -1502,40 +2006,67 @@ impl DurableRevisionStore {
         } else {
             let directory = self.backend.historical_directory_root()?;
             let manifest = read_manifest_generation(directory, requested_generation)?;
-            let (metadata,checkpoint,scan)=read_original_directory_parts1292(directory,manifest)?;
-            (manifest.generation,metadata,checkpoint,scan)
+            let (metadata, checkpoint, scan) =
+                read_original_directory_parts1292(directory, manifest)?;
+            (manifest.generation, metadata, checkpoint, scan)
         };
 
         Ok((generation, metadata, checkpoint, scan))
     }
 
-    pub(super) fn read_historical_generation_h0018(&mut self, generation: u64)
-        -> Result<HistoricalEpochMaterial, DurabilityError> {
-        let (generation, metadata, checkpoint, recovery_scan) = self.read_historical_generation_parts_h0018(generation)?;
+    pub(super) fn read_historical_generation_h0018(
+        &mut self,
+        generation: u64,
+    ) -> Result<HistoricalEpochMaterial, DurabilityError> {
+        let (generation, metadata, checkpoint, recovery_scan) =
+            self.read_historical_generation_parts_h0018(generation)?;
         let semantic_registry = rebuild_semantic_registry(&metadata)?;
-        let _ = recover_canonical_state(metadata.clone(), checkpoint.clone(), &recovery_scan, generation)?;
-        Ok(HistoricalEpochMaterial { generation, metadata, checkpoint, recovery_scan, semantic_registry })
+        let _ = recover_canonical_state(
+            metadata.clone(),
+            checkpoint.clone(),
+            &recovery_scan,
+            generation,
+        )?;
+        Ok(HistoricalEpochMaterial {
+            generation,
+            metadata,
+            checkpoint,
+            recovery_scan,
+            semantic_registry,
+        })
     }
 
-    pub(super) fn pin_published_relative_cut1448(&self)->Result<PublishedRelativeCut1320,DurabilityError>{
-        let root=self.causal_coverage_root;
-        if self.backend.is_volatile() || root>self.checkpoint.id()
-            || self.revision_effect_frontiers.get(&root).is_none_or(|ids|ids.is_empty()){
+    pub(super) fn pin_published_relative_cut1448(
+        &self,
+    ) -> Result<PublishedRelativeCut1320, DurabilityError> {
+        let root = self.causal_coverage_root;
+        if self.backend.is_volatile()
+            || root > self.checkpoint.id()
+            || self
+                .revision_effect_frontiers
+                .get(&root)
+                .is_none_or(|ids| ids.is_empty())
+        {
             return Ok(PublishedRelativeCut1320::NotPublished);
         }
-        if self.backend.is_single_file(){
+        if self.backend.is_single_file() {
             Ok(PublishedRelativeCut1320::SingleFile {
-                reader:self.backend.single_file_replay_reader_h0006()?,generation:self.generation,
-                _pin:self.backend.pin_replay_generation_h0006(self.generation)?,
+                reader: self.backend.single_file_replay_reader_h0006()?,
+                generation: self.generation,
+                _pin: self.backend.pin_replay_generation_h0006(self.generation)?,
             })
-        }else{
-            let directory=self.backend.directory_root()?;
-            let owner=self.backend.published_metadata1035()?;
-            if owner.causal_root1046()!=Some(root){return Ok(PublishedRelativeCut1320::NotPublished);}
-            Ok(PublishedRelativeCut1320::Directory{directory:directory.to_path_buf(),
-                owner:owner.pin_relative1320(directory,self.generation,self.checkpoint.id())?,
-                generation:self.generation,base:self.checkpoint.id(),
-                _pin:self.backend.pin_replay_generation_h0006(self.generation)?,
+        } else {
+            let directory = self.backend.directory_root()?;
+            let owner = self.backend.published_metadata1035()?;
+            if owner.causal_root1046() != Some(root) {
+                return Ok(PublishedRelativeCut1320::NotPublished);
+            }
+            Ok(PublishedRelativeCut1320::Directory {
+                directory: directory.to_path_buf(),
+                owner: owner.pin_relative1320(directory, self.generation, self.checkpoint.id())?,
+                generation: self.generation,
+                base: self.checkpoint.id(),
+                _pin: self.backend.pin_replay_generation_h0006(self.generation)?,
             })
         }
     }
@@ -1545,61 +2076,104 @@ impl DurableRevisionStore {
     /// in-memory portable capsules. A published-relative source also pins
     /// the original current publication and persistent canonical roots.
     /// The caller must drop its store guard before invoking the one-shot read.
-    pub fn pin_historical_epoch_material1280(&mut self,effect:RevisionEffectId)
-        ->Result<Option<impl FnOnce()->Result<HistoricalEpochMaterial,DurabilityError>+use<>>,DurabilityError>{
-        let Some(anchor)=self.historical_epoch_anchors.get(&effect).copied()else{return Ok(None);};
-        let portable=self.portable_historical_epochs.pin1296(&effect);
+    pub fn pin_historical_epoch_material1280(
+        &mut self,
+        effect: RevisionEffectId,
+    ) -> Result<
+        Option<impl FnOnce() -> Result<HistoricalEpochMaterial, DurabilityError> + use<>>,
+        DurabilityError,
+    > {
+        let Some(anchor) = self.historical_epoch_anchors.get(&effect).copied() else {
+            return Ok(None);
+        };
+        let portable = self.portable_historical_epochs.pin1296(&effect);
         // Same necessary predicate as published_relative_root1046, before
         // physical metadata verification. Negating it cannot admit a
         // formerly normalized relative archive through plain merge.
-        let relative_possible=self.early_source687.is_some()
-            &&self.causal_coverage_root<=self.checkpoint.id()
-            &&self.revision_effect_frontiers.get(&self.causal_coverage_root).is_some_and(|ids|!ids.is_empty());
+        let relative_possible = self.early_source687.is_some()
+            && self.causal_coverage_root <= self.checkpoint.id()
+            && self
+                .revision_effect_frontiers
+                .get(&self.causal_coverage_root)
+                .is_some_and(|ids| !ids.is_empty());
         // An unpublished job mirrors into a new generation. It cannot alter
         // the pinned published generation or sealed original native WAL end.
         // This is read-only history authority, not a second checkpoint job.
-        let detachable=!self.poisoned&&!self.backend.is_volatile()&&self.wal.native_ref().is_some();
-        let composition=||->Result<Option<HistoricalArchiveComposition1320>,DurabilityError>{
-            let Some(early)=self.early_source687.clone()else{return Ok(None);};
-            let relative=if relative_possible{
-                let root=self.causal_coverage_root;
-                let cut=if self.backend.is_single_file(){
-                    PublishedRelativeCut1320::SingleFile{
-                        reader:self.backend.single_file_replay_reader_h0006()?,generation:self.generation,
-                        _pin:self.backend.pin_replay_generation_h0006(self.generation)?,
-                    }
-                }else{
-                    let directory=self.backend.directory_root()?;
-                    let owner=self.backend.published_metadata1035()?;
-                    if owner.causal_root1046()!=Some(root){PublishedRelativeCut1320::NotPublished}else{
-                        PublishedRelativeCut1320::Directory{directory:directory.to_path_buf(),
-                            owner:owner.pin_relative1320(directory,self.generation,self.checkpoint.id())?,
-                            generation:self.generation,base:self.checkpoint.id(),
-                            _pin:self.backend.pin_replay_generation_h0006(self.generation)?,
-                        }
-                    }
+        let detachable =
+            !self.poisoned && !self.backend.is_volatile() && self.wal.native_ref().is_some();
+        let composition =
+            || -> Result<Option<HistoricalArchiveComposition1320>, DurabilityError> {
+                let Some(early) = self.early_source687.clone() else {
+                    return Ok(None);
                 };
-                Some((self.pin_historical_causal1319(),cut))
-            }else{None};
-            Ok(Some(HistoricalArchiveComposition1320{early,relative}))
-        };
-        let read=if let Some(bytes)=portable{
-            HistoricalEpochRead1280::Portable(bytes,anchor)
-        }else if detachable&&anchor.generation==self.generation{
-            HistoricalEpochRead1280::Active(self.pin_replay_read_source_with_stream1430(true)?,anchor,composition()?)
-        }else if detachable&&anchor.generation<self.generation{
-            let pin=self.backend.pin_replay_generation_h0006(anchor.generation)?;
-            if self.backend.is_single_file(){
-                HistoricalEpochRead1280::PublishedSingleFile(self.backend.single_file_replay_reader_h0006()?,anchor,pin,composition()?)
-            }else{
-                let directory=self.backend.historical_directory_root()?.to_path_buf();
-                HistoricalEpochRead1280::PublishedDirectory{directory,anchor,pin,early:composition()?}
+                let relative = if relative_possible {
+                    let root = self.causal_coverage_root;
+                    let cut = if self.backend.is_single_file() {
+                        PublishedRelativeCut1320::SingleFile {
+                            reader: self.backend.single_file_replay_reader_h0006()?,
+                            generation: self.generation,
+                            _pin: self.backend.pin_replay_generation_h0006(self.generation)?,
+                        }
+                    } else {
+                        let directory = self.backend.directory_root()?;
+                        let owner = self.backend.published_metadata1035()?;
+                        if owner.causal_root1046() != Some(root) {
+                            PublishedRelativeCut1320::NotPublished
+                        } else {
+                            PublishedRelativeCut1320::Directory {
+                                directory: directory.to_path_buf(),
+                                owner: owner.pin_relative1320(
+                                    directory,
+                                    self.generation,
+                                    self.checkpoint.id(),
+                                )?,
+                                generation: self.generation,
+                                base: self.checkpoint.id(),
+                                _pin: self.backend.pin_replay_generation_h0006(self.generation)?,
+                            }
+                        }
+                    };
+                    Some((self.pin_historical_causal1319(), cut))
+                } else {
+                    None
+                };
+                Ok(Some(HistoricalArchiveComposition1320 { early, relative }))
+            };
+        let read = if let Some(bytes) = portable {
+            HistoricalEpochRead1280::Portable(bytes, anchor)
+        } else if detachable && anchor.generation == self.generation {
+            HistoricalEpochRead1280::Active(
+                self.pin_replay_read_source_with_stream1430(true)?,
+                anchor,
+                composition()?,
+            )
+        } else if detachable && anchor.generation < self.generation {
+            let pin = self
+                .backend
+                .pin_replay_generation_h0006(anchor.generation)?;
+            if self.backend.is_single_file() {
+                HistoricalEpochRead1280::PublishedSingleFile(
+                    self.backend.single_file_replay_reader_h0006()?,
+                    anchor,
+                    pin,
+                    composition()?,
+                )
+            } else {
+                let directory = self.backend.historical_directory_root()?.to_path_buf();
+                HistoricalEpochRead1280::PublishedDirectory {
+                    directory,
+                    anchor,
+                    pin,
+                    early: composition()?,
+                }
             }
-        }else{
-            let Some(material)=self.historical_epoch_material(effect)?else{return Ok(None);};
+        } else {
+            let Some(material) = self.historical_epoch_material(effect)? else {
+                return Ok(None);
+            };
             HistoricalEpochRead1280::Retained(material)
         };
-        Ok(Some(move||read.read()))
+        Ok(Some(move || read.read()))
     }
 
     pub fn historical_epoch_material(
@@ -1610,20 +2184,32 @@ impl DurableRevisionStore {
             return Ok(None);
         };
 
-        if let Some(bytes)=self.portable_historical_epochs.get(&effect_id){
-            return checked_portable_epoch1280(bytes,anchor).map(Some);
+        if let Some(bytes) = self.portable_historical_epochs.get(&effect_id) {
+            return checked_portable_epoch1280(bytes, anchor).map(Some);
         }
-        if self.backend.is_single_file(){
-            let container=self.backend.single_file_container()?;
-            if let Some(bytes)=container.read_portable_historical_epoch(effect_id)?{
-                return checked_portable_epoch1280(&bytes,anchor).map(Some);
+        if self.backend.is_single_file() {
+            let container = self.backend.single_file_container()?;
+            if let Some(bytes) = container.read_portable_historical_epoch(effect_id)? {
+                return checked_portable_epoch1280(&bytes, anchor).map(Some);
             }
         }
-        let (generation,metadata,checkpoint,recovery_scan)=self.read_historical_generation_parts_h0018(anchor.generation)?;
-        let semantic_registry=rebuild_semantic_registry(&metadata)?;
-        let mut material=HistoricalEpochMaterial{generation,metadata,checkpoint,recovery_scan,semantic_registry};
-        certify_historical_material1280(&mut material,anchor)?;
-        let HistoricalEpochMaterial{metadata,checkpoint,recovery_scan:scan,..}=&material;
+        let (generation, metadata, checkpoint, recovery_scan) =
+            self.read_historical_generation_parts_h0018(anchor.generation)?;
+        let semantic_registry = rebuild_semantic_registry(&metadata)?;
+        let mut material = HistoricalEpochMaterial {
+            generation,
+            metadata,
+            checkpoint,
+            recovery_scan,
+            semantic_registry,
+        };
+        certify_historical_material1280(&mut material, anchor)?;
+        let HistoricalEpochMaterial {
+            metadata,
+            checkpoint,
+            recovery_scan: scan,
+            ..
+        } = &material;
         if let Some(archive) = &self.early_source687 {
             if let Some(material) = archive.merge_before(generation, &checkpoint, &scan)? {
                 let root = self.causal_coverage_root;
@@ -1632,8 +2218,12 @@ impl DurableRevisionStore {
                     && metadata.early_source687.as_ref() == Some(archive.frames())
                     && self.published_relative_root1046()?
                 {
-                    archive.visit_closures1028(|source| self.certify_published_early_source1048(source, root))?;
-                    return self.normalize_composed_relation_migration_source1048(effect_id, &material).map(Some);
+                    archive.visit_closures1028(|source| {
+                        self.certify_published_early_source1048(source, root)
+                    })?;
+                    return self
+                        .normalize_composed_relation_migration_source1048(effect_id, &material)
+                        .map(Some);
                 }
                 return Ok(Some(material));
             }
@@ -1717,7 +2307,8 @@ impl DurableRevisionStore {
         let directory_lock = lock_directory(&directory)?;
         remove_orphan_checkpoint_stream_spools(&directory)?;
         let manifest = read_current_manifest(&directory)?;
-        let (metadata, published_metadata) = read_published_metadata_owned1035(&directory, manifest)?;
+        let (metadata, published_metadata) =
+            read_published_metadata_owned1035(&directory, manifest)?;
         let checkpoint_realization_binding = metadata.checkpoint_realization;
         if metadata.external_freshness.is_some() && !allow_external_freshness {
             return Err(DurabilityError::Protocol {
@@ -1726,7 +2317,8 @@ impl DurableRevisionStore {
             });
         }
         let registry = rebuild_semantic_registry(&metadata)?;
-        let (checkpoint, wal, scan) = open_published_generation(&directory, manifest, &registry, &metadata)?;
+        let (checkpoint, wal, scan) =
+            open_published_generation(&directory, manifest, &registry, &metadata)?;
         let mut canonical =
             recover_canonical_state(metadata, checkpoint, &scan, manifest.generation)?;
         let replication =
@@ -1735,7 +2327,11 @@ impl DurableRevisionStore {
         let prepared_transactions =
             super::prepared_lifecycle::PreparedTransactionLedger::from_recovery_scan(&scan);
         let mut store = canonical.into_store(
-            super::backend::DurabilityBackend::directory(directory, directory_lock, published_metadata),
+            super::backend::DurabilityBackend::directory(
+                directory,
+                directory_lock,
+                published_metadata,
+            ),
             manifest.generation,
             wal.into(),
             replication,
@@ -1786,14 +2382,18 @@ impl PublishedCheckpointBootstrap378 {
         &self,
         candidate: &crate::DurableCausalCheckpoint416,
     ) -> Result<usize, &'static str> {
-        let persisted = self.causal_checkpoint416.as_ref()
+        let persisted = self
+            .causal_checkpoint416
+            .as_ref()
             .ok_or("published generation does not own a causal checkpoint")?;
         if persisted != candidate || self.materializations.is_empty() {
             return Err("candidate differs from the published causal image");
         }
         persisted.audit_rowbearing_bag_union766(
-            &self.physical, &self.materializations,
-            self.proposal.semantic_context(), &self.registry,
+            &self.physical,
+            &self.materializations,
+            self.proposal.semantic_context(),
+            &self.registry,
         )
     }
 
@@ -1978,7 +2578,9 @@ impl PublishedNativeTail381 {
     /// published generation lock. This is not a CPH1 issuer or a signature.
     pub fn original_checkpoint_frame797(&self) -> Result<Vec<u8>, DurabilityError> {
         let original = super::checkpoint_storage::read_original_checkpoint_frame797(
-            &self.directory, self.manifest, &self.registry,
+            &self.directory,
+            self.manifest,
+            &self.registry,
         )?;
         if read_current_manifest(&self.directory)? != self.manifest {
             return Err(DurabilityError::Protocol {
@@ -2077,8 +2679,12 @@ impl PublishedNativeTail381 {
         // calculus and the immutable B1 owns the occurrence handles.
         drop(issued);
         let binding = self.metadata.checkpoint_realization;
-        let frontier = self.metadata.revision_effect_frontiers.get(&self.manifest.base_revision)
-            .cloned().unwrap_or_default();
+        let frontier = self
+            .metadata
+            .revision_effect_frontiers
+            .get(&self.manifest.base_revision)
+            .cloned()
+            .unwrap_or_default();
         let mut canonical = recover_canonical_state_with_authority382(
             self.metadata,
             super::CheckpointAuthority::Rowless {
@@ -2102,13 +2708,17 @@ impl PublishedNativeTail381 {
             )?
         };
         if !seeds.scan_seeds().is_empty() {
-            return Err(DurabilityError::Protocol {offset: 0,
-                reason: "native writable checkpoint cannot rebase legacy PREPARE capsule"});
+            return Err(DurabilityError::Protocol {
+                offset: 0,
+                reason: "native writable checkpoint cannot rebase legacy PREPARE capsule",
+            });
         }
-        let path = super::generation_layout::native_causal_path(&self.directory, self.manifest.generation);
+        let path =
+            super::generation_layout::native_causal_path(&self.directory, self.manifest.generation);
         let wal = match self.local_torn_tail1041 {
             Some((next_lsn, root)) => NativeCausalAppendJournal::open_local_verified_tail1041(
-                &path, &frontier, next_lsn, root)?,
+                &path, &frontier, next_lsn, root,
+            )?,
             None => NativeCausalAppendJournal::open_with_frontier(&path, &frontier)?,
         };
         let writable_scan = wal.state().recovery_scan();
@@ -2122,7 +2732,11 @@ impl PublishedNativeTail381 {
             });
         }
         let mut store = canonical.into_store(
-            super::backend::DurabilityBackend::directory(self.directory, self._directory_lock, self.published_metadata),
+            super::backend::DurabilityBackend::directory(
+                self.directory,
+                self._directory_lock,
+                self.published_metadata,
+            ),
             self.manifest.generation,
             wal.into(),
             replication,
@@ -2179,9 +2793,12 @@ impl DurableRevisionStore {
     ) -> Result<PublishedNativeTail381, DurabilityError> {
         let directory = path;
         let directory_lock = lock_directory(directory)?;
-        if allow_local_torn_tail { Self::require_unmanaged_plan_open1022(directory)?; }
+        if allow_local_torn_tail {
+            Self::require_unmanaged_plan_open1022(directory)?;
+        }
         let manifest = read_current_manifest(directory)?;
-        let (metadata, published_metadata) = read_published_metadata_owned1035(directory, manifest)?;
+        let (metadata, published_metadata) =
+            read_published_metadata_owned1035(directory, manifest)?;
         if metadata.external_freshness.is_some() {
             return Err(DurabilityError::Protocol {
                 offset: 0,
@@ -2197,19 +2814,30 @@ impl DurableRevisionStore {
                 manifest.prepared_capsule_crc32c,
             )?
         };
-        let frontier = metadata.revision_effect_frontiers.get(&manifest.base_revision)
-            .cloned().unwrap_or_default();
-        let journal_path = super::generation_layout::native_causal_path(directory, manifest.generation);
+        let frontier = metadata
+            .revision_effect_frontiers
+            .get(&manifest.base_revision)
+            .cloned()
+            .unwrap_or_default();
+        let journal_path =
+            super::generation_layout::native_causal_path(directory, manifest.generation);
         let seeds = prepared.scan_seeds();
         let (native, torn) = if allow_local_torn_tail {
             NativeCausalAppendJournal::read_local_active_tail1041(&journal_path, &frontier, &seeds)?
         } else {
-            (NativeCausalAppendJournal::read_with_cut_seeds(&journal_path, &frontier, &seeds)?, false)
+            (
+                NativeCausalAppendJournal::read_with_cut_seeds(&journal_path, &frontier, &seeds)?,
+                false,
+            )
         };
         let local_torn_tail1041 = torn.then_some((native.next_lsn, native.root));
-        if native.generation != manifest.generation || native.base_revision != manifest.base_revision {
-            return Err(DurabilityError::Protocol {offset: 0,
-                reason: "native published tail generation identity disagrees with manifest"});
+        if native.generation != manifest.generation
+            || native.base_revision != manifest.base_revision
+        {
+            return Err(DurabilityError::Protocol {
+                offset: 0,
+                reason: "native published tail generation identity disagrees with manifest",
+            });
         }
         let scan = native.recovery_scan();
         if scan.next_lsn() <= manifest.published_tail_lsn {
@@ -2263,7 +2891,9 @@ impl DurableRevisionStore {
                 || receipt.transaction_id != descriptor.transaction_id
                 || receipt.transaction_epoch != descriptor.idempotency_epoch
                 || receipt.intent != descriptor.intent
-                || !descriptor.change.matches_causal_projection1069(&receipt.change)
+                || !descriptor
+                    .change
+                    .matches_causal_projection1069(&receipt.change)
                 || receipts
                     .insert(descriptor.target_revision, std::sync::Arc::clone(receipt))
                     .is_some()
@@ -2332,7 +2962,12 @@ impl DurableRevisionStore {
             });
         }
         if let Some(proof) = &metadata.replay_cut_h0001 {
-            proof.verify_checkpoint(proposal.revision(), proposal.semantic_context().revision(), manifest.generation)
+            proof
+                .verify_checkpoint(
+                    proposal.revision(),
+                    proposal.semantic_context().revision(),
+                    manifest.generation,
+                )
                 .map_err(|reason| DurabilityError::Protocol { offset: 0, reason })?;
         }
         Ok(PublishedCheckpointBootstrap378 {
@@ -2349,7 +2984,8 @@ impl DurableRevisionStore {
 
 fn discontinuous_history1028() -> DurabilityError {
     DurabilityError::Protocol {
-        offset: 0, reason: "pre-migration source archive cannot form one exact causal chain",
+        offset: 0,
+        reason: "pre-migration source archive cannot form one exact causal chain",
     }
 }
 
@@ -2365,28 +3001,48 @@ pub(super) struct HistoricalCausalChain1028 {
 
 impl HistoricalCausalChain1028 {
     pub(super) fn start(base: RevisionId, first: RecoveryScan) -> Result<Self, DurabilityError> {
-        let mut result = Self { base, head: base, committed: Vec::new(), transactions: BTreeMap::new() };
+        let mut result = Self {
+            base,
+            head: base,
+            committed: Vec::new(),
+            transactions: BTreeMap::new(),
+        };
         result.append(base, first)?;
         Ok(result)
     }
 
-    pub(super) fn append(&mut self, base: RevisionId, scan: RecoveryScan) -> Result<(), DurabilityError> {
-        if base != self.head || scan.base_revision() != self.head
+    pub(super) fn append(
+        &mut self,
+        base: RevisionId,
+        scan: RecoveryScan,
+    ) -> Result<(), DurabilityError> {
+        if base != self.head
+            || scan.base_revision() != self.head
             || !scan.unresolved_prepares().is_empty()
             || !scan.replication_authority_frames().is_empty()
-        { return Err(discontinuous_history1028()); }
+        {
+            return Err(discontinuous_history1028());
+        }
         let mut last = self.head;
         for entry in scan.committed() {
-            if entry.descriptor.source_revision != last || entry.descriptor.target_revision <= last {
+            if entry.descriptor.source_revision != last || entry.descriptor.target_revision <= last
+            {
                 return Err(discontinuous_history1028());
             }
             last = entry.descriptor.target_revision;
         }
-        if last != scan.durable_revision() { return Err(discontinuous_history1028()); }
+        if last != scan.durable_revision() {
+            return Err(discontinuous_history1028());
+        }
         for (key, value) in scan.committed_transactions() {
-            if self.transactions.get(key).is_some_and(|prior| prior != value) {
+            if self
+                .transactions
+                .get(key)
+                .is_some_and(|prior| prior != value)
+            {
                 return Err(DurabilityError::Protocol {
-                    offset: 0, reason: "pre-migration CPH1 retry authority conflicts",
+                    offset: 0,
+                    reason: "pre-migration CPH1 retry authority conflicts",
                 });
             }
         }
@@ -2398,19 +3054,33 @@ impl HistoricalCausalChain1028 {
     }
 
     pub(super) fn finish(mut self) -> Result<RecoveryScan, DurabilityError> {
-        let overflow = || DurabilityError::Protocol { offset: 0, reason: "virtual WAL LSN overflow" };
-        let next_lsn = u64::try_from(self.committed.len()).ok().and_then(|n| n.checked_mul(2))
-            .and_then(|n| n.checked_add(1)).ok_or_else(overflow)?;
+        let overflow = || DurabilityError::Protocol {
+            offset: 0,
+            reason: "virtual WAL LSN overflow",
+        };
+        let next_lsn = u64::try_from(self.committed.len())
+            .ok()
+            .and_then(|n| n.checked_mul(2))
+            .and_then(|n| n.checked_add(1))
+            .ok_or_else(overflow)?;
         for (index, entry) in self.committed.iter_mut().enumerate() {
             let ordinal = u64::try_from(index).map_err(|_| overflow())?;
-            entry.prepare_lsn = ordinal.checked_mul(2).and_then(|n| n.checked_add(1)).ok_or_else(overflow)?;
+            entry.prepare_lsn = ordinal
+                .checked_mul(2)
+                .and_then(|n| n.checked_add(1))
+                .ok_or_else(overflow)?;
             entry.commit_lsn = entry.prepare_lsn.checked_add(1).ok_or_else(overflow)?;
         }
         Ok(RecoveryScan::recovered(
-            self.base, self.committed, 0, next_lsn, crate::runtime::TailStatus::Clean,
+            self.base,
+            self.committed,
+            0,
+            next_lsn,
+            crate::runtime::TailStatus::Clean,
             crate::runtime::RecoveredAuthorityState {
                 committed_transactions: self.transactions,
-                unresolved_prepares: Vec::new(), replication_authority_frames: Vec::new(),
+                unresolved_prepares: Vec::new(),
+                replication_authority_frames: Vec::new(),
             },
         ))
     }
@@ -2423,18 +3093,26 @@ pub(super) fn merge_causal_source_chain688(
     checkpoint: &Revision,
     scan: &RecoveryScan,
 ) -> Result<HistoricalEpochMaterial, DurabilityError> {
-    if early.checkpoint.id() >= checkpoint.id() { return Err(discontinuous_history1028()); }
+    if early.checkpoint.id() >= checkpoint.id() {
+        return Err(discontinuous_history1028());
+    }
     let mut chain = HistoricalCausalChain1028::start(early.checkpoint.id(), early.recovery_scan)?;
     let mut last_generation = early.generation;
     for part in tail {
         let (part_generation, base, part_scan) = part?;
-        if part_generation <= last_generation { return Err(discontinuous_history1028()); }
+        if part_generation <= last_generation {
+            return Err(discontinuous_history1028());
+        }
         chain.append(base, part_scan)?;
         last_generation = part_generation;
     }
     chain.append(checkpoint.id(), scan.clone())?;
     Ok(HistoricalEpochMaterial::portable(
-        generation, early.checkpoint, chain.finish()?, early.semantic_registry, early.metadata,
+        generation,
+        early.checkpoint,
+        chain.finish()?,
+        early.semantic_registry,
+        early.metadata,
     ))
 }
 

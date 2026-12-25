@@ -9,12 +9,12 @@ use sha2::{Digest, Sha256};
 use crate::binary_codec::{crc32c, read_u16, read_u32, read_u64};
 
 use super::file_io::sync_directory;
-use super::publication_io_h0009 as io_work;
 use super::format_registry::{DurableFormatRegistry, MANIFEST_ISSUED_FORMAT_TAG};
 use super::generation_layout::{
     checkpoint_chunk_path, checkpoint_path, manifest_path, metadata_path, parse_generation_name,
     prepared_capsule_path, realization_path,
 };
+use super::publication_io_h0009 as io_work;
 use super::publication_protocol::{PublicationAttempt, StoreFaultHook, StoreFaultPoint};
 use crate::runtime::DurabilityError;
 
@@ -67,21 +67,34 @@ pub(super) struct PreparedIssuedManifestH0010 {
     bytes: Vec<u8>,
 }
 
-pub(super) fn prepare_issued_manifest_h0010(directory: &Path, manifest: ManifestRecord)
-    -> Result<PreparedIssuedManifestH0010, DurabilityError> {
+pub(super) fn prepare_issued_manifest_h0010(
+    directory: &Path,
+    manifest: ManifestRecord,
+) -> Result<PreparedIssuedManifestH0010, DurabilityError> {
     let mut bytes = encode_manifest_header(manifest).to_vec();
-    let metadata_root = super::metadata_storage::read_metadata_bytes_bounded(&metadata_path(directory, manifest.generation))?;
+    let metadata_root = super::metadata_storage::read_metadata_bytes_bounded(&metadata_path(
+        directory,
+        manifest.generation,
+    ))?;
     if crc32c(&metadata_root) != manifest.metadata_crc32c {
-        return Err(DurabilityError::Corruption { offset: 0, reason: "published durable metadata file checksum mismatch" });
+        return Err(DurabilityError::Corruption {
+            offset: 0,
+            reason: "published durable metadata file checksum mismatch",
+        });
     }
     let issued = issue_immutable_root833(directory, manifest.generation, &bytes)?;
     bytes.extend_from_slice(&issued.0);
-    Ok(PreparedIssuedManifestH0010 { record: manifest, bytes })
+    Ok(PreparedIssuedManifestH0010 {
+        record: manifest,
+        bytes,
+    })
 }
 
 pub(super) fn commit_issued_manifest_h0010(
-    directory: &Path, prepared: &PreparedIssuedManifestH0010,
-    hook: &mut impl StoreFaultHook, publication: &mut PublicationAttempt,
+    directory: &Path,
+    prepared: &PreparedIssuedManifestH0010,
+    hook: &mut impl StoreFaultHook,
+    publication: &mut PublicationAttempt,
 ) -> Result<(), DurabilityError> {
     stage_issued_manifest_h0010(directory, prepared, hook)?;
     commit_pending_manifest_h0010(directory, prepared.record.generation, hook, publication)
@@ -92,7 +105,9 @@ pub(super) fn pending_manifest_path_h0010(directory: &Path, generation: u64) -> 
 }
 
 pub(super) fn stage_issued_manifest_h0010(
-    directory: &Path, prepared: &PreparedIssuedManifestH0010, hook: &mut impl StoreFaultHook,
+    directory: &Path,
+    prepared: &PreparedIssuedManifestH0010,
+    hook: &mut impl StoreFaultHook,
 ) -> Result<(), DurabilityError> {
     let pending_path = pending_manifest_path_h0010(directory, prepared.record.generation);
     if pending_path.exists() {
@@ -109,7 +124,9 @@ pub(super) fn stage_issued_manifest_h0010(
 }
 
 pub(super) fn commit_pending_manifest_h0010(
-    directory: &Path, generation: u64, hook: &mut impl StoreFaultHook,
+    directory: &Path,
+    generation: u64,
+    hook: &mut impl StoreFaultHook,
     publication: &mut PublicationAttempt,
 ) -> Result<(), DurabilityError> {
     let final_path = manifest_path(directory, generation);
@@ -174,7 +191,13 @@ pub(super) fn immutable_files833(
         ));
     }
     for path in super::metadata_storage::metadata_page_roster1031(directory, generation)? {
-        files.push((path.file_name().expect("metadata page name").to_string_lossy().into_owned(), path));
+        files.push((
+            path.file_name()
+                .expect("metadata page name")
+                .to_string_lossy()
+                .into_owned(),
+            path,
+        ));
     }
     files.sort_unstable_by(|left, right| left.0.cmp(&right.0));
     Ok(files)
@@ -184,12 +207,20 @@ pub(super) fn immutable_root_prefix833(header: &[u8], files: usize) -> Sha256 {
     let mut digest = Sha256::new();
     digest.update(b"CFMD-ORIGINAL-PUBLISHER-ROOT-v2\0");
     digest.update(header);
-    digest.update(u64::try_from(files).expect("file roster fits u64").to_le_bytes());
+    digest.update(
+        u64::try_from(files)
+            .expect("file roster fits u64")
+            .to_le_bytes(),
+    );
     digest
 }
 
 pub(super) fn immutable_root_file833(digest: &mut Sha256, name: &str, length: u64) {
-    digest.update(u64::try_from(name.len()).expect("file name fits u64").to_le_bytes());
+    digest.update(
+        u64::try_from(name.len())
+            .expect("file name fits u64")
+            .to_le_bytes(),
+    );
     digest.update(name.as_bytes());
     digest.update(length.to_le_bytes());
 }
@@ -201,8 +232,11 @@ fn issue_immutable_root833(
 ) -> Result<Sha256Digest, DurabilityError> {
     // CFDM v3 already commits each page ordinal, length and SHA-256. The
     // publisher binds that index once; rehashing page payloads here is redundant.
-    let files = immutable_files833(directory, generation)?.into_iter()
-        .filter(|(name, _)| super::generation_layout::parse_metadata_page_generation1031(name).is_none())
+    let files = immutable_files833(directory, generation)?
+        .into_iter()
+        .filter(|(name, _)| {
+            super::generation_layout::parse_metadata_page_generation1031(name).is_none()
+        })
         .collect::<Vec<_>>();
     let mut digest = immutable_root_prefix833(manifest_header, files.len());
     let mut buffer = [0_u8; 64 * 1024];
@@ -255,7 +289,10 @@ fn encode_manifest_header(manifest: ManifestRecord) -> [u8; MANIFEST_HEADER_LEN]
 /// A current-format test frame with an explicitly supplied root. Tests that
 /// exercise publication must use the real issuer instead.
 #[cfg(test)]
-pub(super) fn encode_manifest_test_frame(manifest: ManifestRecord, root: [u8; 32]) -> [u8; MANIFEST_ISSUED_LEN] {
+pub(super) fn encode_manifest_test_frame(
+    manifest: ManifestRecord,
+    root: [u8; 32],
+) -> [u8; MANIFEST_ISSUED_LEN] {
     let mut bytes = [0_u8; MANIFEST_ISSUED_LEN];
     bytes[..MANIFEST_HEADER_LEN].copy_from_slice(&encode_manifest_header(manifest));
     bytes[MANIFEST_HEADER_LEN..].copy_from_slice(&root);

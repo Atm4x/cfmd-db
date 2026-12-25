@@ -1,12 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use kernel_types::ClientTransactionId;
 use kernel_change::RevisionEffectId;
 use kernel_revision::Revision;
+use kernel_types::ClientTransactionId;
 
+use super::DurableGenerationReceipt;
 use super::DurableRevisionStore;
 use super::publication_protocol::{NoStoreFault, StoreFaultHook};
-use super::DurableGenerationReceipt;
 use crate::domain::{
     DurableClientIntent, DurableCommittedTransaction, DurableTransactionKey, IdempotencyEpoch,
 };
@@ -16,25 +16,39 @@ use crate::wal_payload::IntentSealRecord;
 /// A read-only native retry cut. Existing immutable COW roots survive even
 /// if append/expiry publishes a new map while exact client payloads compare.
 pub struct PinnedGroupRetryAuthority1275 {
-    committed:crate::store::RetryTransactionsH0008,
-    retired:crate::store::RetiredRetryKeysH0008,
-    epoch:IdempotencyEpoch,
-    floor:IdempotencyEpoch,
+    committed: crate::store::RetryTransactionsH0008,
+    retired: crate::store::RetiredRetryKeysH0008,
+    epoch: IdempotencyEpoch,
+    floor: IdempotencyEpoch,
 }
 
 fn retry_identity1275<'a>(
-    committed:&'a crate::store::RetryTransactionsH0008, retired:&crate::store::RetiredRetryKeysH0008,
-    epoch:IdempotencyEpoch, floor:IdempotencyEpoch, transaction:ClientTransactionId,
-)->Result<Option<&'a DurableCommittedTransaction>,()>{
-    let key=DurableTransactionKey::new(epoch,transaction);
-    if epoch<floor || retired.contains(&key){return Err(())}
+    committed: &'a crate::store::RetryTransactionsH0008,
+    retired: &crate::store::RetiredRetryKeysH0008,
+    epoch: IdempotencyEpoch,
+    floor: IdempotencyEpoch,
+    transaction: ClientTransactionId,
+) -> Result<Option<&'a DurableCommittedTransaction>, ()> {
+    let key = DurableTransactionKey::new(epoch, transaction);
+    if epoch < floor || retired.contains(&key) {
+        return Err(());
+    }
     Ok(committed.get(&key))
 }
 
 impl PinnedGroupRetryAuthority1275 {
     /// Err means the key expired at this exact cut, not an unknown intent.
-    pub fn identity1275(&self,transaction:ClientTransactionId)->Result<Option<&DurableCommittedTransaction>,()>{
-        retry_identity1275(&self.committed,&self.retired,self.epoch,self.floor,transaction)
+    pub fn identity1275(
+        &self,
+        transaction: ClientTransactionId,
+    ) -> Result<Option<&DurableCommittedTransaction>, ()> {
+        retry_identity1275(
+            &self.committed,
+            &self.retired,
+            self.epoch,
+            self.floor,
+            transaction,
+        )
     }
 }
 
@@ -68,9 +82,13 @@ impl DurableRevisionStore {
             || key.epoch < self.minimum_retry_epoch
             || key.epoch > self.current_idempotency_epoch
             || self.retired_retry_keys744.contains(&key)
-            || self.committed_transactions.get(&key)
-                .is_none_or(|committed| committed.shared_effect().is_some()
-                    || committed.target_revision() != self.durable_head)
+            || self
+                .committed_transactions
+                .get(&key)
+                .is_none_or(|committed| {
+                    committed.shared_effect().is_some()
+                        || committed.target_revision() != self.durable_head
+                })
             || !self.revision_effects.is_empty()
             || !self.migration_complements.is_empty()
             || !self.historical_epoch_anchors.is_empty()
@@ -79,12 +97,17 @@ impl DurableRevisionStore {
             || self.causal_checkpoint416.is_some()
             || !self.checkpoint_adoptions568.is_empty()
             || self.replication.has_retention_dependents734()
-            || self.checkpoint_realization.as_ref()
+            || self
+                .checkpoint_realization
+                .as_ref()
                 .is_some_and(|root| !root.historical_roots().is_empty())
         {
             return Err(invalid());
         }
-        let original = self.committed_transactions.remove(&key).ok_or_else(invalid)?;
+        let original = self
+            .committed_transactions
+            .remove(&key)
+            .ok_or_else(invalid)?;
         self.retired_retry_keys744.insert(key);
         let result = self.rotate_checkpoint_current_specs_with_hook(revision, hook);
         if result.is_err() && !self.poisoned {
@@ -137,8 +160,13 @@ impl DurableRevisionStore {
         }
 
         let committed = DurableCommittedTransaction::from_client_intent(self.durable_head, intent);
-        let record = IntentSealRecord { key, committed: committed.clone() };
-        self.wal.seal(&record).inspect_err(|_| self.poisoned = true)?;
+        let record = IntentSealRecord {
+            key,
+            committed: committed.clone(),
+        };
+        self.wal
+            .seal(&record)
+            .inspect_err(|_| self.poisoned = true)?;
         self.wal
             .durability_barrier()
             .inspect_err(|_| self.poisoned = true)?;
@@ -153,11 +181,30 @@ impl DurableRevisionStore {
     /// A positive cut always yields committed, conflict or expired when
     /// resolved against these original transaction coordinates. A negative
     /// cut stays with the caller's live authority for fresh publication.
-    pub fn pin_native_group_retry_if_known1275(&self, transactions:&[ClientTransactionId])->Option<PinnedGroupRetryAuthority1275>{
-        if transactions.iter().all(|&id|matches!(retry_identity1275(&self.committed_transactions,&self.retired_retry_keys744,
-            self.current_idempotency_epoch,self.minimum_retry_epoch,id),Ok(None))) {return None;}
-        Some(PinnedGroupRetryAuthority1275{committed:self.committed_transactions.clone(),retired:self.retired_retry_keys744.clone(),
-            epoch:self.current_idempotency_epoch,floor:self.minimum_retry_epoch})
+    pub fn pin_native_group_retry_if_known1275(
+        &self,
+        transactions: &[ClientTransactionId],
+    ) -> Option<PinnedGroupRetryAuthority1275> {
+        if transactions.iter().all(|&id| {
+            matches!(
+                retry_identity1275(
+                    &self.committed_transactions,
+                    &self.retired_retry_keys744,
+                    self.current_idempotency_epoch,
+                    self.minimum_retry_epoch,
+                    id
+                ),
+                Ok(None)
+            )
+        }) {
+            return None;
+        }
+        Some(PinnedGroupRetryAuthority1275 {
+            committed: self.committed_transactions.clone(),
+            retired: self.retired_retry_keys744.clone(),
+            epoch: self.current_idempotency_epoch,
+            floor: self.minimum_retry_epoch,
+        })
     }
 
     #[must_use]
@@ -174,10 +221,18 @@ impl DurableRevisionStore {
         epoch: IdempotencyEpoch,
         transaction_id: ClientTransactionId,
     ) -> DurableTransactionOutcome {
-        match retry_identity1275(&self.committed_transactions,&self.retired_retry_keys744,epoch,self.minimum_retry_epoch,transaction_id){
-            Ok(None)=>DurableTransactionOutcome::Unknown,
-            Ok(Some(intent))=>DurableTransactionOutcome::Committed{target_revision:intent.target_revision()},
-            Err(())=>DurableTransactionOutcome::RetryHistoryExpired,
+        match retry_identity1275(
+            &self.committed_transactions,
+            &self.retired_retry_keys744,
+            epoch,
+            self.minimum_retry_epoch,
+            transaction_id,
+        ) {
+            Ok(None) => DurableTransactionOutcome::Unknown,
+            Ok(Some(intent)) => DurableTransactionOutcome::Committed {
+                target_revision: intent.target_revision(),
+            },
+            Err(()) => DurableTransactionOutcome::RetryHistoryExpired,
         }
     }
 
@@ -202,9 +257,10 @@ impl DurableRevisionStore {
         if certificate.branch != adoption.branch || certificate.target_revision != target_revision {
             return false;
         }
-        self.revision_effect_record(certificate.local_effect).is_some_and(|record| {
-            record.transaction_id == transaction_id && record.target_revision == target_revision
-        })
+        self.revision_effect_record(certificate.local_effect)
+            .is_some_and(|record| {
+                record.transaction_id == transaction_id && record.target_revision == target_revision
+            })
     }
 
     #[must_use]
@@ -221,7 +277,15 @@ impl DurableRevisionStore {
         epoch: IdempotencyEpoch,
         transaction_id: ClientTransactionId,
     ) -> Option<&DurableCommittedTransaction> {
-        retry_identity1275(&self.committed_transactions,&self.retired_retry_keys744,epoch,self.minimum_retry_epoch,transaction_id).ok().flatten()
+        retry_identity1275(
+            &self.committed_transactions,
+            &self.retired_retry_keys744,
+            epoch,
+            self.minimum_retry_epoch,
+            transaction_id,
+        )
+        .ok()
+        .flatten()
     }
 
     #[must_use]
@@ -261,7 +325,8 @@ impl DurableRevisionStore {
         let before = self.committed_transactions.len();
         self.committed_transactions
             .retain(|key, _| key.epoch >= minimum);
-        self.retired_retry_keys744.retain(|key| key.epoch >= minimum);
+        self.retired_retry_keys744
+            .retain(|key| key.epoch >= minimum);
         self.minimum_retry_epoch = minimum;
         Ok(before - self.committed_transactions.len())
     }
@@ -299,7 +364,9 @@ impl DurableRevisionStore {
             let effect = self.revision_effects.get(id).ok_or_else(invalid)?;
             let key = DurableTransactionKey::new(effect.transaction_epoch, effect.transaction_id);
             let original = committed.remove(&key).ok_or_else(invalid)?;
-            if original.shared_effect().is_none_or(|bound| bound.as_ref() != effect.as_ref())
+            if original
+                .shared_effect()
+                .is_none_or(|bound| bound.as_ref() != effect.as_ref())
                 || !retired.insert(key)
             {
                 return Err(invalid());
@@ -313,7 +380,9 @@ impl DurableRevisionStore {
             let key = DurableTransactionKey::new(effect.transaction_epoch, effect.transaction_id);
             if retired.contains(&key)
                 || committed.get(&key).is_none_or(|entry| {
-                    entry.shared_effect().is_none_or(|bound| bound.as_ref() != effect.as_ref())
+                    entry
+                        .shared_effect()
+                        .is_none_or(|bound| bound.as_ref() != effect.as_ref())
                 })
             {
                 return Err(invalid());
@@ -349,8 +418,12 @@ pub(super) struct PreparedRetryRetirementH0008 {
 }
 
 impl PreparedRetryRetirementH0008 {
-    pub(super) fn root(&self) -> &crate::store::RetryTransactionsH0008 { &self.root }
-    pub(super) fn into_root(self) -> crate::store::RetryTransactionsH0008 { self.root }
+    pub(super) fn root(&self) -> &crate::store::RetryTransactionsH0008 {
+        &self.root
+    }
+    pub(super) fn into_root(self) -> crate::store::RetryTransactionsH0008 {
+        self.root
+    }
 }
 
 /// Build the replacement root from an admitted immutable ledger. The caller
@@ -364,13 +437,19 @@ pub(super) fn prepare_retry_retirement_h0008(
     let mut updates = Vec::new_in(cfmd_allocator::MetadataAllocation);
     for (key, entry) in committed {
         if let Some(effect) = entry.shared_effect() {
-            if effect.transaction_epoch != key.epoch || effect.transaction_id != key.transaction_id
+            if effect.transaction_epoch != key.epoch
+                || effect.transaction_id != key.transaction_id
                 || effect.target_revision != entry.target_revision()
                 || effect.validate_identity().is_err()
-                || effects.get(&effect.id).is_some_and(|current| current.as_ref() != effect.as_ref())
-                || (effect.target_revision > floor && !effects.contains_key(&effect.id)) {
-                return Err(DurabilityError::Protocol { offset: 0,
-                    reason: "retry owner differs from committed causal authority at release" });
+                || effects
+                    .get(&effect.id)
+                    .is_some_and(|current| current.as_ref() != effect.as_ref())
+                || (effect.target_revision > floor && !effects.contains_key(&effect.id))
+            {
+                return Err(DurabilityError::Protocol {
+                    offset: 0,
+                    reason: "retry owner differs from committed causal authority at release",
+                });
             }
             updates.push((*key, entry.retire_effect_h0002()?));
         }
@@ -379,7 +458,8 @@ pub(super) fn prepare_retry_retirement_h0008(
     if !root.upsert_sorted_by1064(&updates, |_, _, value| value.clone()) {
         return Err(DurabilityError::PayloadTooLarge);
     }
-    Ok(PreparedRetryRetirementH0008 { root,
+    Ok(PreparedRetryRetirementH0008 {
+        root,
         examined: u64::try_from(committed.len()).map_err(|_| DurabilityError::PayloadTooLarge)?,
         sealed: u64::try_from(updates.len()).map_err(|_| DurabilityError::PayloadTooLarge)?,
     })
@@ -395,25 +475,48 @@ pub(super) struct PinnedRetryH0008 {
 
 impl PinnedRetryH0008 {
     pub(super) fn capture(store: &DurableRevisionStore) -> Self {
-        Self { committed: store.committed_transactions.clone(), retired: store.retired_retry_keys744.clone(),
-            epoch: store.current_idempotency_epoch, floor: store.minimum_retry_epoch }
+        Self {
+            committed: store.committed_transactions.clone(),
+            retired: store.retired_retry_keys744.clone(),
+            epoch: store.current_idempotency_epoch,
+            floor: store.minimum_retry_epoch,
+        }
     }
 
-    pub(super) fn certify_current(&self, store: &DurableRevisionStore) -> Result<(), DurabilityError> {
-        if !self.committed.shares_root_with(&store.committed_transactions)
+    pub(super) fn certify_current(
+        &self,
+        store: &DurableRevisionStore,
+    ) -> Result<(), DurabilityError> {
+        if !self
+            .committed
+            .shares_root_with(&store.committed_transactions)
             || !self.retired.shares_root_with(&store.retired_retry_keys744)
-            || self.epoch != store.current_idempotency_epoch || self.floor != store.minimum_retry_epoch {
-            return Err(DurabilityError::Protocol { offset: 0, reason: "verified replay cut differs from current retry authority" });
+            || self.epoch != store.current_idempotency_epoch
+            || self.floor != store.minimum_retry_epoch
+        {
+            return Err(DurabilityError::Protocol {
+                offset: 0,
+                reason: "verified replay cut differs from current retry authority",
+            });
         }
         Ok(())
     }
 
-    pub(super) fn metadata_epoch_h0009(&self) -> (IdempotencyEpoch, IdempotencyEpoch, crate::store::RetiredRetryKeysH0008) {
+    pub(super) fn metadata_epoch_h0009(
+        &self,
+    ) -> (
+        IdempotencyEpoch,
+        IdempotencyEpoch,
+        crate::store::RetiredRetryKeysH0008,
+    ) {
         (self.epoch, self.floor, self.retired.clone())
     }
 
-    pub(super) fn prepare_retirement(&self, effects: &crate::store::CausalEffectsH0007,
-        floor: kernel_types::RevisionId) -> Result<PreparedRetryRetirementH0008, DurabilityError> {
+    pub(super) fn prepare_retirement(
+        &self,
+        effects: &crate::store::CausalEffectsH0007,
+        floor: kernel_types::RevisionId,
+    ) -> Result<PreparedRetryRetirementH0008, DurabilityError> {
         prepare_retry_retirement_h0008(&self.committed, effects, floor)
     }
 }

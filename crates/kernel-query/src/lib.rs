@@ -4,7 +4,12 @@ use std::collections::{BTreeMap, BTreeSet};
 mod access;
 mod carrier_observation;
 mod structural_product1134;
-pub use structural_product1134::{ProductAtom1142,ProductWord1142,structural_consumed_roles1141,StructuralProduct1134,StructuralRole1134,StructuralRoleKind1134,StructuralDifference1136,FirstWitnessCut1170,FirstWitnessGeometry1174,ReductionCut1171,ReductionResult1174,TopKCut1178,ProductOrderPredicate1185};
+pub use structural_product1134::{
+    FirstWitnessCut1170, FirstWitnessGeometry1174, ProductAtom1142, ProductOrderPredicate1185,
+    ProductWord1142, ReductionCut1171, ReductionResult1174, StructuralDifference1136,
+    StructuralProduct1134, StructuralRole1134, StructuralRoleKind1134, TopKCut1178,
+    structural_consumed_roles1141,
+};
 mod composition;
 mod conditioned_projection1218;
 mod cq_semantic_identity;
@@ -33,9 +38,9 @@ mod relation_oracles;
 mod relation_state;
 mod relational_operators;
 mod scalar_query;
+mod snapshot_topk;
 mod support_transition_law709;
 mod topk;
-mod snapshot_topk;
 pub use access::RelReadFootprint;
 pub use delta_abi::{
     AdaptiveDelta, BinaryDeltaKernel, CompactDelta, CompiledDeltaEdgeIdentity, DeltaSink,
@@ -72,10 +77,11 @@ pub use linear_island::{
 use maintained_delta_kernels::project_bag_delta_view;
 pub use maintained_plan::{
     MaterializedRelPlanState, RelCausalCapsule, RelObservationForest, RelObservationForestNodeId,
-    SourcePlanFactorCountWitness699, SourceMultiRootFactorCountWitness702,
-    SourceCountExactSumFactorWitness705, SourceTypedGraphReplay710,
-    SourceQuotientMassReplay711, SourceQuotientOperatorReplay712, SourceQuotientOperatorNode712,
-    SourceOccurrenceValueWitness713, SourceCarrierLineage714, SourceCarrierOrder715, SourceCarrierEndpoint1053, SourceCarrierOverlay1053, SourceHistoricalOrder1110,
+    SourceCarrierEndpoint1053, SourceCarrierLineage714, SourceCarrierOrder715,
+    SourceCarrierOverlay1053, SourceCountExactSumFactorWitness705, SourceHistoricalOrder1110,
+    SourceMultiRootFactorCountWitness702, SourceOccurrenceValueWitness713,
+    SourcePlanFactorCountWitness699, SourceQuotientMassReplay711, SourceQuotientOperatorNode712,
+    SourceQuotientOperatorReplay712, SourceTypedGraphReplay710,
 };
 use projection::{project_row, project_rows};
 use relation_oracles::{
@@ -103,15 +109,19 @@ pub use scalar_query::{
 };
 
 pub use carrier_observation::{
-    CarrierObservationEffect, PayloadProductProjection1130, ProductBranch1133, ProductBranchPredicate1133, KeyProductPlan1127, ObservationRow, WorkloadSelectedObservationPlan,
+    CarrierObservationEffect, KeyProductPlan1127, ObservationRow, PayloadProductProjection1130,
+    ProductBranch1133, ProductBranchPredicate1133, WorkloadSelectedObservationPlan,
 };
 pub use composition::MaterializedJoinGroupTopKState;
 
 pub use differential_program::{
-    OccurrenceAdmissionPlan1107, OccurrenceAdmissionBound1107, OrderedOccurrenceGraph1105, OrderedOccurrence1105, OrderedOccurrenceRow1260, Derivation1105, RetainedDerivation1291, OccurrenceOrder1105, RetainedOrder1295, OccurrenceChange1105, ScanOccurrenceChange1105, OccurrenceWork1105, OrderedOccurrenceForest1232, PreparedOrderedOccurrence1571,
-    CoveredPreviewBudget1252, CoveredPreviewReservation1252, ReplayBackingAllocation1257, ReplayHeaderCharge1257, RetirementBackingLoan1257,
+    CoveredPreviewBudget1252, CoveredPreviewReservation1252, Derivation1105,
+    OccurrenceAdmissionBound1107, OccurrenceAdmissionPlan1107, OccurrenceChange1105,
+    OccurrenceOrder1105, OccurrenceWork1105, OrderedOccurrence1105, OrderedOccurrenceForest1232,
+    OrderedOccurrenceGraph1105, OrderedOccurrenceRow1260, PreparedOrderedOccurrence1571,
     RelDifferentialClass, RelDifferentialProgram, RelDifferentialStateRequirement,
-    RelObservationGuard, RelObservationKey,
+    RelObservationGuard, RelObservationKey, ReplayBackingAllocation1257, ReplayHeaderCharge1257,
+    RetainedDerivation1291, RetainedOrder1295, RetirementBackingLoan1257, ScanOccurrenceChange1105,
 };
 use factor_program::FactorBlockerProgram;
 #[cfg(test)]
@@ -142,12 +152,13 @@ use rel_model::{relation_column_equivalences, relation_value_from_rows};
 use relation_state::apply_relation_delta_to_value;
 use relation_state::validate_exact_delta_view_rows;
 pub use relation_state::{
-    B1ProductAxis1125, B1ProductBirth1125, B1ProductRange1125,
-    CertifiedCanonicalRowKey, DeferredOccurrenceAuthority, GammaPagePartitionEvidence, MaterializedRelDeltaState,
-    MaterializedSetSupportState, PreparedRelationRewrite, RelationBaseDeltaAdvance, RelationBaseUpdateAdvance644, RelationBaseMixedAdvance652,
-    RelationBaseWitness, RelationDelta, RelationOccurrenceCertificate, RelationRowCanonicalizer,
-    RelationScanOccurrenceSeed, RelationSupportWitness, SourceGammaSupportImage662, SourceGammaSupportKind662, RelationWitnessStorageProbe,
-    RelationWitnessStorageStats, StorageResolvedRelationDelta,
+    B1ProductAxis1125, B1ProductBirth1125, B1ProductRange1125, CertifiedCanonicalRowKey,
+    DeferredOccurrenceAuthority, GammaPagePartitionEvidence, MaterializedRelDeltaState,
+    MaterializedSetSupportState, PreparedRelationRewrite, RelationBaseDeltaAdvance,
+    RelationBaseMixedAdvance652, RelationBaseUpdateAdvance644, RelationBaseWitness, RelationDelta,
+    RelationOccurrenceCertificate, RelationRowCanonicalizer, RelationScanOccurrenceSeed,
+    RelationSupportWitness, RelationWitnessStorageProbe, RelationWitnessStorageStats,
+    SourceGammaSupportImage662, SourceGammaSupportKind662, StorageResolvedRelationDelta,
 };
 pub use topk::MaterializedTopKDeltaState;
 

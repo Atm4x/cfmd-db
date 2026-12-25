@@ -56,7 +56,10 @@ pub(crate) struct ReplicationAuthoritySemanticSnapshot {
     peer_auth_policy: Option<ReplicationPeerAuthPolicy>,
     external_receiver_enrollment976: Option<crate::ReceiverExternalEnrollment976>,
     receiver_witness_enrollment980: Option<crate::ReceiverWitnessEnrollment980>,
-    observed_external_floors978: BTreeMap<(ReplicaId, ReplicationBranchId), super::observed_external_floor978::ObservedExternalFloor978>,
+    observed_external_floors978: BTreeMap<
+        (ReplicaId, ReplicationBranchId),
+        super::observed_external_floor978::ObservedExternalFloor978,
+    >,
     historical_trust_anchor861: Option<crate::replication::HistoricalTrustAnchor861>,
     historical_trust_transitions861: Vec<crate::replication::HistoricalTrustTransition860>,
     authenticated_evidence: BTreeMap<Sha256Digest, ReplicationAuthenticationReceipt>,
@@ -65,19 +68,77 @@ pub(crate) struct ReplicationAuthoritySemanticSnapshot {
     recovery_acks: BTreeMap<(u64, u64, ReplicaId), AuthenticatedRecoveryAckIndex>,
     recovery_lock_frontiers: BTreeMap<Sha256Digest, Vec<ReplicationLockSummary>>,
     checkpoint_install_acks: BTreeMap<(u64, ReplicaId, u64), CheckpointInstallWitness>,
-    source_issues: BTreeMap<(u64, ReplicaId, ReplicationBranchId, u64), SignedReplicationPeerEvidence>,
+    source_issues:
+        BTreeMap<(u64, ReplicaId, ReplicationBranchId, u64), SignedReplicationPeerEvidence>,
     native_source_births859: BTreeMap<(u64, ReplicaId, ReplicationBranchId, u64), Sha256Digest>,
     retirement_preparations968: BTreeMap<(u64, ReplicaId, ReplicationBranchId, u64), Sha256Digest>,
-    owner_rosters969: BTreeMap<(u64, ReplicaId, ReplicationBranchId, u64), crate::replication::OriginalSourceOwnerRoster969>,
-    reader_admissions970: BTreeMap<(u64, ReplicaId, ReplicationBranchId, u64, ReplicaId, Sha256Digest), SignedReplicationPeerEvidence>,
-    reader_releases970: BTreeMap<(u64, ReplicaId, ReplicationBranchId, u64, ReplicaId, Sha256Digest), SignedReplicationPeerEvidence>,
-    transport_lanes1015: BTreeMap<(u64, ReplicaId), super::transport_lane1015::TransportLaneCheckpoint1015>,
+    owner_rosters969: BTreeMap<
+        (u64, ReplicaId, ReplicationBranchId, u64),
+        crate::replication::OriginalSourceOwnerRoster969,
+    >,
+    reader_admissions970: BTreeMap<
+        (
+            u64,
+            ReplicaId,
+            ReplicationBranchId,
+            u64,
+            ReplicaId,
+            Sha256Digest,
+        ),
+        SignedReplicationPeerEvidence,
+    >,
+    reader_releases970: BTreeMap<
+        (
+            u64,
+            ReplicaId,
+            ReplicationBranchId,
+            u64,
+            ReplicaId,
+            Sha256Digest,
+        ),
+        SignedReplicationPeerEvidence,
+    >,
+    transport_lanes1015:
+        BTreeMap<(u64, ReplicaId), super::transport_lane1015::TransportLaneCheckpoint1015>,
     transport_commits913: BTreeMap<(u64, ReplicaId), (u64, Sha256Digest)>,
     transport_slots1012: BTreeMap<[u8; 32], super::TransportSlotReceipt1012>,
-    historical_replacements922: BTreeMap<(u64, ReplicaId, ReplicationBranchId, u64, ReplicaId, RevisionEffectId), (RevisionId, RevisionId, Sha256Digest)>,
-    source_historical_acks923: BTreeMap<(u64, ReplicaId, ReplicationBranchId, u64, ReplicaId, RevisionEffectId), SignedReplicationPeerEvidence>,
-    pinned_remote_source_floors925: BTreeMap<(ReplicaId, ReplicationBranchId, ReplicaId, u64, u64, RevisionEffectId), super::remote_floor925::PinnedSourceFloor925>,
-    source_installations: BTreeMap<(u64, ReplicaId, ReplicationBranchId, u64, ReplicaId), SignedReplicationPeerEvidence>,
+    historical_replacements922: BTreeMap<
+        (
+            u64,
+            ReplicaId,
+            ReplicationBranchId,
+            u64,
+            ReplicaId,
+            RevisionEffectId,
+        ),
+        (RevisionId, RevisionId, Sha256Digest),
+    >,
+    source_historical_acks923: BTreeMap<
+        (
+            u64,
+            ReplicaId,
+            ReplicationBranchId,
+            u64,
+            ReplicaId,
+            RevisionEffectId,
+        ),
+        SignedReplicationPeerEvidence,
+    >,
+    pinned_remote_source_floors925: BTreeMap<
+        (
+            ReplicaId,
+            ReplicationBranchId,
+            ReplicaId,
+            u64,
+            u64,
+            RevisionEffectId,
+        ),
+        super::remote_floor925::PinnedSourceFloor925,
+    >,
+    source_installations: BTreeMap<
+        (u64, ReplicaId, ReplicationBranchId, u64, ReplicaId),
+        SignedReplicationPeerEvidence,
+    >,
     quorum_availability: Option<ReplicationQuorumAvailability>,
     published_effects: BTreeSet<RevisionEffectId>,
     published_branches: BTreeMap<ReplicationBranchId, ReplicationBranchHead>,
@@ -248,39 +309,112 @@ impl ReplicationAuthoritySemanticSnapshot {
     /// A retained joint transport event must still own its semantic projection
     /// after compaction. Monotone promises may have advanced, immutable votes
     /// and source-qualified effects must retain their exact values.
-    fn validate_joint_peer_projection1018(&self, signed: &SignedReplicationPeerEvidence) -> Result<(), &'static str> {
+    fn validate_joint_peer_projection1018(
+        &self,
+        signed: &SignedReplicationPeerEvidence,
+    ) -> Result<(), &'static str> {
         use crate::replication::ReplicationPeerEvidence as E;
-        let promised = |epoch, voter, term| self.promised_terms.get(&(epoch,voter)).is_some_and(|v| *v >= term)
-            && self.highest_promised_terms.get(&epoch).is_some_and(|v| *v >= term);
+        let promised = |epoch, voter, term| {
+            self.promised_terms
+                .get(&(epoch, voter))
+                .is_some_and(|v| *v >= term)
+                && self
+                    .highest_promised_terms
+                    .get(&epoch)
+                    .is_some_and(|v| *v >= term)
+        };
         let ok = match &signed.evidence {
-            E::TermPromise(v) => promised(v.membership_epoch,v.voter,v.term),
-            E::LeaderVote(v) => promised(v.membership_epoch,v.voter,v.term)
-                && self.leader_votes.get(&(v.membership_epoch,v.term,v.voter)) == Some(&v.candidate),
-            E::EffectVote(v) => self.effects.get(&v.effect).is_some_and(|e|
-                self.effect_votes.get(&(v.membership_epoch,e.ordered_by.position,v.voter)) == Some(v)
-                    && e.vote_digest1044().ok() == Some(v.effect_digest)),
+            E::TermPromise(v) => promised(v.membership_epoch, v.voter, v.term),
+            E::LeaderVote(v) => {
+                promised(v.membership_epoch, v.voter, v.term)
+                    && self
+                        .leader_votes
+                        .get(&(v.membership_epoch, v.term, v.voter))
+                        == Some(&v.candidate)
+            }
+            E::EffectVote(v) => self.effects.get(&v.effect).is_some_and(|e| {
+                self.effect_votes
+                    .get(&(v.membership_epoch, e.ordered_by.position, v.voter))
+                    == Some(v)
+                    && e.vote_digest1044().ok() == Some(v.effect_digest)
+            }),
             E::MembershipVote(v) => {
-                let index = super::membership_vote_index(v).map_err(|_| "joint membership vote index")?;
-                self.membership_votes.get(&(v.previous_membership_epoch,v.voter)) == Some(&index)
+                let index =
+                    super::membership_vote_index(v).map_err(|_| "joint membership vote index")?;
+                self.membership_votes
+                    .get(&(v.previous_membership_epoch, v.voter))
+                    == Some(&index)
                     && self.membership_vote_successors.get(&index.successor_digest) == Some(&v.next)
             }
-            E::DecisionVote(v) => self.decision_votes.get(&(v.membership_epoch,v.term,v.position,v.voter)) == Some(v),
-            E::JointMembershipAck(v) => self.joint_membership_acks.get(&(v.previous_membership_epoch,v.next_membership_epoch,v.voter)) == Some(v),
+            E::DecisionVote(v) => {
+                self.decision_votes
+                    .get(&(v.membership_epoch, v.term, v.position, v.voter))
+                    == Some(v)
+            }
+            E::JointMembershipAck(v) => {
+                self.joint_membership_acks.get(&(
+                    v.previous_membership_epoch,
+                    v.next_membership_epoch,
+                    v.voter,
+                )) == Some(v)
+            }
             E::RecoveryAck(v) => {
-                let digest = crate::replication::codec::recovery_lock_frontier_digest(&v.locks).map_err(|_| "joint recovery frontier digest")?;
-                self.recovery_acks.get(&(v.membership_epoch,v.recovery_term,v.voter)).is_some_and(|a|
-                    a.leader == v.leader && a.lock_frontier_digest == digest)
+                let digest = crate::replication::codec::recovery_lock_frontier_digest(&v.locks)
+                    .map_err(|_| "joint recovery frontier digest")?;
+                self.recovery_acks
+                    .get(&(v.membership_epoch, v.recovery_term, v.voter))
+                    .is_some_and(|a| a.leader == v.leader && a.lock_frontier_digest == digest)
                     && self.recovery_lock_frontiers.get(&digest) == Some(&v.locks)
             }
-            E::CheckpointInstallAck(v) => self.checkpoint_install_acks.get(&(v.membership_epoch,v.voter,v.source_generation))
+            E::CheckpointInstallAck(v) => self
+                .checkpoint_install_acks
+                .get(&(v.membership_epoch, v.voter, v.source_generation))
                 .is_some_and(|w| w.ack() == *v && w.signed().is_some()),
-            E::InstalledSource(v) => self.source_installations.get(&(v.source.membership_epoch,v.source.origin,v.source.branch,v.source.source_generation,v.installer)) == Some(signed),
-            E::ReaderCapability970(v) => self.reader_admissions970.get(&super::reader_capability970::capability_key970(v)) == Some(signed),
-            E::ReaderRelease970(v) => self.reader_releases970.get(&super::reader_capability970::capability_key970(&v.admission)) == Some(signed),
-            E::SourceIssue(v) => self.source_issues.get(&(v.membership_epoch,v.origin,v.branch,v.source_generation)) == Some(signed),
-            E::HistoricalOwnerAck923(v) => self.source_historical_acks923.get(&(v.source.membership_epoch,v.source.origin,v.source.branch,v.source.source_generation,v.installer,v.effect))==Some(signed),
+            E::InstalledSource(v) => {
+                self.source_installations.get(&(
+                    v.source.membership_epoch,
+                    v.source.origin,
+                    v.source.branch,
+                    v.source.source_generation,
+                    v.installer,
+                )) == Some(signed)
+            }
+            E::ReaderCapability970(v) => {
+                self.reader_admissions970
+                    .get(&super::reader_capability970::capability_key970(v))
+                    == Some(signed)
+            }
+            E::ReaderRelease970(v) => {
+                self.reader_releases970
+                    .get(&super::reader_capability970::capability_key970(
+                        &v.admission,
+                    ))
+                    == Some(signed)
+            }
+            E::SourceIssue(v) => {
+                self.source_issues.get(&(
+                    v.membership_epoch,
+                    v.origin,
+                    v.branch,
+                    v.source_generation,
+                )) == Some(signed)
+            }
+            E::HistoricalOwnerAck923(v) => {
+                self.source_historical_acks923.get(&(
+                    v.source.membership_epoch,
+                    v.source.origin,
+                    v.source.branch,
+                    v.source.source_generation,
+                    v.installer,
+                    v.effect,
+                )) == Some(signed)
+            }
         };
-        if ok { Ok(()) } else { Err("joint transport missing semantic authority projection") }
+        if ok {
+            Ok(())
+        } else {
+            Err("joint transport missing semantic authority projection")
+        }
     }
 
     /// Returns history-bearing semantic cardinalities which cannot be assumed bounded merely
@@ -321,7 +455,10 @@ impl ReplicationAuthorityJournal {
         incomplete.source_historical_acks923.clear();
         assert!(codec::roundtrip_records(&incomplete).is_err());
         let mut incomplete = snapshot.clone();
-        incomplete.transport_lanes1015.values_mut().for_each(|lane|lane.records.clear());
+        incomplete
+            .transport_lanes1015
+            .values_mut()
+            .for_each(|lane| lane.records.clear());
         assert!(codec::roundtrip_records(&incomplete).is_err());
         let mut incomplete = snapshot;
         incomplete.native_source_births859.clear();

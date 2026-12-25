@@ -2,9 +2,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use kernel_types::{RevisionId, SemanticId, StableRowHandle};
 
-use super::{
-    CheckpointAuthority, DurableRevisionStore, SourceIssuedCheckpointRows,
-};
+use super::{CheckpointAuthority, DurableRevisionStore, SourceIssuedCheckpointRows};
 use crate::runtime::DurabilityError;
 
 fn reject(reason: &'static str) -> DurabilityError {
@@ -20,11 +18,14 @@ impl DurableRevisionStore {
         image: &crate::DurablePhysicalCheckpointImage,
     ) -> Result<(), DurabilityError> {
         if !self.backend.is_volatile() || self.poisoned || self.streaming_checkpoint.is_some() {
-            return Err(reject("physical volatile genesis requires a healthy volatile owner"));
+            return Err(reject(
+                "physical volatile genesis requires a healthy volatile owner",
+            ));
         }
         image.validate().map_err(reject)?;
         let genesis = self.checkpoint.full()?;
-        if genesis.id() != self.durable_head || image.revision != genesis.id()
+        if genesis.id() != self.durable_head
+            || image.revision != genesis.id()
             || image.schema_revision != genesis.semantic_context().schema.revision
             || self.physical_checkpoint.is_some()
         {
@@ -155,14 +156,18 @@ impl DurableRevisionStore {
         later_rows: &BTreeMap<(SemanticId, StableRowHandle), Arc<Vec<kernel_model::Value>>>,
     ) -> Result<(), DurabilityError> {
         if self.poisoned || self.streaming_checkpoint.is_some() {
-            return Err(reject("uncertain durability cannot certify live Carrier origins"));
+            return Err(reject(
+                "uncertain durability cannot certify live Carrier origins",
+            ));
         }
         let checkpoint = self.checkpoint.full()?;
         let base = checkpoint.id();
         if base > self.durable_head
             || !self.has_complete_primary_lineage(base, self.durable_head)?
         {
-            return Err(reject("live Carrier provenance lacks checkpoint-to-head causal lineage"));
+            return Err(reject(
+                "live Carrier provenance lacks checkpoint-to-head causal lineage",
+            ));
         }
         // Only handles born *after* the checkpoint require a WAL birth proof.
         // One tree lookup per birth revision, one scan per committed Carrier
@@ -179,26 +184,40 @@ impl DurableRevisionStore {
                     return Err(reject("live Carrier birth exceeds durable head"));
                 }
                 if birth <= base {
-                    let base_rows = checkpoint.state().model.relations.get_shared(&relation)
+                    let base_rows = checkpoint
+                        .state()
+                        .model
+                        .relations
+                        .get_shared(&relation)
                         .ok_or_else(|| reject("older live Carrier is missing from checkpoint"))?;
                     if base_rows.is_carrier_owned() {
-                        let rank = base_rows.carrier_rank_in_order(handle)
-                            .ok_or_else(|| reject("older live Carrier handle absent from checkpoint"))?;
-                        let original = base_rows.carrier_at(rank)
+                        let rank = base_rows.carrier_rank_in_order(handle).ok_or_else(|| {
+                            reject("older live Carrier handle absent from checkpoint")
+                        })?;
+                        let original = base_rows
+                            .carrier_at(rank)
                             .ok_or_else(|| reject("checkpoint Carrier occurrence is missing"))?;
                         if original.source_revision() != birth
                             || original.semantic_coordinates() != occurrence.coordinates.as_ref()
                         {
-                            return Err(reject("live Carrier origin differs from checkpoint provenance"));
+                            return Err(reject(
+                                "live Carrier origin differs from checkpoint provenance",
+                            ));
                         }
-                    } else if birth != base || handle.generation != 0
+                    } else if birth != base
+                        || handle.generation != 0
                         || handle.slot >= base_rows.len()
                         || !occurrence.coordinates.is_empty()
                     {
-                        return Err(reject("legacy checkpoint cannot certify foreign Carrier origin"));
+                        return Err(reject(
+                            "legacy checkpoint cannot certify foreign Carrier origin",
+                        ));
                     }
-                } else if later.entry(birth).or_default()
-                    .insert((relation, handle), occurrence).is_some()
+                } else if later
+                    .entry(birth)
+                    .or_default()
+                    .insert((relation, handle), occurrence)
+                    .is_some()
                 {
                     return Err(reject("duplicate live Carrier source handle"));
                 }
@@ -206,15 +225,21 @@ impl DurableRevisionStore {
         }
         for (birth, mut pending) in later {
             if !self.has_complete_primary_lineage(birth, self.durable_head)? {
-                return Err(reject("live Carrier birth is not on durable causal lineage"));
+                return Err(reject(
+                    "live Carrier birth is not on durable causal lineage",
+                ));
             }
-            let frontier = self.revision_effect_frontiers.get(&birth)
+            let frontier = self
+                .revision_effect_frontiers
+                .get(&birth)
                 .ok_or_else(|| reject("live Carrier birth lacks a durable effect frontier"))?;
             if frontier.len() != 1 {
                 return Err(reject("live Carrier birth has ambiguous durable frontier"));
             }
             let effect_id = *frontier.first().expect("singleton checked");
-            let record = self.revision_effects.get(&effect_id)
+            let record = self
+                .revision_effects
+                .get(&effect_id)
                 .ok_or_else(|| reject("live Carrier birth references missing durable effect"))?;
             // CONT523: one Carrier-origin law applies to both relation-only
             // and mixed (object/lifecycle) durable effects. A MixedRevision
@@ -223,7 +248,8 @@ impl DurableRevisionStore {
             // missing Carrier proof. Never infer births from equal row values.
             let effect = match &record.change {
                 crate::domain::DurableRevisionChange::RelationData {
-                    carrier_effect: Some(effect), ..
+                    carrier_effect: Some(effect),
+                    ..
                 } => effect,
                 crate::domain::DurableRevisionChange::MixedRevision {
                     carrier_effect: Some(effect),
@@ -231,26 +257,41 @@ impl DurableRevisionStore {
                     model_complement,
                     ..
                 } if model_delta.is_empty() || model_complement.is_some() => effect,
-                _ => return Err(reject("live Carrier birth lacks certified Carrier authority")),
+                _ => {
+                    return Err(reject(
+                        "live Carrier birth lacks certified Carrier authority",
+                    ));
+                }
             };
             if record.target_revision != birth || effect.target_revision() != birth {
-                return Err(reject("live Carrier birth has inconsistent durable revision"));
+                return Err(reject(
+                    "live Carrier birth has inconsistent durable revision",
+                ));
             }
             for mutation in effect.mutations() {
-                let Some(new) = mutation.replacement() else { continue; };
-                let kernel_model::CarrierOwner::Relation(relation) = new.owner() else { continue; };
+                let Some(new) = mutation.replacement() else {
+                    continue;
+                };
+                let kernel_model::CarrierOwner::Relation(relation) = new.owner() else {
+                    continue;
+                };
                 if let Some(requested) = pending.remove(&(relation, new.occurrence())) {
                     if new.source_revision() != birth
                         || new.semantic_coordinates() != requested.coordinates.as_ref()
-                        || later_rows.get(&(relation, new.occurrence()))
+                        || later_rows
+                            .get(&(relation, new.occurrence()))
                             .is_none_or(|row| new.relation_row() != Some(row.as_ref()))
                     {
-                        return Err(reject("live Carrier birth differs from committed WAL payload"));
+                        return Err(reject(
+                            "live Carrier birth differs from committed WAL payload",
+                        ));
                     }
                 }
             }
             if !pending.is_empty() {
-                return Err(reject("live Carrier birth handle not present in durable Carrier effect"));
+                return Err(reject(
+                    "live Carrier birth handle not present in durable Carrier effect",
+                ));
             }
         }
         Ok(())

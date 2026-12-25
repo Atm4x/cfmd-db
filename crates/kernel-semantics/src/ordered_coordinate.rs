@@ -256,31 +256,43 @@ mod tests {
             CanonicalEqKey::OptionSome(kernel_model::PayloadBox::new(text("a"))),
             CanonicalEqKey::Product(vec![(SemanticId::new(1), text("a"))].into()),
             CanonicalEqKey::Product(vec![(SemanticId::new(1), text("ab"))].into()),
-            CanonicalEqKey::Product(vec![
-                (SemanticId::new(1), text("a")),
-                (SemanticId::new(2), CanonicalEqKey::I64(3)),
-            ].into()),
+            CanonicalEqKey::Product(
+                vec![
+                    (SemanticId::new(1), text("a")),
+                    (SemanticId::new(2), CanonicalEqKey::I64(3)),
+                ]
+                .into(),
+            ),
             CanonicalEqKey::Seq(vec![].into()),
             CanonicalEqKey::Seq(vec![text("a")].into()),
             CanonicalEqKey::Seq(vec![text("a"), text("b")].into()),
-            CanonicalEqKey::Set(vec![FiniteMeasureEntry {
-                atom: text("a"),
-                multiplicity: 1,
-            }].into()),
-            CanonicalEqKey::Bag(vec![FiniteMeasureEntry {
-                atom: CanonicalBagAtom {
-                    value: text("a"),
-                    stored_count: 2,
-                },
-                multiplicity: 1,
-            }].into()),
-            CanonicalEqKey::Map(vec![FiniteMeasureEntry {
-                atom: CanonicalMapAtom {
-                    key: text("a"),
-                    value: text("b"),
-                },
-                multiplicity: 1,
-            }].into()),
+            CanonicalEqKey::Set(
+                vec![FiniteMeasureEntry {
+                    atom: text("a"),
+                    multiplicity: 1,
+                }]
+                .into(),
+            ),
+            CanonicalEqKey::Bag(
+                vec![FiniteMeasureEntry {
+                    atom: CanonicalBagAtom {
+                        value: text("a"),
+                        stored_count: 2,
+                    },
+                    multiplicity: 1,
+                }]
+                .into(),
+            ),
+            CanonicalEqKey::Map(
+                vec![FiniteMeasureEntry {
+                    atom: CanonicalMapAtom {
+                        key: text("a"),
+                        value: text("b"),
+                    },
+                    multiplicity: 1,
+                }]
+                .into(),
+            ),
             CanonicalEqKey::Variant {
                 tag: SemanticId::new(1),
                 value: kernel_model::PayloadBox::new(text("a")),
@@ -408,36 +420,51 @@ mod tests {
                 2 => CanonicalEqKey::F64Bits(n),
                 3 => CanonicalEqKey::TextExact(format!("{n:x}\0{:x}", n >> 24).into()),
                 4 => CanonicalEqKey::Bool(n & 1 != 0),
-                5 => CanonicalEqKey::OptionSome(kernel_model::PayloadBox::new(generate(seed, depth - 1))),
-                6 => {
-                    CanonicalEqKey::Seq(vec![generate(seed, depth - 1), generate(seed, depth - 1)].into())
-                }
+                5 => CanonicalEqKey::OptionSome(kernel_model::PayloadBox::new(generate(
+                    seed,
+                    depth - 1,
+                ))),
+                6 => CanonicalEqKey::Seq(
+                    vec![generate(seed, depth - 1), generate(seed, depth - 1)].into(),
+                ),
                 7 => CanonicalEqKey::Variant {
                     tag: SemanticId::new(n as u128),
                     value: kernel_model::PayloadBox::new(generate(seed, depth - 1)),
                 },
-                8 => CanonicalEqKey::Product(vec![
-                    (SemanticId::new(1), generate(seed, depth - 1)),
-                    (SemanticId::new(3), generate(seed, depth - 1)),
-                ].into()),
-                9 => CanonicalEqKey::Set(vec![FiniteMeasureEntry {
-                    atom: generate(seed, depth - 1),
-                    multiplicity: n % 17 + 1,
-                }].into()),
-                10 => CanonicalEqKey::Bag(vec![FiniteMeasureEntry {
-                    atom: CanonicalBagAtom {
-                        value: generate(seed, depth - 1),
-                        stored_count: n % 9 + 1,
-                    },
-                    multiplicity: n % 11 + 1,
-                }].into()),
-                11 => CanonicalEqKey::Map(vec![FiniteMeasureEntry {
-                    atom: CanonicalMapAtom {
-                        key: generate(seed, depth - 1),
-                        value: generate(seed, depth - 1),
-                    },
-                    multiplicity: n % 7 + 1,
-                }].into()),
+                8 => CanonicalEqKey::Product(
+                    vec![
+                        (SemanticId::new(1), generate(seed, depth - 1)),
+                        (SemanticId::new(3), generate(seed, depth - 1)),
+                    ]
+                    .into(),
+                ),
+                9 => CanonicalEqKey::Set(
+                    vec![FiniteMeasureEntry {
+                        atom: generate(seed, depth - 1),
+                        multiplicity: n % 17 + 1,
+                    }]
+                    .into(),
+                ),
+                10 => CanonicalEqKey::Bag(
+                    vec![FiniteMeasureEntry {
+                        atom: CanonicalBagAtom {
+                            value: generate(seed, depth - 1),
+                            stored_count: n % 9 + 1,
+                        },
+                        multiplicity: n % 11 + 1,
+                    }]
+                    .into(),
+                ),
+                11 => CanonicalEqKey::Map(
+                    vec![FiniteMeasureEntry {
+                        atom: CanonicalMapAtom {
+                            key: generate(seed, depth - 1),
+                            value: generate(seed, depth - 1),
+                        },
+                        multiplicity: n % 7 + 1,
+                    }]
+                    .into(),
+                ),
                 _ => CanonicalEqKey::TextAsciiCaseInsensitive(format!("{:x}", n >> 16).into()),
             }
         }
@@ -528,16 +555,19 @@ mod tests {
 
     #[test]
     fn noncanonical_collection_is_rejected_without_fallback() {
-        let invalid = CanonicalEqKey::Set(vec![
-            FiniteMeasureEntry {
-                atom: CanonicalEqKey::I64(3),
-                multiplicity: 1,
-            },
-            FiniteMeasureEntry {
-                atom: CanonicalEqKey::I64(1),
-                multiplicity: 1,
-            },
-        ].into());
+        let invalid = CanonicalEqKey::Set(
+            vec![
+                FiniteMeasureEntry {
+                    atom: CanonicalEqKey::I64(3),
+                    multiplicity: 1,
+                },
+                FiniteMeasureEntry {
+                    atom: CanonicalEqKey::I64(1),
+                    multiplicity: 1,
+                },
+            ]
+            .into(),
+        );
         assert_eq!(
             encode_ordered_eq_key(&invalid),
             Err(OrderedCoordinateError::NonCanonical)

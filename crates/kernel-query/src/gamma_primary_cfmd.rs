@@ -798,7 +798,8 @@ pub struct GammaPrimaryCarrierEffect {
     pub changed: Vec<GammaPrimaryClassEffect>,
     source_views: Option<[GammaAuthoritativeRowView; 2]>,
     target_views: Option<[GammaAuthoritativeRowView; 2]>,
-    source_native_left_touched: Option<cfmd_allocator::PayloadVec<(CanonicalEqKey, StableRowHandle)>>,
+    source_native_left_touched:
+        Option<cfmd_allocator::PayloadVec<(CanonicalEqKey, StableRowHandle)>>,
 }
 
 /// Transient, source-relative observation of a changed Γ class. It contains
@@ -993,11 +994,14 @@ impl GammaPrimaryCarrierEffect {
         let touched = self.source_native_left_touched.as_ref()?;
         let mut out = Vec::new();
         for class in &self.changed {
-            if !class.before.right.is_empty() || !class.after.right.is_empty() { continue; }
+            if !class.before.right.is_empty() || !class.after.right.is_empty() {
+                continue;
+            }
             let start = touched.partition_point(|(key, _)| key < &class.key);
             let end = touched.partition_point(|(key, _)| key <= &class.key);
             out.extend(touched[start..end].iter().filter_map(|(_, handle)| {
-                (class.before.left.contains(handle) && class.after.left.contains(handle)).then_some(*handle)
+                (class.before.left.contains(handle) && class.after.left.contains(handle))
+                    .then_some(*handle)
             }));
         }
         Some(out)
@@ -1015,12 +1019,21 @@ impl GammaPrimaryCarrierEffect {
 
     pub fn project_anti_delta(&self, anti_type: RelType) -> RelationDelta {
         let (inserted, removed) = self.expand_anti_rows();
-        RelationDelta { inserted, removed, result_type: anti_type }
+        RelationDelta {
+            inserted,
+            removed,
+            result_type: anti_type,
+        }
     }
 
-    pub fn project_gamma_count_delta(&self, gamma_type: RelType) -> Result<RelationDelta, RelQueryError> {
-        let old_gamma = i64::try_from(self.gamma_before).map_err(|_| RelQueryError::InconsistentIncrementalDelta)?;
-        let new_gamma = i64::try_from(self.gamma_after).map_err(|_| RelQueryError::InconsistentIncrementalDelta)?;
+    pub fn project_gamma_count_delta(
+        &self,
+        gamma_type: RelType,
+    ) -> Result<RelationDelta, RelQueryError> {
+        let old_gamma = i64::try_from(self.gamma_before)
+            .map_err(|_| RelQueryError::InconsistentIncrementalDelta)?;
+        let new_gamma = i64::try_from(self.gamma_after)
+            .map_err(|_| RelQueryError::InconsistentIncrementalDelta)?;
         Ok(RelationDelta {
             inserted: vec![vec![kernel_model::Value::I64(new_gamma)]],
             removed: vec![vec![kernel_model::Value::I64(old_gamma)]],
@@ -1033,7 +1046,10 @@ impl GammaPrimaryCarrierEffect {
     pub fn expand_anti_rows(&self) -> (Vec<Row>, Vec<Row>) {
         let mut inserted = Vec::new();
         let mut removed = Vec::new();
-        self.visit_anti_rows(|row| inserted.push(row.clone()), |row| removed.push(row.clone()));
+        self.visit_anti_rows(
+            |row| inserted.push(row.clone()),
+            |row| removed.push(row.clone()),
+        );
         (inserted, removed)
     }
 
@@ -1041,18 +1057,38 @@ impl GammaPrimaryCarrierEffect {
         for class in &self.changed {
             let was_visible = class.before.right.is_empty();
             let now_visible = class.after.right.is_empty();
-            if was_visible && now_visible && self.source_views.is_some() && self.target_views.is_some()
-                && let Some(touched) = &self.source_native_left_touched {
+            if was_visible
+                && now_visible
+                && self.source_views.is_some()
+                && self.target_views.is_some()
+                && let Some(touched) = &self.source_native_left_touched
+            {
                 let start = touched.partition_point(|(key, _)| key < &class.key);
                 let end = touched.partition_point(|(key, _)| key <= &class.key);
                 for &(_, handle) in &touched[start..end] {
-                    let old = class.before.left.contains(&handle).then(|| class.before.left.carrier(handle, self.source_views.as_ref().map(|v| &v[0]))
-                        .expect("source-bound Gamma membership resolves source occurrence"));
-                    let new = class.after.left.contains(&handle).then(|| class.after.left.carrier(handle, self.target_views.as_ref().map(|v| &v[0]))
-                        .expect("source-bound Gamma membership resolves target occurrence"));
-                    if old.as_ref().and_then(|c| c.relation_row()) != new.as_ref().and_then(|c| c.relation_row()) {
-                        if let Some(old) = old { removed(old.relation_row().expect("certified row")); }
-                        if let Some(new) = new { inserted(new.relation_row().expect("certified row")); }
+                    let old = class.before.left.contains(&handle).then(|| {
+                        class
+                            .before
+                            .left
+                            .carrier(handle, self.source_views.as_ref().map(|v| &v[0]))
+                            .expect("source-bound Gamma membership resolves source occurrence")
+                    });
+                    let new = class.after.left.contains(&handle).then(|| {
+                        class
+                            .after
+                            .left
+                            .carrier(handle, self.target_views.as_ref().map(|v| &v[0]))
+                            .expect("source-bound Gamma membership resolves target occurrence")
+                    });
+                    if old.as_ref().and_then(|c| c.relation_row())
+                        != new.as_ref().and_then(|c| c.relation_row())
+                    {
+                        if let Some(old) = old {
+                            removed(old.relation_row().expect("certified row"));
+                        }
+                        if let Some(new) = new {
+                            inserted(new.relation_row().expect("certified row"));
+                        }
                     }
                 }
                 continue;
@@ -1677,14 +1713,20 @@ impl GammaPrimaryCarrierFrame {
     /// and complete stable-handle suffix. No ordinary Carrier effect is issued:
     /// RowLocal changes even the birth epoch of surviving, untouched handles.
     pub fn advance_migration_support1099(
-        self: &Arc<Self>, target_revision: RevisionId,
+        self: &Arc<Self>,
+        target_revision: RevisionId,
         target: [Arc<dyn GammaPhysicalCarrierReader404>; 2],
-        touched: [&[StableRowHandle]; 2], context: &SemanticContext,
+        touched: [&[StableRowHandle]; 2],
+        context: &SemanticContext,
     ) -> Result<Arc<Self>, RelQueryError> {
         let invalid = || RelQueryError::InconsistentIncrementalDelta;
-        if self.revision >= target_revision || self.semantic_revision != Some(context.revision())
-            || self.handles.is_some() || self.sparse_cells.is_some()
-            || context.environment.module(self.equivalence) != Some(kernel_semantics::EquivalenceModule::I64Exact.digest()) {
+        if self.revision >= target_revision
+            || self.semantic_revision != Some(context.revision())
+            || self.handles.is_some()
+            || self.sparse_cells.is_some()
+            || context.environment.module(self.equivalence)
+                != Some(kernel_semantics::EquivalenceModule::I64Exact.digest())
+        {
             return Err(invalid());
         }
         let source = self.authoritative.as_ref().ok_or_else(invalid)?;
@@ -1693,14 +1735,29 @@ impl GammaPrimaryCarrierFrame {
         for side in 0..2 {
             let old = source[side].physical_reader404().ok_or_else(invalid)?;
             let new = &target[side];
-            if touched[side].windows(2).any(|w| w[0] >= w[1]) { return Err(invalid()); }
-            let read = |reader: &dyn GammaPhysicalCarrierReader404, handle, epoch| -> Result<Option<i64>, RelQueryError> {
-                let Some(rank) = reader.carrier_rank(handle) else { return Ok(None); };
+            if touched[side].windows(2).any(|w| w[0] >= w[1]) {
+                return Err(invalid());
+            }
+            let read = |reader: &dyn GammaPhysicalCarrierReader404,
+                        handle,
+                        epoch|
+             -> Result<Option<i64>, RelQueryError> {
+                let Some(rank) = reader.carrier_rank(handle) else {
+                    return Ok(None);
+                };
                 let (actual, birth) = reader.occurrence_birth_at(rank).ok_or_else(invalid)?;
                 let carrier = reader.carrier_at(rank).ok_or_else(invalid)?;
-                if actual != handle || birth > epoch || carrier.occurrence() != handle
-                    || self.side(carrier.owner()) != Some(side) { return Err(invalid()); }
-                match carrier.relation_row().and_then(|row| row.get(self.columns[side])) {
+                if actual != handle
+                    || birth > epoch
+                    || carrier.occurrence() != handle
+                    || self.side(carrier.owner()) != Some(side)
+                {
+                    return Err(invalid());
+                }
+                match carrier
+                    .relation_row()
+                    .and_then(|row| row.get(self.columns[side]))
+                {
                     Some(kernel_model::Value::I64(value)) => Ok(Some(*value)),
                     _ => Err(invalid()),
                 }
@@ -1710,23 +1767,42 @@ impl GammaPrimaryCarrierFrame {
             for &handle in touched[side] {
                 let a = read(old.as_ref(), handle, source[side].source_revision)?;
                 let b = read(new.as_ref(), handle, target_revision)?;
-                if a.is_none() && b.is_none() { return Err(invalid()); }
+                if a.is_none() && b.is_none() {
+                    return Err(invalid());
+                }
                 old_count += usize::from(a.is_some());
                 new_count += usize::from(b.is_some());
                 if let Some(key) = a {
-                    let cell = self.resolved_cell(&CanonicalEqKey::I64(key)).ok_or_else(invalid)?;
-                    if !(if side == 0 { &cell.left } else { &cell.right }).contains(&handle) { return Err(invalid()); }
-                    if a != b { next.source_native_apply_one(side, handle, key, false, None)?; }
+                    let cell = self
+                        .resolved_cell(&CanonicalEqKey::I64(key))
+                        .ok_or_else(invalid)?;
+                    if !(if side == 0 { &cell.left } else { &cell.right }).contains(&handle) {
+                        return Err(invalid());
+                    }
+                    if a != b {
+                        next.source_native_apply_one(side, handle, key, false, None)?;
+                    }
                 }
                 if let Some(key) = b {
-                    if a != b { next.source_native_apply_one(side, handle, key, true, None)?; }
+                    if a != b {
+                        next.source_native_apply_one(side, handle, key, true, None)?;
+                    }
                 }
             }
-            if old.len().checked_sub(old_count).and_then(|n| n.checked_add(new_count)) != Some(new.len()) { return Err(invalid()); }
+            if old
+                .len()
+                .checked_sub(old_count)
+                .and_then(|n| n.checked_add(new_count))
+                != Some(new.len())
+            {
+                return Err(invalid());
+            }
         }
         next.revision = target_revision;
         next.authoritative = Some(target.map(|reader| GammaAuthoritativeRowView {
-            rows: GammaRowBacking404::Physical(reader), source_revision: target_revision, certified_transition: None,
+            rows: GammaRowBacking404::Physical(reader),
+            source_revision: target_revision,
+            certified_transition: None,
         }));
         Ok(Arc::new(next))
     }
@@ -1747,7 +1823,9 @@ impl GammaPrimaryCarrierFrame {
             };
             let handle = match mutation {
                 CarrierMutation::Create { new } => new.occurrence(),
-                CarrierMutation::Delete { old, .. } | CarrierMutation::Update { old, .. } => old.occurrence(),
+                CarrierMutation::Delete { old, .. } | CarrierMutation::Update { old, .. } => {
+                    old.occurrence()
+                }
             };
             if !touched_handles.insert((side, handle)) {
                 return Err(RelQueryError::InconsistentIncrementalDelta);
@@ -2138,8 +2216,12 @@ impl GammaPrimaryCarrierFrame {
         let mut changed = Vec::with_capacity(edits.len());
         let mut source_native_left_touched = Vec::new();
         for (key, changes) in edits {
-            source_native_left_touched.extend(changes.iter().filter(|(side, _, _)| *side == 0)
-                .map(|(_, carrier, _)| (key.clone(), carrier.occurrence())));
+            source_native_left_touched.extend(
+                changes
+                    .iter()
+                    .filter(|(side, _, _)| *side == 0)
+                    .map(|(_, carrier, _)| (key.clone(), carrier.occurrence())),
+            );
             let before = next.resolved_cell(&key).cloned().unwrap_or_default();
             let mut after = (*before).clone();
             after.left.compact();
@@ -2417,53 +2499,143 @@ mod tests {
     #[test]
     fn cont644_source_native_update_retains_handle_and_exact_gamma_classes() {
         let (context, registry, equivalence, relations) = fixture();
-        let h0 = StableRowHandle { slot: 0, generation: 0 };
-        let h1 = StableRowHandle { slot: 1, generation: 0 };
-        let r0 = StableRowHandle { slot: 0, generation: 1 };
-        let source = GammaPrimaryCarrierFrame::empty(
-            RevisionId::new(5), relations[0], relations[1], [0, 0], equivalence,
-        ).unwrap().bootstrap_source_native_i64(
-            [(h0, 2), (h1, 2)], [(r0, 2)], &context, &registry,
-        ).unwrap();
-        assert_eq!((source.gamma_count(), source.anti_count()), (2, 0));
-        let update = |source_revision: u64, old: Arc<Carrier>, new: Arc<Carrier>| {
-            CarrierMutation::Update {
-                source: SourceOccurrenceHandle::new(
-                    RevisionId::new(source_revision), old.owner(), old.occurrence(),
-                ), old, new,
-            }
+        let h0 = StableRowHandle {
+            slot: 0,
+            generation: 0,
         };
-        let move_one = commit(5, 6, vec![update(
-            5, row(relations[0], 5, 1, 0, 2), row(relations[0], 6, 1, 0, 4),
-        )]);
-        let (moved, effect) = source.advance_source_native_i64(&move_one, &context).unwrap();
+        let h1 = StableRowHandle {
+            slot: 1,
+            generation: 0,
+        };
+        let r0 = StableRowHandle {
+            slot: 0,
+            generation: 1,
+        };
+        let source = GammaPrimaryCarrierFrame::empty(
+            RevisionId::new(5),
+            relations[0],
+            relations[1],
+            [0, 0],
+            equivalence,
+        )
+        .unwrap()
+        .bootstrap_source_native_i64([(h0, 2), (h1, 2)], [(r0, 2)], &context, &registry)
+        .unwrap();
+        assert_eq!((source.gamma_count(), source.anti_count()), (2, 0));
+        let update =
+            |source_revision: u64, old: Arc<Carrier>, new: Arc<Carrier>| CarrierMutation::Update {
+                source: SourceOccurrenceHandle::new(
+                    RevisionId::new(source_revision),
+                    old.owner(),
+                    old.occurrence(),
+                ),
+                old,
+                new,
+            };
+        let move_one = commit(
+            5,
+            6,
+            vec![update(
+                5,
+                row(relations[0], 5, 1, 0, 2),
+                row(relations[0], 6, 1, 0, 4),
+            )],
+        );
+        let (moved, effect) = source
+            .advance_source_native_i64(&move_one, &context)
+            .unwrap();
         assert_eq!((moved.gamma_count(), moved.anti_count()), (1, 1));
         assert_eq!((effect.gamma_before, effect.gamma_after), (2, 1));
         assert_eq!(moved.source_native_anti_handles(), Some(vec![h1]));
         assert_eq!((source.gamma_count(), source.anti_count()), (2, 0));
-        let (restored, _) = moved.advance_source_native_i64(&commit(6, 7, vec![update(
-            6, row(relations[0], 6, 1, 0, 4), row(relations[0], 7, 1, 0, 2),
-        )]), &context).unwrap();
+        let (restored, _) = moved
+            .advance_source_native_i64(
+                &commit(
+                    6,
+                    7,
+                    vec![update(
+                        6,
+                        row(relations[0], 6, 1, 0, 4),
+                        row(relations[0], 7, 1, 0, 2),
+                    )],
+                ),
+                &context,
+            )
+            .unwrap();
         assert_eq!((restored.gamma_count(), restored.anti_count()), (2, 0));
         assert_eq!(restored.source_native_anti_handles(), Some(vec![]));
-        let (same_key, _) = source.advance_source_native_i64(&commit(5, 6, vec![update(
-            5, row(relations[0], 5, 1, 0, 2), row(relations[0], 6, 1, 0, 2),
-        )]), &context).unwrap();
+        let (same_key, _) = source
+            .advance_source_native_i64(
+                &commit(
+                    5,
+                    6,
+                    vec![update(
+                        5,
+                        row(relations[0], 5, 1, 0, 2),
+                        row(relations[0], 6, 1, 0, 2),
+                    )],
+                ),
+                &context,
+            )
+            .unwrap();
         assert_eq!((same_key.gamma_count(), same_key.anti_count()), (2, 0));
         assert_eq!(same_key.source_native_anti_handles(), Some(vec![]));
         for bad in [
-            update(4, row(relations[0], 5, 1, 0, 2), row(relations[0], 6, 1, 0, 4)),
-            update(5, row(relations[0], 5, 1, 0, 3), row(relations[0], 6, 1, 0, 4)),
-            update(5, row(relations[0], 5, 1, 0, 2), row(relations[0], 6, 2, 0, 4)),
-            update(5, row(relations[0], 5, 1, 0, 2), row(relations[1], 6, 1, 0, 4)),
+            update(
+                4,
+                row(relations[0], 5, 1, 0, 2),
+                row(relations[0], 6, 1, 0, 4),
+            ),
+            update(
+                5,
+                row(relations[0], 5, 1, 0, 3),
+                row(relations[0], 6, 1, 0, 4),
+            ),
+            update(
+                5,
+                row(relations[0], 5, 1, 0, 2),
+                row(relations[0], 6, 2, 0, 4),
+            ),
+            update(
+                5,
+                row(relations[0], 5, 1, 0, 2),
+                row(relations[1], 6, 1, 0, 4),
+            ),
         ] {
-            assert!(source.advance_source_native_i64(&commit(5, 6, vec![bad]), &context).is_err());
+            assert!(
+                source
+                    .advance_source_native_i64(&commit(5, 6, vec![bad]), &context)
+                    .is_err()
+            );
         }
-        assert!(source.advance_source_native_i64(&commit(5, 6, vec![
-            update(5, row(relations[0], 5, 1, 0, 2), row(relations[0], 6, 1, 0, 4)),
-            update(5, row(relations[0], 5, 1, 0, 2), row(relations[0], 6, 1, 0, 8)),
-        ]), &context).is_err());
-        assert!(moved.advance_source_native_i64(&move_one, &context).is_err());
+        assert!(
+            source
+                .advance_source_native_i64(
+                    &commit(
+                        5,
+                        6,
+                        vec![
+                            update(
+                                5,
+                                row(relations[0], 5, 1, 0, 2),
+                                row(relations[0], 6, 1, 0, 4)
+                            ),
+                            update(
+                                5,
+                                row(relations[0], 5, 1, 0, 2),
+                                row(relations[0], 6, 1, 0, 8)
+                            ),
+                        ]
+                    ),
+                    &context
+                )
+                .is_err()
+        );
+        assert!(
+            moved
+                .advance_source_native_i64(&move_one, &context)
+                .is_err()
+        );
     }
 
     #[derive(Debug)]

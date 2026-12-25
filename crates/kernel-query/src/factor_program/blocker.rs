@@ -1,3 +1,4 @@
+use crate::support_transition_law709::SupportLaw709;
 #[cfg(test)]
 use crate::{AdaptiveDelta, DeltaView, exact_delta_from_legacy, exact_delta_to_legacy_checked};
 use crate::{
@@ -7,7 +8,6 @@ use crate::{
     relation_value_from_rows, validate_exact_delta_view_rows,
 };
 use kernel_persistent::PersistentOrdMap;
-use crate::support_transition_law709::SupportLaw709;
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
@@ -870,17 +870,25 @@ impl PersistentFactorBlockerProjection {
 
     /// Rebind the retained exact class state after the direct producer has
     /// certified identical scan definitions and canonicalizers in both epochs.
-    pub(crate) fn rebind_exact_passthrough1124(&mut self,
-        source: &kernel_schema::SemanticContext, target: &kernel_schema::SemanticContext,
+    pub(crate) fn rebind_exact_passthrough1124(
+        &mut self,
+        source: &kernel_schema::SemanticContext,
+        target: &kernel_schema::SemanticContext,
         registry: &kernel_semantics::SemanticRegistry,
     ) -> Result<(), RelQueryError> {
         if self.semantic_context.context() != source
             || !source.schema.migration_base_equivalent(&target.schema)
-            || !source.environment.definitionally_equivalent(&target.environment) {
+            || !source
+                .environment
+                .definitionally_equivalent(&target.environment)
+        {
             return Err(RelQueryError::SemanticRevisionMismatch);
         }
         self.semantic_context = kernel_semantics::SchemaBinding::certify_source_or_new(
-            Some(&self.semantic_context), target, registry)?;
+            Some(&self.semantic_context),
+            target,
+            registry,
+        )?;
         Ok(())
     }
 
@@ -1358,7 +1366,11 @@ impl PersistentFactorBlockerProjection {
             context,
             registry,
         )?;
-        let (effect, writes) = if emit_effect { Self::anti_join_effect(classes, local, &changes) } else { (ExactDelta::default(), local.into_iter().collect()) };
+        let (effect, writes) = if emit_effect {
+            Self::anti_join_effect(classes, local, &changes)
+        } else {
+            (ExactDelta::default(), local.into_iter().collect())
+        };
         Ok(PlannedDeltaEffect {
             patch: FactorBlockerProjectionPatch(FactorBlockerProjectionPatchInner::AntiJoin(
                 writes,

@@ -349,24 +349,44 @@ pub fn relation_delta_preserves_zero_dynamic_measure1051<'a>(
     let rules = crate::CompiledRulePlan::compile(context);
     let mut measure = ViolationMeasure::new();
     for (relation, rows) in insertions {
-        let definition = context.schema.relation(relation)
+        let definition = context
+            .schema
+            .relation(relation)
             .ok_or(ValidationError::UnknownRelation(relation))?;
         for (row_index, row) in rows.iter().enumerate() {
-            if row.len() != definition.columns.len() { return Err(ValidationError::TypeMismatch); }
+            if row.len() != definition.columns.len() {
+                return Err(ValidationError::TypeMismatch);
+            }
             for (column, value) in row.iter().enumerate() {
-                add_missing_live_reference_violations(value,
-                    &DynamicViolationLocation::RelationCell { relation, row: row_index, column },
-                    entity_types, 1, &mut measure)?;
+                add_missing_live_reference_violations(
+                    value,
+                    &DynamicViolationLocation::RelationCell {
+                        relation,
+                        row: row_index,
+                        column,
+                    },
+                    entity_types,
+                    1,
+                    &mut measure,
+                )?;
                 for rule in rules.relation_column_rules(context, relation, column) {
-                    if !rule.matches(value).unwrap_or(false) { return Ok(false); }
+                    if !rule.matches(value).unwrap_or(false) {
+                        return Ok(false);
+                    }
                 }
             }
         }
     }
-    if rules.model_rules().len() != model_rule_witnesses.len() { return Err(ValidationError::ModelRuleEvaluation); }
+    if rules.model_rules().len() != model_rule_witnesses.len() {
+        return Err(ValidationError::ModelRuleEvaluation);
+    }
     for rule in 0..model_rule_witnesses.len() {
-        if !model_rule_witnesses.is_satisfied(context, rule)
-            .map_err(|_| ValidationError::ModelRuleEvaluation)? { return Ok(false); }
+        if !model_rule_witnesses
+            .is_satisfied(context, rule)
+            .map_err(|_| ValidationError::ModelRuleEvaluation)?
+        {
+            return Ok(false);
+        }
     }
     Ok(measure.is_zero())
 }

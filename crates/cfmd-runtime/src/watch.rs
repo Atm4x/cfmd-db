@@ -157,12 +157,20 @@ pub struct WatchEvent {
 
 impl WatchEvent {
     #[must_use]
-    pub const fn schema_revision(&self) -> u64 { self.schema_revision }
+    pub const fn schema_revision(&self) -> u64 {
+        self.schema_revision
+    }
 
-    pub fn materialize_schema<T>(&self, schema_revision: u64,
-        materialize: impl FnOnce(&[Row], &[Row]) -> Result<T>) -> Result<T> {
+    pub fn materialize_schema<T>(
+        &self,
+        schema_revision: u64,
+        materialize: impl FnOnce(&[Row], &[Row]) -> Result<T>,
+    ) -> Result<T> {
         if schema_revision != self.schema_revision {
-            return Err(Error::new(ErrorKind::InvalidSchema, "watch event schema revision differs from requested materialization"));
+            return Err(Error::new(
+                ErrorKind::InvalidSchema,
+                "watch event schema revision differs from requested materialization",
+            ));
         }
         materialize(&self.inserted, &self.removed)
     }
@@ -252,11 +260,9 @@ impl WatchAuthorization {
     }
 }
 
-
 fn watch_closed(message: &str) -> Error {
     Error::new(ErrorKind::WatchClosed, message)
 }
-
 
 #[derive(Debug, Clone, Copy)]
 struct NativeWatchStatusCount935 {
@@ -297,7 +303,11 @@ impl crate::Database<kernel_revision::RowlessRevisionCandidate> {
     /// Schema-neutral Watch over the sole native runtime. Incompatible or
     /// value-changing migration steps fail closed rather than silently rebuild.
     pub fn migratable_watch(&self, query: &Query) -> Result<NativeQueryWatch529> {
-        NativeQueryWatch529::new1086(NativeWatchDatabase1086::Admin(self.clone()), query.clone(), true)
+        NativeQueryWatch529::new1086(
+            NativeWatchDatabase1086::Admin(self.clone()),
+            query.clone(),
+            true,
+        )
     }
 }
 
@@ -327,7 +337,8 @@ pub struct NativeQueryWatch529 {
     subscription_id: WatchSubscriptionId,
     authorization: WatchAuthorization,
     set_equalities947: Option<Vec<kernel_semantics::CompiledEquivalence>>,
-    set_supports947: Option<BTreeMap<NativeWatchCanonicalKey946, (SetWatchRepresentative1081, usize)>>,
+    set_supports947:
+        Option<BTreeMap<NativeWatchCanonicalKey946, (SetWatchRepresentative1081, usize)>>,
     binary_state947: Option<NativeBinaryState947>,
     group_count945: Option<NativeGroupCountState945>,
     join_state948: Option<NativeJoinState948>,
@@ -371,9 +382,17 @@ struct NativeJoinOutput949 {
 #[derive(Debug)]
 enum NativeWatchBranch944 {
     Single,
-    Union { right_relation: crate::RelationId, operations: Vec<NativeWatchOperation529> },
-    DifferenceSubset { right_filters: Vec<NativeWatchOperation529> },
-    DifferenceIndexed947 { right_relation: crate::RelationId, operations: Vec<NativeWatchOperation529> },
+    Union {
+        right_relation: crate::RelationId,
+        operations: Vec<NativeWatchOperation529>,
+    },
+    DifferenceSubset {
+        right_filters: Vec<NativeWatchOperation529>,
+    },
+    DifferenceIndexed947 {
+        right_relation: crate::RelationId,
+        operations: Vec<NativeWatchOperation529>,
+    },
     GroupAggregate945,
     Join948 {
         right_relation: crate::RelationId,
@@ -396,13 +415,16 @@ enum SetWatchRepresentative1081 {
 impl SetWatchRepresentative1081 {
     fn row<'a>(&'a self, initial: &'a RelationResult) -> Result<&'a Row> {
         match self {
-            Self::Initial(index) => initial.rows().get(*index).ok_or_else(|| Error::new(
-                ErrorKind::InvariantViolation, "Set Watch representative is outside immutable initial result")),
+            Self::Initial(index) => initial.rows().get(*index).ok_or_else(|| {
+                Error::new(
+                    ErrorKind::InvariantViolation,
+                    "Set Watch representative is outside immutable initial result",
+                )
+            }),
             Self::Owned(row) => Ok(row),
         }
     }
 }
-
 
 #[derive(Debug, Clone)]
 struct NativePhysicalSupports946 {
@@ -413,21 +435,34 @@ struct NativePhysicalSupports946 {
 
 impl NativePhysicalSupports946 {
     fn exact_key(row: &Row) -> Result<Vec<u8>> {
-        let encoded = row.iter().cloned().map(Into::into).collect::<Vec<kernel_model::Value>>();
-        kernel_durability::encode_checkpoint_rows(&[encoded]).map_err(|error| Error::new(
-            ErrorKind::WatchUnavailable,
-            format!("indexed physical source row cannot be encoded exactly: {error:?}")))
+        let encoded = row
+            .iter()
+            .cloned()
+            .map(Into::into)
+            .collect::<Vec<kernel_model::Value>>();
+        kernel_durability::encode_checkpoint_rows(&[encoded]).map_err(|error| {
+            Error::new(
+                ErrorKind::WatchUnavailable,
+                format!("indexed physical source row cannot be encoded exactly: {error:?}"),
+            )
+        })
     }
 
     fn bootstrap(&mut self, row: Row) -> Result<()> {
         let key = Self::exact_key(&row)?;
         let entry = self.rows.entry(key).or_insert_with(|| (row.clone(), 0));
         if entry.0 != row {
-            return Err(Error::new(ErrorKind::WatchUnavailable,
-                "physical source identity key collision"));
+            return Err(Error::new(
+                ErrorKind::WatchUnavailable,
+                "physical source identity key collision",
+            ));
         }
-        entry.1 = entry.1.checked_add(1).ok_or_else(|| Error::new(
-            ErrorKind::WatchUnavailable, "physical source multiplicity overflow"))?;
+        entry.1 = entry.1.checked_add(1).ok_or_else(|| {
+            Error::new(
+                ErrorKind::WatchUnavailable,
+                "physical source multiplicity overflow",
+            )
+        })?;
         Ok(())
     }
 
@@ -441,19 +476,35 @@ impl NativePhysicalSupports946 {
         overlay.edit(&self.rows, key, |existing| {
             if inserted {
                 let pair = existing.get_or_insert_with(|| (row.clone(), 0));
-                if pair.0 != *row { return Err(Error::new(ErrorKind::WatchUnavailable,
-                    "physical source insertion key collision")); }
-                pair.1 = pair.1.checked_add(1).ok_or_else(|| Error::new(
-                    ErrorKind::WatchUnavailable, "physical source multiplicity overflow"))?;
+                if pair.0 != *row {
+                    return Err(Error::new(
+                        ErrorKind::WatchUnavailable,
+                        "physical source insertion key collision",
+                    ));
+                }
+                pair.1 = pair.1.checked_add(1).ok_or_else(|| {
+                    Error::new(
+                        ErrorKind::WatchUnavailable,
+                        "physical source multiplicity overflow",
+                    )
+                })?;
             } else {
-                let pair = existing.as_mut().ok_or_else(|| Error::new(
-                    ErrorKind::WatchUnavailable, "physical source removal has no exact support"))?;
+                let pair = existing.as_mut().ok_or_else(|| {
+                    Error::new(
+                        ErrorKind::WatchUnavailable,
+                        "physical source removal has no exact support",
+                    )
+                })?;
                 if pair.0 != *row || pair.1 == 0 {
-                    return Err(Error::new(ErrorKind::WatchUnavailable,
-                        "physical source removal has mismatched support"));
+                    return Err(Error::new(
+                        ErrorKind::WatchUnavailable,
+                        "physical source removal has mismatched support",
+                    ));
                 }
                 pair.1 -= 1;
-                if pair.1 == 0 { *existing = None; }
+                if pair.1 == 0 {
+                    *existing = None;
+                }
             }
             Ok(())
         })
@@ -471,8 +522,12 @@ impl NativeBinaryClass947 {
     fn visible(&self, law: NativeBinaryLaw947) -> usize {
         match law {
             NativeBinaryLaw947::BagDifference => self.left_count.saturating_sub(self.right_count),
-            NativeBinaryLaw947::SetDifference => usize::from(self.left_count > 0 && self.right_count == 0),
-            NativeBinaryLaw947::SetUnion => usize::from(self.left_count > 0 || self.right_count > 0),
+            NativeBinaryLaw947::SetDifference => {
+                usize::from(self.left_count > 0 && self.right_count == 0)
+            }
+            NativeBinaryLaw947::SetUnion => {
+                usize::from(self.left_count > 0 || self.right_count > 0)
+            }
         }
     }
 }
@@ -559,15 +614,15 @@ struct NativeWatchOverlay946<K, T> {
 }
 
 impl<K, T> Default for NativeWatchOverlay946<K, T> {
-    fn default() -> Self { Self { changes: BTreeMap::new() } }
+    fn default() -> Self {
+        Self {
+            changes: BTreeMap::new(),
+        }
+    }
 }
 
 impl<K: Ord + Clone, T: Clone> NativeWatchOverlay946<K, T> {
-    fn get<'a>(
-        &'a self,
-        base: &'a BTreeMap<K, T>,
-        key: &K,
-    ) -> Option<&'a T> {
+    fn get<'a>(&'a self, base: &'a BTreeMap<K, T>, key: &K) -> Option<&'a T> {
         match self.changes.get(key) {
             Some(value) => value.as_ref(),
             None => base.get(key),
@@ -580,14 +635,20 @@ impl<K: Ord + Clone, T: Clone> NativeWatchOverlay946<K, T> {
         key: K,
         action: impl FnOnce(&mut Option<T>) -> Result<()>,
     ) -> Result<()> {
-        let slot = self.changes.entry(key.clone()).or_insert_with(|| base.get(&key).cloned());
+        let slot = self
+            .changes
+            .entry(key.clone())
+            .or_insert_with(|| base.get(&key).cloned());
         action(slot)
     }
 
     fn commit(self, base: &mut BTreeMap<K, T>) {
         for (key, value) in self.changes {
-            if let Some(value) = value { base.insert(key, value); }
-            else { base.remove(&key); }
+            if let Some(value) = value {
+                base.insert(key, value);
+            } else {
+                base.remove(&key);
+            }
         }
     }
 }
@@ -639,23 +700,29 @@ impl NativePendingIndexed946 {
         let key = NativeQueryWatch529::canonical_row_key945(equalities, &row)?;
         let (opposite, own) = if inserting {
             (&mut self.removed, &mut self.inserted)
-        } else { (&mut self.inserted, &mut self.removed) };
+        } else {
+            (&mut self.inserted, &mut self.removed)
+        };
         if let Some(rows) = opposite.get_mut(&key) {
             if rows.pop_front().is_some() {
-                if rows.is_empty() { opposite.remove(&key); }
+                if rows.is_empty() {
+                    opposite.remove(&key);
+                }
                 return Ok(());
             }
         }
-        self.sequence = self.sequence.checked_add(1).ok_or_else(|| Error::new(
-            ErrorKind::WatchUnavailable, "indexed Watch event sequence overflow"))?;
+        self.sequence = self.sequence.checked_add(1).ok_or_else(|| {
+            Error::new(
+                ErrorKind::WatchUnavailable,
+                "indexed Watch event sequence overflow",
+            )
+        })?;
         own.entry(key).or_default().push_back((self.sequence, row));
         Ok(())
     }
 
     fn finish(self) -> (Vec<Row>, Vec<Row>) {
-        fn rows(
-            keyed: BTreeMap<NativeWatchCanonicalKey946, VecDeque<(usize, Row)>>,
-        ) -> Vec<Row> {
+        fn rows(keyed: BTreeMap<NativeWatchCanonicalKey946, VecDeque<(usize, Row)>>) -> Vec<Row> {
             let mut ordered = keyed.into_values().flatten().collect::<Vec<_>>();
             ordered.sort_unstable_by_key(|(sequence, _)| *sequence);
             ordered.into_iter().map(|(_, row)| row).collect()
@@ -698,10 +765,16 @@ impl NativeQueryWatch529 {
         let registry = context.native_watch_registry529();
         let mut post_join_operations949 = Vec::new();
         let root_expression = match Self::compile_chain949(
-            &query.inner, semantic_context, registry, &mut post_join_operations949, true,
+            &query.inner,
+            semantic_context,
+            registry,
+            &mut post_join_operations949,
+            true,
         ) {
-            Ok(base @ (kernel_query::RelExpr::JoinEq { .. }
-                | kernel_query::RelExpr::AntiJoin { .. })) => base,
+            Ok(
+                base @ (kernel_query::RelExpr::JoinEq { .. }
+                | kernel_query::RelExpr::AntiJoin { .. }),
+            ) => base,
             _ => {
                 post_join_operations949.clear();
                 &query.inner
@@ -709,60 +782,126 @@ impl NativeQueryWatch529 {
         };
         let mut operations = Vec::new();
         let (relation, branch944) = match root_expression {
-            kernel_query::RelExpr::JoinEq { left, right, left_column, right_column, equivalence } => {
-                let left_relation = Self::compile(left, semantic_context, registry, &mut operations)?;
+            kernel_query::RelExpr::JoinEq {
+                left,
+                right,
+                left_column,
+                right_column,
+                equivalence,
+            } => {
+                let left_relation =
+                    Self::compile(left, semantic_context, registry, &mut operations)?;
                 let mut right_ops = Vec::new();
-                let right_relation = Self::compile(right, semantic_context, registry, &mut right_ops)?;
-                (left_relation, NativeWatchBranch944::Join948 {
-                    right_relation, operations: right_ops, left_column: *left_column,
-                    right_column: *right_column, equivalence: *equivalence, law: NativeJoinLaw948::MatchedPairs,
-                })
+                let right_relation =
+                    Self::compile(right, semantic_context, registry, &mut right_ops)?;
+                (
+                    left_relation,
+                    NativeWatchBranch944::Join948 {
+                        right_relation,
+                        operations: right_ops,
+                        left_column: *left_column,
+                        right_column: *right_column,
+                        equivalence: *equivalence,
+                        law: NativeJoinLaw948::MatchedPairs,
+                    },
+                )
             }
-            kernel_query::RelExpr::AntiJoin { left, right, left_column, right_column, equivalence } => {
-                let left_relation = Self::compile(left, semantic_context, registry, &mut operations)?;
+            kernel_query::RelExpr::AntiJoin {
+                left,
+                right,
+                left_column,
+                right_column,
+                equivalence,
+            } => {
+                let left_relation =
+                    Self::compile(left, semantic_context, registry, &mut operations)?;
                 let mut right_ops = Vec::new();
-                let right_relation = Self::compile(right, semantic_context, registry, &mut right_ops)?;
-                (left_relation, NativeWatchBranch944::Join948 {
-                    right_relation, operations: right_ops, left_column: *left_column,
-                    right_column: *right_column, equivalence: *equivalence, law: NativeJoinLaw948::UnmatchedLeft,
-                })
+                let right_relation =
+                    Self::compile(right, semantic_context, registry, &mut right_ops)?;
+                (
+                    left_relation,
+                    NativeWatchBranch944::Join948 {
+                        right_relation,
+                        operations: right_ops,
+                        left_column: *left_column,
+                        right_column: *right_column,
+                        equivalence: *equivalence,
+                        law: NativeJoinLaw948::UnmatchedLeft,
+                    },
+                )
             }
             kernel_query::RelExpr::Union { left, right } => {
-                let left_relation = Self::compile(left, semantic_context, registry, &mut operations)?;
+                let left_relation =
+                    Self::compile(left, semantic_context, registry, &mut operations)?;
                 let mut right_ops = Vec::new();
-                let right_relation = Self::compile(right, semantic_context, registry, &mut right_ops)?;
-                (left_relation, NativeWatchBranch944::Union {
-                    right_relation, operations: right_ops,
-                })
+                let right_relation =
+                    Self::compile(right, semantic_context, registry, &mut right_ops)?;
+                (
+                    left_relation,
+                    NativeWatchBranch944::Union {
+                        right_relation,
+                        operations: right_ops,
+                    },
+                )
             }
             kernel_query::RelExpr::Difference { left, right } => {
-                let left_relation = Self::compile(left, semantic_context, registry, &mut operations)?;
+                let left_relation =
+                    Self::compile(left, semantic_context, registry, &mut operations)?;
                 let mut right_ops = Vec::new();
-                let right_relation = Self::compile(right, semantic_context, registry, &mut right_ops)?;
+                let right_relation =
+                    Self::compile(right, semantic_context, registry, &mut right_ops)?;
                 let certified_subset = matches!(left.as_ref(), kernel_query::RelExpr::Scan(_))
                     && left_relation == right_relation
-                    && matches!(semantic_context.schema.relation(left_relation.into()).map(|r| &r.semantics),
-                        Some(kernel_schema::RelationSemantics::Bag { .. }))
-                    && right_ops.iter().all(|op| !matches!(op, NativeWatchOperation529::Project { .. }));
+                    && matches!(
+                        semantic_context
+                            .schema
+                            .relation(left_relation.into())
+                            .map(|r| &r.semantics),
+                        Some(kernel_schema::RelationSemantics::Bag { .. })
+                    )
+                    && right_ops
+                        .iter()
+                        .all(|op| !matches!(op, NativeWatchOperation529::Project { .. }));
                 if certified_subset {
-                    (left_relation, NativeWatchBranch944::DifferenceSubset { right_filters: right_ops })
+                    (
+                        left_relation,
+                        NativeWatchBranch944::DifferenceSubset {
+                            right_filters: right_ops,
+                        },
+                    )
                 } else {
-                    (left_relation, NativeWatchBranch944::DifferenceIndexed947 {
-                        right_relation, operations: right_ops,
-                    })
+                    (
+                        left_relation,
+                        NativeWatchBranch944::DifferenceIndexed947 {
+                            right_relation,
+                            operations: right_ops,
+                        },
+                    )
                 }
             }
-            kernel_query::RelExpr::Group { input, group_columns, group_equivalences, .. } => {
+            kernel_query::RelExpr::Group {
+                input,
+                group_columns,
+                group_equivalences,
+                ..
+            } => {
                 if group_columns.len() != group_equivalences.len() {
-                    return Err(Error::new(ErrorKind::WatchUnavailable,
-                        "native grouped Watch requires complete group equivalences"));
+                    return Err(Error::new(
+                        ErrorKind::WatchUnavailable,
+                        "native grouped Watch requires complete group equivalences",
+                    ));
                 }
                 let relation = Self::compile(input, semantic_context, registry, &mut operations)?;
                 (relation, NativeWatchBranch944::GroupAggregate945)
             }
-            kernel_query::RelExpr::Distinct { input, .. } if distinct_operator947 =>
-                (Self::compile(input, semantic_context, registry, &mut operations)?, NativeWatchBranch944::Single),
-            other => (Self::compile(other, semantic_context, registry, &mut operations)?, NativeWatchBranch944::Single),
+            kernel_query::RelExpr::Distinct { input, .. } if distinct_operator947 => (
+                Self::compile(input, semantic_context, registry, &mut operations)?,
+                NativeWatchBranch944::Single,
+            ),
+            other => (
+                Self::compile(other, semantic_context, registry, &mut operations)?,
+                NativeWatchBranch944::Single,
+            ),
         };
         let source_definition = context
             .native_watch_semantics529()?
@@ -775,57 +914,105 @@ impl NativeQueryWatch529 {
                 )
             })?;
         if let NativeWatchBranch944::Union { right_relation, .. }
-            | NativeWatchBranch944::DifferenceIndexed947 { right_relation, .. }
-            | NativeWatchBranch944::Join948 { right_relation, .. } = &branch944 {
+        | NativeWatchBranch944::DifferenceIndexed947 { right_relation, .. }
+        | NativeWatchBranch944::Join948 { right_relation, .. } = &branch944
+        {
             let right_schema = semantic_context.schema.relation((*right_relation).into()).ok_or_else(|| {
                 Error::new(ErrorKind::WatchUnavailable,
                     "native union watch right source relation is missing from the pinned schema")
             })?;
-            let both_bag = matches!(source_definition.semantics, kernel_schema::RelationSemantics::Bag { .. })
-                && matches!(right_schema.semantics, kernel_schema::RelationSemantics::Bag { .. });
-            let both_set = matches!(source_definition.semantics, kernel_schema::RelationSemantics::Set { .. })
-                && matches!(right_schema.semantics, kernel_schema::RelationSemantics::Set { .. });
-            if !matches!(branch944, NativeWatchBranch944::Join948 { .. }) && !both_bag && !both_set {
-                return Err(Error::new(ErrorKind::WatchUnavailable,
-                    "native binary set/difference watch requires matching bag or set sources"));
+            let both_bag = matches!(
+                source_definition.semantics,
+                kernel_schema::RelationSemantics::Bag { .. }
+            ) && matches!(
+                right_schema.semantics,
+                kernel_schema::RelationSemantics::Bag { .. }
+            );
+            let both_set = matches!(
+                source_definition.semantics,
+                kernel_schema::RelationSemantics::Set { .. }
+            ) && matches!(
+                right_schema.semantics,
+                kernel_schema::RelationSemantics::Set { .. }
+            );
+            if !matches!(branch944, NativeWatchBranch944::Join948 { .. }) && !both_bag && !both_set
+            {
+                return Err(Error::new(
+                    ErrorKind::WatchUnavailable,
+                    "native binary set/difference watch requires matching bag or set sources",
+                ));
             }
         }
-        if let NativeWatchBranch944::Join948 { right_relation, operations: right_ops, .. } = &branch944 {
-            let right = semantic_context.schema.relation((*right_relation).into()).ok_or_else(||
-                Error::new(ErrorKind::WatchUnavailable, "missing native join right relation"))?;
+        if let NativeWatchBranch944::Join948 {
+            right_relation,
+            operations: right_ops,
+            ..
+        } = &branch944
+        {
+            let right = semantic_context
+                .schema
+                .relation((*right_relation).into())
+                .ok_or_else(|| {
+                    Error::new(
+                        ErrorKind::WatchUnavailable,
+                        "missing native join right relation",
+                    )
+                })?;
             // Filters preserve the uniqueness of a Set source Γ-class. Projection
             // can merge different classes, so it needs a separate canonical
             // support index and remains unsupported for Set-side joins.
-            if (matches!(source_definition.semantics, kernel_schema::RelationSemantics::Set { .. })
-                && operations.iter().any(|op| matches!(op, NativeWatchOperation529::Project { .. })))
-                || (matches!(right.semantics, kernel_schema::RelationSemantics::Set { .. })
-                    && right_ops.iter().any(|op| matches!(op, NativeWatchOperation529::Project { .. }))) {
-                return Err(Error::new(ErrorKind::WatchUnavailable,
-                    "native Set-side join requires an injective source transform"));
+            if (matches!(
+                source_definition.semantics,
+                kernel_schema::RelationSemantics::Set { .. }
+            ) && operations
+                .iter()
+                .any(|op| matches!(op, NativeWatchOperation529::Project { .. })))
+                || (matches!(
+                    right.semantics,
+                    kernel_schema::RelationSemantics::Set { .. }
+                ) && right_ops
+                    .iter()
+                    .any(|op| matches!(op, NativeWatchOperation529::Project { .. })))
+            {
+                return Err(Error::new(
+                    ErrorKind::WatchUnavailable,
+                    "native Set-side join requires an injective source transform",
+                ));
             }
         }
         let initial = context.execute_prepared(&prepared)?;
         let indexed_set_source947 = matches!(branch944, NativeWatchBranch944::Single)
-            && (distinct_operator947 || matches!(source_definition.semantics,
-                kernel_schema::RelationSemantics::Set { .. }));
+            && (distinct_operator947
+                || matches!(
+                    source_definition.semantics,
+                    kernel_schema::RelationSemantics::Set { .. }
+                ));
         let set_equalities947 =
             match &initial {
                 RelationResult::Bag(_)
                     if matches!(branch944, NativeWatchBranch944::Join948 { .. })
-                        || matches!(source_definition.semantics,
-                            kernel_schema::RelationSemantics::Bag { .. }) =>
+                        || matches!(
+                            source_definition.semantics,
+                            kernel_schema::RelationSemantics::Bag { .. }
+                        ) =>
                 {
                     None
                 }
-                RelationResult::Set { .. } if matches!(branch944,
-                    NativeWatchBranch944::GroupAggregate945 | NativeWatchBranch944::DifferenceIndexed947 { .. }
-                    | NativeWatchBranch944::Union { .. } | NativeWatchBranch944::Join948 { .. }) => {
+                RelationResult::Set { .. }
+                    if matches!(
+                        branch944,
+                        NativeWatchBranch944::GroupAggregate945
+                            | NativeWatchBranch944::DifferenceIndexed947 { .. }
+                            | NativeWatchBranch944::Union { .. }
+                            | NativeWatchBranch944::Join948 { .. }
+                    ) =>
+                {
                     None
                 }
                 RelationResult::Set {
-                    column_equivalences, ..
-                } if indexed_set_source947 =>
-                {
+                    column_equivalences,
+                    ..
+                } if indexed_set_source947 => {
                     let bound =
                         column_equivalences
                             .iter()
@@ -846,30 +1033,64 @@ impl NativeQueryWatch529 {
                 }
             };
         let binary_state947 = match &branch944 {
-            NativeWatchBranch944::DifferenceIndexed947 { right_relation, operations: right_operations }
-            | NativeWatchBranch944::Union { right_relation, operations: right_operations }
-                if !matches!(&branch944, NativeWatchBranch944::Union { .. })
-                    || matches!(&initial, RelationResult::Set { .. }) => {
-                let result_semantics = query.inner.typecheck(semantic_context, registry).map_err(|error|
-                    Error::new(ErrorKind::WatchUnavailable,
-                        format!("native binary operator typecheck failed: {error:?}")))?.semantics;
+            NativeWatchBranch944::DifferenceIndexed947 {
+                right_relation,
+                operations: right_operations,
+            }
+            | NativeWatchBranch944::Union {
+                right_relation,
+                operations: right_operations,
+            } if !matches!(&branch944, NativeWatchBranch944::Union { .. })
+                || matches!(&initial, RelationResult::Set { .. }) =>
+            {
+                let result_semantics = query
+                    .inner
+                    .typecheck(semantic_context, registry)
+                    .map_err(|error| {
+                        Error::new(
+                            ErrorKind::WatchUnavailable,
+                            format!("native binary operator typecheck failed: {error:?}"),
+                        )
+                    })?
+                    .semantics;
                 let (column_equivalences, law) = match (&branch944, &result_semantics) {
-                    (NativeWatchBranch944::DifferenceIndexed947 { .. },
-                        kernel_schema::RelationSemantics::Bag { column_equivalences }) =>
-                            (column_equivalences, NativeBinaryLaw947::BagDifference),
-                    (NativeWatchBranch944::DifferenceIndexed947 { .. },
-                        kernel_schema::RelationSemantics::Set { column_equivalences }) =>
-                            (column_equivalences, NativeBinaryLaw947::SetDifference),
-                    (NativeWatchBranch944::Union { .. },
-                        kernel_schema::RelationSemantics::Set { column_equivalences }) =>
-                            (column_equivalences, NativeBinaryLaw947::SetUnion),
-                    _ => return Err(Error::new(ErrorKind::WatchUnavailable,
-                        "binary watch has unsupported source/result semantics")),
+                    (
+                        NativeWatchBranch944::DifferenceIndexed947 { .. },
+                        kernel_schema::RelationSemantics::Bag {
+                            column_equivalences,
+                        },
+                    ) => (column_equivalences, NativeBinaryLaw947::BagDifference),
+                    (
+                        NativeWatchBranch944::DifferenceIndexed947 { .. },
+                        kernel_schema::RelationSemantics::Set {
+                            column_equivalences,
+                        },
+                    ) => (column_equivalences, NativeBinaryLaw947::SetDifference),
+                    (
+                        NativeWatchBranch944::Union { .. },
+                        kernel_schema::RelationSemantics::Set {
+                            column_equivalences,
+                        },
+                    ) => (column_equivalences, NativeBinaryLaw947::SetUnion),
+                    _ => {
+                        return Err(Error::new(
+                            ErrorKind::WatchUnavailable,
+                            "binary watch has unsupported source/result semantics",
+                        ));
+                    }
                 };
-                let equalities = column_equivalences.iter().map(|id| registry
-                    .compile_equivalence(semantic_context, *id)
-                    .map_err(|error| Error::new(ErrorKind::WatchUnavailable,
-                        format!("binary watch output equality unavailable: {error:?}"))))
+                let equalities = column_equivalences
+                    .iter()
+                    .map(|id| {
+                        registry
+                            .compile_equivalence(semantic_context, *id)
+                            .map_err(|error| {
+                                Error::new(
+                                    ErrorKind::WatchUnavailable,
+                                    format!("binary watch output equality unavailable: {error:?}"),
+                                )
+                            })
+                    })
                     .collect::<Result<Vec<_>>>()?;
                 let mut state = NativeBinaryState947 {
                     left: Self::source_physical946(semantic_context, registry, relation)?,
@@ -886,35 +1107,66 @@ impl NativeQueryWatch529 {
                 })?;
                 let expected = Self::binary_visible947(&state, &operations, right_operations)?;
                 if !Self::bag_rows_equivalent945(&state.equalities, &expected, initial.rows())? {
-                    return Err(Error::new(ErrorKind::WatchUnavailable,
-                        "native binary operator initial indexed supports disagree with source query"));
+                    return Err(Error::new(
+                        ErrorKind::WatchUnavailable,
+                        "native binary operator initial indexed supports disagree with source query",
+                    ));
                 }
                 Some(state)
             }
             _ => None,
         };
         let join_state948 = if let NativeWatchBranch944::Join948 {
-            right_relation, operations: right_operations, left_column,
-            right_column, equivalence, law,
-        } = &branch944 {
-            let result_type = root_expression.typecheck(semantic_context, registry).map_err(|error|
-                Error::new(ErrorKind::WatchUnavailable,
-                    format!("native join output typecheck failed: {error:?}")))?;
+            right_relation,
+            operations: right_operations,
+            left_column,
+            right_column,
+            equivalence,
+            law,
+        } = &branch944
+        {
+            let result_type = root_expression
+                .typecheck(semantic_context, registry)
+                .map_err(|error| {
+                    Error::new(
+                        ErrorKind::WatchUnavailable,
+                        format!("native join output typecheck failed: {error:?}"),
+                    )
+                })?;
             let column_equivalences = match result_type.semantics {
-                kernel_schema::RelationSemantics::Bag { column_equivalences }
-                | kernel_schema::RelationSemantics::Set { column_equivalences } => column_equivalences,
+                kernel_schema::RelationSemantics::Bag {
+                    column_equivalences,
+                }
+                | kernel_schema::RelationSemantics::Set {
+                    column_equivalences,
+                } => column_equivalences,
             };
-            let equalities = column_equivalences.iter().map(|id| registry
-                .compile_equivalence(semantic_context, *id)
-                .map_err(|error| Error::new(ErrorKind::WatchUnavailable,
-                    format!("native join output equivalence unavailable: {error:?}"))))
+            let equalities = column_equivalences
+                .iter()
+                .map(|id| {
+                    registry
+                        .compile_equivalence(semantic_context, *id)
+                        .map_err(|error| {
+                            Error::new(
+                                ErrorKind::WatchUnavailable,
+                                format!("native join output equivalence unavailable: {error:?}"),
+                            )
+                        })
+                })
                 .collect::<Result<Vec<_>>>()?;
             let mut state = NativeJoinState948 {
-                left: BTreeMap::new(), right: BTreeMap::new(),
-                left_column: *left_column, right_column: *right_column,
-                equivalence: registry.compile_equivalence(semantic_context, *equivalence)
-                    .map_err(|error| Error::new(ErrorKind::WatchUnavailable,
-                        format!("native join equality unavailable: {error:?}")))?,
+                left: BTreeMap::new(),
+                right: BTreeMap::new(),
+                left_column: *left_column,
+                right_column: *right_column,
+                equivalence: registry
+                    .compile_equivalence(semantic_context, *equivalence)
+                    .map_err(|error| {
+                        Error::new(
+                            ErrorKind::WatchUnavailable,
+                            format!("native join equality unavailable: {error:?}"),
+                        )
+                    })?,
                 result_equalities: equalities,
                 law: *law,
             };
@@ -931,72 +1183,157 @@ impl NativeQueryWatch529 {
                 Ok(())
             })?;
             let expected = Self::join_visible948(&state)?;
-            let expected = expected.into_iter()
+            let expected = expected
+                .into_iter()
                 .map(|row| Self::project_row(row, &post_join_operations949))
-                .collect::<Result<Vec<_>>>()?.into_iter().flatten().collect::<Vec<_>>();
-            let output_type = query.inner.typecheck(semantic_context, registry).map_err(|error|
-                Error::new(ErrorKind::WatchUnavailable,
-                    format!("native transformed join output typecheck failed: {error:?}")))?;
+                .collect::<Result<Vec<_>>>()?
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>();
+            let output_type =
+                query
+                    .inner
+                    .typecheck(semantic_context, registry)
+                    .map_err(|error| {
+                        Error::new(
+                            ErrorKind::WatchUnavailable,
+                            format!("native transformed join output typecheck failed: {error:?}"),
+                        )
+                    })?;
             let output_columns = match output_type.semantics {
-                kernel_schema::RelationSemantics::Bag { column_equivalences } => column_equivalences,
-                kernel_schema::RelationSemantics::Set { column_equivalences } => {
-                    if post_join_operations949.iter().any(|op|
-                        matches!(op, NativeWatchOperation529::Project { .. })) {
-                        return Err(Error::new(ErrorKind::WatchUnavailable,
-                            "outer Set join projection requires a canonical result support index"));
+                kernel_schema::RelationSemantics::Bag {
+                    column_equivalences,
+                } => column_equivalences,
+                kernel_schema::RelationSemantics::Set {
+                    column_equivalences,
+                } => {
+                    if post_join_operations949
+                        .iter()
+                        .any(|op| matches!(op, NativeWatchOperation529::Project { .. }))
+                    {
+                        return Err(Error::new(
+                            ErrorKind::WatchUnavailable,
+                            "outer Set join projection requires a canonical result support index",
+                        ));
                     }
                     column_equivalences
                 }
             };
-            let output_equalities = output_columns.iter().map(|id| registry
-                .compile_equivalence(semantic_context, *id)
-                .map_err(|error| Error::new(ErrorKind::WatchUnavailable,
-                    format!("transformed join output equality unavailable: {error:?}"))))
+            let output_equalities = output_columns
+                .iter()
+                .map(|id| {
+                    registry
+                        .compile_equivalence(semantic_context, *id)
+                        .map_err(|error| {
+                            Error::new(
+                                ErrorKind::WatchUnavailable,
+                                format!("transformed join output equality unavailable: {error:?}"),
+                            )
+                        })
+                })
                 .collect::<Result<Vec<_>>>()?;
             if !Self::bag_rows_equivalent945(&output_equalities, &expected, initial.rows())? {
-                return Err(Error::new(ErrorKind::WatchUnavailable,
-                    "native join initial indexed supports disagree with source query"));
+                return Err(Error::new(
+                    ErrorKind::WatchUnavailable,
+                    "native join initial indexed supports disagree with source query",
+                ));
             }
             Some(state)
-        } else { None };
-        let join_output949 = if join_state948.is_some() && !post_join_operations949.is_empty() {
-            let output_type = query.inner.typecheck(semantic_context, registry).map_err(|error|
-                Error::new(ErrorKind::WatchUnavailable,
-                    format!("transformed join output schema unavailable: {error:?}")))?;
-            let column_equivalences = match output_type.semantics {
-                kernel_schema::RelationSemantics::Bag { column_equivalences }
-                | kernel_schema::RelationSemantics::Set { column_equivalences } => column_equivalences,
-            };
-            let equalities = column_equivalences.iter().map(|id| registry
+        } else {
+            None
+        };
+        let join_output949 =
+            if join_state948.is_some() && !post_join_operations949.is_empty() {
+                let output_type =
+                    query
+                        .inner
+                        .typecheck(semantic_context, registry)
+                        .map_err(|error| {
+                            Error::new(
+                                ErrorKind::WatchUnavailable,
+                                format!("transformed join output schema unavailable: {error:?}"),
+                            )
+                        })?;
+                let column_equivalences = match output_type.semantics {
+                    kernel_schema::RelationSemantics::Bag {
+                        column_equivalences,
+                    }
+                    | kernel_schema::RelationSemantics::Set {
+                        column_equivalences,
+                    } => column_equivalences,
+                };
+                let equalities =
+                    column_equivalences
+                        .iter()
+                        .map(|id| {
+                            registry
                 .compile_equivalence(semantic_context, *id)
                 .map_err(|error| Error::new(ErrorKind::WatchUnavailable,
-                    format!("transformed join output equality unavailable: {error:?}"))))
-                .collect::<Result<Vec<_>>>()?;
-            Some(NativeJoinOutput949 { transforms: post_join_operations949, equalities })
-        } else { None };
+                    format!("transformed join output equality unavailable: {error:?}")))
+                        })
+                        .collect::<Result<Vec<_>>>()?;
+                Some(NativeJoinOutput949 {
+                    transforms: post_join_operations949,
+                    equalities,
+                })
+            } else {
+                None
+            };
         let group_count945 = if matches!(branch944, NativeWatchBranch944::GroupAggregate945) {
-            let kernel_query::RelExpr::Group { group_columns, group_equivalences, aggregate, .. } = &query.inner else {
+            let kernel_query::RelExpr::Group {
+                group_columns,
+                group_equivalences,
+                aggregate,
+                ..
+            } = &query.inner
+            else {
                 unreachable!();
             };
-            let group_equalities = group_equivalences.iter().map(|id| registry
-                .compile_equivalence(semantic_context, *id)
-                .map_err(|error| Error::new(ErrorKind::WatchUnavailable,
-                    format!("group watch equivalence unavailable: {error:?}"))))
+            let group_equalities = group_equivalences
+                .iter()
+                .map(|id| {
+                    registry
+                        .compile_equivalence(semantic_context, *id)
+                        .map_err(|error| {
+                            Error::new(
+                                ErrorKind::WatchUnavailable,
+                                format!("group watch equivalence unavailable: {error:?}"),
+                            )
+                        })
+                })
                 .collect::<Result<Vec<_>>>()?;
-            let RelationResult::Set { column_equivalences, .. } = &initial else { unreachable!() };
-            let result_equalities = column_equivalences.iter().map(|id| registry
-                .compile_equivalence(semantic_context, (*id).into())
-                .map_err(|error| Error::new(ErrorKind::WatchUnavailable,
-                    format!("group result equivalence unavailable: {error:?}"))))
+            let RelationResult::Set {
+                column_equivalences,
+                ..
+            } = &initial
+            else {
+                unreachable!()
+            };
+            let result_equalities = column_equivalences
+                .iter()
+                .map(|id| {
+                    registry
+                        .compile_equivalence(semantic_context, (*id).into())
+                        .map_err(|error| {
+                            Error::new(
+                                ErrorKind::WatchUnavailable,
+                                format!("group result equivalence unavailable: {error:?}"),
+                            )
+                        })
+                })
                 .collect::<Result<Vec<_>>>()?;
             let mut state = NativeGroupCountState945 {
                 source: Self::source_physical946(semantic_context, registry, relation)?,
                 group_columns: group_columns.clone(),
-                group_equalities, result_equalities,
+                group_equalities,
+                result_equalities,
                 aggregate: match aggregate {
                     kernel_query::AggregateSpec::Count { .. } => NativeGroupAggregateKind945::Count,
-                    kernel_query::AggregateSpec::ExactF64Sum { value_column, .. } =>
-                        NativeGroupAggregateKind945::ExactF64Sum { value_column: *value_column },
+                    kernel_query::AggregateSpec::ExactF64Sum { value_column, .. } => {
+                        NativeGroupAggregateKind945::ExactF64Sum {
+                            value_column: *value_column,
+                        }
+                    }
                 },
                 groups: BTreeMap::new(),
             };
@@ -1005,14 +1342,22 @@ impl NativeQueryWatch529 {
             })?;
             let expected = Self::group_visible945(&state, &operations)?;
             if !Self::bag_rows_equivalent945(&state.result_equalities, &expected, initial.rows())? {
-                return Err(Error::new(ErrorKind::WatchUnavailable,
-                    "native group initial indexed supports disagree with source query"));
+                return Err(Error::new(
+                    ErrorKind::WatchUnavailable,
+                    "native group initial indexed supports disagree with source query",
+                ));
             }
             Some(state)
-        } else { None };
+        } else {
+            None
+        };
         let set_supports947 = if indexed_set_source947 {
-            let equivalences = set_equalities947.as_ref().ok_or_else(|| Error::new(
-                ErrorKind::InvariantViolation, "distinct watch lacks certified column semantics"))?;
+            let equivalences = set_equalities947.as_ref().ok_or_else(|| {
+                Error::new(
+                    ErrorKind::InvariantViolation,
+                    "distinct watch lacks certified column semantics",
+                )
+            })?;
             // An untransformed Scan uses eval_scan: one returned row per
             // source physical occurrence, in FIFO order. The same pinned epoch
             // cannot acquire extra supports between the query and bootstrap.
@@ -1023,9 +1368,20 @@ impl NativeQueryWatch529 {
             let mut supports = BTreeMap::new();
             for (ordinal, row) in initial.rows().iter().enumerate() {
                 let key = Self::canonical_row_key945(equivalences, row)?;
-                if supports.insert(key, (SetWatchRepresentative1081::Initial(ordinal), usize::from(direct_scan1080))).is_some() {
-                    return Err(Error::new(ErrorKind::WatchUnavailable,
-                        "distinct initial result has duplicate canonical representatives"));
+                if supports
+                    .insert(
+                        key,
+                        (
+                            SetWatchRepresentative1081::Initial(ordinal),
+                            usize::from(direct_scan1080),
+                        ),
+                    )
+                    .is_some()
+                {
+                    return Err(Error::new(
+                        ErrorKind::WatchUnavailable,
+                        "distinct initial result has duplicate canonical representatives",
+                    ));
                 }
             }
             if !direct_scan1080 {
@@ -1034,20 +1390,31 @@ impl NativeQueryWatch529 {
                         return Ok(());
                     };
                     let key = Self::canonical_row_key945(equivalences, &projected)?;
-                    let support = supports.get_mut(&key).ok_or_else(|| Error::new(
-                        ErrorKind::WatchUnavailable,
-                        "indexed Set initial source class absent from query result"))?;
-                    support.1 = support.1.checked_add(1).ok_or_else(|| Error::new(
-                        ErrorKind::WatchUnavailable, "indexed Set initial multiplicity overflow"))?;
+                    let support = supports.get_mut(&key).ok_or_else(|| {
+                        Error::new(
+                            ErrorKind::WatchUnavailable,
+                            "indexed Set initial source class absent from query result",
+                        )
+                    })?;
+                    support.1 = support.1.checked_add(1).ok_or_else(|| {
+                        Error::new(
+                            ErrorKind::WatchUnavailable,
+                            "indexed Set initial multiplicity overflow",
+                        )
+                    })?;
                     Ok(())
                 })?;
             }
             if supports.values().any(|(_, count)| *count == 0) {
-                return Err(Error::new(ErrorKind::WatchUnavailable,
-                    "distinct initial result includes an absent physical class"));
+                return Err(Error::new(
+                    ErrorKind::WatchUnavailable,
+                    "distinct initial result includes an absent physical class",
+                ));
             }
             Some(supports)
-        } else { None };
+        } else {
+            None
+        };
         let right_relation = match &branch944 {
             NativeWatchBranch944::Union { right_relation, .. }
             | NativeWatchBranch944::DifferenceIndexed947 { right_relation, .. }
@@ -1095,8 +1462,10 @@ impl NativeQueryWatch529 {
     ) -> Result<crate::RelationId> {
         match Self::compile_chain949(expression, context, registry, operations, false)? {
             kernel_query::RelExpr::Scan(relation) => Ok(crate::RelationId::new(relation.raw())),
-            _ => Err(Error::new(ErrorKind::WatchUnavailable,
-                "native source branch must terminate at a source scan")),
+            _ => Err(Error::new(
+                ErrorKind::WatchUnavailable,
+                "native source branch must terminate at a source scan",
+            )),
         }
     }
 
@@ -1110,14 +1479,18 @@ impl NativeQueryWatch529 {
         match expression {
             kernel_query::RelExpr::Scan(_) => Ok(expression),
             kernel_query::RelExpr::JoinEq { .. } | kernel_query::RelExpr::AntiJoin { .. }
-                if allow_join => Ok(expression),
+                if allow_join =>
+            {
+                Ok(expression)
+            }
             kernel_query::RelExpr::FilterEqConst {
                 input,
                 column,
                 value,
                 equivalence,
             } => {
-                let relation = Self::compile_chain949(input, context, registry, operations, allow_join)?;
+                let relation =
+                    Self::compile_chain949(input, context, registry, operations, allow_join)?;
                 let bound = registry
                     .compile_equivalence(context, *equivalence)
                     .map_err(|err| {
@@ -1139,13 +1512,16 @@ impl NativeQueryWatch529 {
                 right_column,
                 equivalence,
             } => {
-                let relation = Self::compile_chain949(input, context, registry, operations, allow_join)?;
+                let relation =
+                    Self::compile_chain949(input, context, registry, operations, allow_join)?;
                 let bound = registry
                     .compile_equivalence(context, *equivalence)
-                    .map_err(|err| Error::new(
-                        ErrorKind::WatchUnavailable,
-                        format!("native column-watch equivalence cannot be compiled: {err:?}"),
-                    ))?;
+                    .map_err(|err| {
+                        Error::new(
+                            ErrorKind::WatchUnavailable,
+                            format!("native column-watch equivalence cannot be compiled: {err:?}"),
+                        )
+                    })?;
                 operations.push(NativeWatchOperation529::FilterEqColumns {
                     left_column: *left_column,
                     right_column: *right_column,
@@ -1160,13 +1536,16 @@ impl NativeQueryWatch529 {
                 ordering,
                 comparison,
             } => {
-                let relation = Self::compile_chain949(input, context, registry, operations, allow_join)?;
+                let relation =
+                    Self::compile_chain949(input, context, registry, operations, allow_join)?;
                 let bound = registry
                     .compile_ordering(context, *ordering)
-                    .map_err(|err| Error::new(
-                        ErrorKind::WatchUnavailable,
-                        format!("native watch ordering cannot be compiled: {err:?}"),
-                    ))?;
+                    .map_err(|err| {
+                        Error::new(
+                            ErrorKind::WatchUnavailable,
+                            format!("native watch ordering cannot be compiled: {err:?}"),
+                        )
+                    })?;
                 operations.push(NativeWatchOperation529::FilterOrderConst {
                     column: *column,
                     value: value.clone(),
@@ -1176,7 +1555,8 @@ impl NativeQueryWatch529 {
                 Ok(relation)
             }
             kernel_query::RelExpr::Project { input, columns } => {
-                let relation = Self::compile_chain949(input, context, registry, operations, allow_join)?;
+                let relation =
+                    Self::compile_chain949(input, context, registry, operations, allow_join)?;
                 operations.push(NativeWatchOperation529::Project {
                     columns: columns.clone(),
                 });
@@ -1220,20 +1600,26 @@ impl NativeQueryWatch529 {
                     right_column,
                     equivalence,
                 } => {
-                    let left = row.get(*left_column).ok_or_else(|| Error::new(
-                        ErrorKind::WatchUnavailable,
-                        "source-certified watch row has an invalid left filter column",
-                    ))?;
-                    let right = row.get(*right_column).ok_or_else(|| Error::new(
-                        ErrorKind::WatchUnavailable,
-                        "source-certified watch row has an invalid right filter column",
-                    ))?;
+                    let left = row.get(*left_column).ok_or_else(|| {
+                        Error::new(
+                            ErrorKind::WatchUnavailable,
+                            "source-certified watch row has an invalid left filter column",
+                        )
+                    })?;
+                    let right = row.get(*right_column).ok_or_else(|| {
+                        Error::new(
+                            ErrorKind::WatchUnavailable,
+                            "source-certified watch row has an invalid right filter column",
+                        )
+                    })?;
                     let matches = equivalence
                         .equivalent(&left.clone().into(), &right.clone().into())
-                        .map_err(|err| Error::new(
-                            ErrorKind::WatchUnavailable,
-                            format!("source-native column-watch equivalence failed: {err:?}"),
-                        ))?;
+                        .map_err(|err| {
+                            Error::new(
+                                ErrorKind::WatchUnavailable,
+                                format!("source-native column-watch equivalence failed: {err:?}"),
+                            )
+                        })?;
                     if !matches {
                         return Ok(None);
                     }
@@ -1244,16 +1630,20 @@ impl NativeQueryWatch529 {
                     ordering,
                     comparison,
                 } => {
-                    let item = row.get(*column).ok_or_else(|| Error::new(
-                        ErrorKind::WatchUnavailable,
-                        "source-certified watch row has an invalid order-filter column",
-                    ))?;
+                    let item = row.get(*column).ok_or_else(|| {
+                        Error::new(
+                            ErrorKind::WatchUnavailable,
+                            "source-certified watch row has an invalid order-filter column",
+                        )
+                    })?;
                     let order = ordering
                         .compare(&item.clone().into(), value)
-                        .map_err(|err| Error::new(
-                            ErrorKind::WatchUnavailable,
-                            format!("source-native watch ordering comparison failed: {err:?}"),
-                        ))?;
+                        .map_err(|err| {
+                            Error::new(
+                                ErrorKind::WatchUnavailable,
+                                format!("source-native watch ordering comparison failed: {err:?}"),
+                            )
+                        })?;
                     let matches = match comparison {
                         kernel_query::OrderComparison::Less => order.is_lt(),
                         kernel_query::OrderComparison::LessOrEqual => order.is_le(),
@@ -1286,8 +1676,9 @@ impl NativeQueryWatch529 {
         let mut rows = Vec::with_capacity(2);
         if source_relation == self.relation {
             let include = match &self.branch944 {
-                NativeWatchBranch944::DifferenceSubset { right_filters } =>
-                    Self::project_row(row.clone(), right_filters)?.is_none(),
+                NativeWatchBranch944::DifferenceSubset { right_filters } => {
+                    Self::project_row(row.clone(), right_filters)?.is_none()
+                }
                 _ => true,
             };
             if include {
@@ -1296,7 +1687,11 @@ impl NativeQueryWatch529 {
                 }
             }
         }
-        if let NativeWatchBranch944::Union { right_relation, operations } = &self.branch944 {
+        if let NativeWatchBranch944::Union {
+            right_relation,
+            operations,
+        } = &self.branch944
+        {
             if source_relation == *right_relation {
                 if let Some(projected) = Self::project_row(row, operations)? {
                     rows.push(projected);
@@ -1311,13 +1706,24 @@ impl NativeQueryWatch529 {
         row: &Row,
     ) -> Result<Vec<kernel_semantics::CanonicalEqKey>> {
         if row.len() != equivalences.len() {
-            return Err(Error::new(ErrorKind::WatchUnavailable,
-                "native watched row width differs from its certified equivalences"));
+            return Err(Error::new(
+                ErrorKind::WatchUnavailable,
+                "native watched row width differs from its certified equivalences",
+            ));
         }
-        equivalences.iter().zip(row).map(|(equivalence, value)| equivalence
-            .canonical_key(&value.clone().into())
-            .map_err(|error| Error::new(ErrorKind::WatchUnavailable,
-                format!("native watch canonical key failed: {error:?}"))))
+        equivalences
+            .iter()
+            .zip(row)
+            .map(|(equivalence, value)| {
+                equivalence
+                    .canonical_key(&value.clone().into())
+                    .map_err(|error| {
+                        Error::new(
+                            ErrorKind::WatchUnavailable,
+                            format!("native watch canonical key failed: {error:?}"),
+                        )
+                    })
+            })
             .collect()
     }
 
@@ -1326,14 +1732,24 @@ impl NativeQueryWatch529 {
         registry: &kernel_semantics::SemanticRegistry,
         relation: crate::RelationId,
     ) -> Result<NativePhysicalSupports946> {
-        let definition = semantics.schema.relation(relation.into()).ok_or_else(||
-            Error::new(ErrorKind::WatchUnavailable, "missing indexed Watch source relation"))?;
+        let definition = semantics.schema.relation(relation.into()).ok_or_else(|| {
+            Error::new(
+                ErrorKind::WatchUnavailable,
+                "missing indexed Watch source relation",
+            )
+        })?;
         let column_equivalences = match &definition.semantics {
-            kernel_schema::RelationSemantics::Bag { column_equivalences }
-            | kernel_schema::RelationSemantics::Set { column_equivalences } => column_equivalences,
+            kernel_schema::RelationSemantics::Bag {
+                column_equivalences,
+            }
+            | kernel_schema::RelationSemantics::Set {
+                column_equivalences,
+            } => column_equivalences,
         };
         let _ = (registry, column_equivalences);
-        Ok(NativePhysicalSupports946 { rows: BTreeMap::new() })
+        Ok(NativePhysicalSupports946 {
+            rows: BTreeMap::new(),
+        })
     }
 
     fn bootstrap_binary947(
@@ -1342,20 +1758,34 @@ impl NativeQueryWatch529 {
         row: Row,
         left: bool,
     ) -> Result<()> {
-        if left { state.left.bootstrap(row.clone())?; }
-        else { state.right.bootstrap(row.clone())?; }
-        let Some(projected) = Self::project_row(row, operations)? else { return Ok(()) };
-        let key = Self::canonical_row_key945(&state.equalities, &projected)?;
-        let class = state.classes.entry(key).or_insert_with(|| NativeBinaryClass947 {
-            left_count: 0, right_count: 0, representative: projected.clone(),
-        });
         if left {
-            if class.left_count == 0 { class.representative = projected; }
-            class.left_count = class.left_count.checked_add(1).ok_or_else(||
-                Error::new(ErrorKind::WatchUnavailable, "indexed left count overflow"))?;
+            state.left.bootstrap(row.clone())?;
         } else {
-            class.right_count = class.right_count.checked_add(1).ok_or_else(||
-                Error::new(ErrorKind::WatchUnavailable, "indexed right count overflow"))?;
+            state.right.bootstrap(row.clone())?;
+        }
+        let Some(projected) = Self::project_row(row, operations)? else {
+            return Ok(());
+        };
+        let key = Self::canonical_row_key945(&state.equalities, &projected)?;
+        let class = state
+            .classes
+            .entry(key)
+            .or_insert_with(|| NativeBinaryClass947 {
+                left_count: 0,
+                right_count: 0,
+                representative: projected.clone(),
+            });
+        if left {
+            if class.left_count == 0 {
+                class.representative = projected;
+            }
+            class.left_count = class.left_count.checked_add(1).ok_or_else(|| {
+                Error::new(ErrorKind::WatchUnavailable, "indexed left count overflow")
+            })?;
+        } else {
+            class.right_count = class.right_count.checked_add(1).ok_or_else(|| {
+                Error::new(ErrorKind::WatchUnavailable, "indexed right count overflow")
+            })?;
         }
         Ok(())
     }
@@ -1364,23 +1794,33 @@ impl NativeQueryWatch529 {
         state: &NativeGroupCountState945,
         row: &Row,
     ) -> Result<(NativeWatchCanonicalKey946, Row)> {
-        let key = state.group_columns.iter().map(|index| row.get(*index).cloned()
-            .ok_or_else(|| Error::new(ErrorKind::WatchUnavailable,
-                "indexed Watch group column is missing")))
+        let key = state
+            .group_columns
+            .iter()
+            .map(|index| {
+                row.get(*index).cloned().ok_or_else(|| {
+                    Error::new(
+                        ErrorKind::WatchUnavailable,
+                        "indexed Watch group column is missing",
+                    )
+                })
+            })
             .collect::<Result<Row>>()?;
-        Ok((Self::canonical_row_key945(&state.group_equalities, &key)?, key))
+        Ok((
+            Self::canonical_row_key945(&state.group_equalities, &key)?,
+            key,
+        ))
     }
 
-    fn group_value946(
-        aggregate: NativeGroupAggregateKind945,
-        row: &Row,
-    ) -> Result<Option<f64>> {
+    fn group_value946(aggregate: NativeGroupAggregateKind945, row: &Row) -> Result<Option<f64>> {
         match aggregate {
             NativeGroupAggregateKind945::Count => Ok(None),
             NativeGroupAggregateKind945::ExactF64Sum { value_column } => {
                 let Some(crate::Value::F64Bits(bits)) = row.get(value_column) else {
-                    return Err(Error::new(ErrorKind::WatchUnavailable,
-                        "indexed exact group expects an f64 input"));
+                    return Err(Error::new(
+                        ErrorKind::WatchUnavailable,
+                        "indexed exact group expects an f64 input",
+                    ));
                 };
                 Ok(Some(f64::from_bits(*bits)))
             }
@@ -1393,19 +1833,29 @@ impl NativeQueryWatch529 {
     ) -> Result<Option<Row>> {
         let empty_global = state.group_columns.is_empty();
         let Some(bucket) = bucket else {
-            if !empty_global { return Ok(None); }
+            if !empty_global {
+                return Ok(None);
+            }
             return Ok(Some(vec![match state.aggregate {
                 NativeGroupAggregateKind945::Count => crate::Value::I64(0),
-                NativeGroupAggregateKind945::ExactF64Sum { .. } => crate::Value::F64Bits(0f64.to_bits()),
+                NativeGroupAggregateKind945::ExactF64Sum { .. } => {
+                    crate::Value::F64Bits(0f64.to_bits())
+                }
             }]));
         };
         let mut result = bucket.key.clone();
         result.push(match state.aggregate {
-            NativeGroupAggregateKind945::Count =>
-                crate::Value::I64(i64::try_from(bucket.count).map_err(|_| Error::new(
-                    ErrorKind::WatchUnavailable, "indexed group count exceeds i64"))?),
-            NativeGroupAggregateKind945::ExactF64Sum { .. } =>
-                crate::Value::F64Bits(bucket.sum.finish().to_bits()),
+            NativeGroupAggregateKind945::Count => {
+                crate::Value::I64(i64::try_from(bucket.count).map_err(|_| {
+                    Error::new(
+                        ErrorKind::WatchUnavailable,
+                        "indexed group count exceeds i64",
+                    )
+                })?)
+            }
+            NativeGroupAggregateKind945::ExactF64Sum { .. } => {
+                crate::Value::F64Bits(bucket.sum.finish().to_bits())
+            }
         });
         Ok(Some(result))
     }
@@ -1416,17 +1866,32 @@ impl NativeQueryWatch529 {
         row: Row,
     ) -> Result<()> {
         state.source.bootstrap(row.clone())?;
-        let Some(projected) = Self::project_row(row, operations)? else { return Ok(()) };
+        let Some(projected) = Self::project_row(row, operations)? else {
+            return Ok(());
+        };
         let (canonical, group_key) = Self::group_key946(state, &projected)?;
         let value = Self::group_value946(state.aggregate, &projected)?;
-        let bucket = state.groups.entry(canonical).or_insert_with(|| NativeGroupBucket946 {
-            key: group_key, count: 0, sum: kernel_aggregate::ExactF64Sum::default(),
-        });
-        bucket.count = bucket.count.checked_add(1).ok_or_else(|| Error::new(
-            ErrorKind::WatchUnavailable, "indexed group bootstrap count overflow"))?;
+        let bucket = state
+            .groups
+            .entry(canonical)
+            .or_insert_with(|| NativeGroupBucket946 {
+                key: group_key,
+                count: 0,
+                sum: kernel_aggregate::ExactF64Sum::default(),
+            });
+        bucket.count = bucket.count.checked_add(1).ok_or_else(|| {
+            Error::new(
+                ErrorKind::WatchUnavailable,
+                "indexed group bootstrap count overflow",
+            )
+        })?;
         if let Some(value) = value {
-            bucket.sum.add(value).map_err(|error| Error::new(ErrorKind::WatchUnavailable,
-                format!("indexed group bootstrap sum failed: {error:?}")))?;
+            bucket.sum.add(value).map_err(|error| {
+                Error::new(
+                    ErrorKind::WatchUnavailable,
+                    format!("indexed group bootstrap sum failed: {error:?}"),
+                )
+            })?;
         }
         Ok(())
     }
@@ -1435,11 +1900,17 @@ impl NativeQueryWatch529 {
         state: &NativeGroupCountState945,
         _operations: &[NativeWatchOperation529],
     ) -> Result<Vec<Row>> {
-        let mut rows = state.groups.values().map(|bucket|
-            Self::group_row946(state, Some(bucket)).map(|row| row.expect("present group")))
+        let mut rows = state
+            .groups
+            .values()
+            .map(|bucket| {
+                Self::group_row946(state, Some(bucket)).map(|row| row.expect("present group"))
+            })
             .collect::<Result<Vec<_>>>()?;
         if rows.is_empty() {
-            if let Some(global) = Self::group_row946(state, None)? { rows.push(global); }
+            if let Some(global) = Self::group_row946(state, None)? {
+                rows.push(global);
+            }
         }
         Ok(rows)
     }
@@ -1449,17 +1920,35 @@ impl NativeQueryWatch529 {
         _left_ops: &[NativeWatchOperation529],
         _right_ops: &[NativeWatchOperation529],
     ) -> Result<Vec<Row>> {
-        Ok(state.classes.values().flat_map(|class|
-            std::iter::repeat_n(class.representative.clone(), class.visible(state.law))).collect())
+        Ok(state
+            .classes
+            .values()
+            .flat_map(|class| {
+                std::iter::repeat_n(class.representative.clone(), class.visible(state.law))
+            })
+            .collect())
     }
 
     fn join_key948(
-        state: &NativeJoinState948, row: &Row, left: bool,
+        state: &NativeJoinState948,
+        row: &Row,
+        left: bool,
     ) -> Result<NativeWatchCanonicalKey946> {
-        let column = if left { state.left_column } else { state.right_column };
-        let value = row.get(column).ok_or_else(|| Error::new(ErrorKind::WatchUnavailable,
-            "native indexed join key column is missing"))?;
-        Self::canonical_row_key945(std::slice::from_ref(&state.equivalence), &vec![value.clone()])
+        let column = if left {
+            state.left_column
+        } else {
+            state.right_column
+        };
+        let value = row.get(column).ok_or_else(|| {
+            Error::new(
+                ErrorKind::WatchUnavailable,
+                "native indexed join key column is missing",
+            )
+        })?;
+        Self::canonical_row_key945(
+            std::slice::from_ref(&state.equivalence),
+            &vec![value.clone()],
+        )
     }
 
     fn join_pair948(left: &Row, right: &Row) -> Row {
@@ -1469,13 +1958,25 @@ impl NativeQueryWatch529 {
     fn bootstrap_join948(state: &mut NativeJoinState948, row: Row, left: bool) -> Result<()> {
         let join_key = Self::join_key948(state, &row, left)?;
         let physical = NativePhysicalSupports946::exact_key(&row)?;
-        let buckets = if left { &mut state.left } else { &mut state.right };
+        let buckets = if left {
+            &mut state.left
+        } else {
+            &mut state.right
+        };
         let bucket = buckets.entry(join_key).or_default();
         let slot = bucket.entry(physical).or_insert_with(|| (row.clone(), 0));
-        if slot.0 != row { return Err(Error::new(ErrorKind::WatchUnavailable,
-            "native join physical key collision")); }
-        slot.1 = slot.1.checked_add(1).ok_or_else(|| Error::new(ErrorKind::WatchUnavailable,
-            "native join support multiplicity overflow"))?;
+        if slot.0 != row {
+            return Err(Error::new(
+                ErrorKind::WatchUnavailable,
+                "native join physical key collision",
+            ));
+        }
+        slot.1 = slot.1.checked_add(1).ok_or_else(|| {
+            Error::new(
+                ErrorKind::WatchUnavailable,
+                "native join support multiplicity overflow",
+            )
+        })?;
         Ok(())
     }
 
@@ -1492,9 +1993,12 @@ impl NativeQueryWatch529 {
             } else if let Some(rights) = rights {
                 for (left, left_count) in lefts.values() {
                     for (right, right_count) in rights.values() {
-                        let count = left_count.checked_mul(*right_count).ok_or_else(||
-                            Error::new(ErrorKind::WatchUnavailable,
-                                "native join pair multiplicity overflow"))?;
+                        let count = left_count.checked_mul(*right_count).ok_or_else(|| {
+                            Error::new(
+                                ErrorKind::WatchUnavailable,
+                                "native join pair multiplicity overflow",
+                            )
+                        })?;
                         rows.extend(std::iter::repeat_n(Self::join_pair948(left, right), count));
                     }
                 }
@@ -1515,65 +2019,117 @@ impl NativeQueryWatch529 {
         let mut removed = Vec::new();
         let mut inserted = Vec::new();
         for change in entry.changes() {
-            for (relation, left, operations) in
-                [(left_relation, true, left_ops), (right_relation, false, right_ops)] {
-                if change.relation() != relation { continue; }
+            for (relation, left, operations) in [
+                (left_relation, true, left_ops),
+                (right_relation, false, right_ops),
+            ] {
+                if change.relation() != relation {
+                    continue;
+                }
                 for (adding, rows) in [(false, change.removed()), (true, change.inserted())] {
                     for row in rows {
-                        let Some(projected) = Self::project_row(row.clone(), operations)?
-                            else { continue };
+                        let Some(projected) = Self::project_row(row.clone(), operations)? else {
+                            continue;
+                        };
                         let key = Self::join_key948(state, &projected, left)?;
                         let (opposite_overlay, opposite_base) = if left {
                             (&overlay.right, &state.right)
-                        } else { (&overlay.left, &state.left) };
+                        } else {
+                            (&overlay.left, &state.left)
+                        };
                         if matches!(state.law, NativeJoinLaw948::UnmatchedLeft) {
-                            if left && opposite_overlay.get(opposite_base, &key)
-                                .is_none_or(|bucket| bucket.is_empty()) {
+                            if left
+                                && opposite_overlay
+                                    .get(opposite_base, &key)
+                                    .is_none_or(|bucket| bucket.is_empty())
+                            {
                                 let output = if adding { &mut inserted } else { &mut removed };
                                 output.push(projected.clone());
                             }
                         } else if let Some(opposite) = opposite_overlay.get(opposite_base, &key) {
                             for (other, count) in opposite.values() {
-                                let joined = if left { Self::join_pair948(&projected, other) }
-                                    else { Self::join_pair948(other, &projected) };
+                                let joined = if left {
+                                    Self::join_pair948(&projected, other)
+                                } else {
+                                    Self::join_pair948(other, &projected)
+                                };
                                 let output = if adding { &mut inserted } else { &mut removed };
                                 output.extend(std::iter::repeat_n(joined, *count));
                             }
                         }
-                        let right_was_empty = matches!(state.law, NativeJoinLaw948::UnmatchedLeft) && !left && overlay.right.get(&state.right, &key)
-                            .is_none_or(|bucket| bucket.is_empty());
+                        let right_was_empty = matches!(state.law, NativeJoinLaw948::UnmatchedLeft)
+                            && !left
+                            && overlay
+                                .right
+                                .get(&state.right, &key)
+                                .is_none_or(|bucket| bucket.is_empty());
                         let (own_overlay, own_base) = if left {
                             (&mut overlay.left, &state.left)
-                        } else { (&mut overlay.right, &state.right) };
+                        } else {
+                            (&mut overlay.right, &state.right)
+                        };
                         own_overlay.edit(own_base, key.clone(), |slot| {
                             let bucket = slot.get_or_insert_with(BTreeMap::new);
                             let exact = NativePhysicalSupports946::exact_key(&projected)?;
                             if adding {
-                                let item = bucket.entry(exact).or_insert_with(|| (projected.clone(), 0));
-                                if item.0 != projected { return Err(Error::new(ErrorKind::WatchUnavailable,
-                                    "native join physical key collision")); }
-                                item.1 = item.1.checked_add(1).ok_or_else(|| Error::new(
-                                    ErrorKind::WatchUnavailable, "native join support overflow"))?;
+                                let item = bucket
+                                    .entry(exact)
+                                    .or_insert_with(|| (projected.clone(), 0));
+                                if item.0 != projected {
+                                    return Err(Error::new(
+                                        ErrorKind::WatchUnavailable,
+                                        "native join physical key collision",
+                                    ));
+                                }
+                                item.1 = item.1.checked_add(1).ok_or_else(|| {
+                                    Error::new(
+                                        ErrorKind::WatchUnavailable,
+                                        "native join support overflow",
+                                    )
+                                })?;
                             } else {
-                                let item = bucket.get_mut(&exact).ok_or_else(|| Error::new(
-                                    ErrorKind::WatchUnavailable, "native join removal lacks exact support"))?;
-                                if item.0 != projected { return Err(Error::new(ErrorKind::WatchUnavailable,
-                                    "native join removal physical key collision")); }
-                                item.1 = item.1.checked_sub(1).ok_or_else(|| Error::new(
-                                    ErrorKind::WatchUnavailable, "native join support underflow"))?;
-                                if item.1 == 0 { bucket.remove(&exact); }
+                                let item = bucket.get_mut(&exact).ok_or_else(|| {
+                                    Error::new(
+                                        ErrorKind::WatchUnavailable,
+                                        "native join removal lacks exact support",
+                                    )
+                                })?;
+                                if item.0 != projected {
+                                    return Err(Error::new(
+                                        ErrorKind::WatchUnavailable,
+                                        "native join removal physical key collision",
+                                    ));
+                                }
+                                item.1 = item.1.checked_sub(1).ok_or_else(|| {
+                                    Error::new(
+                                        ErrorKind::WatchUnavailable,
+                                        "native join support underflow",
+                                    )
+                                })?;
+                                if item.1 == 0 {
+                                    bucket.remove(&exact);
+                                }
                             }
-                            if bucket.is_empty() { *slot = None; }
+                            if bucket.is_empty() {
+                                *slot = None;
+                            }
                             Ok(())
                         })?;
                         if matches!(state.law, NativeJoinLaw948::UnmatchedLeft) && !left {
-                            let right_is_empty = overlay.right.get(&state.right, &key)
+                            let right_is_empty = overlay
+                                .right
+                                .get(&state.right, &key)
                                 .is_none_or(|bucket| bucket.is_empty());
                             if right_was_empty != right_is_empty {
                                 if let Some(left_bucket) = overlay.left.get(&state.left, &key) {
-                                    let output = if right_is_empty { &mut inserted } else { &mut removed };
+                                    let output = if right_is_empty {
+                                        &mut inserted
+                                    } else {
+                                        &mut removed
+                                    };
                                     for (left_row, count) in left_bucket.values() {
-                                        output.extend(std::iter::repeat_n(left_row.clone(), *count));
+                                        output
+                                            .extend(std::iter::repeat_n(left_row.clone(), *count));
                                     }
                                 }
                             }
@@ -1596,37 +2152,63 @@ impl NativeQueryWatch529 {
     ) -> Result<(Vec<Row>, Vec<Row>)> {
         let mut before = BTreeMap::<NativeWatchCanonicalKey946, (usize, Row)>::new();
         for change in entry.changes() {
-            for (side_relation, left, operations) in
-                [(left_relation, true, left_ops), (right_relation, false, right_ops)] {
-                if change.relation() != side_relation { continue; }
+            for (side_relation, left, operations) in [
+                (left_relation, true, left_ops),
+                (right_relation, false, right_ops),
+            ] {
+                if change.relation() != side_relation {
+                    continue;
+                }
                 for (inserted, rows) in [(false, change.removed()), (true, change.inserted())] {
                     for row in rows {
                         let (physical, physical_overlay) = if left {
                             (&state.left, &mut overlay.left)
-                        } else { (&state.right, &mut overlay.right) };
+                        } else {
+                            (&state.right, &mut overlay.right)
+                        };
                         physical.stage_change(physical_overlay, row, inserted)?;
-                        let Some(projected) = Self::project_row(row.clone(), operations)?
-                            else { continue };
+                        let Some(projected) = Self::project_row(row.clone(), operations)? else {
+                            continue;
+                        };
                         let key = Self::canonical_row_key945(&state.equalities, &projected)?;
                         before.entry(key.clone()).or_insert_with(|| {
                             overlay.classes.get(&state.classes, &key).map_or_else(
                                 || (0, projected.clone()),
-                                |class| (class.visible(state.law), class.representative.clone()))
+                                |class| (class.visible(state.law), class.representative.clone()),
+                            )
                         });
                         overlay.classes.edit(&state.classes, key, |slot| {
                             let class = slot.get_or_insert_with(|| NativeBinaryClass947 {
-                                left_count: 0, right_count: 0, representative: projected.clone(),
+                                left_count: 0,
+                                right_count: 0,
+                                representative: projected.clone(),
                             });
-                            let count = if left { &mut class.left_count } else { &mut class.right_count };
-                            if inserted {
-                                if left && *count == 0 { class.representative = projected; }
-                                *count = count.checked_add(1).ok_or_else(|| Error::new(
-                                    ErrorKind::WatchUnavailable, "indexed difference count overflow"))?;
+                            let count = if left {
+                                &mut class.left_count
                             } else {
-                                *count = count.checked_sub(1).ok_or_else(|| Error::new(
-                                    ErrorKind::WatchUnavailable, "indexed difference count underflow"))?;
+                                &mut class.right_count
+                            };
+                            if inserted {
+                                if left && *count == 0 {
+                                    class.representative = projected;
+                                }
+                                *count = count.checked_add(1).ok_or_else(|| {
+                                    Error::new(
+                                        ErrorKind::WatchUnavailable,
+                                        "indexed difference count overflow",
+                                    )
+                                })?;
+                            } else {
+                                *count = count.checked_sub(1).ok_or_else(|| {
+                                    Error::new(
+                                        ErrorKind::WatchUnavailable,
+                                        "indexed difference count underflow",
+                                    )
+                                })?;
                             }
-                            if class.left_count == 0 && class.right_count == 0 { *slot = None; }
+                            if class.left_count == 0 && class.right_count == 0 {
+                                *slot = None;
+                            }
                             Ok(())
                         })?;
                     }
@@ -1638,10 +2220,14 @@ impl NativeQueryWatch529 {
         for (key, (old, old_rep)) in before {
             let current = overlay.classes.get(&state.classes, &key);
             let new = current.map_or(0, |class| class.visible(state.law));
-            if old > new { removed.extend(std::iter::repeat_n(old_rep, old-new)); }
+            if old > new {
+                removed.extend(std::iter::repeat_n(old_rep, old - new));
+            }
             if new > old {
-                let representative = &current.expect("positive count has a support").representative;
-                inserted.extend(std::iter::repeat_n(representative.clone(), new-old));
+                let representative = &current
+                    .expect("positive count has a support")
+                    .representative;
+                inserted.extend(std::iter::repeat_n(representative.clone(), new - old));
             }
         }
         Ok((removed, inserted))
@@ -1656,34 +2242,63 @@ impl NativeQueryWatch529 {
     ) -> Result<(Vec<Row>, Vec<Row>)> {
         let mut before = BTreeMap::<NativeWatchCanonicalKey946, Option<Row>>::new();
         for change in entry.changes() {
-            if change.relation() != relation { continue; }
+            if change.relation() != relation {
+                continue;
+            }
             for (inserted, rows) in [(false, change.removed()), (true, change.inserted())] {
                 for row in rows {
-                    state.source.stage_change(&mut overlay.source, row, inserted)?;
-                    let Some(projected) = Self::project_row(row.clone(), operations)? else { continue };
+                    state
+                        .source
+                        .stage_change(&mut overlay.source, row, inserted)?;
+                    let Some(projected) = Self::project_row(row.clone(), operations)? else {
+                        continue;
+                    };
                     let (canonical, group_key) = Self::group_key946(state, &projected)?;
                     let value = Self::group_value946(state.aggregate, &projected)?;
                     if !before.contains_key(&canonical) {
-                        let prior = Self::group_row946(state, overlay.groups.get(&state.groups, &canonical))?;
+                        let prior = Self::group_row946(
+                            state,
+                            overlay.groups.get(&state.groups, &canonical),
+                        )?;
                         before.insert(canonical.clone(), prior);
                     }
                     overlay.groups.edit(&state.groups, canonical, |slot| {
                         let bucket = slot.get_or_insert_with(|| NativeGroupBucket946 {
-                            key: group_key, count: 0, sum: kernel_aggregate::ExactF64Sum::default(),
+                            key: group_key,
+                            count: 0,
+                            sum: kernel_aggregate::ExactF64Sum::default(),
                         });
                         if inserted {
-                            bucket.count = bucket.count.checked_add(1).ok_or_else(|| Error::new(
-                                ErrorKind::WatchUnavailable, "indexed group count overflow"))?;
+                            bucket.count = bucket.count.checked_add(1).ok_or_else(|| {
+                                Error::new(
+                                    ErrorKind::WatchUnavailable,
+                                    "indexed group count overflow",
+                                )
+                            })?;
                         } else {
-                            bucket.count = bucket.count.checked_sub(1).ok_or_else(|| Error::new(
-                                ErrorKind::WatchUnavailable, "indexed group count underflow"))?;
+                            bucket.count = bucket.count.checked_sub(1).ok_or_else(|| {
+                                Error::new(
+                                    ErrorKind::WatchUnavailable,
+                                    "indexed group count underflow",
+                                )
+                            })?;
                         }
                         if let Some(value) = value {
-                            let update = if inserted { bucket.sum.add(value) } else { bucket.sum.remove(value) };
-                            update.map_err(|error| Error::new(ErrorKind::WatchUnavailable,
-                                format!("indexed group exact accumulation failed: {error:?}")))?;
+                            let update = if inserted {
+                                bucket.sum.add(value)
+                            } else {
+                                bucket.sum.remove(value)
+                            };
+                            update.map_err(|error| {
+                                Error::new(
+                                    ErrorKind::WatchUnavailable,
+                                    format!("indexed group exact accumulation failed: {error:?}"),
+                                )
+                            })?;
                         }
-                        if bucket.count == 0 { *slot = None; }
+                        if bucket.count == 0 {
+                            *slot = None;
+                        }
                         Ok(())
                     })?;
                 }
@@ -1694,14 +2309,20 @@ impl NativeQueryWatch529 {
         for (key, old) in before {
             let current = Self::group_row946(state, overlay.groups.get(&state.groups, &key))?;
             let same = match (&old, &current) {
-                (Some(old), Some(current)) => Self::canonical_row_key945(&state.result_equalities, old)?
-                    == Self::canonical_row_key945(&state.result_equalities, current)?,
+                (Some(old), Some(current)) => {
+                    Self::canonical_row_key945(&state.result_equalities, old)?
+                        == Self::canonical_row_key945(&state.result_equalities, current)?
+                }
                 (None, None) => true,
                 _ => false,
             };
             if !same {
-                if let Some(old) = old { removed.push(old); }
-                if let Some(current) = current { inserted.push(current); }
+                if let Some(old) = old {
+                    removed.push(old);
+                }
+                if let Some(current) = current {
+                    inserted.push(current);
+                }
             }
         }
         Ok((removed, inserted))
@@ -1721,7 +2342,8 @@ impl NativeQueryWatch529 {
         for row in after {
             let key = Self::canonical_row_key945(equalities, row)?;
             if let Some(rows) = before_support.get_mut(&key)
-                && rows.pop().is_some() {
+                && rows.pop().is_some()
+            {
                 continue;
             }
             inserted.push(row.clone());
@@ -1731,7 +2353,8 @@ impl NativeQueryWatch529 {
 
     fn bag_rows_equivalent945(
         equalities: &[kernel_semantics::CompiledEquivalence],
-        left: &[Row], right: &[Row],
+        left: &[Row],
+        right: &[Row],
     ) -> Result<bool> {
         let (removed, inserted) = Self::bag_rows_delta945(equalities, left, right)?;
         Ok(removed.is_empty() && inserted.is_empty())
@@ -1743,24 +2366,44 @@ impl NativeQueryWatch529 {
         right: &[crate::Value],
     ) -> Result<bool> {
         if left.len() != columns.len() || right.len() != columns.len() {
-            return Err(Error::new(ErrorKind::WatchUnavailable,
-                "source-native distinct row width differs from certified schema"));
+            return Err(Error::new(
+                ErrorKind::WatchUnavailable,
+                "source-native distinct row width differs from certified schema",
+            ));
         }
         for ((left, right), equivalence) in left.iter().zip(right).zip(columns) {
-            if !equivalence.equivalent(&left.clone().into(), &right.clone().into())
-                .map_err(|error| Error::new(ErrorKind::WatchUnavailable,
-                    format!("distinct semantic equivalence failed: {error:?}")))? {
+            if !equivalence
+                .equivalent(&left.clone().into(), &right.clone().into())
+                .map_err(|error| {
+                    Error::new(
+                        ErrorKind::WatchUnavailable,
+                        format!("distinct semantic equivalence failed: {error:?}"),
+                    )
+                })?
+            {
                 return Ok(false);
             }
         }
         Ok(true)
     }
 
-    fn set_supports_apply947(&mut self, removed: &[Row], inserted: &[Row]) -> Result<(Vec<Row>, Vec<Row>)> {
-        let columns = self.set_equalities947.as_ref().ok_or_else(|| Error::new(
-            ErrorKind::InvariantViolation, "distinct watch lacks certified column semantics"))?;
-        let base = self.set_supports947.as_mut().ok_or_else(|| Error::new(
-            ErrorKind::InvariantViolation, "distinct watch lacks indexed source supports"))?;
+    fn set_supports_apply947(
+        &mut self,
+        removed: &[Row],
+        inserted: &[Row],
+    ) -> Result<(Vec<Row>, Vec<Row>)> {
+        let columns = self.set_equalities947.as_ref().ok_or_else(|| {
+            Error::new(
+                ErrorKind::InvariantViolation,
+                "distinct watch lacks certified column semantics",
+            )
+        })?;
+        let base = self.set_supports947.as_mut().ok_or_else(|| {
+            Error::new(
+                ErrorKind::InvariantViolation,
+                "distinct watch lacks indexed source supports",
+            )
+        })?;
         let initial = &self.initial;
         let mut changes = NativeWatchOverlay946::default();
         let mut deleted = Vec::new();
@@ -1768,10 +2411,15 @@ impl NativeQueryWatch529 {
         for row in removed {
             let key = Self::canonical_row_key945(columns, row)?;
             changes.edit(base, key, |slot| {
-                let pair = slot.as_mut().ok_or_else(|| Error::new(ErrorKind::WatchUnavailable,
-                    "distinct removal has no canonical support"))?;
-                pair.1 = pair.1.checked_sub(1).ok_or_else(|| Error::new(
-                    ErrorKind::WatchUnavailable, "distinct support underflow"))?;
+                let pair = slot.as_mut().ok_or_else(|| {
+                    Error::new(
+                        ErrorKind::WatchUnavailable,
+                        "distinct removal has no canonical support",
+                    )
+                })?;
+                pair.1 = pair.1.checked_sub(1).ok_or_else(|| {
+                    Error::new(ErrorKind::WatchUnavailable, "distinct support underflow")
+                })?;
                 if pair.1 == 0 {
                     deleted.push(pair.0.row(initial)?.clone());
                     *slot = None;
@@ -1783,8 +2431,12 @@ impl NativeQueryWatch529 {
             let key = Self::canonical_row_key945(columns, row)?;
             changes.edit(base, key, |slot| {
                 if let Some((_, count)) = slot {
-                    *count = count.checked_add(1).ok_or_else(|| Error::new(
-                        ErrorKind::WatchUnavailable, "distinct source support overflow"))?;
+                    *count = count.checked_add(1).ok_or_else(|| {
+                        Error::new(
+                            ErrorKind::WatchUnavailable,
+                            "distinct source support overflow",
+                        )
+                    })?;
                 } else {
                     created.push(row.clone());
                     *slot = Some((SetWatchRepresentative1081::Owned(row.clone()), 1));
@@ -1799,7 +2451,11 @@ impl NativeQueryWatch529 {
     fn pending_index531(&self, pending: &[Row], row: &Row) -> Result<Option<usize>> {
         for (index, existing) in pending.iter().enumerate() {
             let equal = if self.set_supports947.is_some() {
-                Self::semantic_row_equal937(self.set_equalities947.as_ref().expect("Set equivalences"), existing, row)?
+                Self::semantic_row_equal937(
+                    self.set_equalities947.as_ref().expect("Set equivalences"),
+                    existing,
+                    row,
+                )?
             } else if let Some(state) = &self.binary_state947 {
                 Self::semantic_row_equal937(&state.equalities, existing, row)?
             } else if let Some(state) = &self.group_count945 {
@@ -1815,16 +2471,23 @@ impl NativeQueryWatch529 {
     }
 
     fn certify_context1086(
-        &self, context: &crate::ReadContext<kernel_revision::RowlessRevisionCandidate>,
+        &self,
+        context: &crate::ReadContext<kernel_revision::RowlessRevisionCandidate>,
     ) -> Result<()> {
         let compatible = if let Some(original) = &self.migration_context1086 {
-            context.native_watch_semantics529()?.definitionally_equivalent(original)
+            context
+                .native_watch_semantics529()?
+                .definitionally_equivalent(original)
         } else {
             context.schema_revision() == self.schema_revision
         };
-        if compatible { Ok(()) } else {
-            Err(Error::new(ErrorKind::WatchUnavailable,
-                "native watch cannot cross schema migration without proven rebind"))
+        if compatible {
+            Ok(())
+        } else {
+            Err(Error::new(
+                ErrorKind::WatchUnavailable,
+                "native watch cannot cross schema migration without proven rebind",
+            ))
         }
     }
 
@@ -1865,9 +2528,15 @@ impl NativeQueryWatch529 {
         let context = self.pinned_live_context936()?;
         let head = context.revision();
         let mut guard = self.status_count_cache935.lock().map_err(|_| {
-            Error::new(ErrorKind::InvariantViolation, "native watch status cache mutex poisoned")
+            Error::new(
+                ErrorKind::InvariantViolation,
+                "native watch status cache mutex poisoned",
+            )
         })?;
-        if let Some(cached) = guard.as_mut().filter(|cached| cached.anchor == self.cursor_revision) {
+        if let Some(cached) = guard
+            .as_mut()
+            .filter(|cached| cached.anchor == self.cursor_revision)
+        {
             if cached.head == head {
                 return Ok((head, cached.pending));
             }
@@ -1878,11 +2547,16 @@ impl NativeQueryWatch529 {
                 ));
             }
             let delta = context.native_watch_begin934(cached.head)?;
-            cached.pending = cached.pending.checked_add(delta.remaining()).ok_or_else(|| {
-                Error::new(ErrorKind::Recovery, "native watch pending count overflow")
-            })?;
+            cached.pending = cached
+                .pending
+                .checked_add(delta.remaining())
+                .ok_or_else(|| {
+                    Error::new(ErrorKind::Recovery, "native watch pending count overflow")
+                })?;
             #[cfg(test)]
-            { cached.inspected += delta.remaining(); }
+            {
+                cached.inspected += delta.remaining();
+            }
             cached.head = head;
             return Ok((head, cached.pending));
         }
@@ -1925,8 +2599,11 @@ impl NativeQueryWatch529 {
                 context.native_watch_begin934(self.cursor_revision)?
             };
             let page = if let Some(original) = &self.migration_context1086 {
-                context.native_migratable_watch_page1086(&mut cursor, original,
-                    self.authorization.footprint.relations())
+                context.native_migratable_watch_page1086(
+                    &mut cursor,
+                    original,
+                    self.authorization.footprint.relations(),
+                )
             } else {
                 context.native_watch_page934(&mut cursor)
             };
@@ -1935,8 +2612,10 @@ impl NativeQueryWatch529 {
                     self.certified_cursor934 = Some(cursor);
                     self.pending_transitions933 = page.into_entries933().into();
                     if self.pending_transitions933.is_empty() {
-                        return Err(Error::new(ErrorKind::Recovery,
-                            "incomplete certified native watch cursor yielded empty page"));
+                        return Err(Error::new(
+                            ErrorKind::Recovery,
+                            "incomplete certified native watch cursor yielded empty page",
+                        ));
                     }
                     return Ok(true);
                 }
@@ -1965,9 +2644,13 @@ impl NativeQueryWatch529 {
         self.cursor_revision
     }
     #[must_use]
-    pub const fn initial_schema_revision(&self) -> u64 { self.initial_schema_revision1086 }
+    pub const fn initial_schema_revision(&self) -> u64 {
+        self.initial_schema_revision1086
+    }
     #[must_use]
-    pub const fn schema_revision(&self) -> u64 { self.schema_revision }
+    pub const fn schema_revision(&self) -> u64 {
+        self.schema_revision
+    }
 
     #[must_use]
     pub fn cancellation(&self) -> WatchCancellation {
@@ -1991,11 +2674,15 @@ impl NativeQueryWatch529 {
     pub fn status(&self) -> Result<WatchStatus> {
         self.authorization.reauthorize()?;
         if self.cancellation.is_cancelled() {
-            return Ok(WatchStatus::Cancelled { revision: self.cursor_revision });
+            return Ok(WatchStatus::Cancelled {
+                revision: self.cursor_revision,
+            });
         }
         let (head, count) = self.watch_count_cached935()?;
         if count == 0 {
-            Ok(WatchStatus::Current { revision: self.cursor_revision })
+            Ok(WatchStatus::Current {
+                revision: self.cursor_revision,
+            })
         } else {
             Ok(WatchStatus::Lagging {
                 anchor_revision: self.cursor_revision,
@@ -2049,10 +2736,15 @@ impl NativeQueryWatch529 {
             self.certified_cursor934 = None;
         }
         let current_head = self.pinned_head()?;
-        if self.pending_transitions933.back().is_some_and(|entry|
-            entry.target_revision().raw() > current_head.raw()) {
-            return Err(Error::new(ErrorKind::WatchUnavailable,
-                "pending native watch page exceeds committed HEAD"));
+        if self
+            .pending_transitions933
+            .back()
+            .is_some_and(|entry| entry.target_revision().raw() > current_head.raw())
+        {
+            return Err(Error::new(
+                ErrorKind::WatchUnavailable,
+                "pending native watch page exceeds committed HEAD",
+            ));
         }
         let mut end_revision = self.cursor_revision;
         let mut end_schema1086 = self.schema_revision;
@@ -2064,13 +2756,21 @@ impl NativeQueryWatch529 {
         let mut group_overlay946 = NativeGroupOverlay946::default();
         let mut join_overlay948 = NativeJoinOverlay948::default();
         let mut indexed_pending946 = if self.binary_state947.is_some()
-            || self.group_count945.is_some() || self.set_supports947.is_some()
-            || self.join_state948.is_some() {
+            || self.group_count945.is_some()
+            || self.set_supports947.is_some()
+            || self.join_state948.is_some()
+        {
             Some(NativePendingIndexed946::default())
-        } else { None };
+        } else {
+            None
+        };
         loop {
             if self.pending_transitions933.is_empty() {
-                if self.certified_cursor934.as_ref().is_some_and(|cursor| cursor.complete()) {
+                if self
+                    .certified_cursor934
+                    .as_ref()
+                    .is_some_and(|cursor| cursor.complete())
+                {
                     self.certified_cursor934 = None;
                     if !per_transition {
                         break;
@@ -2092,17 +2792,26 @@ impl NativeQueryWatch529 {
                     *remaining -= 1;
                 }
             }
-            let entry = self.pending_transitions933.front().cloned()
+            let entry = self
+                .pending_transitions933
+                .front()
+                .cloned()
                 .expect("bounded page refill yielded a nonempty page");
             let neutral_migration = entry.kind() == crate::HistoryEffectKind::SchemaMigration
                 && self.migration_context1086.is_some();
             if neutral_migration {
                 if !entry.changes().is_empty() {
-                    return Err(Error::new(ErrorKind::WatchUnavailable,
-                        "schema-neutral Watch migration unexpectedly carries row changes"));
+                    return Err(Error::new(
+                        ErrorKind::WatchUnavailable,
+                        "schema-neutral Watch migration unexpectedly carries row changes",
+                    ));
                 }
-                end_schema1086 = entry.migration_target_schema1086().ok_or_else(||
-                    Error::new(ErrorKind::WatchUnavailable, "schema-neutral Watch event lacks exact schema revision"))?;
+                end_schema1086 = entry.migration_target_schema1086().ok_or_else(|| {
+                    Error::new(
+                        ErrorKind::WatchUnavailable,
+                        "schema-neutral Watch event lacks exact schema revision",
+                    )
+                })?;
                 consumed += 1;
                 if per_transition {
                     self.pinned_head()?;
@@ -2130,30 +2839,75 @@ impl NativeQueryWatch529 {
                 ));
             }
             let binary_delta947 = match (&self.binary_state947, &self.branch944) {
-                (Some(state), NativeWatchBranch944::DifferenceIndexed947 { right_relation, operations })
-                | (Some(state), NativeWatchBranch944::Union { right_relation, operations }) =>
-                    Some(Self::binary_apply_entry947(state, &mut binary_overlay947,
-                        &entry, self.relation, *right_relation, &self.operations, operations)?),
+                (
+                    Some(state),
+                    NativeWatchBranch944::DifferenceIndexed947 {
+                        right_relation,
+                        operations,
+                    },
+                )
+                | (
+                    Some(state),
+                    NativeWatchBranch944::Union {
+                        right_relation,
+                        operations,
+                    },
+                ) => Some(Self::binary_apply_entry947(
+                    state,
+                    &mut binary_overlay947,
+                    &entry,
+                    self.relation,
+                    *right_relation,
+                    &self.operations,
+                    operations,
+                )?),
                 _ => None,
             };
             let join_delta948 = match (&self.join_state948, &self.branch944) {
-                (Some(state), NativeWatchBranch944::Join948 { right_relation, operations, .. }) => {
-                    let (removed, inserted) = Self::join_apply_entry948(state, &mut join_overlay948, &entry,
-                        self.relation, *right_relation, &self.operations, operations)?;
+                (
+                    Some(state),
+                    NativeWatchBranch944::Join948 {
+                        right_relation,
+                        operations,
+                        ..
+                    },
+                ) => {
+                    let (removed, inserted) = Self::join_apply_entry948(
+                        state,
+                        &mut join_overlay948,
+                        &entry,
+                        self.relation,
+                        *right_relation,
+                        &self.operations,
+                        operations,
+                    )?;
                     let transform = |rows: Vec<Row>| -> Result<Vec<Row>> {
-                        let Some(output) = &self.join_output949 else { return Ok(rows); };
-                        Ok(rows.into_iter().map(|row|
-                            Self::project_row(row, &output.transforms)
-                        ).collect::<Result<Vec<_>>>()?.into_iter().flatten().collect())
+                        let Some(output) = &self.join_output949 else {
+                            return Ok(rows);
+                        };
+                        Ok(rows
+                            .into_iter()
+                            .map(|row| Self::project_row(row, &output.transforms))
+                            .collect::<Result<Vec<_>>>()?
+                            .into_iter()
+                            .flatten()
+                            .collect())
                     };
                     Some((transform(removed)?, transform(inserted)?))
                 }
                 _ => None,
             };
             let group_delta946 = if let Some(state) = &self.group_count945 {
-                Some(Self::group_apply_entry946(state, &mut group_overlay946,
-                    &entry, self.relation, &self.operations)?)
-            } else { None };
+                Some(Self::group_apply_entry946(
+                    state,
+                    &mut group_overlay946,
+                    &entry,
+                    self.relation,
+                    &self.operations,
+                )?)
+            } else {
+                None
+            };
             for change in entry.changes() {
                 let matches_right = matches!(&self.branch944,
                     NativeWatchBranch944::Union { right_relation, .. }
@@ -2163,30 +2917,45 @@ impl NativeQueryWatch529 {
                 if change.relation() != self.relation && !matches_right {
                     continue;
                 }
-                if binary_delta947.is_some() || group_delta946.is_some() || join_delta948.is_some() {
+                if binary_delta947.is_some() || group_delta946.is_some() || join_delta948.is_some()
+                {
                     continue;
                 }
                 for row in change.removed() {
                     for row in self.project_rows944(change.relation(), row.clone())? {
                         if let Some(pending) = &mut indexed_pending946 {
-                            pending.apply(self.set_equalities947.as_ref().expect("set equivalences"), row, false)?;
+                            pending.apply(
+                                self.set_equalities947.as_ref().expect("set equivalences"),
+                                row,
+                                false,
+                            )?;
                         } else if let Some(index) = self.pending_index531(&inserted, &row)? {
                             inserted.remove(index);
-                        } else { removed.push(row); }
+                        } else {
+                            removed.push(row);
+                        }
                     }
                 }
                 for row in change.inserted() {
                     for row in self.project_rows944(change.relation(), row.clone())? {
                         if let Some(pending) = &mut indexed_pending946 {
-                            pending.apply(self.set_equalities947.as_ref().expect("set equivalences"), row, true)?;
+                            pending.apply(
+                                self.set_equalities947.as_ref().expect("set equivalences"),
+                                row,
+                                true,
+                            )?;
                         } else if let Some(index) = self.pending_index531(&removed, &row)? {
                             removed.remove(index);
-                        } else { inserted.push(row); }
+                        } else {
+                            inserted.push(row);
+                        }
                     }
                 }
             }
-            for (delta_removed, delta_inserted) in
-                [binary_delta947, group_delta946, join_delta948].into_iter().flatten() {
+            for (delta_removed, delta_inserted) in [binary_delta947, group_delta946, join_delta948]
+                .into_iter()
+                .flatten()
+            {
                 if let Some(pending) = &mut indexed_pending946 {
                     let equalities = if let Some(state) = &self.binary_state947 {
                         &state.equalities
@@ -2194,19 +2963,33 @@ impl NativeQueryWatch529 {
                         &state.result_equalities
                     } else if let Some(output) = &self.join_output949 {
                         &output.equalities
-                    } else { &self.join_state948.as_ref().expect("indexed join").result_equalities };
-                    for row in delta_removed { pending.apply(equalities, row, false)?; }
-                    for row in delta_inserted { pending.apply(equalities, row, true)?; }
+                    } else {
+                        &self
+                            .join_state948
+                            .as_ref()
+                            .expect("indexed join")
+                            .result_equalities
+                    };
+                    for row in delta_removed {
+                        pending.apply(equalities, row, false)?;
+                    }
+                    for row in delta_inserted {
+                        pending.apply(equalities, row, true)?;
+                    }
                 } else {
                     for row in delta_removed {
                         if let Some(index) = self.pending_index531(&inserted, &row)? {
                             inserted.remove(index);
-                        } else { removed.push(row); }
+                        } else {
+                            removed.push(row);
+                        }
                     }
                     for row in delta_inserted {
                         if let Some(index) = self.pending_index531(&removed, &row)? {
                             removed.remove(index);
-                        } else { inserted.push(row); }
+                        } else {
+                            inserted.push(row);
+                        }
                     }
                 }
             }
@@ -2334,8 +3117,12 @@ impl Future for NativeWatchNextExact933<'_> {
             match this.readiness.poll_after(observed, context) {
                 Poll::Ready(WatchWake::Woken { .. }) => {}
                 Poll::Ready(WatchWake::Cancelled) => {
-                    return Poll::Ready(this.watch.authorization.reauthorize()
-                        .and(Err(watch_closed("native watch was cancelled"))));
+                    return Poll::Ready(
+                        this.watch
+                            .authorization
+                            .reauthorize()
+                            .and(Err(watch_closed("native watch was cancelled"))),
+                    );
                 }
                 Poll::Pending => return Poll::Pending,
             }
@@ -2347,9 +3134,9 @@ impl Future for NativeWatchNextExact933<'_> {
 mod cont935_native_watch_proofs {
     use super::*;
     use crate::{
-        Database, EquivalenceId, ExactRelationMutation, Permission, PermissionSet, PrincipalId,
-        PrimitiveEquivalence, RelationId, RelationSchema, Schema, Session, Storage, TransactionId,
-        Type, Value,
+        Database, EquivalenceId, ExactRelationMutation, Permission, PermissionSet,
+        PrimitiveEquivalence, PrincipalId, RelationId, RelationSchema, Schema, Session, Storage,
+        TransactionId, Type, Value,
     };
     use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -2376,7 +3163,11 @@ mod cont935_native_watch_proofs {
             .relation(relation)
             .build()
             .unwrap();
-        let db = Database::<kernel_revision::RowlessRevisionCandidate>::builder(&path).storage(storage).schema(schema).create().unwrap();
+        let db = Database::<kernel_revision::RowlessRevisionCandidate>::builder(&path)
+            .storage(storage)
+            .schema(schema)
+            .create()
+            .unwrap();
         (path, db)
     }
 
@@ -2403,7 +3194,8 @@ mod cont935_native_watch_proofs {
                 inserted: vec![vec![Value::I64(value as i64)]],
                 removed: Vec::new(),
             }],
-        ).unwrap();
+        )
+        .unwrap();
     }
 
     fn cleanup(path: &std::path::Path, storage: Storage) {
@@ -2428,17 +3220,37 @@ mod cont935_native_watch_proofs {
             assert!(watch.refill_page934().unwrap());
             assert_eq!(watch.pending_transitions933.len(), 64);
             assert_eq!(watch.cursor_revision, original);
-            assert_eq!(db.release_causal_history_source_native938().unwrap(), Some(head));
+            assert_eq!(
+                db.release_causal_history_source_native938().unwrap(),
+                Some(head)
+            );
             assert!(watch.try_recv_exact_transition532().is_err());
             assert!(watch.status().is_err());
-            assert!(db.release_causal_history_source_native938().unwrap().is_none());
+            assert!(
+                db.release_causal_history_source_native938()
+                    .unwrap()
+                    .is_none()
+            );
             db.compact_obsolete_source_native938().unwrap();
             if storage == Storage::Directory {
-                let names = std::fs::read_dir(&path).unwrap()
+                let names = std::fs::read_dir(&path)
+                    .unwrap()
                     .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
                     .collect::<Vec<_>>();
-                assert_eq!(names.iter().filter(|name| name.starts_with("manifest-")).count(), 1);
-                assert_eq!(names.iter().filter(|name| name.starts_with("causal-") && name.ends_with(".cfna")).count(), 1);
+                assert_eq!(
+                    names
+                        .iter()
+                        .filter(|name| name.starts_with("manifest-"))
+                        .count(),
+                    1
+                );
+                assert_eq!(
+                    names
+                        .iter()
+                        .filter(|name| name.starts_with("causal-") && name.ends_with(".cfna"))
+                        .count(),
+                    1
+                );
             }
             assert!(watch.status().is_err());
             append(&db, 70);
@@ -2448,11 +3260,16 @@ mod cont935_native_watch_proofs {
             drop(watch);
             drop(db);
             let reopened = Database::<kernel_revision::RowlessRevisionCandidate>::builder(&path)
-                .storage(storage).open().unwrap();
+                .storage(storage)
+                .open()
+                .unwrap();
             assert_eq!(reopened.snapshot().unwrap().revision(), resumed_head);
             let mut fresh = observer(&reopened);
             assert_eq!(fresh.cursor_revision, resumed_head);
-            assert!(matches!(fresh.status().unwrap(), WatchStatus::Current { .. }));
+            assert!(matches!(
+                fresh.status().unwrap(),
+                WatchStatus::Current { .. }
+            ));
             assert!(fresh.try_recv_exact_transition532().unwrap().is_none());
             append(&reopened, 71);
             let event = fresh.try_recv_exact_transition532().unwrap().unwrap();
@@ -2476,51 +3293,78 @@ mod cont935_native_watch_proofs {
                 .equivalence(equivalence, PrimitiveEquivalence::I64Exact)
                 .ordering(ordering, PrimitiveOrdering::I64Ascending)
                 .relation(RelationSchema::bag(relation, [Type::i64()], [equivalence]))
-                .build().unwrap();
+                .build()
+                .unwrap();
             let db = Database::<kernel_revision::RowlessRevisionCandidate>::builder(&path)
-                .storage(storage).schema(schema).create().unwrap();
-            let permission = || Session::new(
-                PrincipalId::new(936),
-                PermissionSet::new()
-                    .with(Permission::Read)
-                    .with(Permission::ReadRelation(relation))
-                    .with(Permission::Watch),
-            );
-            let query = || Query::scan(relation)
-                .filter_order(0, Value::I64(4), ordering, OrderComparison::GreaterOrEqual);
+                .storage(storage)
+                .schema(schema)
+                .create()
+                .unwrap();
+            let permission = || {
+                Session::new(
+                    PrincipalId::new(936),
+                    PermissionSet::new()
+                        .with(Permission::Read)
+                        .with(Permission::ReadRelation(relation))
+                        .with(Permission::Watch),
+                )
+            };
+            let query = || {
+                Query::scan(relation).filter_order(
+                    0,
+                    Value::I64(4),
+                    ordering,
+                    OrderComparison::GreaterOrEqual,
+                )
+            };
             let mut watch = NativeQueryWatch529::new(db.session(permission()), query()).unwrap();
             for (tx, value) in [(936_201, 3), (936_202, 4), (936_203, 9)] {
                 let epoch = db.source_epoch466().unwrap();
                 db.commit_exact_source_native466(
-                    TransactionId::new(tx), &epoch,
+                    TransactionId::new(tx),
+                    &epoch,
                     &[ExactRelationMutation {
                         relation,
                         inserted: vec![vec![Value::I64(value)]],
                         removed: Vec::new(),
                     }],
-                ).unwrap();
+                )
+                .unwrap();
             }
             let event = watch.try_recv().unwrap().unwrap();
-            assert_eq!(event.inserted(), &[vec![Value::I64(4)], vec![Value::I64(9)]]);
+            assert_eq!(
+                event.inserted(),
+                &[vec![Value::I64(4)], vec![Value::I64(9)]]
+            );
             assert!(event.removed().is_empty());
             let epoch = db.source_epoch466().unwrap();
             db.commit_exact_source_native466(
-                TransactionId::new(936_204), &epoch,
+                TransactionId::new(936_204),
+                &epoch,
                 &[ExactRelationMutation {
                     relation,
                     inserted: Vec::new(),
                     removed: vec![vec![Value::I64(9)]],
                 }],
-            ).unwrap();
+            )
+            .unwrap();
             let event = watch.try_recv().unwrap().unwrap();
             assert_eq!(event.removed(), &[vec![Value::I64(9)]]);
-            assert!(matches!(watch.status().unwrap(), WatchStatus::Current { .. }));
+            assert!(matches!(
+                watch.status().unwrap(),
+                WatchStatus::Current { .. }
+            ));
             drop(watch);
             drop(db);
             let reopened = Database::<kernel_revision::RowlessRevisionCandidate>::builder(&path)
-                .storage(storage).open().unwrap();
+                .storage(storage)
+                .open()
+                .unwrap();
             let watch = NativeQueryWatch529::new(reopened.session(permission()), query()).unwrap();
-            assert!(matches!(watch.status().unwrap(), WatchStatus::Current { .. }));
+            assert!(matches!(
+                watch.status().unwrap(),
+                WatchStatus::Current { .. }
+            ));
             drop(watch);
             drop(reopened);
             cleanup(&path, storage);
@@ -2536,10 +3380,17 @@ mod cont935_native_watch_proofs {
             let schema = Schema::builder()
                 .equivalence(equivalence, PrimitiveEquivalence::I64Exact)
                 .relation(RelationSchema::bag(
-                    relation, [Type::i64(), Type::i64()], [equivalence, equivalence],
+                    relation,
+                    [Type::i64(), Type::i64()],
+                    [equivalence, equivalence],
                 ))
-                .build().unwrap();
-            let db = Database::<kernel_revision::RowlessRevisionCandidate>::builder(&path).storage(storage).schema(schema).create().unwrap();
+                .build()
+                .unwrap();
+            let db = Database::<kernel_revision::RowlessRevisionCandidate>::builder(&path)
+                .storage(storage)
+                .schema(schema)
+                .create()
+                .unwrap();
             let session = Session::new(
                 PrincipalId::new(936),
                 PermissionSet::new()
@@ -2555,9 +3406,15 @@ mod cont935_native_watch_proofs {
             let publish = |tx: u128, inserted: Vec<Row>, removed: Vec<Row>| {
                 let epoch = db.source_epoch466().unwrap();
                 db.commit_exact_source_native466(
-                    TransactionId::new(tx), &epoch,
-                    &[ExactRelationMutation { relation, inserted, removed }],
-                ).unwrap();
+                    TransactionId::new(tx),
+                    &epoch,
+                    &[ExactRelationMutation {
+                        relation,
+                        inserted,
+                        removed,
+                    }],
+                )
+                .unwrap();
             };
             publish(936_101, vec![vec![Value::I64(1), Value::I64(2)]], vec![]);
             assert!(watch.try_recv_exact_transition532().unwrap().is_none());
@@ -2570,10 +3427,16 @@ mod cont935_native_watch_proofs {
             let removed = watch.try_recv().unwrap().unwrap();
             assert_eq!(removed.removed(), &[vec![Value::I64(3)]]);
             assert!(removed.inserted().is_empty());
-            assert!(matches!(watch.status().unwrap(), WatchStatus::Current { .. }));
+            assert!(matches!(
+                watch.status().unwrap(),
+                WatchStatus::Current { .. }
+            ));
             drop(watch);
             drop(db);
-            let reopened = Database::<kernel_revision::RowlessRevisionCandidate>::builder(&path).storage(storage).open().unwrap();
+            let reopened = Database::<kernel_revision::RowlessRevisionCandidate>::builder(&path)
+                .storage(storage)
+                .open()
+                .unwrap();
             let session = Session::new(
                 PrincipalId::new(936),
                 PermissionSet::new()
@@ -2583,9 +3446,15 @@ mod cont935_native_watch_proofs {
             );
             let watch = NativeQueryWatch529::new(
                 reopened.session(session),
-                Query::scan(relation).filter_eq_columns(0, 1, equivalence).project(vec![1]),
-            ).unwrap();
-            assert!(matches!(watch.status().unwrap(), WatchStatus::Current { .. }));
+                Query::scan(relation)
+                    .filter_eq_columns(0, 1, equivalence)
+                    .project(vec![1]),
+            )
+            .unwrap();
+            assert!(matches!(
+                watch.status().unwrap(),
+                WatchStatus::Current { .. }
+            ));
             drop(watch);
             drop(reopened);
             cleanup(&path, storage);
@@ -2596,32 +3465,57 @@ mod cont935_native_watch_proofs {
     fn cont1080_plain_set_watch_bootstrap_matches_independent_source_support() {
         for storage in [Storage::Directory, Storage::SingleFile] {
             let (path, db) = create(storage, true);
-            for value in 0..17 { append(&db, value); }
+            for value in 0..17 {
+                append(&db, value);
+            }
             let mut watch = observer(&db);
             let context = watch.database.snapshot().unwrap();
             let equalities = watch.set_equalities947.as_ref().unwrap();
             let mut expected = BTreeMap::new();
-            context.native_watch_visit_relation_rows937(watch.relation, &mut |row| {
-                let row = row.to_vec();
-                let key = NativeQueryWatch529::canonical_row_key945(equalities, &row)?;
-                let entry = expected.entry(key).or_insert((row, 0usize));
-                entry.1 += 1;
-                Ok(())
-            }).unwrap();
-            let actual = watch.set_supports947.as_ref().unwrap().iter().map(|(key, (row, count))| {
-                assert!(matches!(row, SetWatchRepresentative1081::Initial(_)));
-                (key.clone(), (row.row(&watch.initial).unwrap().clone(), *count))
-            }).collect::<BTreeMap<_, _>>();
+            context
+                .native_watch_visit_relation_rows937(watch.relation, &mut |row| {
+                    let row = row.to_vec();
+                    let key = NativeQueryWatch529::canonical_row_key945(equalities, &row)?;
+                    let entry = expected.entry(key).or_insert((row, 0usize));
+                    entry.1 += 1;
+                    Ok(())
+                })
+                .unwrap();
+            let actual = watch
+                .set_supports947
+                .as_ref()
+                .unwrap()
+                .iter()
+                .map(|(key, (row, count))| {
+                    assert!(matches!(row, SetWatchRepresentative1081::Initial(_)));
+                    (
+                        key.clone(),
+                        (row.row(&watch.initial).unwrap().clone(), *count),
+                    )
+                })
+                .collect::<BTreeMap<_, _>>();
             assert_eq!(actual, expected);
             append(&db, 17);
             let delta = watch.try_recv_exact_transition532().unwrap().unwrap();
             assert_eq!(delta.inserted(), &[vec![Value::I64(17)]]);
-            assert!(watch.set_supports947.as_ref().unwrap().values().any(|(row, _)| matches!(row, SetWatchRepresentative1081::Owned(_))));
-            let deleted = watch.set_supports_apply947(&[vec![Value::I64(0)], vec![Value::I64(17)]], &[]).unwrap();
+            assert!(
+                watch
+                    .set_supports947
+                    .as_ref()
+                    .unwrap()
+                    .values()
+                    .any(|(row, _)| matches!(row, SetWatchRepresentative1081::Owned(_)))
+            );
+            let deleted = watch
+                .set_supports_apply947(&[vec![Value::I64(0)], vec![Value::I64(17)]], &[])
+                .unwrap();
             assert_eq!(deleted.0, vec![vec![Value::I64(0)], vec![Value::I64(17)]]);
             assert!(deleted.1.is_empty());
             assert_eq!(watch.initial().rows().len(), 17);
-            drop(watch); drop(context); drop(db); cleanup(&path, storage);
+            drop(watch);
+            drop(context);
+            drop(db);
+            cleanup(&path, storage);
         }
     }
 
@@ -2645,9 +3539,13 @@ mod cont935_native_watch_proofs {
                 }
                 watch.coalesced_fault_after935 = None;
                 append(&db, 145);
-                assert!(matches!(watch.status().unwrap(), WatchStatus::Lagging {
-                    pending_transitions: 146, ..
-                }));
+                assert!(matches!(
+                    watch.status().unwrap(),
+                    WatchStatus::Lagging {
+                        pending_transitions: 146,
+                        ..
+                    }
+                ));
                 let event = watch.try_recv().unwrap().unwrap();
                 assert_eq!(event.inserted.len(), 146);
                 for (index, row) in event.inserted.iter().enumerate() {
@@ -2657,7 +3555,10 @@ mod cont935_native_watch_proofs {
                 assert_eq!(event.source_revision, anchor);
                 assert_eq!(event.target_revision, watch.cursor_revision);
                 assert!(watch.try_recv().unwrap().is_none());
-                assert!(matches!(watch.status().unwrap(), WatchStatus::Current { .. }));
+                assert!(matches!(
+                    watch.status().unwrap(),
+                    WatchStatus::Current { .. }
+                ));
                 drop(watch);
                 drop(db);
                 cleanup(&path, storage);
@@ -2673,9 +3574,13 @@ mod cont935_native_watch_proofs {
         for i in 0..128 {
             append(&db, i);
         }
-        assert!(matches!(watch.status().unwrap(), WatchStatus::Lagging {
-            pending_transitions: 128, ..
-        }));
+        assert!(matches!(
+            watch.status().unwrap(),
+            WatchStatus::Lagging {
+                pending_transitions: 128,
+                ..
+            }
+        ));
         for i in 128..224 {
             append(&db, i);
             assert!(matches!(watch.status().unwrap(), WatchStatus::Lagging {
@@ -2691,11 +3596,17 @@ mod cont935_native_watch_proofs {
         for i in 0..224 {
             let event = watch.try_recv_exact_transition532().unwrap().unwrap();
             assert_eq!(event.inserted, vec![vec![Value::I64(i as i64)]]);
-            assert!(matches!(watch.status().unwrap(), WatchStatus::Lagging {
+            assert!(
+                matches!(watch.status().unwrap(), WatchStatus::Lagging {
                 pending_transitions: pending, ..
-            } if pending == 223 - i as usize) || i == 223);
+            } if pending == 223 - i as usize)
+                    || i == 223
+            );
         }
-        assert!(matches!(watch.status().unwrap(), WatchStatus::Current { .. }));
+        assert!(matches!(
+            watch.status().unwrap(),
+            WatchStatus::Current { .. }
+        ));
         for i in 224..256 {
             append(&db, i);
             assert!(matches!(watch.status().unwrap(), WatchStatus::Lagging {
@@ -2714,28 +3625,43 @@ mod cont935_native_watch_proofs {
 #[cfg(test)]
 mod cont945_native_state_atomicity {
     use super::*;
-    use crate::{Database, EquivalenceId, ExactRelationMutation, Permission, PermissionSet,
-        PrincipalId, PrimitiveEquivalence, RelationId, RelationSchema, Schema, Session,
-        Storage, TransactionId, Type, Value};
+    use crate::{
+        Database, EquivalenceId, ExactRelationMutation, Permission, PermissionSet,
+        PrimitiveEquivalence, PrincipalId, RelationId, RelationSchema, Schema, Session, Storage,
+        TransactionId, Type, Value,
+    };
 
     #[test]
     fn exact_monus_and_group_supports_survive_coalesced_page_failure_without_double_apply() {
         for storage in [Storage::Directory, Storage::SingleFile] {
-            let path = std::env::temp_dir().join(format!("cfmd-cont945-atomic-{}-{storage:?}", std::process::id()));
+            let path = std::env::temp_dir().join(format!(
+                "cfmd-cont945-atomic-{}-{storage:?}",
+                std::process::id()
+            ));
             let left = RelationId::new(945_300);
             let right = RelationId::new(945_301);
             let eq = EquivalenceId::new(945_302);
-            let schema = Schema::builder().equivalence(eq, PrimitiveEquivalence::I64Exact)
+            let schema = Schema::builder()
+                .equivalence(eq, PrimitiveEquivalence::I64Exact)
                 .relation(RelationSchema::bag(left, [Type::i64()], [eq]))
                 .relation(RelationSchema::bag(right, [Type::i64()], [eq]))
-                .build().unwrap();
+                .build()
+                .unwrap();
             let db = Database::<kernel_revision::RowlessRevisionCandidate>::builder(&path)
-                .storage(storage).schema(schema).create().unwrap();
+                .storage(storage)
+                .schema(schema)
+                .create()
+                .unwrap();
             let observe = |query| {
-                let session = Session::new(PrincipalId::new(945), PermissionSet::new()
-                    .with(Permission::Read).with(Permission::ModelRead)
-                    .with(Permission::ReadRelation(left)).with(Permission::ReadRelation(right))
-                    .with(Permission::Watch));
+                let session = Session::new(
+                    PrincipalId::new(945),
+                    PermissionSet::new()
+                        .with(Permission::Read)
+                        .with(Permission::ModelRead)
+                        .with(Permission::ReadRelation(left))
+                        .with(Permission::ReadRelation(right))
+                        .with(Permission::Watch),
+                );
                 NativeQueryWatch529::new(db.session(session), query).unwrap()
             };
             let difference = Query::scan(left).difference(Query::scan(right));
@@ -2747,10 +3673,16 @@ mod cont945_native_state_atomicity {
             for i in 0..145u128 {
                 let source = if i % 2 == 0 { left } else { right };
                 let epoch = db.source_epoch466().unwrap();
-                db.commit_exact_source_native466(TransactionId::new(945_10_000 + i), &epoch,
-                    &[ExactRelationMutation { relation: source,
+                db.commit_exact_source_native466(
+                    TransactionId::new(945_10_000 + i),
+                    &epoch,
+                    &[ExactRelationMutation {
+                        relation: source,
                         inserted: vec![vec![Value::I64((i % 11) as i64)]],
-                        removed: Vec::new() }]).unwrap();
+                        removed: Vec::new(),
+                    }],
+                )
+                .unwrap();
             }
             difference_watch.coalesced_fault_after935 = Some(70);
             group_watch.coalesced_fault_after935 = Some(70);
@@ -2758,26 +3690,70 @@ mod cont945_native_state_atomicity {
             assert!(group_watch.try_recv().is_err());
             assert_eq!(difference_watch.cursor_revision, original_difference);
             assert_eq!(group_watch.cursor_revision, original_group);
-            assert!(difference_watch.binary_state947.as_ref().unwrap().left.rows.is_empty());
-            assert!(difference_watch.binary_state947.as_ref().unwrap().right.rows.is_empty());
-            assert!(group_watch.group_count945.as_ref().unwrap().source.rows.is_empty());
+            assert!(
+                difference_watch
+                    .binary_state947
+                    .as_ref()
+                    .unwrap()
+                    .left
+                    .rows
+                    .is_empty()
+            );
+            assert!(
+                difference_watch
+                    .binary_state947
+                    .as_ref()
+                    .unwrap()
+                    .right
+                    .rows
+                    .is_empty()
+            );
+            assert!(
+                group_watch
+                    .group_count945
+                    .as_ref()
+                    .unwrap()
+                    .source
+                    .rows
+                    .is_empty()
+            );
             difference_watch.coalesced_fault_after935 = None;
             group_watch.coalesced_fault_after935 = None;
             let expected_difference = db.snapshot().unwrap().execute(&difference).unwrap();
             let expected_group = db.snapshot().unwrap().execute(&group).unwrap();
             let diff_event = difference_watch.try_recv().unwrap().unwrap();
             let group_event = group_watch.try_recv().unwrap().unwrap();
-            assert!(NativeQueryWatch529::bag_rows_equivalent945(
-                &difference_watch.binary_state947.as_ref().unwrap().equalities,
-                diff_event.inserted(), expected_difference.rows()).unwrap());
-            assert!(NativeQueryWatch529::bag_rows_equivalent945(
-                &group_watch.group_count945.as_ref().unwrap().result_equalities,
-                group_event.inserted(), expected_group.rows()).unwrap());
+            assert!(
+                NativeQueryWatch529::bag_rows_equivalent945(
+                    &difference_watch
+                        .binary_state947
+                        .as_ref()
+                        .unwrap()
+                        .equalities,
+                    diff_event.inserted(),
+                    expected_difference.rows()
+                )
+                .unwrap()
+            );
+            assert!(
+                NativeQueryWatch529::bag_rows_equivalent945(
+                    &group_watch
+                        .group_count945
+                        .as_ref()
+                        .unwrap()
+                        .result_equalities,
+                    group_event.inserted(),
+                    expected_group.rows()
+                )
+                .unwrap()
+            );
             assert!(diff_event.removed().is_empty());
             assert!(group_event.removed().is_empty());
             assert!(difference_watch.try_recv().unwrap().is_none());
             assert!(group_watch.try_recv().unwrap().is_none());
-            drop(group_watch); drop(difference_watch); drop(db);
+            drop(group_watch);
+            drop(difference_watch);
+            drop(db);
             match storage {
                 Storage::Directory => std::fs::remove_dir_all(path).unwrap(),
                 Storage::SingleFile => std::fs::remove_file(path).unwrap(),
@@ -2807,7 +3783,10 @@ mod cont946_sparse_support_properties {
         let clones = Arc::new(AtomicUsize::new(0));
         let mut base = BTreeMap::new();
         for id in 0..8192i64 {
-            base.insert(vec![kernel_semantics::CanonicalEqKey::I64(id)], CloneProbe(Arc::clone(&clones)));
+            base.insert(
+                vec![kernel_semantics::CanonicalEqKey::I64(id)],
+                CloneProbe(Arc::clone(&clones)),
+            );
         }
         let key = vec![kernel_semantics::CanonicalEqKey::I64(4096)];
         let other = vec![kernel_semantics::CanonicalEqKey::I64(4095)];
@@ -2819,7 +3798,12 @@ mod cont946_sparse_support_properties {
         assert!(base.contains_key(&key));
         assert_eq!(clones.load(Ordering::Relaxed), 1);
         let mut staged = NativeWatchOverlay946::default();
-        staged.edit(&base, key.clone(), |slot| { *slot = None; Ok(()) }).unwrap();
+        staged
+            .edit(&base, key.clone(), |slot| {
+                *slot = None;
+                Ok(())
+            })
+            .unwrap();
         staged.commit(&mut base);
         assert_eq!(clones.load(Ordering::Relaxed), 2);
         assert!(!base.contains_key(&key));
@@ -2829,19 +3813,30 @@ mod cont946_sparse_support_properties {
 
     #[test]
     fn exact_physical_index_keeps_constant_size_support_for_duplicate_rows() {
-        let mut support = NativePhysicalSupports946 { rows: BTreeMap::new() };
+        let mut support = NativePhysicalSupports946 {
+            rows: BTreeMap::new(),
+        };
         let row = vec![crate::Value::Text("Same".to_string()), crate::Value::I64(1)];
-        for _ in 0..10_000 { support.bootstrap(row.clone()).unwrap(); }
+        for _ in 0..10_000 {
+            support.bootstrap(row.clone()).unwrap();
+        }
         assert_eq!(support.rows.len(), 1);
         let mut staged = NativeWatchOverlay946::default();
         support.stage_change(&mut staged, &row, false).unwrap();
         assert_eq!(staged.changes.len(), 1);
-        assert_eq!(staged.changes.values().next().unwrap().as_ref().unwrap().1, 9999);
+        assert_eq!(
+            staged.changes.values().next().unwrap().as_ref().unwrap().1,
+            9999
+        );
         assert_eq!(support.rows.values().next().unwrap().1, 10_000);
         staged.commit(&mut support.rows);
         assert_eq!(support.rows.values().next().unwrap().1, 9999);
         let distinct = vec![crate::Value::Text("same".to_string()), crate::Value::I64(1)];
-        assert!(support.stage_change(&mut NativeWatchOverlay946::default(), &distinct, false).is_err());
+        assert!(
+            support
+                .stage_change(&mut NativeWatchOverlay946::default(), &distinct, false)
+                .is_err()
+        );
         assert_eq!(support.rows.len(), 1);
     }
 }
@@ -2849,39 +3844,73 @@ mod cont946_sparse_support_properties {
 #[cfg(test)]
 mod cont949_join_atomicity {
     use super::*;
-    use crate::{Database, EquivalenceId, ExactRelationMutation, Permission, PermissionSet,
-        PrincipalId, PrimitiveEquivalence, RelationId, RelationSchema, Schema, Session,
-        Storage, TransactionId, Type, Value};
+    use crate::{
+        Database, EquivalenceId, ExactRelationMutation, Permission, PermissionSet,
+        PrimitiveEquivalence, PrincipalId, RelationId, RelationSchema, Schema, Session, Storage,
+        TransactionId, Type, Value,
+    };
 
     #[test]
     fn transformed_join_overlay_remains_atomic_across_failed_causal_page() {
         for storage in [Storage::Directory, Storage::SingleFile] {
             let path = std::env::temp_dir().join(format!(
-                "cfmd-cont949-join-atomicity-{}-{storage:?}", std::process::id()));
+                "cfmd-cont949-join-atomicity-{}-{storage:?}",
+                std::process::id()
+            ));
             let left = RelationId::new(949_201);
             let right = RelationId::new(949_202);
             let equality = EquivalenceId::new(949_203);
-            let schema = Schema::builder().equivalence(equality, PrimitiveEquivalence::I64Exact)
-                .relation(RelationSchema::bag(left, [Type::i64(), Type::i64()], [equality, equality]))
-                .relation(RelationSchema::bag(right, [Type::i64(), Type::i64()], [equality, equality]))
-                .build().unwrap();
+            let schema = Schema::builder()
+                .equivalence(equality, PrimitiveEquivalence::I64Exact)
+                .relation(RelationSchema::bag(
+                    left,
+                    [Type::i64(), Type::i64()],
+                    [equality, equality],
+                ))
+                .relation(RelationSchema::bag(
+                    right,
+                    [Type::i64(), Type::i64()],
+                    [equality, equality],
+                ))
+                .build()
+                .unwrap();
             let db = Database::<kernel_revision::RowlessRevisionCandidate>::builder(&path)
-                .storage(storage).schema(schema).create().unwrap();
-            let session = Session::new(PrincipalId::new(949), PermissionSet::new()
-                .with(Permission::ModelRead).with(Permission::ReadRelation(left))
-                .with(Permission::ReadRelation(right)).with(Permission::Watch));
-            let query = Query::scan(left).join_eq(Query::scan(right), 0, 0, equality)
-                .filter_eq(3, Value::I64(9), equality).project(vec![0]);
+                .storage(storage)
+                .schema(schema)
+                .create()
+                .unwrap();
+            let session = Session::new(
+                PrincipalId::new(949),
+                PermissionSet::new()
+                    .with(Permission::ModelRead)
+                    .with(Permission::ReadRelation(left))
+                    .with(Permission::ReadRelation(right))
+                    .with(Permission::Watch),
+            );
+            let query = Query::scan(left)
+                .join_eq(Query::scan(right), 0, 0, equality)
+                .filter_eq(3, Value::I64(9), equality)
+                .project(vec![0]);
             let mut watch = NativeQueryWatch529::new(db.session(session), query.clone()).unwrap();
             assert!(watch.join_output949.is_some());
             let anchor = watch.cursor_revision;
             for i in 0..145_u128 {
                 let relation = if i % 2 == 0 { left } else { right };
-                let row = vec![Value::I64((i % 5) as i64),
-                    Value::I64(if relation == left { i as i64 } else { 9 })];
+                let row = vec![
+                    Value::I64((i % 5) as i64),
+                    Value::I64(if relation == left { i as i64 } else { 9 }),
+                ];
                 let epoch = db.source_epoch466().unwrap();
-                db.commit_exact_source_native466(TransactionId::new(949_200_000 + i), &epoch,
-                    &[ExactRelationMutation { relation, inserted: vec![row], removed: Vec::new() }]).unwrap();
+                db.commit_exact_source_native466(
+                    TransactionId::new(949_200_000 + i),
+                    &epoch,
+                    &[ExactRelationMutation {
+                        relation,
+                        inserted: vec![row],
+                        removed: Vec::new(),
+                    }],
+                )
+                .unwrap();
             }
             watch.coalesced_fault_after935 = Some(70);
             assert!(watch.try_recv().is_err());
@@ -2892,12 +3921,18 @@ mod cont949_join_atomicity {
             watch.coalesced_fault_after935 = None;
             let expected = db.snapshot().unwrap().execute(&query).unwrap();
             let event = watch.try_recv().unwrap().unwrap();
-            assert!(NativeQueryWatch529::bag_rows_equivalent945(
-                &watch.join_output949.as_ref().unwrap().equalities,
-                event.inserted(), expected.rows()).unwrap());
+            assert!(
+                NativeQueryWatch529::bag_rows_equivalent945(
+                    &watch.join_output949.as_ref().unwrap().equalities,
+                    event.inserted(),
+                    expected.rows()
+                )
+                .unwrap()
+            );
             assert!(event.removed().is_empty());
             assert!(watch.try_recv().unwrap().is_none());
-            drop(watch); drop(db);
+            drop(watch);
+            drop(db);
             match storage {
                 Storage::Directory => std::fs::remove_dir_all(&path).unwrap(),
                 Storage::SingleFile => std::fs::remove_file(&path).unwrap(),

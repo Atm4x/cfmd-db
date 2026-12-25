@@ -12,26 +12,51 @@ pub(crate) const MAX_COLLECTION_LEN: usize = 1_000_000;
 pub(crate) const MAX_VALUE_DEPTH: usize = 128;
 
 pub(crate) trait BinarySink {
-    fn check_budget1369(&self)->Result<(),CodecError>{Ok(())}
-    fn remaining_bytes1374(&self)->Option<usize>{None}
+    fn check_budget1369(&self) -> Result<(), CodecError> {
+        Ok(())
+    }
+    fn remaining_bytes1374(&self) -> Option<usize> {
+        None
+    }
     fn push(&mut self, byte: u8);
     fn extend_from_slice(&mut self, bytes: &[u8]);
     // Canonical stream is unchanged. Directory publication can partition at
     // semantic frame boundaries instead of arbitrary stream offsets.
-    fn immutable_frame1031(&mut self, bytes: &[u8]) { self.extend_from_slice(bytes); }
-    fn historical_frame1034(&mut self, frame: &crate::history_frames1034::HistoryFrame1034) { self.immutable_frame1031(frame.bytes()); }
-    fn physical_frame1031(&mut self, bytes: &[u8]) { self.immutable_frame1031(bytes); }
-    fn physical_image1032(&mut self, image: &crate::PhysicalImageBytes1032) -> Result<(), CodecError> {
-        image.visit_segments1097(|bytes| { self.extend_from_slice(bytes); Ok(()) })
+    fn immutable_frame1031(&mut self, bytes: &[u8]) {
+        self.extend_from_slice(bytes);
+    }
+    fn historical_frame1034(&mut self, frame: &crate::history_frames1034::HistoryFrame1034) {
+        self.immutable_frame1031(frame.bytes());
+    }
+    fn physical_frame1031(&mut self, bytes: &[u8]) {
+        self.immutable_frame1031(bytes);
+    }
+    fn physical_image1032(
+        &mut self,
+        image: &crate::PhysicalImageBytes1032,
+    ) -> Result<(), CodecError> {
+        image.visit_segments1097(|bytes| {
+            self.extend_from_slice(bytes);
+            Ok(())
+        })
     }
 }
 
 /// Admit the unavoidable portion of the canonical section before reading
 /// its producer items. An unbounded writer keeps its original path.
-pub(crate) fn require_fixed_wire_floor1612(out:&impl BinarySink,items:usize,item_bytes:usize,prefix:usize)->Result<(),CodecError>{
+pub(crate) fn require_fixed_wire_floor1612(
+    out: &impl BinarySink,
+    items: usize,
+    item_bytes: usize,
+    prefix: usize,
+) -> Result<(), CodecError> {
     out.check_budget1369()?;
-    if let Some(remaining)=out.remaining_bytes1374(){
-        if items.checked_mul(item_bytes).and_then(|n|n.checked_add(prefix)).is_none_or(|n|n>remaining){
+    if let Some(remaining) = out.remaining_bytes1374() {
+        if items
+            .checked_mul(item_bytes)
+            .and_then(|n| n.checked_add(prefix))
+            .is_none_or(|n| n > remaining)
+        {
             return Err(CodecError::CollectionTooLarge);
         }
     }
@@ -373,7 +398,9 @@ impl<'a> Cursor<'a> {
     pub(crate) const fn position(&self) -> usize {
         self.position
     }
-    pub(crate) fn consumed1094(&self) -> &[u8] { &self.bytes[..self.position] }
+    pub(crate) fn consumed1094(&self) -> &[u8] {
+        &self.bytes[..self.position]
+    }
 
     pub(crate) fn finish(self) -> Result<(), &'static str> {
         if self.position == self.bytes.len() {
@@ -387,11 +414,15 @@ impl<'a> Cursor<'a> {
 pub(crate) trait BinarySource {
     fn read_exact_into(&mut self, out: &mut [u8]) -> Result<(), &'static str>;
     fn remaining(&self) -> u64;
-    fn meters_value_backing1385(&self)->bool{false}
-    fn admit_value_backing1385(&mut self,_bytes:usize)->Result<(),&'static str>{Ok(())}
-    fn admit_value_array1385<T>(&mut self,capacity:usize)->Result<(),&'static str>{
-        if self.meters_value_backing1385(){
-            let bytes=kernel_model::PayloadVec::<T>::requested_layout_bytes(capacity)
+    fn meters_value_backing1385(&self) -> bool {
+        false
+    }
+    fn admit_value_backing1385(&mut self, _bytes: usize) -> Result<(), &'static str> {
+        Ok(())
+    }
+    fn admit_value_array1385<T>(&mut self, capacity: usize) -> Result<(), &'static str> {
+        if self.meters_value_backing1385() {
+            let bytes = kernel_model::PayloadVec::<T>::requested_layout_bytes(capacity)
                 .ok_or("decoded value layout overflow")?;
             self.admit_value_backing1385(bytes)?;
         }
@@ -413,14 +444,20 @@ pub(crate) trait BinarySource {
 
     /// Exact bounded comparison against a borrowed canonical payload. No heap
     /// buffer is created for the already-owned reference bytes.
-    fn validate_borrowed_bytes1072(&mut self, expected: &[u8], scratch: &mut [u8; 1024]) -> Result<(), &'static str> {
+    fn validate_borrowed_bytes1072(
+        &mut self,
+        expected: &[u8],
+        scratch: &mut [u8; 1024],
+    ) -> Result<(), &'static str> {
         if u64::try_from(expected.len()).map_err(|_| "codec length overflow")? > self.remaining() {
             return Err("truncated mutation payload");
         }
         for part in expected.chunks(scratch.len()) {
             let actual = &mut scratch[..part.len()];
             self.read_exact_into(actual)?;
-            if actual != part { return Err("checkpoint canonical byte mismatch"); }
+            if actual != part {
+                return Err("checkpoint canonical byte mismatch");
+            }
         }
         Ok(())
     }
@@ -523,12 +560,17 @@ pub(crate) trait BinarySource {
             3 => Ok(Value::F64Bits(self.u64()?)),
             4 => {
                 let len = self.len()?;
-                if u64::try_from(len).map_err(|_| "codec length overflow")? > self.remaining() { return Err("truncated value text"); }
-                if self.meters_value_backing1385(){
-                    let bytes=kernel_model::PayloadText::utf8_requested_layout1385(len).ok_or("decoded text layout overflow")?;
+                if u64::try_from(len).map_err(|_| "codec length overflow")? > self.remaining() {
+                    return Err("truncated value text");
+                }
+                if self.meters_value_backing1385() {
+                    let bytes = kernel_model::PayloadText::utf8_requested_layout1385(len)
+                        .ok_or("decoded text layout overflow")?;
                     self.admit_value_backing1385(bytes)?;
                 }
-                let text=kernel_model::PayloadText::try_read_utf8(len, |bytes| self.read_exact_into(bytes))?;
+                let text = kernel_model::PayloadText::try_read_utf8(len, |bytes| {
+                    self.read_exact_into(bytes)
+                })?;
                 Ok(Value::Text(text))
             }
             5 => Ok(Value::LiveEntityRef {
@@ -541,8 +583,8 @@ pub(crate) trait BinarySource {
             }),
             7 => {
                 let count = self.len()?;
-                let capacity=self.bounded_capacity(count);
-                self.admit_value_array1385::<(SemanticId,Value)>(capacity)?;
+                let capacity = self.bounded_capacity(count);
+                self.admit_value_array1385::<(SemanticId, Value)>(capacity)?;
                 let mut fields = kernel_model::PayloadVec::with_capacity(capacity);
                 let mut previous = None;
                 for _ in 0..count {
@@ -553,28 +595,34 @@ pub(crate) trait BinarySource {
                     previous = Some(field);
                     fields.push((field, self.value(depth + 1)?));
                 }
-                Ok(Value::Product(kernel_model::ValueProduct::from_sorted_fields(fields).ok_or("product fields are not strictly sorted and unique")?))
+                Ok(Value::Product(
+                    kernel_model::ValueProduct::from_sorted_fields(fields)
+                        .ok_or("product fields are not strictly sorted and unique")?,
+                ))
             }
             8 => match self.u8()? {
                 0 => Ok(Value::Option(None)),
-                1=>{
-                    let value=self.value(depth+1)?;
+                1 => {
+                    let value = self.value(depth + 1)?;
                     self.admit_value_array1385::<Value>(1)?;
                     Ok(Value::Option(Some(kernel_model::PayloadBox::new(value))))
                 }
                 _ => Err("invalid option discriminant"),
             },
-            9=>{
-                let tag=SemanticId::new(self.u128()?);
-                let value=self.value(depth+1)?;
+            9 => {
+                let tag = SemanticId::new(self.u128()?);
+                let value = self.value(depth + 1)?;
                 self.admit_value_array1385::<Value>(1)?;
-                Ok(Value::Variant{tag,value:kernel_model::PayloadBox::new(value)})
-            },
+                Ok(Value::Variant {
+                    tag,
+                    value: kernel_model::PayloadBox::new(value),
+                })
+            }
             10 => {
                 let count = self.len()?;
-                let capacity=self.bounded_capacity(count);
+                let capacity = self.bounded_capacity(count);
                 self.admit_value_array1385::<Value>(capacity)?;
-                let mut values=kernel_model::PayloadVec::with_capacity(capacity);
+                let mut values = kernel_model::PayloadVec::with_capacity(capacity);
                 for _ in 0..count {
                     values.push(self.value(depth + 1)?);
                 }
@@ -583,9 +631,9 @@ pub(crate) trait BinarySource {
             11 => {
                 let equivalence = SemanticId::new(self.u128()?);
                 let count = self.len()?;
-                let capacity=self.bounded_capacity(count);
+                let capacity = self.bounded_capacity(count);
                 self.admit_value_array1385::<Value>(capacity)?;
-                let mut elements=kernel_model::PayloadVec::with_capacity(capacity);
+                let mut elements = kernel_model::PayloadVec::with_capacity(capacity);
                 for _ in 0..count {
                     elements.push(self.value(depth + 1)?);
                 }
@@ -597,9 +645,9 @@ pub(crate) trait BinarySource {
             12 => {
                 let equivalence = SemanticId::new(self.u128()?);
                 let count = self.len()?;
-                let capacity=self.bounded_capacity(count);
-                self.admit_value_array1385::<(Value,u64)>(capacity)?;
-                let mut entries=kernel_model::PayloadVec::with_capacity(capacity);
+                let capacity = self.bounded_capacity(count);
+                self.admit_value_array1385::<(Value, u64)>(capacity)?;
+                let mut entries = kernel_model::PayloadVec::with_capacity(capacity);
                 for _ in 0..count {
                     entries.push((self.value(depth + 1)?, self.u64()?));
                 }
@@ -611,9 +659,9 @@ pub(crate) trait BinarySource {
             13 => {
                 let key_equivalence = SemanticId::new(self.u128()?);
                 let count = self.len()?;
-                let capacity=self.bounded_capacity(count);
-                self.admit_value_array1385::<(Value,Value)>(capacity)?;
-                let mut entries=kernel_model::PayloadVec::with_capacity(capacity);
+                let capacity = self.bounded_capacity(count);
+                self.admit_value_array1385::<(Value, Value)>(capacity)?;
+                let mut entries = kernel_model::PayloadVec::with_capacity(capacity);
                 for _ in 0..count {
                     entries.push((self.value(depth + 1)?, self.value(depth + 1)?));
                 }
@@ -687,19 +735,29 @@ pub(crate) fn push_bytes(out: &mut impl BinarySink, bytes: &[u8]) -> Result<(), 
 /// Byte envelopes and logical collection cardinalities have distinct limits.
 /// The existing canonical u32 length is identical for all previously valid frames.
 pub(crate) fn push_byte_frame1030(
-    out: &mut impl BinarySink, bytes: &[u8], max_bytes: usize,
+    out: &mut impl BinarySink,
+    bytes: &[u8],
+    max_bytes: usize,
 ) -> Result<(), CodecError> {
-    if bytes.len() > max_bytes { return Err(CodecError::CollectionTooLarge); }
-    push_u32(out, u32::try_from(bytes.len()).map_err(|_| CodecError::LengthOverflow)?);
+    if bytes.len() > max_bytes {
+        return Err(CodecError::CollectionTooLarge);
+    }
+    push_u32(
+        out,
+        u32::try_from(bytes.len()).map_err(|_| CodecError::LengthOverflow)?,
+    );
     out.immutable_frame1031(bytes);
     out.check_budget1369()
 }
 
 pub(crate) fn read_byte_frame_len1030(
-    cursor: &mut impl BinarySource, max_bytes: usize,
+    cursor: &mut impl BinarySource,
+    max_bytes: usize,
 ) -> Result<usize, &'static str> {
     let len = usize::try_from(cursor.u32()?).map_err(|_| "byte frame length overflow")?;
-    if len > max_bytes { return Err("byte frame exceeds bound"); }
+    if len > max_bytes {
+        return Err("byte frame exceeds bound");
+    }
     if u64::try_from(len).map_err(|_| "byte frame length overflow")? > cursor.remaining() {
         return Err("byte frame is truncated");
     }

@@ -4,9 +4,10 @@ use super::{
     RelExpr, RelQueryError, RelType, RelationOccurrenceCertificate, RelationScanOccurrenceSeed,
     RelationValue,
     rel_eval::{
-        evaluate_prepared_expr, evaluate_prepared_expr_with_work1244, evaluate_prepared_expr_seeded,
+        evaluate_prepared_expr, evaluate_prepared_expr_seeded,
         evaluate_prepared_expr_with_occurrence_certificate,
         evaluate_prepared_expr_with_occurrence_certificate_seeded,
+        evaluate_prepared_expr_with_work1244,
     },
 };
 
@@ -53,13 +54,14 @@ impl PreparedRelExpr {
     /// exact set-shaped roster. Same semantic epoch, same certified source;
     /// projecting cardinality does not read or materialize each raw row.
     pub fn scan_cardinality1709(
-        &self, source: &dyn crate::RelationReadSource,
+        &self,
+        source: &dyn crate::RelationReadSource,
         context: &kernel_schema::SemanticContext,
     ) -> Result<usize, RelQueryError> {
         if context != self.semantic_context.context() {
             return Err(RelQueryError::SemanticRevisionMismatch);
         }
-        let RelExpr::Scan(relation)=&self.expr else{
+        let RelExpr::Scan(relation) = &self.expr else {
             return Err(RelQueryError::TypeMismatch);
         };
         source.row_count(*relation)
@@ -83,9 +85,24 @@ impl PreparedRelExpr {
         )
     }
 
-    pub fn evaluate_with_work1244(&self,model:&dyn crate::RelationReadSource,context:&kernel_schema::SemanticContext,registry:&kernel_semantics::SemanticRegistry,work:&std::cell::RefCell<crate::OccurrenceWork1105>)->Result<RelationValue,RelQueryError>{
-        if context!=self.semantic_context.context(){return Err(RelQueryError::SemanticRevisionMismatch)}
-        evaluate_prepared_expr_with_work1244(&self.expr,model,context,registry,&self.compiled_orderings,work)
+    pub fn evaluate_with_work1244(
+        &self,
+        model: &dyn crate::RelationReadSource,
+        context: &kernel_schema::SemanticContext,
+        registry: &kernel_semantics::SemanticRegistry,
+        work: &std::cell::RefCell<crate::OccurrenceWork1105>,
+    ) -> Result<RelationValue, RelQueryError> {
+        if context != self.semantic_context.context() {
+            return Err(RelQueryError::SemanticRevisionMismatch);
+        }
+        evaluate_prepared_expr_with_work1244(
+            &self.expr,
+            model,
+            context,
+            registry,
+            &self.compiled_orderings,
+            work,
+        )
     }
 
     pub fn evaluate_with_occurrence_certificate(

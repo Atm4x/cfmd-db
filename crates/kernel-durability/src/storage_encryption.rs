@@ -615,21 +615,34 @@ impl StorageAeadCodec {
     /// Seal into the existing canonical journal/extent buffer. The version,
     /// nonce, detached tag, and canonical AE bytes are identical to seal().
     /// No Global plaintext/ciphertext/envelope copies live alongside it.
-    pub(crate) fn seal_owned1313<A:std::alloc::Allocator>(
-        &self,domain:StorageEncryptionDomain,nonce:[u8;NONCE_LEN],context:&[u8],
-        mut plain:Vec<u8,A>,
-    )->Result<Vec<u8,A>,DurabilityError>{
-        let len=plain.len();
-        let geometry=Self::sealed_len(len)?;
-        let aad=domain_aad(domain,context)?;
-        plain.try_reserve_exact(geometry-len).map_err(|_|DurabilityError::PayloadTooLarge)?;
-        plain.resize(geometry,0);
-        plain.copy_within(..len,ENVELOPE_PREFIX_LEN);
-        let tag_offset=ENVELOPE_PREFIX_LEN+len;
-        let tag=self.backend.seal_detached(domain,&nonce,&aad,&mut plain[ENVELOPE_PREFIX_LEN..tag_offset])
-            .map_err(|_|crypto_protocol_error("storage AEAD encryption failed"))?;
+    pub(crate) fn seal_owned1313<A: std::alloc::Allocator>(
+        &self,
+        domain: StorageEncryptionDomain,
+        nonce: [u8; NONCE_LEN],
+        context: &[u8],
+        mut plain: Vec<u8, A>,
+    ) -> Result<Vec<u8, A>, DurabilityError> {
+        let len = plain.len();
+        let geometry = Self::sealed_len(len)?;
+        let aad = domain_aad(domain, context)?;
+        plain
+            .try_reserve_exact(geometry - len)
+            .map_err(|_| DurabilityError::PayloadTooLarge)?;
+        plain.resize(geometry, 0);
+        plain.copy_within(..len, ENVELOPE_PREFIX_LEN);
+        let tag_offset = ENVELOPE_PREFIX_LEN + len;
+        let tag = self
+            .backend
+            .seal_detached(
+                domain,
+                &nonce,
+                &aad,
+                &mut plain[ENVELOPE_PREFIX_LEN..tag_offset],
+            )
+            .map_err(|_| crypto_protocol_error("storage AEAD encryption failed"))?;
         plain[..4].copy_from_slice(&AE_MAGIC);
-        plain[4]=AE_VERSION;plain[5]=self.algorithm() as u8;
+        plain[4] = AE_VERSION;
+        plain[5] = self.algorithm() as u8;
         plain[6..ENVELOPE_PREFIX_LEN].copy_from_slice(&nonce);
         plain[tag_offset..].copy_from_slice(&tag);
         Ok(plain)
@@ -836,24 +849,41 @@ mod tests {
     }
 
     #[test]
-    fn cont1330_owned_journal_seal_is_wire_exact_without_owned_copy(){
-        let codec=codec(11);
-        let aad=b"the exact immutable migration suffix extent";
-        for (i,len) in [0,1,16,65_535,65_536,65_537,300*1024].into_iter().enumerate(){
-            let nonce=[u8::try_from(i).unwrap();12];
-            let wire_len=StorageAeadCodec::sealed_len(len).unwrap();
-            let mut plain=Vec::with_capacity_in(wire_len,cfmd_allocator::JournalAllocation);
-            plain.extend((0..len).map(|i|(i%251) as u8));
-            let original=plain.as_ptr();
-            let oracle=codec.seal(StorageEncryptionDomain::ImmutableObject,nonce,aad,&plain).unwrap();
-            let sealed=codec.seal_owned1313(StorageEncryptionDomain::ImmutableObject,nonce,aad,plain).unwrap();
-            assert_eq!(sealed.as_ptr(),original,"pre-reserved extent reuses own backing");
-            assert_eq!(sealed.as_slice(),oracle);
-            assert_eq!(sealed.len(),wire_len);
-            assert_eq!(codec.open(StorageEncryptionDomain::ImmutableObject,aad,&sealed).unwrap(),
-                (0..len).map(|i|(i%251) as u8).collect::<Vec<_>>());
+    fn cont1330_owned_journal_seal_is_wire_exact_without_owned_copy() {
+        let codec = codec(11);
+        let aad = b"the exact immutable migration suffix extent";
+        for (i, len) in [0, 1, 16, 65_535, 65_536, 65_537, 300 * 1024]
+            .into_iter()
+            .enumerate()
+        {
+            let nonce = [u8::try_from(i).unwrap(); 12];
+            let wire_len = StorageAeadCodec::sealed_len(len).unwrap();
+            let mut plain = Vec::with_capacity_in(wire_len, cfmd_allocator::JournalAllocation);
+            plain.extend((0..len).map(|i| (i % 251) as u8));
+            let original = plain.as_ptr();
+            let oracle = codec
+                .seal(StorageEncryptionDomain::ImmutableObject, nonce, aad, &plain)
+                .unwrap();
+            let sealed = codec
+                .seal_owned1313(StorageEncryptionDomain::ImmutableObject, nonce, aad, plain)
+                .unwrap();
+            assert_eq!(
+                sealed.as_ptr(),
+                original,
+                "pre-reserved extent reuses own backing"
+            );
+            assert_eq!(sealed.as_slice(), oracle);
+            assert_eq!(sealed.len(), wire_len);
+            assert_eq!(
+                codec
+                    .open(StorageEncryptionDomain::ImmutableObject, aad, &sealed)
+                    .unwrap(),
+                (0..len).map(|i| (i % 251) as u8).collect::<Vec<_>>()
+            );
         }
-        println!("CONT1330_OWNED_SEAL wire_exact=7 extent_sizes same_pre_reserved_pointer=true cold_open=true PASS");
+        println!(
+            "CONT1330_OWNED_SEAL wire_exact=7 extent_sizes same_pre_reserved_pointer=true cold_open=true PASS"
+        );
     }
     #[test]
     fn aes256_gcm_siv_round_trip_and_tamper_detection() {

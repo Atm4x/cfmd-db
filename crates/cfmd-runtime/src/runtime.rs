@@ -16,9 +16,9 @@ use std::{
 use std::collections::HashMap;
 
 use crate::{
-    CommitOutcome, Error, ErrorKind, IntentJournal, IntentReadiness,
-    PreparedQuery, Query, RelationId, RelationResult, Result, RevisionId, Row, Schema, SchemaView,
-    SemanticRuleExpr, TransactionId,
+    CommitOutcome, Error, ErrorKind, IntentJournal, IntentReadiness, PreparedQuery, Query,
+    RelationId, RelationResult, Result, RevisionId, Row, Schema, SchemaView, SemanticRuleExpr,
+    TransactionId,
     control::{ControlAuthority, DatabaseControlPermission},
     query::{query_error, query_error_at},
     schema::{
@@ -84,15 +84,26 @@ pub(crate) fn canonical_source_relation_intent1042(
     mutations: &[ExactRelationMutation],
     guard_digest: Option<kernel_durability::ClientIntentGuardDigest>,
 ) -> kernel_durability::DurableClientIntent {
-    let mut canonical = mutations.iter().map(|mutation| kernel_durability::DurableRelationMutation {
-        relation: mutation.relation.into(),
-        inserted: mutation.inserted.iter().cloned()
-            .map(|row| row.into_iter().map(Into::into).collect()).collect(),
-        removed: mutation.removed.iter().cloned()
-            .map(|row| row.into_iter().map(Into::into).collect()).collect(),
-        object_field_writes: Vec::new(),
-        authorization: kernel_durability::DurableRelationAuthorization::default(),
-    }).collect::<Vec<_>>();
+    let mut canonical = mutations
+        .iter()
+        .map(|mutation| kernel_durability::DurableRelationMutation {
+            relation: mutation.relation.into(),
+            inserted: mutation
+                .inserted
+                .iter()
+                .cloned()
+                .map(|row| row.into_iter().map(Into::into).collect())
+                .collect(),
+            removed: mutation
+                .removed
+                .iter()
+                .cloned()
+                .map(|row| row.into_iter().map(Into::into).collect())
+                .collect(),
+            object_field_writes: Vec::new(),
+            authorization: kernel_durability::DurableRelationAuthorization::default(),
+        })
+        .collect::<Vec<_>>();
     canonical.sort_by_key(|mutation| mutation.relation);
     kernel_durability::DurableClientIntent::RelationData {
         semantic_revision,
@@ -1812,9 +1823,9 @@ pub(crate) fn mirrored_reference_value_for_role(
         }
         (crate::Value::Option(None), true) => Ok(kernel_model::Value::Option(None)),
         (crate::Value::Option(Some(value)), true) => match value.as_ref() {
-            crate::Value::HistoricalEntityRef(value) if value.entity_type == target_type => {
-                Ok(kernel_model::Value::Option(Some(kernel_model::PayloadBox::new(live(*value)))))
-            }
+            crate::Value::HistoricalEntityRef(value) if value.entity_type == target_type => Ok(
+                kernel_model::Value::Option(Some(kernel_model::PayloadBox::new(live(*value)))),
+            ),
             _ => Err(Error::new(
                 ErrorKind::InvariantViolation,
                 "optional object reference has incompatible target identity",
@@ -2002,14 +2013,14 @@ pub(crate) fn bind_single_requirement_field_to_input(
     reason = "Keep semantic requirement validation case analysis together."
 )]
 
-
-
-
 impl<R> Database<R> {
     fn from_typed_runtime466(runtime: kernel_plan::DurableRuntime<R>) -> Result<Self> {
         let mut local_source_owner1042 = [0; 16];
         getrandom::fill(&mut local_source_owner1042).map_err(|error| {
-            Error::new(ErrorKind::Internal, format!("source owner entropy unavailable: {error}"))
+            Error::new(
+                ErrorKind::Internal,
+                format!("source owner entropy unavailable: {error}"),
+            )
         })?;
         Ok(Self {
             runtime: Arc::new(runtime),
@@ -2025,10 +2036,16 @@ impl<R> Database<R> {
 impl Database<kernel_revision::RowlessRevisionCandidate> {
     /// Consume the independently admitted native target inside the trusted
     /// dedicated custody process. No directory reopen or fallback is performed.
-    #[cfg(target_os="linux")]
-    pub fn from_strict_custody1023(service: kernel_plan::StrictNativeCustodyService1022) -> Result<Self> {
-        let runtime = service.into_serving_runtime1023().map_err(|error|
-            Error::new(ErrorKind::Recovery, format!("strict custody serving admission failed: {error:?}")))?;
+    #[cfg(target_os = "linux")]
+    pub fn from_strict_custody1023(
+        service: kernel_plan::StrictNativeCustodyService1022,
+    ) -> Result<Self> {
+        let runtime = service.into_serving_runtime1023().map_err(|error| {
+            Error::new(
+                ErrorKind::Recovery,
+                format!("strict custody serving admission failed: {error:?}"),
+            )
+        })?;
         Self::from_typed_runtime466(runtime)
     }
 
@@ -2222,7 +2239,10 @@ impl Database<kernel_revision::RowlessRevisionCandidate> {
         max_attempts: usize,
     ) -> Result<CommitOutcome> {
         if max_attempts == 0 {
-            return Err(Error::new(ErrorKind::InvalidPlan, "online migration requires at least one attempt"));
+            return Err(Error::new(
+                ErrorKind::InvalidPlan,
+                "online migration requires at least one attempt",
+            ));
         }
         self.execute_migration_native1086(prepared, transaction, history, Some(max_attempts))
     }
@@ -2250,11 +2270,21 @@ impl Database<kernel_revision::RowlessRevisionCandidate> {
         };
         let transaction_id = kernel_types::ClientTransactionId::new(transaction.raw());
         let result = if let Some(attempts) = max_attempts {
-            self.runtime.migrate_schema_online1086(transaction_id,
-                &prepared.source_context1086, &prepared.program, &complement, attempts)
+            self.runtime.migrate_schema_online1086(
+                transaction_id,
+                &prepared.source_context1086,
+                &prepared.program,
+                &complement,
+                attempts,
+            )
         } else {
-            self.runtime.migrate_schema_strict_prepared1086(transaction_id, target_revision,
-                &prepared.source_context1086, &prepared.program, &complement)
+            self.runtime.migrate_schema_strict_prepared1086(
+                transaction_id,
+                target_revision,
+                &prepared.source_context1086,
+                &prepared.program,
+                &complement,
+            )
         };
         match result {
             Ok(kernel_plan::DurableRuntimeCommitOutcome::Committed(receipt)) => {
@@ -2301,23 +2331,44 @@ impl Database<kernel_revision::RowlessRevisionCandidate> {
         prepared: &crate::PreparedSourceNativeMigration622,
     ) -> Result<crate::MigrationObservation> {
         if prepared.database_identity != self.identity {
-            return Err(Error::new(ErrorKind::InvalidPlan,
-                "prepared source-native migration belongs to a different database"));
+            return Err(Error::new(
+                ErrorKind::InvalidPlan,
+                "prepared source-native migration belongs to a different database",
+            ));
         }
-        let complement = migration_forget_complement622(prepared.plan().source_schema_revision(),
-            prepared.plan().target_schema_revision(), prepared.migration_id);
-        let (head, schema, cutover) = self.runtime.observe_migration_native1086(
-            kernel_types::RevisionId::new(prepared.plan().source_revision().raw()),
-            &prepared.source_context1086, &prepared.program, &complement,
-        ).map_err(|error| Error::new(ErrorKind::Recovery,
-            format!("native migration observation unavailable: {error:?}")))?;
+        let complement = migration_forget_complement622(
+            prepared.plan().source_schema_revision(),
+            prepared.plan().target_schema_revision(),
+            prepared.migration_id,
+        );
+        let (head, schema, cutover) = self
+            .runtime
+            .observe_migration_native1086(
+                kernel_types::RevisionId::new(prepared.plan().source_revision().raw()),
+                &prepared.source_context1086,
+                &prepared.program,
+                &complement,
+            )
+            .map_err(|error| {
+                Error::new(
+                    ErrorKind::Recovery,
+                    format!("native migration observation unavailable: {error:?}"),
+                )
+            })?;
         let head = RevisionId::new(head.raw());
         if let Some((effect_id, target)) = cutover {
-            Ok(crate::MigrationObservation::cut_over(crate::MigrationCutover::new(
-                effect_id, target.into(), head, schema,
-                prepared.plan().target_schema_revision())))
+            Ok(crate::MigrationObservation::cut_over(
+                crate::MigrationCutover::new(
+                    effect_id,
+                    target.into(),
+                    head,
+                    schema,
+                    prepared.plan().target_schema_revision(),
+                ),
+            ))
         } else if head == prepared.plan().source_revision()
-            && schema == prepared.plan().source_schema_revision() {
+            && schema == prepared.plan().source_schema_revision()
+        {
             Ok(crate::MigrationObservation::prepared(head, schema))
         } else {
             Ok(crate::MigrationObservation::stale(head, schema))
@@ -2350,7 +2401,7 @@ impl Database<kernel_revision::RowlessRevisionCandidate> {
                 )
             })?;
         let mut target_relation_rows = Vec::new();
-        let cold_work=std::cell::RefCell::new(kernel_query::OccurrenceWork1105::new(usize::MAX));
+        let cold_work = std::cell::RefCell::new(kernel_query::OccurrenceWork1105::new(usize::MAX));
         for relation in transport.target().schema.relations() {
             let rows = match transport.relation_slice(relation.id).ok_or_else(|| {
                 Error::new(
@@ -2481,28 +2532,32 @@ impl Database<kernel_revision::RowlessRevisionCandidate> {
     /// Standard source-native plan publication for both retained-formation
     /// `Plan` and Physical/B1-issued `SourcePlan479`. Implementations are
     /// compile-time sealed: no user-defined plan can bypass WAL admission.
-    pub fn commit_plan(&self, plan: &crate::SourcePlan479, transaction: TransactionId) -> Result<CommitOutcome> {
+    pub fn commit_plan(
+        &self,
+        plan: &crate::SourcePlan479,
+        transaction: TransactionId,
+    ) -> Result<CommitOutcome> {
         if plan.is_empty484() {
-            return Err(Error::new(ErrorKind::InvalidPlan,
-                "cannot commit an empty source-native plan"));
+            return Err(Error::new(
+                ErrorKind::InvalidPlan,
+                "cannot commit an empty source-native plan",
+            ));
         }
         self.commit_source_plan_with_guard496(plan, transaction, &[], None, None)
     }
-
-
 
     /// Publish one ordinary source-native or sealed legacy journal through the
     /// same rowless durable authority. The formation epoch remains immutable:
     /// stale intents are rejected rather than reconstructed against HEAD.
     pub fn commit(&self, transaction: &IntentJournal) -> Result<CommitOutcome> {
         if transaction.database_identity() != Some(self.identity) {
-            return Err(Error::new(ErrorKind::InvalidPlan,
-                "source-native journal belongs to a different database authority"));
+            return Err(Error::new(
+                ErrorKind::InvalidPlan,
+                "source-native journal belongs to a different database authority",
+            ));
         }
         self.commit_source_issued_journal506(transaction)
     }
-
-
 
     /// Bind a session directly to the source-native Physical/B1 owner.
     pub fn session(
@@ -2558,8 +2613,12 @@ impl Database<kernel_revision::RowlessRevisionCandidate> {
         }
         let receipts = self
             .runtime
-            .source_causal_history639(source.source.checkpoint().ok_or_else(|| Error::new(
-                ErrorKind::InvalidPlan, "historical reader does not grant live causal history authority"))?)
+            .source_causal_history639(source.source.checkpoint().ok_or_else(|| {
+                Error::new(
+                    ErrorKind::InvalidPlan,
+                    "historical reader does not grant live causal history authority",
+                )
+            })?)
             .map_err(|error| {
                 Error::new(
                     ErrorKind::Recovery,
@@ -2765,14 +2824,25 @@ impl Database<kernel_revision::RowlessRevisionCandidate> {
     /// Compensate a retained, locally committed effect selected from causal history.
     /// The returned commit is itself a normal effect and can be inverted to redo.
     /// Retired history, unsupported transitions and causal conflicts fail closed.
-    pub fn commit_inverse(&self, transaction: TransactionId, effect_id: u128) -> Result<CommitOutcome> {
+    pub fn commit_inverse(
+        &self,
+        transaction: TransactionId,
+        effect_id: u128,
+    ) -> Result<CommitOutcome> {
         let outcome = self.runtime.commit_retained_inverse1041(
-            kernel_types::ClientTransactionId::new(transaction.raw()), effect_id,
+            kernel_types::ClientTransactionId::new(transaction.raw()),
+            effect_id,
         );
-        if matches!(&outcome, Err(kernel_plan::DurableRuntimeCommitError::Runtime(
-            kernel_plan::PhysicalExecutionError::InvalidRevisionTransition))) {
-            return Err(Error::new(ErrorKind::NonReversibleHistory,
-                "effect is unavailable or has no admitted native inverse"));
+        if matches!(
+            &outcome,
+            Err(kernel_plan::DurableRuntimeCommitError::Runtime(
+                kernel_plan::PhysicalExecutionError::InvalidRevisionTransition
+            ))
+        ) {
+            return Err(Error::new(
+                ErrorKind::NonReversibleHistory,
+                "effect is unavailable or has no admitted native inverse",
+            ));
         }
         Self::map_head_inverse_outcome643(outcome)
     }
@@ -2926,7 +2996,12 @@ impl Database<kernel_revision::RowlessRevisionCandidate> {
             ));
         }
         let mutations = batch.mutations.into_values().collect::<Vec<_>>();
-        self.commit_exact_source_native_mixed480(transaction, &batch.epoch, &mutations, &kernel_durability::DurableModelDelta::default())
+        self.commit_exact_source_native_mixed480(
+            transaction,
+            &batch.epoch,
+            &mutations,
+            &kernel_durability::DurableModelDelta::default(),
+        )
     }
 
     fn commit_source_graph_effect474(
@@ -2940,7 +3015,12 @@ impl Database<kernel_revision::RowlessRevisionCandidate> {
                 "source graph effect belongs to another database owner",
             ));
         }
-        self.commit_exact_source_native_mixed480(transaction, &patch.epoch, &[patch.mutation], &kernel_durability::DurableModelDelta::default())
+        self.commit_exact_source_native_mixed480(
+            transaction,
+            &patch.epoch,
+            &[patch.mutation],
+            &kernel_durability::DurableModelDelta::default(),
+        )
     }
 
     /// One pinned, typed, non-owning direct reference rewrite.
@@ -3020,34 +3100,54 @@ impl Database<kernel_revision::RowlessRevisionCandidate> {
         epoch: &SourceNativeEpoch466,
         mutations: &[ExactRelationMutation],
     ) -> Result<CommitOutcome> {
-        let owner = epoch.local_source_owner1042.ok_or_else(|| Error::new(
-            ErrorKind::InvalidPlan, "local relation ingress requires an issued source epoch",
-        ))?;
+        let owner = epoch.local_source_owner1042.ok_or_else(|| {
+            Error::new(
+                ErrorKind::InvalidPlan,
+                "local relation ingress requires an issued source epoch",
+            )
+        })?;
         let guard = kernel_durability::native_local_epoch_guard1042(
-            owner, kernel_types::RevisionId::new(epoch.source_revision.raw()),
+            owner,
+            kernel_types::RevisionId::new(epoch.source_revision.raw()),
         );
         if owner != self.local_source_owner1042 {
             // Detached tokens may acknowledge an existing exact receipt, but
             // never publish against a different or newly opened live owner.
             let intent = canonical_source_relation_intent1042(
-                epoch.source_context.revision(), mutations, Some(guard),
+                epoch.source_context.revision(),
+                mutations,
+                Some(guard),
             );
             return match self.runtime.source_native_committed_intent531(
-                kernel_types::ClientTransactionId::new(transaction.raw()), &intent,
+                kernel_types::ClientTransactionId::new(transaction.raw()),
+                &intent,
             ) {
-                Ok(Some(revision)) => Ok(CommitOutcome::AlreadyCommitted { revision: revision.into() }),
-                Ok(None) => Err(Error::new(ErrorKind::InvalidPlan,
-                    "source epoch belongs to a different or closed database owner")),
-                Err(kernel_plan::DurableRuntimeCommitError::TransactionIdConflict { .. }) =>
-                    Err(Error::new(ErrorKind::TransactionConflict,
-                        "existing native WAL retry key belongs to a different source epoch or intent")),
-                Err(error) => Err(Error::new(ErrorKind::Recovery,
-                    format!("native WAL retry identity unavailable: {error:?}"))),
+                Ok(Some(revision)) => Ok(CommitOutcome::AlreadyCommitted {
+                    revision: revision.into(),
+                }),
+                Ok(None) => Err(Error::new(
+                    ErrorKind::InvalidPlan,
+                    "source epoch belongs to a different or closed database owner",
+                )),
+                Err(kernel_plan::DurableRuntimeCommitError::TransactionIdConflict { .. }) => {
+                    Err(Error::new(
+                        ErrorKind::TransactionConflict,
+                        "existing native WAL retry key belongs to a different source epoch or intent",
+                    ))
+                }
+                Err(error) => Err(Error::new(
+                    ErrorKind::Recovery,
+                    format!("native WAL retry identity unavailable: {error:?}"),
+                )),
             };
         }
         self.commit_exact_source_native_mixed_observed489(
-            transaction, epoch, mutations, &kernel_durability::DurableModelDelta::default(),
-            &[], Some(guard),
+            transaction,
+            epoch,
+            mutations,
+            &kernel_durability::DurableModelDelta::default(),
+            &[],
+            Some(guard),
         )
     }
 
@@ -3221,11 +3321,25 @@ impl Database<kernel_revision::RowlessRevisionCandidate> {
     ) -> Result<BackupVerification> {
         let path = path.into();
         let kernel_encryption = encryption.resolve_kernel(&path, EncryptionKeyOperation::Open)?;
-        let runtime = kernel_plan::DurableRuntime::open_quiescent_native_backup1027(&path, &kernel_encryption)
-            .map_err(|error| Self::native_backup_recovery_error1027(crate::RecoveryOperation::VerifyBackup, error))?;
-        let revision = runtime.snapshot().map_err(|error| Error::new(ErrorKind::Recovery,
-            format!("native backup has no serving checkpoint: {error:?}")))?.source_revision_id460();
-        Ok(BackupVerification { revision: revision.into() })
+        let runtime = kernel_plan::DurableRuntime::open_quiescent_native_backup1027(
+            &path,
+            &kernel_encryption,
+        )
+        .map_err(|error| {
+            Self::native_backup_recovery_error1027(crate::RecoveryOperation::VerifyBackup, error)
+        })?;
+        let revision = runtime
+            .snapshot()
+            .map_err(|error| {
+                Error::new(
+                    ErrorKind::Recovery,
+                    format!("native backup has no serving checkpoint: {error:?}"),
+                )
+            })?
+            .source_revision_id460();
+        Ok(BackupVerification {
+            revision: revision.into(),
+        })
     }
 
     fn native_backup_recovery_error1027(
@@ -3234,9 +3348,14 @@ impl Database<kernel_revision::RowlessRevisionCandidate> {
     ) -> Error {
         match error {
             kernel_plan::RuntimeRecoveryError::Durability(error) => Error::from_durability(
-                operation, format!("source-native backup recovery failed: {error:?}"), &error,
+                operation,
+                format!("source-native backup recovery failed: {error:?}"),
+                &error,
             ),
-            error => Error::new(ErrorKind::Recovery, format!("source-native backup recovery failed: {error:?}")),
+            error => Error::new(
+                ErrorKind::Recovery,
+                format!("source-native backup recovery failed: {error:?}"),
+            ),
         }
     }
 
@@ -3250,21 +3369,42 @@ impl Database<kernel_revision::RowlessRevisionCandidate> {
     ) -> Result<Self> {
         let backup_path = backup_path.into();
         let target_path = target_path.into();
-        let source_key = backup_encryption.resolve_kernel(&backup_path, EncryptionKeyOperation::Open)?;
-        let target_key = target_encryption.resolve_kernel(&target_path, EncryptionKeyOperation::Create)?;
-        let source = kernel_plan::DurableRuntime::open_quiescent_native_backup1027(&backup_path, &source_key)
-            .map_err(|error| Self::native_backup_recovery_error1027(crate::RecoveryOperation::RestoreBackup, error))?;
-        let restored_revision = source.backup_source_native_to_single_file613(&target_path, &target_key)
-            .map_err(|error| Error::from_durability(crate::RecoveryOperation::RestoreBackup,
-                format!("source-native restore publication failed: {error:?}"), &error))?;
+        let source_key =
+            backup_encryption.resolve_kernel(&backup_path, EncryptionKeyOperation::Open)?;
+        let target_key =
+            target_encryption.resolve_kernel(&target_path, EncryptionKeyOperation::Create)?;
+        let source = kernel_plan::DurableRuntime::open_quiescent_native_backup1027(
+            &backup_path,
+            &source_key,
+        )
+        .map_err(|error| {
+            Self::native_backup_recovery_error1027(crate::RecoveryOperation::RestoreBackup, error)
+        })?;
+        let restored_revision = source
+            .backup_source_native_to_single_file613(&target_path, &target_key)
+            .map_err(|error| {
+                Error::from_durability(
+                    crate::RecoveryOperation::RestoreBackup,
+                    format!("source-native restore publication failed: {error:?}"),
+                    &error,
+                )
+            })?;
         let database = Database::<kernel_revision::RowlessRevisionCandidate>::builder(&target_path)
-            .storage(Storage::SingleFile).encryption(target_encryption).open()?;
+            .storage(Storage::SingleFile)
+            .encryption(target_encryption)
+            .open()?;
         if database.snapshot()?.revision() != RevisionId::new(restored_revision.raw()) {
-            return Err(Error::new(ErrorKind::Recovery, "native restored revision differs from verified backup")
-                .with_recovery_diagnostic(crate::RecoveryDiagnostic::new(
-                    crate::RecoveryOperation::RestoreBackup, crate::RecoveryAuthority::DurableHead,
-                    crate::RecoveryReason::RestoredRevisionMismatch, None, None,
-                )));
+            return Err(Error::new(
+                ErrorKind::Recovery,
+                "native restored revision differs from verified backup",
+            )
+            .with_recovery_diagnostic(crate::RecoveryDiagnostic::new(
+                crate::RecoveryOperation::RestoreBackup,
+                crate::RecoveryAuthority::DurableHead,
+                crate::RecoveryReason::RestoredRevisionMismatch,
+                None,
+                None,
+            )));
         }
         Ok(database)
     }
@@ -3286,22 +3426,29 @@ impl Database<kernel_revision::RowlessRevisionCandidate> {
     /// Physically compact obsolete generations using the same native store.
     /// The current checkpoint and WAL remain the sole durable authority.
     pub fn compact_obsolete_source_native938(&self) -> Result<()> {
-        self.runtime.compact_obsolete_generations_rowless456().map_err(|error| {
-            Error::new(ErrorKind::Recovery,
-                format!("source-native generation compaction failed: {error:?}"))
-        })
+        self.runtime
+            .compact_obsolete_generations_rowless456()
+            .map_err(|error| {
+                Error::new(
+                    ErrorKind::Recovery,
+                    format!("source-native generation compaction failed: {error:?}"),
+                )
+            })
     }
 
     /// Atomically advance the causal coverage root through the sole native
     /// WAL/checkpoint publisher. Existing subscriptions with an older cursor
     /// fail closed, including when a page was already prefetched.
     pub fn release_causal_history_source_native938(&self) -> Result<Option<RevisionId>> {
-        self.runtime.release_causal_history_rowless938()
+        self.runtime
+            .release_causal_history_rowless938()
             .map(|receipt| receipt.map(|published| RevisionId::new(published.base_revision.raw())))
-            .map_err(|error| Error::new(
-                ErrorKind::Recovery,
-                format!("source-native causal-history release rejected: {error:?}"),
-            ))
+            .map_err(|error| {
+                Error::new(
+                    ErrorKind::Recovery,
+                    format!("source-native causal-history release rejected: {error:?}"),
+                )
+            })
     }
 
     pub fn checkpoint_source_native466(&self) -> Result<RevisionId> {
@@ -3317,20 +3464,10 @@ impl Database<kernel_revision::RowlessRevisionCandidate> {
     }
 }
 
-
-
-
-
 #[allow(
     clippy::result_large_err,
     reason = "Preserve the exact kernel diagnostic without heap allocation on readiness paths."
 )]
-
-
-
-
-
-
 #[derive(Debug, Clone)]
 pub struct ReadContext<R = kernel_revision::RowlessRevisionCandidate> {
     runtime: Arc<kernel_plan::DurableRuntime<R>>,
@@ -3381,16 +3518,28 @@ impl ReadContext<kernel_revision::RowlessRevisionCandidate> {
         source: &kernel_schema::SemanticContext,
     ) -> Result<kernel_plan::CurrentSchemaBridge> {
         let pinned = self.pinned_source467()?;
-        let bridge = self.runtime.current_schema_bridge_native530(source.schema.revision)
-            .map_err(|error| Error::new(ErrorKind::ContractNotRepresentable,
-                format!("native schema transport is not available: {error:?}")))?
-            .ok_or_else(|| Error::new(ErrorKind::ContractNotRepresentable,
-                "no exact native retained schema bridge for typed contract"))?;
+        let bridge = self
+            .runtime
+            .current_schema_bridge_native530(source.schema.revision)
+            .map_err(|error| {
+                Error::new(
+                    ErrorKind::ContractNotRepresentable,
+                    format!("native schema transport is not available: {error:?}"),
+                )
+            })?
+            .ok_or_else(|| {
+                Error::new(
+                    ErrorKind::ContractNotRepresentable,
+                    "no exact native retained schema bridge for typed contract",
+                )
+            })?;
         if bridge.source_context() != source
             || bridge.target_context() != pinned.source_semantic_context460()
         {
-            return Err(Error::new(ErrorKind::ContractNotRepresentable,
-                "retained schema bridge does not bind the exact source and target semantic contexts"));
+            return Err(Error::new(
+                ErrorKind::ContractNotRepresentable,
+                "retained schema bridge does not bind the exact source and target semantic contexts",
+            ));
         }
         Ok(bridge)
     }
@@ -3403,15 +3552,26 @@ impl ReadContext<kernel_revision::RowlessRevisionCandidate> {
             self.schema_bridge = None;
             return Ok(self);
         }
-        let bridge = self.runtime.current_schema_bridge_native530(
-            kernel_types::SchemaRevisionId::new(schema_revision),
-        ).map_err(|error| Error::new(ErrorKind::ContractNotRepresentable,
-            format!("native schema transport is not available: {error:?}")))?
-        .ok_or_else(|| Error::new(ErrorKind::ContractNotRepresentable,
-            "no exact native retained schema bridge for requested contract"))?;
+        let bridge = self
+            .runtime
+            .current_schema_bridge_native530(kernel_types::SchemaRevisionId::new(schema_revision))
+            .map_err(|error| {
+                Error::new(
+                    ErrorKind::ContractNotRepresentable,
+                    format!("native schema transport is not available: {error:?}"),
+                )
+            })?
+            .ok_or_else(|| {
+                Error::new(
+                    ErrorKind::ContractNotRepresentable,
+                    "no exact native retained schema bridge for requested contract",
+                )
+            })?;
         if bridge.target_context() != pinned.source_semantic_context460() {
-            return Err(Error::new(ErrorKind::StaleRevision,
-                "native retained schema bridge has a different target epoch"));
+            return Err(Error::new(
+                ErrorKind::StaleRevision,
+                "native retained schema bridge has a different target epoch",
+            ));
         }
         self.contract_context = Some(bridge.source_context().clone());
         self.schema_bridge = Some(Arc::new(bridge));
@@ -3419,10 +3579,17 @@ impl ReadContext<kernel_revision::RowlessRevisionCandidate> {
     }
 
     pub fn hosted_bridged_query530(&self, query: &Query) -> Result<Query> {
-        let Some(bridge) = &self.schema_bridge else { return Ok(query.clone()); };
-        let expression = bridge.compile_read_exact(&query.inner, self.runtime.semantic_registry())
-            .map_err(|error| Error::new(ErrorKind::ContractNotRepresentable,
-                format!("native query cannot cross retained schema bridge: {error:?}")))?;
+        let Some(bridge) = &self.schema_bridge else {
+            return Ok(query.clone());
+        };
+        let expression = bridge
+            .compile_read_exact(&query.inner, self.runtime.semantic_registry())
+            .map_err(|error| {
+                Error::new(
+                    ErrorKind::ContractNotRepresentable,
+                    format!("native query cannot cross retained schema bridge: {error:?}"),
+                )
+            })?;
         let mut lowered = query.clone();
         lowered.inner = expression;
         Ok(lowered)
@@ -3438,18 +3605,29 @@ impl ReadContext<kernel_revision::RowlessRevisionCandidate> {
         environment_revision: u64,
         mutations: &[ExactRelationMutation],
     ) -> Result<(Vec<ExactRelationMutation>, Option<RevisionId>, bool)> {
-        let bridge = self.runtime.current_schema_bridge_native530(
-            kernel_types::SchemaRevisionId::new(schema_revision),
-        ).map_err(|error| Error::new(ErrorKind::InvalidPlan,
-            format!("native retained schema intent bridge unavailable: {error:?}")))?
-        .ok_or_else(|| Error::new(ErrorKind::InvalidPlan,
-            "no retained native schema identity matches the requested intent"))?;
+        let bridge = self
+            .runtime
+            .current_schema_bridge_native530(kernel_types::SchemaRevisionId::new(schema_revision))
+            .map_err(|error| {
+                Error::new(
+                    ErrorKind::InvalidPlan,
+                    format!("native retained schema intent bridge unavailable: {error:?}"),
+                )
+            })?
+            .ok_or_else(|| {
+                Error::new(
+                    ErrorKind::InvalidPlan,
+                    "no retained native schema identity matches the requested intent",
+                )
+            })?;
         if bridge.source_context().schema.revision.raw() != schema_revision
             || bridge.source_context().environment.revision.raw() != environment_revision
             || bridge.target_context() != self.pinned_source467()?.source_semantic_context460()
         {
-            return Err(Error::new(ErrorKind::InvalidPlan,
-                "native intent formation semantic identity differs from certified lineage"));
+            return Err(Error::new(
+                ErrorKind::InvalidPlan,
+                "native intent formation semantic identity differs from certified lineage",
+            ));
         }
         let history = self.certified_native_history529()?;
         let mut cursor = formation;
@@ -3458,14 +3636,24 @@ impl ReadContext<kernel_revision::RowlessRevisionCandidate> {
         let mut publication_blocked = false;
         let mut last_migration_revision = None;
         while cursor != self.revision() {
-            let mut successors = history.entries().iter().filter(|entry| entry.source_revision() == cursor);
-            let effect = successors.next().ok_or_else(|| Error::new(ErrorKind::StaleRevision,
-                "native intent source revision has no certified causal path to HEAD"))?;
-            if successors.next().is_some() || effect.target_revision().raw() <= cursor.raw()
+            let mut successors = history
+                .entries()
+                .iter()
+                .filter(|entry| entry.source_revision() == cursor);
+            let effect = successors.next().ok_or_else(|| {
+                Error::new(
+                    ErrorKind::StaleRevision,
+                    "native intent source revision has no certified causal path to HEAD",
+                )
+            })?;
+            if successors.next().is_some()
+                || effect.target_revision().raw() <= cursor.raw()
                 || effect.target_revision().raw() > self.revision().raw()
             {
-                return Err(Error::new(ErrorKind::TransactionConflict,
-                    "ambiguous native schema intent ancestry"));
+                return Err(Error::new(
+                    ErrorKind::TransactionConflict,
+                    "ambiguous native schema intent ancestry",
+                ));
             }
             match effect.kind() {
                 crate::HistoryEffectKind::SchemaMigration => {
@@ -3473,15 +3661,17 @@ impl ReadContext<kernel_revision::RowlessRevisionCandidate> {
                     later_data = false;
                     schema_changes += 1;
                     last_migration_revision = Some(effect.target_revision());
-                },
+                }
                 crate::HistoryEffectKind::RelationData if schema_changes > 0 => later_data = true,
                 _ => publication_blocked = true,
             }
             cursor = effect.target_revision();
         }
         if schema_changes != bridge.step_count() || schema_changes == 0 {
-            return Err(Error::new(ErrorKind::InvalidPlan,
-                "native migration intent lacks its exact retained schema transition chain"));
+            return Err(Error::new(
+                ErrorKind::InvalidPlan,
+                "native migration intent lacks its exact retained schema transition chain",
+            ));
         }
         let registry = self.runtime.semantic_registry();
         let mut transported = Vec::new();
@@ -3489,80 +3679,149 @@ impl ReadContext<kernel_revision::RowlessRevisionCandidate> {
             let source_relation: kernel_types::SemanticId = mutation.relation.into();
             let result_type = kernel_query::RelExpr::Scan(source_relation)
                 .typecheck(bridge.source_context(), registry)
-                .map_err(|error| Error::new(ErrorKind::InvalidPlan,
-                    format!("old-world relation typecheck failed: {error:?}")))?;
+                .map_err(|error| {
+                    Error::new(
+                        ErrorKind::InvalidPlan,
+                        format!("old-world relation typecheck failed: {error:?}"),
+                    )
+                })?;
             let delta = kernel_query::RelationDelta {
-                inserted: mutation.inserted.iter().cloned()
-                    .map(|row| row.into_iter().map(Into::into).collect()).collect(),
-                removed: mutation.removed.iter().cloned()
-                    .map(|row| row.into_iter().map(Into::into).collect()).collect(),
+                inserted: mutation
+                    .inserted
+                    .iter()
+                    .cloned()
+                    .map(|row| row.into_iter().map(Into::into).collect())
+                    .collect(),
+                removed: mutation
+                    .removed
+                    .iter()
+                    .cloned()
+                    .map(|row| row.into_iter().map(Into::into).collect())
+                    .collect(),
                 result_type,
             };
-            for (relation, effect) in bridge.transport_relation_delta_exact(
-                source_relation, &delta, registry,
-            ).map_err(|error| Error::new(ErrorKind::ContractNotRepresentable,
-                format!("old-world relation mutation cannot be transported exactly: {error:?}")))? {
+            for (relation, effect) in bridge
+                .transport_relation_delta_exact(source_relation, &delta, registry)
+                .map_err(|error| {
+                    Error::new(
+                        ErrorKind::ContractNotRepresentable,
+                        format!(
+                            "old-world relation mutation cannot be transported exactly: {error:?}"
+                        ),
+                    )
+                })?
+            {
                 transported.push(ExactRelationMutation {
                     relation: RelationId::new(relation.raw()),
-                    inserted: effect.inserted.into_iter()
-                        .map(|row| row.into_iter().map(Into::into).collect()).collect(),
-                    removed: effect.removed.into_iter()
-                        .map(|row| row.into_iter().map(Into::into).collect()).collect(),
+                    inserted: effect
+                        .inserted
+                        .into_iter()
+                        .map(|row| row.into_iter().map(Into::into).collect())
+                        .collect(),
+                    removed: effect
+                        .removed
+                        .into_iter()
+                        .map(|row| row.into_iter().map(Into::into).collect())
+                        .collect(),
                 });
             }
         }
-        Ok((transported, if later_data { last_migration_revision } else { None }, publication_blocked))
+        Ok((
+            transported,
+            if later_data {
+                last_migration_revision
+            } else {
+                None
+            },
+            publication_blocked,
+        ))
     }
 
     /// A deliberately narrow semantic satisfaction proof: the most recent
     /// certified original effect inserted the exact requested set class, and
     /// no causal effect has since changed that class. Other cases fail closed.
     pub(crate) fn certify_last_set_insert_satisfied530(
-        &self, mutations: &[ExactRelationMutation],
+        &self,
+        mutations: &[ExactRelationMutation],
     ) -> Result<()> {
         let [mutation] = mutations else {
-            return Err(Error::new(ErrorKind::TransactionConflict,
-                "set satisfaction certificate requires exactly one mutation"));
+            return Err(Error::new(
+                ErrorKind::TransactionConflict,
+                "set satisfaction certificate requires exactly one mutation",
+            ));
         };
         if !mutation.removed.is_empty() || mutation.inserted.len() != 1 {
-            return Err(Error::new(ErrorKind::TransactionConflict,
-                "set satisfaction requires one insertion and no removal"));
+            return Err(Error::new(
+                ErrorKind::TransactionConflict,
+                "set satisfaction requires one insertion and no removal",
+            ));
         }
         let semantic = self.native_watch_semantics529()?;
-        let relation = semantic.schema.relation(mutation.relation.into()).ok_or_else(||
-            Error::new(ErrorKind::InvalidSchema, "satisfaction target relation is absent"))?;
-        let kernel_schema::RelationSemantics::Set { column_equivalences } = &relation.semantics else {
-            return Err(Error::new(ErrorKind::TransactionConflict,
-                "bag insert cannot be treated as an already-satisfied set effect"));
+        let relation = semantic
+            .schema
+            .relation(mutation.relation.into())
+            .ok_or_else(|| {
+                Error::new(
+                    ErrorKind::InvalidSchema,
+                    "satisfaction target relation is absent",
+                )
+            })?;
+        let kernel_schema::RelationSemantics::Set {
+            column_equivalences,
+        } = &relation.semantics
+        else {
+            return Err(Error::new(
+                ErrorKind::TransactionConflict,
+                "bag insert cannot be treated as an already-satisfied set effect",
+            ));
         };
         let registry = self.native_watch_registry529();
-        let equalities = column_equivalences.iter().map(|id| registry.compile_equivalence(semantic,*id)
-            .map_err(|err| Error::new(ErrorKind::InvalidSchema,
-                format!("unavailable set equality witness: {err:?}"))))
+        let equalities = column_equivalences
+            .iter()
+            .map(|id| {
+                registry.compile_equivalence(semantic, *id).map_err(|err| {
+                    Error::new(
+                        ErrorKind::InvalidSchema,
+                        format!("unavailable set equality witness: {err:?}"),
+                    )
+                })
+            })
             .collect::<Result<Vec<_>>>()?;
         let history = self.certified_native_history529()?;
-        let last = history.entries().iter()
+        let last = history
+            .entries()
+            .iter()
             .filter(|effect| effect.target_revision() == self.revision())
             .collect::<Vec<_>>();
         let [effect] = last.as_slice() else {
-            return Err(Error::new(ErrorKind::TransactionConflict,
-                "no unique final causal effect proving set satisfaction"));
+            return Err(Error::new(
+                ErrorKind::TransactionConflict,
+                "no unique final causal effect proving set satisfaction",
+            ));
         };
-        if effect.kind() != crate::HistoryEffectKind::RelationData ||
-            !effect.changes().iter().any(|change| {
+        if effect.kind() != crate::HistoryEffectKind::RelationData
+            || !effect.changes().iter().any(|change| {
                 if change.relation() != mutation.relation || !change.removed().is_empty() {
                     return false;
                 }
                 change.inserted().iter().any(|existing| {
                     existing.len() == equalities.len()
                         && mutation.inserted[0].len() == equalities.len()
-                        && existing.iter().zip(&mutation.inserted[0]).zip(&equalities)
-                            .all(|((a,b),eq)| eq.equivalent(&a.clone().into(), &b.clone().into()).unwrap_or(false))
+                        && existing
+                            .iter()
+                            .zip(&mutation.inserted[0])
+                            .zip(&equalities)
+                            .all(|((a, b), eq)| {
+                                eq.equivalent(&a.clone().into(), &b.clone().into())
+                                    .unwrap_or(false)
+                            })
                 })
             })
         {
-            return Err(Error::new(ErrorKind::TransactionConflict,
-                "original causal HEAD lacks a same-class final set insertion witness"));
+            return Err(Error::new(
+                ErrorKind::TransactionConflict,
+                "original causal HEAD lacks a same-class final set insertion witness",
+            ));
         }
         Ok(())
     }
@@ -3573,7 +3832,11 @@ impl ReadContext<kernel_revision::RowlessRevisionCandidate> {
         formation_guard: kernel_durability::ClientIntentGuardDigest,
     ) -> Result<kernel_durability::DurableClientIntent> {
         Ok(canonical_source_relation_intent1042(
-            self.pinned_source467()?.source_semantic_context460().revision(), mutations, Some(formation_guard),
+            self.pinned_source467()?
+                .source_semantic_context460()
+                .revision(),
+            mutations,
+            Some(formation_guard),
         ))
     }
 
@@ -3582,36 +3845,58 @@ impl ReadContext<kernel_revision::RowlessRevisionCandidate> {
         transaction: TransactionId,
         formation_guard: kernel_durability::ClientIntentGuardDigest,
     ) -> Result<Option<CommitOutcome>> {
-        self.runtime.source_native_hosted_retry1042(
-            kernel_types::ClientTransactionId::new(transaction.raw()), formation_guard,
-        ).map(|revision| revision.map(|revision| CommitOutcome::AlreadyCommitted {
-            revision: revision.into(),
-        })).map_err(|error| match error {
-            kernel_plan::DurableRuntimeCommitError::TransactionIdConflict { .. } =>
-                Error::new(ErrorKind::TransactionConflict,
-                    "existing native WAL retry key belongs to a different canonical intent"),
-            other => Error::new(ErrorKind::Recovery,
-                format!("native WAL retry identity unavailable: {other:?}")),
-        })
+        self.runtime
+            .source_native_hosted_retry1042(
+                kernel_types::ClientTransactionId::new(transaction.raw()),
+                formation_guard,
+            )
+            .map(|revision| {
+                revision.map(|revision| CommitOutcome::AlreadyCommitted {
+                    revision: revision.into(),
+                })
+            })
+            .map_err(|error| match error {
+                kernel_plan::DurableRuntimeCommitError::TransactionIdConflict { .. } => Error::new(
+                    ErrorKind::TransactionConflict,
+                    "existing native WAL retry key belongs to a different canonical intent",
+                ),
+                other => Error::new(
+                    ErrorKind::Recovery,
+                    format!("native WAL retry identity unavailable: {other:?}"),
+                ),
+            })
     }
 
     pub(crate) fn seal_native_set_satisfied530(
-        &self, transaction: TransactionId, mutations: &[ExactRelationMutation],
+        &self,
+        transaction: TransactionId,
+        mutations: &[ExactRelationMutation],
         formation_guard: kernel_durability::ClientIntentGuardDigest,
     ) -> Result<CommitOutcome> {
         let intent = self.canonical_source_relation_intent531(mutations, formation_guard)?;
         match self.runtime.seal_source_native_satisfied530(
             kernel_types::ClientTransactionId::new(transaction.raw()),
-            self.pinned_source467()?, intent,
+            self.pinned_source467()?,
+            intent,
         ) {
-            Ok(kernel_plan::DurableRuntimeCommitOutcome::AlreadySatisfied {target_revision}) =>
-                Ok(CommitOutcome::AlreadySatisfied {revision: target_revision.into()}),
-            Ok(kernel_plan::DurableRuntimeCommitOutcome::AlreadyCommitted {target_revision}) =>
-                Ok(CommitOutcome::AlreadyCommitted {revision: target_revision.into()}),
-            Ok(other) => Err(Error::new(ErrorKind::InvariantViolation,
-                format!("unexpected native satisfied seal result: {other:?}"))),
-            Err(error) => Err(Error::new(ErrorKind::Recovery,
-                format!("native source satisfied seal failed: {error:?}"))),
+            Ok(kernel_plan::DurableRuntimeCommitOutcome::AlreadySatisfied { target_revision }) => {
+                Ok(CommitOutcome::AlreadySatisfied {
+                    revision: target_revision.into(),
+                })
+            }
+            Ok(kernel_plan::DurableRuntimeCommitOutcome::AlreadyCommitted { target_revision }) => {
+                Ok(CommitOutcome::AlreadyCommitted {
+                    revision: target_revision.into(),
+                })
+            }
+            Ok(other) => Err(Error::new(
+                ErrorKind::InvariantViolation,
+                format!("unexpected native satisfied seal result: {other:?}"),
+            )),
+            Err(error) => Err(Error::new(
+                ErrorKind::Recovery,
+                format!("native source satisfied seal failed: {error:?}"),
+            )),
         }
     }
 
@@ -3627,10 +3912,12 @@ impl ReadContext<kernel_revision::RowlessRevisionCandidate> {
     /// exact relation read footprint.
     pub fn relation<R>(&self, id: crate::RelationId) -> Result<crate::Relation<R>> {
         let schema = self.schema()?;
-        let relation = schema.relation(id).ok_or_else(|| Error::new(
-            ErrorKind::InvalidSchema,
-            format!("schema has no relation {id:?}"),
-        ))?;
+        let relation = schema.relation(id).ok_or_else(|| {
+            Error::new(
+                ErrorKind::InvalidSchema,
+                format!("schema has no relation {id:?}"),
+            )
+        })?;
         Ok(crate::Relation::from_schema(relation))
     }
 
@@ -3647,21 +3934,38 @@ impl ReadContext<kernel_revision::RowlessRevisionCandidate> {
     pub fn at(&self, target: RevisionId) -> Result<HistoricalReadContext1043> {
         let authority = self.authority.historical1043()?;
         if target.raw() > self.revision().raw() {
-            return Err(Error::new(ErrorKind::NotFound,
-                "requested historical revision is newer than the pinned source"));
+            return Err(Error::new(
+                ErrorKind::NotFound,
+                "requested historical revision is newer than the pinned source",
+            ));
         }
         if self.schema_bridge.is_some() {
-            return Err(Error::new(ErrorKind::ContractNotRepresentable,
-                "historical revision and transported HEAD contract are distinct read worlds"));
+            return Err(Error::new(
+                ErrorKind::ContractNotRepresentable,
+                "historical revision and transported HEAD contract are distinct read worlds",
+            ));
         }
         authority.require(Permission::HistoricalRead)?;
-        let (source, registry, history) = self.runtime.historical_read1043(
-            self.pinned_source467()?, kernel_types::RevisionId::new(target.raw()),
-        ).map_err(|error| Error::new(ErrorKind::ContractNotRepresentable,
-            format!("native historical read unavailable: {error:?}")))?;
+        let (source, registry, history) = self
+            .runtime
+            .historical_read1043(
+                self.pinned_source467()?,
+                kernel_types::RevisionId::new(target.raw()),
+            )
+            .map_err(|error| {
+                Error::new(
+                    ErrorKind::ContractNotRepresentable,
+                    format!("native historical read unavailable: {error:?}"),
+                )
+            })?;
         authority.require(Permission::HistoricalRead)?;
         Ok(HistoricalReadContext1043 {
-            reader: DetachedReadContext468 { source, registry, authority, database_identity: 0 },
+            reader: DetachedReadContext468 {
+                source,
+                registry,
+                authority,
+                database_identity: 0,
+            },
             history,
         })
     }
@@ -3684,68 +3988,111 @@ impl ReadContext<kernel_revision::RowlessRevisionCandidate> {
     ) -> Result<()> {
         let history = self.certified_native_history529()?;
         if formation.raw() >= self.revision().raw() {
-            return Err(Error::new(ErrorKind::StaleRevision,
-                "stale relation intent must have an earlier committed formation"));
+            return Err(Error::new(
+                ErrorKind::StaleRevision,
+                "stale relation intent must have an earlier committed formation",
+            ));
         }
         let semantic = self.native_watch_semantics529()?;
         let registry = self.native_watch_registry529();
         let mut compiled_mutations = Vec::<Vec<kernel_semantics::CompiledEquivalence>>::new();
         for original in mutations {
             let Some(definition) = semantic.schema.relation(original.relation.into()) else {
-                return Err(Error::new(ErrorKind::InvalidSchema,
-                    "stale relation intent references an unknown current relation"));
+                return Err(Error::new(
+                    ErrorKind::InvalidSchema,
+                    "stale relation intent references an unknown current relation",
+                ));
             };
             let columns = match &definition.semantics {
-                kernel_schema::RelationSemantics::Bag { column_equivalences }
-                    | kernel_schema::RelationSemantics::Set { column_equivalences } => column_equivalences,
+                kernel_schema::RelationSemantics::Bag {
+                    column_equivalences,
+                }
+                | kernel_schema::RelationSemantics::Set {
+                    column_equivalences,
+                } => column_equivalences,
             };
-            compiled_mutations.push(columns.iter().map(|id| registry.compile_equivalence(semantic, *id)
-                .map_err(|error| Error::new(ErrorKind::InvalidSchema,
-                    format!("stale relation equivalence unavailable: {error:?}"))))
-                .collect::<Result<Vec<_>>>()?);
+            compiled_mutations.push(
+                columns
+                    .iter()
+                    .map(|id| {
+                        registry
+                            .compile_equivalence(semantic, *id)
+                            .map_err(|error| {
+                                Error::new(
+                                    ErrorKind::InvalidSchema,
+                                    format!("stale relation equivalence unavailable: {error:?}"),
+                                )
+                            })
+                    })
+                    .collect::<Result<Vec<_>>>()?,
+            );
         }
         let mut by_source = BTreeMap::<u64, Vec<usize>>::new();
         for (index, entry) in history.entries().iter().enumerate() {
-            by_source.entry(entry.source_revision().raw()).or_default().push(index);
+            by_source
+                .entry(entry.source_revision().raw())
+                .or_default()
+                .push(index);
         }
         let mut cursor = formation;
         while cursor != self.revision() {
             let Some(successors) = by_source.get(&cursor.raw()) else {
-                return Err(Error::new(ErrorKind::StaleRevision,
-                    "stale native intent lacks a continuous certified causal chain"));
+                return Err(Error::new(
+                    ErrorKind::StaleRevision,
+                    "stale native intent lacks a continuous certified causal chain",
+                ));
             };
             if successors.len() != 1 {
-                return Err(Error::new(ErrorKind::TransactionConflict,
-                    "stale native intent crosses an ambiguous certified causal fork"));
+                return Err(Error::new(
+                    ErrorKind::TransactionConflict,
+                    "stale native intent crosses an ambiguous certified causal fork",
+                ));
             }
             let effect = &history.entries()[successors[0]];
             if effect.target_revision().raw() <= cursor.raw()
                 || effect.target_revision().raw() > self.revision().raw()
-                || !matches!(effect.kind(), crate::HistoryEffectKind::RelationData
-                    | crate::HistoryEffectKind::RelationRewrite
-                    | crate::HistoryEffectKind::RelationResolution)
+                || !matches!(
+                    effect.kind(),
+                    crate::HistoryEffectKind::RelationData
+                        | crate::HistoryEffectKind::RelationRewrite
+                        | crate::HistoryEffectKind::RelationResolution
+                )
             {
-                return Err(Error::new(ErrorKind::TransactionConflict,
-                    "stale native intent crosses an unprovable causal or schema effect"));
+                return Err(Error::new(
+                    ErrorKind::TransactionConflict,
+                    "stale native intent crosses an unprovable causal or schema effect",
+                ));
             }
             for (original, compiled) in mutations.iter().zip(&compiled_mutations) {
-                for change in effect.changes().iter().filter(|change| change.relation() == original.relation) {
+                for change in effect
+                    .changes()
+                    .iter()
+                    .filter(|change| change.relation() == original.relation)
+                {
                     for proposed in original.inserted.iter().chain(original.removed.iter()) {
                         for concurrent in change.inserted().iter().chain(change.removed().iter()) {
-                            if proposed.len() != compiled.len() || concurrent.len() != compiled.len() {
-                                return Err(Error::new(ErrorKind::InvalidPlan,
-                                    "stale relation write is not of the original schema width"));
+                            if proposed.len() != compiled.len()
+                                || concurrent.len() != compiled.len()
+                            {
+                                return Err(Error::new(
+                                    ErrorKind::InvalidPlan,
+                                    "stale relation write is not of the original schema width",
+                                ));
                             }
                             let mut same = true;
-                            for ((a, b), equivalence) in proposed.iter().zip(concurrent).zip(compiled) {
+                            for ((a, b), equivalence) in
+                                proposed.iter().zip(concurrent).zip(compiled)
+                            {
                                 if !equivalence.equivalent(&a.clone().into(), &b.clone().into())
                                     .map_err(|error| Error::new(ErrorKind::InvalidPlan,
                                         format!("native historical coordinate check failed: {error:?}")))?
                                 { same = false; break; }
                             }
                             if same {
-                                return Err(Error::new(ErrorKind::TransactionConflict,
-                                    "stale exact relation intent overlaps an intervening semantic coordinate"));
+                                return Err(Error::new(
+                                    ErrorKind::TransactionConflict,
+                                    "stale exact relation intent overlaps an intervening semantic coordinate",
+                                ));
                             }
                         }
                     }
@@ -3775,7 +4122,8 @@ impl ReadContext<kernel_revision::RowlessRevisionCandidate> {
         &self,
         relations: impl IntoIterator<Item = crate::RelationId>,
     ) -> kernel_plan::RuntimeRevisionPublicationWaitHandle {
-        self.runtime.native_watch_wait_handle529(relations.into_iter().map(Into::into))
+        self.runtime
+            .native_watch_wait_handle529(relations.into_iter().map(Into::into))
     }
 
     pub(crate) fn native_watch_visit_relation_rows937(
@@ -3784,51 +4132,82 @@ impl ReadContext<kernel_revision::RowlessRevisionCandidate> {
         visitor: &mut impl FnMut(&[crate::Value]) -> Result<()>,
     ) -> Result<()> {
         let pinned = self.pinned_source467()?;
-        let reader = pinned.pinned_relation_reader().map_err(|error| Error::new(
-            ErrorKind::Recovery, format!("native watch cannot pin physical relation reader: {error:?}")))?;
+        let reader = pinned.pinned_relation_reader().map_err(|error| {
+            Error::new(
+                ErrorKind::Recovery,
+                format!("native watch cannot pin physical relation reader: {error:?}"),
+            )
+        })?;
         let mut visitor_error = None;
-        let result = kernel_query::RelationReadSource::visit_rows(
-            &reader, relation.into(), &mut |row| {
-                let converted = row.iter().cloned().map(Into::into).collect::<Vec<crate::Value>>();
+        let result =
+            kernel_query::RelationReadSource::visit_rows(&reader, relation.into(), &mut |row| {
+                let converted = row
+                    .iter()
+                    .cloned()
+                    .map(Into::into)
+                    .collect::<Vec<crate::Value>>();
                 if let Err(error) = visitor(&converted) {
                     visitor_error = Some(error);
                     return Err(kernel_query::RelQueryError::InvalidRevisionTransition);
                 }
                 Ok(())
-            },
-        );
-        if let Some(error) = visitor_error { return Err(error); }
-        result.map_err(|error| Error::new(ErrorKind::Recovery,
-            format!("native watch source relation visitation failed: {error:?}")))
+            });
+        if let Some(error) = visitor_error {
+            return Err(error);
+        }
+        result.map_err(|error| {
+            Error::new(
+                ErrorKind::Recovery,
+                format!("native watch source relation visitation failed: {error:?}"),
+            )
+        })
     }
 
     pub(crate) fn native_watch_begin934(
         &self,
         source: RevisionId,
     ) -> Result<kernel_plan::NativeSourceWatchCursor934> {
-        self.runtime.begin_source_watch_cursor934(
-            self.pinned_source467()?, kernel_types::RevisionId::new(source.raw()),
-        ).map_err(|error| Error::new(ErrorKind::Recovery,
-            format!("native watch forward certification failed: {error:?}")))
+        self.runtime
+            .begin_source_watch_cursor934(
+                self.pinned_source467()?,
+                kernel_types::RevisionId::new(source.raw()),
+            )
+            .map_err(|error| {
+                Error::new(
+                    ErrorKind::Recovery,
+                    format!("native watch forward certification failed: {error:?}"),
+                )
+            })
     }
 
     pub(crate) fn native_watch_causal_floor935(&self) -> Result<RevisionId> {
         self.runtime
             .source_watch_causal_floor935(self.pinned_source467()?)
             .map(|floor| RevisionId::new(floor.raw()))
-            .map_err(|error| Error::new(ErrorKind::Recovery,
-                format!("native watch causal coverage floor unavailable: {error:?}")))
+            .map_err(|error| {
+                Error::new(
+                    ErrorKind::Recovery,
+                    format!("native watch causal coverage floor unavailable: {error:?}"),
+                )
+            })
     }
 
     pub(crate) fn native_watch_page934(
         &self,
         cursor: &mut kernel_plan::NativeSourceWatchCursor934,
     ) -> Result<crate::SourceNativeHistory528> {
-        let effects = self.runtime.source_watch_page934(self.pinned_source467()?, cursor, 64)
-            .map_err(|error| Error::new(ErrorKind::Recovery,
-                format!("native watch bounded source page failed: {error:?}")))?;
+        let effects = self
+            .runtime
+            .source_watch_page934(self.pinned_source467()?, cursor, 64)
+            .map_err(|error| {
+                Error::new(
+                    ErrorKind::Recovery,
+                    format!("native watch bounded source page failed: {error:?}"),
+                )
+            })?;
         Ok(crate::SourceNativeHistory528::from_issued(
-            cursor.target().into(), effects,
+            cursor.target().into(),
+            effects,
         ))
     }
 
@@ -3838,11 +4217,25 @@ impl ReadContext<kernel_revision::RowlessRevisionCandidate> {
         original: &kernel_schema::SemanticContext,
         relations: &BTreeSet<kernel_types::SemanticId>,
     ) -> Result<crate::SourceNativeHistory528> {
-        let effects = self.runtime.source_migratable_watch_page1086(
-            self.pinned_source467()?, cursor, 64, original, relations,
-        ).map_err(|error| Error::new(ErrorKind::WatchUnavailable,
-            format!("migratable watch bounded source page failed: {error:?}")))?;
-        Ok(crate::SourceNativeHistory528::from_issued(cursor.target().into(), effects))
+        let effects = self
+            .runtime
+            .source_migratable_watch_page1086(
+                self.pinned_source467()?,
+                cursor,
+                64,
+                original,
+                relations,
+            )
+            .map_err(|error| {
+                Error::new(
+                    ErrorKind::WatchUnavailable,
+                    format!("migratable watch bounded source page failed: {error:?}"),
+                )
+            })?;
+        Ok(crate::SourceNativeHistory528::from_issued(
+            cursor.target().into(),
+            effects,
+        ))
     }
 
     pub(crate) fn certified_native_history529(&self) -> Result<crate::SourceNativeHistory528> {
@@ -3973,8 +4366,10 @@ impl ReadContext<kernel_revision::RowlessRevisionCandidate> {
     /// Other references to Database/ReadContext may still retain the writer.
     pub fn detach_source_native468(self) -> Result<DetachedReadContext468> {
         if self.schema_bridge.is_some() {
-            return Err(Error::new(ErrorKind::ContractNotRepresentable,
-                "transported contract cannot be detached as a current-epoch read view"));
+            return Err(Error::new(
+                ErrorKind::ContractNotRepresentable,
+                "transported contract cannot be detached as a current-epoch read view",
+            ));
         }
         let source = self.pinned_source467()?.clone();
         Ok(DetachedReadContext468 {
@@ -4192,7 +4587,12 @@ impl DetachedReadContext468 {
         if let Some(snapshot) = self.source.checkpoint() {
             return prepare_rowless_source468(snapshot, &self.registry, &self.authority, query);
         }
-        prepare_bound_read1054(self.source.source_schema_binding462(), &self.registry, &self.authority, query)
+        prepare_bound_read1054(
+            self.source.source_schema_binding462(),
+            &self.registry,
+            &self.authority,
+            query,
+        )
     }
 
     pub fn execute(&self, query: &Query) -> Result<RelationResult> {
@@ -4200,32 +4600,49 @@ impl DetachedReadContext468 {
     }
 
     pub fn execute_prepared(&self, prepared: &PreparedQuery) -> Result<RelationResult> {
-        self.with_prepared_source1709(prepared, |source,context|
-            evaluate_bound_read1054(source,context,&self.registry,prepared))
+        self.with_prepared_source1709(prepared, |source, context| {
+            evaluate_bound_read1054(source, context, &self.registry, prepared)
+        })
     }
 
     pub(crate) fn count_source_scan1709(&self, query: &Query) -> Result<usize> {
-        let prepared=self.prepare(query)?;
-        self.with_prepared_source1709(&prepared, |source,context|
-            prepared.inner.scan_cardinality1709(source,context).map_err(|error|
-                Error::new(ErrorKind::Query,format!("source-native prepared read failed: {error:?}"))
-                    .with_query(prepared.node,prepared.source)))
+        let prepared = self.prepare(query)?;
+        self.with_prepared_source1709(&prepared, |source, context| {
+            prepared
+                .inner
+                .scan_cardinality1709(source, context)
+                .map_err(|error| {
+                    Error::new(
+                        ErrorKind::Query,
+                        format!("source-native prepared read failed: {error:?}"),
+                    )
+                    .with_query(prepared.node, prepared.source)
+                })
+        })
     }
 
-    fn with_prepared_source1709<T>(&self, prepared: &PreparedQuery, evaluate: impl FnOnce(
-        &dyn kernel_query::RelationReadSource, &kernel_schema::SemanticContext,
-    ) -> Result<T>) -> Result<T> {
-        let footprint = prepared.footprint.as_ref().ok_or_else(|| Error::new(
-            ErrorKind::InvariantViolation, "source-native prepared query lacks read footprint"))?;
+    fn with_prepared_source1709<T>(
+        &self,
+        prepared: &PreparedQuery,
+        evaluate: impl FnOnce(
+            &dyn kernel_query::RelationReadSource,
+            &kernel_schema::SemanticContext,
+        ) -> Result<T>,
+    ) -> Result<T> {
+        let footprint = prepared.footprint.as_ref().ok_or_else(|| {
+            Error::new(
+                ErrorKind::InvariantViolation,
+                "source-native prepared query lacks read footprint",
+            )
+        })?;
         self.authority.require_read_footprint(footprint)?;
-        if let Some(snapshot)=self.source.checkpoint(){
-            let binding=bind_prepared_source1709(snapshot,prepared)?;
-            evaluate(binding.reader(),snapshot.source_semantic_context460())
-        }else{
-            evaluate(&self.source,self.source.source_semantic_context460())
+        if let Some(snapshot) = self.source.checkpoint() {
+            let binding = bind_prepared_source1709(snapshot, prepared)?;
+            evaluate(binding.reader(), snapshot.source_semantic_context460())
+        } else {
+            evaluate(&self.source, self.source.source_semantic_context460())
         }
     }
-
 }
 
 /// Detached historical world. It deliberately has no transaction or Plan
@@ -4237,10 +4654,18 @@ pub struct HistoricalReadContext1043 {
 }
 
 impl HistoricalReadContext1043 {
-    pub fn revision(&self) -> RevisionId { self.reader.revision() }
-    pub fn schema(&self) -> Result<SchemaView> { self.reader.schema() }
-    pub fn prepare(&self, query: &Query) -> Result<PreparedQuery> { self.reader.prepare(query) }
-    pub fn execute(&self, query: &Query) -> Result<RelationResult> { self.reader.execute(query) }
+    pub fn revision(&self) -> RevisionId {
+        self.reader.revision()
+    }
+    pub fn schema(&self) -> Result<SchemaView> {
+        self.reader.schema()
+    }
+    pub fn prepare(&self, query: &Query) -> Result<PreparedQuery> {
+        self.reader.prepare(query)
+    }
+    pub fn execute(&self, query: &Query) -> Result<RelationResult> {
+        self.reader.execute(query)
+    }
     pub fn execute_prepared(&self, prepared: &PreparedQuery) -> Result<RelationResult> {
         self.reader.execute_prepared(prepared)
     }
@@ -4249,9 +4674,16 @@ impl HistoricalReadContext1043 {
     }
     pub fn history(&self) -> Result<crate::SourceNativeHistory528> {
         self.reader.authority.require(Permission::HistoryRead)?;
-        let history = self.history.as_ref().ok_or_else(|| Error::new(ErrorKind::Recovery,
-            "historical causal ideal unavailable at this revision"))?;
-        Ok(crate::SourceNativeHistory528::from_issued(self.revision(), history.effects()))
+        let history = self.history.as_ref().ok_or_else(|| {
+            Error::new(
+                ErrorKind::Recovery,
+                "historical causal ideal unavailable at this revision",
+            )
+        })?;
+        Ok(crate::SourceNativeHistory528::from_issued(
+            self.revision(),
+            history.effects(),
+        ))
     }
 }
 
@@ -4501,7 +4933,10 @@ impl<E: crate::Object> SourceObjectQuery471<E> {
         Ok(result)
     }
 
-    pub(crate) fn exact_scoped942(reader: crate::SourceScopedRead488, id: crate::Id<E>) -> Result<Self> {
+    pub(crate) fn exact_scoped942(
+        reader: crate::SourceScopedRead488,
+        id: crate::Id<E>,
+    ) -> Result<Self> {
         let mut result = Self::exact(reader.formation_reader942().clone(), id)?;
         result.scoped942 = Some(reader);
         Ok(result)
@@ -4606,10 +5041,12 @@ impl<E: crate::Object> SourceObjectQuery471<E> {
         let proxy = E::proxy(self.relation.clone());
         let key = key(&proxy);
         let error = self.error.or_else(|| {
-            (!key.belongs_to(self.relation.id())).then(|| Error::new(
-                ErrorKind::InvalidPlan,
-                "native source group key belongs to a different relation handle",
-            ))
+            (!key.belongs_to(self.relation.id())).then(|| {
+                Error::new(
+                    ErrorKind::InvalidPlan,
+                    "native source group key belongs to a different relation handle",
+                )
+            })
         });
         SourceObjectGroupQuery940 {
             reader: self.reader,
@@ -4622,9 +5059,13 @@ impl<E: crate::Object> SourceObjectQuery471<E> {
     }
 
     #[must_use]
-    pub const fn node_id(&self) -> crate::QueryNodeId { self.inner.node_id() }
+    pub const fn node_id(&self) -> crate::QueryNodeId {
+        self.inner.node_id()
+    }
     #[must_use]
-    pub fn source(&self) -> crate::QuerySource { self.inner.source() }
+    pub fn source(&self) -> crate::QuerySource {
+        self.inner.source()
+    }
 
     pub(crate) fn into_raw(self) -> Result<Query> {
         match self.error {
@@ -4644,16 +5085,25 @@ impl<E: crate::Object> SourceObjectQuery471<E> {
 
     pub fn all(&self) -> Result<Vec<E>> {
         if let Some(scoped) = &self.scoped942 {
-            if let Some(error) = &self.error { return Err(error.clone()); }
+            if let Some(error) = &self.error {
+                return Err(error.clone());
+            }
             return scoped.read_query942(&self.inner.clone().raw(), |rows| {
-                rows.rows().iter().map(|row| {
-                    let mut value = E::from_row(row)?;
-                    value.__bind_speculative_relations492(scoped)?;
-                    Ok(value)
-                }).collect()
+                rows.rows()
+                    .iter()
+                    .map(|row| {
+                        let mut value = E::from_row(row)?;
+                        value.__bind_speculative_relations492(scoped)?;
+                        Ok(value)
+                    })
+                    .collect()
             });
         }
-        Ok(self.all_source()?.into_iter().map(SourceObject469::into_value).collect())
+        Ok(self
+            .all_source()?
+            .into_iter()
+            .map(SourceObject469::into_value)
+            .collect())
     }
 
     pub fn count(&self) -> Result<usize> {
@@ -4714,7 +5164,9 @@ impl<E: crate::Object, P: crate::Projection<E>> SourceObjectProjectionQuery940<E
     }
 
     pub fn all(&self) -> Result<Vec<P::Output>> {
-        if let Some(error) = &self.prior_error { return Err(error.clone()); }
+        if let Some(error) = &self.prior_error {
+            return Err(error.clone());
+        }
         if let Some(scoped) = &self.scoped942 {
             return scoped.read_query942(self.inner.raw(), |rows| self.inner.decode_result(rows));
         }
@@ -4722,50 +5174,82 @@ impl<E: crate::Object, P: crate::Projection<E>> SourceObjectProjectionQuery940<E
     }
 
     pub fn count(&self) -> Result<usize> {
-        if let Some(error) = &self.prior_error { return Err(error.clone()); }
+        if let Some(error) = &self.prior_error {
+            return Err(error.clone());
+        }
         if let Some(scoped) = &self.scoped942 {
-            return scoped.read_query942(&self.inner.raw().clone().count(crate::object::count_equivalence_id()),
-                crate::object::decode_exact_count471);
+            return scoped.read_query942(
+                &self
+                    .inner
+                    .raw()
+                    .clone()
+                    .count(crate::object::count_equivalence_id()),
+                crate::object::decode_exact_count471,
+            );
         }
         self.inner.prepare(&self.reader)?;
-        crate::object::decode_exact_count471(&self.reader.execute(
-            &self.inner.raw().clone().count(crate::object::count_equivalence_id()),
-        )?)
+        crate::object::decode_exact_count471(
+            &self.reader.execute(
+                &self
+                    .inner
+                    .raw()
+                    .clone()
+                    .count(crate::object::count_equivalence_id()),
+            )?,
+        )
     }
 
     pub fn first_or_none(&self) -> Result<Option<P::Output>> {
-        if let Some(error) = &self.prior_error { return Err(error.clone()); }
-        if self.scoped942.is_some() { return Ok(self.all()?.into_iter().next()); }
+        if let Some(error) = &self.prior_error {
+            return Err(error.clone());
+        }
+        if self.scoped942.is_some() {
+            return Ok(self.all()?.into_iter().next());
+        }
         self.inner.first_or_none(&self.reader)
     }
 
     pub fn one_or_none(&self) -> Result<Option<P::Output>> {
-        if let Some(error) = &self.prior_error { return Err(error.clone()); }
+        if let Some(error) = &self.prior_error {
+            return Err(error.clone());
+        }
         if self.scoped942.is_some() {
             let mut result = self.all()?;
             return match result.len() {
                 0 => Ok(None),
                 1 => Ok(result.pop()),
-                count => Err(Error::new(ErrorKind::Cardinality,
-                    format!("expected at most one speculative projection, got {count}"))),
+                count => Err(Error::new(
+                    ErrorKind::Cardinality,
+                    format!("expected at most one speculative projection, got {count}"),
+                )),
             };
         }
         self.inner.one_or_none(&self.reader)
     }
 
     pub fn one(&self) -> Result<P::Output> {
-        if let Some(error) = &self.prior_error { return Err(error.clone()); }
+        if let Some(error) = &self.prior_error {
+            return Err(error.clone());
+        }
         if self.scoped942.is_some() {
-            return self.one_or_none()?.ok_or_else(|| Error::new(ErrorKind::Cardinality,
-                "expected exactly one speculative projection"));
+            return self.one_or_none()?.ok_or_else(|| {
+                Error::new(
+                    ErrorKind::Cardinality,
+                    "expected exactly one speculative projection",
+                )
+            });
         }
         self.inner.one(&self.reader)
     }
 
     #[must_use]
-    pub const fn node_id(&self) -> crate::QueryNodeId { self.inner.node_id() }
+    pub const fn node_id(&self) -> crate::QueryNodeId {
+        self.inner.node_id()
+    }
     #[must_use]
-    pub fn source(&self) -> crate::QuerySource { self.inner.source() }
+    pub fn source(&self) -> crate::QuerySource {
+        self.inner.source()
+    }
 }
 
 /// Pinned Physical/B1 object grouping; grouping stays inside the semantic query IR.
@@ -4787,7 +5271,9 @@ impl<E: crate::Object, G: crate::GroupKey<E>> SourceObjectGroupQuery940<E, G> {
             reader: self.reader,
             scoped942: self.scoped942,
             inner: self.inner.group_count(
-                self.key.columns(), self.key.equivalences(), crate::object::count_equivalence_id(),
+                self.key.columns(),
+                self.key.equivalences(),
+                crate::object::count_equivalence_id(),
             ),
             decode: crate::object::decode_group_count_row::<E, G>,
             aggregate_column: width,
@@ -4804,16 +5290,22 @@ impl<E: crate::Object, G: crate::GroupKey<E>> SourceObjectGroupQuery940<E, G> {
         let proxy = E::proxy(self.relation.clone());
         let value = value(&proxy);
         let error = self.error.or_else(|| {
-            (value.relation_id() != self.relation.id()).then(|| Error::new(
-                ErrorKind::InvalidPlan, "native source sum field belongs to a different relation",
-            ))
+            (value.relation_id() != self.relation.id()).then(|| {
+                Error::new(
+                    ErrorKind::InvalidPlan,
+                    "native source sum field belongs to a different relation",
+                )
+            })
         });
         let width = self.key.columns().len();
         SourceGroupedAggregateQuery940 {
             reader: self.reader,
             scoped942: self.scoped942,
             inner: self.inner.group_exact_f64_sum(
-                self.key.columns(), self.key.equivalences(), value.column(), value.equivalence(),
+                self.key.columns(),
+                self.key.equivalences(),
+                value.column(),
+                value.equivalence(),
             ),
             decode: crate::object::decode_group_sum_row::<E, G>,
             aggregate_column: width,
@@ -4839,7 +5331,10 @@ impl<K, A> SourceGroupedAggregateQuery940<K, A> {
     #[must_use]
     pub fn top(mut self, k: usize) -> Self {
         self.inner = self.inner.top_k_with_ties(
-            self.aggregate_column, self.ordering, crate::OrderDirection::Descending, k,
+            self.aggregate_column,
+            self.ordering,
+            crate::OrderDirection::Descending,
+            k,
         );
         self
     }
@@ -4847,23 +5342,39 @@ impl<K, A> SourceGroupedAggregateQuery940<K, A> {
     #[must_use]
     pub fn bottom(mut self, k: usize) -> Self {
         self.inner = self.inner.top_k_with_ties(
-            self.aggregate_column, self.ordering, crate::OrderDirection::Ascending, k,
+            self.aggregate_column,
+            self.ordering,
+            crate::OrderDirection::Ascending,
+            k,
         );
         self
     }
 
     pub fn all(&self) -> Result<Vec<(K, A)>> {
-        if let Some(error) = &self.error { return Err(error.clone()); }
-        if let Some(scoped) = &self.scoped942 {
-            return scoped.read_query942(&self.inner, |rows| rows.rows().iter().map(self.decode).collect());
+        if let Some(error) = &self.error {
+            return Err(error.clone());
         }
-        self.reader.execute(&self.inner)?.rows().iter().map(self.decode).collect()
+        if let Some(scoped) = &self.scoped942 {
+            return scoped.read_query942(&self.inner, |rows| {
+                rows.rows().iter().map(self.decode).collect()
+            });
+        }
+        self.reader
+            .execute(&self.inner)?
+            .rows()
+            .iter()
+            .map(self.decode)
+            .collect()
     }
 
     #[must_use]
-    pub const fn node_id(&self) -> crate::QueryNodeId { self.inner.node_id() }
+    pub const fn node_id(&self) -> crate::QueryNodeId {
+        self.inner.node_id()
+    }
     #[must_use]
-    pub fn source(&self) -> crate::QuerySource { self.inner.source() }
+    pub fn source(&self) -> crate::QuerySource {
+        self.inner.source()
+    }
 }
 
 /// One typed scalar owner-field replacement, formed from a certified pinned
@@ -5212,12 +5723,23 @@ pub struct SourceObjectSet469<E: crate::Object> {
 
 impl<E: crate::Object> SourceObjectSet469<E> {
     fn new(reader: DetachedReadContext468) -> Result<Self> {
-        let SourceObjectCoordinates1076 { identity_column, identity_equivalence, exact_identity } =
-            Self::certify_coordinates1076(&reader)?;
-        Ok(Self { reader, identity_column, identity_equivalence, exact_identity, marker: std::marker::PhantomData })
+        let SourceObjectCoordinates1076 {
+            identity_column,
+            identity_equivalence,
+            exact_identity,
+        } = Self::certify_coordinates1076(&reader)?;
+        Ok(Self {
+            reader,
+            identity_column,
+            identity_equivalence,
+            exact_identity,
+            marker: std::marker::PhantomData,
+        })
     }
 
-    fn certify_coordinates1076(reader: &DetachedReadContext468) -> Result<SourceObjectCoordinates1076> {
+    fn certify_coordinates1076(
+        reader: &DetachedReadContext468,
+    ) -> Result<SourceObjectCoordinates1076> {
         let _phase = cfmd_allocator::AllocationPhase::start("point1066_object_binding");
         let context = reader.source.source_semantic_context460();
         let schema = &context.schema;
@@ -5246,11 +5768,20 @@ impl<E: crate::Object> SourceObjectSet469<E> {
         }
         reader.authority.require(Permission::ModelRead)?;
         let definition = schema.relation(E::relation_id().into()).ok_or_else(|| {
-            Error::new(ErrorKind::InvalidSchema, "source object relation is absent from pinned schema")
+            Error::new(
+                ErrorKind::InvalidSchema,
+                "source object relation is absent from pinned schema",
+            )
         })?;
         let fields = E::fields();
-        let mut types = Vec::with_capacity_in(definition.columns.len(), cfmd_allocator::MetadataAllocation);
-        types.extend(definition.columns.iter().map(crate::schema::type_from_kernel));
+        let mut types =
+            Vec::with_capacity_in(definition.columns.len(), cfmd_allocator::MetadataAllocation);
+        types.extend(
+            definition
+                .columns
+                .iter()
+                .map(crate::schema::type_from_kernel),
+        );
         if definition.columns.len() != fields.len() || !E::accepts(&types) {
             return Err(Error::new(
                 ErrorKind::TypeMismatch,
@@ -5273,52 +5804,107 @@ impl<E: crate::Object> SourceObjectSet469<E> {
                 E::KEY,
                 field.semantic_name(),
             ));
-            let expected_column = crate::RelationColumnId::new(E::__field_id(field.semantic_name()).raw());
-            let mismatch = || Error::new(ErrorKind::InvalidSchema,
-                "source object semantic column or Gamma differs from registered type");
+            let expected_column =
+                crate::RelationColumnId::new(E::__field_id(field.semantic_name()).raw());
+            let mismatch = || {
+                Error::new(
+                    ErrorKind::InvalidSchema,
+                    "source object semantic column or Gamma differs from registered type",
+                )
+            };
             if column_equivalences.get(index).map(|id| id.raw()) != Some(expected.raw())
-                || schema.relation_column_id(E::relation_id().into(), index).map(|id| id.raw()) != Some(expected_column.raw())
+                || schema
+                    .relation_column_id(E::relation_id().into(), index)
+                    .map(|id| id.raw())
+                    != Some(expected_column.raw())
             {
                 return Err(mismatch());
             }
             let equivalence_matches = |id: crate::EquivalenceId, module| {
-                context.environment.module(id.into()) == Some(
-                    kernel_semantics::BuiltinSemanticModuleSpec::Equivalence {
-                        module: equivalence_module(module), implementation_revision: 0,
-                    }.digest())
+                context.environment.module(id.into())
+                    == Some(
+                        kernel_semantics::BuiltinSemanticModuleSpec::Equivalence {
+                            module: equivalence_module(module),
+                            implementation_revision: 0,
+                        }
+                        .digest(),
+                    )
             };
             let matches = match field.equivalence() {
-                crate::ObjectEquivalence::Primitive(module) => equivalence_matches(expected, module),
+                crate::ObjectEquivalence::Primitive(module) => {
+                    equivalence_matches(expected, module)
+                }
                 crate::ObjectEquivalence::OptionOf(module) => {
                     let inner = crate::EquivalenceId::new(crate::object::__semantic_id(
-                        "cfmd.object.field-equivalence-inner.v1", E::KEY, field.semantic_name()));
-                    schema.structural_equivalence(expected.into()) == Some(
-                        &kernel_schema::StructuralEquivalenceDef::Option { inner: inner.into() })
+                        "cfmd.object.field-equivalence-inner.v1",
+                        E::KEY,
+                        field.semantic_name(),
+                    ));
+                    schema.structural_equivalence(expected.into())
+                        == Some(&kernel_schema::StructuralEquivalenceDef::Option {
+                            inner: inner.into(),
+                        })
                         && equivalence_matches(inner, module)
                 }
             };
-            if !matches { return Err(mismatch()); }
+            if !matches {
+                return Err(mismatch());
+            }
             if let Some(ordering) = field.ordering() {
                 let id = crate::OrderingId::new(crate::object::__semantic_id(
-                    "cfmd.object.field-ordering.v1", E::KEY, field.semantic_name()));
-                if context.environment.module(id.into()) != Some(
-                    kernel_semantics::BuiltinSemanticModuleSpec::Ordering {
-                        module: ordering_module(ordering), implementation_revision: 0,
-                    }.digest())
-                { return Err(mismatch()); }
+                    "cfmd.object.field-ordering.v1",
+                    E::KEY,
+                    field.semantic_name(),
+                ));
+                if context.environment.module(id.into())
+                    != Some(
+                        kernel_semantics::BuiltinSemanticModuleSpec::Ordering {
+                            module: ordering_module(ordering),
+                            implementation_revision: 0,
+                        }
+                        .digest(),
+                    )
+                {
+                    return Err(mismatch());
+                }
             }
         }
-        let identity_equivalence = crate::EquivalenceId::new(column_equivalences.get(identity_column).ok_or_else(||
-            Error::new(ErrorKind::InvalidSchema, "source object has no identity equivalence"))?.raw());
-        let exact_identity = definition.columns.get(identity_column) == Some(&kernel_schema::TypeExpr::Scalar(
-            kernel_schema::ScalarType::HistoricalEntityId(E::type_id().into())))
-            && reader.registry.resolve_primitive_equivalence(context, identity_equivalence.into())
-                .is_ok_and(|resolved| resolved.is_some_and(|resolved| resolved.contract()
-                    == kernel_semantics::EquivalenceModule::HistoricalEntityIdExact(E::type_id().into())));
-        Ok(SourceObjectCoordinates1076 { identity_column, identity_equivalence, exact_identity })
+        let identity_equivalence = crate::EquivalenceId::new(
+            column_equivalences
+                .get(identity_column)
+                .ok_or_else(|| {
+                    Error::new(
+                        ErrorKind::InvalidSchema,
+                        "source object has no identity equivalence",
+                    )
+                })?
+                .raw(),
+        );
+        let exact_identity = definition.columns.get(identity_column)
+            == Some(&kernel_schema::TypeExpr::Scalar(
+                kernel_schema::ScalarType::HistoricalEntityId(E::type_id().into()),
+            ))
+            && reader
+                .registry
+                .resolve_primitive_equivalence(context, identity_equivalence.into())
+                .is_ok_and(|resolved| {
+                    resolved.is_some_and(|resolved| {
+                        resolved.contract()
+                            == kernel_semantics::EquivalenceModule::HistoricalEntityIdExact(
+                                E::type_id().into(),
+                            )
+                    })
+                });
+        Ok(SourceObjectCoordinates1076 {
+            identity_column,
+            identity_equivalence,
+            exact_identity,
+        })
     }
 
-    pub(crate) fn certify_read_binding1076(reader: &DetachedReadContext468) -> Result<SourceObjectReadBinding1076> {
+    pub(crate) fn certify_read_binding1076(
+        reader: &DetachedReadContext468,
+    ) -> Result<SourceObjectReadBinding1076> {
         Ok(SourceObjectReadBinding1076 {
             coordinates: Self::certify_coordinates1076(reader)?,
             schema: reader.source.source_schema_binding462().clone(),
@@ -5327,13 +5913,23 @@ impl<E: crate::Object> SourceObjectSet469<E> {
         })
     }
 
-    pub(crate) fn identity_row_bound1076(reader: &DetachedReadContext468, binding: &SourceObjectReadBinding1076,
-        id: crate::Id<E>) -> Result<Option<Row>> {
+    pub(crate) fn identity_row_bound1076(
+        reader: &DetachedReadContext468,
+        binding: &SourceObjectReadBinding1076,
+        id: crate::Id<E>,
+    ) -> Result<Option<Row>> {
         if binding.rust_type != std::any::TypeId::of::<E>()
-            || !binding.schema.same_authority(reader.source.source_schema_binding462())
-            || !reader.registry.shares_validation_epoch(&binding.registry_epoch)
+            || !binding
+                .schema
+                .same_authority(reader.source.source_schema_binding462())
+            || !reader
+                .registry
+                .shares_validation_epoch(&binding.registry_epoch)
         {
-            return Err(Error::new(ErrorKind::InvariantViolation, "typed point binding is not issued by this schema/registry epoch"));
+            return Err(Error::new(
+                ErrorKind::InvariantViolation,
+                "typed point binding is not issued by this schema/registry epoch",
+            ));
         }
         reader.authority.require(Permission::ModelRead)?;
         Self::identity_row_coordinates1076(reader, binding.coordinates, id)
@@ -5344,37 +5940,92 @@ impl<E: crate::Object> SourceObjectSet469<E> {
     /// contract can omit query IR construction. All columns are authorized even
     /// on absence; general or speculative/causal queries retain their evaluator.
     pub(crate) fn identity_row1066(&self, id: crate::Id<E>) -> Result<Option<Row>> {
-        Self::identity_row_coordinates1076(&self.reader, SourceObjectCoordinates1076 {
-            identity_column: self.identity_column, identity_equivalence: self.identity_equivalence,
-            exact_identity: self.exact_identity,
-        }, id)
+        Self::identity_row_coordinates1076(
+            &self.reader,
+            SourceObjectCoordinates1076 {
+                identity_column: self.identity_column,
+                identity_equivalence: self.identity_equivalence,
+                exact_identity: self.exact_identity,
+            },
+            id,
+        )
     }
 
-    fn identity_row_coordinates1076(reader: &DetachedReadContext468, coordinates: SourceObjectCoordinates1076,
-        id: crate::Id<E>) -> Result<Option<Row>> {
+    fn identity_row_coordinates1076(
+        reader: &DetachedReadContext468,
+        coordinates: SourceObjectCoordinates1076,
+        id: crate::Id<E>,
+    ) -> Result<Option<Row>> {
         let _phase = cfmd_allocator::AllocationPhase::start("point1066_identity_read");
-        let query = || Query::scan(E::relation_id()).filter_eq(coordinates.identity_column,
-            crate::Value::HistoricalEntityRef(crate::EntityRef { entity_type: E::type_id(), id: id.raw() }),
-            coordinates.identity_equivalence);
+        let query = || {
+            Query::scan(E::relation_id()).filter_eq(
+                coordinates.identity_column,
+                crate::Value::HistoricalEntityRef(crate::EntityRef {
+                    entity_type: E::type_id(),
+                    id: id.raw(),
+                }),
+                coordinates.identity_equivalence,
+            )
+        };
         let row = if coordinates.exact_identity {
             use kernel_query::RelationReadSource;
             let relation: kernel_types::SemanticId = E::relation_id().into();
             let context = reader.source.source_semantic_context460();
-            let columns = context.schema.relation_column_ids(relation).ok_or_else(||
-                Error::new(ErrorKind::InvalidSchema, "source object columns are absent"))?;
-            reader.authority.require_full_relation1066(E::relation_id(), columns)?;
-            let value = kernel_model::Value::HistoricalEntityId { entity_type: E::type_id().into(), id: kernel_types::EntityId::new(id.raw()) };
+            let columns = context
+                .schema
+                .relation_column_ids(relation)
+                .ok_or_else(|| {
+                    Error::new(ErrorKind::InvalidSchema, "source object columns are absent")
+                })?;
+            reader
+                .authority
+                .require_full_relation1066(E::relation_id(), columns)?;
+            let value = kernel_model::Value::HistoricalEntityId {
+                entity_type: E::type_id().into(),
+                id: kernel_types::EntityId::new(id.raw()),
+            };
             let rows = if let Some(snapshot) = reader.source.checkpoint() {
-                let bound = snapshot.bind_source_epoch([relation]).map_err(|error|
-                    Error::new(ErrorKind::InvariantViolation, format!("typed point source admission rejected: {error:?}")))?;
-                bound.reader().filter_equal(relation, coordinates.identity_column, &value, coordinates.identity_equivalence.into(), context, &reader.registry)
+                let bound = snapshot.bind_source_epoch([relation]).map_err(|error| {
+                    Error::new(
+                        ErrorKind::InvariantViolation,
+                        format!("typed point source admission rejected: {error:?}"),
+                    )
+                })?;
+                bound.reader().filter_equal(
+                    relation,
+                    coordinates.identity_column,
+                    &value,
+                    coordinates.identity_equivalence.into(),
+                    context,
+                    &reader.registry,
+                )
             } else {
-                reader.source.filter_equal(relation, coordinates.identity_column, &value, coordinates.identity_equivalence.into(), context, &reader.registry)
-            }.map_err(|error| query_error_at(&query(), &error))?;
+                reader.source.filter_equal(
+                    relation,
+                    coordinates.identity_column,
+                    &value,
+                    coordinates.identity_equivalence.into(),
+                    context,
+                    &reader.registry,
+                )
+            }
+            .map_err(|error| query_error_at(&query(), &error))?;
             match rows.len() {
                 0 => None,
-                1 => Some(rows.into_iter().next().expect("one source row").into_iter().map(Into::into).collect()),
-                _ => return Err(Error::new(ErrorKind::Cardinality, "source object identity resolved to multiple owner occurrences")),
+                1 => Some(
+                    rows.into_iter()
+                        .next()
+                        .expect("one source row")
+                        .into_iter()
+                        .map(Into::into)
+                        .collect(),
+                ),
+                _ => {
+                    return Err(Error::new(
+                        ErrorKind::Cardinality,
+                        "source object identity resolved to multiple owner occurrences",
+                    ));
+                }
             }
         } else {
             let mut rows = match reader.execute(&query())? {
@@ -5383,13 +6034,21 @@ impl<E: crate::Object> SourceObjectSet469<E> {
             match rows.len() {
                 0 => None,
                 1 => rows.pop(),
-                _ => return Err(Error::new(ErrorKind::Cardinality, "source object identity resolved to multiple owner occurrences")),
+                _ => {
+                    return Err(Error::new(
+                        ErrorKind::Cardinality,
+                        "source object identity resolved to multiple owner occurrences",
+                    ));
+                }
             }
         };
         if coordinates.exact_identity && point1066_audit_enabled() {
             let expected = reader.execute(&query())?;
             if expected.rows() != row.as_slice() {
-                return Err(Error::new(ErrorKind::InvariantViolation, "typed point differs from prepared full-row query"));
+                return Err(Error::new(
+                    ErrorKind::InvariantViolation,
+                    "typed point differs from prepared full-row query",
+                ));
             }
         }
         Ok(row)
@@ -5884,10 +6543,16 @@ impl<E: crate::Object> SourceObjectSet469<E> {
     }
 
     pub fn get(&self, id: crate::Id<E>) -> Result<Option<SourceObject469<E>>> {
-        let Some(row) = self.identity_row1066(id)? else { return Ok(None); };
+        let Some(row) = self.identity_row1066(id)? else {
+            return Ok(None);
+        };
         let mut value = E::from_row(&row)?;
         value.__bind_source_relations470(&self.reader)?;
-        Ok(Some(SourceObject469 { value, row, reader: self.reader.clone() }))
+        Ok(Some(SourceObject469 {
+            value,
+            row,
+            reader: self.reader.clone(),
+        }))
     }
 }
 
@@ -5975,20 +6640,28 @@ fn execute_rowless_source468(
         )
     })?;
     authority.require_read_footprint(footprint)?;
-    let binding=bind_prepared_source1709(source,prepared)?;
-    evaluate_bound_read1054(binding.reader(), source.source_semantic_context460(), registry, prepared)
+    let binding = bind_prepared_source1709(source, prepared)?;
+    evaluate_bound_read1054(
+        binding.reader(),
+        source.source_semantic_context460(),
+        registry,
+        prepared,
+    )
 }
 
 fn bind_prepared_source1709<'a>(
     source: &'a kernel_plan::RuntimeRevisionSnapshot<kernel_revision::RowlessRevisionCandidate>,
     prepared: &PreparedQuery,
 ) -> Result<kernel_plan::SourceEpochBinding<'a>> {
-    source.bind_source_epoch(prepared.inner.expression().scan_relations()).map_err(|error| {
-        Error::new(
-            ErrorKind::InvariantViolation,
-            format!("source-native pinned read admission rejected: {error:?}"),
-        ).with_query(prepared.node, prepared.source)
-    })
+    source
+        .bind_source_epoch(prepared.inner.expression().scan_relations())
+        .map_err(|error| {
+            Error::new(
+                ErrorKind::InvariantViolation,
+                format!("source-native pinned read admission rejected: {error:?}"),
+            )
+            .with_query(prepared.node, prepared.source)
+        })
 }
 
 fn evaluate_bound_read1054(
@@ -6084,10 +6757,7 @@ impl PreparedQuery {
     pub fn execute<C: PreparedReadAuthority468>(&self, context: &C) -> Result<RelationResult> {
         context.execute_source_prepared468(self)
     }
-
 }
-
-
 
 #[cfg(test)]
 mod pass590_persistence_transition_tests {
@@ -6103,8 +6773,6 @@ mod pass590_persistence_transition_tests {
             NEXT_PASS590_PATH.fetch_add(1, Ordering::Relaxed),
         ))
     }
-
-
 }
 
 #[cfg(test)]
@@ -6249,8 +6917,6 @@ mod pass643_real_gamma_append_tests {
     use kernel_semantics::{EquivalenceModule, SemanticRegistry};
     use kernel_types::{RevisionId, SchemaRevisionId, SemanticEnvId, SemanticId};
 
-
-
     #[test]
     fn physical_delete_and_gamma_equivalent_replacement_never_claim_append_authority() {
         let before = SharedRelationRows::from(vec![
@@ -6270,20 +6936,12 @@ mod pass643_real_gamma_append_tests {
 #[cfg(test)]
 mod prepared_read_footprint_regression {
     use super::*;
-
-
-
-
 }
 
 #[cfg(test)]
 mod rnd107_rooted_read_source_tests {
     use super::*;
     use crate::Value;
-
-
-
-
 }
 
 #[cfg(test)]
@@ -6322,12 +6980,12 @@ mod cont466_typed_rowless_public_owner_tests {
                 ))
                 .build()
                 .unwrap();
-            let source = Database::<kernel_revision::RowlessRevisionCandidate>::builder(&source_path)
-                .storage(Storage::Directory)
-                .schema(schema)
-                
-                .create()
-                .unwrap();
+            let source =
+                Database::<kernel_revision::RowlessRevisionCandidate>::builder(&source_path)
+                    .storage(Storage::Directory)
+                    .schema(schema)
+                    .create()
+                    .unwrap();
             let formation = source.source_epoch466().unwrap();
             let delta = [ExactRelationMutation {
                 relation,
@@ -6353,9 +7011,15 @@ mod cont466_typed_rowless_public_owner_tests {
                 .backup_source_native_to613(&backup_path, &backup_encryption)
                 .unwrap();
             assert_eq!(verified.revision(), revision);
-            let backup_kernel_key = backup_encryption.resolve_kernel(&backup_path, EncryptionKeyOperation::Open).unwrap();
+            let backup_kernel_key = backup_encryption
+                .resolve_kernel(&backup_path, EncryptionKeyOperation::Open)
+                .unwrap();
             {
-                let mut container = kernel_durability::SingleFileContainer::open_with_encryption(&backup_path, &backup_kernel_key).unwrap();
+                let mut container = kernel_durability::SingleFileContainer::open_with_encryption(
+                    &backup_path,
+                    &backup_kernel_key,
+                )
+                .unwrap();
                 assert_eq!(container.generation_view().unwrap().generation, 1);
             }
             let original_backup = std::fs::read(&backup_path).unwrap();
@@ -6419,11 +7083,11 @@ mod cont466_typed_rowless_public_owner_tests {
                 panic!("restored native WAL must accept write");
             };
             drop(restored);
-            let reopened = Database::<kernel_revision::RowlessRevisionCandidate>::builder(&target_path)
-                
-                .encryption(backup_encryption.clone())
-                .open()
-                .unwrap();
+            let reopened =
+                Database::<kernel_revision::RowlessRevisionCandidate>::builder(&target_path)
+                    .encryption(backup_encryption.clone())
+                    .open()
+                    .unwrap();
             assert_eq!(reopened.snapshot().unwrap().revision(), advanced);
             assert_eq!(
                 reopened
@@ -6455,7 +7119,6 @@ mod cont466_typed_rowless_public_owner_tests {
                     Encryption::aes256_gcm_siv(EncryptionKey::from_bytes([0x62; 32]).unwrap());
                 assert!(
                     Database::<kernel_revision::RowlessRevisionCandidate>::builder(&backup_path)
-                        
                         .encryption(wrong_key)
                         .open()
                         .is_err()
@@ -6467,32 +7130,76 @@ mod cont466_typed_rowless_public_owner_tests {
         }
     }
 
-
-
     #[test]
     fn cont1027_volatile_native_genesis_commits_and_restores_exact_cut() {
         let backup = directory("volatile-native-cut").with_extension("cfmd");
         let target = backup.with_extension("restored.cfmd");
         let relation = RelationId::new(1027_101);
         let eq = crate::EquivalenceId::new(1027_102);
-        let schema = Schema::builder().equivalence(eq, PrimitiveEquivalence::I64Exact)
-            .relation(crate::RelationSchema::bag(relation, [crate::Type::i64()], [eq]))
-            .build().unwrap();
-        let database = Database::<kernel_revision::RowlessRevisionCandidate>::create_volatile(schema).unwrap();
+        let schema = Schema::builder()
+            .equivalence(eq, PrimitiveEquivalence::I64Exact)
+            .relation(crate::RelationSchema::bag(
+                relation,
+                [crate::Type::i64()],
+                [eq],
+            ))
+            .build()
+            .unwrap();
+        let database =
+            Database::<kernel_revision::RowlessRevisionCandidate>::create_volatile(schema).unwrap();
         assert!(database.is_memory());
         let epoch = database.source_epoch466().unwrap();
         let retained = database.snapshot().unwrap();
-        let delta = [ExactRelationMutation { relation, inserted: vec![vec![crate::Value::I64(4)], vec![crate::Value::I64(4)], vec![crate::Value::I64(9)]], removed: vec![] }];
-        let committed = database.commit_exact_source_native466(TransactionId::new(1027_103), &epoch, &delta).unwrap();
-        let CommitOutcome::Committed { revision } = committed else { panic!("expected native commit") };
-        assert!(retained.execute(&Query::scan(relation)).unwrap().rows().is_empty());
-        assert_eq!(database.backup_source_native_to613(&backup, &Encryption::None).unwrap().revision(), revision);
-        let restored = Database::<kernel_revision::RowlessRevisionCandidate>::restore_source_native_backup612(
-            &backup, &Encryption::None, &target, Encryption::None,
-        ).unwrap();
-        assert_eq!(restored.snapshot().unwrap().execute(&Query::scan(relation)).unwrap().rows(), delta[0].inserted.as_slice());
-        assert!(matches!(restored.commit_exact_source_native466(TransactionId::new(1027_103), &epoch, &delta).unwrap(),
-            CommitOutcome::AlreadyCommitted { revision: r } if r == revision));
+        let delta = [ExactRelationMutation {
+            relation,
+            inserted: vec![
+                vec![crate::Value::I64(4)],
+                vec![crate::Value::I64(4)],
+                vec![crate::Value::I64(9)],
+            ],
+            removed: vec![],
+        }];
+        let committed = database
+            .commit_exact_source_native466(TransactionId::new(1027_103), &epoch, &delta)
+            .unwrap();
+        let CommitOutcome::Committed { revision } = committed else {
+            panic!("expected native commit")
+        };
+        assert!(
+            retained
+                .execute(&Query::scan(relation))
+                .unwrap()
+                .rows()
+                .is_empty()
+        );
+        assert_eq!(
+            database
+                .backup_source_native_to613(&backup, &Encryption::None)
+                .unwrap()
+                .revision(),
+            revision
+        );
+        let restored =
+            Database::<kernel_revision::RowlessRevisionCandidate>::restore_source_native_backup612(
+                &backup,
+                &Encryption::None,
+                &target,
+                Encryption::None,
+            )
+            .unwrap();
+        assert_eq!(
+            restored
+                .snapshot()
+                .unwrap()
+                .execute(&Query::scan(relation))
+                .unwrap()
+                .rows(),
+            delta[0].inserted.as_slice()
+        );
+        assert!(
+            matches!(restored.commit_exact_source_native466(TransactionId::new(1027_103), &epoch, &delta).unwrap(),
+            CommitOutcome::AlreadyCommitted { revision: r } if r == revision)
+        );
         assert!(database.is_memory());
         drop(restored);
         std::fs::remove_file(backup).unwrap();
@@ -6516,7 +7223,6 @@ mod cont466_typed_rowless_public_owner_tests {
         let db = Database::<kernel_revision::RowlessRevisionCandidate>::builder(&path)
             .storage(Storage::Directory)
             .schema(schema)
-            
             .create()
             .unwrap();
         let checkpoint_revision = db.snapshot().unwrap().revision();
@@ -6541,11 +7247,11 @@ mod cont466_typed_rowless_public_owner_tests {
             max_advisor_estimated_bytes: 0,
             ..SourceNativeRecoveryPolicy::default()
         };
-        let (reopened, report) = Database::<kernel_revision::RowlessRevisionCandidate>::builder(&path)
-            .storage(Storage::Directory)
-            
-            .open_with_recovery_policy(policy)
-            .unwrap();
+        let (reopened, report) =
+            Database::<kernel_revision::RowlessRevisionCandidate>::builder(&path)
+                .storage(Storage::Directory)
+                .open_with_recovery_policy(policy)
+                .unwrap();
         assert_eq!(report.checkpoint_revision, checkpoint_revision);
         assert_eq!(report.head_revision, head_revision);
         assert!(report.has_wal_continuation());
@@ -6564,10 +7270,10 @@ mod cont466_typed_rowless_public_owner_tests {
         ).unwrap(), CommitOutcome::AlreadyCommitted { revision } if revision == head_revision));
         reopened.checkpoint_source_native466().unwrap();
         drop(reopened);
-        let (checkpointed, report) = Database::<kernel_revision::RowlessRevisionCandidate>::builder(&path)
-            
-            .open_with_recovery_policy(policy)
-            .unwrap();
+        let (checkpointed, report) =
+            Database::<kernel_revision::RowlessRevisionCandidate>::builder(&path)
+                .open_with_recovery_policy(policy)
+                .unwrap();
         assert_eq!(report.checkpoint_revision, head_revision);
         assert_eq!(report.head_revision, head_revision);
         assert!(!report.has_wal_continuation());
@@ -6605,7 +7311,6 @@ mod cont466_typed_rowless_public_owner_tests {
                 .storage(Storage::SingleFile)
                 .encryption(encryption.clone())
                 .schema(schema)
-                
                 .create()
                 .unwrap();
             let checkpoint_revision = db.snapshot().unwrap().revision();
@@ -6631,16 +7336,15 @@ mod cont466_typed_rowless_public_owner_tests {
                         .encryption(Encryption::aes256_gcm_siv(
                             EncryptionKey::from_bytes([0x62; 32]).unwrap(),
                         ))
-                        
                         .open()
                         .is_err()
                 );
             }
-            let (reopened, scope) = Database::<kernel_revision::RowlessRevisionCandidate>::builder(&path)
-                .encryption(encryption.clone())
-                
-                .open_with_recovery_policy(SourceNativeRecoveryPolicy::default())
-                .unwrap();
+            let (reopened, scope) =
+                Database::<kernel_revision::RowlessRevisionCandidate>::builder(&path)
+                    .encryption(encryption.clone())
+                    .open_with_recovery_policy(SourceNativeRecoveryPolicy::default())
+                    .unwrap();
             assert_eq!(scope.checkpoint_revision, checkpoint_revision);
             assert_eq!(scope.head_revision, head_revision);
             assert!(scope.has_wal_continuation());
@@ -6659,8 +7363,6 @@ mod cont466_typed_rowless_public_owner_tests {
         }
     }
 
-
-
     #[test]
     fn source_native_public_query_and_exact_retry_preserve_bag_fifo() {
         let path = directory("public-intent");
@@ -6678,7 +7380,6 @@ mod cont466_typed_rowless_public_owner_tests {
         let db = Database::<kernel_revision::RowlessRevisionCandidate>::builder(&path)
             .storage(Storage::Directory)
             .schema(schema)
-            
             .create()
             .unwrap();
         let source = db.source_epoch466().unwrap();
@@ -6743,7 +7444,6 @@ mod cont466_typed_rowless_public_owner_tests {
         drop(db);
         let reopened = Database::<kernel_revision::RowlessRevisionCandidate>::builder(&path)
             .storage(Storage::Directory)
-            
             .open()
             .unwrap();
         assert!(matches!(
@@ -6797,7 +7497,6 @@ mod cont466_typed_rowless_public_owner_tests {
         let db = Database::<kernel_revision::RowlessRevisionCandidate>::builder(&path)
             .storage(Storage::Directory)
             .schema(schema)
-            
             .create()
             .unwrap();
         let source = db.snapshot_source_native466().unwrap();
@@ -6868,7 +7567,6 @@ mod cont466_typed_rowless_public_owner_tests {
         drop(db);
         let reopened = Database::<kernel_revision::RowlessRevisionCandidate>::builder(&path)
             .storage(Storage::Directory)
-            
             .open()
             .unwrap();
         assert_eq!(
@@ -6888,9 +7586,6 @@ mod cont466_typed_rowless_public_owner_tests {
 #[cfg(test)]
 mod cont603_hosted_retry_semantic_tests {
     use super::*;
-
-
-
 }
 
 #[cfg(test)]
@@ -6920,7 +7615,6 @@ mod cont467_typed_pinned_read_context_tests {
         let db = Database::<kernel_revision::RowlessRevisionCandidate>::builder(&path)
             .storage(Storage::Directory)
             .schema(schema)
-            
             .create()
             .unwrap();
         let source = db.source_epoch466().unwrap();
@@ -6989,7 +7683,6 @@ mod cont467_typed_pinned_read_context_tests {
         drop(db);
         let reopened = Database::<kernel_revision::RowlessRevisionCandidate>::builder(&path)
             .storage(Storage::Directory)
-            
             .open()
             .unwrap();
         assert_eq!(
@@ -7034,7 +7727,6 @@ mod cont467_typed_pinned_read_context_tests {
                     .build()
                     .unwrap(),
             )
-            
             .create()
             .unwrap();
         let source = db.snapshot().unwrap();
@@ -7093,7 +7785,6 @@ mod cont468_pinned_object_index_tests {
         let db = Database::<kernel_revision::RowlessRevisionCandidate>::builder(&path)
             .storage(Storage::Directory)
             .schema(schema)
-            
             .create()
             .unwrap();
         let id11 = crate::Value::HistoricalEntityRef(crate::EntityRef {
@@ -7123,11 +7814,32 @@ mod cont468_pinned_object_index_tests {
         .unwrap();
         let pinned = db.snapshot().unwrap();
         let prepared = pinned.prepare(&Query::scan(relation)).unwrap();
-        let matching = vec![original_rows[0].clone(), original_rows[2].clone(), original_rows[3].clone()];
+        let matching = vec![
+            original_rows[0].clone(),
+            original_rows[2].clone(),
+            original_rows[3].clone(),
+        ];
         let identity_query = Query::scan(relation).filter_eq(0, id11.clone(), identity_eq);
         assert_eq!(pinned.execute(&identity_query).unwrap().rows(), matching);
-        assert!(pinned.execute(&Query::scan(relation).filter_eq(0, crate::Value::HistoricalEntityRef(crate::EntityRef { entity_type: kind, id: 999 }), identity_eq)).unwrap().rows().is_empty());
-        assert!(pinned.execute(&Query::scan(relation).filter_eq(0, id11.clone(), payload_eq)).is_err());
+        assert!(
+            pinned
+                .execute(&Query::scan(relation).filter_eq(
+                    0,
+                    crate::Value::HistoricalEntityRef(crate::EntityRef {
+                        entity_type: kind,
+                        id: 999
+                    }),
+                    identity_eq
+                ))
+                .unwrap()
+                .rows()
+                .is_empty()
+        );
+        assert!(
+            pinned
+                .execute(&Query::scan(relation).filter_eq(0, id11.clone(), payload_eq))
+                .is_err()
+        );
         assert_eq!(
             pinned
                 .typed_identity_rows468(relation, 0, kind, 11)
@@ -7173,7 +7885,10 @@ mod cont468_pinned_object_index_tests {
             matching
         );
         assert_eq!(prepared.execute(&pinned).unwrap().rows(), original_rows);
-        assert_eq!(new_reader.execute(&identity_query).unwrap().rows(), vec![original_rows[2].clone(), original_rows[3].clone()]);
+        assert_eq!(
+            new_reader.execute(&identity_query).unwrap().rows(),
+            vec![original_rows[2].clone(), original_rows[3].clone()]
+        );
         assert_eq!(pinned.execute(&identity_query).unwrap().rows(), matching);
         db.checkpoint_source_native466().unwrap();
         drop(new_reader);
@@ -7181,7 +7896,6 @@ mod cont468_pinned_object_index_tests {
         drop(db);
         let reopened = Database::<kernel_revision::RowlessRevisionCandidate>::builder(&path)
             .storage(Storage::Directory)
-            
             .open()
             .unwrap();
         assert_eq!(
@@ -7192,7 +7906,15 @@ mod cont468_pinned_object_index_tests {
                 .unwrap(),
             vec![original_rows[2].clone(), original_rows[3].clone()]
         );
-        assert_eq!(reopened.snapshot().unwrap().execute(&identity_query).unwrap().rows(), vec![original_rows[2].clone(), original_rows[3].clone()]);
+        assert_eq!(
+            reopened
+                .snapshot()
+                .unwrap()
+                .execute(&identity_query)
+                .unwrap()
+                .rows(),
+            vec![original_rows[2].clone(), original_rows[3].clone()]
+        );
         assert!(matches!(
             reopened
                 .commit_exact_source_native466(TransactionId::new(468_011), &epoch, &removal,)
@@ -7226,7 +7948,6 @@ mod cont468_pinned_object_index_tests {
         let db = Database::<kernel_revision::RowlessRevisionCandidate>::builder(&path)
             .storage(Storage::Directory)
             .schema(schema)
-            
             .create()
             .unwrap();
         let pinned = db.snapshot().unwrap();
@@ -7269,7 +7990,6 @@ mod cont468_pinned_object_index_tests {
         let db = Database::<kernel_revision::RowlessRevisionCandidate>::builder(&path)
             .storage(Storage::Directory)
             .schema(schema)
-            
             .create()
             .unwrap();
         let pinned = db.snapshot().unwrap();
@@ -7322,7 +8042,6 @@ mod cont468_detached_reader_tests {
         let db = Database::<kernel_revision::RowlessRevisionCandidate>::builder(&path)
             .storage(Storage::Directory)
             .schema(schema)
-            
             .create()
             .unwrap();
         let source = db.source_epoch466().unwrap();
@@ -7346,7 +8065,6 @@ mod cont468_detached_reader_tests {
         // Retaining the old immutable view MUST NOT retain the directory lock.
         let reopened = Database::<kernel_revision::RowlessRevisionCandidate>::builder(&path)
             .storage(Storage::Directory)
-            
             .open()
             .unwrap();
         let mutation_epoch = reopened.source_epoch466().unwrap();
@@ -7407,24 +8125,18 @@ mod cont469_source_objects_tests {
             many { pub children: Child469 }
         }
     }
-
-
 }
 
 #[cfg(test)]
 mod cont500_legacy_plan_rowless_handoff_tests {
     use super::*;
     use crate::Value;
-
-
 }
 
 #[cfg(test)]
 mod cont501_sealed_guarded_journal_tests {
     use super::*;
     use crate::{EquivalenceId, PrimitiveEquivalence, RelationSchema, RuleValueExpr, Type, Value};
-
-
 }
 
 #[cfg(test)]
@@ -7442,30 +8154,18 @@ mod cont518_source_issued_object_effect_tests {
             many { }
         }
     }
-
-
-
-
-
-
-
-
 }
 
 #[cfg(test)]
 mod cont541_native_object_carrier_tests {
     use super::*;
     use crate::{Object, RowCodec};
-
-
 }
 
 #[cfg(test)]
 mod cont540_exact_object_carrier_tests {
     use super::*;
     use crate::{Object, RowCodec};
-
-
 }
 
 #[cfg(test)]
@@ -7480,18 +8180,6 @@ mod cont519_standard_rowless_plan_tests {
     fn path(test: &str) -> PathBuf {
         std::env::temp_dir().join(format!("cfmd-cont519-{test}-{}", std::process::id()))
     }
-
-
-
-
-
-
-
-
-
-
-
-
 }
 
 #[cfg(test)]
@@ -7499,21 +8187,11 @@ mod cont523_direct_full_owner_cutover_tests {
     use super::*;
     use crate::{EquivalenceId, PrimitiveEquivalence, RelationSchema, Type, Value};
     use std::sync::atomic::{AtomicU64, Ordering};
-
-
-
-
-
-
-
-
 }
 
 #[cfg(test)]
 mod cont615_native_migration_control_tests {
     use super::*;
-
-
 
     #[test]
     fn cont616_query_transport_preflight_executes_on_pinned_bag_source() {
@@ -7542,7 +8220,6 @@ mod cont615_native_migration_control_tests {
         let native = Database::<kernel_revision::RowlessRevisionCandidate>::builder(&path)
             .storage(Storage::Directory)
             .schema(source_schema)
-            
             .create()
             .unwrap();
         let model = crate::MigrationModel::new(616_015, make_schema(617, target_relation))
@@ -7581,7 +8258,6 @@ mod cont615_native_migration_control_tests {
         drop(native);
         let reopened = Database::<kernel_revision::RowlessRevisionCandidate>::builder(&path)
             .storage(Storage::Directory)
-            
             .open()
             .unwrap();
         assert_eq!(
@@ -7631,13 +8307,11 @@ mod cont622_native_public_migration_tests {
         let native = Database::<kernel_revision::RowlessRevisionCandidate>::builder(&path)
             .storage(Storage::Directory)
             .schema(schema(622, source_relation))
-            
             .create()
             .unwrap();
         let other = Database::<kernel_revision::RowlessRevisionCandidate>::builder(&other_path)
             .storage(Storage::Directory)
             .schema(schema(622, source_relation))
-            
             .create()
             .unwrap();
         let epoch = native.source_epoch466().unwrap();
@@ -7766,7 +8440,6 @@ mod cont622_native_public_migration_tests {
         drop(native);
         let reopened = Database::<kernel_revision::RowlessRevisionCandidate>::builder(&path)
             .storage(Storage::Directory)
-            
             .open()
             .unwrap();
         assert_eq!(
@@ -8002,27 +8675,65 @@ mod cont1050_typed_object_gamma_tests {
         for variant in 0..3 {
             let mut schema = original.clone();
             match variant {
-                0 => { schema.equivalences.insert(crate::EquivalenceId::new(crate::object::__semantic_id(
-                    "cfmd.object.field-equivalence.v1", Text1050::KEY, "label")),
-                    PrimitiveEquivalence::TextAsciiCaseInsensitive); }
-                1 => { schema.orderings.insert(crate::OrderingId::new(crate::object::__semantic_id(
-                    "cfmd.object.field-ordering.v1", Text1050::KEY, "label")),
-                    PrimitiveOrdering::TextAsciiCaseInsensitiveThenBinary); }
+                0 => {
+                    schema.equivalences.insert(
+                        crate::EquivalenceId::new(crate::object::__semantic_id(
+                            "cfmd.object.field-equivalence.v1",
+                            Text1050::KEY,
+                            "label",
+                        )),
+                        PrimitiveEquivalence::TextAsciiCaseInsensitive,
+                    );
+                }
+                1 => {
+                    schema.orderings.insert(
+                        crate::OrderingId::new(crate::object::__semantic_id(
+                            "cfmd.object.field-ordering.v1",
+                            Text1050::KEY,
+                            "label",
+                        )),
+                        PrimitiveOrdering::TextAsciiCaseInsensitiveThenBinary,
+                    );
+                }
                 2 => {
-                    let original_relation = schema.relations().find(|r| r.id() == Text1050::relation_id()).unwrap();
-                    let mut columns = original_relation.column_ids().iter().copied()
-                        .zip(original_relation.columns().iter().cloned()).collect::<Vec<_>>();
+                    let original_relation = schema
+                        .relations()
+                        .find(|r| r.id() == Text1050::relation_id())
+                        .unwrap();
+                    let mut columns = original_relation
+                        .column_ids()
+                        .iter()
+                        .copied()
+                        .zip(original_relation.columns().iter().cloned())
+                        .collect::<Vec<_>>();
                     columns[1].0 = crate::RelationColumnId::new(1050_333);
-                    let crate::RelationSemantics::Set { column_equivalences } = original_relation.semantics()
-                    else { panic!("authoritative object must be Set"); };
-                    schema.relations.insert(Text1050::relation_id(), crate::RelationSchema::set_with_column_ids(
-                        Text1050::relation_id(), columns, column_equivalences.clone()));
+                    let crate::RelationSemantics::Set {
+                        column_equivalences,
+                    } = original_relation.semantics()
+                    else {
+                        panic!("authoritative object must be Set");
+                    };
+                    schema.relations.insert(
+                        Text1050::relation_id(),
+                        crate::RelationSchema::set_with_column_ids(
+                            Text1050::relation_id(),
+                            columns,
+                            column_equivalences.clone(),
+                        ),
+                    );
                 }
                 _ => unreachable!(),
             }
             let db = Database::create_volatile(schema).unwrap();
-            assert_eq!(db.objects::<Text1050>().unwrap_err().kind(), ErrorKind::InvalidSchema, "variant {variant}");
-            assert_eq!(db.plan().unwrap().objects::<Text1050>().unwrap_err().kind(), ErrorKind::InvalidSchema);
+            assert_eq!(
+                db.objects::<Text1050>().unwrap_err().kind(),
+                ErrorKind::InvalidSchema,
+                "variant {variant}"
+            );
+            assert_eq!(
+                db.plan().unwrap().objects::<Text1050>().unwrap_err().kind(),
+                ErrorKind::InvalidSchema
+            );
         }
     }
 }

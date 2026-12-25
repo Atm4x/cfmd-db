@@ -5,7 +5,8 @@ use kernel_schema::{ScalarType, TypeExpr, TypeVar};
 use kernel_types::{EntityId, SemanticId};
 
 use crate::binary_codec::{
-    BinarySource, MAX_VALUE_DEPTH, encode_borrowed_rows, encode_value, push_len, push_u32, push_u128,
+    BinarySource, MAX_VALUE_DEPTH, encode_borrowed_rows, encode_value, push_len, push_u32,
+    push_u128,
 };
 use crate::runtime::{CodecError, DurabilityError};
 
@@ -19,7 +20,14 @@ pub(crate) fn encode_state(
     out: &mut impl crate::binary_codec::BinarySink,
     state: &DatabaseState,
 ) -> Result<(), CodecError> {
-    encode_non_relation_view457(out, kernel_model::ModelNonRelationView { carriers: &state.model.carriers, fields: &state.model.fields, lifecycle: &state.lifecycle })?;
+    encode_non_relation_view457(
+        out,
+        kernel_model::ModelNonRelationView {
+            carriers: &state.model.carriers,
+            fields: &state.model.fields,
+            lifecycle: &state.lifecycle,
+        },
+    )?;
 
     push_len(out, state.model.relations.len())?;
     for (relation, rows) in &state.model.relations {
@@ -75,7 +83,8 @@ pub(crate) fn encode_non_relation_view457(
 /// model. Bounded stack scratch; the exact encoder defines every coordinate.
 /// The caller must independently authenticate the entire enclosing stream.
 pub(crate) fn verify_non_relation_view1072(
-    cursor: &mut impl BinarySource, view: ModelNonRelationView<'_>,
+    cursor: &mut impl BinarySource,
+    view: ModelNonRelationView<'_>,
 ) -> Result<(), DurabilityError> {
     let _phase = cfmd_allocator::AllocationPhase::start("checkpoint1072_compare_model");
     struct Match<'a, C> {
@@ -84,15 +93,26 @@ pub(crate) fn verify_non_relation_view1072(
         error: Option<&'static str>,
     }
     impl<C: BinarySource> crate::binary_codec::BinarySink for Match<'_, C> {
-        fn push(&mut self, byte: u8) { self.extend_from_slice(&[byte]); }
+        fn push(&mut self, byte: u8) {
+            self.extend_from_slice(&[byte]);
+        }
         fn extend_from_slice(&mut self, bytes: &[u8]) {
-            if self.error.is_some() { return; }
-            if let Err(error) = self.source.validate_borrowed_bytes1072(bytes, &mut self.scratch) {
+            if self.error.is_some() {
+                return;
+            }
+            if let Err(error) = self
+                .source
+                .validate_borrowed_bytes1072(bytes, &mut self.scratch)
+            {
                 self.error = Some(error);
             }
         }
     }
-    let mut sink = Match { source: cursor, scratch: [0; 1024], error: None };
+    let mut sink = Match {
+        source: cursor,
+        scratch: [0; 1024],
+        error: None,
+    };
     encode_non_relation_view457(&mut sink, view)?;
     sink.error.map_or(Ok(()), |error| Err(corrupt(error)))
 }
@@ -127,7 +147,9 @@ fn read_members1071(
         return Err(corrupt("truncated checkpoint membership"));
     }
     members.clear();
-    members.try_reserve_exact(count).map_err(|_| corrupt("checkpoint membership allocation failed"))?;
+    members
+        .try_reserve_exact(count)
+        .map_err(|_| corrupt("checkpoint membership allocation failed"))?;
     let mut previous = None;
     for _ in 0..count {
         members.push(ordered_entity_id(cursor, &mut previous, reason)?);
@@ -142,33 +164,64 @@ pub(crate) fn decode_non_relation_state(
     let mut state = DatabaseState::default();
     let mut members = Vec::new_in(cfmd_allocator::CodecAllocation);
     read_members1071(cursor, &mut members, "entities not strictly sorted")?;
-    if !state.lifecycle.entities.append_disjoint_sorted_by1065(&members, |id| id) {
+    if !state
+        .lifecycle
+        .entities
+        .append_disjoint_sorted_by1065(&members, |id| id)
+    {
         return Err(corrupt("entities not strictly sorted"));
     }
     read_members1071(cursor, &mut members, "roots not strictly sorted")?;
     if members.iter().eq(state.lifecycle.entities.iter()) {
         state.lifecycle.roots = state.lifecycle.entities.clone();
-    } else if !state.lifecycle.roots.append_disjoint_sorted_by1065(&members, |id| id) {
+    } else if !state
+        .lifecycle
+        .roots
+        .append_disjoint_sorted_by1065(&members, |id| id)
+    {
         return Err(corrupt("roots not strictly sorted"));
     }
     let count = cursor.len().map_err(corrupt)?;
     let mut previous_entity = None;
     for _ in 0..count {
-        let parent = ordered_entity_id(cursor, &mut previous_entity, "keeps-alive parents not strictly sorted")?;
-        read_members1071(cursor, &mut members, "keeps-alive children not strictly sorted")?;
-        state.lifecycle.keeps_alive.insert(parent, Default::default());
-        if !state.lifecycle.keeps_alive.get_mut(&parent).expect("inserted parent")
-            .append_disjoint_sorted_by1065(&members, |id| id) {
+        let parent = ordered_entity_id(
+            cursor,
+            &mut previous_entity,
+            "keeps-alive parents not strictly sorted",
+        )?;
+        read_members1071(
+            cursor,
+            &mut members,
+            "keeps-alive children not strictly sorted",
+        )?;
+        state
+            .lifecycle
+            .keeps_alive
+            .insert(parent, Default::default());
+        if !state
+            .lifecycle
+            .keeps_alive
+            .get_mut(&parent)
+            .expect("inserted parent")
+            .append_disjoint_sorted_by1065(&members, |id| id)
+        {
             return Err(corrupt("keeps-alive children not strictly sorted"));
         }
     }
     let count = cursor.len().map_err(corrupt)?;
     let mut previous_semantic = None;
     for _ in 0..count {
-        let entity_type = ordered_semantic_id(cursor, &mut previous_semantic, "carriers not strictly sorted")?;
+        let entity_type = ordered_semantic_id(
+            cursor,
+            &mut previous_semantic,
+            "carriers not strictly sorted",
+        )?;
         read_members1071(cursor, &mut members, "carrier entities not strictly sorted")?;
         if members.iter().eq(state.lifecycle.entities.iter()) {
-            state.model.carriers.insert(entity_type, state.lifecycle.entities.clone());
+            state
+                .model
+                .carriers
+                .insert(entity_type, state.lifecycle.entities.clone());
         } else {
             let target = state.model.carriers.entry(entity_type).or_default();
             if !target.append_disjoint_sorted_by1065(&members, |id| id) {

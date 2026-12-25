@@ -22,7 +22,8 @@ fn main() -> Result<()> {
         .schema(TodoSchema::definition()?)
         .create()?;
 
-    let context = db.context::<TodoSchema>()?
+    let context = db
+        .context::<TodoSchema>()?
         .with_idempotency_key(TransactionId::new(1))?;
     context.add_in(
         |schema| &schema.todos,

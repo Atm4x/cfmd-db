@@ -174,8 +174,13 @@ pub fn native_dual_signed_branch_inverse_guard857(
     step_count: usize,
 ) -> crate::ClientIntentGuardDigest {
     let legacy = native_branch_inverse_of_guard853(
-        original, child.origin, child.branch, child.membership_epoch,
-        inverse_source, inverse_target, step_count,
+        original,
+        child.origin,
+        child.branch,
+        child.membership_epoch,
+        inverse_source,
+        inverse_target,
+        step_count,
     );
     let mut bytes = b"cfmd.native-dual-signed-branch-inverse.857\0".to_vec();
     bytes.extend_from_slice(&legacy.0);
@@ -559,7 +564,9 @@ impl ForkBirthParent845 {
     }
 
     pub fn structurally_valid(&self) -> bool {
-        let Some(issue) = self.source() else { return false; };
+        let Some(issue) = self.source() else {
+            return false;
+        };
         self.cluster.0 != [0; 32]
             && self.signed_source.trust_epoch != 0
             && issue.membership_epoch != 0
@@ -584,8 +591,16 @@ impl ForkBirthParent845 {
             self.signed_source.trust_epoch,
             self.signed_source.signer,
             &self.signed_source.evidence,
-        ) else { return false; };
-        trust.verify_message(self.signed_source.signer, &message, &self.signed_source.signature).is_ok()
+        ) else {
+            return false;
+        };
+        trust
+            .verify_message(
+                self.signed_source.signer,
+                &message,
+                &self.signed_source.signature,
+            )
+            .is_ok()
     }
 }
 
@@ -832,7 +847,8 @@ pub struct ReplicationDependencyFrontier830 {
     pub checkpoint_install_claims: BTreeMap<u64, BTreeMap<u64, BTreeSet<ReplicaId>>>,
     pub retained_signature_claims: BTreeMap<u64, BTreeMap<u64, BTreeSet<ReplicaId>>>,
     pub source_issues: BTreeSet<(u64, ReplicaId, ReplicationBranchId, u64)>,
-    pub source_installation_claims: BTreeMap<(u64, ReplicaId, ReplicationBranchId, u64), BTreeSet<ReplicaId>>,
+    pub source_installation_claims:
+        BTreeMap<(u64, ReplicaId, ReplicationBranchId, u64), BTreeSet<ReplicaId>>,
     /// Original-effect-keyed first-created reader owners. Multi-generation
     /// branch heads, membership and source-free legacy records remain pinned.
     pub source_owners: BTreeMap<ReplicatedSourceKey831, BTreeSet<ReplicationSourceOwner837>>,
@@ -854,9 +870,17 @@ impl ReplicationDependencyFrontier830 {
             .flat_map(BTreeMap::values)
             .map(BTreeSet::len)
             .sum::<usize>();
-        let installs = self.source_installation_claims.values().map(BTreeSet::len).sum::<usize>();
-        let Some(attributed) = witnessed.checked_add(self.source_issues.len())
-            .and_then(|count| count.checked_add(installs)) else { return false; };
+        let installs = self
+            .source_installation_claims
+            .values()
+            .map(BTreeSet::len)
+            .sum::<usize>();
+        let Some(attributed) = witnessed
+            .checked_add(self.source_issues.len())
+            .and_then(|count| count.checked_add(installs))
+        else {
+            return false;
+        };
         let mut unique_owners = BTreeSet::new();
         let mut causal = 0usize;
         let mut consensus = 0usize;
@@ -879,22 +903,29 @@ impl ReplicationDependencyFrontier830 {
         }
         if self.composite_readers.len() != self.expected_composite_readers
             || self.composite_readers.iter().any(|(reader, dependency)| {
-                (dependency.sources.is_empty() && dependency.unresolved_effects.is_empty()
+                (dependency.sources.is_empty()
+                    && dependency.unresolved_effects.is_empty()
                     && !dependency.historical_preimage_unproven)
-                    || (matches!(reader, ReplicationCompositeReader838::BranchHead(_)
-                        | ReplicationCompositeReader838::RevisionFrontier(_)
-                        | ReplicationCompositeReader838::PublishedBranch(_))
-                        && !dependency.historical_preimage_unproven)
+                    || (matches!(
+                        reader,
+                        ReplicationCompositeReader838::BranchHead(_)
+                            | ReplicationCompositeReader838::RevisionFrontier(_)
+                            | ReplicationCompositeReader838::PublishedBranch(_)
+                    ) && !dependency.historical_preimage_unproven)
                     || dependency.sources.iter().any(|key| {
                         !self.source_owners.get(key).is_some_and(|owners| {
-                            owners.iter().any(|owner| matches!(owner, ReplicationSourceOwner837::CausalEffect(_)))
+                            owners.iter().any(|owner| {
+                                matches!(owner, ReplicationSourceOwner837::CausalEffect(_))
+                            })
                         })
                     })
             })
         {
             return false;
         }
-        self.source_installation_claims.keys().all(|key| self.source_issues.contains(key))
+        self.source_installation_claims
+            .keys()
+            .all(|key| self.source_issues.contains(key))
             && self.unresolved.causal.checked_add(causal) == Some(self.total.causal)
             && self.unresolved.membership == self.total.membership
             && self.unresolved.consensus.checked_add(consensus) == Some(self.total.consensus)
@@ -919,9 +950,13 @@ impl ReplicationDependencyFrontier830 {
 pub(crate) mod authority;
 mod historical_trust;
 mod historical_trust_journal;
-pub use historical_trust_journal::HistoricalTrustAnchor861;
+pub use historical_trust::{
+    HistoricalTrustTransition860, VerifiedHistoricalSourceIssue860,
+    historical_policy_transition_message860, verify_historical_signed_source_issue860,
+    verify_historical_source_at_pinned_head860,
+};
 pub use historical_trust::{VerifiedHistoricalTrustChain861, verify_historical_trust_chain861};
-pub use historical_trust::{HistoricalTrustTransition860, VerifiedHistoricalSourceIssue860, historical_policy_transition_message860, verify_historical_signed_source_issue860, verify_historical_source_at_pinned_head860};
+pub use historical_trust_journal::HistoricalTrustAnchor861;
 pub(crate) mod codec;
 
 pub use codec::{

@@ -14,8 +14,14 @@ pub struct ExactNatural {
 }
 
 impl Clone for ExactNatural {
-    fn clone(&self) -> Self { Self { limbs: self.limbs.clone() } }
-    fn clone_from(&mut self, source: &Self) { self.limbs.clone_from(&source.limbs); }
+    fn clone(&self) -> Self {
+        Self {
+            limbs: self.limbs.clone(),
+        }
+    }
+    fn clone_from(&mut self, source: &Self) {
+        self.limbs.clone_from(&source.limbs);
+    }
 }
 
 impl ExactNatural {
@@ -29,21 +35,32 @@ impl ExactNatural {
 
     /// One packed scalar product for a separately admitted fixed role
     /// census. Empty capacity follows the usual exact one representation.
-    pub fn try_one_with_limb_capacity1597(limbs:usize)->Result<Self,std::collections::TryReserveError>{
-        let mut result=Self::try_with_limb_capacity(limbs.max(1))?;
+    pub fn try_one_with_limb_capacity1597(
+        limbs: usize,
+    ) -> Result<Self, std::collections::TryReserveError> {
+        let mut result = Self::try_with_limb_capacity(limbs.max(1))?;
         result.limbs.push(1);
         Ok(result)
     }
 
-    pub fn try_reserve_limbs1244(&mut self,capacity:usize)->Result<(),std::collections::TryReserveError>{
-        if capacity>self.limbs.capacity(){self.limbs.try_reserve_exact(capacity-self.limbs.len())?;}
+    pub fn try_reserve_limbs1244(
+        &mut self,
+        capacity: usize,
+    ) -> Result<(), std::collections::TryReserveError> {
+        if capacity > self.limbs.capacity() {
+            self.limbs.try_reserve_exact(capacity - self.limbs.len())?;
+        }
         Ok(())
     }
 
-    pub fn clear(&mut self) { self.limbs.clear(); }
+    pub fn clear(&mut self) {
+        self.limbs.clear();
+    }
 
     #[must_use]
-    pub fn limb_capacity(&self) -> usize { self.limbs.capacity() }
+    pub fn limb_capacity(&self) -> usize {
+        self.limbs.capacity()
+    }
 
     #[must_use]
     pub const fn zero() -> Self {
@@ -67,7 +84,13 @@ impl ExactNatural {
         }
         let low = low_u64(value);
         let high = (value >> 64) as u64;
-        Self { limbs: if high == 0 { vec![low] } else { vec![low, high] } }
+        Self {
+            limbs: if high == 0 {
+                vec![low]
+            } else {
+                vec![low, high]
+            },
+        }
     }
 
     #[must_use]
@@ -115,19 +138,26 @@ impl ExactNatural {
 
     /// Add within an already admitted limb capacity. On insufficient capacity
     /// leave the coefficient unchanged rather than asking Global to grow.
-    pub fn checked_add_assign_reserved1240(&mut self, other:&Self)->bool {
-        let len=self.limbs.len().max(other.limbs.len());
-        let capacity=self.limbs.capacity();
-        if len>capacity{return false}
-        if len==capacity{
-            let mut carry=0u128;
-            for i in 0..len{
-                let sum=u128::from(self.limbs.get(i).copied().unwrap_or(0))+u128::from(other.limbs.get(i).copied().unwrap_or(0))+carry;
-                carry=sum>>64;
-            }
-            if carry!=0{return false}
+    pub fn checked_add_assign_reserved1240(&mut self, other: &Self) -> bool {
+        let len = self.limbs.len().max(other.limbs.len());
+        let capacity = self.limbs.capacity();
+        if len > capacity {
+            return false;
         }
-        self.add_assign(other);true
+        if len == capacity {
+            let mut carry = 0u128;
+            for i in 0..len {
+                let sum = u128::from(self.limbs.get(i).copied().unwrap_or(0))
+                    + u128::from(other.limbs.get(i).copied().unwrap_or(0))
+                    + carry;
+                carry = sum >> 64;
+            }
+            if carry != 0 {
+                return false;
+            }
+        }
+        self.add_assign(other);
+        true
     }
 
     pub fn add_u128(&mut self, amount: u128) {
@@ -441,15 +471,19 @@ mod tests {
 
     #[test]
     fn cont1240_reserved_addition_is_exact_and_nonmutating_on_overflow() {
-        let mut a=ExactNatural::try_with_limb_capacity(1).unwrap();
-        a.clone_from(&ExactNatural::from_u64(u64::MAX-1));
+        let mut a = ExactNatural::try_with_limb_capacity(1).unwrap();
+        a.clone_from(&ExactNatural::from_u64(u64::MAX - 1));
         assert!(a.checked_add_assign_reserved1240(&ExactNatural::one()));
-        assert_eq!(a.to_u64(),Some(u64::MAX));
-        let before=a.clone();assert!(!a.checked_add_assign_reserved1240(&ExactNatural::one()));
-        assert_eq!(a,before);assert_eq!(a.limb_capacity(),1);
-        let mut b=ExactNatural::try_with_limb_capacity(2).unwrap();
-        b.clone_from(&before);assert!(b.checked_add_assign_reserved1240(&ExactNatural::one()));
-        assert_eq!(b,ExactNatural::from_u128(1u128<<64));assert_eq!(b.limb_capacity(),2);
+        assert_eq!(a.to_u64(), Some(u64::MAX));
+        let before = a.clone();
+        assert!(!a.checked_add_assign_reserved1240(&ExactNatural::one()));
+        assert_eq!(a, before);
+        assert_eq!(a.limb_capacity(), 1);
+        let mut b = ExactNatural::try_with_limb_capacity(2).unwrap();
+        b.clone_from(&before);
+        assert!(b.checked_add_assign_reserved1240(&ExactNatural::one()));
+        assert_eq!(b, ExactNatural::from_u128(1u128 << 64));
+        assert_eq!(b.limb_capacity(), 2);
     }
 
     #[test]
@@ -482,23 +516,30 @@ mod tests {
     }
 }
 
-
 #[cfg(test)]
 #[test]
-fn cont1597_native_scalar_product_carries_without_repeated_allocation(){
-    let factors=[u64::MAX,u64::MAX-22,17,1,1<<63,u64::MAX-1,u64::MAX];
-    let mut optimized=ExactNatural::try_one_with_limb_capacity1597(factors.len()).unwrap();
-    let mut independent=ExactNatural::one();
-    let stable=optimized.limbs.as_ptr();
-    for factor in factors{
+fn cont1597_native_scalar_product_carries_without_repeated_allocation() {
+    let factors = [
+        u64::MAX,
+        u64::MAX - 22,
+        17,
+        1,
+        1 << 63,
+        u64::MAX - 1,
+        u64::MAX,
+    ];
+    let mut optimized = ExactNatural::try_one_with_limb_capacity1597(factors.len()).unwrap();
+    let mut independent = ExactNatural::one();
+    let stable = optimized.limbs.as_ptr();
+    for factor in factors {
         optimized.multiply_u64_assign(factor);
         independent.multiply_assign(&ExactNatural::from_u128(u128::from(factor)));
-        assert_eq!(optimized,independent);
-        assert_eq!(optimized.limbs.as_ptr(),stable);
+        assert_eq!(optimized, independent);
+        assert_eq!(optimized.limbs.as_ptr(), stable);
     }
-    assert!(optimized.bit_len()>256);
+    assert!(optimized.bit_len() > 256);
     optimized.multiply_u64_assign(0);
     assert!(optimized.is_zero());
-    assert_eq!(optimized.limbs.as_ptr(),stable);
+    assert_eq!(optimized.limbs.as_ptr(), stable);
     println!("CONT1597_SCALAR_PRODUCT roles=7 wide=true same_exact=true one_backing=true PASS");
 }

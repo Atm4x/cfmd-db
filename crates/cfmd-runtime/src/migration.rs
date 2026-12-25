@@ -1041,7 +1041,14 @@ impl PreparedSourceNativeMigration622 {
         target_revision: crate::RevisionId,
         validation: MigrationValidation,
     ) -> Self {
-        Self { database_identity, migration_id, source_context1086, program, target_revision, validation }
+        Self {
+            database_identity,
+            migration_id,
+            source_context1086,
+            program,
+            target_revision,
+            validation,
+        }
     }
 }
 
@@ -1267,5 +1274,3 @@ pub enum MigrationHistoryPolicy {
     /// Explicitly accepts that this migration cannot be inverted from local history.
     Forget,
 }
-
-

@@ -6,8 +6,8 @@ use crate::replication::historical_trust_journal::{
     encode_trust_anchor861, encode_trust_transition861,
 };
 use crate::replication::{
-    HistoricalTrustAnchor861, HistoricalTrustTransition860, ReplicationPeerAuthPolicy,
-    protocol, verify_historical_trust_chain861,
+    HistoricalTrustAnchor861, HistoricalTrustTransition860, ReplicationPeerAuthPolicy, protocol,
+    verify_historical_trust_chain861,
 };
 use crate::runtime::DurabilityError;
 
@@ -24,11 +24,15 @@ impl ReplicationAuthorityJournal {
         }
         let roots = anchor.root_set()?;
         if roots != *independently_pinned_roots {
-            return Err(protocol("trust genesis does not match independently supplied roots"));
+            return Err(protocol(
+                "trust genesis does not match independently supplied roots",
+            ));
         }
         verify_historical_trust_chain861(&roots, &anchor.policy, &[])?;
         if self.peer_auth_policy.as_ref() != Some(&anchor.policy) {
-            return Err(protocol("genesis is not the installed original peer-auth policy"));
+            return Err(protocol(
+                "genesis is not the installed original peer-auth policy",
+            ));
         }
         if let Some(previous) = &self.historical_trust_anchor861 {
             if previous == &anchor {
@@ -46,13 +50,17 @@ impl ReplicationAuthorityJournal {
         &mut self,
         anchor: HistoricalTrustAnchor861,
     ) -> Result<(), DurabilityError> {
-        if self.historical_trust_anchor861.is_some() || !self.historical_trust_transitions861.is_empty() {
+        if self.historical_trust_anchor861.is_some()
+            || !self.historical_trust_transitions861.is_empty()
+        {
             return Err(protocol("duplicate historical trust genesis"));
         }
         let roots = anchor.root_set()?;
         verify_historical_trust_chain861(&roots, &anchor.policy, &[])?;
         if self.peer_auth_policy.as_ref() != Some(&anchor.policy) {
-            return Err(protocol("trust genesis disagrees with original policy journal"));
+            return Err(protocol(
+                "trust genesis disagrees with original policy journal",
+            ));
         }
         self.historical_trust_anchor861 = Some(anchor);
         Ok(())
@@ -72,7 +80,9 @@ impl ReplicationAuthorityJournal {
             independently_pinned_genesis_policy,
             independently_pinned_previous_head,
         ) {
-            return Err(protocol("trust rotation requires independently pinned previous history"));
+            return Err(protocol(
+                "trust rotation requires independently pinned previous history",
+            ));
         }
         if self.poisoned {
             return Err(DurabilityError::Poisoned);
@@ -89,20 +99,32 @@ impl ReplicationAuthorityJournal {
         &self,
         transition: &HistoricalTrustTransition860,
     ) -> Result<Sha256Digest, DurabilityError> {
-        let anchor = self.historical_trust_anchor861.as_ref()
+        let anchor = self
+            .historical_trust_anchor861
+            .as_ref()
             .ok_or_else(|| protocol("signed trust rotation requires original anchored genesis"))?;
         let roots = anchor.root_set()?;
         let previous = verify_historical_trust_chain861(
-            &roots, &anchor.policy, &self.historical_trust_transitions861,
+            &roots,
+            &anchor.policy,
+            &self.historical_trust_transitions861,
         )?;
         if self.peer_auth_policy.as_ref() != Some(&previous.policy) {
-            return Err(protocol("installed peer policy diverges from signed trust history"));
+            return Err(protocol(
+                "installed peer policy diverges from signed trust history",
+            ));
         }
         if transition.rotation.current_epoch != previous.roots.epoch() {
-            return Err(protocol("historical trust transition is missing, repeated or competing"));
+            return Err(protocol(
+                "historical trust transition is missing, repeated or competing",
+            ));
         }
         if let Some(membership) = self.current_membership()
-            && membership.members.iter().any(|m| !transition.policy.peer_keys.contains_key(m)) {
+            && membership
+                .members
+                .iter()
+                .any(|m| !transition.policy.peer_keys.contains_key(m))
+        {
             return Err(protocol("signed trust policy excludes a current member"));
         }
         let mut all = self.historical_trust_transitions861.clone();
@@ -129,16 +151,22 @@ impl ReplicationAuthorityJournal {
         independently_pinned_policy: &ReplicationPeerAuthPolicy,
         independently_pinned_head: Sha256Digest,
     ) -> bool {
-        let Some(anchor) = &self.historical_trust_anchor861 else { return false; };
-        if self.poisoned || anchor.policy != *independently_pinned_policy
-            || anchor.root_set().ok().as_ref() != Some(independently_pinned_roots) {
+        let Some(anchor) = &self.historical_trust_anchor861 else {
+            return false;
+        };
+        if self.poisoned
+            || anchor.policy != *independently_pinned_policy
+            || anchor.root_set().ok().as_ref() != Some(independently_pinned_roots)
+        {
             return false;
         }
         let Ok(verified) = verify_historical_trust_chain861(
             independently_pinned_roots,
             independently_pinned_policy,
             &self.historical_trust_transitions861,
-        ) else { return false; };
+        ) else {
+            return false;
+        };
         verified.chain_digest == independently_pinned_head
             && self.peer_auth_policy.as_ref() == Some(&verified.policy)
     }
@@ -147,7 +175,9 @@ impl ReplicationAuthorityJournal {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::replication::{ReplicaId, ReplicationClusterId, historical_policy_transition_message860};
+    use crate::replication::{
+        ReplicaId, ReplicationClusterId, historical_policy_transition_message860,
+    };
     use ed25519_dalek::{Signer, SigningKey};
     use kernel_auth::{key_id, sign_trust_rotation};
     use std::collections::BTreeMap;
@@ -159,7 +189,10 @@ mod tests {
         ReplicationPeerAuthPolicy {
             cluster: ReplicationClusterId([91; 32]),
             trust_epoch: epoch,
-            peer_keys: BTreeMap::from([(ReplicaId::new(3), key_id(signer.verifying_key().as_bytes()))]),
+            peer_keys: BTreeMap::from([(
+                ReplicaId::new(3),
+                key_id(signer.verifying_key().as_bytes()),
+            )]),
         }
     }
 
@@ -169,11 +202,17 @@ mod tests {
         old: &SigningKey,
         new: &SigningKey,
     ) -> HistoricalTrustTransition860 {
-        let rotation = sign_trust_rotation(old, previous.trust_epoch, next.trust_epoch,
-            vec![new.verifying_key().to_bytes()]).unwrap();
+        let rotation = sign_trust_rotation(
+            old,
+            previous.trust_epoch,
+            next.trust_epoch,
+            vec![new.verifying_key().to_bytes()],
+        )
+        .unwrap();
         let message = historical_policy_transition_message860(previous, &next, &rotation).unwrap();
         HistoricalTrustTransition860 {
-            rotation, policy: next,
+            rotation,
+            policy: next,
             previous_signer: key_id(old.verifying_key().as_bytes()),
             previous_signature: old.sign(&message).to_bytes(),
             next_signer: key_id(new.verifying_key().as_bytes()),
@@ -189,57 +228,116 @@ mod tests {
         let roots = TrustRootSet::bootstrap(7, &[old.verifying_key().to_bytes()]).unwrap();
         let genesis = policy(7, &old);
         let anchor = HistoricalTrustAnchor861 {
-            roots: vec![old.verifying_key().to_bytes()], policy: genesis.clone(),
+            roots: vec![old.verifying_key().to_bytes()],
+            policy: genesis.clone(),
         };
-        let mut journal = ReplicationAuthorityJournal::open_single_file("cont861", &[], &[]).unwrap();
-        journal.install_peer_auth_policy(genesis.clone(), &roots).unwrap();
+        let mut journal =
+            ReplicationAuthorityJournal::open_single_file("cont861", &[], &[]).unwrap();
+        journal
+            .install_peer_auth_policy(genesis.clone(), &roots)
+            .unwrap();
         let outsider = TrustRootSet::bootstrap(7, &[middle.verifying_key().to_bytes()]).unwrap();
-        assert!(journal.record_historical_trust_anchor861(&outsider, anchor.clone()).is_err());
-        assert!(journal.record_historical_trust_anchor861(&roots, anchor.clone()).is_ok());
-        assert!(journal.record_historical_trust_anchor861(&roots, anchor.clone()).is_ok());
+        assert!(
+            journal
+                .record_historical_trust_anchor861(&outsider, anchor.clone())
+                .is_err()
+        );
+        assert!(
+            journal
+                .record_historical_trust_anchor861(&roots, anchor.clone())
+                .is_ok()
+        );
+        assert!(
+            journal
+                .record_historical_trust_anchor861(&roots, anchor.clone())
+                .is_ok()
+        );
 
-        let genesis_head = verify_historical_trust_chain861(&roots, &genesis, &[]).unwrap().chain_digest;
+        let genesis_head = verify_historical_trust_chain861(&roots, &genesis, &[])
+            .unwrap()
+            .chain_digest;
         let next = policy(8, &middle);
         let signed1 = transition(&genesis, next.clone(), &old, &middle);
         let mut wrong = signed1.clone();
         wrong.previous_signature[0] ^= 1;
-        assert!(journal.record_historical_trust_transition861(wrong, &roots, &genesis, genesis_head).is_err());
-        let head1 = journal.record_historical_trust_transition861(signed1.clone(), &roots, &genesis, genesis_head).unwrap();
+        assert!(
+            journal
+                .record_historical_trust_transition861(wrong, &roots, &genesis, genesis_head)
+                .is_err()
+        );
+        let head1 = journal
+            .record_historical_trust_transition861(signed1.clone(), &roots, &genesis, genesis_head)
+            .unwrap();
         let final_policy = policy(9, &last);
         let signed2 = transition(&next, final_policy.clone(), &middle, &last);
-        let head2 = journal.record_historical_trust_transition861(signed2.clone(), &roots, &genesis, head1).unwrap();
+        let head2 = journal
+            .record_historical_trust_transition861(signed2.clone(), &roots, &genesis, head1)
+            .unwrap();
         assert_ne!(head1, head2);
         assert_eq!(journal.peer_auth_policy(), Some(&final_policy));
         assert!(journal.verified_historical_trust_head861(&roots, &genesis, head2));
         assert!(!journal.verified_historical_trust_head861(&roots, &genesis, head1));
         assert!(!journal.verified_historical_trust_head861(&outsider, &genesis, head2));
-        assert!(journal.record_historical_trust_transition861(signed2.clone(), &roots, &genesis, head1).is_err());
-        assert!(journal.record_historical_trust_transition861(signed1.clone(), &roots, &genesis, head2).is_err());
-        assert!(journal.install_peer_auth_policy(policy(10, &old), &TrustRootSet::bootstrap(10, &[old.verifying_key().to_bytes()]).unwrap()).is_err());
+        assert!(
+            journal
+                .record_historical_trust_transition861(signed2.clone(), &roots, &genesis, head1)
+                .is_err()
+        );
+        assert!(
+            journal
+                .record_historical_trust_transition861(signed1.clone(), &roots, &genesis, head2)
+                .is_err()
+        );
+        assert!(
+            journal
+                .install_peer_auth_policy(
+                    policy(10, &old),
+                    &TrustRootSet::bootstrap(10, &[old.verifying_key().to_bytes()]).unwrap()
+                )
+                .is_err()
+        );
         journal.test_semantic_snapshot_roundtrip().unwrap();
 
         let pending = journal.take_pending_single_file_frames();
         assert_eq!(pending.len(), 4); // original policy, genesis, two transitions
         journal.commit_single_file_frames(pending.clone());
-        let replayed = ReplicationAuthorityJournal::open_single_file("cont861-replay", &[], &pending).unwrap();
+        let replayed =
+            ReplicationAuthorityJournal::open_single_file("cont861-replay", &[], &pending).unwrap();
         assert!(replayed.verified_historical_trust_head861(&roots, &genesis, head2));
         assert_eq!(replayed.peer_auth_policy(), Some(&final_policy));
 
         let mut duplicate = pending.clone();
         duplicate.push(pending.last().unwrap().clone());
-        assert!(ReplicationAuthorityJournal::open_single_file("cont861-duplicate", &[], &duplicate).is_err());
+        assert!(
+            ReplicationAuthorityJournal::open_single_file("cont861-duplicate", &[], &duplicate)
+                .is_err()
+        );
         let mut reordered = pending;
         reordered.swap(2, 3);
-        assert!(ReplicationAuthorityJournal::open_single_file("cont861-reordered", &[], &reordered).is_err());
+        assert!(
+            ReplicationAuthorityJournal::open_single_file("cont861-reordered", &[], &reordered)
+                .is_err()
+        );
 
-        let path = std::env::temp_dir().join(format!("cfmd-cont861-trust-{}-{}", std::process::id(),
-            TEST_NUMBER.fetch_add(1, Ordering::Relaxed)));
+        let path = std::env::temp_dir().join(format!(
+            "cfmd-cont861-trust-{}-{}",
+            std::process::id(),
+            TEST_NUMBER.fetch_add(1, Ordering::Relaxed)
+        ));
         {
             let mut on_disk = ReplicationAuthorityJournal::open_or_create(&path).unwrap();
-            on_disk.install_peer_auth_policy(genesis.clone(), &roots).unwrap();
-            on_disk.record_historical_trust_anchor861(&roots, anchor).unwrap();
-            on_disk.record_historical_trust_transition861(signed1, &roots, &genesis, genesis_head).unwrap();
-            on_disk.record_historical_trust_transition861(signed2, &roots, &genesis, head1).unwrap();
+            on_disk
+                .install_peer_auth_policy(genesis.clone(), &roots)
+                .unwrap();
+            on_disk
+                .record_historical_trust_anchor861(&roots, anchor)
+                .unwrap();
+            on_disk
+                .record_historical_trust_transition861(signed1, &roots, &genesis, genesis_head)
+                .unwrap();
+            on_disk
+                .record_historical_trust_transition861(signed2, &roots, &genesis, head1)
+                .unwrap();
         }
         let opened = ReplicationAuthorityJournal::open_or_create(&path).unwrap();
         assert!(opened.verified_historical_trust_head861(&roots, &genesis, head2));
@@ -251,17 +349,44 @@ mod tests {
         let old = SigningKey::from_bytes(&[71; 32]);
         let new = SigningKey::from_bytes(&[72; 32]);
         let p = policy(12, &old);
-        let anchor = HistoricalTrustAnchor861 { roots: vec![old.verifying_key().to_bytes()], policy: p.clone() };
+        let anchor = HistoricalTrustAnchor861 {
+            roots: vec![old.verifying_key().to_bytes()],
+            policy: p.clone(),
+        };
         let bytes = encode_trust_anchor861(&anchor).unwrap();
-        assert_eq!(crate::replication::historical_trust_journal::decode_trust_anchor861(&bytes).unwrap(), anchor);
-        assert!(crate::replication::historical_trust_journal::decode_trust_anchor861(&bytes[..bytes.len()-1]).is_err());
-        let mut extra = bytes.clone(); extra.push(0);
-        assert!(crate::replication::historical_trust_journal::decode_trust_anchor861(&extra).is_err());
+        assert_eq!(
+            crate::replication::historical_trust_journal::decode_trust_anchor861(&bytes).unwrap(),
+            anchor
+        );
+        assert!(
+            crate::replication::historical_trust_journal::decode_trust_anchor861(
+                &bytes[..bytes.len() - 1]
+            )
+            .is_err()
+        );
+        let mut extra = bytes.clone();
+        extra.push(0);
+        assert!(
+            crate::replication::historical_trust_journal::decode_trust_anchor861(&extra).is_err()
+        );
         let t = transition(&p, policy(13, &new), &old, &new);
         let bytes = encode_trust_transition861(&t).unwrap();
-        assert_eq!(crate::replication::historical_trust_journal::decode_trust_transition861(&bytes).unwrap(), t);
-        assert!(crate::replication::historical_trust_journal::decode_trust_transition861(&bytes[..bytes.len()-1]).is_err());
-        let mut extra = bytes; extra.push(0);
-        assert!(crate::replication::historical_trust_journal::decode_trust_transition861(&extra).is_err());
+        assert_eq!(
+            crate::replication::historical_trust_journal::decode_trust_transition861(&bytes)
+                .unwrap(),
+            t
+        );
+        assert!(
+            crate::replication::historical_trust_journal::decode_trust_transition861(
+                &bytes[..bytes.len() - 1]
+            )
+            .is_err()
+        );
+        let mut extra = bytes;
+        extra.push(0);
+        assert!(
+            crate::replication::historical_trust_journal::decode_trust_transition861(&extra)
+                .is_err()
+        );
     }
 }

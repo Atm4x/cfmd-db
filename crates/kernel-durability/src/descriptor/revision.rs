@@ -98,16 +98,35 @@ impl DurableTransitionReceipt438 {
         if let Some(origin) = &self.cascade_origin453 {
             origin.validate_shape()?;
             if self.lifecycle_proof441.is_none() || self.ownership_proof439.is_none() {
-                return Err("cascade provenance requires the existing lifecycle and ownership proofs");
+                return Err(
+                    "cascade provenance requires the existing lifecycle and ownership proofs",
+                );
             }
         }
         let (mutations, model, guards, relational) = match intent {
             DurableTransactionIntent::RelationData {
-                relation_mutations, causal_observations, relational_causal_observations, ..
-            } => (relation_mutations.as_slice(), None, causal_observations.len(), relational_causal_observations.len()),
+                relation_mutations,
+                causal_observations,
+                relational_causal_observations,
+                ..
+            } => (
+                relation_mutations.as_slice(),
+                None,
+                causal_observations.len(),
+                relational_causal_observations.len(),
+            ),
             DurableTransactionIntent::MixedRevision {
-                relation_mutations, model_delta, causal_observations, relational_causal_observations, ..
-            } => (relation_mutations.as_slice(), Some(model_delta), causal_observations.len(), relational_causal_observations.len()),
+                relation_mutations,
+                model_delta,
+                causal_observations,
+                relational_causal_observations,
+                ..
+            } => (
+                relation_mutations.as_slice(),
+                Some(model_delta),
+                causal_observations.len(),
+                relational_causal_observations.len(),
+            ),
             _ => return Err("transition receipt requires a relation or mixed intent"),
         };
         if (self.cascade_origin453.is_none() && self.relations.len() > mutations.len())
@@ -117,9 +136,14 @@ impl DurableTransitionReceipt438 {
             return Err("transition receipt counts differ from canonical intent");
         }
         let (field_count, lifecycle_count, ownership_count) = model.map_or((0, 0, 0), |m| {
-            (m.fields.len(), m.lifecycle_entities_inserted.len() + m.lifecycle_entities_removed.len()
-                + m.lifecycle_roots_inserted.len() + m.lifecycle_roots_removed.len(),
-                m.lifecycle_keeps_alive.len())
+            (
+                m.fields.len(),
+                m.lifecycle_entities_inserted.len()
+                    + m.lifecycle_entities_removed.len()
+                    + m.lifecycle_roots_inserted.len()
+                    + m.lifecycle_roots_removed.len(),
+                m.lifecycle_keeps_alive.len(),
+            )
         });
         if self.cascade_origin453.is_none()
             && (usize::try_from(self.field_patches).ok() != Some(field_count)
@@ -135,7 +159,8 @@ impl DurableTransitionReceipt438 {
         }
         if self.lifecycle_proof441.as_ref().is_some_and(|proof| {
             proof.removed_entities > proof.touched_entities || proof.digest == [0u8; 32]
-        }) || (self.lifecycle_proof441.is_some() && self.ownership_proof439.is_none()) {
+        }) || (self.lifecycle_proof441.is_some() && self.ownership_proof439.is_none())
+        {
             return Err("invalid source-issued lifecycle certificate");
         }
         let mut previous = None;
@@ -143,10 +168,15 @@ impl DurableTransitionReceipt438 {
             let mutation = mutations.iter().find(|m| m.relation == proof.relation);
             if previous.is_some_and(|id| id >= proof.relation)
                 || (self.cascade_origin453.is_none() && mutation.is_none())
-                || (self.cascade_origin453.is_none() && mutation.is_some_and(|mutation| {
-                    usize::try_from(proof.removed_count).ok().is_none_or(|n| n > mutation.removed.len())
-                        || usize::try_from(proof.inserted_count).ok().is_none_or(|n| n > mutation.inserted.len())
-                }))
+                || (self.cascade_origin453.is_none()
+                    && mutation.is_some_and(|mutation| {
+                        usize::try_from(proof.removed_count)
+                            .ok()
+                            .is_none_or(|n| n > mutation.removed.len())
+                            || usize::try_from(proof.inserted_count)
+                                .ok()
+                                .is_none_or(|n| n > mutation.inserted.len())
+                    }))
                 || (proof.inserted_count == 0 && proof.removed_count == 0)
             {
                 return Err("transition receipt relation counts differ from intent");
@@ -167,11 +197,16 @@ impl DurableTransitionReceipt438 {
             return Ok(());
         }
         let DurableRevisionChange::MixedRevision {
-            relation_mutations, model_delta, carrier_effect, ..
-        } = effect else {
+            relation_mutations,
+            model_delta,
+            carrier_effect,
+            ..
+        } = effect
+        else {
             return Err("cascade receipt requires a mixed realized effect");
         };
-        let mut counts = std::collections::BTreeMap::<kernel_types::SemanticId, (usize, usize)>::new();
+        let mut counts =
+            std::collections::BTreeMap::<kernel_types::SemanticId, (usize, usize)>::new();
         if let Some(carrier) = carrier_effect {
             if !relation_mutations.is_empty() {
                 return Err("cascade effect retains two relation payloads");
@@ -192,7 +227,13 @@ impl DurableTransitionReceipt438 {
             }
         } else {
             for mutation in relation_mutations {
-                if counts.insert(mutation.relation, (mutation.removed.len(), mutation.inserted.len())).is_some() {
+                if counts
+                    .insert(
+                        mutation.relation,
+                        (mutation.removed.len(), mutation.inserted.len()),
+                    )
+                    .is_some()
+                {
                     return Err("cascade realized effect has duplicate relations");
                 }
             }
@@ -201,7 +242,9 @@ impl DurableTransitionReceipt438 {
             return Err("cascade relation proofs do not cover the realized effect");
         }
         for proof in &self.relations {
-            if counts.get(&proof.relation).copied() != Some((proof.removed_count as usize, proof.inserted_count as usize)) {
+            if counts.get(&proof.relation).copied()
+                != Some((proof.removed_count as usize, proof.inserted_count as usize))
+            {
                 return Err("cascade relation proof cardinality differs from Carrier effect");
             }
         }
@@ -211,7 +254,8 @@ impl DurableTransitionReceipt438 {
             + model_delta.lifecycle_roots_removed.len();
         if usize::try_from(self.field_patches).ok() != Some(model_delta.fields.len())
             || usize::try_from(self.lifecycle_changes).ok() != Some(lifecycle_count)
-            || usize::try_from(self.ownership_changes).ok() != Some(model_delta.lifecycle_keeps_alive.len())
+            || usize::try_from(self.ownership_changes).ok()
+                != Some(model_delta.lifecycle_keeps_alive.len())
         {
             return Err("cascade receipt does not account for normalized model effect");
         }
@@ -237,41 +281,51 @@ pub struct DurableRowLocalPreimage718 {
 
 /// Native RowLocal archive roster: no second per-owner vector in live
 /// PREPARE verification, and empty migrations pay no allocation.
-#[derive(Debug,Clone,Default)]
+#[derive(Debug, Clone, Default)]
 pub struct DurableRowLocalRoster1601(Option<std::sync::Arc<Vec<DurableRowLocalPreimage718>>>);
-impl PartialEq for DurableRowLocalRoster1601{
-    fn eq(&self,other:&Self)->bool{
-        self.0.as_ref().zip(other.0.as_ref()).is_some_and(|(a,b)|std::sync::Arc::ptr_eq(a,b))
-            || self.as_slice()==other.as_slice()
+impl PartialEq for DurableRowLocalRoster1601 {
+    fn eq(&self, other: &Self) -> bool {
+        self.0
+            .as_ref()
+            .zip(other.0.as_ref())
+            .is_some_and(|(a, b)| std::sync::Arc::ptr_eq(a, b))
+            || self.as_slice() == other.as_slice()
     }
 }
-impl Eq for DurableRowLocalRoster1601{}
-impl From<Vec<DurableRowLocalPreimage718>> for DurableRowLocalRoster1601{
-    fn from(value:Vec<DurableRowLocalPreimage718>)->Self{
-        Self((!value.is_empty()).then(||std::sync::Arc::new(value)))
+impl Eq for DurableRowLocalRoster1601 {}
+impl From<Vec<DurableRowLocalPreimage718>> for DurableRowLocalRoster1601 {
+    fn from(value: Vec<DurableRowLocalPreimage718>) -> Self {
+        Self((!value.is_empty()).then(|| std::sync::Arc::new(value)))
     }
 }
-impl DurableRowLocalRoster1601{
-    pub fn as_slice(&self)->&[DurableRowLocalPreimage718]{
-        self.0.as_ref().map_or(&[],|items|items.as_slice())
+impl DurableRowLocalRoster1601 {
+    pub fn as_slice(&self) -> &[DurableRowLocalPreimage718] {
+        self.0.as_ref().map_or(&[], |items| items.as_slice())
     }
     #[cfg(test)]
-    pub(crate) fn edit1601(&mut self)->&mut Vec<DurableRowLocalPreimage718>{
+    pub(crate) fn edit1601(&mut self) -> &mut Vec<DurableRowLocalPreimage718> {
         std::sync::Arc::make_mut(self.0.get_or_insert_with(Default::default))
     }
     #[cfg(test)]
-    pub(crate) fn shares_nonempty1601(&self,other:&Self)->bool{
-        self.0.as_ref().zip(other.0.as_ref()).is_some_and(|(a,b)|std::sync::Arc::ptr_eq(a,b))
+    pub(crate) fn shares_nonempty1601(&self, other: &Self) -> bool {
+        self.0
+            .as_ref()
+            .zip(other.0.as_ref())
+            .is_some_and(|(a, b)| std::sync::Arc::ptr_eq(a, b))
     }
 }
-impl std::ops::Deref for DurableRowLocalRoster1601{
-    type Target=[DurableRowLocalPreimage718];
-    fn deref(&self)->&Self::Target{self.as_slice()}
+impl std::ops::Deref for DurableRowLocalRoster1601 {
+    type Target = [DurableRowLocalPreimage718];
+    fn deref(&self) -> &Self::Target {
+        self.as_slice()
+    }
 }
-impl<'a> IntoIterator for &'a DurableRowLocalRoster1601{
-    type IntoIter=std::slice::Iter<'a,DurableRowLocalPreimage718>;
-    type Item=&'a DurableRowLocalPreimage718;
-    fn into_iter(self)->Self::IntoIter{self.as_slice().iter()}
+impl<'a> IntoIterator for &'a DurableRowLocalRoster1601 {
+    type IntoIter = std::slice::Iter<'a, DurableRowLocalPreimage718>;
+    type Item = &'a DurableRowLocalPreimage718;
+    fn into_iter(self) -> Self::IntoIter {
+        self.as_slice().iter()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -296,9 +350,12 @@ pub struct DurablePhysicalTransitionImage {
 impl DurablePhysicalTransitionImage {
     pub fn validate(&self) -> Result<(), &'static str> {
         if self.original_target_physical_digest819.is_some()
-            && (!self.incremental || !self.relations.is_empty()
-                || self.transition_receipt438.is_some() || self.source_issued_finite656
-                || self.source_issued_query722 || !self.row_local_preimages718.is_empty())
+            && (!self.incremental
+                || !self.relations.is_empty()
+                || self.transition_receipt438.is_some()
+                || self.source_issued_finite656
+                || self.source_issued_query722
+                || !self.row_local_preimages718.is_empty())
         {
             return Err("original Physical-root commitment requires a plain incremental image");
         }
@@ -312,19 +369,25 @@ impl DurablePhysicalTransitionImage {
             }
             last = Some(relation.relation);
         }
-        if self.source_issued_query722 && (self.incremental
-            || self.source_issued_finite656
-            || self.transition_receipt438.is_some()
-            || self.row_local_preimages718.iter().any(|w|
-                w.source_next_occurrence_slot719.is_none()))
+        if self.source_issued_query722
+            && (self.incremental
+                || self.source_issued_finite656
+                || self.transition_receipt438.is_some()
+                || self
+                    .row_local_preimages718
+                    .iter()
+                    .any(|w| w.source_next_occurrence_slot719.is_none()))
         {
             return Err("Query source issuer requires a standalone full migration image");
         }
         let mut last_target = None;
-        let first_frontier_mode = self.row_local_preimages718.first()
+        let first_frontier_mode = self
+            .row_local_preimages718
+            .first()
             .map(|witness| witness.source_next_occurrence_slot719.is_some());
         for witness in &self.row_local_preimages718 {
-            if self.incremental || self.source_issued_finite656
+            if self.incremental
+                || self.source_issued_finite656
                 || witness.source_revision != self.source_revision
                 || witness.target_revision != self.target_revision
                 || last_target.is_some_and(|id| id >= witness.target_relation)
@@ -332,8 +395,13 @@ impl DurablePhysicalTransitionImage {
             {
                 return Err("invalid RowLocal preimage revision, transition or target order");
             }
-            if witness.old_occurrences.max_slot1096().is_some_and(|slot|
-                witness.source_next_occurrence_slot719.is_some_and(|frontier| u64::try_from(slot).map_or(true,|slot|slot>=frontier))) {
+            if witness.old_occurrences.max_slot1096().is_some_and(|slot| {
+                witness
+                    .source_next_occurrence_slot719
+                    .is_some_and(|frontier| {
+                        u64::try_from(slot).map_or(true, |slot| slot >= frontier)
+                    })
+            }) {
                 return Err("RowLocal old handle lies beyond source allocation frontier");
             }
             last_target = Some(witness.target_relation);
@@ -367,19 +435,34 @@ pub struct DurableRevisionDescriptor {
 }
 
 impl DurableRevisionDescriptor {
-    pub fn atomic_group1213(&self) -> Option<crate::DurableAtomicGroup1213> { self.atomic_group1213 }
+    pub fn atomic_group1213(&self) -> Option<crate::DurableAtomicGroup1213> {
+        self.atomic_group1213
+    }
 
     pub(crate) fn is_native_reprepare1153(&self) -> bool {
-        self.atomic_group1213.is_none() && self.remote_adoption566.is_none()
-            && matches!(&self.change,
-                DurableRevisionChange::RelationData { carrier_effect: Some(_), .. }
-                | DurableRevisionChange::MixedRevision { carrier_effect: Some(_), .. })
-            && matches!(&self.intent,
+        self.atomic_group1213.is_none()
+            && self.remote_adoption566.is_none()
+            && matches!(
+                &self.change,
+                DurableRevisionChange::RelationData {
+                    carrier_effect: Some(_),
+                    ..
+                } | DurableRevisionChange::MixedRevision {
+                    carrier_effect: Some(_),
+                    ..
+                }
+            )
+            && matches!(
+                &self.intent,
                 DurableTransactionIntent::RelationData { .. }
-                | DurableTransactionIntent::MixedRevision { .. })
-            && self.physical_transition.as_ref().is_some_and(|image| image.incremental
-                && image.relations.is_empty() && !image.source_issued_query722
-                && image.row_local_preimages718.is_empty())
+                    | DurableTransactionIntent::MixedRevision { .. }
+            )
+            && self.physical_transition.as_ref().is_some_and(|image| {
+                image.incremental
+                    && image.relations.is_empty()
+                    && !image.source_issued_query722
+                    && image.row_local_preimages718.is_empty()
+            })
     }
 
     pub(crate) fn same_native_reprepare1153(&self, original: &Self) -> bool {
@@ -397,29 +480,60 @@ impl DurableRevisionDescriptor {
     /// One cold logical replay contract for source-native nonlinear Query.
     /// Raw Query values are evaluated independently by transport. The native
     /// image contributes authenticated order/identity only, never row values.
-    pub fn replay_schema_migration1106(&self,source:&kernel_revision::Revision,
-        transport:&kernel_transport::SchemaMigrationTransport,registry:&kernel_semantics::SemanticRegistry,
-    )->Result<kernel_revision::Revision,kernel_transport::TransportError>{
-        let invalid=kernel_transport::TransportError::SourceRevisionMismatch;
-        if self.source_revision!=source.id(){return Err(invalid);}
-        let mut placements=std::collections::BTreeMap::new();
-        if let Some(image)=self.physical_transition.as_ref().filter(|image|!image.incremental){
-            for def in transport.target().schema.relations(){
-                if !matches!(transport.relation_slice(def.id),Some(kernel_transport::MigrationRelationSlice::Query{..}))||transport.bag_occurrence_query1104(def.id).is_some(){continue;}
-                let Some(relation)=image.relations.iter().find(|r|r.relation==def.id) else{continue;};
-                if relation.bytes.native_frames().is_none(){continue;}
-                let frontier=usize::try_from(relation.next_occurrence_slot).map_err(|_|invalid.clone())?;
-                let handles=relation.bytes.private_query_placement1106(frontier).map_err(|_|invalid.clone())?;
-                placements.insert(def.id,handles);
+    pub fn replay_schema_migration1106(
+        &self,
+        source: &kernel_revision::Revision,
+        transport: &kernel_transport::SchemaMigrationTransport,
+        registry: &kernel_semantics::SemanticRegistry,
+    ) -> Result<kernel_revision::Revision, kernel_transport::TransportError> {
+        let invalid = kernel_transport::TransportError::SourceRevisionMismatch;
+        if self.source_revision != source.id() {
+            return Err(invalid);
+        }
+        let mut placements = std::collections::BTreeMap::new();
+        if let Some(image) = self
+            .physical_transition
+            .as_ref()
+            .filter(|image| !image.incremental)
+        {
+            for def in transport.target().schema.relations() {
+                if !matches!(
+                    transport.relation_slice(def.id),
+                    Some(kernel_transport::MigrationRelationSlice::Query { .. })
+                ) || transport.bag_occurrence_query1104(def.id).is_some()
+                {
+                    continue;
+                }
+                let Some(relation) = image.relations.iter().find(|r| r.relation == def.id) else {
+                    continue;
+                };
+                if relation.bytes.native_frames().is_none() {
+                    continue;
+                }
+                let frontier =
+                    usize::try_from(relation.next_occurrence_slot).map_err(|_| invalid.clone())?;
+                let handles = relation
+                    .bytes
+                    .private_query_placement1106(frontier)
+                    .map_err(|_| invalid.clone())?;
+                placements.insert(def.id, handles);
             }
         }
-        transport.transport_revision_with_query_placement1106(source,self.target_revision,registry,&placements)
+        transport.transport_revision_with_query_placement1106(
+            source,
+            self.target_revision,
+            registry,
+            &placements,
+        )
     }
 
     /// Sets the original PREPARE/commit retention identity before WAL issuance.
     /// No detached checkpoint can subsequently override this original intent.
     #[must_use]
-    pub fn with_relation_retention805(mut self, retention: crate::RelationDataRetention805) -> Self {
+    pub fn with_relation_retention805(
+        mut self,
+        retention: crate::RelationDataRetention805,
+    ) -> Self {
         self.intent = self.intent.with_relation_retention805(retention);
         self
     }
@@ -657,12 +771,15 @@ impl DurableRevisionDescriptor {
     }
 
     pub fn schema_migration_program(
-        transaction_id:ClientTransactionId,source_revision:RevisionId,target_revision:RevisionId,
-        program:kernel_transport::SchemaMigrationProgram,migration_complement:DurableMigrationComplement,
-        registry:&kernel_semantics::SemanticRegistry,
-    )->Result<Self,CodecError>{
-        NativeMigrationDescriptorSeed1367::new(program,migration_complement,registry)
-            .map(|seed|seed.bind(transaction_id,source_revision,target_revision))
+        transaction_id: ClientTransactionId,
+        source_revision: RevisionId,
+        target_revision: RevisionId,
+        program: kernel_transport::SchemaMigrationProgram,
+        migration_complement: DurableMigrationComplement,
+        registry: &kernel_semantics::SemanticRegistry,
+    ) -> Result<Self, CodecError> {
+        NativeMigrationDescriptorSeed1367::new(program, migration_complement, registry)
+            .map(|seed| seed.bind(transaction_id, source_revision, target_revision))
     }
 
     #[cfg(test)]
@@ -773,19 +890,52 @@ impl DurableRevisionDescriptor {
 pub struct NativeMigrationDescriptorSeed1367(DurableTransactionIntent);
 
 impl NativeMigrationDescriptorSeed1367 {
-    pub fn new(program:kernel_transport::SchemaMigrationProgram,complement:DurableMigrationComplement,
-        registry:&kernel_semantics::SemanticRegistry,
-    )->Result<Self,CodecError>{
-        DurableTransactionIntent::schema_migration(RevisionId::new(0),RevisionId::new(0),program,complement,registry)
-            .map(Self)
+    pub fn new(
+        program: kernel_transport::SchemaMigrationProgram,
+        complement: DurableMigrationComplement,
+        registry: &kernel_semantics::SemanticRegistry,
+    ) -> Result<Self, CodecError> {
+        DurableTransactionIntent::schema_migration(
+            RevisionId::new(0),
+            RevisionId::new(0),
+            program,
+            complement,
+            registry,
+        )
+        .map(Self)
     }
-    pub fn bind(&self,transaction_id:ClientTransactionId,source_revision:RevisionId,target_revision:RevisionId)->DurableRevisionDescriptor{
-        let DurableTransactionIntent::SchemaMigration{program,migration_complement,semantic_modules,..}=&self.0 else{unreachable!()};
-        DurableRevisionDescriptor{
-            idempotency_epoch:IdempotencyEpoch::ZERO,revision_effect_id:None,transaction_id,source_revision,target_revision,
-            intent:DurableTransactionIntent::SchemaMigration{source_revision,target_revision,program:program.clone(),
-                migration_complement:migration_complement.clone(),semantic_modules:std::sync::Arc::clone(semantic_modules)},
-            physical_transition:None,remote_adoption566:None,atomic_group1213:None,change:DurableRevisionChange::SchemaMigration,
+    pub fn bind(
+        &self,
+        transaction_id: ClientTransactionId,
+        source_revision: RevisionId,
+        target_revision: RevisionId,
+    ) -> DurableRevisionDescriptor {
+        let DurableTransactionIntent::SchemaMigration {
+            program,
+            migration_complement,
+            semantic_modules,
+            ..
+        } = &self.0
+        else {
+            unreachable!()
+        };
+        DurableRevisionDescriptor {
+            idempotency_epoch: IdempotencyEpoch::ZERO,
+            revision_effect_id: None,
+            transaction_id,
+            source_revision,
+            target_revision,
+            intent: DurableTransactionIntent::SchemaMigration {
+                source_revision,
+                target_revision,
+                program: program.clone(),
+                migration_complement: migration_complement.clone(),
+                semantic_modules: std::sync::Arc::clone(semantic_modules),
+            },
+            physical_transition: None,
+            remote_adoption566: None,
+            atomic_group1213: None,
+            change: DurableRevisionChange::SchemaMigration,
         }
     }
 }

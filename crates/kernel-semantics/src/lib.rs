@@ -259,14 +259,20 @@ mod tests {
                 (age_field, EquivalenceDomain::I64),
             ]))
         );
-        let left = Value::Product(BTreeMap::from([
-            (name_field, Value::Text("ALICE".into())),
-            (age_field, Value::I64(30)),
-        ]).into());
-        let right = Value::Product(BTreeMap::from([
-            (name_field, Value::Text("alice".into())),
-            (age_field, Value::I64(30)),
-        ]).into());
+        let left = Value::Product(
+            BTreeMap::from([
+                (name_field, Value::Text("ALICE".into())),
+                (age_field, Value::I64(30)),
+            ])
+            .into(),
+        );
+        let right = Value::Product(
+            BTreeMap::from([
+                (name_field, Value::Text("alice".into())),
+                (age_field, Value::I64(30)),
+            ])
+            .into(),
+        );
         assert_eq!(
             registry.equivalent(&context, product_eq, &left, &right),
             Ok(true)
@@ -382,10 +388,9 @@ mod tests {
         };
         let cons = |head: &str, tail: Value| Value::Variant {
             tag: cons_tag,
-            value: kernel_model::PayloadBox::new(Value::Product(BTreeMap::from([
-                (head_field, Value::Text(head.into())),
-                (tail_field, tail),
-            ]).into())),
+            value: kernel_model::PayloadBox::new(Value::Product(
+                BTreeMap::from([(head_field, Value::Text(head.into())), (tail_field, tail)]).into(),
+            )),
         };
         let left = cons("A", cons("B", nil()));
         let right = cons("a", cons("b", nil()));
@@ -714,8 +719,10 @@ mod tests {
             registry.canonical_equivalence_key(&context, bag_eq, &left_bag),
             registry.canonical_equivalence_key(&context, bag_eq, &right_bag)
         );
-        let left_sequence = Value::Seq(vec![Value::Text("A".into()), Value::Text("B".into())].into());
-        let right_sequence = Value::Seq(vec![Value::Text("a".into()), Value::Text("b".into())].into());
+        let left_sequence =
+            Value::Seq(vec![Value::Text("A".into()), Value::Text("B".into())].into());
+        let right_sequence =
+            Value::Seq(vec![Value::Text("a".into()), Value::Text("b".into())].into());
         assert_eq!(
             registry.equivalent(&context, sequence_eq, &left_sequence, &right_sequence),
             Ok(true)
@@ -915,20 +922,23 @@ mod tests {
         };
         let compiled = registry.compile_ordering(&context, seq_order).unwrap();
 
-        let value = Value::Seq(vec![
-            Value::Variant {
-                tag: second_tag,
-                value: kernel_model::PayloadBox::new(Value::Text("b".into())),
-            },
-            Value::Variant {
-                tag: first_tag,
-                value: kernel_model::PayloadBox::new(Value::Text("z".into())),
-            },
-            Value::Variant {
-                tag: second_tag,
-                value: kernel_model::PayloadBox::new(Value::Text("a".into())),
-            },
-        ].into());
+        let value = Value::Seq(
+            vec![
+                Value::Variant {
+                    tag: second_tag,
+                    value: kernel_model::PayloadBox::new(Value::Text("b".into())),
+                },
+                Value::Variant {
+                    tag: first_tag,
+                    value: kernel_model::PayloadBox::new(Value::Text("z".into())),
+                },
+                Value::Variant {
+                    tag: second_tag,
+                    value: kernel_model::PayloadBox::new(Value::Text("a".into())),
+                },
+            ]
+            .into(),
+        );
         let key = compiled.canonical_key(&value).unwrap();
         let CanonicalOrderKey::Seq(entries) = key else {
             panic!("compiled seq ordering must produce a sequence key");
@@ -1605,7 +1615,10 @@ mod tests {
                 assert_eq!(compiled.canonical_key(left).unwrap(), left_key);
                 assert_eq!(compiled.canonical_key(right).unwrap(), right_key);
                 assert_eq!(compiled.equivalent(left, right).unwrap(), oracle);
-                assert_eq!(compiled.matches_canonical_key(left, &right_key).unwrap(), oracle);
+                assert_eq!(
+                    compiled.matches_canonical_key(left, &right_key).unwrap(),
+                    oracle
+                );
             }
         }
     }
@@ -1652,10 +1665,13 @@ mod tests {
             environment,
         };
         let product_value = |text: &str, int: i64| {
-            Value::Product(BTreeMap::from([
-                (field_text, Value::Text(text.into())),
-                (field_int, Value::I64(int)),
-            ]).into())
+            Value::Product(
+                BTreeMap::from([
+                    (field_text, Value::Text(text.into())),
+                    (field_int, Value::I64(int)),
+                ])
+                .into(),
+            )
         };
         assert_structural_key_law(
             &registry,
@@ -1699,60 +1715,102 @@ mod tests {
         );
     }
 
-
     #[test]
-    fn cont1408_independent_cold_set_bag_map_meter_includes_nested_sort(){
-        use crate::CanonicalBorrowMatchEvent1399::{Atom,TextReadBytes,EnterFinite,ExitFinite};
-        let ci=SemanticId::new(14_081);
-        let set=SemanticId::new(14_082);
-        let bag=SemanticId::new(14_083);
-        let map=SemanticId::new(14_084);
-        let mut registry=SemanticRegistry::default();
-        let digest=registry.install_equivalence(EquivalenceModule::TextAsciiCaseInsensitive);
-        let mut schema=Schema::new(SchemaRevisionId::new(14_080));
-        for (id,def) in [
-            (set,StructuralEquivalenceDef::Set{element:ci}),
-            (bag,StructuralEquivalenceDef::Bag{element:ci}),
-            (map,StructuralEquivalenceDef::Map{key:ci,value:ci}),
-        ]{schema.define_structural_equivalence(id,def).unwrap();}
-        let mut environment=SemanticEnvironment::new(SemanticEnvId::new(14_080));
-        environment.pin_module(ci,digest);
-        let cx=SemanticContext{schema,environment};
-        const BYTES:usize=4096;
-        let values=["Z","A","M"].map(|s|s.repeat(BYTES));
-        let input=values.clone().map(|s|Value::Text(s.into()));
-        let mut sorted=values.map(|s|s.to_ascii_lowercase());
+    fn cont1408_independent_cold_set_bag_map_meter_includes_nested_sort() {
+        use crate::CanonicalBorrowMatchEvent1399::{Atom, EnterFinite, ExitFinite, TextReadBytes};
+        let ci = SemanticId::new(14_081);
+        let set = SemanticId::new(14_082);
+        let bag = SemanticId::new(14_083);
+        let map = SemanticId::new(14_084);
+        let mut registry = SemanticRegistry::default();
+        let digest = registry.install_equivalence(EquivalenceModule::TextAsciiCaseInsensitive);
+        let mut schema = Schema::new(SchemaRevisionId::new(14_080));
+        for (id, def) in [
+            (set, StructuralEquivalenceDef::Set { element: ci }),
+            (bag, StructuralEquivalenceDef::Bag { element: ci }),
+            (map, StructuralEquivalenceDef::Map { key: ci, value: ci }),
+        ] {
+            schema.define_structural_equivalence(id, def).unwrap();
+        }
+        let mut environment = SemanticEnvironment::new(SemanticEnvId::new(14_080));
+        environment.pin_module(ci, digest);
+        let cx = SemanticContext {
+            schema,
+            environment,
+        };
+        const BYTES: usize = 4096;
+        let values = ["Z", "A", "M"].map(|s| s.repeat(BYTES));
+        let input = values.clone().map(|s| Value::Text(s.into()));
+        let mut sorted = values.map(|s| s.to_ascii_lowercase());
         sorted.sort_unstable();
-        let expected=sorted.map(|s|Value::Text(s.into()));
-        let setval=|v:[Value;3]|Value::Set{equivalence:ci,elements:v.to_vec().into()};
-        let bagval=|v:[Value;3]|Value::Bag{equivalence:ci,entries:v.into_iter().map(|x|(x,7)).collect()};
-        let mapval=|v:[Value;3]|Value::Map{key_equivalence:ci,entries:v.into_iter().map(|x|(x.clone(),x)).collect()};
-        for (id,value,expected,min_bytes) in [
-            (set,setval(input.clone()),setval(expected.clone()),12*BYTES),
-            (bag,bagval(input.clone()),bagval(expected.clone()),12*BYTES),
-            (map,mapval(input.clone()),mapval(expected.clone()),24*BYTES),
-        ]{
-            let law=registry.compile_equivalence(&cx,id).unwrap();
-            let canonical=registry.canonical_equivalence_key(&cx,id,&expected).unwrap();
-            assert!(law.matches_canonical_key(&value,&canonical).unwrap());
-            let admit=|limit|{
-                let mut reads=0usize;let mut atoms=0usize;let mut enters=0usize;let mut exits=0usize;
-                let result=law.matches_canonical_key_observed1399(&value,&canonical,|event|{
-                    match event{
-                        Atom=>atoms+=1,
-                        TextReadBytes(n)=>{let next=reads+n;if next>limit{return Err(SemanticError::CanonicalWorkBudgetExceeded1261);} reads=next;},
-                        EnterFinite(_)=>enters+=1,
-                        ExitFinite=>exits+=1,
+        let expected = sorted.map(|s| Value::Text(s.into()));
+        let setval = |v: [Value; 3]| Value::Set {
+            equivalence: ci,
+            elements: v.to_vec().into(),
+        };
+        let bagval = |v: [Value; 3]| Value::Bag {
+            equivalence: ci,
+            entries: v.into_iter().map(|x| (x, 7)).collect(),
+        };
+        let mapval = |v: [Value; 3]| Value::Map {
+            key_equivalence: ci,
+            entries: v.into_iter().map(|x| (x.clone(), x)).collect(),
+        };
+        for (id, value, expected, min_bytes) in [
+            (
+                set,
+                setval(input.clone()),
+                setval(expected.clone()),
+                12 * BYTES,
+            ),
+            (
+                bag,
+                bagval(input.clone()),
+                bagval(expected.clone()),
+                12 * BYTES,
+            ),
+            (
+                map,
+                mapval(input.clone()),
+                mapval(expected.clone()),
+                24 * BYTES,
+            ),
+        ] {
+            let law = registry.compile_equivalence(&cx, id).unwrap();
+            let canonical = registry
+                .canonical_equivalence_key(&cx, id, &expected)
+                .unwrap();
+            assert!(law.matches_canonical_key(&value, &canonical).unwrap());
+            let admit = |limit| {
+                let mut reads = 0usize;
+                let mut atoms = 0usize;
+                let mut enters = 0usize;
+                let mut exits = 0usize;
+                let result = law.matches_canonical_key_observed1399(&value, &canonical, |event| {
+                    match event {
+                        Atom => atoms += 1,
+                        TextReadBytes(n) => {
+                            let next = reads + n;
+                            if next > limit {
+                                return Err(SemanticError::CanonicalWorkBudgetExceeded1261);
+                            }
+                            reads = next;
+                        }
+                        EnterFinite(_) => enters += 1,
+                        ExitFinite => exits += 1,
                     }
                     Ok(())
                 });
-                (result,reads,atoms,enters,exits)
+                (result, reads, atoms, enters, exits)
             };
-            let (result,reads,atoms,enter,exit)=admit(usize::MAX);
-            assert!(result.unwrap()&&reads>min_bytes&&atoms>7&&enter==1&&exit==1);
+            let (result, reads, atoms, enter, exit) = admit(usize::MAX);
+            assert!(result.unwrap() && reads > min_bytes && atoms > 7 && enter == 1 && exit == 1);
             assert!(admit(reads).0.unwrap());
-            assert!(matches!(admit(reads-1).0,Err(SemanticError::CanonicalWorkBudgetExceeded1261)));
-            assert_eq!(admit(reads-1).4,1);
+            assert!(matches!(
+                admit(reads - 1).0,
+                Err(SemanticError::CanonicalWorkBudgetExceeded1261)
+            ));
+            assert_eq!(admit(reads - 1).4, 1);
             println!("CONT1408_COLD_SORT id={id:?} requested_read_bytes={reads} atoms={atoms}");
         }
     }
@@ -1904,7 +1962,8 @@ mod tests {
                 bag_ci,
                 Value::Bag {
                     equivalence: exact,
-                    entries: vec![(Value::Text("A".into()), 2), (Value::Text("a".into()), 2)].into(),
+                    entries: vec![(Value::Text("A".into()), 2), (Value::Text("a".into()), 2)]
+                        .into(),
                 },
             ),
             (
@@ -1914,7 +1973,8 @@ mod tests {
                     entries: vec![
                         (Value::Text("A".into()), Value::Text("same".into())),
                         (Value::Text("a".into()), Value::Text("same".into())),
-                    ].into(),
+                    ]
+                    .into(),
                 },
             ),
         ];
@@ -1937,40 +1997,51 @@ mod tests {
 
     #[test]
     fn canonical_eq_key_codec_roundtrips_recursive_structures_and_rejects_version_drift() {
-        let key = CanonicalEqKey::Product(vec![
-            (
-                SemanticId::new(1),
-                CanonicalEqKey::OptionSome(kernel_model::PayloadBox::new(CanonicalEqKey::Seq(vec![
-                    CanonicalEqKey::TextAsciiCaseInsensitive("alpha".into()),
-                    CanonicalEqKey::I64(-7),
-                ].into()))),
-            ),
-            (
-                SemanticId::new(2),
-                CanonicalEqKey::Map(finite_measure_from_atoms([
-                    CanonicalMapAtom {
-                        key: CanonicalEqKey::TextExact("a".into()),
-                        value: CanonicalEqKey::Bag(finite_measure_from_atoms([CanonicalBagAtom {
-                            value: CanonicalEqKey::Bool(false),
-                            stored_count: 2,
-                        }])),
-                    },
-                    CanonicalMapAtom {
-                        key: CanonicalEqKey::TextExact("b".into()),
-                        value: CanonicalEqKey::Set(finite_measure_from_atoms([
-                            CanonicalEqKey::I64(1),
-                            CanonicalEqKey::I64(2),
-                        ])),
-                    },
-                ])),
-            ),
-        ].into());
+        let key = CanonicalEqKey::Product(
+            vec![
+                (
+                    SemanticId::new(1),
+                    CanonicalEqKey::OptionSome(kernel_model::PayloadBox::new(CanonicalEqKey::Seq(
+                        vec![
+                            CanonicalEqKey::TextAsciiCaseInsensitive("alpha".into()),
+                            CanonicalEqKey::I64(-7),
+                        ]
+                        .into(),
+                    ))),
+                ),
+                (
+                    SemanticId::new(2),
+                    CanonicalEqKey::Map(finite_measure_from_atoms([
+                        CanonicalMapAtom {
+                            key: CanonicalEqKey::TextExact("a".into()),
+                            value: CanonicalEqKey::Bag(finite_measure_from_atoms([
+                                CanonicalBagAtom {
+                                    value: CanonicalEqKey::Bool(false),
+                                    stored_count: 2,
+                                },
+                            ])),
+                        },
+                        CanonicalMapAtom {
+                            key: CanonicalEqKey::TextExact("b".into()),
+                            value: CanonicalEqKey::Set(finite_measure_from_atoms([
+                                CanonicalEqKey::I64(1),
+                                CanonicalEqKey::I64(2),
+                            ])),
+                        },
+                    ])),
+                ),
+            ]
+            .into(),
+        );
         let mut scratch = Vec::with_capacity(256);
         let nested = [key.clone(), CanonicalEqKey::Unit];
         encode_canonical_eq_key_tuple_into1060(&nested, &mut scratch);
         assert_eq!(decode_canonical_eq_key_tuple(&scratch), Ok(nested.to_vec()));
         encode_canonical_eq_key_tuple_into1060(&[CanonicalEqKey::Bool(false)], &mut scratch);
-        assert_eq!(decode_canonical_eq_key_tuple(&scratch), Ok(vec![CanonicalEqKey::Bool(false)]));
+        assert_eq!(
+            decode_canonical_eq_key_tuple(&scratch),
+            Ok(vec![CanonicalEqKey::Bool(false)])
+        );
         encode_canonical_eq_key_tuple_into1060(&[], &mut scratch);
         assert_eq!(decode_canonical_eq_key_tuple(&scratch), Ok(Vec::new()));
         let encoded = encode_canonical_eq_key(&key);
@@ -2006,13 +2077,16 @@ mod tests {
 
     #[test]
     fn canonical_eq_key_v1_has_golden_bytes_independent_of_rust_layout() {
-        let key = CanonicalEqKey::Product(vec![
-            (
-                SemanticId::new(1),
-                CanonicalEqKey::TextAsciiCaseInsensitive("a".into()),
-            ),
-            (SemanticId::new(2), CanonicalEqKey::I64(-1)),
-        ].into());
+        let key = CanonicalEqKey::Product(
+            vec![
+                (
+                    SemanticId::new(1),
+                    CanonicalEqKey::TextAsciiCaseInsensitive("a".into()),
+                ),
+                (SemanticId::new(2), CanonicalEqKey::I64(-1)),
+            ]
+            .into(),
+        );
         assert_eq!(
             encode_canonical_eq_key(&key),
             vec![
@@ -2025,16 +2099,19 @@ mod tests {
 
     #[test]
     fn canonical_eq_key_codec_rejects_noncanonical_and_hostile_lengths() {
-        let noncanonical = CanonicalEqKey::Set(vec![
-            FiniteMeasureEntry {
-                atom: CanonicalEqKey::I64(2),
-                multiplicity: 1,
-            },
-            FiniteMeasureEntry {
-                atom: CanonicalEqKey::I64(1),
-                multiplicity: 1,
-            },
-        ].into());
+        let noncanonical = CanonicalEqKey::Set(
+            vec![
+                FiniteMeasureEntry {
+                    atom: CanonicalEqKey::I64(2),
+                    multiplicity: 1,
+                },
+                FiniteMeasureEntry {
+                    atom: CanonicalEqKey::I64(1),
+                    multiplicity: 1,
+                },
+            ]
+            .into(),
+        );
         assert_eq!(
             decode_canonical_eq_key(&encode_canonical_eq_key(&noncanonical)),
             Err(CanonicalEqKeyCodecError::NonCanonicalShape)
@@ -2068,18 +2145,24 @@ mod tests {
     fn semantic_work_estimate_distinguishes_payload_and_nested_structure() {
         let scalar = semantic_value_work_estimate(&Value::I64(1));
         let text = semantic_value_work_estimate(&Value::Text("abcdefghij".into()));
-        let nested = semantic_value_work_estimate(&Value::Seq(vec![
-            Value::I64(1),
-            Value::Seq(vec![Value::I64(2), Value::I64(3)].into()),
-        ].into()));
+        let nested = semantic_value_work_estimate(&Value::Seq(
+            vec![
+                Value::I64(1),
+                Value::Seq(vec![Value::I64(2), Value::I64(3)].into()),
+            ]
+            .into(),
+        ));
         assert_eq!(scalar.total_units(), 1);
         assert_eq!(text.total_units(), 11);
         assert!(nested.total_units() > scalar.total_units());
 
-        let key = CanonicalEqKey::Seq(vec![
-            CanonicalEqKey::TextExact("abcd".into()),
-            CanonicalEqKey::I64(1),
-        ].into());
+        let key = CanonicalEqKey::Seq(
+            vec![
+                CanonicalEqKey::TextExact("abcd".into()),
+                CanonicalEqKey::I64(1),
+            ]
+            .into(),
+        );
         assert_eq!(canonical_eq_key_work_estimate(&key).total_units(), 7);
     }
 

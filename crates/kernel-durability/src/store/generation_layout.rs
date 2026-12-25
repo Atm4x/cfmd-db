@@ -61,9 +61,13 @@ pub(super) fn metadata_page_path1031(directory: &Path, generation: u64, ordinal:
 pub(super) fn parse_metadata_page_generation1031(name: &str) -> Option<u64> {
     let (generation, rest) = name.strip_prefix("metadata-")?.split_once("-page-")?;
     let ordinal = rest.strip_suffix(".cfmp")?;
-    if generation.len() != 20 || ordinal.len() != 8
+    if generation.len() != 20
+        || ordinal.len() != 8
         || !generation.bytes().all(|b| b.is_ascii_digit())
-        || !ordinal.bytes().all(|b| b.is_ascii_digit()) { return None; }
+        || !ordinal.bytes().all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
     generation.parse().ok()
 }
 
@@ -99,7 +103,8 @@ pub(super) fn remove_orphan_checkpoint_stream_spools(
             continue;
         };
         if parse_generation_name(name, "checkpoint-", "-stream.tmp").is_some()
-            || parse_generation_name(name, "replay-stage-", ".tmp").is_some() {
+            || parse_generation_name(name, "replay-stage-", ".tmp").is_some()
+        {
             fs::remove_file(entry.path())?;
         }
     }

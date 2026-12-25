@@ -3,10 +3,10 @@
 //! The retained formation-world validator consumes only canonical class masses.
 use super::{CanonicalRowKey, RelQueryError, RelationBaseWitness, RelationDelta};
 use crate::RelType;
+use cfmd_allocator::PayloadBox;
 use kernel_persistent::PersistentOrdMap;
 use kernel_schema::{RelationSemantics, SemanticContext};
 use kernel_semantics::{CompiledEquivalence, SchemaBinding, SemanticRegistry};
-use cfmd_allocator::PayloadBox;
 use kernel_types::{RevisionId, SemanticId};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -25,7 +25,9 @@ struct HistoricalGammaContract1114 {
 }
 
 impl CompactHistoricalGammaSupport {
-    pub(super) const fn source_revision662(&self) -> RevisionId { self.revision }
+    pub(super) const fn source_revision662(&self) -> RevisionId {
+        self.revision
+    }
 
     pub(super) fn source_masses662(&self) -> impl Iterator<Item = (&CanonicalRowKey, usize)> {
         self.masses.iter().map(|(key, mass)| (key, *mass))
@@ -43,7 +45,9 @@ impl CompactHistoricalGammaSupport {
         self.contract.semantic_context.context()
     }
 
-    fn source_contract1114(source: &RelationBaseWitness) -> PayloadBox<HistoricalGammaContract1114> {
+    fn source_contract1114(
+        source: &RelationBaseWitness,
+    ) -> PayloadBox<HistoricalGammaContract1114> {
         PayloadBox::new(HistoricalGammaContract1114 {
             result_type: source.result_type.clone(),
             semantic_context: source.semantic_context.clone(),
@@ -187,7 +191,10 @@ impl CompactHistoricalGammaSupport {
         self.relation == witness.relation
             && self.result_type() == &witness.result_type
             && self.semantic_context() == witness.semantic_context.context()
-            && self.source_masses662().eq(witness.occurrences.iter().map(|(key, bucket)| (key, bucket.len())))
+            && self.source_masses662().eq(witness
+                .occurrences
+                .iter()
+                .map(|(key, bucket)| (key, bucket.len())))
     }
 }
 
@@ -252,18 +259,33 @@ mod tests {
         let original = CompactHistoricalGammaSupport::project(&base);
         let mut current = original.clone();
         for step in 1..=256 {
-            let next = current.transition_rows(RevisionId::new(step),
-                &[vec![Value::I64(0)]], &[vec![Value::I64(1)]], base.result_type()).unwrap();
+            let next = current
+                .transition_rows(
+                    RevisionId::new(step),
+                    &[vec![Value::I64(0)]],
+                    &[vec![Value::I64(1)]],
+                    base.result_type(),
+                )
+                .unwrap();
             assert!(original.contract.ptr_eq(&next.contract));
-            assert!(next.contract.semantic_context.same_authority(&base.semantic_context));
+            assert!(
+                next.contract
+                    .semantic_context
+                    .same_authority(&base.semantic_context)
+            );
             current = next;
         }
         assert_eq!(original.total_mass(), current.total_mass());
         assert!(original.matches_gamma(&base));
         assert!(!current.matches_gamma(&base));
-        let restored = current.transition_rows(RevisionId::new(257),
-            &vec![vec![Value::I64(1)];256], &vec![vec![Value::I64(0)];256],
-            base.result_type()).unwrap();
+        let restored = current
+            .transition_rows(
+                RevisionId::new(257),
+                &vec![vec![Value::I64(1)]; 256],
+                &vec![vec![Value::I64(0)]; 256],
+                base.result_type(),
+            )
+            .unwrap();
         assert!(restored.matches_gamma(&base));
         assert!(restored.contract.ptr_eq(&original.contract));
     }

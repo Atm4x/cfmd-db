@@ -166,7 +166,10 @@ impl ReplicationAuthorityJournal {
                         "replication recovery requires anti-entropy for missing lock",
                     ));
                 };
-                if local.effect != remote.effect || local.effect_digest != remote.effect_digest || local.term < remote.term {
+                if local.effect != remote.effect
+                    || local.effect_digest != remote.effect_digest
+                    || local.term < remote.term
+                {
                     return Err(protocol(
                         "replication recovery lock frontier conflicts with peer evidence",
                     ));

@@ -312,7 +312,9 @@ impl<T: Clone, const PAGE_SIZE: usize> PersistentVecStorage<T, PAGE_SIZE> {
     }
 
     pub fn set(&mut self, index: usize, value: T) {
-        *self.get_mut(index).expect("persistent vector index out of bounds") = value;
+        *self
+            .get_mut(index)
+            .expect("persistent vector index out of bounds") = value;
     }
 
     pub fn pop(&mut self) -> Option<T> {
@@ -469,15 +471,18 @@ impl<T: Clone, const PAGE_SIZE: usize> PersistentVecStorage<T, PAGE_SIZE> {
             }
             let chunk_end = (offset + PAGE_SIZE).min(positions.len());
             let chunk = &positions[offset..chunk_end];
-            let leaf = match self.shareable_leaf(chunk) {
-                Some(shared) => Arc::clone(shared),
-                None => {
-                    let mut page = Vec::with_capacity_in(PAGE_SIZE, PersistentAllocation);
-                    page.extend(chunk.iter().map(|&position| self.get(position).expect("prevalidated index").clone()));
-                    diagnostics::vec_leaf_node_allocated();
-                    Arc::new(Node::Leaf(page))
-                }
-            };
+            let leaf =
+                match self.shareable_leaf(chunk) {
+                    Some(shared) => Arc::clone(shared),
+                    None => {
+                        let mut page = Vec::with_capacity_in(PAGE_SIZE, PersistentAllocation);
+                        page.extend(chunk.iter().map(|&position| {
+                            self.get(position).expect("prevalidated index").clone()
+                        }));
+                        diagnostics::vec_leaf_node_allocated();
+                        Arc::new(Node::Leaf(page))
+                    }
+                };
             let page_index = result.len / PAGE_SIZE;
             result.ensure_page_capacity(page_index);
             insert_prepared_leaf(&mut result.root, result.levels, page_index, leaf);
@@ -510,7 +515,12 @@ impl<T: Clone, const PAGE_SIZE: usize> PersistentVecStorage<T, PAGE_SIZE> {
         self.ensure_page_capacity(page_index);
         let len = page.len();
         diagnostics::vec_leaf_node_allocated();
-        append_owned_leaf(&mut self.root, self.levels, page_index, Arc::new(Node::Leaf(page)));
+        append_owned_leaf(
+            &mut self.root,
+            self.levels,
+            page_index,
+            Arc::new(Node::Leaf(page)),
+        );
         self.len += len;
     }
 
@@ -580,29 +590,52 @@ impl<T, const PAGE_SIZE: usize> PersistentVecStorage<T, PAGE_SIZE> {
     /// Requested layout of the already existing radix path for the next
     /// mutation. A cloned parent shares its old child even if it was the
     /// child's only owner; weak-only dissociation moves the old value.
-    pub fn existing_cow_path_layout1547(&self,index:usize)->Option<usize>{
-        use std::{alloc::Layout,sync::atomic::AtomicUsize};
-        if index>=self.len{return None;}
-        let header=Layout::new::<[AtomicUsize;2]>().extend(Layout::new::<Node<T>>()).ok()?.0.pad_to_align().size();
-        let mut node=&self.root;
-        let mut page_index=index/PAGE_SIZE;
-        let mut levels=self.levels;
-        let mut forced=false;
-        let mut total=0usize;
+    pub fn existing_cow_path_layout1547(&self, index: usize) -> Option<usize> {
+        use std::{alloc::Layout, sync::atomic::AtomicUsize};
+        if index >= self.len {
+            return None;
+        }
+        let header = Layout::new::<[AtomicUsize; 2]>()
+            .extend(Layout::new::<Node<T>>())
+            .ok()?
+            .0
+            .pad_to_align()
+            .size();
+        let mut node = &self.root;
+        let mut page_index = index / PAGE_SIZE;
+        let mut levels = self.levels;
+        let mut forced = false;
+        let mut total = 0usize;
         loop {
-            let cloned=forced||Arc::strong_count(node)>1;
-            if cloned||Arc::weak_count(node)>0{total=total.checked_add(header)?;}
-            match node.as_ref(){
-                Node::Branch(children)=>{
-                    if levels==0{return None;}
-                    if cloned{total=total.checked_add(Layout::array::<Option<Arc<Node<T>>>>(children.len()).ok()?.size())?;}
-                    let divisor=page_capacity(levels-1);
-                    node=children.get((page_index/divisor)%BRANCH)?.as_ref()?;
-                    page_index%=divisor;levels-=1;forced=cloned;
+            let cloned = forced || Arc::strong_count(node) > 1;
+            if cloned || Arc::weak_count(node) > 0 {
+                total = total.checked_add(header)?;
+            }
+            match node.as_ref() {
+                Node::Branch(children) => {
+                    if levels == 0 {
+                        return None;
+                    }
+                    if cloned {
+                        total = total.checked_add(
+                            Layout::array::<Option<Arc<Node<T>>>>(children.len())
+                                .ok()?
+                                .size(),
+                        )?;
+                    }
+                    let divisor = page_capacity(levels - 1);
+                    node = children.get((page_index / divisor) % BRANCH)?.as_ref()?;
+                    page_index %= divisor;
+                    levels -= 1;
+                    forced = cloned;
                 }
-                Node::Leaf(values)=>{
-                    if levels!=0{return None;}
-                    if cloned{total=total.checked_add(Layout::array::<T>(values.len()).ok()?.size())?;}
+                Node::Leaf(values) => {
+                    if levels != 0 {
+                        return None;
+                    }
+                    if cloned {
+                        total = total.checked_add(Layout::array::<T>(values.len()).ok()?.size())?;
+                    }
                     return Some(total);
                 }
             }
@@ -612,38 +645,62 @@ impl<T, const PAGE_SIZE: usize> PersistentVecStorage<T, PAGE_SIZE> {
     /// Requested layout for the next radix append before any page is built.
     /// Existing private pages stay in place; a full frontier only builds the
     /// missing suffix, while a shared partial leaf clones fixed page capacity.
-    pub fn next_push_layout1633(&self)->Option<usize>{
-        use std::{alloc::Layout,sync::atomic::AtomicUsize};
-        let header=Layout::new::<[AtomicUsize;2]>().extend(Layout::new::<Node<T>>()).ok()?.0.pad_to_align().size();
-        let branch=Layout::array::<Option<Arc<Node<T>>>>(BRANCH).ok()?.size();
-        let leaf=Layout::array::<T>(PAGE_SIZE).ok()?.size();
-        let new_branch=header.checked_add(branch)?;
-        let new_leaf=header.checked_add(leaf)?;
-        let mut page_index=self.len/PAGE_SIZE;
-        let mut levels=self.levels;
-        if page_index>=page_capacity(levels){
+    pub fn next_push_layout1633(&self) -> Option<usize> {
+        use std::{alloc::Layout, sync::atomic::AtomicUsize};
+        let header = Layout::new::<[AtomicUsize; 2]>()
+            .extend(Layout::new::<Node<T>>())
+            .ok()?
+            .0
+            .pad_to_align()
+            .size();
+        let branch = Layout::array::<Option<Arc<Node<T>>>>(BRANCH).ok()?.size();
+        let leaf = Layout::array::<T>(PAGE_SIZE).ok()?.size();
+        let new_branch = header.checked_add(branch)?;
+        let new_leaf = header.checked_add(leaf)?;
+        let mut page_index = self.len / PAGE_SIZE;
+        let mut levels = self.levels;
+        if page_index >= page_capacity(levels) {
             // A new root and its one vacant chain. No old branch is cloned.
-            return new_branch.checked_mul(levels.checked_add(1)?)?.checked_add(new_leaf);
+            return new_branch
+                .checked_mul(levels.checked_add(1)?)?
+                .checked_add(new_leaf);
         }
-        let mut node=&self.root;
-        let mut forced=false;let mut total=0usize;
+        let mut node = &self.root;
+        let mut forced = false;
+        let mut total = 0usize;
         loop {
-            let cloned=forced||Arc::strong_count(node)>1;
-            if cloned||Arc::weak_count(node)>0{total=total.checked_add(header)?;}
-            match node.as_ref(){
-                Node::Branch(children)=>{
-                    if levels==0{return None}
-                    if cloned{total=total.checked_add(branch)?;}
-                    let divisor=page_capacity(levels-1);
-                    let Some(child)=children.get((page_index/divisor)%BRANCH)?.as_ref() else{
-                        return total.checked_add(new_branch.checked_mul(levels-1)?)?.checked_add(new_leaf)
+            let cloned = forced || Arc::strong_count(node) > 1;
+            if cloned || Arc::weak_count(node) > 0 {
+                total = total.checked_add(header)?;
+            }
+            match node.as_ref() {
+                Node::Branch(children) => {
+                    if levels == 0 {
+                        return None;
+                    }
+                    if cloned {
+                        total = total.checked_add(branch)?;
+                    }
+                    let divisor = page_capacity(levels - 1);
+                    let Some(child) = children.get((page_index / divisor) % BRANCH)?.as_ref()
+                    else {
+                        return total
+                            .checked_add(new_branch.checked_mul(levels - 1)?)?
+                            .checked_add(new_leaf);
                     };
-                    node=child;page_index%=divisor;levels-=1;forced=cloned;
+                    node = child;
+                    page_index %= divisor;
+                    levels -= 1;
+                    forced = cloned;
                 }
-                Node::Leaf(values)=>{
-                    if levels!=0{return None}
-                    if cloned||values.capacity()<PAGE_SIZE{total=total.checked_add(leaf)?;}
-                    return Some(total)
+                Node::Leaf(values) => {
+                    if levels != 0 {
+                        return None;
+                    }
+                    if cloned || values.capacity() < PAGE_SIZE {
+                        total = total.checked_add(leaf)?;
+                    }
+                    return Some(total);
                 }
             }
         }
@@ -839,33 +896,56 @@ impl<T, const PAGE_SIZE: usize> PersistentVecStorage<T, PAGE_SIZE> {
     /// Exact requested radix owner geometry of the consuming construction,
     /// not the historical live-element estimate (partial leaves allocate
     /// a complete page; even an empty value has one branch root).
-    pub fn owned_bulk_layout1396(len:usize)->Option<usize>{
-        use std::{alloc::Layout,sync::atomic::AtomicUsize};
-        let arc=Layout::new::<(AtomicUsize,AtomicUsize)>()
-            .extend(Layout::new::<Node<T>>()).ok()?.0.pad_to_align().size();
-        let leaf=arc.checked_add(Layout::array::<T>(PAGE_SIZE).ok()?.size())?;
-        let branch=arc.checked_add(Layout::array::<Option<Arc<Node<T>>>>(BRANCH).ok()?.size())?;
-        let leaves=len.div_ceil(PAGE_SIZE);
-        let mut nodes=leaves.div_ceil(BRANCH).max(1);
-        let mut level=nodes;
-        while level>1{level=level.div_ceil(BRANCH);nodes=nodes.checked_add(level)?;}
-        leaf.checked_mul(leaves)?.checked_add(branch.checked_mul(nodes)?)
+    pub fn owned_bulk_layout1396(len: usize) -> Option<usize> {
+        use std::{alloc::Layout, sync::atomic::AtomicUsize};
+        let arc = Layout::new::<(AtomicUsize, AtomicUsize)>()
+            .extend(Layout::new::<Node<T>>())
+            .ok()?
+            .0
+            .pad_to_align()
+            .size();
+        let leaf = arc.checked_add(Layout::array::<T>(PAGE_SIZE).ok()?.size())?;
+        let branch = arc.checked_add(Layout::array::<Option<Arc<Node<T>>>>(BRANCH).ok()?.size())?;
+        let leaves = len.div_ceil(PAGE_SIZE);
+        let mut nodes = leaves.div_ceil(BRANCH).max(1);
+        let mut level = nodes;
+        while level > 1 {
+            level = level.div_ceil(BRANCH);
+            nodes = nodes.checked_add(level)?;
+        }
+        leaf.checked_mul(leaves)?
+            .checked_add(branch.checked_mul(nodes)?)
     }
 
-    pub fn radix_requested_layout1396(&self)->Option<usize>{
-        use std::{alloc::Layout,sync::atomic::AtomicUsize};
-        let arc=Layout::new::<(AtomicUsize,AtomicUsize)>()
-            .extend(Layout::new::<Node<T>>()).ok()?.0.pad_to_align().size();
-        fn measure<T>(node:&Node<T>,arc:usize)->Option<usize>{
-            match node{
-                Node::Leaf(items)=>arc.checked_add(std::alloc::Layout::array::<T>(items.capacity()).ok()?.size()),
-                Node::Branch(children)=>{
-                    let base=arc.checked_add(std::alloc::Layout::array::<Option<Arc<Node<T>>>>(children.capacity()).ok()?.size())?;
-                    children.iter().flatten().try_fold(base,|sum,child|sum.checked_add(measure(child,arc)?))
+    pub fn radix_requested_layout1396(&self) -> Option<usize> {
+        use std::{alloc::Layout, sync::atomic::AtomicUsize};
+        let arc = Layout::new::<(AtomicUsize, AtomicUsize)>()
+            .extend(Layout::new::<Node<T>>())
+            .ok()?
+            .0
+            .pad_to_align()
+            .size();
+        fn measure<T>(node: &Node<T>, arc: usize) -> Option<usize> {
+            match node {
+                Node::Leaf(items) => arc.checked_add(
+                    std::alloc::Layout::array::<T>(items.capacity())
+                        .ok()?
+                        .size(),
+                ),
+                Node::Branch(children) => {
+                    let base = arc.checked_add(
+                        std::alloc::Layout::array::<Option<Arc<Node<T>>>>(children.capacity())
+                            .ok()?
+                            .size(),
+                    )?;
+                    children
+                        .iter()
+                        .flatten()
+                        .try_fold(base, |sum, child| sum.checked_add(measure(child, arc)?))
                 }
             }
         }
-        measure(&self.root,arc)
+        measure(&self.root, arc)
     }
 
     #[must_use]
@@ -1146,23 +1226,25 @@ fn push_to_page<T: Clone, const PAGE_SIZE: usize>(
             Some(leaf) => {
                 if Arc::strong_count(leaf) > 1 {
                     diagnostics::vec_child_cow();
-                    let Node::Leaf(prior)=leaf.as_ref() else {
+                    let Node::Leaf(prior) = leaf.as_ref() else {
                         unreachable!("persistent vector leaf path must terminate in a leaf")
                     };
                     // Vec::clone gives capacity equal to len. Pushing into
                     // that clone would allocate again, commonly doubling a
                     // nearly-full leaf beyond the native page geometry.
-                    let mut page=Vec::with_capacity_in(PAGE_SIZE,PersistentAllocation);
+                    let mut page = Vec::with_capacity_in(PAGE_SIZE, PersistentAllocation);
                     page.extend_from_slice(prior);
                     page.push(value);
-                    *leaf=Arc::new(Node::Leaf(page));
+                    *leaf = Arc::new(Node::Leaf(page));
                     return;
                 }
                 let Node::Leaf(page) = Arc::make_mut(leaf) else {
                     unreachable!("persistent vector leaf path must terminate in a leaf")
                 };
                 debug_assert!(page.len() < PAGE_SIZE);
-                if page.capacity()<PAGE_SIZE { page.reserve_exact(PAGE_SIZE-page.len()); }
+                if page.capacity() < PAGE_SIZE {
+                    page.reserve_exact(PAGE_SIZE - page.len());
+                }
                 page.push(value);
             }
             None => {
@@ -1184,24 +1266,32 @@ fn push_to_page<T: Clone, const PAGE_SIZE: usize>(
 #[cfg(test)]
 #[test]
 fn cont1503_shared_append_keeps_exact_leaf_capacity() {
-    type V=PersistentVecWithPage<u64,64>;
-    let mut current=V::from_vec((0..63).collect());
-    let partial=current.clone();
-    let capacity=|v:&V, index:usize| {
-        let leaf=leaf_arc(&v.root,v.levels,index/64).unwrap();
-        let Node::Leaf(values)=leaf.as_ref() else { panic!("expected leaf"); };
+    type V = PersistentVecWithPage<u64, 64>;
+    let mut current = V::from_vec((0..63).collect());
+    let partial = current.clone();
+    let capacity = |v: &V, index: usize| {
+        let leaf = leaf_arc(&v.root, v.levels, index / 64).unwrap();
+        let Node::Leaf(values) = leaf.as_ref() else {
+            panic!("expected leaf");
+        };
         values.capacity()
     };
-    assert_eq!(capacity(&partial,0),64);
+    assert_eq!(capacity(&partial, 0), 64);
     current.push(63);
-    assert_eq!(capacity(&current,0),64);
-    assert!(!current.shares_page_with(&partial,0));
-    let sealed=current.clone();
+    assert_eq!(capacity(&current, 0), 64);
+    assert!(!current.shares_page_with(&partial, 0));
+    let sealed = current.clone();
     current.push(64);
-    assert_eq!(capacity(&current,64),64);
-    assert!(current.shares_page_with(&sealed,0));
-    assert_eq!(partial.iter().copied().collect::<Vec<_>>(),(0..63).collect::<Vec<_>>());
-    assert_eq!(current.iter().copied().collect::<Vec<_>>(),(0..65).collect::<Vec<_>>());
+    assert_eq!(capacity(&current, 64), 64);
+    assert!(current.shares_page_with(&sealed, 0));
+    assert_eq!(
+        partial.iter().copied().collect::<Vec<_>>(),
+        (0..63).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        current.iter().copied().collect::<Vec<_>>(),
+        (0..65).collect::<Vec<_>>()
+    );
 }
 
 fn unique_leaf_path<T>(node: &Arc<Node<T>>, levels: usize, page_index: usize) -> bool {
@@ -1225,7 +1315,11 @@ fn unique_leaf_path<T>(node: &Arc<Node<T>>, levels: usize, page_index: usize) ->
     }
 }
 
-fn unique_page_mut<T>(node: &mut Arc<Node<T>>, levels: usize, page_index: usize) -> &mut PageVec<T> {
+fn unique_page_mut<T>(
+    node: &mut Arc<Node<T>>,
+    levels: usize,
+    page_index: usize,
+) -> &mut PageVec<T> {
     let Node::Branch(children) = Arc::get_mut(node).expect("prechecked unique radix branch") else {
         unreachable!("persistent vector root must be a branch")
     };
@@ -1336,9 +1430,18 @@ fn insert_prepared_branch<T>(
 
 /// Install a newly built page into a unique path, or copy only the shared radix
 /// branches. Unlike the prepared-selection path, the caller may have snapshots.
-fn append_owned_leaf<T: Clone>(root: &mut Arc<Node<T>>, levels: usize, page_index: usize, leaf: Arc<Node<T>>) {
-    if Arc::strong_count(root) > 1 { diagnostics::vec_child_cow(); }
-    let Node::Branch(children) = Arc::make_mut(root) else { unreachable!("radix root is a branch") };
+fn append_owned_leaf<T: Clone>(
+    root: &mut Arc<Node<T>>,
+    levels: usize,
+    page_index: usize,
+    leaf: Arc<Node<T>>,
+) {
+    if Arc::strong_count(root) > 1 {
+        diagnostics::vec_child_cow();
+    }
+    let Node::Branch(children) = Arc::make_mut(root) else {
+        unreachable!("radix root is a branch")
+    };
     let divisor = page_capacity(levels.saturating_sub(1));
     let child_index = (page_index / divisor) % BRANCH;
     if levels == 1 {
@@ -1984,7 +2087,11 @@ mod cont1058_set_tests {
     #[test]
     fn private_set_never_clones_payload() {
         struct NoClone(usize);
-        impl Clone for NoClone { fn clone(&self) -> Self { panic!("unexpected clone") } }
+        impl Clone for NoClone {
+            fn clone(&self) -> Self {
+                panic!("unexpected clone")
+            }
+        }
         let mut values: PersistentVecWithPage<NoClone, 8> = (0..100).map(NoClone).collect();
         values.set(9, NoClone(42));
         let weak = values.unique_storage_probe_against(&PersistentVecWithPage::default());
@@ -1995,14 +2102,21 @@ mod cont1058_set_tests {
 }
 
 #[test]
-fn cont1397_bulk_physical_vector_layout_exact_across_level_cuts(){
-    type Vec32=PersistentVecStorage<u64,32>;
-    for n in [0,1,31,32,33,1023,1024,1025,32767,32768,32769]{
-        let vector:Vec32=(0..n as u64).collect();
-        assert_eq!(vector.radix_requested_layout1396(),Vec32::owned_bulk_layout1396(n));
-        assert_eq!(vector.len(),n);
-        if n>0{assert_eq!(vector.last(),Some(&((n-1) as u64)));}
+fn cont1397_bulk_physical_vector_layout_exact_across_level_cuts() {
+    type Vec32 = PersistentVecStorage<u64, 32>;
+    for n in [0, 1, 31, 32, 33, 1023, 1024, 1025, 32767, 32768, 32769] {
+        let vector: Vec32 = (0..n as u64).collect();
+        assert_eq!(
+            vector.radix_requested_layout1396(),
+            Vec32::owned_bulk_layout1396(n)
+        );
+        assert_eq!(vector.len(), n);
+        if n > 0 {
+            assert_eq!(vector.last(), Some(&((n - 1) as u64)));
+        }
     }
     assert!(Vec32::owned_bulk_layout1396(usize::MAX).is_none());
-    println!("CONT1397_PHYSICAL_RADIX boundaries=11 resident_exact=true overflow_rejected=true PASS");
+    println!(
+        "CONT1397_PHYSICAL_RADIX boundaries=11 resident_exact=true overflow_rejected=true PASS"
+    );
 }

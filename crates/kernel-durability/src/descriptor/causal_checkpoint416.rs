@@ -5,7 +5,7 @@ use super::{DurableMaterializationSpec, DurablePhysicalCheckpointImage};
 
 const MAX_IMAGE_BYTES: usize = 64 * 1024 * 1024;
 const MAX_IMAGES: usize = 100_000;
-const KEY_PRODUCT_MAGIC: &[u8;8] = b"CFJP1136";
+const KEY_PRODUCT_MAGIC: &[u8; 8] = b"CFJP1136";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DurableCausalOutputImage416 {
@@ -60,7 +60,7 @@ impl DurableCausalCheckpoint416 {
         query: &kernel_query::RelExpr,
         context: &kernel_schema::SemanticContext,
     ) -> Option<kernel_types::SemanticId> {
-        kernel_query::WorkloadSelectedObservationPlan::head_owned_set_source1177(query,context)
+        kernel_query::WorkloadSelectedObservationPlan::head_owned_set_source1177(query, context)
     }
 
     /// A direct Bag scan has one source-issued B1 occurrence ordering. It may
@@ -74,9 +74,18 @@ impl DurableCausalCheckpoint416 {
     ) -> Option<kernel_types::SemanticId> {
         match query {
             kernel_query::RelExpr::Scan(relation)
-                if context.schema.relation(*relation).is_some_and(|definition| {
-                    matches!(definition.semantics, kernel_schema::RelationSemantics::Bag { .. })
-                }) => Some(*relation),
+                if context
+                    .schema
+                    .relation(*relation)
+                    .is_some_and(|definition| {
+                        matches!(
+                            definition.semantics,
+                            kernel_schema::RelationSemantics::Bag { .. }
+                        )
+                    }) =>
+            {
+                Some(*relation)
+            }
             _ => None,
         }
     }
@@ -90,14 +99,24 @@ impl DurableCausalCheckpoint416 {
         query: &kernel_query::RelExpr,
         context: &kernel_schema::SemanticContext,
     ) -> Option<[kernel_types::SemanticId; 2]> {
-        let kernel_query::RelExpr::Union { left, right } = query else { return None; };
+        let kernel_query::RelExpr::Union { left, right } = query else {
+            return None;
+        };
         let (kernel_query::RelExpr::Scan(a), kernel_query::RelExpr::Scan(b)) =
-            (left.as_ref(), right.as_ref()) else { return None; };
-        if a == b || [*a, *b].iter().any(|id| {
-            !context.schema.relation(*id).is_some_and(|definition| {
-                matches!(definition.semantics, kernel_schema::RelationSemantics::Bag { .. })
+            (left.as_ref(), right.as_ref())
+        else {
+            return None;
+        };
+        if a == b
+            || [*a, *b].iter().any(|id| {
+                !context.schema.relation(*id).is_some_and(|definition| {
+                    matches!(
+                        definition.semantics,
+                        kernel_schema::RelationSemantics::Bag { .. }
+                    )
+                })
             })
-        }) {
+        {
             return None;
         }
         Some([*a, *b])
@@ -125,24 +144,35 @@ impl DurableCausalCheckpoint416 {
             if image.materialization != spec.id || image.bytes.len() < 112 {
                 return Err("row-bearing Union image has an invalid ID or size");
             }
-            let result_type = spec.query.typecheck(context, registry)
+            let result_type = spec
+                .query
+                .typecheck(context, registry)
                 .map_err(|_| "row-bearing Union query cannot typecheck")?;
-            if !matches!(result_type.semantics, kernel_schema::RelationSemantics::Bag { .. }) {
+            if !matches!(
+                result_type.semantics,
+                kernel_schema::RelationSemantics::Bag { .. }
+            ) {
                 return Err("row-bearing Union output is not a Bag");
             }
             let canonicalizer = kernel_query::RelationRowCanonicalizer::compile(
-                result_type.clone(), context, registry,
-            ).map_err(|_| "row-bearing Union Γ cannot certify rows")?;
+                result_type.clone(),
+                context,
+                registry,
+            )
+            .map_err(|_| "row-bearing Union Γ cannot certify rows")?;
             let bytes = &image.bytes;
             let body_end = bytes.len() - 32;
-            let count = usize::try_from(u64::from_le_bytes(bytes[72..80].try_into()
-                .map_err(|_| "bad 415 event count")?))
-                .map_err(|_| "415 event count overflow")?;
+            let count = usize::try_from(u64::from_le_bytes(
+                bytes[72..80]
+                    .try_into()
+                    .map_err(|_| "bad 415 event count")?,
+            ))
+            .map_err(|_| "415 event count overflow")?;
             if count > (body_end - 80) / 49 {
                 return Err("415 event count exceeds encoded body");
             }
-            let next_event = u64::from_le_bytes(bytes[32..40].try_into()
-                .map_err(|_| "bad 415 next event")?);
+            let next_event =
+                u64::from_le_bytes(bytes[32..40].try_into().map_err(|_| "bad 415 next event")?);
             let binding = format!("{:?}", (&spec.query, &result_type));
             let mut integrity = Sha256::new();
             integrity.update(b"CFMD/causal-order-checkpoint/1123/v1");
@@ -158,21 +188,31 @@ impl DurableCausalCheckpoint416 {
             let mut seen = std::collections::BTreeSet::new();
             for _ in 0..count {
                 let event_start = offset;
-                let event = bytes.get(offset..offset.checked_add(49).ok_or("415 offset overflow")?)
+                let event = bytes
+                    .get(offset..offset.checked_add(49).ok_or("415 offset overflow")?)
                     .filter(|_| offset + 49 <= body_end)
                     .ok_or("415 event is truncated")?;
-                let sequence = u64::from_le_bytes(event[0..8].try_into()
-                    .map_err(|_| "bad 415 event sequence")?);
-                let relation = u128::from_le_bytes(event[8..24].try_into()
-                    .map_err(|_| "bad 415 relation")?);
-                let epoch = u64::from_le_bytes(event[24..32].try_into()
-                    .map_err(|_| "bad 415 source revision")?);
-                let slot = usize::try_from(u64::from_le_bytes(event[32..40].try_into()
-                    .map_err(|_| "bad 415 slot")?)).map_err(|_| "415 slot overflow")?;
-                let generation = u64::from_le_bytes(event[40..48].try_into()
-                    .map_err(|_| "bad 415 generation")?);
+                let sequence = u64::from_le_bytes(
+                    event[0..8]
+                        .try_into()
+                        .map_err(|_| "bad 415 event sequence")?,
+                );
+                let relation =
+                    u128::from_le_bytes(event[8..24].try_into().map_err(|_| "bad 415 relation")?);
+                let epoch = u64::from_le_bytes(
+                    event[24..32]
+                        .try_into()
+                        .map_err(|_| "bad 415 source revision")?,
+                );
+                let slot = usize::try_from(u64::from_le_bytes(
+                    event[32..40].try_into().map_err(|_| "bad 415 slot")?,
+                ))
+                .map_err(|_| "415 slot overflow")?;
+                let generation =
+                    u64::from_le_bytes(event[40..48].try_into().map_err(|_| "bad 415 generation")?);
                 let flag = event[48];
-                if previous.is_some_and(|prev| prev >= sequence) || sequence >= next_event
+                if previous.is_some_and(|prev| prev >= sequence)
+                    || sequence >= next_event
                     || (relation != left.raw() && relation != right.raw())
                     || !seen.insert((relation, epoch, slot, generation))
                 {
@@ -181,26 +221,39 @@ impl DurableCausalCheckpoint416 {
                 previous = Some(sequence);
                 offset += 49;
                 match flag {
-                    0 if epoch == self.revision.raw() => {},
+                    0 if epoch == self.revision.raw() => {}
                     1 if epoch < self.revision.raw() => {
-                        let size_bytes = bytes.get(offset..offset.checked_add(8)
-                            .ok_or("415 payload length offset overflow")?)
+                        let size_bytes = bytes
+                            .get(
+                                offset
+                                    ..offset
+                                        .checked_add(8)
+                                        .ok_or("415 payload length offset overflow")?,
+                            )
                             .filter(|_| offset + 8 <= body_end)
                             .ok_or("415 historical payload length missing")?;
-                        let size = usize::try_from(u64::from_le_bytes(size_bytes.try_into()
-                            .map_err(|_| "bad 415 historical payload length")?))
-                            .map_err(|_| "415 historical payload length overflow")?;
+                        let size = usize::try_from(u64::from_le_bytes(
+                            size_bytes
+                                .try_into()
+                                .map_err(|_| "bad 415 historical payload length")?,
+                        ))
+                        .map_err(|_| "415 historical payload length overflow")?;
                         offset += 8;
-                        let payload_end = offset.checked_add(size)
+                        let payload_end = offset
+                            .checked_add(size)
                             .ok_or("415 historical payload end overflow")?;
-                        if payload_end > body_end { return Err("415 historical payload is truncated"); }
+                        if payload_end > body_end {
+                            return Err("415 historical payload is truncated");
+                        }
                         let payload = &bytes[offset..payload_end];
                         let rows = crate::decode_checkpoint_rows(payload)
                             .map_err(|_| "415 historical row cannot decode")?;
                         if rows.len() != 1
                             || canonicalizer.certify_row(&rows[0]).is_err()
                             || crate::encode_checkpoint_rows(&rows)
-                                .map_err(|_| "415 historical row cannot encode")?.as_slice() != payload
+                                .map_err(|_| "415 historical row cannot encode")?
+                                .as_slice()
+                                != payload
                         {
                             return Err("415 historical row is not canonical under pinned Γ");
                         }
@@ -215,7 +268,9 @@ impl DurableCausalCheckpoint416 {
                 return Err("415 historical body length or SHA-256 differs");
             }
         }
-        if historical_total == 0 { return Err("415 has no historical row capsules"); }
+        if historical_total == 0 {
+            return Err("415 has no historical row capsules");
+        }
         Ok(historical_total)
     }
 
@@ -270,17 +325,21 @@ impl DurableCausalCheckpoint416 {
             return Ok(0);
         }
         if base.semantic_context() != target.semantic_context()
-            && !base.semantic_context().definitionally_equivalent(target.semantic_context())
+            && !base
+                .semantic_context()
+                .definitionally_equivalent(target.semantic_context())
         {
             if first_issuance {
                 self.validate416(physical, specs)?;
                 for spec in specs {
-                    if Self::rowfree_bag_union_sources765(
-                        &spec.query, target.semantic_context(),
-                    ).is_none() {
+                    if Self::rowfree_bag_union_sources765(&spec.query, target.semantic_context())
+                        .is_none()
+                    {
                         continue;
                     }
-                    let image = self.images.iter()
+                    let image = self
+                        .images
+                        .iter()
                         .find(|image| image.materialization == spec.id)
                         .ok_or("first changed-Γ Bag Union lacks its source-issued 415")?;
                     let isolated = Self {
@@ -289,10 +348,16 @@ impl DurableCausalCheckpoint416 {
                         physical_digest: self.physical_digest,
                         images: vec![image.clone()],
                     };
-                    isolated.certify_rowfree_bag_union765(
-                        physical, std::slice::from_ref(spec),
-                        target.semantic_context(), registry,
-                    ).map_err(|_| "first changed-Γ Bag Union lacks native historical birth proof")?;
+                    isolated
+                        .certify_rowfree_bag_union765(
+                            physical,
+                            std::slice::from_ref(spec),
+                            target.semantic_context(),
+                            registry,
+                        )
+                        .map_err(
+                            |_| "first changed-Γ Bag Union lacks native historical birth proof",
+                        )?;
                 }
             }
             return Ok(0);
@@ -304,9 +369,16 @@ impl DurableCausalCheckpoint416 {
         for spec in specs {
             available.clear();
             let Some([left, right]) = Self::rowfree_bag_union_sources765(&spec.query, context)
-            else { continue; };
-            let Some(image) = self.images.iter().find(|image| image.materialization == spec.id)
-            else { continue; };
+            else {
+                continue;
+            };
+            let Some(image) = self
+                .images
+                .iter()
+                .find(|image| image.materialization == spec.id)
+            else {
+                continue;
+            };
             let singleton = [spec.clone()];
             let isolated = Self {
                 revision: self.revision,
@@ -314,15 +386,19 @@ impl DurableCausalCheckpoint416 {
                 physical_digest: self.physical_digest,
                 images: vec![image.clone()],
             };
-            if isolated.audit_rowbearing_bag_union766(
-                physical, &singleton, context, registry,
-            ).is_err() {
-                if isolated.certify_rowfree_bag_union765(
-                    physical, &singleton, context, registry,
-                ).is_ok() {
+            if isolated
+                .audit_rowbearing_bag_union766(physical, &singleton, context, registry)
+                .is_err()
+            {
+                if isolated
+                    .certify_rowfree_bag_union765(physical, &singleton, context, registry)
+                    .is_ok()
+                {
                     continue;
                 }
-                return Err("first Bag Union image is neither valid historical nor row-free chronology");
+                return Err(
+                    "first Bag Union image is neither valid historical nor row-free chronology",
+                );
             }
             for relation in [left, right] {
                 if let Some(rows) = base.state().model.relations.get_shared(&relation) {
@@ -335,28 +411,43 @@ impl DurableCausalCheckpoint416 {
             }
             let bytes = &image.bytes;
             let count = usize::try_from(u64::from_le_bytes(
-                bytes[72..80].try_into().map_err(|_| "invalid historical count")?,
-            )).map_err(|_| "historical count overflow")?;
+                bytes[72..80]
+                    .try_into()
+                    .map_err(|_| "invalid historical count")?,
+            ))
+            .map_err(|_| "historical count overflow")?;
             let mut position = 80usize;
             let end = bytes.len() - 32;
             for _ in 0..count {
                 let event = &bytes[position..position + 49];
                 position += 49;
                 if event[48] == 1 {
-                    let birth_revision = u64::from_le_bytes(event[24..32].try_into()
-                        .map_err(|_| "invalid historical birth revision")?);
+                    let birth_revision = u64::from_le_bytes(
+                        event[24..32]
+                            .try_into()
+                            .map_err(|_| "invalid historical birth revision")?,
+                    );
                     if first_issuance && birth_revision != base.id().raw() {
-                        return Err("first historical birth is outside independently retained base");
+                        return Err(
+                            "first historical birth is outside independently retained base",
+                        );
                     }
                     let size = usize::try_from(u64::from_le_bytes(
-                        bytes[position..position + 8].try_into()
+                        bytes[position..position + 8]
+                            .try_into()
                             .map_err(|_| "invalid capsule size")?,
-                    )).map_err(|_| "capsule size overflow")?;
+                    ))
+                    .map_err(|_| "capsule size overflow")?;
                     position += 8;
-                    let row_end = position.checked_add(size).ok_or("capsule offset overflow")?;
+                    let row_end = position
+                        .checked_add(size)
+                        .ok_or("capsule offset overflow")?;
                     if birth_revision == base.id().raw() {
-                        let relation = u128::from_le_bytes(event[8..24].try_into()
-                            .map_err(|_| "invalid birth relation")?);
+                        let relation = u128::from_le_bytes(
+                            event[8..24]
+                                .try_into()
+                                .map_err(|_| "invalid birth relation")?,
+                        );
                         let base_relation = if relation == left.raw() { left } else { right };
                         if let Some(rows) = base.state().model.relations.get_shared(&base_relation)
                             && rows.is_carrier_owned()
@@ -364,30 +455,43 @@ impl DurableCausalCheckpoint416 {
                             let handle = kernel_types::StableRowHandle {
                                 slot: usize::try_from(u64::from_le_bytes(
                                     event[32..40].try_into().map_err(|_| "invalid birth slot")?,
-                                )).map_err(|_| "birth slot overflow")?,
+                                ))
+                                .map_err(|_| "birth slot overflow")?,
                                 generation: u64::from_le_bytes(
-                                    event[40..48].try_into().map_err(|_| "invalid birth generation")?,
+                                    event[40..48]
+                                        .try_into()
+                                        .map_err(|_| "invalid birth generation")?,
                                 ),
                             };
-                            let rank = rows.carrier_rank_in_order(handle)
+                            let rank = rows
+                                .carrier_rank_in_order(handle)
                                 .ok_or("historical handle is absent from committed base Carrier")?;
-                            let carrier = rows.carrier_at(rank)
+                            let carrier = rows
+                                .carrier_at(rank)
                                 .ok_or("historical Carrier rank is absent from committed base")?;
-                            if carrier.owner() != kernel_model::CarrierOwner::Relation(base_relation)
+                            if carrier.owner()
+                                != kernel_model::CarrierOwner::Relation(base_relation)
                                 || carrier.source_revision() != base.id()
                                 || carrier.occurrence() != handle
                                 || carrier.relation_row().is_none_or(|row| {
                                     crate::encode_checkpoint_rows(&[row.clone()])
-                                        .map_or(true, |encoded| encoded.as_slice() != &bytes[position..row_end])
+                                        .map_or(true, |encoded| {
+                                            encoded.as_slice() != &bytes[position..row_end]
+                                        })
                                 })
                             {
-                                return Err("historical occurrence differs from committed base Carrier");
+                                return Err(
+                                    "historical occurrence differs from committed base Carrier",
+                                );
                             }
                         }
-                        let remaining = available.get_mut(&(relation, bytes[position..row_end].to_vec()))
+                        let remaining = available
+                            .get_mut(&(relation, bytes[position..row_end].to_vec()))
                             .ok_or("historical capsule is absent from committed base Bag")?;
                         if *remaining == 0 {
-                            return Err("historical capsule exceeds committed base Bag multiplicity");
+                            return Err(
+                                "historical capsule exceeds committed base Bag multiplicity",
+                            );
                         }
                         *remaining -= 1;
                         checked += 1;
@@ -395,7 +499,9 @@ impl DurableCausalCheckpoint416 {
                     position = row_end;
                 }
             }
-            if position != end { return Err("historical capsule cursor differs"); }
+            if position != end {
+                return Err("historical capsule cursor differs");
+            }
         }
         Ok(checked)
     }
@@ -415,7 +521,10 @@ impl DurableCausalCheckpoint416 {
             if Self::rowfree_bag_union_sources765(&spec.query, context).is_none() {
                 continue;
             }
-            let image = self.images.iter().find(|image| image.materialization == spec.id)
+            let image = self
+                .images
+                .iter()
+                .find(|image| image.materialization == spec.id)
                 .ok_or("rowless first Bag Union lacks its original 415 image")?;
             let isolated = Self {
                 revision: self.revision,
@@ -423,9 +532,14 @@ impl DurableCausalCheckpoint416 {
                 physical_digest: self.physical_digest,
                 images: vec![image.clone()],
             };
-            isolated.certify_rowfree_bag_union765(
-                physical, std::slice::from_ref(spec), context, registry,
-            ).map_err(|_| "rowless first Bag Union lacks historical B1 birth provenance")?;
+            isolated
+                .certify_rowfree_bag_union765(
+                    physical,
+                    std::slice::from_ref(spec),
+                    context,
+                    registry,
+                )
+                .map_err(|_| "rowless first Bag Union lacks historical B1 birth provenance")?;
         }
         Ok(())
     }
@@ -445,45 +559,63 @@ impl DurableCausalCheckpoint416 {
     ) -> Result<usize, &'static str> {
         if source_context.environment != next_context.environment
             || specs.is_empty()
-            || self.audit_rowbearing_bag_union766(
-                source_physical, specs, source_context, registry,
-            ).is_err()
-            || next.audit_rowbearing_bag_union766(
-                next_physical, specs, next_context, registry,
-            ).is_err()
+            || self
+                .audit_rowbearing_bag_union766(source_physical, specs, source_context, registry)
+                .is_err()
+            || next
+                .audit_rowbearing_bag_union766(next_physical, specs, next_context, registry)
+                .is_err()
         {
             return Err("historical capsule continuity requires valid stable-Γ Bag Union images");
         }
-        fn capsules<'a>(bytes: &'a [u8]) -> Result<
-            std::collections::BTreeMap<(u64, u128, u64, u64, u64), &'a [u8]>, &'static str,
-        > {
+        fn capsules<'a>(
+            bytes: &'a [u8],
+        ) -> Result<std::collections::BTreeMap<(u64, u128, u64, u64, u64), &'a [u8]>, &'static str>
+        {
             let mut result = std::collections::BTreeMap::new();
             let end = bytes.len().checked_sub(32).ok_or("invalid causal image")?;
             let count = usize::try_from(u64::from_le_bytes(
-                bytes.get(72..80).ok_or("missing event count")?.try_into()
+                bytes
+                    .get(72..80)
+                    .ok_or("missing event count")?
+                    .try_into()
                     .map_err(|_| "invalid count")?,
-            )).map_err(|_| "event count overflow")?;
+            ))
+            .map_err(|_| "event count overflow")?;
             let mut offset = 80usize;
             for _ in 0..count {
-                let event = bytes.get(offset..offset.checked_add(49).ok_or("event overflow")?)
-                    .filter(|_| offset + 49 <= end).ok_or("truncated event")?;
-                let num = |start: usize| u64::from_le_bytes(
-                    event[start..start+8].try_into().expect("checked event length"),
-                );
+                let event = bytes
+                    .get(offset..offset.checked_add(49).ok_or("event overflow")?)
+                    .filter(|_| offset + 49 <= end)
+                    .ok_or("truncated event")?;
+                let num = |start: usize| {
+                    u64::from_le_bytes(
+                        event[start..start + 8]
+                            .try_into()
+                            .expect("checked event length"),
+                    )
+                };
                 let key = (
                     num(0),
                     u128::from_le_bytes(event[8..24].try_into().map_err(|_| "relation")?),
-                    num(24), num(32), num(40),
+                    num(24),
+                    num(32),
+                    num(40),
                 );
                 offset += 49;
                 if event[48] == 1 {
                     let len = usize::try_from(u64::from_le_bytes(
-                        bytes.get(offset..offset+8).ok_or("payload length")?
-                            .try_into().map_err(|_| "payload length")?,
-                    )).map_err(|_| "payload overflow")?;
+                        bytes
+                            .get(offset..offset + 8)
+                            .ok_or("payload length")?
+                            .try_into()
+                            .map_err(|_| "payload length")?,
+                    ))
+                    .map_err(|_| "payload overflow")?;
                     offset += 8;
-                    let payload = bytes.get(offset..offset.checked_add(len)
-                        .ok_or("payload overflow")?).filter(|_| offset+len <= end)
+                    let payload = bytes
+                        .get(offset..offset.checked_add(len).ok_or("payload overflow")?)
+                        .filter(|_| offset + len <= end)
                         .ok_or("payload truncated")?;
                     if result.insert(key, payload).is_some() {
                         return Err("duplicate historical capsule identity");
@@ -491,7 +623,9 @@ impl DurableCausalCheckpoint416 {
                     offset += len;
                 }
             }
-            if offset != end { return Err("unexpected causal image tail"); }
+            if offset != end {
+                return Err("unexpected causal image tail");
+            }
             Ok(result)
         }
         let mut shared = 0usize;
@@ -530,12 +664,12 @@ impl DurableCausalCheckpoint416 {
     ) -> Result<usize, &'static str> {
         if source_physical.revision > next_physical.revision
             || source_context != next_context
-            || self.audit_rowbearing_bag_union766(
-                source_physical, specs, source_context, registry,
-            ).is_err()
-            || next.audit_rowbearing_bag_union766(
-                next_physical, specs, next_context, registry,
-            ).is_err()
+            || self
+                .audit_rowbearing_bag_union766(source_physical, specs, source_context, registry)
+                .is_err()
+            || next
+                .audit_rowbearing_bag_union766(next_physical, specs, next_context, registry)
+                .is_err()
         {
             return Err("unchanged Union chronology requires valid equal-Γ 415 images");
         }
@@ -543,9 +677,15 @@ impl DurableCausalCheckpoint416 {
             for relation in Self::rowfree_bag_union_sources765(&spec.query, source_context)
                 .ok_or("unchanged Union chronology needs distinct Bag sources")?
             {
-                let source = source_physical.relations.iter().find(|entry| entry.relation == relation)
+                let source = source_physical
+                    .relations
+                    .iter()
+                    .find(|entry| entry.relation == relation)
                     .ok_or("old Union Physical relation is missing")?;
-                let head = next_physical.relations.iter().find(|entry| entry.relation == relation)
+                let head = next_physical
+                    .relations
+                    .iter()
+                    .find(|entry| entry.relation == relation)
                     .ok_or("new Union Physical relation is missing")?;
                 if source.bytes != head.bytes {
                     return Err("unchanged Union chronology has changed native Physical bytes");
@@ -562,35 +702,66 @@ impl DurableCausalCheckpoint416 {
             fn new(bytes: &'a [u8]) -> Result<Self, &'static str> {
                 let end = bytes.len().checked_sub(32).ok_or("missing 415 digest")?;
                 let count = usize::try_from(u64::from_le_bytes(
-                    bytes.get(72..80).ok_or("missing 415 count")?.try_into()
+                    bytes
+                        .get(72..80)
+                        .ok_or("missing 415 count")?
+                        .try_into()
                         .map_err(|_| "bad 415 count")?,
-                )).map_err(|_| "415 count overflow")?;
-                Ok(Self { bytes, offset: 80, end, remaining: count })
+                ))
+                .map_err(|_| "415 count overflow")?;
+                Ok(Self {
+                    bytes,
+                    offset: 80,
+                    end,
+                    remaining: count,
+                })
             }
             fn next(&mut self) -> Result<Option<(&'a [u8], Option<&'a [u8]>)>, &'static str> {
-                if self.remaining == 0 { return Ok(None); }
+                if self.remaining == 0 {
+                    return Ok(None);
+                }
                 self.remaining -= 1;
-                let stop = self.offset.checked_add(49).ok_or("415 event offset overflow")?;
-                let event = self.bytes.get(self.offset..stop).filter(|_| stop <= self.end)
+                let stop = self
+                    .offset
+                    .checked_add(49)
+                    .ok_or("415 event offset overflow")?;
+                let event = self
+                    .bytes
+                    .get(self.offset..stop)
+                    .filter(|_| stop <= self.end)
                     .ok_or("415 event is truncated")?;
                 self.offset = stop;
                 let row = if event[48] == 1 {
                     let length_end = self.offset.checked_add(8).ok_or("415 length overflow")?;
                     let length = usize::try_from(u64::from_le_bytes(
-                        self.bytes.get(self.offset..length_end).filter(|_| length_end <= self.end)
-                            .ok_or("415 historical size missing")?.try_into()
+                        self.bytes
+                            .get(self.offset..length_end)
+                            .filter(|_| length_end <= self.end)
+                            .ok_or("415 historical size missing")?
+                            .try_into()
                             .map_err(|_| "bad historical size")?,
-                    )).map_err(|_| "415 historical size overflow")?;
+                    ))
+                    .map_err(|_| "415 historical size overflow")?;
                     self.offset = length_end;
-                    let row_end = self.offset.checked_add(length).ok_or("415 payload overflow")?;
-                    let row = self.bytes.get(self.offset..row_end).filter(|_| row_end <= self.end)
+                    let row_end = self
+                        .offset
+                        .checked_add(length)
+                        .ok_or("415 payload overflow")?;
+                    let row = self
+                        .bytes
+                        .get(self.offset..row_end)
+                        .filter(|_| row_end <= self.end)
                         .ok_or("415 historical row is truncated")?;
                     self.offset = row_end;
                     Some(row)
-                } else { None };
+                } else {
+                    None
+                };
                 Ok(Some((event, row)))
             }
-            fn finished(&self) -> bool { self.remaining == 0 && self.offset == self.end }
+            fn finished(&self) -> bool {
+                self.remaining == 0 && self.offset == self.end
+            }
         }
         let mut certified = 0usize;
         for (old, new) in self.images.iter().zip(&next.images) {
@@ -608,7 +779,9 @@ impl DurableCausalCheckpoint416 {
                             || source[32..49] != head[32..49]
                             || old_row != new_row
                         {
-                            return Err("unchanged Union event identity or historical payload changed");
+                            return Err(
+                                "unchanged Union event identity or historical payload changed",
+                            );
                         }
                         if source[48] == 1 {
                             if source[24..32] != head[24..32] {
@@ -656,12 +829,15 @@ impl DurableCausalCheckpoint416 {
             let Some(new_spec) = next_specs.iter().find(|spec| spec.id == old_spec.id) else {
                 continue;
             };
-            let Some(sources) = Self::rowfree_bag_union_sources765(
-                &old_spec.query, source_context,
-            ) else {
+            let Some(sources) = Self::rowfree_bag_union_sources765(&old_spec.query, source_context)
+            else {
                 continue;
             };
-            let Some(old_image) = self.images.iter().find(|image| image.materialization == old_spec.id) else {
+            let Some(old_image) = self
+                .images
+                .iter()
+                .find(|image| image.materialization == old_spec.id)
+            else {
                 continue;
             };
             let old = Self {
@@ -671,21 +847,35 @@ impl DurableCausalCheckpoint416 {
                 images: vec![old_image.clone()],
             };
             let singleton = std::slice::from_ref(old_spec);
-            if old.audit_rowbearing_bag_union766(
-                source_physical, singleton, source_context, registry,
-            ).is_err() {
+            if old
+                .audit_rowbearing_bag_union766(source_physical, singleton, source_context, registry)
+                .is_err()
+            {
                 continue;
             }
             if new_spec.query != old_spec.query || source_context != next_context {
-                return Err("retained historical Union identity changed without a native causal reissuance proof");
+                return Err(
+                    "retained historical Union identity changed without a native causal reissuance proof",
+                );
             }
             let unchanged_native = sources.iter().all(|relation| {
-                source_physical.relations.iter().find(|image| image.relation == *relation)
-                    .is_some_and(|image| next_physical.relations.iter()
-                        .find(|candidate| candidate.relation == *relation)
-                        .is_some_and(|candidate| candidate.bytes == image.bytes))
+                source_physical
+                    .relations
+                    .iter()
+                    .find(|image| image.relation == *relation)
+                    .is_some_and(|image| {
+                        next_physical
+                            .relations
+                            .iter()
+                            .find(|candidate| candidate.relation == *relation)
+                            .is_some_and(|candidate| candidate.bytes == image.bytes)
+                    })
             });
-            let Some(new_image) = next.images.iter().find(|image| image.materialization == old_spec.id) else {
+            let Some(new_image) = next
+                .images
+                .iter()
+                .find(|image| image.materialization == old_spec.id)
+            else {
                 return Err("retained historical Union lost its causal output image");
             };
             let new = Self {
@@ -696,16 +886,25 @@ impl DurableCausalCheckpoint416 {
             };
             if unchanged_native {
                 covered += old.certify_unchanged_union_history769(
-                    &new, source_physical, next_physical, singleton,
-                    source_context, next_context, registry,
+                    &new,
+                    source_physical,
+                    next_physical,
+                    singleton,
+                    source_context,
+                    next_context,
+                    registry,
                 )?;
             } else {
-                new.audit_rowbearing_bag_union766(
-                    next_physical, singleton, next_context, registry,
-                ).map_err(|_| "retained historical Union lost its row-bearing causal source")?;
+                new.audit_rowbearing_bag_union766(next_physical, singleton, next_context, registry)
+                    .map_err(|_| "retained historical Union lost its row-bearing causal source")?;
                 covered += old.certify_shared_historical_union_capsules768(
-                    &new, source_physical, next_physical, singleton,
-                    source_context, next_context, registry,
+                    &new,
+                    source_physical,
+                    next_physical,
+                    singleton,
+                    source_context,
+                    next_context,
+                    registry,
                 )?;
             }
         }
@@ -724,9 +923,8 @@ impl DurableCausalCheckpoint416 {
         head_context: &kernel_schema::SemanticContext,
         registry: &kernel_semantics::SemanticRegistry,
     ) -> Result<Self, &'static str> {
-        let old_count = self.audit_rowbearing_bag_union766(
-            original, specs, source_context, registry,
-        )?;
+        let old_count =
+            self.audit_rowbearing_bag_union766(original, specs, source_context, registry)?;
         head.validate()?;
         if head.revision <= original.revision
             || source_context.environment != head_context.environment
@@ -739,14 +937,21 @@ impl DurableCausalCheckpoint416 {
             for relation in Self::rowfree_bag_union_sources765(&spec.query, source_context)
                 .ok_or("unsupported row-bearing Union query")?
             {
-                if source_context.schema.relation(relation) != head_context.schema.relation(relation)
-                    || original.relations.iter().find(|r| r.relation == relation)
-                        .is_none_or(|r| head.relations.iter().find(|h| h.relation == relation) != Some(r))
+                if source_context.schema.relation(relation)
+                    != head_context.schema.relation(relation)
+                    || original
+                        .relations
+                        .iter()
+                        .find(|r| r.relation == relation)
+                        .is_none_or(|r| {
+                            head.relations.iter().find(|h| h.relation == relation) != Some(r)
+                        })
                 {
                     return Err("row-bearing Union scanned Physical owner changed");
                 }
             }
-            spec.query.typecheck(head_context, registry)
+            spec.query
+                .typecheck(head_context, registry)
                 .map_err(|_| "row-bearing Union head query fails typecheck")?;
         }
         let domain = Self::domain416(head);
@@ -760,9 +965,12 @@ impl DurableCausalCheckpoint416 {
             let bytes = &mut image.bytes;
             bytes[24..32].copy_from_slice(&head.revision.raw().to_le_bytes());
             bytes[40..72].copy_from_slice(&domain);
-            let count = usize::try_from(u64::from_le_bytes(bytes[72..80].try_into()
-                .map_err(|_| "bad 415 candidate count")?))
-                .map_err(|_| "415 candidate count overflow")?;
+            let count = usize::try_from(u64::from_le_bytes(
+                bytes[72..80]
+                    .try_into()
+                    .map_err(|_| "bad 415 candidate count")?,
+            ))
+            .map_err(|_| "415 candidate count overflow")?;
             let mut offset = 80usize;
             let body_end = bytes.len() - 32;
             for _ in 0..count {
@@ -771,23 +979,33 @@ impl DurableCausalCheckpoint416 {
                 }
                 let flag = bytes[offset + 48];
                 if flag == 0 {
-                    bytes[offset+24..offset+32].copy_from_slice(&head.revision.raw().to_le_bytes());
+                    bytes[offset + 24..offset + 32]
+                        .copy_from_slice(&head.revision.raw().to_le_bytes());
                 }
                 offset += 49;
                 if flag == 1 {
                     if offset.checked_add(8).is_none_or(|end| end > body_end) {
                         return Err("415 rebound row length missing");
                     }
-                    let size = usize::try_from(u64::from_le_bytes(bytes[offset..offset+8].try_into()
-                        .map_err(|_| "bad rebound row size")?))
-                        .map_err(|_| "rebound row size overflow")?;
-                    offset = offset.checked_add(8).and_then(|at| at.checked_add(size))
+                    let size = usize::try_from(u64::from_le_bytes(
+                        bytes[offset..offset + 8]
+                            .try_into()
+                            .map_err(|_| "bad rebound row size")?,
+                    ))
+                    .map_err(|_| "rebound row size overflow")?;
+                    offset = offset
+                        .checked_add(8)
+                        .and_then(|at| at.checked_add(size))
                         .filter(|end| *end <= body_end)
                         .ok_or("415 rebound row truncated")?;
                 }
             }
-            if offset != body_end { return Err("415 rebound body size differs"); }
-            let result_type = spec.query.typecheck(head_context, registry)
+            if offset != body_end {
+                return Err("415 rebound body size differs");
+            }
+            let result_type = spec
+                .query
+                .typecheck(head_context, registry)
                 .map_err(|_| "row-bearing Union rebound query type invalid")?;
             let binding = format!("{:?}", (&spec.query, &result_type));
             let mut hash = Sha256::new();
@@ -802,7 +1020,8 @@ impl DurableCausalCheckpoint416 {
             hash.update(&bytes[80..body_end]);
             bytes[body_end..].copy_from_slice(&hash.finalize());
         }
-        if rebound.audit_rowbearing_bag_union766(head, specs, head_context, registry)? != old_count {
+        if rebound.audit_rowbearing_bag_union766(head, specs, head_context, registry)? != old_count
+        {
             return Err("415 rebind lost historical source rows");
         }
         Ok(rebound)
@@ -826,22 +1045,33 @@ impl DurableCausalCheckpoint416 {
         for (spec, image) in specs.iter().zip(&self.images) {
             let [left, right] = Self::rowfree_bag_union_sources765(&spec.query, context)
                 .ok_or("not a distinct-source Bag Union")?;
-            let result_type = spec.query.typecheck(context, registry)
+            let result_type = spec
+                .query
+                .typecheck(context, registry)
                 .map_err(|_| "Bag Union cannot typecheck under pinned context")?;
-            if !matches!(result_type.semantics, kernel_schema::RelationSemantics::Bag { .. })
-                || spec.id != image.materialization || image.bytes.len() < 112
+            if !matches!(
+                result_type.semantics,
+                kernel_schema::RelationSemantics::Bag { .. }
+            ) || spec.id != image.materialization
+                || image.bytes.len() < 112
             {
                 return Err("Bag Union source image has invalid type or ID");
             }
             let bytes = &image.bytes;
-            let count = usize::try_from(u64::from_le_bytes(bytes[72..80].try_into()
-                .map_err(|_| "bad Union event count")?))
-                .map_err(|_| "Union event count overflow")?;
+            let count = usize::try_from(u64::from_le_bytes(
+                bytes[72..80]
+                    .try_into()
+                    .map_err(|_| "bad Union event count")?,
+            ))
+            .map_err(|_| "Union event count overflow")?;
             if count.checked_mul(49).and_then(|n| n.checked_add(112)) != Some(bytes.len()) {
                 return Err("Union image contains historical rows or truncated events");
             }
-            let next_event = u64::from_le_bytes(bytes[32..40].try_into()
-                .map_err(|_| "bad Union next event")?);
+            let next_event = u64::from_le_bytes(
+                bytes[32..40]
+                    .try_into()
+                    .map_err(|_| "bad Union next event")?,
+            );
             let query_binding = format!("{:?}", (&spec.query, &result_type));
             let mut integrity = Sha256::new();
             integrity.update(b"CFMD/causal-order-checkpoint/1123/v1");
@@ -855,19 +1085,27 @@ impl DurableCausalCheckpoint416 {
             let mut previous = None;
             let mut unique = std::collections::BTreeSet::new();
             for event in bytes[80..bytes.len() - 32].chunks_exact(49) {
-                let seq = u64::from_le_bytes(event[0..8].try_into()
-                    .map_err(|_| "bad Union sequence")?);
-                let source = u128::from_le_bytes(event[8..24].try_into()
-                    .map_err(|_| "bad Union source")?);
-                let revision = u64::from_le_bytes(event[24..32].try_into()
-                    .map_err(|_| "bad Union source revision")?);
-                let slot = u64::from_le_bytes(event[32..40].try_into()
-                    .map_err(|_| "bad Union slot")?);
-                let generation = u64::from_le_bytes(event[40..48].try_into()
-                    .map_err(|_| "bad Union generation")?);
-                if previous.is_some_and(|old| old >= seq) || seq >= next_event
+                let seq =
+                    u64::from_le_bytes(event[0..8].try_into().map_err(|_| "bad Union sequence")?);
+                let source =
+                    u128::from_le_bytes(event[8..24].try_into().map_err(|_| "bad Union source")?);
+                let revision = u64::from_le_bytes(
+                    event[24..32]
+                        .try_into()
+                        .map_err(|_| "bad Union source revision")?,
+                );
+                let slot =
+                    u64::from_le_bytes(event[32..40].try_into().map_err(|_| "bad Union slot")?);
+                let generation = u64::from_le_bytes(
+                    event[40..48]
+                        .try_into()
+                        .map_err(|_| "bad Union generation")?,
+                );
+                if previous.is_some_and(|old| old >= seq)
+                    || seq >= next_event
                     || (source != left.raw() && source != right.raw())
-                    || revision != self.revision.raw() || event[48] != 0
+                    || revision != self.revision.raw()
+                    || event[48] != 0
                     || !unique.insert((source, slot, generation))
                 {
                     return Err("Union has an inadmissible chronological event");
@@ -875,7 +1113,7 @@ impl DurableCausalCheckpoint416 {
                 previous = Some(seq);
                 integrity.update(event);
             }
-            if integrity.finalize().as_slice() != &bytes[bytes.len()-32..] {
+            if integrity.finalize().as_slice() != &bytes[bytes.len() - 32..] {
                 return Err("Union 415 integrity mismatch");
             }
         }
@@ -910,14 +1148,24 @@ impl DurableCausalCheckpoint416 {
             for relation in Self::rowfree_bag_union_sources765(&spec.query, source_context)
                 .ok_or("unsupported Union input")?
             {
-                if source_context.schema.relation(relation) != head_context.schema.relation(relation)
-                    || original.relations.iter().find(|image| image.relation == relation)
-                        .is_none_or(|image| head.relations.iter().find(|other| other.relation == relation) != Some(image))
+                if source_context.schema.relation(relation)
+                    != head_context.schema.relation(relation)
+                    || original
+                        .relations
+                        .iter()
+                        .find(|image| image.relation == relation)
+                        .is_none_or(|image| {
+                            head.relations
+                                .iter()
+                                .find(|other| other.relation == relation)
+                                != Some(image)
+                        })
                 {
                     return Err("Union native source was not physically preserved");
                 }
             }
-            spec.query.typecheck(head_context, registry)
+            spec.query
+                .typecheck(head_context, registry)
                 .map_err(|_| "Union does not typecheck at head")?;
         }
         let domain = Self::domain416(head);
@@ -936,7 +1184,9 @@ impl DurableCausalCheckpoint416 {
             for event in bytes[80..body_end].chunks_exact_mut(49) {
                 event[24..32].copy_from_slice(&head.revision.raw().to_le_bytes());
             }
-            let result_type = spec.query.typecheck(head_context, registry)
+            let result_type = spec
+                .query
+                .typecheck(head_context, registry)
                 .map_err(|_| "Union head type is invalid")?;
             let query_binding = format!("{:?}", (&spec.query, &result_type));
             let mut integrity = Sha256::new();
@@ -948,10 +1198,10 @@ impl DurableCausalCheckpoint416 {
             integrity.update((query_binding.len() as u64).to_le_bytes());
             integrity.update(query_binding.as_bytes());
             integrity.update((count as u64).to_le_bytes());
-            integrity.update(&bytes[80..bytes.len()-32]);
+            integrity.update(&bytes[80..bytes.len() - 32]);
             let digest: [u8; 32] = integrity.finalize().into();
             let end = bytes.len();
-            bytes[end-32..].copy_from_slice(&digest);
+            bytes[end - 32..].copy_from_slice(&digest);
         }
         rebound.certify_rowfree_bag_union765(head, specs, head_context, registry)?;
         Ok(rebound)
@@ -975,8 +1225,12 @@ impl DurableCausalCheckpoint416 {
     ) -> Result<Self, &'static str> {
         let invalid = "Union native B1 chronology, rows or issuer differ";
         let candidate = self.candidate_rebind_rowfree_bag_union765(
-            source_physical, head_physical, specs,
-            source_revision.semantic_context(), head_revision.semantic_context(), registry,
+            source_physical,
+            head_physical,
+            specs,
+            source_revision.semantic_context(),
+            head_revision.semantic_context(),
+            registry,
         )?;
         if source_revision.id() != self.revision
             || head_revision.id() != candidate.revision
@@ -984,48 +1238,73 @@ impl DurableCausalCheckpoint416 {
             || head_b1.source_revision() != head_revision.id()
             || source_b1.semantic_context() != source_revision.semantic_context()
             || head_b1.semantic_context() != head_revision.semantic_context()
-            || source_b1.certify_physical_image762(source_physical).is_err()
+            || source_b1
+                .certify_physical_image762(source_physical)
+                .is_err()
             || head_b1.certify_physical_image762(head_physical).is_err()
         {
             return Err(invalid);
         }
         for (spec, image) in specs.iter().zip(&self.images) {
-            let relations = Self::rowfree_bag_union_sources765(
-                &spec.query, source_revision.semantic_context(),
-            ).ok_or(invalid)?;
+            let relations =
+                Self::rowfree_bag_union_sources765(&spec.query, source_revision.semantic_context())
+                    .ok_or(invalid)?;
             let mut expected = std::collections::BTreeSet::new();
             for relation in relations {
-                let source_rows = source_revision.state().model.relations
-                    .get_shared(&relation).ok_or(invalid)?;
-                let head_rows = head_revision.state().model.relations
-                    .get_shared(&relation).ok_or(invalid)?;
-                if source_rows != head_rows { return Err(invalid); }
+                let source_rows = source_revision
+                    .state()
+                    .model
+                    .relations
+                    .get_shared(&relation)
+                    .ok_or(invalid)?;
+                let head_rows = head_revision
+                    .state()
+                    .model
+                    .relations
+                    .get_shared(&relation)
+                    .ok_or(invalid)?;
+                if source_rows != head_rows {
+                    return Err(invalid);
+                }
                 let mut first_order = Vec::new();
                 for reader in [source_b1, head_b1] {
                     let mut count = 0usize;
                     let mut order = Vec::new();
-                    reader.visit_occurrences(relation, &mut |handle, row| {
-                        if source_rows.get(count).is_none_or(|value| value.as_slice() != row) {
-                            return Err(crate::runtime::DurabilityError::Protocol {
-                                offset: 0, reason: "Union B1 native row mismatch",
-                            });
-                        }
-                        order.push(handle);
-                        count += 1;
-                        Ok(())
-                    }).map_err(|_| invalid)?;
-                    if count != source_rows.len() { return Err(invalid); }
+                    reader
+                        .visit_occurrences(relation, &mut |handle, row| {
+                            if source_rows
+                                .get(count)
+                                .is_none_or(|value| value.as_slice() != row)
+                            {
+                                return Err(crate::runtime::DurabilityError::Protocol {
+                                    offset: 0,
+                                    reason: "Union B1 native row mismatch",
+                                });
+                            }
+                            order.push(handle);
+                            count += 1;
+                            Ok(())
+                        })
+                        .map_err(|_| invalid)?;
+                    if count != source_rows.len() {
+                        return Err(invalid);
+                    }
                     let mut handle_index = 0usize;
-                    reader.visit_handles(relation, &mut |handle| {
-                        if order.get(handle_index) != Some(&handle) {
-                            return Err(crate::runtime::DurabilityError::Protocol {
-                                offset: 0, reason: "Union B1 separate handle traversal mismatch",
-                            });
-                        }
-                        handle_index += 1;
-                        Ok(())
-                    }).map_err(|_| invalid)?;
-                    if handle_index != count { return Err(invalid); }
+                    reader
+                        .visit_handles(relation, &mut |handle| {
+                            if order.get(handle_index) != Some(&handle) {
+                                return Err(crate::runtime::DurabilityError::Protocol {
+                                    offset: 0,
+                                    reason: "Union B1 separate handle traversal mismatch",
+                                });
+                            }
+                            handle_index += 1;
+                            Ok(())
+                        })
+                        .map_err(|_| invalid)?;
+                    if handle_index != count {
+                        return Err(invalid);
+                    }
                     if first_order.is_empty() {
                         first_order = order;
                     } else if first_order != order {
@@ -1041,13 +1320,17 @@ impl DurableCausalCheckpoint416 {
             for event in image.bytes[80..image.bytes.len() - 32].chunks_exact(49) {
                 let relation = u128::from_le_bytes(event[8..24].try_into().map_err(|_| invalid)?);
                 let slot = usize::try_from(u64::from_le_bytes(
-                    event[32..40].try_into().map_err(|_| invalid)?)).map_err(|_| invalid)?;
+                    event[32..40].try_into().map_err(|_| invalid)?,
+                ))
+                .map_err(|_| invalid)?;
                 let generation = u64::from_le_bytes(event[40..48].try_into().map_err(|_| invalid)?);
                 if !expected.remove(&(relation, slot, generation)) {
                     return Err(invalid);
                 }
             }
-            if !expected.is_empty() { return Err(invalid); }
+            if !expected.is_empty() {
+                return Err(invalid);
+            }
         }
         Ok(candidate)
     }
@@ -1074,14 +1357,18 @@ impl DurableCausalCheckpoint416 {
                 return Err("B1 identity issuer does not match its registered scan");
             }
             let bytes = &image.bytes;
-            let count = u64::from_le_bytes(bytes[72..80].try_into().map_err(|_| "bad image count")?);
+            let count =
+                u64::from_le_bytes(bytes[72..80].try_into().map_err(|_| "bad image count")?);
             let count = usize::try_from(count).map_err(|_| "image count overflow")?;
             if count.checked_mul(49).and_then(|n| n.checked_add(112)) != Some(bytes.len())
-                || u64::from_le_bytes(bytes[32..40].try_into().map_err(|_| "bad next event")?) != count as u64
+                || u64::from_le_bytes(bytes[32..40].try_into().map_err(|_| "bad next event")?)
+                    != count as u64
             {
                 return Err("B1 issuer contains historical payload or missing events");
             }
-            let result_type = spec.query.typecheck(context, registry)
+            let result_type = spec
+                .query
+                .typecheck(context, registry)
                 .map_err(|_| "B1 identity scan does not typecheck under pinned context")?;
             let query_binding = format!("{:?}", (&spec.query, &result_type));
             let mut integrity = Sha256::new();
@@ -1093,17 +1380,21 @@ impl DurableCausalCheckpoint416 {
             integrity.update((query_binding.len() as u64).to_le_bytes());
             integrity.update(query_binding.as_bytes());
             integrity.update((count as u64).to_le_bytes());
-            for (index, event) in bytes[80..bytes.len()-32].chunks_exact(49).enumerate() {
-                if u64::from_le_bytes(event[0..8].try_into().map_err(|_| "bad sequence")?) != index as u64
-                    || u128::from_le_bytes(event[8..24].try_into().map_err(|_| "bad source relation")?) != relation.raw()
-                    || u64::from_le_bytes(event[24..32].try_into().map_err(|_| "bad source epoch")?) != self.revision.raw()
+            for (index, event) in bytes[80..bytes.len() - 32].chunks_exact(49).enumerate() {
+                if u64::from_le_bytes(event[0..8].try_into().map_err(|_| "bad sequence")?)
+                    != index as u64
+                    || u128::from_le_bytes(
+                        event[8..24].try_into().map_err(|_| "bad source relation")?,
+                    ) != relation.raw()
+                    || u64::from_le_bytes(event[24..32].try_into().map_err(|_| "bad source epoch")?)
+                        != self.revision.raw()
                     || event[48] != 0
                 {
                     return Err("B1 identity image has noncurrent or historical events");
                 }
                 integrity.update(event);
             }
-            if &integrity.finalize()[..] != &bytes[bytes.len()-32..] {
+            if &integrity.finalize()[..] != &bytes[bytes.len() - 32..] {
                 return Err("B1 identity causal output integrity mismatch");
             }
         }
@@ -1125,12 +1416,16 @@ impl DurableCausalCheckpoint416 {
         context: &kernel_schema::SemanticContext,
     ) -> Result<(), &'static str> {
         self.validate_typed1177(physical, specs, context)?;
-        let required = specs.iter().filter(|spec| {
-            Self::requires_output_image_for_query416(&spec.query, context)
-        }).collect::<Vec<_>>();
+        let required = specs
+            .iter()
+            .filter(|spec| Self::requires_output_image_for_query416(&spec.query, context))
+            .collect::<Vec<_>>();
         if self.images.len() != required.len()
             || required.iter().any(|spec| {
-                !self.images.iter().any(|image| image.materialization == spec.id)
+                !self
+                    .images
+                    .iter()
+                    .any(|image| image.materialization == spec.id)
             })
         {
             return Err("causal checkpoint has incomplete or extraneous materialization coverage");
@@ -1138,16 +1433,29 @@ impl DurableCausalCheckpoint416 {
         Ok(())
     }
 
-    pub fn validate_typed1177(&self, physical:&DurablePhysicalCheckpointImage, specs:&[DurableMaterializationSpec], context:&kernel_schema::SemanticContext)->Result<(),&'static str>{
-        self.validate416(physical,specs)?;
-        if physical.schema_revision!=context.schema.revision{return Err("causal checkpoint semantic context mismatch");}
+    pub fn validate_typed1177(
+        &self,
+        physical: &DurablePhysicalCheckpointImage,
+        specs: &[DurableMaterializationSpec],
+        context: &kernel_schema::SemanticContext,
+    ) -> Result<(), &'static str> {
+        self.validate416(physical, specs)?;
+        if physical.schema_revision != context.schema.revision {
+            return Err("causal checkpoint semantic context mismatch");
+        }
         for image in &self.images {
             if image.bytes.starts_with(b"CFSF1121") {
-                let spec=specs.iter().find(|spec|spec.id==image.materialization).ok_or("typed Factor Set image has no query")?;
-                Self::certify_set_result1177(&spec.query,context)?;
+                let spec = specs
+                    .iter()
+                    .find(|spec| spec.id == image.materialization)
+                    .ok_or("typed Factor Set image has no query")?;
+                Self::certify_set_result1177(&spec.query, context)?;
             } else if image.is_key_product1136() {
-                let spec=specs.iter().find(|spec|spec.id==image.materialization).ok_or("typed key product image has no query")?;
-                Self::certify_key_product1187(&spec.query,context)?;
+                let spec = specs
+                    .iter()
+                    .find(|spec| spec.id == image.materialization)
+                    .ok_or("typed key product image has no query")?;
+                Self::certify_key_product1187(&spec.query, context)?;
             }
         }
         Ok(())
@@ -1181,7 +1489,10 @@ impl DurableCausalCheckpoint416 {
         hash.update(&bytes);
         hash.update(format!("{query:?}").as_bytes());
         bytes.extend_from_slice(&hash.finalize());
-        Ok(DurableCausalOutputImage416 { materialization, bytes })
+        Ok(DurableCausalOutputImage416 {
+            materialization,
+            bytes,
+        })
     }
 
     /// A retained global Count over an admitted join tree or direct AntiJoin
@@ -1189,10 +1500,12 @@ impl DurableCausalCheckpoint416 {
     /// The importer compares the retained sufficient statistic with this
     /// source-bound certificate after independent native producer admission.
     pub fn issue_global_join_count_image1118(
-        physical: &DurablePhysicalCheckpointImage, materialization: MaterializationId,
-        query: &kernel_query::RelExpr, count: i64,
+        physical: &DurablePhysicalCheckpointImage,
+        materialization: MaterializationId,
+        query: &kernel_query::RelExpr,
+        count: i64,
     ) -> Result<DurableCausalOutputImage416, &'static str> {
-        use kernel_query::{RelExpr, AggregateSpec};
+        use kernel_query::{AggregateSpec, RelExpr};
         fn join_tree(input: &RelExpr) -> bool {
             match input {
                 RelExpr::Scan(_) => true,
@@ -1202,11 +1515,16 @@ impl DurableCausalCheckpoint416 {
         }
         let input_supported = |input: &RelExpr| match input {
             RelExpr::JoinEq { .. } => join_tree(input),
-            RelExpr::AntiJoin { left, right, .. } => matches!((left.as_ref(), right.as_ref()), (RelExpr::Scan(_), RelExpr::Scan(_))),
+            RelExpr::AntiJoin { left, right, .. } => matches!(
+                (left.as_ref(), right.as_ref()),
+                (RelExpr::Scan(_), RelExpr::Scan(_))
+            ),
             _ => false,
         };
-        if count < 0 || !matches!(query, RelExpr::Group { input, group_columns, group_equivalences, aggregate: AggregateSpec::Count { .. } }
-            if group_columns.is_empty() && group_equivalences.is_empty() && input_supported(input)) {
+        if count < 0
+            || !matches!(query, RelExpr::Group { input, group_columns, group_equivalences, aggregate: AggregateSpec::Count { .. } }
+            if group_columns.is_empty() && group_equivalences.is_empty() && input_supported(input))
+        {
             return Err("typed global Count has invalid query or value");
         }
         let mut bytes = Vec::with_capacity(112);
@@ -1221,27 +1539,46 @@ impl DurableCausalCheckpoint416 {
         hash.update(&bytes);
         hash.update(format!("{query:?}").as_bytes());
         bytes.extend_from_slice(&hash.finalize());
-        Ok(DurableCausalOutputImage416 { materialization, bytes })
+        Ok(DurableCausalOutputImage416 {
+            materialization,
+            bytes,
+        })
     }
 
     /// Recovery independently seeds the selected producer and compares this image.
     pub fn issue_factor_set_image1121(
-        physical: &DurablePhysicalCheckpointImage, materialization: MaterializationId,
-        query: &kernel_query::RelExpr, context:&kernel_schema::SemanticContext, digest: [u8; 32],
+        physical: &DurablePhysicalCheckpointImage,
+        materialization: MaterializationId,
+        query: &kernel_query::RelExpr,
+        context: &kernel_schema::SemanticContext,
+        digest: [u8; 32],
     ) -> Result<DurableCausalOutputImage416, &'static str> {
-        if physical.schema_revision!=context.schema.revision{return Err("Factor Set semantic context mismatch");}
-        Self::certify_set_result1177(query,context)?;
-        Self::encode_set_image1177(physical,materialization,query,digest)
+        if physical.schema_revision != context.schema.revision {
+            return Err("Factor Set semantic context mismatch");
+        }
+        Self::certify_set_result1177(query, context)?;
+        Self::encode_set_image1177(physical, materialization, query, digest)
     }
 
-    fn certify_set_result1177(query:&kernel_query::RelExpr,context:&kernel_schema::SemanticContext)->Result<(), &'static str>{
-        if kernel_query::WorkloadSelectedObservationPlan::set_result1177(query,context)!=Some(true)
-            || Self::head_owned_set_source416(query,context).is_some(){return Err("typed Factor Set has invalid result or HEAD owner");}
+    fn certify_set_result1177(
+        query: &kernel_query::RelExpr,
+        context: &kernel_schema::SemanticContext,
+    ) -> Result<(), &'static str> {
+        if kernel_query::WorkloadSelectedObservationPlan::set_result1177(query, context)
+            != Some(true)
+            || Self::head_owned_set_source416(query, context).is_some()
+        {
+            return Err("typed Factor Set has invalid result or HEAD owner");
+        }
         Ok(())
     }
 
-    fn encode_set_image1177(physical:&DurablePhysicalCheckpointImage,materialization:MaterializationId,
-        query:&kernel_query::RelExpr,digest:[u8;32])->Result<DurableCausalOutputImage416,&'static str>{
+    fn encode_set_image1177(
+        physical: &DurablePhysicalCheckpointImage,
+        materialization: MaterializationId,
+        query: &kernel_query::RelExpr,
+        digest: [u8; 32],
+    ) -> Result<DurableCausalOutputImage416, &'static str> {
         let mut bytes = Vec::with_capacity(136);
         bytes.extend_from_slice(b"CFSF1121");
         bytes.extend_from_slice(&materialization.raw().to_le_bytes());
@@ -1254,54 +1591,79 @@ impl DurableCausalCheckpoint416 {
         hash.update(&bytes);
         hash.update(format!("{query:?}").as_bytes());
         bytes.extend_from_slice(&hash.finalize());
-        Ok(DurableCausalOutputImage416 { materialization, bytes })
+        Ok(DurableCausalOutputImage416 {
+            materialization,
+            bytes,
+        })
     }
 
     /// A pristine AntiJoin/Difference B1 baseline has no historical event records.
     /// The runtime must independently prove both pinned source orders and the
     /// absence of retired/event ranges before issuing or admitting this image.
     pub fn issue_pristine_bag_baseline1125(
-        physical: &DurablePhysicalCheckpointImage, materialization: MaterializationId,
-        query: &kernel_query::RelExpr, frontier: u64, order_digest: [u8; 32],
+        physical: &DurablePhysicalCheckpointImage,
+        materialization: MaterializationId,
+        query: &kernel_query::RelExpr,
+        frontier: u64,
+        order_digest: [u8; 32],
     ) -> Result<DurableCausalOutputImage416, &'static str> {
         use kernel_query::RelExpr;
-        let (left,right) = match query {
-            RelExpr::AntiJoin { left,right,.. } | RelExpr::Difference { left,right } => (left,right),
+        let (left, right) = match query {
+            RelExpr::AntiJoin { left, right, .. } | RelExpr::Difference { left, right } => {
+                (left, right)
+            }
             _ => return Err("invalid pristine Bag query"),
         };
-        if !matches!((left.as_ref(),right.as_ref()),(RelExpr::Scan(_),RelExpr::Scan(_))) {
+        if !matches!(
+            (left.as_ref(), right.as_ref()),
+            (RelExpr::Scan(_), RelExpr::Scan(_))
+        ) {
             return Err("pristine Bag baseline requires direct sources");
         }
-        let mut bytes=Vec::with_capacity(136);
+        let mut bytes = Vec::with_capacity(136);
         bytes.extend_from_slice(b"CFBL1125");
         bytes.extend_from_slice(&materialization.raw().to_le_bytes());
         bytes.extend_from_slice(&physical.revision.raw().to_le_bytes());
         bytes.extend_from_slice(&frontier.to_le_bytes());
         bytes.extend_from_slice(&Self::domain416(physical));
         bytes.extend_from_slice(&order_digest);
-        let mut hash=Sha256::new();
+        let mut hash = Sha256::new();
         hash.update(b"CFMD/pristine-bag-baseline/1125/v1");
         hash.update(&bytes);
         hash.update(format!("{query:?}").as_bytes());
         bytes.extend_from_slice(&hash.finalize());
-        Ok(DurableCausalOutputImage416 { materialization, bytes })
+        Ok(DurableCausalOutputImage416 {
+            materialization,
+            bytes,
+        })
     }
 
     /// A single-key Bag product: the runtime certifies leaf provenance,
     /// geometry and historical source authority against the typed query.
     pub fn issue_key_product1187(
-        physical: &DurablePhysicalCheckpointImage, materialization: MaterializationId,
-        query: &kernel_query::RelExpr, context: &kernel_schema::SemanticContext,
-        frontier: u64, payload: &[u8],
+        physical: &DurablePhysicalCheckpointImage,
+        materialization: MaterializationId,
+        query: &kernel_query::RelExpr,
+        context: &kernel_schema::SemanticContext,
+        frontier: u64,
+        payload: &[u8],
     ) -> Result<DurableCausalOutputImage416, &'static str> {
-        if physical.schema_revision!=context.schema.revision{return Err("key product semantic context mismatch");}
-        Self::certify_key_product1187(query,context)?;
-        Self::encode_key_product1187(physical,materialization,query,frontier,payload)
+        if physical.schema_revision != context.schema.revision {
+            return Err("key product semantic context mismatch");
+        }
+        Self::certify_key_product1187(query, context)?;
+        Self::encode_key_product1187(physical, materialization, query, frontier, payload)
     }
 
-    fn certify_key_product1187(query:&kernel_query::RelExpr,context:&kernel_schema::SemanticContext)->Result<(), &'static str>{
-        if kernel_query::WorkloadSelectedObservationPlan::set_result1177(query,context)!=Some(false)
-            || kernel_query::WorkloadSelectedObservationPlan::key_product_plan1127(query,context).is_none(){
+    fn certify_key_product1187(
+        query: &kernel_query::RelExpr,
+        context: &kernel_schema::SemanticContext,
+    ) -> Result<(), &'static str> {
+        if kernel_query::WorkloadSelectedObservationPlan::set_result1177(query, context)
+            != Some(false)
+            || kernel_query::WorkloadSelectedObservationPlan::key_product_plan1127(query, context)
+                .is_none()
+        {
             return Err("typed key product has invalid result or producer");
         }
         Ok(())
@@ -1310,10 +1672,18 @@ impl DurableCausalCheckpoint416 {
     /// Format encoder only. Semantic admission is performed against the pinned
     /// context and the independent runtime reconstruction, not this checksum.
     pub fn encode_key_product1187(
-        physical: &DurablePhysicalCheckpointImage, materialization: MaterializationId,
-        query: &kernel_query::RelExpr, frontier: u64, payload: &[u8],
+        physical: &DurablePhysicalCheckpointImage,
+        materialization: MaterializationId,
+        query: &kernel_query::RelExpr,
+        frontier: u64,
+        payload: &[u8],
     ) -> Result<DurableCausalOutputImage416, &'static str> {
-        if payload.len() < 16 || payload.len().checked_add(104).is_none_or(|size| size > MAX_IMAGE_BYTES) {
+        if payload.len() < 16
+            || payload
+                .len()
+                .checked_add(104)
+                .is_none_or(|size| size > MAX_IMAGE_BYTES)
+        {
             return Err("invalid key product Bag payload");
         }
         let mut bytes = Vec::with_capacity(104 + payload.len());
@@ -1323,12 +1693,15 @@ impl DurableCausalCheckpoint416 {
         bytes.extend_from_slice(&frontier.to_le_bytes());
         bytes.extend_from_slice(&Self::domain416(physical));
         bytes.extend_from_slice(payload);
-        let mut hash=Sha256::new();
+        let mut hash = Sha256::new();
         hash.update(b"CFMD/key-product-bag/1136/v1");
         hash.update(&bytes);
         hash.update(format!("{query:?}").as_bytes());
         bytes.extend_from_slice(&hash.finalize());
-        Ok(DurableCausalOutputImage416 { materialization, bytes })
+        Ok(DurableCausalOutputImage416 {
+            materialization,
+            bytes,
+        })
     }
 
     pub fn validate416(
@@ -1357,7 +1730,8 @@ impl DurableCausalCheckpoint416 {
             if !specs.iter().any(|spec| spec.id == image.materialization) {
                 return Err("causal checkpoint references an unregistered materialization");
             }
-            if image.bytes.len() < 72 || image.bytes.len() > MAX_IMAGE_BYTES
+            if image.bytes.len() < 72
+                || image.bytes.len() > MAX_IMAGE_BYTES
                 || image.bytes[8..24] != image.materialization.raw().to_le_bytes()
                 || image.bytes[24..32] != self.revision.raw().to_le_bytes()
                 || image.bytes[40..72] != domain
@@ -1365,32 +1739,52 @@ impl DurableCausalCheckpoint416 {
                 return Err("causal checkpoint image has invalid source-bound header or domain");
             }
             if &image.bytes[..8] == b"CFGP7991" {
-                let spec = specs.iter().find(|spec| spec.id == image.materialization)
+                let spec = specs
+                    .iter()
+                    .find(|spec| spec.id == image.materialization)
                     .ok_or("typed Γ image has no registered query")?;
-                if image.bytes.len() != 145 || image.bytes[32..40] != [0; 8]
-                    || image.bytes[112] > 1
+                if image.bytes.len() != 145 || image.bytes[32..40] != [0; 8] || image.bytes[112] > 1
                 {
                     return Err("typed Γ image has invalid version, kind or length");
                 }
                 let matching_kind = match (&spec.query, image.bytes[112]) {
                     (kernel_query::RelExpr::AntiJoin { .. }, 1) => true,
-                    (kernel_query::RelExpr::Group { input, aggregate: kernel_query::AggregateSpec::Count { .. }, .. }, 0)
-                        if matches!(input.as_ref(), kernel_query::RelExpr::JoinEq { .. }) => true,
+                    (
+                        kernel_query::RelExpr::Group {
+                            input,
+                            aggregate: kernel_query::AggregateSpec::Count { .. },
+                            ..
+                        },
+                        0,
+                    ) if matches!(input.as_ref(), kernel_query::RelExpr::JoinEq { .. }) => true,
                     _ => false,
                 };
                 if !matching_kind {
                     return Err("typed Γ output does not correspond to an Anti/Group query");
                 }
-                let peer = u128::from_le_bytes(image.bytes[72..88].try_into()
-                    .map_err(|_| "typed Γ peer truncated")?);
-                let anti = u64::from_le_bytes(image.bytes[88..96].try_into()
-                    .map_err(|_| "typed Γ anti truncated")?);
-                let gamma = u128::from_le_bytes(image.bytes[96..112].try_into()
-                    .map_err(|_| "typed Γ count truncated")?);
+                let peer = u128::from_le_bytes(
+                    image.bytes[72..88]
+                        .try_into()
+                        .map_err(|_| "typed Γ peer truncated")?,
+                );
+                let anti = u64::from_le_bytes(
+                    image.bytes[88..96]
+                        .try_into()
+                        .map_err(|_| "typed Γ anti truncated")?,
+                );
+                let gamma = u128::from_le_bytes(
+                    image.bytes[96..112]
+                        .try_into()
+                        .map_err(|_| "typed Γ count truncated")?,
+                );
                 let expected = Self::issue_gamma_pair_image799(
-                    physical, image.materialization, &spec.query,
-                    MaterializationId::new(peer), image.bytes[112] == 1,
-                    usize::try_from(anti).map_err(|_| "typed Γ count overflows usize")?, gamma,
+                    physical,
+                    image.materialization,
+                    &spec.query,
+                    MaterializationId::new(peer),
+                    image.bytes[112] == 1,
+                    usize::try_from(anti).map_err(|_| "typed Γ count overflows usize")?,
+                    gamma,
                 )?;
                 if expected.bytes != image.bytes {
                     return Err("typed Γ image checksum or query binding invalid");
@@ -1398,45 +1792,97 @@ impl DurableCausalCheckpoint416 {
                 continue;
             }
             if &image.bytes[..8] == b"CFGC1118" {
-                let spec = specs.iter().find(|spec| spec.id == image.materialization)
+                let spec = specs
+                    .iter()
+                    .find(|spec| spec.id == image.materialization)
                     .ok_or("typed Count image has no registered query")?;
                 if image.bytes.len() != 112 || image.bytes[32..40] != [0; 8] {
                     return Err("typed Count image has invalid version or length");
                 }
-                let count = i64::from_le_bytes(image.bytes[72..80].try_into().map_err(|_| "typed Count truncated")?);
-                if Self::issue_global_join_count_image1118(physical, image.materialization, &spec.query, count)? != *image {
+                let count = i64::from_le_bytes(
+                    image.bytes[72..80]
+                        .try_into()
+                        .map_err(|_| "typed Count truncated")?,
+                );
+                if Self::issue_global_join_count_image1118(
+                    physical,
+                    image.materialization,
+                    &spec.query,
+                    count,
+                )? != *image
+                {
                     return Err("typed Count image checksum or query binding invalid");
                 }
                 continue;
             }
             if &image.bytes[..8] == b"CFSF1121" {
-                let spec = specs.iter().find(|spec| spec.id == image.materialization)
+                let spec = specs
+                    .iter()
+                    .find(|spec| spec.id == image.materialization)
                     .ok_or("typed Factor Set image has no registered query")?;
                 if image.bytes.len() != 136 || image.bytes[32..40] != [0; 8] {
                     return Err("typed Factor Set image has invalid length or version");
                 }
-                let digest = image.bytes[72..104].try_into().map_err(|_| "typed Factor Set digest truncated")?;
-                if Self::encode_set_image1177(physical, image.materialization, &spec.query, digest)? != *image {
+                let digest = image.bytes[72..104]
+                    .try_into()
+                    .map_err(|_| "typed Factor Set digest truncated")?;
+                if Self::encode_set_image1177(physical, image.materialization, &spec.query, digest)?
+                    != *image
+                {
                     return Err("typed Factor Set checksum or query binding invalid");
                 }
                 continue;
             }
             if &image.bytes[..8] == b"CFBL1125" {
-                let spec=specs.iter().find(|spec|spec.id==image.materialization).ok_or("pristine Bag has no query")?;
-                if image.bytes.len()!=136 { return Err("pristine Bag length invalid"); }
-                let frontier=u64::from_le_bytes(image.bytes[32..40].try_into().map_err(|_| "pristine Bag frontier truncated")?);
-                let digest=image.bytes[72..104].try_into().map_err(|_| "pristine Bag order truncated")?;
-                if Self::issue_pristine_bag_baseline1125(physical,image.materialization,&spec.query,frontier,digest)? != *image {
+                let spec = specs
+                    .iter()
+                    .find(|spec| spec.id == image.materialization)
+                    .ok_or("pristine Bag has no query")?;
+                if image.bytes.len() != 136 {
+                    return Err("pristine Bag length invalid");
+                }
+                let frontier = u64::from_le_bytes(
+                    image.bytes[32..40]
+                        .try_into()
+                        .map_err(|_| "pristine Bag frontier truncated")?,
+                );
+                let digest = image.bytes[72..104]
+                    .try_into()
+                    .map_err(|_| "pristine Bag order truncated")?;
+                if Self::issue_pristine_bag_baseline1125(
+                    physical,
+                    image.materialization,
+                    &spec.query,
+                    frontier,
+                    digest,
+                )? != *image
+                {
                     return Err("pristine Bag checksum or query binding invalid");
                 }
                 continue;
             }
             if image.is_key_product1136() {
-                let spec=specs.iter().find(|spec| spec.id==image.materialization).ok_or("direct Join Bag has no query")?;
-                if image.bytes.len()<120 { return Err("direct Join Bag length invalid"); }
-                let frontier=u64::from_le_bytes(image.bytes[32..40].try_into().map_err(|_| "direct Join Bag frontier truncated")?);
-                let payload=&image.bytes[72..image.bytes.len()-32];
-                if Self::encode_key_product1187(physical,image.materialization,&spec.query,frontier,payload)? != *image {
+                let spec = specs
+                    .iter()
+                    .find(|spec| spec.id == image.materialization)
+                    .ok_or("direct Join Bag has no query")?;
+                if image.bytes.len() < 120 {
+                    return Err("direct Join Bag length invalid");
+                }
+                let frontier = u64::from_le_bytes(
+                    image.bytes[32..40]
+                        .try_into()
+                        .map_err(|_| "direct Join Bag frontier truncated")?,
+                );
+                let payload = &image.bytes[72..image.bytes.len() - 32];
+                if Self::encode_key_product1187(
+                    physical,
+                    image.materialization,
+                    &spec.query,
+                    frontier,
+                    payload,
+                )? != *image
+                {
                     return Err("direct Join Bag checksum or query binding invalid");
                 }
                 continue;
@@ -1450,9 +1896,13 @@ impl DurableCausalCheckpoint416 {
                 let peer_id = MaterializationId::new(u128::from_le_bytes(
                     image.bytes[72..88].try_into().map_err(|_| "bad Γ peer")?,
                 ));
-                let peer = self.images.iter().find(|other| other.materialization == peer_id)
+                let peer = self
+                    .images
+                    .iter()
+                    .find(|other| other.materialization == peer_id)
                     .ok_or("typed Γ image has no reciprocal peer")?;
-                if peer_id == image.materialization || !peer.bytes.starts_with(b"CFGP7991")
+                if peer_id == image.materialization
+                    || !peer.bytes.starts_with(b"CFGP7991")
                     || peer.bytes[72..88] != image.materialization.raw().to_le_bytes()
                     || peer.bytes[88..112] != image.bytes[88..112]
                     || peer.bytes[112] == image.bytes[112]

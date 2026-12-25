@@ -1,6 +1,6 @@
 mod codec;
 mod session;
-pub(crate) use codec::{encode_retained_transport1017, decode_retained_transport1017};
+pub(crate) use codec::{decode_retained_transport1017, encode_retained_transport1017};
 
 pub use codec::{
     compare_replication_anti_entropy, decode_signed_replication_transport_frame,

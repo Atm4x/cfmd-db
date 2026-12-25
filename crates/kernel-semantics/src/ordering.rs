@@ -1,16 +1,19 @@
 use std::cmp::Ordering as CmpOrdering;
 use std::collections::{BTreeMap, BTreeSet};
 
-use kernel_model::{Value, PayloadBox, PayloadText, PayloadVec};
+use kernel_model::{PayloadBox, PayloadText, PayloadVec, Value};
 use kernel_schema::{
     ModuleDigest, SemanticContext, StructuralEquivalenceDef, StructuralOrderingDef,
 };
 use kernel_types::SemanticId;
 
-use crate::canonical_key::{FiniteMeasure,FiniteMeasureEntry,CanonicalCompareEvent1274,MeasuredCanonicalOrd1274,measured_sequence_cmp1274,measure_text_cmp1293};
-use crate::equivalence::{CanonicalEquivalenceTraversal1150,CanonicalVisit1261};
+use crate::canonical_key::{
+    CanonicalCompareEvent1274, FiniteMeasure, FiniteMeasureEntry, MeasuredCanonicalOrd1274,
+    measure_text_cmp1293, measured_sequence_cmp1274,
+};
 use crate::contracts::OrderingCompatibilitySpec;
 use crate::equivalence::EquivalenceDomain;
+use crate::equivalence::{CanonicalEquivalenceTraversal1150, CanonicalVisit1261};
 use crate::error::SemanticError;
 use crate::module_digest::typed_entity_digest;
 use crate::registry::SemanticRegistry;
@@ -74,66 +77,138 @@ pub struct CanonicalOrderMapAtom {
     pub value: CanonicalOrderKey,
 }
 
-impl CanonicalOrderKey{
+impl CanonicalOrderKey {
     /// Source-side extent for one typed comparison. This reads shape and
     /// lengths only; peer bytes are admitted by the comparison callback.
-    pub fn comparison_shape1336(&self)->Option<(usize,usize)>{
+    pub fn comparison_shape1336(&self) -> Option<(usize, usize)> {
         use CanonicalOrderKey::*;
-        let combine=|(a,b):(usize,usize),(c,d):(usize,usize)|Some((a.checked_add(c)?,b.checked_add(d)?));
-        let base=(1,0);
-        match self{
-            TextBinary(x)|TextAsciiCaseInsensitive(x)=>Some((1,x.len())),
-            TextAsciiCaseInsensitiveThenBinary(a,b)=>Some((1,a.len().checked_add(b.len())?)),
-            Product(values)|Seq(values)=>values.iter().try_fold(base,|sum,key|combine(sum,key.comparison_shape1336()?)),
-            Option{value:Some(key),..}|Variant{value:key,..}=>combine(base,key.comparison_shape1336()?),
-            Set(values)=>values.iter().try_fold(base,|sum,entry|combine(combine(sum,(1,0))?,entry.atom.comparison_shape1336()?)),
-            Bag(values)=>values.iter().try_fold(base,|sum,entry|combine(combine(sum,(2,0))?,entry.atom.value.comparison_shape1336()?)),
-            Map(values)=>values.iter().try_fold(base,|sum,entry|
-                combine(combine(combine(sum,(2,0))?,entry.atom.key.comparison_shape1336()?)?,entry.atom.value.comparison_shape1336()?)),
-            _=>Some(base),
+        let combine = |(a, b): (usize, usize), (c, d): (usize, usize)| {
+            Some((a.checked_add(c)?, b.checked_add(d)?))
+        };
+        let base = (1, 0);
+        match self {
+            TextBinary(x) | TextAsciiCaseInsensitive(x) => Some((1, x.len())),
+            TextAsciiCaseInsensitiveThenBinary(a, b) => Some((1, a.len().checked_add(b.len())?)),
+            Product(values) | Seq(values) => values
+                .iter()
+                .try_fold(base, |sum, key| combine(sum, key.comparison_shape1336()?)),
+            Option {
+                value: Some(key), ..
+            }
+            | Variant { value: key, .. } => combine(base, key.comparison_shape1336()?),
+            Set(values) => values.iter().try_fold(base, |sum, entry| {
+                combine(combine(sum, (1, 0))?, entry.atom.comparison_shape1336()?)
+            }),
+            Bag(values) => values.iter().try_fold(base, |sum, entry| {
+                combine(
+                    combine(sum, (2, 0))?,
+                    entry.atom.value.comparison_shape1336()?,
+                )
+            }),
+            Map(values) => values.iter().try_fold(base, |sum, entry| {
+                combine(
+                    combine(
+                        combine(sum, (2, 0))?,
+                        entry.atom.key.comparison_shape1336()?,
+                    )?,
+                    entry.atom.value.comparison_shape1336()?,
+                )
+            }),
+            _ => Some(base),
         }
     }
-    pub fn try_compare_typed1310<E>(&self,right:&Self,meter:&mut impl FnMut(CanonicalCompareEvent1274)->Result<(),E>)
-        ->Result<CmpOrdering,E>{self.try_cmp1274(right,meter)}
+    pub fn try_compare_typed1310<E>(
+        &self,
+        right: &Self,
+        meter: &mut impl FnMut(CanonicalCompareEvent1274) -> Result<(), E>,
+    ) -> Result<CmpOrdering, E> {
+        self.try_cmp1274(right, meter)
+    }
 }
-impl MeasuredCanonicalOrd1274 for CanonicalOrderKey{
-    fn try_cmp1274<E>(&self,right:&Self,meter:&mut impl FnMut(CanonicalCompareEvent1274)->Result<(),E>)->Result<CmpOrdering,E>{
+impl MeasuredCanonicalOrd1274 for CanonicalOrderKey {
+    fn try_cmp1274<E>(
+        &self,
+        right: &Self,
+        meter: &mut impl FnMut(CanonicalCompareEvent1274) -> Result<(), E>,
+    ) -> Result<CmpOrdering, E> {
         use CanonicalOrderKey::*;
         meter(CanonicalCompareEvent1274::Atom)?;
-        match(self,right){
-            (TextBinary(a),TextBinary(b))|(TextAsciiCaseInsensitive(a),TextAsciiCaseInsensitive(b))=>
-                measure_text_cmp1293(a.as_str(),b.as_str(),meter),
-            (TextAsciiCaseInsensitiveThenBinary(a,x),TextAsciiCaseInsensitiveThenBinary(b,y))=>{
-                let class=measure_text_cmp1293(a.as_str(),b.as_str(),meter)?;
-                if class.is_eq(){measure_text_cmp1293(x.as_str(),y.as_str(),meter)}else{Ok(class)}
-            },
-            (Product(a),Product(b))|(Seq(a),Seq(b))=>measured_sequence_cmp1274(a,b,meter,Self::try_cmp1274),
-            (Option{rank:a,value:x},Option{rank:b,value:y})=>{
-                let rank=a.cmp(b);
-                if rank.is_ne(){return Ok(rank);}
-                match(x,y){(Some(x),Some(y))=>x.try_cmp1274(y,meter),_=>Ok(x.is_some().cmp(&y.is_some()))}
-            },
-            (Variant{rank:a,value:x},Variant{rank:b,value:y})=>{
-                let rank=a.cmp(b);if rank.is_ne(){Ok(rank)}else{x.try_cmp1274(y,meter)}
-            },
-            (Set(a),Set(b))=>measured_sequence_cmp1274(a,b,meter,FiniteMeasureEntry::try_cmp1274),
-            (Bag(a),Bag(b))=>measured_sequence_cmp1274(a,b,meter,FiniteMeasureEntry::try_cmp1274),
-            (Map(a),Map(b))=>measured_sequence_cmp1274(a,b,meter,FiniteMeasureEntry::try_cmp1274),
-            _=>Ok(self.cmp(right)),
+        match (self, right) {
+            (TextBinary(a), TextBinary(b))
+            | (TextAsciiCaseInsensitive(a), TextAsciiCaseInsensitive(b)) => {
+                measure_text_cmp1293(a.as_str(), b.as_str(), meter)
+            }
+            (
+                TextAsciiCaseInsensitiveThenBinary(a, x),
+                TextAsciiCaseInsensitiveThenBinary(b, y),
+            ) => {
+                let class = measure_text_cmp1293(a.as_str(), b.as_str(), meter)?;
+                if class.is_eq() {
+                    measure_text_cmp1293(x.as_str(), y.as_str(), meter)
+                } else {
+                    Ok(class)
+                }
+            }
+            (Product(a), Product(b)) | (Seq(a), Seq(b)) => {
+                measured_sequence_cmp1274(a, b, meter, Self::try_cmp1274)
+            }
+            (Option { rank: a, value: x }, Option { rank: b, value: y }) => {
+                let rank = a.cmp(b);
+                if rank.is_ne() {
+                    return Ok(rank);
+                }
+                match (x, y) {
+                    (Some(x), Some(y)) => x.try_cmp1274(y, meter),
+                    _ => Ok(x.is_some().cmp(&y.is_some())),
+                }
+            }
+            (Variant { rank: a, value: x }, Variant { rank: b, value: y }) => {
+                let rank = a.cmp(b);
+                if rank.is_ne() {
+                    Ok(rank)
+                } else {
+                    x.try_cmp1274(y, meter)
+                }
+            }
+            (Set(a), Set(b)) => {
+                measured_sequence_cmp1274(a, b, meter, FiniteMeasureEntry::try_cmp1274)
+            }
+            (Bag(a), Bag(b)) => {
+                measured_sequence_cmp1274(a, b, meter, FiniteMeasureEntry::try_cmp1274)
+            }
+            (Map(a), Map(b)) => {
+                measured_sequence_cmp1274(a, b, meter, FiniteMeasureEntry::try_cmp1274)
+            }
+            _ => Ok(self.cmp(right)),
         }
     }
 }
-impl MeasuredCanonicalOrd1274 for CanonicalOrderBagAtom{
-    fn try_cmp1274<E>(&self,right:&Self,meter:&mut impl FnMut(CanonicalCompareEvent1274)->Result<(),E>)->Result<CmpOrdering,E>{
+impl MeasuredCanonicalOrd1274 for CanonicalOrderBagAtom {
+    fn try_cmp1274<E>(
+        &self,
+        right: &Self,
+        meter: &mut impl FnMut(CanonicalCompareEvent1274) -> Result<(), E>,
+    ) -> Result<CmpOrdering, E> {
         meter(CanonicalCompareEvent1274::Atom)?;
-        Ok(self.value.try_cmp1274(&right.value,meter)?.then_with(||self.stored_count.cmp(&right.stored_count)))
+        Ok(self
+            .value
+            .try_cmp1274(&right.value, meter)?
+            .then_with(|| self.stored_count.cmp(&right.stored_count)))
     }
 }
-impl MeasuredCanonicalOrd1274 for CanonicalOrderMapAtom{
-    fn try_cmp1274<E>(&self,right:&Self,meter:&mut impl FnMut(CanonicalCompareEvent1274)->Result<(),E>)->Result<CmpOrdering,E>{
+impl MeasuredCanonicalOrd1274 for CanonicalOrderMapAtom {
+    fn try_cmp1274<E>(
+        &self,
+        right: &Self,
+        meter: &mut impl FnMut(CanonicalCompareEvent1274) -> Result<(), E>,
+    ) -> Result<CmpOrdering, E> {
         meter(CanonicalCompareEvent1274::Atom)?;
-        let key=self.key.try_cmp1274(&right.key,meter)?;
-        if key.is_eq(){self.value.try_cmp1274(&right.value,meter)}else{Ok(key)}
+        let key = self.key.try_cmp1274(&right.key, meter)?;
+        if key.is_eq() {
+            self.value.try_cmp1274(&right.value, meter)
+        } else {
+            Ok(key)
+        }
     }
 }
 
@@ -144,19 +219,39 @@ pub struct ResolvedPrimitiveOrdering {
     contract: OrderingModule,
 }
 
-fn compare_text_ordering1288<E>(contract:OrderingModule,left:&str,right:&str,mut admit:impl FnMut(usize)->Result<(),E>)
-    ->Result<Option<CmpOrdering>,E>{
-    use OrderingModule::{TextAsciiCaseInsensitive,TextAsciiCaseInsensitiveThenBinary,TextBinary};
-    if !matches!(contract,TextBinary|TextAsciiCaseInsensitive|TextAsciiCaseInsensitiveThenBinary){return Ok(None);}
-    if std::ptr::eq(left,right){return Ok(Some(CmpOrdering::Equal));}
-    let bytes=left.len().min(right.len()).saturating_mul(2);
+fn compare_text_ordering1288<E>(
+    contract: OrderingModule,
+    left: &str,
+    right: &str,
+    mut admit: impl FnMut(usize) -> Result<(), E>,
+) -> Result<Option<CmpOrdering>, E> {
+    use OrderingModule::{
+        TextAsciiCaseInsensitive, TextAsciiCaseInsensitiveThenBinary, TextBinary,
+    };
+    if !matches!(
+        contract,
+        TextBinary | TextAsciiCaseInsensitive | TextAsciiCaseInsensitiveThenBinary
+    ) {
+        return Ok(None);
+    }
+    if std::ptr::eq(left, right) {
+        return Ok(Some(CmpOrdering::Equal));
+    }
+    let bytes = left.len().min(right.len()).saturating_mul(2);
     admit(bytes)?;
-    if contract==TextBinary{return Ok(Some(left.cmp(right)));}
-    let folded=left.bytes().map(|b|b.to_ascii_lowercase()).cmp(right.bytes().map(|b|b.to_ascii_lowercase()));
-    if contract==TextAsciiCaseInsensitiveThenBinary&&folded.is_eq(){
+    if contract == TextBinary {
+        return Ok(Some(left.cmp(right)));
+    }
+    let folded = left
+        .bytes()
+        .map(|b| b.to_ascii_lowercase())
+        .cmp(right.bytes().map(|b| b.to_ascii_lowercase()));
+    if contract == TextAsciiCaseInsensitiveThenBinary && folded.is_eq() {
         admit(bytes)?;
         Ok(Some(left.cmp(right)))
-    }else{Ok(Some(folded))}
+    } else {
+        Ok(Some(folded))
+    }
 }
 
 impl ResolvedPrimitiveOrdering {
@@ -183,11 +278,17 @@ impl ResolvedPrimitiveOrdering {
     }
 
     #[must_use]
-    pub const fn contract(&self) -> OrderingModule { self.contract }
+    pub const fn contract(&self) -> OrderingModule {
+        self.contract
+    }
 
-    pub fn compare_borrowed_text1288<E>(&self,left:&str,right:&str,admit:impl FnMut(usize)->Result<(),E>)
-        ->Result<Option<CmpOrdering>,E>{
-        compare_text_ordering1288(self.contract,left,right,admit)
+    pub fn compare_borrowed_text1288<E>(
+        &self,
+        left: &str,
+        right: &str,
+        admit: impl FnMut(usize) -> Result<(), E>,
+    ) -> Result<Option<CmpOrdering>, E> {
+        compare_text_ordering1288(self.contract, left, right, admit)
     }
 
     pub fn compare(&self, left: &Value, right: &Value) -> Result<CmpOrdering, SemanticError> {
@@ -324,14 +425,12 @@ impl CompiledOrdering {
                 if fields.len() != values.len() {
                     return Err(SemanticError::TypeMismatch(node.ordering));
                 }
-                PayloadVec::try_from_iter(fields
-                    .iter()
-                    .map(|(field, child)| {
-                        let value = values
-                            .get(field)
-                            .ok_or(SemanticError::TypeMismatch(node.ordering))?;
-                        self.canonical_key_at(*child, value)
-                    }))
+                PayloadVec::try_from_iter(fields.iter().map(|(field, child)| {
+                    let value = values
+                        .get(field)
+                        .ok_or(SemanticError::TypeMismatch(node.ordering))?;
+                    self.canonical_key_at(*child, value)
+                }))
                 .map(CanonicalOrderKey::Product)
             }
             (CompiledOrderingKind::Option { inner, none_first }, Value::Option(value)) => {
@@ -356,37 +455,40 @@ impl CompiledOrdering {
                     value: PayloadBox::new(self.canonical_key_at(child, value)?),
                 })
             }
-            (CompiledOrderingKind::Seq { element }, Value::Seq(values)) => PayloadVec::try_from_iter(values
-                .iter()
-                .map(|value| self.canonical_key_at(*element, value)))
-                .map(CanonicalOrderKey::Seq),
+            (CompiledOrderingKind::Seq { element }, Value::Seq(values)) => {
+                PayloadVec::try_from_iter(
+                    values
+                        .iter()
+                        .map(|value| self.canonical_key_at(*element, value)),
+                )
+                .map(CanonicalOrderKey::Seq)
+            }
             (CompiledOrderingKind::Set { element }, Value::Set { elements, .. }) => {
                 let atoms = elements
                     .iter()
                     .map(|value| self.canonical_key_at(*element, value));
-                crate::canonical_key::try_finite_measure_from_atoms(atoms).map(CanonicalOrderKey::Set)
+                crate::canonical_key::try_finite_measure_from_atoms(atoms)
+                    .map(CanonicalOrderKey::Set)
             }
             (CompiledOrderingKind::Bag { element }, Value::Bag { entries, .. }) => {
-                let atoms = entries
-                    .iter()
-                    .map(|(value, stored_count)| {
-                        Ok(CanonicalOrderBagAtom {
-                            value: self.canonical_key_at(*element, value)?,
-                            stored_count: *stored_count,
-                        })
-                    });
-                crate::canonical_key::try_finite_measure_from_atoms(atoms).map(CanonicalOrderKey::Bag)
+                let atoms = entries.iter().map(|(value, stored_count)| {
+                    Ok(CanonicalOrderBagAtom {
+                        value: self.canonical_key_at(*element, value)?,
+                        stored_count: *stored_count,
+                    })
+                });
+                crate::canonical_key::try_finite_measure_from_atoms(atoms)
+                    .map(CanonicalOrderKey::Bag)
             }
             (CompiledOrderingKind::Map { key, value }, Value::Map { entries, .. }) => {
-                let atoms = entries
-                    .iter()
-                    .map(|(entry_key, entry_value)| {
-                        Ok(CanonicalOrderMapAtom {
-                            key: self.canonical_key_at(*key, entry_key)?,
-                            value: self.canonical_key_at(*value, entry_value)?,
-                        })
-                    });
-                crate::canonical_key::try_finite_measure_from_atoms(atoms).map(CanonicalOrderKey::Map)
+                let atoms = entries.iter().map(|(entry_key, entry_value)| {
+                    Ok(CanonicalOrderMapAtom {
+                        key: self.canonical_key_at(*key, entry_key)?,
+                        value: self.canonical_key_at(*value, entry_value)?,
+                    })
+                });
+                crate::canonical_key::try_finite_measure_from_atoms(atoms)
+                    .map(CanonicalOrderKey::Map)
             }
             _ => Err(SemanticError::TypeMismatch(node.ordering)),
         }
@@ -492,8 +594,17 @@ impl OrderingModule {
             (Self::F64Total, Value::F64Bits(left), Value::F64Bits(right)) => {
                 Ok(f64::from_bits(*left).total_cmp(&f64::from_bits(*right)))
             }
-            (Self::TextBinary|Self::TextAsciiCaseInsensitive|Self::TextAsciiCaseInsensitiveThenBinary,Value::Text(left),Value::Text(right))=>
-                Ok(compare_text_ordering1288(self,left,right,|_|Ok::<(),std::convert::Infallible>(())).unwrap().unwrap()),
+            (
+                Self::TextBinary
+                | Self::TextAsciiCaseInsensitive
+                | Self::TextAsciiCaseInsensitiveThenBinary,
+                Value::Text(left),
+                Value::Text(right),
+            ) => Ok(compare_text_ordering1288(self, left, right, |_| {
+                Ok::<(), std::convert::Infallible>(())
+            })
+            .unwrap()
+            .unwrap()),
             (
                 Self::LiveEntityIdAscending(expected),
                 Value::LiveEntityRef {
@@ -786,93 +897,156 @@ impl SemanticRegistry {
         ordering: SemanticId,
         value: &Value,
     ) -> Result<CanonicalOrderClassKey, SemanticError> {
-        self.canonical_order_key_inner1293::<false>(context,ordering,value,&mut CanonicalEquivalenceTraversal1150::default(),&crate::canonical_key::CanonicalPayloadAuthority1304::ordinary())
+        self.canonical_order_key_inner1293::<false>(
+            context,
+            ordering,
+            value,
+            &mut CanonicalEquivalenceTraversal1150::default(),
+            &crate::canonical_key::CanonicalPayloadAuthority1304::ordinary(),
+        )
     }
 
     /// Same constructor and canonical representation, with a source-shaped
     /// dispatch and finite-measure comparator envelope before each visit.
-    pub fn canonical_order_key_typed1293(&self,context:&SemanticContext,ordering:SemanticId,value:&Value,limit:usize)
-        ->Result<(CanonicalOrderKey,CanonicalEquivalenceTraversal1150),SemanticError>{
-        self.canonical_order_key_typed_authority1305(context,ordering,value,limit,&crate::canonical_key::CanonicalPayloadAuthority1304::ordinary())
+    pub fn canonical_order_key_typed1293(
+        &self,
+        context: &SemanticContext,
+        ordering: SemanticId,
+        value: &Value,
+        limit: usize,
+    ) -> Result<(CanonicalOrderKey, CanonicalEquivalenceTraversal1150), SemanticError> {
+        self.canonical_order_key_typed_authority1305(
+            context,
+            ordering,
+            value,
+            limit,
+            &crate::canonical_key::CanonicalPayloadAuthority1304::ordinary(),
+        )
     }
-    pub fn canonical_order_key_typed_observed1305(&self,context:&SemanticContext,ordering:SemanticId,value:&Value,limit:usize,
-        observer:std::sync::Arc<dyn cfmd_allocator::PayloadLifetimeObserver1301>,
-        mut admit:impl FnMut(usize,usize)->Result<(),SemanticError>,
-    )->Result<(CanonicalOrderKey,CanonicalEquivalenceTraversal1150),SemanticError>{
-        let payload=crate::canonical_key::CanonicalPayloadAuthority1304::observed(observer,&mut admit);
-        self.canonical_order_key_typed_authority1305(context,ordering,value,limit,&payload)
+    pub fn canonical_order_key_typed_observed1305(
+        &self,
+        context: &SemanticContext,
+        ordering: SemanticId,
+        value: &Value,
+        limit: usize,
+        observer: std::sync::Arc<dyn cfmd_allocator::PayloadLifetimeObserver1301>,
+        mut admit: impl FnMut(usize, usize) -> Result<(), SemanticError>,
+    ) -> Result<(CanonicalOrderKey, CanonicalEquivalenceTraversal1150), SemanticError> {
+        let payload =
+            crate::canonical_key::CanonicalPayloadAuthority1304::observed(observer, &mut admit);
+        self.canonical_order_key_typed_authority1305(context, ordering, value, limit, &payload)
     }
-    pub fn canonical_order_key_cold_metered1429(&self,context:&SemanticContext,ordering:SemanticId,
-        value:&Value,limit:usize,atoms:usize,bytes:usize,mut admit:impl FnMut(usize,usize)->Result<(),SemanticError>,
-    )->Result<(CanonicalOrderKey,CanonicalEquivalenceTraversal1150),SemanticError>{
-        let payload=crate::canonical_key::CanonicalPayloadAuthority1304::measured(&mut admit);
-        let mut work=CanonicalEquivalenceTraversal1150::bounded_typed1293(limit,atoms,bytes);
-        let key=self.canonical_order_key_inner1293::<true>(context,ordering,value,&mut work,&payload)?;
-        Ok((key,work))
+    pub fn canonical_order_key_cold_metered1429(
+        &self,
+        context: &SemanticContext,
+        ordering: SemanticId,
+        value: &Value,
+        limit: usize,
+        atoms: usize,
+        bytes: usize,
+        mut admit: impl FnMut(usize, usize) -> Result<(), SemanticError>,
+    ) -> Result<(CanonicalOrderKey, CanonicalEquivalenceTraversal1150), SemanticError> {
+        let payload = crate::canonical_key::CanonicalPayloadAuthority1304::measured(&mut admit);
+        let mut work = CanonicalEquivalenceTraversal1150::bounded_typed1293(limit, atoms, bytes);
+        let key = self
+            .canonical_order_key_inner1293::<true>(context, ordering, value, &mut work, &payload)?;
+        Ok((key, work))
     }
 
-    fn canonical_order_key_typed_authority1305(&self,context:&SemanticContext,ordering:SemanticId,value:&Value,limit:usize,
-        payload:&crate::canonical_key::CanonicalPayloadAuthority1304<'_>,
-    )->Result<(CanonicalOrderKey,CanonicalEquivalenceTraversal1150),SemanticError>{
-        let shape=crate::semantic_value_work_estimate(value);
-        let budget=||SemanticError::CanonicalWorkBudgetExceeded1261;
-        let atoms=shape.value_nodes.checked_mul(3).and_then(|n|n.checked_mul(limit)).ok_or_else(budget)?;
-        let bytes=shape.payload_bytes.checked_mul(4).and_then(|n|n.checked_mul(limit)).ok_or_else(budget)?;
-        let mut work=CanonicalEquivalenceTraversal1150::bounded_typed1293(limit,atoms,bytes);
-        let key=self.canonical_order_key_inner1293::<true>(context,ordering,value,&mut work,payload)?;
-        Ok((key,work))
+    fn canonical_order_key_typed_authority1305(
+        &self,
+        context: &SemanticContext,
+        ordering: SemanticId,
+        value: &Value,
+        limit: usize,
+        payload: &crate::canonical_key::CanonicalPayloadAuthority1304<'_>,
+    ) -> Result<(CanonicalOrderKey, CanonicalEquivalenceTraversal1150), SemanticError> {
+        let shape = crate::semantic_value_work_estimate(value);
+        let budget = || SemanticError::CanonicalWorkBudgetExceeded1261;
+        let atoms = shape
+            .value_nodes
+            .checked_mul(3)
+            .and_then(|n| n.checked_mul(limit))
+            .ok_or_else(budget)?;
+        let bytes = shape
+            .payload_bytes
+            .checked_mul(4)
+            .and_then(|n| n.checked_mul(limit))
+            .ok_or_else(budget)?;
+        let mut work = CanonicalEquivalenceTraversal1150::bounded_typed1293(limit, atoms, bytes);
+        let key = self
+            .canonical_order_key_inner1293::<true>(context, ordering, value, &mut work, payload)?;
+        Ok((key, work))
     }
 
-    fn canonical_order_key_inner1293<const METERED:bool>(
-        &self,context:&SemanticContext,ordering:SemanticId,value:&Value,work:&mut CanonicalEquivalenceTraversal1150,
-        payload:&crate::canonical_key::CanonicalPayloadAuthority1304<'_>,
-    )->Result<CanonicalOrderClassKey,SemanticError>{
-        if METERED{work.visit1261(CanonicalVisit1261::Key)?;}
+    fn canonical_order_key_inner1293<const METERED: bool>(
+        &self,
+        context: &SemanticContext,
+        ordering: SemanticId,
+        value: &Value,
+        work: &mut CanonicalEquivalenceTraversal1150,
+        payload: &crate::canonical_key::CanonicalPayloadAuthority1304<'_>,
+    ) -> Result<CanonicalOrderClassKey, SemanticError> {
+        if METERED {
+            work.visit1261(CanonicalVisit1261::Key)?;
+        }
         let Some(definition) = context.schema.structural_ordering(ordering) else {
-            let primitive=self.resolve_primitive_ordering(context,ordering)?;
-            if let Value::Text(text)=value{
-                match primitive.contract(){
-                    OrderingModule::TextAsciiCaseInsensitive=>
-                        return Ok(CanonicalOrderKey::TextAsciiCaseInsensitive(payload.folded(text)?)),
-                    OrderingModule::TextAsciiCaseInsensitiveThenBinary=>
-                        return Ok(CanonicalOrderKey::TextAsciiCaseInsensitiveThenBinary(payload.folded(text)?,text.clone())),
-                    _=>(),
+            let primitive = self.resolve_primitive_ordering(context, ordering)?;
+            if let Value::Text(text) = value {
+                match primitive.contract() {
+                    OrderingModule::TextAsciiCaseInsensitive => {
+                        return Ok(CanonicalOrderKey::TextAsciiCaseInsensitive(
+                            payload.folded(text)?,
+                        ));
+                    }
+                    OrderingModule::TextAsciiCaseInsensitiveThenBinary => {
+                        return Ok(CanonicalOrderKey::TextAsciiCaseInsensitiveThenBinary(
+                            payload.folded(text)?,
+                            text.clone(),
+                        ));
+                    }
+                    _ => (),
                 }
             }
             return primitive.canonical_key(value);
         };
-        self.canonical_structural_order_key::<METERED>(context,ordering,definition,value,work,payload)
+        self.canonical_structural_order_key::<METERED>(
+            context, ordering, definition, value, work, payload,
+        )
     }
 
-    fn canonical_structural_order_key<const METERED:bool>(
+    fn canonical_structural_order_key<const METERED: bool>(
         &self,
         context: &SemanticContext,
         ordering: SemanticId,
         definition: &StructuralOrderingDef,
         value: &Value,
-        work:&mut CanonicalEquivalenceTraversal1150,
-        payload:&crate::canonical_key::CanonicalPayloadAuthority1304<'_>,
+        work: &mut CanonicalEquivalenceTraversal1150,
+        payload: &crate::canonical_key::CanonicalPayloadAuthority1304<'_>,
     ) -> Result<CanonicalOrderClassKey, SemanticError> {
         match (definition, value) {
             (StructuralOrderingDef::Mu { body }, _) => {
-                self.canonical_order_key_inner1293::<METERED>(context, *body, value,work,payload)
+                self.canonical_order_key_inner1293::<METERED>(context, *body, value, work, payload)
             }
-            (StructuralOrderingDef::Var { binder }, _) => {
-                self.canonical_order_key_inner1293::<METERED>(context, *binder, value,work,payload)
-            }
+            (StructuralOrderingDef::Var { binder }, _) => self
+                .canonical_order_key_inner1293::<METERED>(context, *binder, value, work, payload),
             (StructuralOrderingDef::Product { fields }, Value::Product(values)) => {
                 if values.len() != fields.len() {
                     return Err(SemanticError::TypeMismatch(ordering));
                 }
-                payload.vector(fields.len(),fields
-                    .iter()
-                    .map(|(field, child)| {
-                        let value = values
-                            .get(field)
-                            .ok_or(SemanticError::TypeMismatch(ordering))?;
-                        self.canonical_order_key_inner1293::<METERED>(context, *child, value,work,payload)
-                    }))
-                .map(CanonicalOrderKey::Product)
+                payload
+                    .vector(
+                        fields.len(),
+                        fields.iter().map(|(field, child)| {
+                            let value = values
+                                .get(field)
+                                .ok_or(SemanticError::TypeMismatch(ordering))?;
+                            self.canonical_order_key_inner1293::<METERED>(
+                                context, *child, value, work, payload,
+                            )
+                        }),
+                    )
+                    .map(CanonicalOrderKey::Product)
             }
             (StructuralOrderingDef::Option { inner, none_first }, Value::Option(value)) => {
                 match value.as_deref() {
@@ -882,7 +1056,11 @@ impl SemanticRegistry {
                     }),
                     Some(value) => Ok(CanonicalOrderKey::Option {
                         rank: u8::from(*none_first),
-                        value: Some(payload.boxed(self.canonical_order_key_inner1293::<METERED>(context,*inner,value,work,payload)?)?),
+                        value: Some(payload.boxed(
+                            self.canonical_order_key_inner1293::<METERED>(
+                                context, *inner, value, work, payload,
+                            )?,
+                        )?),
                     }),
                 }
             }
@@ -896,37 +1074,94 @@ impl SemanticRegistry {
                     u32::try_from(rank).map_err(|_| SemanticError::TypeMismatch(ordering))?;
                 Ok(CanonicalOrderKey::Variant {
                     rank,
-                    value:payload.boxed(self.canonical_order_key_inner1293::<METERED>(context,*child,value,work,payload)?)?,
+                    value: payload.boxed(self.canonical_order_key_inner1293::<METERED>(
+                        context, *child, value, work, payload,
+                    )?)?,
                 })
             }
-            (StructuralOrderingDef::Seq { element }, Value::Seq(values)) => payload.vector(values.len(),values
-                .iter()
-                .map(|value| self.canonical_order_key_inner1293::<METERED>(context, *element, value,work,payload)))
+            (StructuralOrderingDef::Seq { element }, Value::Seq(values)) => payload
+                .vector(
+                    values.len(),
+                    values.iter().map(|value| {
+                        self.canonical_order_key_inner1293::<METERED>(
+                            context, *element, value, work, payload,
+                        )
+                    }),
+                )
                 .map(CanonicalOrderKey::Seq),
-            (StructuralOrderingDef::Set {element},Value::Set {elements,..})=>{
-                let key=|work:&mut CanonicalEquivalenceTraversal1150,value:&Value|
-                    self.canonical_order_key_inner1293::<METERED>(context,*element,value,work,payload);
-                if METERED{crate::canonical_key::checked_finite_measure_emit1304(elements.iter(),work,key,CanonicalEquivalenceTraversal1150::compare1261,|size,iter|payload.vector(size,iter))}
-                else{crate::canonical_key::try_finite_measure_from_atoms(elements.iter().map(|value|key(work,value)))}
-                    .map(CanonicalOrderKey::Set)
-            },
-            (StructuralOrderingDef::Bag {element},Value::Bag {entries,..})=>{
-                let key=|work:&mut CanonicalEquivalenceTraversal1150,(value,count):&(Value,u64)|Ok(CanonicalOrderBagAtom{
-                    value:self.canonical_order_key_inner1293::<METERED>(context,*element,value,work,payload)?,stored_count:*count,
-                });
-                if METERED{crate::canonical_key::checked_finite_measure_emit1304(entries.iter(),work,key,CanonicalEquivalenceTraversal1150::compare1261,|size,iter|payload.vector(size,iter))}
-                else{crate::canonical_key::try_finite_measure_from_atoms(entries.iter().map(|entry|key(work,entry)))}
-                    .map(CanonicalOrderKey::Bag)
-            },
-            (StructuralOrderingDef::Map {key,value},Value::Map {entries,..})=>{
-                let key=|work:&mut CanonicalEquivalenceTraversal1150,(k,v):&(Value,Value)|Ok(CanonicalOrderMapAtom{
-                    key:self.canonical_order_key_inner1293::<METERED>(context,*key,k,work,payload)?,
-                    value:self.canonical_order_key_inner1293::<METERED>(context,*value,v,work,payload)?,
-                });
-                if METERED{crate::canonical_key::checked_finite_measure_emit1304(entries.iter(),work,key,CanonicalEquivalenceTraversal1150::compare1261,|size,iter|payload.vector(size,iter))}
-                else{crate::canonical_key::try_finite_measure_from_atoms(entries.iter().map(|entry|key(work,entry)))}
-                    .map(CanonicalOrderKey::Map)
-            },
+            (StructuralOrderingDef::Set { element }, Value::Set { elements, .. }) => {
+                let key = |work: &mut CanonicalEquivalenceTraversal1150, value: &Value| {
+                    self.canonical_order_key_inner1293::<METERED>(
+                        context, *element, value, work, payload,
+                    )
+                };
+                if METERED {
+                    crate::canonical_key::checked_finite_measure_emit1304(
+                        elements.iter(),
+                        work,
+                        key,
+                        CanonicalEquivalenceTraversal1150::compare1261,
+                        |size, iter| payload.vector(size, iter),
+                    )
+                } else {
+                    crate::canonical_key::try_finite_measure_from_atoms(
+                        elements.iter().map(|value| key(work, value)),
+                    )
+                }
+                .map(CanonicalOrderKey::Set)
+            }
+            (StructuralOrderingDef::Bag { element }, Value::Bag { entries, .. }) => {
+                let key = |work: &mut CanonicalEquivalenceTraversal1150,
+                           (value, count): &(Value, u64)| {
+                    Ok(CanonicalOrderBagAtom {
+                        value: self.canonical_order_key_inner1293::<METERED>(
+                            context, *element, value, work, payload,
+                        )?,
+                        stored_count: *count,
+                    })
+                };
+                if METERED {
+                    crate::canonical_key::checked_finite_measure_emit1304(
+                        entries.iter(),
+                        work,
+                        key,
+                        CanonicalEquivalenceTraversal1150::compare1261,
+                        |size, iter| payload.vector(size, iter),
+                    )
+                } else {
+                    crate::canonical_key::try_finite_measure_from_atoms(
+                        entries.iter().map(|entry| key(work, entry)),
+                    )
+                }
+                .map(CanonicalOrderKey::Bag)
+            }
+            (StructuralOrderingDef::Map { key, value }, Value::Map { entries, .. }) => {
+                let key = |work: &mut CanonicalEquivalenceTraversal1150,
+                           (k, v): &(Value, Value)| {
+                    Ok(CanonicalOrderMapAtom {
+                        key: self.canonical_order_key_inner1293::<METERED>(
+                            context, *key, k, work, payload,
+                        )?,
+                        value: self.canonical_order_key_inner1293::<METERED>(
+                            context, *value, v, work, payload,
+                        )?,
+                    })
+                };
+                if METERED {
+                    crate::canonical_key::checked_finite_measure_emit1304(
+                        entries.iter(),
+                        work,
+                        key,
+                        CanonicalEquivalenceTraversal1150::compare1261,
+                        |size, iter| payload.vector(size, iter),
+                    )
+                } else {
+                    crate::canonical_key::try_finite_measure_from_atoms(
+                        entries.iter().map(|entry| key(work, entry)),
+                    )
+                }
+                .map(CanonicalOrderKey::Map)
+            }
             _ => Err(SemanticError::TypeMismatch(ordering)),
         }
     }

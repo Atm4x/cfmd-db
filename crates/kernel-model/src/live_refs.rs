@@ -59,7 +59,9 @@ pub trait NativeRelationOrder1117: std::fmt::Debug + Send + Sync {
 #[derive(Debug, Clone)]
 pub struct PinnedRelationOrder1117(pub Arc<dyn NativeRelationOrder1117>);
 impl PartialEq for PinnedRelationOrder1117 {
-    fn eq(&self, other: &Self) -> bool { Arc::ptr_eq(&self.0, &other.0) }
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
 }
 impl Eq for PinnedRelationOrder1117 {}
 
@@ -71,7 +73,8 @@ impl Eq for PinnedRelationOrder1117 {}
 pub(super) struct RelationLiveRefSensitivity {
     pub(super) by_target: PersistentOrdMap<LocalEntityId, PersistentOrdSet<RelationRowToken>>,
     pub(super) unresolved: PersistentOrdMap<EntityId, PersistentOrdSet<RelationRowToken>>,
-    row_targets: PersistentOrdMap<RelationRowToken, Arc<Vec<RelationRefTarget, PersistentAllocation>>>,
+    row_targets:
+        PersistentOrdMap<RelationRowToken, Arc<Vec<RelationRefTarget, PersistentAllocation>>>,
     native_order: Option<PinnedRelationOrder1117>,
     base_len: usize,
     removed_base_positions: PersistentOrdSet<usize>,
@@ -81,13 +84,18 @@ pub(super) struct RelationLiveRefSensitivity {
 
 impl RelationLiveRefSensitivity {
     fn collect_targets<A: std::alloc::Allocator>(
-        row: &[Value], ids: &DenseEntityIds, targets: &mut Vec<RelationRefTarget,A>,
+        row: &[Value],
+        ids: &DenseEntityIds,
+        targets: &mut Vec<RelationRefTarget, A>,
     ) {
         targets.clear();
         for value in row {
-            value.visit_live_refs(&mut |target| targets.push(ids.local(target).map_or(
-                RelationRefTarget::Unresolved(target), RelationRefTarget::Dense,
-            )));
+            value.visit_live_refs(&mut |target| {
+                targets.push(ids.local(target).map_or(
+                    RelationRefTarget::Unresolved(target),
+                    RelationRefTarget::Dense,
+                ))
+            });
         }
         targets.sort_unstable();
         targets.dedup();
@@ -144,11 +152,17 @@ impl RelationLiveRefSensitivity {
         }
     }
 
-    fn install_targets_with_scratch1059(&mut self, token: RelationRowToken, row: &[Value], ids: &DenseEntityIds,
+    fn install_targets_with_scratch1059(
+        &mut self,
+        token: RelationRowToken,
+        row: &[Value],
+        ids: &DenseEntityIds,
         scratch: &mut Vec<RelationRefTarget, MetadataAllocation>,
     ) {
         Self::collect_targets(row, ids, scratch);
-        if scratch.is_empty() { return; }
+        if scratch.is_empty() {
+            return;
+        }
         self.insert_reverse(token, scratch);
         let mut retained = Vec::with_capacity_in(scratch.len(), PersistentAllocation);
         retained.extend_from_slice(scratch);
@@ -156,11 +170,18 @@ impl RelationLiveRefSensitivity {
     }
     #[cfg(test)]
     fn install_targets(&mut self, token: RelationRowToken, row: &[Value], ids: &DenseEntityIds) {
-        self.install_targets_with_scratch1059(token, row, ids, &mut Vec::new_in(MetadataAllocation));
+        self.install_targets_with_scratch1059(
+            token,
+            row,
+            ids,
+            &mut Vec::new_in(MetadataAllocation),
+        );
     }
 
     fn len(&self) -> usize {
-        if let Some(order) = &self.native_order { return order.0.len(); }
+        if let Some(order) = &self.native_order {
+            return order.0.len();
+        }
         self.base_len
             .saturating_sub(self.removed_base_positions.len())
             .saturating_add(self.active_tail.len())
@@ -190,7 +211,9 @@ impl RelationLiveRefSensitivity {
     }
 
     fn token_at_rank(&self, rank: usize) -> Option<RelationRowToken> {
-        if let Some(order) = &self.native_order { return order.0.handle_at(rank).map(RelationRowToken::Stable); }
+        if let Some(order) = &self.native_order {
+            return order.0.handle_at(rank).map(RelationRowToken::Stable);
+        }
         let base_survivors = self
             .base_len
             .saturating_sub(self.removed_base_positions.len());
@@ -237,38 +260,62 @@ impl RelationLiveRefSensitivity {
         Some(())
     }
 
-    fn append_rows<'a>(&mut self, rows: impl Iterator<Item = &'a [Value]>, count: usize, ids: &DenseEntityIds) -> Option<()> {
+    fn append_rows<'a>(
+        &mut self,
+        rows: impl Iterator<Item = &'a [Value]>,
+        count: usize,
+        ids: &DenseEntityIds,
+    ) -> Option<()> {
         let count = u64::try_from(count).ok()?;
         let end = self.next_tail.checked_add(count)?;
         if count == 0 {
             return Some(());
         }
-        if !self.active_tail.append_disjoint_range1059(self.next_tail..end) {
+        if !self
+            .active_tail
+            .append_disjoint_range1059(self.next_tail..end)
+        {
             return None;
         }
         let mut scratch = Vec::new_in(MetadataAllocation);
         for (token, row) in (self.next_tail..end).zip(rows) {
-            self.install_targets_with_scratch1059(RelationRowToken::Tail(token), row, ids, &mut scratch);
+            self.install_targets_with_scratch1059(
+                RelationRowToken::Tail(token),
+                row,
+                ids,
+                &mut scratch,
+            );
         }
         self.next_tail = end;
         Some(())
     }
 
     fn apply_delta(
-        &self, removed_positions: &[usize], inserted: &[Vec<Value>], ids: &DenseEntityIds,
+        &self,
+        removed_positions: &[usize],
+        inserted: &[Vec<Value>],
+        ids: &DenseEntityIds,
     ) -> Option<Self> {
         self.apply_finite_delta1052(removed_positions, inserted, &[], ids)
     }
 
     /// Exact source-token edits. Unchanged targets never touch persistent support.
     fn apply_finite_delta1052(
-        &self, removed: &[usize], inserted: &[Vec<Value>],
-        replacements: &[(usize, usize)], ids: &DenseEntityIds,
+        &self,
+        removed: &[usize],
+        inserted: &[Vec<Value>],
+        replacements: &[(usize, usize)],
+        ids: &DenseEntityIds,
     ) -> Option<Self> {
         let _phase = AllocationPhase::start("refs1059_relation_delta");
-        if self.native_order.is_some() { return None; }
+        if self.native_order.is_some() {
+            return None;
+        }
         if removed.windows(2).any(|p| p[0] >= p[1])
-            || removed.last().is_some_and(|p| *p >= self.len()) { return None; }
+            || removed.last().is_some_and(|p| *p >= self.len())
+        {
+            return None;
+        }
         let mut position_scratch = Vec::new_in(MetadataAllocation);
         let mut insertion_scratch = Vec::new_in(MetadataAllocation);
         let (by_position, by_insertion) = if replacements.len() <= 1 {
@@ -282,10 +329,17 @@ impl RelationLiveRefSensitivity {
         };
         if by_position.windows(2).any(|p| p[0].0 == p[1].0)
             || by_insertion.windows(2).any(|p| p[0].1 == p[1].1)
-            || by_position.iter().any(|&(p,i)| removed.binary_search(&p).is_err() || i >= inserted.len()) { return None; }
-        if removed.len()==1 && inserted.len()==1 && replacements.len()==1 {
+            || by_position
+                .iter()
+                .any(|&(p, i)| removed.binary_search(&p).is_err() || i >= inserted.len())
+        {
+            return None;
+        }
+        if removed.len() == 1 && inserted.len() == 1 && replacements.len() == 1 {
             let token = self.token_at_rank(removed[0])?;
-            if !self.row_targets.contains_key(&token) && !inserted[0].iter().any(Value::contains_live_ref) {
+            if !self.row_targets.contains_key(&token)
+                && !inserted[0].iter().any(Value::contains_live_ref)
+            {
                 return Some(self.clone());
             }
         }
@@ -298,18 +352,34 @@ impl RelationLiveRefSensitivity {
         let mut base_removals = Vec::new_in(MetadataAllocation);
         let mut tail_removals = Vec::new_in(MetadataAllocation);
         let mut emit = |target, token, present| match target {
-            RelationRefTarget::Dense(key) => dense.push((key,token,present)),
-            RelationRefTarget::Unresolved(key) => unresolved.push((key,token,present)),
+            RelationRefTarget::Dense(key) => dense.push((key, token, present)),
+            RelationRefTarget::Unresolved(key) => unresolved.push((key, token, present)),
         };
         let mut update = |token: RelationRowToken, row: Option<&[Value]>| {
             targets.clear();
-            if let Some(row) = row { Self::collect_targets(row, ids, &mut targets); }
-            let old = self.row_targets.get(&token).map_or(&[][..], |t| t.as_slice());
-            if old == targets.as_slice() { return; }
-            for &target in old { if targets.binary_search(&target).is_err() { emit(target,token,false); } }
-            for &target in &targets { if old.binary_search(&target).is_err() { emit(target,token,true); } }
-            if targets.is_empty() { next.row_targets.remove(&token); }
-            else {
+            if let Some(row) = row {
+                Self::collect_targets(row, ids, &mut targets);
+            }
+            let old = self
+                .row_targets
+                .get(&token)
+                .map_or(&[][..], |t| t.as_slice());
+            if old == targets.as_slice() {
+                return;
+            }
+            for &target in old {
+                if targets.binary_search(&target).is_err() {
+                    emit(target, token, false);
+                }
+            }
+            for &target in &targets {
+                if old.binary_search(&target).is_err() {
+                    emit(target, token, true);
+                }
+            }
+            if targets.is_empty() {
+                next.row_targets.remove(&token);
+            } else {
                 let mut v = Vec::with_capacity_in(targets.len(), PersistentAllocation);
                 v.extend_from_slice(&targets);
                 next.row_targets.insert(token, Arc::new(v));
@@ -330,15 +400,29 @@ impl RelationLiveRefSensitivity {
         }
         let mut token = self.next_tail;
         for (i, row) in inserted.iter().enumerate() {
-            if by_insertion.binary_search_by_key(&i, |p| p.1).is_ok() { continue; }
+            if by_insertion.binary_search_by_key(&i, |p| p.1).is_ok() {
+                continue;
+            }
             update(RelationRowToken::Tail(token), Some(row));
             token += 1;
         }
-        if token != end { return None; }
+        if token != end {
+            return None;
+        }
         // Source ranks are increasing, so these token subsequences are sorted.
-        if !next.removed_base_positions.apply_sorted_membership_by1059(&base_removals, |p| &p.0, |p| p.1)
-            || !next.active_tail.apply_sorted_membership_by1059(&tail_removals, |p| p, |_| false)
-            || !next.active_tail.append_disjoint_range1059(self.next_tail..end) { return None; }
+        if !next.removed_base_positions.apply_sorted_membership_by1059(
+            &base_removals,
+            |p| &p.0,
+            |p| p.1,
+        ) || !next
+            .active_tail
+            .apply_sorted_membership_by1059(&tail_removals, |p| p, |_| false)
+            || !next
+                .active_tail
+                .append_disjoint_range1059(self.next_tail..end)
+        {
+            return None;
+        }
         next.next_tail = end;
         // The candidate owns a private COW root. Grouping by target touches the
         // outer map once per changed support, without rebuilding scattered pages.
@@ -347,52 +431,86 @@ impl RelationLiveRefSensitivity {
         Some(next)
     }
 
-    fn patch<K: Ord+Clone>(
-            map: &mut PersistentOrdMap<K, PersistentOrdSet<RelationRowToken>>,
-            edits: &mut [(K, RelationRowToken, bool)],
-        ) -> Option<()> {
-            edits.sort_unstable();
-            for group in edits.chunk_by(|a,b| a.0 == b.0) {
-                let key = &group[0].0;
-                if let Some(set) = map.get_mut(key) {
-                    if !set.apply_sorted_membership_by1059(group, |p| &p.1, |p| p.2) { return None; }
-                    if set.is_empty() { map.remove(key); }
-                } else {
-                    let mut set = PersistentOrdSet::default();
-                    if !set.apply_sorted_membership_by1059(group, |p| &p.1, |p| p.2) { return None; }
-                    map.insert(key.clone(),set);
+    fn patch<K: Ord + Clone>(
+        map: &mut PersistentOrdMap<K, PersistentOrdSet<RelationRowToken>>,
+        edits: &mut [(K, RelationRowToken, bool)],
+    ) -> Option<()> {
+        edits.sort_unstable();
+        for group in edits.chunk_by(|a, b| a.0 == b.0) {
+            let key = &group[0].0;
+            if let Some(set) = map.get_mut(key) {
+                if !set.apply_sorted_membership_by1059(group, |p| &p.1, |p| p.2) {
+                    return None;
                 }
+                if set.is_empty() {
+                    map.remove(key);
+                }
+            } else {
+                let mut set = PersistentOrdSet::default();
+                if !set.apply_sorted_membership_by1059(group, |p| &p.1, |p| p.2) {
+                    return None;
+                }
+                map.insert(key.clone(), set);
             }
-            Some(())
         }
+        Some(())
+    }
     fn apply_native_delta1117(
-        &self, removed: &[usize], inserted: &[Vec<Value>], handles: &[StableRowHandle],
-        replacements: &[(usize, usize)], target: PinnedRelationOrder1117, ids: &DenseEntityIds,
+        &self,
+        removed: &[usize],
+        inserted: &[Vec<Value>],
+        handles: &[StableRowHandle],
+        replacements: &[(usize, usize)],
+        target: PinnedRelationOrder1117,
+        ids: &DenseEntityIds,
     ) -> Option<Self> {
         let _phase = AllocationPhase::start("refs1117_native_delta");
         let source = &self.native_order.as_ref()?.0;
-        if inserted.len() != handles.len() || removed.windows(2).any(|p| p[0] >= p[1])
-            || source.len().checked_sub(removed.len())?.checked_add(inserted.len())? != target.0.len() { return None; }
+        if inserted.len() != handles.len()
+            || removed.windows(2).any(|p| p[0] >= p[1])
+            || source
+                .len()
+                .checked_sub(removed.len())?
+                .checked_add(inserted.len())?
+                != target.0.len()
+        {
+            return None;
+        }
         let mut old = Vec::with_capacity_in(removed.len(), MetadataAllocation);
-        for &rank in removed { old.push((source.handle_at(rank)?, rank)); }
+        for &rank in removed {
+            old.push((source.handle_at(rank)?, rank));
+        }
         old.sort_unstable();
         let mut incoming = Vec::with_capacity_in(handles.len(), MetadataAllocation);
-        incoming.extend(handles.iter().copied().enumerate().map(|(i,h)| (h,i)));
+        incoming.extend(handles.iter().copied().enumerate().map(|(i, h)| (h, i)));
         incoming.sort_unstable();
-        if incoming.windows(2).any(|p| p[0].0 == p[1].0) { return None; }
+        if incoming.windows(2).any(|p| p[0].0 == p[1].0) {
+            return None;
+        }
         let mut actual_replacements = Vec::new_in(MetadataAllocation);
         for &(handle, rank) in &old {
             let replacement = incoming.binary_search_by_key(&handle, |p| p.0).ok();
-            if target.0.rank_of(handle).is_some() != replacement.is_some() { return None; }
-            if let Some(i) = replacement { actual_replacements.push((rank, incoming[i].1)); }
+            if target.0.rank_of(handle).is_some() != replacement.is_some() {
+                return None;
+            }
+            if let Some(i) = replacement {
+                actual_replacements.push((rank, incoming[i].1));
+            }
         }
         actual_replacements.sort_unstable();
         let mut claimed = Vec::new_in(MetadataAllocation);
-        claimed.extend_from_slice(replacements); claimed.sort_unstable();
-        if claimed != actual_replacements { return None; }
+        claimed.extend_from_slice(replacements);
+        claimed.sort_unstable();
+        if claimed != actual_replacements {
+            return None;
+        }
         for &(handle, _) in &incoming {
-            if target.0.rank_of(handle).is_none() || (source.rank_of(handle).is_some()
-                != old.binary_search_by_key(&handle, |p| p.0).is_ok()) { return None; }
+            if target.0.rank_of(handle).is_none()
+                || (source.rank_of(handle).is_some()
+                    != old.binary_search_by_key(&handle, |p| p.0).is_ok())
+            {
+                return None;
+            }
         }
         let mut next = self.clone();
         next.native_order = Some(target);
@@ -400,28 +518,48 @@ impl RelationLiveRefSensitivity {
         let mut unresolved = Vec::new_in(MetadataAllocation);
         let mut targets = Vec::new_in(MetadataAllocation);
         let mut emit = |target, token, present| match target {
-            RelationRefTarget::Dense(key) => dense.push((key,token,present)),
-            RelationRefTarget::Unresolved(key) => unresolved.push((key,token,present)),
+            RelationRefTarget::Dense(key) => dense.push((key, token, present)),
+            RelationRefTarget::Unresolved(key) => unresolved.push((key, token, present)),
         };
         let mut update = |handle, row: Option<&[Value]>| {
             let token = RelationRowToken::Stable(handle);
             targets.clear();
-            if let Some(row) = row { Self::collect_targets(row, ids, &mut targets); }
-            let old = self.row_targets.get(&token).map_or(&[][..], |t| t.as_slice());
-            if old == targets.as_slice() { return; }
-            for &t in old { if targets.binary_search(&t).is_err() { emit(t,token,false); } }
-            for &t in &targets { if old.binary_search(&t).is_err() { emit(t,token,true); } }
-            if targets.is_empty() { next.row_targets.remove(&token); }
-            else {
+            if let Some(row) = row {
+                Self::collect_targets(row, ids, &mut targets);
+            }
+            let old = self
+                .row_targets
+                .get(&token)
+                .map_or(&[][..], |t| t.as_slice());
+            if old == targets.as_slice() {
+                return;
+            }
+            for &t in old {
+                if targets.binary_search(&t).is_err() {
+                    emit(t, token, false);
+                }
+            }
+            for &t in &targets {
+                if old.binary_search(&t).is_err() {
+                    emit(t, token, true);
+                }
+            }
+            if targets.is_empty() {
+                next.row_targets.remove(&token);
+            } else {
                 let mut v = Vec::with_capacity_in(targets.len(), PersistentAllocation);
                 v.extend_from_slice(&targets);
                 next.row_targets.insert(token, Arc::new(v));
             }
         };
         for &(handle, _) in &old {
-            if incoming.binary_search_by_key(&handle, |p| p.0).is_err() { update(handle,None); }
+            if incoming.binary_search_by_key(&handle, |p| p.0).is_err() {
+                update(handle, None);
+            }
         }
-        for (&handle, row) in handles.iter().zip(inserted) { update(handle,Some(row)); }
+        for (&handle, row) in handles.iter().zip(inserted) {
+            update(handle, Some(row));
+        }
         Self::patch(&mut next.by_target, &mut dense)?;
         Self::patch(&mut next.unresolved, &mut unresolved)?;
         Some(next)
@@ -429,28 +567,46 @@ impl RelationLiveRefSensitivity {
 
     #[cfg(test)]
     fn apply_scalar_oracle1059(
-        &self, removed: &[usize], inserted: &[Vec<Value>],
-        replacements: &[(usize, usize)], ids: &DenseEntityIds,
+        &self,
+        removed: &[usize],
+        inserted: &[Vec<Value>],
+        replacements: &[(usize, usize)],
+        ids: &DenseEntityIds,
     ) -> Option<Self> {
         if removed.windows(2).any(|p| p[0] >= p[1])
-            || removed.last().is_some_and(|p| *p >= self.len()) { return None; }
+            || removed.last().is_some_and(|p| *p >= self.len())
+        {
+            return None;
+        }
         let mut replaced_positions = BTreeSet::new();
         let mut replaced_insertions = BTreeSet::new();
         let mut next = self.clone();
         for &(position, insertion) in replacements {
-            if removed.binary_search(&position).is_err() || !replaced_positions.insert(position)
-                || !replaced_insertions.insert(insertion) { return None; }
+            if removed.binary_search(&position).is_err()
+                || !replaced_positions.insert(position)
+                || !replaced_insertions.insert(insertion)
+            {
+                return None;
+            }
             let token = self.token_at_rank(position)?;
             let row = inserted.get(insertion)?;
-            if let Some(targets) = next.row_targets.remove(&token) { next.remove_reverse(token, targets.as_ref()); }
+            if let Some(targets) = next.row_targets.remove(&token) {
+                next.remove_reverse(token, targets.as_ref());
+            }
             next.install_targets(token, row, ids);
         }
         for &position in removed.iter().rev() {
-            if !replaced_positions.contains(&position) { next.remove_row_at(position)?; }
+            if !replaced_positions.contains(&position) {
+                next.remove_row_at(position)?;
+            }
         }
-        next.append_rows(inserted.iter().enumerate().filter_map(|(i,row)|
-            (!replaced_insertions.contains(&i)).then_some(row.as_slice())),
-            inserted.len().checked_sub(replaced_insertions.len())?, ids)?;
+        next.append_rows(
+            inserted.iter().enumerate().filter_map(|(i, row)| {
+                (!replaced_insertions.contains(&i)).then_some(row.as_slice())
+            }),
+            inserted.len().checked_sub(replaced_insertions.len())?,
+            ids,
+        )?;
         Some(next)
     }
 
@@ -471,14 +627,22 @@ impl LiveRefSensitivityIndex {
     #[must_use]
     pub fn observationally_equivalent832(&self, other: &Self, ids: &DenseEntityIds) -> bool {
         for index in 0..ids.len() {
-            let Some(external) = ids.external_at(index) else { return false; };
-            let Some(local) = ids.local(external) else { return false; };
+            let Some(external) = ids.external_at(index) else {
+                return false;
+            };
+            let Some(local) = ids.local(external) else {
+                return false;
+            };
             if self.consumers(local) != other.consumers(local) {
                 return false;
             }
         }
         let mut unresolved = BTreeSet::new();
-        for (&target, _) in self.field_unresolved.iter().chain(other.field_unresolved.iter()) {
+        for (&target, _) in self
+            .field_unresolved
+            .iter()
+            .chain(other.field_unresolved.iter())
+        {
             unresolved.insert(target);
         }
         for sensitivity in self.relations.values().chain(other.relations.values()) {
@@ -486,7 +650,9 @@ impl LiveRefSensitivityIndex {
                 unresolved.insert(target);
             }
         }
-        unresolved.into_iter().all(|target| self.unresolved(target) == other.unresolved(target))
+        unresolved
+            .into_iter()
+            .all(|target| self.unresolved(target) == other.unresolved(target))
     }
     /// True when any field or relation references an entity outside the
     /// source-certified dense live-identity universe.
@@ -547,18 +713,17 @@ impl LiveRefSensitivityIndex {
         ids: &DenseEntityIds,
         relations: impl IntoIterator<Item = SemanticId>,
         mut order: impl FnMut(SemanticId) -> Option<PinnedRelationOrder1117>,
-        mut visit: impl FnMut(
-            SemanticId,
-            &mut dyn FnMut(&[Value]),
-        ) -> Result<(), E>,
+        mut visit: impl FnMut(SemanticId, &mut dyn FnMut(&[Value])) -> Result<(), E>,
     ) -> Result<Option<Self>, E> {
         let _phase = AllocationPhase::start("refs1059_cold_compile");
         let mut scratch = Vec::new_in(MetadataAllocation);
-        let mut refs = Self::default().with_field_delta(
-            &crate::ModelFields::default(), view.fields, ids,
-        );
+        let mut refs =
+            Self::default().with_field_delta(&crate::ModelFields::default(), view.fields, ids);
         for relation in relations {
-            let mut support = RelationLiveRefSensitivity { native_order: order(relation), ..Default::default() };
+            let mut support = RelationLiveRefSensitivity {
+                native_order: order(relation),
+                ..Default::default()
+            };
             let mut count = 0usize;
             let mut valid = true;
             visit(relation, &mut |row| {
@@ -570,15 +735,27 @@ impl LiveRefSensitivityIndex {
                     };
                     if let Some(token) = token {
                         support.insert_reverse(token, &scratch);
-                        let mut retained = Vec::with_capacity_in(scratch.len(), PersistentAllocation);
+                        let mut retained =
+                            Vec::with_capacity_in(scratch.len(), PersistentAllocation);
                         retained.extend_from_slice(&scratch);
                         support.row_targets.insert(token, Arc::new(retained));
-                    } else { valid = false; }
+                    } else {
+                        valid = false;
+                    }
                 }
                 count += 1;
             })?;
-            if !valid || support.native_order.as_ref().is_some_and(|o| o.0.len() != count) { return Ok(None); }
-            if support.native_order.is_none() { support.base_len = count; }
+            if !valid
+                || support
+                    .native_order
+                    .as_ref()
+                    .is_some_and(|o| o.0.len() != count)
+            {
+                return Ok(None);
+            }
+            if support.native_order.is_none() {
+                support.base_len = count;
+            }
             refs.relations.insert(relation, Arc::new(support));
         }
         Ok(Some(refs))
@@ -724,28 +901,46 @@ impl LiveRefSensitivityIndex {
         let _phase = AllocationPhase::start("refs1059_cold_compile_relation");
         let mut scratch = Vec::new_in(MetadataAllocation);
         for (position, row) in rows.iter().enumerate() {
-            sensitivity.install_targets_with_scratch1059(RelationRowToken::Base(position), row, ids, &mut scratch);
+            sensitivity.install_targets_with_scratch1059(
+                RelationRowToken::Base(position),
+                row,
+                ids,
+                &mut scratch,
+            );
         }
         sensitivity
     }
 
     #[must_use]
     pub fn has_consumers1052(&self, target: LocalEntityId) -> bool {
-        self.field_by_target.get(&target).is_some_and(|set| !set.is_empty())
+        self.field_by_target
+            .get(&target)
+            .is_some_and(|set| !set.is_empty())
             || self.relations.values().any(|relation| {
-                relation.by_target.get(&target).is_some_and(|set| !set.is_empty())
+                relation
+                    .by_target
+                    .get(&target)
+                    .is_some_and(|set| !set.is_empty())
             })
     }
 
     /// Borrow exact surviving field consumers from the existing reverse root.
-    pub fn field_consumer_coordinates1062(&self, target: LocalEntityId) -> impl Iterator<Item = &(SemanticId, EntityId)> {
-        self.field_by_target.get(&target).into_iter().flat_map(PersistentOrdSet::iter)
+    pub fn field_consumer_coordinates1062(
+        &self,
+        target: LocalEntityId,
+    ) -> impl Iterator<Item = &(SemanticId, EntityId)> {
+        self.field_by_target
+            .get(&target)
+            .into_iter()
+            .flat_map(PersistentOrdSet::iter)
     }
 
     /// Visit the exact source logical ranks for one referenced entity without
     /// materializing a per-target map/set. A stale token fails closed.
     pub fn visit_relation_consumer_positions1055(
-        &self, target: LocalEntityId, mut visit: impl FnMut(SemanticId, usize),
+        &self,
+        target: LocalEntityId,
+        mut visit: impl FnMut(SemanticId, usize),
     ) -> Option<()> {
         for (&relation, sensitivity) in &self.relations {
             if let Some(tokens) = sensitivity.by_target.get(&target) {
@@ -758,12 +953,16 @@ impl LiveRefSensitivityIndex {
     }
 
     pub fn visit_relation_consumer_handles1117(
-        &self, target: LocalEntityId, mut visit: impl FnMut(SemanticId, StableRowHandle),
+        &self,
+        target: LocalEntityId,
+        mut visit: impl FnMut(SemanticId, StableRowHandle),
     ) -> Option<()> {
         for (&relation, sensitivity) in &self.relations {
             if let Some(tokens) = sensitivity.by_target.get(&target) {
                 for &token in tokens {
-                    let RelationRowToken::Stable(handle) = token else { return None; };
+                    let RelationRowToken::Stable(handle) = token else {
+                        return None;
+                    };
                     visit(relation, handle);
                 }
             }
@@ -773,23 +972,41 @@ impl LiveRefSensitivityIndex {
 
     /// Bind the already certified finite oracle to the admitted native order once.
     /// Only referencing occurrences are translated; no row catalog is rebuilt.
-    pub fn bind_native_orders1117(&mut self, mut pin: impl FnMut(SemanticId) -> Option<PinnedRelationOrder1117>) -> Option<()> {
+    pub fn bind_native_orders1117(
+        &mut self,
+        mut pin: impl FnMut(SemanticId) -> Option<PinnedRelationOrder1117>,
+    ) -> Option<()> {
         for (&relation, support) in &mut self.relations {
             let order = pin(relation)?;
-            if support.native_order.as_ref() == Some(&order) { continue; }
-            if support.len() != order.0.len() { return None; }
+            if support.native_order.as_ref() == Some(&order) {
+                continue;
+            }
+            if support.len() != order.0.len() {
+                return None;
+            }
             if support.native_order.is_some() {
                 // Artifact-only rebinding may preserve order with a new B1 content Arc.
                 for (&token, _) in &support.row_targets {
-                    let RelationRowToken::Stable(handle) = token else { return None; };
-                    if Some(support.current_rank(token)?) != order.0.rank_of(handle) { return None; }
+                    let RelationRowToken::Stable(handle) = token else {
+                        return None;
+                    };
+                    if Some(support.current_rank(token)?) != order.0.rank_of(handle) {
+                        return None;
+                    }
                 }
                 Arc::make_mut(support).native_order = Some(order);
                 continue;
             }
-            let mut next = RelationLiveRefSensitivity { native_order: Some(order), ..Default::default() };
+            let mut next = RelationLiveRefSensitivity {
+                native_order: Some(order),
+                ..Default::default()
+            };
             for (&token, targets) in &support.row_targets {
-                let handle = next.native_order.as_ref()?.0.handle_at(support.current_rank(token)?)?;
+                let handle = next
+                    .native_order
+                    .as_ref()?
+                    .0
+                    .handle_at(support.current_rank(token)?)?;
                 let token = RelationRowToken::Stable(handle);
                 next.insert_reverse(token, targets);
                 next.row_targets.insert(token, Arc::clone(targets));
@@ -800,10 +1017,23 @@ impl LiveRefSensitivityIndex {
     }
 
     pub fn with_native_relation_delta1117(
-        &self, relation: SemanticId, removed: &[usize], inserted: &[Vec<Value>], handles: &[StableRowHandle],
-        replacements: &[(usize, usize)], target: PinnedRelationOrder1117, ids: &DenseEntityIds,
+        &self,
+        relation: SemanticId,
+        removed: &[usize],
+        inserted: &[Vec<Value>],
+        handles: &[StableRowHandle],
+        replacements: &[(usize, usize)],
+        target: PinnedRelationOrder1117,
+        ids: &DenseEntityIds,
     ) -> Option<Self> {
-        let updated = self.relations.get(&relation)?.apply_native_delta1117(removed, inserted, handles, replacements, target, ids)?;
+        let updated = self.relations.get(&relation)?.apply_native_delta1117(
+            removed,
+            inserted,
+            handles,
+            replacements,
+            target,
+            ids,
+        )?;
         let mut next = self.clone();
         next.relations.insert(relation, Arc::new(updated));
         Some(next)
@@ -869,11 +1099,22 @@ impl LiveRefSensitivityIndex {
 
     /// Source-issued finite edit preserving the rank of same-handle updates.
     pub fn with_relation_finite_delta1052(
-        &self, relation: SemanticId, removed: &[usize], inserted: &[Vec<Value>],
-        replacements: &[(usize, usize)], ids: &DenseEntityIds,
+        &self,
+        relation: SemanticId,
+        removed: &[usize],
+        inserted: &[Vec<Value>],
+        replacements: &[(usize, usize)],
+        ids: &DenseEntityIds,
     ) -> Option<Self> {
-        if replacements.is_empty() { return self.with_relation_delta(relation, removed, inserted, ids); }
-        let updated = self.relations.get(&relation)?.apply_finite_delta1052(removed, inserted, replacements, ids)?;
+        if replacements.is_empty() {
+            return self.with_relation_delta(relation, removed, inserted, ids);
+        }
+        let updated = self.relations.get(&relation)?.apply_finite_delta1052(
+            removed,
+            inserted,
+            replacements,
+            ids,
+        )?;
         let mut next = self.clone();
         next.relations.insert(relation, Arc::new(updated));
         Some(next)
@@ -937,45 +1178,79 @@ mod cont1059_reverse_batch_tests {
     use super::*;
     fn row(k: usize) -> Vec<Value> {
         let ty = SemanticId::new(10);
-        let live = |i| Value::LiveEntityRef { entity_type: ty, id: EntityId::new(i) };
-        match k%7 {
+        let live = |i| Value::LiveEntityRef {
+            entity_type: ty,
+            id: EntityId::new(i),
+        };
+        match k % 7 {
             0 => vec![Value::I64(k as i64)],
-            1 => vec![live(1),live(1)],
-            2 => vec![live(3),live(7)],
-            3 => vec![live(1),live(7)],
-            4 => vec![live(99),live(1)],
-            5 => vec![Value::Seq(vec![live(3),live(99),live(3)].into())],
-            _ => vec![Value::HistoricalEntityId { entity_type: ty, id: EntityId::new(3) }],
+            1 => vec![live(1), live(1)],
+            2 => vec![live(3), live(7)],
+            3 => vec![live(1), live(7)],
+            4 => vec![live(99), live(1)],
+            5 => vec![Value::Seq(vec![live(3), live(99), live(3)].into())],
+            _ => vec![Value::HistoricalEntityId {
+                entity_type: ty,
+                id: EntityId::new(3),
+            }],
         }
     }
     #[test]
     fn batch_matches_scalar_tokens_and_full_rebuild_across_mixed_chains() {
-        let ids = DenseEntityIds::compile_ordered([EntityId::new(7),EntityId::new(1),EntityId::new(3)].iter()).unwrap();
+        let ids = DenseEntityIds::compile_ordered(
+            [EntityId::new(7), EntityId::new(1), EntityId::new(3)].iter(),
+        )
+        .unwrap();
         let rel = SemanticId::new(1059);
         for seed in 0..64usize {
-            let mut data = (0..24).map(|i| row(i+seed)).collect::<Vec<_>>();
-            let mut model = FiniteModel::default(); model.relations.insert(rel,data.clone());
-            let mut source = LiveRefSensitivityIndex::compile(&model,&ids).relations[&rel].as_ref().clone();
+            let mut data = (0..24).map(|i| row(i + seed)).collect::<Vec<_>>();
+            let mut model = FiniteModel::default();
+            model.relations.insert(rel, data.clone());
+            let mut source = LiveRefSensitivityIndex::compile(&model, &ids).relations[&rel]
+                .as_ref()
+                .clone();
             for step in 0..32usize {
                 let pinned = source.clone();
-                let removed = (0..data.len()).filter(|i| (i+seed+step)%7==0).collect::<Vec<_>>();
-                let inserted = (0..5).map(|i| row(i*3+seed+step)).collect::<Vec<_>>();
-                let replacements = removed.iter().take(3).enumerate().rev().filter_map(|(i,&p)| (i%2==0).then_some((p,4-i))).collect::<Vec<_>>();
-                let actual = source.apply_finite_delta1052(&removed,&inserted,&replacements,&ids).unwrap();
-                let oracle = source.apply_scalar_oracle1059(&removed,&inserted,&replacements,&ids).unwrap();
-                assert_eq!(actual,oracle,"seed={seed} step={step}");
-                assert_eq!(source,pinned);
+                let removed = (0..data.len())
+                    .filter(|i| (i + seed + step) % 7 == 0)
+                    .collect::<Vec<_>>();
+                let inserted = (0..5).map(|i| row(i * 3 + seed + step)).collect::<Vec<_>>();
+                let replacements = removed
+                    .iter()
+                    .take(3)
+                    .enumerate()
+                    .rev()
+                    .filter_map(|(i, &p)| (i % 2 == 0).then_some((p, 4 - i)))
+                    .collect::<Vec<_>>();
+                let actual = source
+                    .apply_finite_delta1052(&removed, &inserted, &replacements, &ids)
+                    .unwrap();
+                let oracle = source
+                    .apply_scalar_oracle1059(&removed, &inserted, &replacements, &ids)
+                    .unwrap();
+                assert_eq!(actual, oracle, "seed={seed} step={step}");
+                assert_eq!(source, pinned);
                 let mut next_data = Vec::new();
-                for (p,r) in data.into_iter().enumerate() {
-                    if let Some(&(_,i)) = replacements.iter().find(|(pos,_)| *pos==p) { next_data.push(inserted[i].clone()); }
-                    else if removed.binary_search(&p).is_err() { next_data.push(r); }
+                for (p, r) in data.into_iter().enumerate() {
+                    if let Some(&(_, i)) = replacements.iter().find(|(pos, _)| *pos == p) {
+                        next_data.push(inserted[i].clone());
+                    } else if removed.binary_search(&p).is_err() {
+                        next_data.push(r);
+                    }
                 }
-                for (i,r) in inserted.into_iter().enumerate() { if !replacements.iter().any(|(_,index)| *index==i) { next_data.push(r); } }
+                for (i, r) in inserted.into_iter().enumerate() {
+                    if !replacements.iter().any(|(_, index)| *index == i) {
+                        next_data.push(r);
+                    }
+                }
                 data = next_data;
-                model.relations.insert(rel,data.clone());
-                let rebuilt = LiveRefSensitivityIndex::compile(&model,&ids);
-                let current = LiveRefSensitivityIndex { relations: BTreeMap::from([(rel,Arc::new(actual.clone()))]), ..Default::default() };
-                assert!(current.observationally_equivalent832(&rebuilt,&ids));
+                model.relations.insert(rel, data.clone());
+                let rebuilt = LiveRefSensitivityIndex::compile(&model, &ids);
+                let current = LiveRefSensitivityIndex {
+                    relations: BTreeMap::from([(rel, Arc::new(actual.clone()))]),
+                    ..Default::default()
+                };
+                assert!(current.observationally_equivalent832(&rebuilt, &ids));
                 source = actual;
             }
         }
@@ -983,13 +1258,29 @@ mod cont1059_reverse_batch_tests {
     #[test]
     fn invalid_replacements_and_rank_coordinates_are_rejected() {
         let ids = DenseEntityIds::default();
-        let mut source = RelationLiveRefSensitivity { base_len: 4,..Default::default() };
-        for i in 0..4 { source.install_targets(RelationRowToken::Base(i),&row(i),&ids); }
-        let rows = vec![row(1),row(2)];
-        for (removed,replaced) in [(vec![1,1],vec![]),(vec![4],vec![]),(vec![1],vec![(2,0)]),(vec![1],vec![(1,2)]),(vec![1],vec![(1,0),(1,1)]),(vec![1,2],vec![(1,0),(2,0)])] {
+        let mut source = RelationLiveRefSensitivity {
+            base_len: 4,
+            ..Default::default()
+        };
+        for i in 0..4 {
+            source.install_targets(RelationRowToken::Base(i), &row(i), &ids);
+        }
+        let rows = vec![row(1), row(2)];
+        for (removed, replaced) in [
+            (vec![1, 1], vec![]),
+            (vec![4], vec![]),
+            (vec![1], vec![(2, 0)]),
+            (vec![1], vec![(1, 2)]),
+            (vec![1], vec![(1, 0), (1, 1)]),
+            (vec![1, 2], vec![(1, 0), (2, 0)]),
+        ] {
             let pinned = source.clone();
-            assert!(source.apply_finite_delta1052(&removed,&rows,&replaced,&ids).is_none());
-            assert_eq!(source,pinned);
+            assert!(
+                source
+                    .apply_finite_delta1052(&removed, &rows, &replaced, &ids)
+                    .is_none()
+            );
+            assert_eq!(source, pinned);
         }
     }
 }

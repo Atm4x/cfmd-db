@@ -68,7 +68,8 @@ impl DenseEntitySet {
     /// The caller owns the scratch slice; duplicates are rejected before mutation.
     /// Missing removals and repeated insertions are no-ops, as in the scalar API.
     pub fn apply_distinct_changes1058(
-        &mut self, changes: &mut [(LocalEntityId, bool)],
+        &mut self,
+        changes: &mut [(LocalEntityId, bool)],
     ) -> Option<()> {
         changes.sort_unstable_by_key(|&(id, _)| id);
         if changes.windows(2).any(|pair| pair[0].0 == pair[1].0) {
@@ -76,16 +77,24 @@ impl DenseEntitySet {
         }
         if let Some(&(last, _)) = changes.iter().rev().find(|(_, present)| *present) {
             let required = last.index() / 64 + 1;
-            if required > self.words.len() { self.words.resize(required, 0); }
+            if required > self.words.len() {
+                self.words.resize(required, 0);
+            }
         }
         for group in changes.chunk_by(|a, b| a.0.index() / 64 == b.0.index() / 64) {
             let word = group[0].0.index() / 64;
-            let Some(&old) = self.words.get(word) else { continue; };
+            let Some(&old) = self.words.get(word) else {
+                continue;
+            };
             let mut set = 0u64;
             let mut clear = 0u64;
             for &(id, present) in group {
                 let bit = 1u64 << (id.index() % 64);
-                if present { set |= bit; } else { clear |= bit; }
+                if present {
+                    set |= bit;
+                } else {
+                    clear |= bit;
+                }
             }
             let new = (old | set) & !clear;
             if old != new {
@@ -148,22 +157,29 @@ impl DenseEntityIds {
         let _phase = cfmd_allocator::AllocationPhase::start("identity1059_cold_compile");
         let entities = entities.into_iter();
         let minimum = entities.size_hint().0;
-        if minimum > u32::MAX as usize { return Err(DenseIdentityError::CapacityExceeded); }
+        if minimum > u32::MAX as usize {
+            return Err(DenseIdentityError::CapacityExceeded);
+        }
         let mut coordinates = Vec::with_capacity_in(minimum, MetadataAllocation);
         for &external in entities {
-            if coordinates.len() >= u32::MAX as usize { return Err(DenseIdentityError::CapacityExceeded); }
+            if coordinates.len() >= u32::MAX as usize {
+                return Err(DenseIdentityError::CapacityExceeded);
+            }
             let local = LocalEntityId(coordinates.len() as u32);
             coordinates.push((external, local));
         }
         let external_by_local = coordinates.iter().map(|p| p.0).collect();
         // Preserve the generic API's encounter order and last ordinal for duplicate IDs.
         if coordinates.windows(2).any(|p| p[0].0 >= p[1].0) {
-            coordinates.sort_unstable_by(|a,b| a.0.cmp(&b.0).then_with(|| b.1.cmp(&a.1)));
+            coordinates.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| b.1.cmp(&a.1)));
             coordinates.dedup_by_key(|p| p.0);
         }
         let local_by_external = PersistentOrdMap::from_sorted_unique_in1059(coordinates)
             .expect("sorted unique identity coordinates");
-        Ok(Self { external_by_local, local_by_external })
+        Ok(Self {
+            external_by_local,
+            local_by_external,
+        })
     }
 
     #[must_use]
@@ -224,12 +240,19 @@ impl DenseEntityIds {
 
     /// Preserve the ordinal frame across deletion and resurrection. A tombstone
     /// is an identity coordinate, not membership in a live extent.
-    pub fn with_retained_additions1052(&self, added: impl IntoIterator<Item = EntityId>) -> Option<Self> {
+    pub fn with_retained_additions1052(
+        &self,
+        added: impl IntoIterator<Item = EntityId>,
+    ) -> Option<Self> {
         let _phase = cfmd_allocator::AllocationPhase::start("identity1059_retained_additions");
         let mut result = self.clone();
         for entity in added {
-            if result.local(entity).is_some() { continue; }
-            if result.len() >= u32::MAX as usize { return None; }
+            if result.local(entity).is_some() {
+                continue;
+            }
+            if result.len() >= u32::MAX as usize {
+                return None;
+            }
             let local = LocalEntityId(result.len() as u32);
             result.external_by_local.push(entity);
             result.local_by_external.insert(entity, local);
@@ -241,7 +264,9 @@ impl DenseEntityIds {
     /// can use the bulk page producer; scattered inserts use the same private
     /// COW root instead of reconstructing heavily interleaved branches.
     pub fn with_retained_sorted_additions1059<A: std::alloc::Allocator + Copy>(
-        &self, added: impl IntoIterator<Item=EntityId>, allocator: A,
+        &self,
+        added: impl IntoIterator<Item = EntityId>,
+        allocator: A,
     ) -> Option<Self> {
         let _phase = cfmd_allocator::AllocationPhase::start("identity1059_retained_additions");
         let mut result = self.clone();
@@ -251,19 +276,30 @@ impl DenseEntityIds {
         let mut disjoint = None;
         let mut len = self.len();
         for entity in added {
-            if previous.is_some_and(|p| p >= entity) { return None; }
+            if previous.is_some_and(|p| p >= entity) {
+                return None;
+            }
             previous = Some(entity);
-            if self.local(entity).is_some() { continue; }
-            if len >= u32::MAX as usize { return None; }
+            if self.local(entity).is_some() {
+                continue;
+            }
+            if len >= u32::MAX as usize {
+                return None;
+            }
             let pair = (entity, LocalEntityId(len as u32));
             len += 1;
-            let bulk = *disjoint.get_or_insert_with(|| self.local_by_external
-                .key_at_rank(self.local_by_external.len().saturating_sub(1))
-                .is_none_or(|last| *last < entity));
+            let bulk = *disjoint.get_or_insert_with(|| {
+                self.local_by_external
+                    .key_at_rank(self.local_by_external.len().saturating_sub(1))
+                    .is_none_or(|last| *last < entity)
+            });
             if bulk {
-                if first.is_none() { first = Some(pair); }
-                else {
-                    if suffix.is_empty() { suffix.push(first.unwrap()); }
+                if first.is_none() {
+                    first = Some(pair);
+                } else {
+                    if suffix.is_empty() {
+                        suffix.push(first.unwrap());
+                    }
                     suffix.push(pair);
                 }
             } else {
@@ -276,8 +312,15 @@ impl DenseEntityIds {
                 result.external_by_local.push(entity);
                 result.local_by_external.insert(entity, local);
             } else {
-                for &(entity, _) in &suffix { result.external_by_local.push(entity); }
-                if !result.local_by_external.append_disjoint_sorted_suffix_in1059(suffix) { return None; }
+                for &(entity, _) in &suffix {
+                    result.external_by_local.push(entity);
+                }
+                if !result
+                    .local_by_external
+                    .append_disjoint_sorted_suffix_in1059(suffix)
+                {
+                    return None;
+                }
             }
         }
         Some(result)
@@ -466,7 +509,11 @@ mod cont1058_batch_tests {
     fn distinct_batch_matches_scalar_and_preserves_pinned_extent() {
         for n in [0, 1, 63, 64, 65, 4096, 16383, 16384, 16385, 65536] {
             let mut source = DenseEntitySet::with_capacity(n);
-            for i in 0..n { if i % 3 != 1 { source.insert(LocalEntityId(i as u32)); } }
+            for i in 0..n {
+                if i % 3 != 1 {
+                    source.insert(LocalEntityId(i as u32));
+                }
+            }
             let original = source.clone();
             for step in 0..16 {
                 let mut scalar = source.clone();
@@ -478,7 +525,11 @@ mod cont1058_batch_tests {
                 }
                 let mut changes: Vec<_> = changes.into_iter().rev().collect();
                 for &(id, present) in &changes {
-                    if present { scalar.insert(id); } else { scalar.remove(id); }
+                    if present {
+                        scalar.insert(id);
+                    } else {
+                        scalar.remove(id);
+                    }
                 }
                 batch.apply_distinct_changes1058(&mut changes).unwrap();
                 assert_eq!(batch, scalar, "n={n} step={step}");
@@ -506,8 +557,13 @@ mod cont1059_identity_tests {
     use super::*;
     fn old_compile(ids: &[EntityId]) -> DenseEntityIds {
         let mut map = PersistentOrdMap::default();
-        for (i,&id) in ids.iter().enumerate() { map.insert(id, LocalEntityId(i as u32)); }
-        DenseEntityIds { external_by_local: ids.iter().copied().collect(), local_by_external: map }
+        for (i, &id) in ids.iter().enumerate() {
+            map.insert(id, LocalEntityId(i as u32));
+        }
+        DenseEntityIds {
+            external_by_local: ids.iter().copied().collect(),
+            local_by_external: map,
+        }
     }
     fn old_append(source: &DenseEntityIds, ids: &[EntityId]) -> DenseEntityIds {
         let mut next = source.clone();
@@ -524,26 +580,60 @@ mod cont1059_identity_tests {
     fn cold_and_retained_ordinals_match_scalar_on_arbitrary_encounter_orders() {
         for n in [0, 1, 16, 256, 4096] {
             for seed in 0..16usize {
-                let source_ids = (0..n).map(|i| EntityId::new(((i*7919+seed*13)%(n+1)) as u128)).collect::<Vec<_>>();
+                let source_ids = (0..n)
+                    .map(|i| EntityId::new(((i * 7919 + seed * 13) % (n + 1)) as u128))
+                    .collect::<Vec<_>>();
                 let source = DenseEntityIds::compile_ordered(source_ids.iter()).unwrap();
                 assert_eq!(source, old_compile(&source_ids));
-                let adds = (0..128).map(|i| EntityId::new(((i*19+seed*17)%(n+97)) as u128)).collect::<Vec<_>>();
-                let oracle = old_append(&source,&adds);
+                let adds = (0..128)
+                    .map(|i| EntityId::new(((i * 19 + seed * 17) % (n + 97)) as u128))
+                    .collect::<Vec<_>>();
+                let oracle = old_append(&source, &adds);
                 let pinned = source.clone();
-                let actual = source.with_retained_additions1052(adds.iter().copied()).unwrap();
+                let actual = source
+                    .with_retained_additions1052(adds.iter().copied())
+                    .unwrap();
                 assert_eq!(actual, oracle);
-                let mut sorted = adds; sorted.sort_unstable(); sorted.dedup();
-                assert_eq!(source.with_retained_sorted_additions1059(sorted.iter().copied(), MetadataAllocation).unwrap(), old_append(&source,&sorted));
-                assert_eq!(source,pinned);
-                let suffix = (n+100..n+256).map(|i| EntityId::new(i as u128)).collect::<Vec<_>>();
-                assert_eq!(source.with_retained_sorted_additions1059(suffix.iter().copied(), MetadataAllocation).unwrap(), old_append(&source,&suffix));
+                let mut sorted = adds;
+                sorted.sort_unstable();
+                sorted.dedup();
+                assert_eq!(
+                    source
+                        .with_retained_sorted_additions1059(
+                            sorted.iter().copied(),
+                            MetadataAllocation
+                        )
+                        .unwrap(),
+                    old_append(&source, &sorted)
+                );
+                assert_eq!(source, pinned);
+                let suffix = (n + 100..n + 256)
+                    .map(|i| EntityId::new(i as u128))
+                    .collect::<Vec<_>>();
+                assert_eq!(
+                    source
+                        .with_retained_sorted_additions1059(
+                            suffix.iter().copied(),
+                            MetadataAllocation
+                        )
+                        .unwrap(),
+                    old_append(&source, &suffix)
+                );
             }
         }
         let id = EntityId::new(1);
-        let source = DenseEntityIds::compile_ordered([&id,&id]).unwrap();
-        assert_eq!(source.local(id),Some(LocalEntityId(1)));
-        assert_eq!(source.external_at(0),Some(id));
-        assert!(source.with_retained_sorted_additions1059([id,id], MetadataAllocation).is_none());
-        assert!(source.with_retained_sorted_additions1059([EntityId::new(9),id], MetadataAllocation).is_none());
+        let source = DenseEntityIds::compile_ordered([&id, &id]).unwrap();
+        assert_eq!(source.local(id), Some(LocalEntityId(1)));
+        assert_eq!(source.external_at(0), Some(id));
+        assert!(
+            source
+                .with_retained_sorted_additions1059([id, id], MetadataAllocation)
+                .is_none()
+        );
+        assert!(
+            source
+                .with_retained_sorted_additions1059([EntityId::new(9), id], MetadataAllocation)
+                .is_none()
+        );
     }
 }

@@ -36,25 +36,47 @@ fn cont972_source_reader_grant(
     let kernel_durability::ReplicationPeerEvidence::SourceIssue(issue) = original.evidence else {
         panic!("native source issue required");
     };
-    assert!(source.replication_native_source_birth_witness859(original).unwrap());
-    source.replication_prepare_original_source_retirement968(trust, &issue).unwrap();
-    source.replication_capture_original_source_owner_roster969(trust, &issue).unwrap();
-    let (roster, fresh) = source.replication_original_source_owner_roster969(&issue).unwrap().unwrap();
+    assert!(
+        source
+            .replication_native_source_birth_witness859(original)
+            .unwrap()
+    );
+    source
+        .replication_prepare_original_source_retirement968(trust, &issue)
+        .unwrap();
+    source
+        .replication_capture_original_source_owner_roster969(trust, &issue)
+        .unwrap();
+    let (roster, fresh) = source
+        .replication_original_source_owner_roster969(&issue)
+        .unwrap()
+        .unwrap();
     assert!(fresh);
     let evidence = kernel_durability::ReplicationPeerEvidence::ReaderCapability970(
         kernel_durability::ReplicationReaderCapability970 {
-            reader: issue.origin, source: issue, birth_commitment: roster.birth_commitment,
+            reader: issue.origin,
+            source: issue,
+            birth_commitment: roster.birth_commitment,
             capability_id: kernel_auth::Sha256Digest([0x72; 32]),
-        });
+        },
+    );
     let signer = kernel_auth::key_id(signer_key.verifying_key().as_bytes());
     let message = kernel_durability::replication_peer_evidence_signing_message(
-        policy.cluster, policy.trust_epoch, signer, &evidence,
-    ).unwrap();
+        policy.cluster,
+        policy.trust_epoch,
+        signer,
+        &evidence,
+    )
+    .unwrap();
     let grant = kernel_durability::SignedReplicationPeerEvidence {
-        trust_epoch: policy.trust_epoch, signer, evidence,
+        trust_epoch: policy.trust_epoch,
+        signer,
+        evidence,
         signature: signer_key.sign(&message).to_bytes(),
     };
-    source.record_authenticated_replication_peer_evidence563(trust, grant.clone()).unwrap();
+    source
+        .record_authenticated_replication_peer_evidence563(trust, grant.clone())
+        .unwrap();
     grant
 }
 
@@ -73,7 +95,9 @@ struct Cont975ExternalFence {
 }
 
 impl Cont975ExternalFence {
-    fn anchor_trust() -> kernel_auth::TrustRootSet { Self::trust_for_seed(0x75) }
+    fn anchor_trust() -> kernel_auth::TrustRootSet {
+        Self::trust_for_seed(0x75)
+    }
 
     fn trust_for_seed(seed: u8) -> kernel_auth::TrustRootSet {
         let key = ed25519_dalek::SigningKey::from_bytes(&[seed; 32]);
@@ -99,8 +123,14 @@ impl Cont975ExternalFence {
         seed: u8,
     ) -> Self {
         Self::new_with_listener_and_generation1002(
-            state, source_trust, policy, signed, issuer_key, seed,
-            std::net::TcpListener::bind("127.0.0.1:0").unwrap(), None,
+            state,
+            source_trust,
+            policy,
+            signed,
+            issuer_key,
+            seed,
+            std::net::TcpListener::bind("127.0.0.1:0").unwrap(),
+            None,
         )
     }
 
@@ -112,31 +142,48 @@ impl Cont975ExternalFence {
         issuer_key: &ed25519_dalek::SigningKey,
         seed: u8,
         listener: std::net::TcpListener,
-        generation: Option<(kernel_auth::Sha256Digest, [u8;32])>,
+        generation: Option<(kernel_auth::Sha256Digest, [u8; 32])>,
     ) -> Self {
         let address = listener.local_addr().unwrap();
         let key = ed25519_dalek::SigningKey::from_bytes(&[seed; 32]);
         let anchor = kernel_durability::WsfrTrustedIssuer983::from_verified_original(
-            source_trust, policy, signed, issuer_key.verifying_key().to_bytes(),
-        ).unwrap();
+            source_trust,
+            policy,
+            signed,
+            issuer_key.verifying_key().to_bytes(),
+        )
+        .unwrap();
         let server = kernel_durability::TcpExternalFreshnessAuthorityServer::from_listener(
-            listener, state, key.clone(),
-        ).unwrap().bootstrap_wsfr_trusted_issuers986(vec![anchor]).unwrap();
-        let registry = kernel_durability::WitnessReaderRegistry982::open(state, key.clone()).unwrap();
+            listener,
+            state,
+            key.clone(),
+        )
+        .unwrap()
+        .bootstrap_wsfr_trusted_issuers986(vec![anchor])
+        .unwrap();
+        let registry =
+            kernel_durability::WitnessReaderRegistry982::open(state, key.clone()).unwrap();
         let head = registry.issuer_trust_head989().unwrap();
         drop(registry);
         let anchor_directory = state.with_extension("wa89-test-authority");
         let anchor_signer = ed25519_dalek::SigningKey::from_bytes(&[seed.wrapping_add(45); 32]);
         let responder = ed25519_dalek::SigningKey::from_bytes(&[seed.wrapping_add(90); 32]);
         let authority = kernel_durability::WsfrMonotoneAnchor989::bootstrap_admin989(
-            &anchor_directory, anchor_signer.clone(), head,
-        ).unwrap();
+            &anchor_directory,
+            anchor_signer.clone(),
+            head,
+        )
+        .unwrap();
         drop(authority);
         let anchor_listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let anchor_server = kernel_durability::TcpWsfrAnchorReadServer990::from_listener(
-            anchor_listener, &anchor_directory, anchor_signer.verifying_key().to_bytes(),
-            key.verifying_key().to_bytes(), responder.clone(),
-        ).unwrap();
+            anchor_listener,
+            &anchor_directory,
+            anchor_signer.verifying_key().to_bytes(),
+            key.verifying_key().to_bytes(),
+            responder.clone(),
+        )
+        .unwrap();
         let anchor_address = anchor_server.local_addr().unwrap();
         let anchor_stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let anchor_stopped = std::sync::Arc::clone(&anchor_stop);
@@ -146,20 +193,28 @@ impl Cont975ExternalFence {
             }
         });
         let remote = kernel_durability::TcpWsfrAnchorReadVerifier990::new(
-            anchor_address, std::time::Duration::from_secs(3),
-            anchor_signer.verifying_key().to_bytes(), key.verifying_key().to_bytes(),
+            anchor_address,
+            std::time::Duration::from_secs(3),
+            anchor_signer.verifying_key().to_bytes(),
+            key.verifying_key().to_bytes(),
             responder.verifying_key().to_bytes(),
-        ).unwrap();
+        )
+        .unwrap();
         let source_anchor_directory = state.with_extension("ws82-test-authority");
         let source_server = kernel_durability::TcpWsfrSourceStateAnchorServer992::from_listener(
             std::net::TcpListener::bind("127.0.0.1:0").unwrap(),
-            &source_anchor_directory, key.verifying_key().to_bytes(), responder.clone(),
-        ).unwrap();
+            &source_anchor_directory,
+            key.verifying_key().to_bytes(),
+            responder.clone(),
+        )
+        .unwrap();
         let source_server = if let Some((enrollment, authority_key)) = generation {
-            source_server.with_generation_pins1008(
-                authority_key, vec![(anchor.source(), enrollment)],
-            ).unwrap()
-        } else { source_server };
+            source_server
+                .with_generation_pins1008(authority_key, vec![(anchor.source(), enrollment)])
+                .unwrap()
+        } else {
+            source_server
+        };
         let source_anchor_address = source_server.local_addr().unwrap();
         let source_anchor_stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let source_stopped = std::sync::Arc::clone(&source_anchor_stop);
@@ -169,16 +224,27 @@ impl Cont975ExternalFence {
             }
         });
         let source_verifier = kernel_durability::TcpWsfrSourceStateAnchorVerifier992::new(
-            source_anchor_address, std::time::Duration::from_secs(3),
-            key.verifying_key().to_bytes(), responder.verifying_key().to_bytes(),
-        ).unwrap();
-        let server = server.with_wsfr_remote_anchor990(remote).unwrap()
-            .with_wsfr_source_anchor992(source_verifier).unwrap();
+            source_anchor_address,
+            std::time::Duration::from_secs(3),
+            key.verifying_key().to_bytes(),
+            responder.verifying_key().to_bytes(),
+        )
+        .unwrap();
+        let server = server
+            .with_wsfr_remote_anchor990(remote)
+            .unwrap()
+            .with_wsfr_source_anchor992(source_verifier)
+            .unwrap();
         let server = if let Some((enrollment, authority_key)) = generation {
-            server.with_wsfr_generation_authority1001(
-                authority_key, vec![(anchor.source(), enrollment)],
-            ).unwrap()
-        } else { server };
+            server
+                .with_wsfr_generation_authority1001(
+                    authority_key,
+                    vec![(anchor.source(), enrollment)],
+                )
+                .unwrap()
+        } else {
+            server
+        };
         let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let stopped = std::sync::Arc::clone(&stop);
         let worker = std::thread::spawn(move || {
@@ -190,23 +256,48 @@ impl Cont975ExternalFence {
         });
         let mut external = Self::connect_to(address);
         kernel_durability::advance_independent_source_floor974(
-            &mut external, &Self::trust_for_seed(seed), source_trust, policy, signed,
-        ).unwrap();
+            &mut external,
+            &Self::trust_for_seed(seed),
+            source_trust,
+            policy,
+            signed,
+        )
+        .unwrap();
         let witnessed = [kernel_durability::WsfrWitness982 {
-            external: &external, trust: &Self::trust_for_seed(seed),
-            pinned_signer: ed25519_dalek::SigningKey::from_bytes(&[seed;32]).verifying_key().to_bytes(),
+            external: &external,
+            trust: &Self::trust_for_seed(seed),
+            pinned_signer: ed25519_dalek::SigningKey::from_bytes(&[seed; 32])
+                .verifying_key()
+                .to_bytes(),
         }];
         let open = kernel_durability::SignedWsfrTransition982::sign(
-            anchor.source(), kernel_durability::WsfrTransitionKind982::Open, issuer_key,
-        ).unwrap();
-        witnessed[0].external.wsfr982_transition(&open, witnessed[0].pinned_signer).unwrap();
-        Self { address, stop, worker: Some(worker), anchor_address,
-            anchor_stop, anchor_worker: Some(anchor_worker), anchor_directory,
-            source_anchor_address, source_anchor_stop,
-            source_anchor_worker: Some(source_anchor_worker), source_anchor_directory }
+            anchor.source(),
+            kernel_durability::WsfrTransitionKind982::Open,
+            issuer_key,
+        )
+        .unwrap();
+        witnessed[0]
+            .external
+            .wsfr982_transition(&open, witnessed[0].pinned_signer)
+            .unwrap();
+        Self {
+            address,
+            stop,
+            worker: Some(worker),
+            anchor_address,
+            anchor_stop,
+            anchor_worker: Some(anchor_worker),
+            anchor_directory,
+            source_anchor_address,
+            source_anchor_stop,
+            source_anchor_worker: Some(source_anchor_worker),
+            source_anchor_directory,
+        }
     }
 
-    fn connect_to(address: std::net::SocketAddr) -> kernel_durability::TcpExternalFreshnessAuthority {
+    fn connect_to(
+        address: std::net::SocketAddr,
+    ) -> kernel_durability::TcpExternalFreshnessAuthority {
         kernel_durability::TcpExternalFreshnessAuthority::new(
             address,
             std::time::Duration::from_secs(3),
@@ -228,14 +319,18 @@ impl Drop for Cont975ExternalFence {
         if let Some(worker) = self.worker.take() {
             worker.join().unwrap();
         }
-        self.anchor_stop.store(true, std::sync::atomic::Ordering::Release);
+        self.anchor_stop
+            .store(true, std::sync::atomic::Ordering::Release);
         let _ = std::net::TcpStream::connect(self.anchor_address);
         if let Some(worker) = self.anchor_worker.take() {
             worker.join().unwrap();
         }
-        self.source_anchor_stop.store(true, std::sync::atomic::Ordering::Release);
+        self.source_anchor_stop
+            .store(true, std::sync::atomic::Ordering::Release);
         let _ = std::net::TcpStream::connect(self.source_anchor_address);
-        if let Some(worker) = self.source_anchor_worker.take() { worker.join().unwrap(); }
+        if let Some(worker) = self.source_anchor_worker.take() {
+            worker.join().unwrap();
+        }
         std::fs::remove_dir_all(&self.source_anchor_directory).unwrap();
         std::fs::remove_dir_all(&self.anchor_directory).unwrap();
     }
@@ -268,44 +363,76 @@ impl Cont977ReceiverFence {
     ) -> Self {
         let (context, registry, _) = planning_context();
         let initial = kernel_revision::Revision::build(
-            kernel_types::RevisionId::new(977_001), &context, &registry,
+            kernel_types::RevisionId::new(977_001),
+            &context,
+            &registry,
             kernel_model::DatabaseState::default(),
-        ).unwrap();
+        )
+        .unwrap();
         let authority_dir = durable_test_dir("cont981-multi-receiver-authority");
-        let mut authority = kernel_durability::DurableRevisionStore::create(
-            &authority_dir, &initial, &registry,
-        ).unwrap();
+        let mut authority =
+            kernel_durability::DurableRevisionStore::create(&authority_dir, &initial, &registry)
+                .unwrap();
         let members = policy.peer_keys.keys().copied().collect();
-        authority.durably_install_replication_membership(kernel_durability::ReplicationMembershipChange {
-            next: kernel_durability::ReplicationMembership {
-                epoch: 1, members, quorum_size: policy.peer_keys.len(),
-            }, acknowledged_by_previous: std::collections::BTreeSet::new(),
-        }).unwrap();
-        authority.durably_install_replication_peer_auth_policy(policy.clone(), source_trust).unwrap();
+        authority
+            .durably_install_replication_membership(
+                kernel_durability::ReplicationMembershipChange {
+                    next: kernel_durability::ReplicationMembership {
+                        epoch: 1,
+                        members,
+                        quorum_size: policy.peer_keys.len(),
+                    },
+                    acknowledged_by_previous: std::collections::BTreeSet::new(),
+                },
+            )
+            .unwrap();
+        authority
+            .durably_install_replication_peer_auth_policy(policy.clone(), source_trust)
+            .unwrap();
         let state = durable_test_dir("cont981-first-external-source-floor");
         let second_state = durable_test_dir("cont981-second-external-source-floor");
         let primary_listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let secondary_listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let mut primary_client = Cont975ExternalFence::connect_to(primary_listener.local_addr().unwrap());
-        let mut secondary_client = Cont975ExternalFence::connect_to(secondary_listener.local_addr().unwrap());
+        let mut primary_client =
+            Cont975ExternalFence::connect_to(primary_listener.local_addr().unwrap());
+        let mut secondary_client =
+            Cont975ExternalFence::connect_to(secondary_listener.local_addr().unwrap());
         let primary_trust = Cont975ExternalFence::anchor_trust();
         let secondary_trust = Cont975ExternalFence::trust_for_seed(0x76);
         let preview = [
-            kernel_durability::IndependentSourceWitness979 { external: &mut primary_client, trust: &primary_trust },
-            kernel_durability::IndependentSourceWitness979 { external: &mut secondary_client, trust: &secondary_trust },
+            kernel_durability::IndependentSourceWitness979 {
+                external: &mut primary_client,
+                trust: &primary_trust,
+            },
+            kernel_durability::IndependentSourceWitness979 {
+                external: &mut secondary_client,
+                trust: &secondary_trust,
+            },
         ];
-        let wsfr_enrollment983 = kernel_durability::ReceiverWitnessEnrollment980::new(policy.cluster, &preview).unwrap();
-        let generation_signer = ed25519_dalek::SigningKey::from_bytes(&[0xA7;32]);
+        let wsfr_enrollment983 =
+            kernel_durability::ReceiverWitnessEnrollment980::new(policy.cluster, &preview).unwrap();
+        let generation_signer = ed25519_dalek::SigningKey::from_bytes(&[0xA7; 32]);
         let generation_key = generation_signer.verifying_key().to_bytes();
-        let generation_directory1002 = durable_test_dir("cont1002-independent-generation-authority");
-        let generation_server = kernel_durability::TcpWsfrGenerationAuthority999::from_listener_provisioned1000(
-            std::net::TcpListener::bind("127.0.0.1:0").unwrap(),
-            &generation_directory1002, generation_signer,
-            vec![(wsfr_enrollment983.commitment(), vec![
-                ed25519_dalek::SigningKey::from_bytes(&[0x75;32]).verifying_key().to_bytes(),
-                ed25519_dalek::SigningKey::from_bytes(&[0x76;32]).verifying_key().to_bytes(),
-            ])],
-        ).unwrap();
+        let generation_directory1002 =
+            durable_test_dir("cont1002-independent-generation-authority");
+        let generation_server =
+            kernel_durability::TcpWsfrGenerationAuthority999::from_listener_provisioned1000(
+                std::net::TcpListener::bind("127.0.0.1:0").unwrap(),
+                &generation_directory1002,
+                generation_signer,
+                vec![(
+                    wsfr_enrollment983.commitment(),
+                    vec![
+                        ed25519_dalek::SigningKey::from_bytes(&[0x75; 32])
+                            .verifying_key()
+                            .to_bytes(),
+                        ed25519_dalek::SigningKey::from_bytes(&[0x76; 32])
+                            .verifying_key()
+                            .to_bytes(),
+                    ],
+                )],
+            )
+            .unwrap();
         let generation_endpoint1002 = generation_server.local_addr().unwrap();
         let generation_stop1002 = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let generation_stopped = std::sync::Arc::clone(&generation_stop1002);
@@ -317,37 +444,80 @@ impl Cont977ReceiverFence {
             }
         });
         let generation_client1002 = kernel_durability::TcpWsfrGenerationAuthorityClient999::new(
-            generation_endpoint1002, std::time::Duration::from_secs(3), generation_key,
-        ).unwrap();
+            generation_endpoint1002,
+            std::time::Duration::from_secs(3),
+            generation_key,
+        )
+        .unwrap();
         let server = Cont975ExternalFence::new_with_listener_and_generation1002(
-            &state, source_trust, policy, signed, issuer_key, 0x75,
-            primary_listener, Some((wsfr_enrollment983.commitment(), generation_key)),
+            &state,
+            source_trust,
+            policy,
+            signed,
+            issuer_key,
+            0x75,
+            primary_listener,
+            Some((wsfr_enrollment983.commitment(), generation_key)),
         );
         let secondary_server = Cont975ExternalFence::new_with_listener_and_generation1002(
-            &second_state, source_trust, policy, signed, issuer_key, 0x76,
-            secondary_listener, Some((wsfr_enrollment983.commitment(), generation_key)),
+            &second_state,
+            source_trust,
+            policy,
+            signed,
+            issuer_key,
+            0x76,
+            secondary_listener,
+            Some((wsfr_enrollment983.commitment(), generation_key)),
         );
         let witnesses = [
-            kernel_durability::IndependentSourceWitness979 { external: &mut primary_client, trust: &primary_trust },
-            kernel_durability::IndependentSourceWitness979 { external: &mut secondary_client, trust: &secondary_trust },
+            kernel_durability::IndependentSourceWitness979 {
+                external: &mut primary_client,
+                trust: &primary_trust,
+            },
+            kernel_durability::IndependentSourceWitness979 {
+                external: &mut secondary_client,
+                trust: &secondary_trust,
+            },
         ];
-        authority.durably_pin_receiver_witness_enrollment980(&witnesses, policy.cluster).unwrap();
-        assert_eq!(wsfr_enrollment983,
-            kernel_durability::ReceiverWitnessEnrollment980::new(policy.cluster, &witnesses).unwrap());
+        authority
+            .durably_pin_receiver_witness_enrollment980(&witnesses, policy.cluster)
+            .unwrap();
+        assert_eq!(
+            wsfr_enrollment983,
+            kernel_durability::ReceiverWitnessEnrollment980::new(policy.cluster, &witnesses)
+                .unwrap()
+        );
         let wsfr_source983 = kernel_durability::WsfrSource982::from_verified_original(
-            source_trust, policy, signed, issuer_key.verifying_key().to_bytes(),
-        ).unwrap();
+            source_trust,
+            policy,
+            signed,
+            issuer_key.verifying_key().to_bytes(),
+        )
+        .unwrap();
         drop(witnesses);
-        Self { authority, server, secondary_server, primary_client, secondary_client, primary_trust, secondary_trust, wsfr_source983, wsfr_enrollment983,
+        Self {
+            authority,
+            server,
+            secondary_server,
+            primary_client,
+            secondary_client,
+            primary_trust,
+            secondary_trust,
+            wsfr_source983,
+            wsfr_enrollment983,
             owner_journals1005: durable_test_dir("cont1005-default-read-journals"),
             generation_client1002,
-            generation_stop1002, generation_worker1002: Some(generation_worker1002),
-            generation_endpoint1002, generation_directory1002 }
+            generation_stop1002,
+            generation_worker1002: Some(generation_worker1002),
+            generation_endpoint1002,
+            generation_directory1002,
+        }
     }
 
-    fn read<'a>(&'a mut self, grant: &'a kernel_durability::SignedReplicationPeerEvidence)
-        -> kernel_durability::ForeignCheckpointRead972<'a>
-    {
+    fn read<'a>(
+        &'a mut self,
+        grant: &'a kernel_durability::SignedReplicationPeerEvidence,
+    ) -> kernel_durability::ForeignCheckpointRead972<'a> {
         static INTENT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let sequence = INTENT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let mut material = b"CFMD/CONT983/PLAN-READ".to_vec();
@@ -355,33 +525,61 @@ impl Cont977ReceiverFence {
         material.extend_from_slice(&sequence.to_le_bytes());
         let intent = kernel_auth::sha256(&material).0;
         let cohort = [
-            kernel_durability::WsfrWitness982 { external: &self.primary_client, trust: &self.primary_trust,
-                pinned_signer: ed25519_dalek::SigningKey::from_bytes(&[0x75;32]).verifying_key().to_bytes() },
-            kernel_durability::WsfrWitness982 { external: &self.secondary_client, trust: &self.secondary_trust,
-                pinned_signer: ed25519_dalek::SigningKey::from_bytes(&[0x76;32]).verifying_key().to_bytes() },
+            kernel_durability::WsfrWitness982 {
+                external: &self.primary_client,
+                trust: &self.primary_trust,
+                pinned_signer: ed25519_dalek::SigningKey::from_bytes(&[0x75; 32])
+                    .verifying_key()
+                    .to_bytes(),
+            },
+            kernel_durability::WsfrWitness982 {
+                external: &self.secondary_client,
+                trust: &self.secondary_trust,
+                pinned_signer: ed25519_dalek::SigningKey::from_bytes(&[0x76; 32])
+                    .verifying_key()
+                    .to_bytes(),
+            },
         ];
-        let reader = ed25519_dalek::SigningKey::from_bytes(&[0x98;32]);
+        let reader = ed25519_dalek::SigningKey::from_bytes(&[0x98; 32]);
         let slot = self.owner_journals1005.join(sequence.to_string());
         std::fs::create_dir(&slot).unwrap();
-        std::fs::File::open(&self.owner_journals1005).unwrap().sync_all().unwrap();
+        std::fs::File::open(&self.owner_journals1005)
+            .unwrap()
+            .sync_all()
+            .unwrap();
         let (wsfr, _) = kernel_durability::WsfrReadSession983::register_journaled1005(
-            &cohort, &self.wsfr_enrollment983, self.wsfr_source983, intent,
-            reader, &slot, &self.generation_client1002,
-        ).unwrap();
+            &cohort,
+            &self.wsfr_enrollment983,
+            self.wsfr_source983,
+            intent,
+            reader,
+            &slot,
+            &self.generation_client1002,
+        )
+        .unwrap();
         let witnesses = vec![
-            kernel_durability::IndependentSourceWitness979 { external: &mut self.primary_client, trust: &self.primary_trust },
-            kernel_durability::IndependentSourceWitness979 { external: &mut self.secondary_client, trust: &self.secondary_trust },
+            kernel_durability::IndependentSourceWitness979 {
+                external: &mut self.primary_client,
+                trust: &self.primary_trust,
+            },
+            kernel_durability::IndependentSourceWitness979 {
+                external: &mut self.secondary_client,
+                trust: &self.secondary_trust,
+            },
         ];
         kernel_durability::ForeignCheckpointRead972::original(
-            grant, &mut self.authority, witnesses, wsfr,
+            grant,
+            &mut self.authority,
+            witnesses,
+            wsfr,
         )
     }
 }
 
-
 impl Drop for Cont977ReceiverFence {
     fn drop(&mut self) {
-        self.generation_stop1002.store(true, std::sync::atomic::Ordering::Release);
+        self.generation_stop1002
+            .store(true, std::sync::atomic::Ordering::Release);
         let _ = std::net::TcpStream::connect(self.generation_endpoint1002);
         if let Some(worker) = self.generation_worker1002.take() {
             let _ = worker.join();

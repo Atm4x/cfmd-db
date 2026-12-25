@@ -1,15 +1,14 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, Mutex, Weak};
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, Weak};
 
 use kernel_auth::AuthorityDigest;
 use kernel_types::RevisionId;
 
 use super::freshness::{
-    FreshnessGenerationMaterial, FreshnessRecoveryMaterial, WalFreshnessSource,
-    NativeSingleFileFreshness,
-    generation_material_digest,
+    FreshnessGenerationMaterial, FreshnessRecoveryMaterial, NativeSingleFileFreshness,
+    WalFreshnessSource, generation_material_digest,
 };
 use super::manifest::read_current_manifest;
 use super::metadata_storage::read_published_metadata;
@@ -62,15 +61,25 @@ pub(super) struct ReplayGenerationPinH0006 {
 }
 
 impl ReplayReadPinsH0006 {
-    fn pin(&self, generation: u64, namespace_lock: File) -> Result<ReplayGenerationPinH0006, DurabilityError> {
+    fn pin(
+        &self,
+        generation: u64,
+        namespace_lock: File,
+    ) -> Result<ReplayGenerationPinH0006, DurabilityError> {
         let mut pins = self.0.lock().map_err(|_| DurabilityError::Poisoned)?;
         pins.retain(|_, pin| pin.strong_count() != 0);
-        let lease = pins.get(&generation).and_then(Weak::upgrade).unwrap_or_else(|| {
-            let lease = Arc::new(());
-            pins.insert(generation, Arc::downgrade(&lease));
-            lease
-        });
-        Ok(ReplayGenerationPinH0006 { _lease: lease, _namespace_lock: namespace_lock })
+        let lease = pins
+            .get(&generation)
+            .and_then(Weak::upgrade)
+            .unwrap_or_else(|| {
+                let lease = Arc::new(());
+                pins.insert(generation, Arc::downgrade(&lease));
+                lease
+            });
+        Ok(ReplayGenerationPinH0006 {
+            _lease: lease,
+            _namespace_lock: namespace_lock,
+        })
     }
 
     fn live(&self) -> Result<BTreeSet<u64>, DurabilityError> {
@@ -91,29 +100,52 @@ pub(super) enum DurabilityBackend {
 }
 
 impl DurabilityBackend {
-    pub(super) fn directory(root: PathBuf, lock: File,
-        published_metadata: super::metadata_storage::PublishedMetadata1035) -> Self {
-        Self::Directory(DirectoryDurabilityBackend { root, _lock: lock,
-            published_metadata: Box::new(published_metadata), replay_reads_h0006: ReplayReadPinsH0006::default() })
+    pub(super) fn directory(
+        root: PathBuf,
+        lock: File,
+        published_metadata: super::metadata_storage::PublishedMetadata1035,
+    ) -> Self {
+        Self::Directory(DirectoryDurabilityBackend {
+            root,
+            _lock: lock,
+            published_metadata: Box::new(published_metadata),
+            replay_reads_h0006: ReplayReadPinsH0006::default(),
+        })
     }
 
-    pub(super) fn published_metadata1035(&self) -> Result<&super::metadata_storage::PublishedMetadata1035, DurabilityError> {
+    pub(super) fn published_metadata1035(
+        &self,
+    ) -> Result<&super::metadata_storage::PublishedMetadata1035, DurabilityError> {
         match self {
             Self::Directory(backend) => Ok(&backend.published_metadata),
-            _ => Err(DurabilityError::Protocol { offset: 0, reason: "published metadata owner requires directory backend" }),
+            _ => Err(DurabilityError::Protocol {
+                offset: 0,
+                reason: "published metadata owner requires directory backend",
+            }),
         }
     }
 
-    pub(super) fn replace_published_metadata1035(&mut self, metadata: super::metadata_storage::PublishedMetadata1035)
-        -> Result<(), DurabilityError> {
+    pub(super) fn replace_published_metadata1035(
+        &mut self,
+        metadata: super::metadata_storage::PublishedMetadata1035,
+    ) -> Result<(), DurabilityError> {
         match self {
-            Self::Directory(backend) => { *backend.published_metadata = metadata; Ok(()) }
-            _ => Err(DurabilityError::Protocol { offset: 0, reason: "published metadata owner requires directory backend" }),
+            Self::Directory(backend) => {
+                *backend.published_metadata = metadata;
+                Ok(())
+            }
+            _ => Err(DurabilityError::Protocol {
+                offset: 0,
+                reason: "published metadata owner requires directory backend",
+            }),
         }
     }
 
     pub(super) fn single_file(container: SingleFileContainer) -> Self {
-        Self::SingleFile(Box::new(SingleFileDurabilityBackend { container, replay_reads_h0006: ReplayReadPinsH0006::default() }))
+        Self::SingleFile(Box::new(SingleFileDurabilityBackend {
+            container,
+            replay_reads_h0006: ReplayReadPinsH0006::default(),
+        }))
     }
 
     pub(super) const fn volatile(
@@ -189,19 +221,33 @@ impl DurabilityBackend {
         }
     }
 
-    pub(super) fn pin_replay_generation_h0006(&self, generation: u64)
-        -> Result<ReplayGenerationPinH0006, DurabilityError> {
+    pub(super) fn pin_replay_generation_h0006(
+        &self,
+        generation: u64,
+    ) -> Result<ReplayGenerationPinH0006, DurabilityError> {
         match self {
-            Self::Directory(backend) => backend.replay_reads_h0006.pin(generation, backend._lock.try_clone()?),
-            Self::SingleFile(backend) => backend.replay_reads_h0006.pin(generation, backend.container.clone_namespace_lock_h0006()?),
-            Self::Volatile(_) => Err(DurabilityError::Protocol { offset: 0, reason: "volatile source cannot pin durable generation" }),
+            Self::Directory(backend) => backend
+                .replay_reads_h0006
+                .pin(generation, backend._lock.try_clone()?),
+            Self::SingleFile(backend) => backend
+                .replay_reads_h0006
+                .pin(generation, backend.container.clone_namespace_lock_h0006()?),
+            Self::Volatile(_) => Err(DurabilityError::Protocol {
+                offset: 0,
+                reason: "volatile source cannot pin durable generation",
+            }),
         }
     }
 
-    pub(super) fn single_file_replay_reader_h0006(&self) -> Result<crate::single_file::SingleFileReplayReaderH0006, DurabilityError> {
+    pub(super) fn single_file_replay_reader_h0006(
+        &self,
+    ) -> Result<crate::single_file::SingleFileReplayReaderH0006, DurabilityError> {
         match self {
             Self::SingleFile(backend) => backend.container.independent_replay_reader_h0006(),
-            _ => Err(DurabilityError::Protocol { offset: 0, reason: "replay reader requires single-file backend" }),
+            _ => Err(DurabilityError::Protocol {
+                offset: 0,
+                reason: "replay reader requires single-file backend",
+            }),
         }
     }
 
@@ -386,8 +432,16 @@ impl DurabilityBackend {
                             .or_else(|| {
                                 super::generation_layout::parse_checkpoint_chunk_generation(name)
                             })
-                            .or_else(|| super::generation_layout::parse_metadata_page_generation1031(name))
-                            .or_else(|| super::generation_layout::parse_generation_name(name, "replay-stage-", ".tmp"))
+                            .or_else(|| {
+                                super::generation_layout::parse_metadata_page_generation1031(name)
+                            })
+                            .or_else(|| {
+                                super::generation_layout::parse_generation_name(
+                                    name,
+                                    "replay-stage-",
+                                    ".tmp",
+                                )
+                            })
                             .or_else(|| {
                                 super::generation_layout::parse_generation_name(
                                     name,
@@ -399,7 +453,8 @@ impl DurabilityBackend {
                         name,
                         "pending-manifest-",
                         ".tmp",
-                    ).is_some_and(|candidate| !pinned_historical_generations.contains(&candidate));
+                    )
+                    .is_some_and(|candidate| !pinned_historical_generations.contains(&candidate));
                     let removable_obsolete = obsolete_generation.is_some_and(|candidate| {
                         candidate != generation
                             && !pinned_historical_generations.contains(&candidate)
@@ -442,8 +497,10 @@ impl DurabilityBackend {
                 let mut single_file_fault =
                     |step| hook.hit(StoreFaultPoint::SingleFileCompaction(step));
                 let _ = backend.container.compact_active_native_generation(
-                    wal.native_mut().ok_or(DurabilityError::Protocol {offset:0,
-                        reason:"SingleFile native compaction requires CFNA issuer"})?,
+                    wal.native_mut().ok_or(DurabilityError::Protocol {
+                        offset: 0,
+                        reason: "SingleFile native compaction requires CFNA issuer",
+                    })?,
                     checkpoint_revision,
                     frontier,
                     &seeds,
@@ -469,8 +526,11 @@ fn directory_freshness_material(root: &Path) -> Result<FreshnessRecoveryMaterial
         })?;
     let path = super::generation_layout::native_causal_path(root, manifest.generation);
     let end_offset = fs::metadata(&path)?.len();
-    let native_frontier = metadata.revision_effect_frontiers.get(&manifest.base_revision)
-        .cloned().unwrap_or_default();
+    let native_frontier = metadata
+        .revision_effect_frontiers
+        .get(&manifest.base_revision)
+        .cloned()
+        .unwrap_or_default();
     Ok(FreshnessRecoveryMaterial {
         generation: FreshnessGenerationMaterial {
             generation: manifest.generation,
@@ -508,16 +568,25 @@ fn single_file_freshness_material(
         })?;
     let view = container.generation_view()?;
     let registry = super::recovery::rebuild_semantic_registry(&metadata)?;
-    let checkpoint = container.with_section_reader(
-        SingleFileSectionKind::Checkpoint, 0,
-        |reader, len| crate::checkpoint::decode_revision_from_reader1074(reader, len, &registry, &metadata),
-    )?.ok_or(DurabilityError::Corruption {offset: 0,
-        reason: "native freshness SingleFile checkpoint is missing"})?;
-    let prepared = container.read_section(SingleFileSectionKind::PreparedCapsule, 0)?
-        .map_or_else(|| Ok(PreparedCutCapsule::default()),
-            |bytes| decode_prepared_cut_capsule(&bytes))?;
-    let frontier = metadata.revision_effect_frontiers.get(&checkpoint.id())
-        .cloned().unwrap_or_default();
+    let checkpoint = container
+        .with_section_reader(SingleFileSectionKind::Checkpoint, 0, |reader, len| {
+            crate::checkpoint::decode_revision_from_reader1074(reader, len, &registry, &metadata)
+        })?
+        .ok_or(DurabilityError::Corruption {
+            offset: 0,
+            reason: "native freshness SingleFile checkpoint is missing",
+        })?;
+    let prepared = container
+        .read_section(SingleFileSectionKind::PreparedCapsule, 0)?
+        .map_or_else(
+            || Ok(PreparedCutCapsule::default()),
+            |bytes| decode_prepared_cut_capsule(&bytes),
+        )?;
+    let frontier = metadata
+        .revision_effect_frontiers
+        .get(&checkpoint.id())
+        .cloned()
+        .unwrap_or_default();
     let crypto = container.native_causal_crypto();
     let end_offset = view
         .journal_end

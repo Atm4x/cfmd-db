@@ -5,13 +5,18 @@ mod storage;
 mod value;
 
 pub use carrier::{Carrier, CarrierOwner, CarrierPayload, CarrierSemanticCoordinate};
-pub use live_refs::{LiveRefConsumers, LiveRefSensitivityIndex, NativeRelationOrder1117, PinnedRelationOrder1117};
+pub use live_refs::{
+    LiveRefConsumers, LiveRefSensitivityIndex, NativeRelationOrder1117, PinnedRelationOrder1117,
+};
 pub use state::{
-    DatabaseState, FiniteModel, ModelError, ModelNonRelationMut, ModelNonRelationState, ModelNonRelationView,
-    NormalizedDatabaseState,
+    DatabaseState, FiniteModel, ModelError, ModelNonRelationMut, ModelNonRelationState,
+    ModelNonRelationView, NormalizedDatabaseState,
 };
 pub use storage::{CowMap, CowValue, ModelFields, RelationStore, SharedRelationRows};
-pub use value::{RawValueCompare1262,try_raw_text_equal1262,Value, ValueProduct, PayloadBox, PayloadText, PayloadVec};
+pub use value::{
+    PayloadBox, PayloadText, PayloadVec, RawValueCompare1262, Value, ValueProduct,
+    try_raw_text_equal1262,
+};
 
 #[cfg(test)]
 mod tests {
@@ -33,11 +38,19 @@ mod tests {
             relation,
             Arc::new(vec![Value::I64(364)]),
             RevisionId::new(364),
-            StableRowHandle { slot: 0, generation: 0 },
+            StableRowHandle {
+                slot: 0,
+                generation: 0,
+            },
             Arc::<[CarrierSemanticCoordinate]>::from([]),
         ));
         let mut state = DatabaseState::default();
-        assert!(state.model.relations.insert_carriers(relation, vec![Arc::clone(&carrier)]));
+        assert!(
+            state
+                .model
+                .relations
+                .insert_carriers(relation, vec![Arc::clone(&carrier)])
+        );
         assert_eq!(Arc::strong_count(&carrier), 2);
         let rowless = state.into_non_relation_state();
         assert_eq!(Arc::strong_count(&carrier), 1);
@@ -120,22 +133,38 @@ mod tests {
         let first = base
             .patch_carriers_native(relation, &[], &[(4, carrier(4, 404))], vec![])
             .unwrap();
-        let empty = base.patch_carriers_native(relation, &[], &[], vec![]).unwrap();
+        let empty = base
+            .patch_carriers_native(relation, &[], &[], vec![])
+            .unwrap();
         assert_eq!(first.owned_delta_row_count(), 1);
-        assert_eq!(first.persistent_delta_structural_nodes(), empty.persistent_delta_structural_nodes() + 1);
+        assert_eq!(
+            first.persistent_delta_structural_nodes(),
+            empty.persistent_delta_structural_nodes() + 1
+        );
         assert!(first.persistent_delta_nodes_new_since(&empty) >= 1);
-        assert!(first.persistent_delta_nodes_new_since(&empty) <= first.persistent_delta_structural_nodes());
+        assert!(
+            first.persistent_delta_nodes_new_since(&empty)
+                <= first.persistent_delta_structural_nodes()
+        );
         assert_eq!(first.carrier_at(4).unwrap().occurrence().slot, 4);
         assert_eq!(first.get(4), Some(&vec![Value::I64(404)]));
         assert_eq!(base.get(4), Some(&vec![Value::I64(4)]));
 
         let second = first
-            .patch_carriers_native(relation, &[], &[(4, carrier(4, 405)), (12, carrier(12, 1205))], vec![])
+            .patch_carriers_native(
+                relation,
+                &[],
+                &[(4, carrier(4, 405)), (12, carrier(12, 1205))],
+                vec![],
+            )
             .unwrap();
         assert_eq!(second.owned_delta_row_count(), 2);
         assert!(second.persistent_delta_structural_nodes() >= 2);
         assert!(second.persistent_delta_nodes_new_since(&first) > 0);
-        assert!(second.persistent_delta_nodes_new_since(&first) <= second.persistent_delta_structural_nodes());
+        assert!(
+            second.persistent_delta_nodes_new_since(&first)
+                <= second.persistent_delta_structural_nodes()
+        );
         assert_eq!(second.get(4), Some(&vec![Value::I64(405)]));
         assert_eq!(first.get(4), Some(&vec![Value::I64(404)]));
         let first_only = first.unique_delta_storage_probe_against(&second);
@@ -185,7 +214,12 @@ mod tests {
             .map(|offset| (offset * 2, carrier(offset * 2, 1000 + offset as i64)))
             .collect::<Vec<_>>();
         let odd_updates = (0..128)
-            .map(|offset| (offset * 2 + 1, carrier(offset * 2 + 1, 2000 + offset as i64)))
+            .map(|offset| {
+                (
+                    offset * 2 + 1,
+                    carrier(offset * 2 + 1, 2000 + offset as i64),
+                )
+            })
             .collect::<Vec<_>>();
         let left = source
             .patch_carriers_native(relation, &[], &even_updates, vec![])
@@ -221,16 +255,22 @@ mod tests {
             vec![],
         );
         assert!(invalid.is_none());
-        assert!(left.patch_carriers_native(
-            relation,
-            &[], &[(4, carrier(999, 42))], vec![],
-        ).is_none());
+        assert!(
+            left.patch_carriers_native(relation, &[], &[(4, carrier(999, 42))], vec![],)
+                .is_none()
+        );
         let left_unique = left.unique_delta_storage_probe_against(&right);
         assert!(left_unique.total_nodes() > 0);
         assert!(!left_unique.is_fully_reclaimed());
         drop(left);
         assert!(left_unique.is_fully_reclaimed());
-        assert_eq!(right.carrier_rank_in_order(StableRowHandle { slot: 255, generation: 0 }), Some(255));
+        assert_eq!(
+            right.carrier_rank_in_order(StableRowHandle {
+                slot: 255,
+                generation: 0
+            }),
+            Some(255)
+        );
     }
 
     #[test]
@@ -315,10 +355,13 @@ mod tests {
 
     #[test]
     fn structural_values_are_identity_free_until_reference_is_explicit() {
-        let left = Value::Product(BTreeMap::from([
-            (SemanticId::new(1), Value::I64(1)),
-            (SemanticId::new(2), Value::Text("x".into())),
-        ]).into());
+        let left = Value::Product(
+            BTreeMap::from([
+                (SemanticId::new(1), Value::I64(1)),
+                (SemanticId::new(2), Value::Text("x".into())),
+            ])
+            .into(),
+        );
         let right = left.clone();
         assert_eq!(left, right);
     }
@@ -586,13 +629,16 @@ mod tests {
         let mut model = FiniteModel::default();
         model.fields.insert(
             (field, owner),
-            Value::Product(BTreeMap::from([(
-                SemanticId::new(99),
-                Value::Option(Some(PayloadBox::new(Value::LiveEntityRef {
-                    entity_type,
-                    id: target,
-                }))),
-            )]).into()),
+            Value::Product(
+                BTreeMap::from([(
+                    SemanticId::new(99),
+                    Value::Option(Some(PayloadBox::new(Value::LiveEntityRef {
+                        entity_type,
+                        id: target,
+                    }))),
+                )])
+                .into(),
+            ),
         );
         model.relations.insert(
             relation,
@@ -719,19 +765,39 @@ mod tests {
         let b = EntityId::new(2);
         let kind = SemanticId::new(1055_901);
         let relation = SemanticId::new(1055_902);
-        let ids = DenseEntityIds::compile(&BTreeSet::from([a,b])).unwrap();
-        let row = |id| vec![Value::LiveEntityRef { entity_type: kind, id }];
+        let ids = DenseEntityIds::compile(&BTreeSet::from([a, b])).unwrap();
+        let row = |id| {
+            vec![Value::LiveEntityRef {
+                entity_type: kind,
+                id,
+            }]
+        };
         let mut model = FiniteModel::default();
-        model.relations.insert(relation, vec![row(a), row(b), row(a), row(b)]);
+        model
+            .relations
+            .insert(relation, vec![row(a), row(b), row(a), row(b)]);
         let old = LiveRefSensitivityIndex::compile(&model, &ids);
-        let new = old.with_relation_finite_delta1052(relation, &[0,2], &[row(b),row(a)], &[(2,0)], &ids).unwrap();
-        model.relations.insert(relation, vec![row(b),row(b),row(b),row(a)]);
+        let new = old
+            .with_relation_finite_delta1052(relation, &[0, 2], &[row(b), row(a)], &[(2, 0)], &ids)
+            .unwrap();
+        model
+            .relations
+            .insert(relation, vec![row(b), row(b), row(b), row(a)]);
         let oracle = LiveRefSensitivityIndex::compile(&model, &ids);
-        for entity in [a,b] {
+        for entity in [a, b] {
             let local = ids.local(entity).unwrap();
             let mut actual = BTreeSet::new();
-            new.visit_relation_consumer_positions1055(local, |r,p| { actual.insert((r,p)); }).unwrap();
-            let expected = oracle.consumers(local).unwrap().relation_rows().iter().flat_map(|(&r,ps)| ps.iter().map(move |&p| (r,p))).collect::<BTreeSet<_>>();
+            new.visit_relation_consumer_positions1055(local, |r, p| {
+                actual.insert((r, p));
+            })
+            .unwrap();
+            let expected = oracle
+                .consumers(local)
+                .unwrap()
+                .relation_rows()
+                .iter()
+                .flat_map(|(&r, ps)| ps.iter().map(move |&p| (r, p)))
+                .collect::<BTreeSet<_>>();
             assert_eq!(actual, expected);
         }
     }

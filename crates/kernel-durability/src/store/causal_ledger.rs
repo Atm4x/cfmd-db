@@ -35,22 +35,51 @@ pub(super) type RecoveredRevisionEffectState = (
     crate::store::CausalFrontiersH0007,
 );
 
-fn validate_group_historical1217<'a>(record: &DurableRevisionEffectRecord, mut lookup: impl FnMut(RevisionEffectId)->Option<&'a std::sync::Arc<DurableRevisionEffectRecord>>, mut frontier: impl FnMut(RevisionId)->Option<&'a BTreeSet<RevisionEffectId>>) -> Result<(), DurabilityError> {
-    let Some((id,target)) = record.intent.client_guard_digest().and_then(|g|g.group_historical1217()) else { return Ok(()); };
-    if record.atomic_group1213.is_none() { return Err(DurabilityError::Protocol{offset:0,reason:"historical group guard outside group"}); }
-    let invalid = || DurabilityError::Protocol{offset:0,reason:"historical group inverse lacks exact causal proof"};
+fn validate_group_historical1217<'a>(
+    record: &DurableRevisionEffectRecord,
+    mut lookup: impl FnMut(RevisionEffectId) -> Option<&'a std::sync::Arc<DurableRevisionEffectRecord>>,
+    mut frontier: impl FnMut(RevisionId) -> Option<&'a BTreeSet<RevisionEffectId>>,
+) -> Result<(), DurabilityError> {
+    let Some((id, target)) = record
+        .intent
+        .client_guard_digest()
+        .and_then(|g| g.group_historical1217())
+    else {
+        return Ok(());
+    };
+    if record.atomic_group1213.is_none() {
+        return Err(DurabilityError::Protocol {
+            offset: 0,
+            reason: "historical group guard outside group",
+        });
+    }
+    let invalid = || DurabilityError::Protocol {
+        offset: 0,
+        reason: "historical group inverse lacks exact causal proof",
+    };
     let original = lookup(RevisionEffectId(id)).ok_or_else(invalid)?;
-    if !frontier(target).is_some_and(|f| f.len() == 1 && f.contains(&original.id)) { return Err(invalid()); }
+    if !frontier(target).is_some_and(|f| f.len() == 1 && f.contains(&original.id)) {
+        return Err(invalid());
+    }
     let mut cursor = record.source_revision;
     let mut suffix = Vec::new_in(cfmd_allocator::HistoryScratchAllocation);
     while cursor != target {
-        if cursor < target { return Err(invalid()); }
-        let f = frontier(cursor).filter(|f| f.len()==1).ok_or_else(invalid)?;
-        let edge=lookup(*f.first().unwrap()).ok_or_else(invalid)?;
-        if edge.target_revision != cursor || edge.source_revision >= cursor {return Err(invalid());}
-        suffix.push(edge.as_ref());cursor=edge.source_revision;
+        if cursor < target {
+            return Err(invalid());
+        }
+        let f = frontier(cursor)
+            .filter(|f| f.len() == 1)
+            .ok_or_else(invalid)?;
+        let edge = lookup(*f.first().unwrap()).ok_or_else(invalid)?;
+        if edge.target_revision != cursor || edge.source_revision >= cursor {
+            return Err(invalid());
+        }
+        suffix.push(edge.as_ref());
+        cursor = edge.source_revision;
     }
-    if !record.validate_group_historical1217(original, suffix.into_iter().rev()) {return Err(invalid());}
+    if !record.validate_group_historical1217(original, suffix.into_iter().rev()) {
+        return Err(invalid());
+    }
     Ok(())
 }
 
@@ -64,14 +93,10 @@ fn append_revision_effect(
         .map_err(|reason| DurabilityError::Protocol { offset: 0, reason })?;
     validate_group_historical1217(&record, |id| effects.get(&id), |rev| frontiers.get(&rev))?;
     let boundary = frontiers.iter().next().map(|(_, frontier)| frontier);
-    if record
-        .prerequisites
-        .iter()
-        .any(|prerequisite| {
-            !effects.contains_key(prerequisite)
-                && boundary.is_none_or(|frontier| !frontier.contains(prerequisite))
-        })
-    {
+    if record.prerequisites.iter().any(|prerequisite| {
+        !effects.contains_key(prerequisite)
+            && boundary.is_none_or(|frontier| !frontier.contains(prerequisite))
+    }) {
         return Err(DurabilityError::Protocol {
             offset: 0,
             reason: "revision effect prerequisite is missing from durable causal ledger",
@@ -148,13 +173,20 @@ pub(super) fn issue_causal_record1091(
 ) -> Result<std::sync::Arc<DurableRevisionEffectRecord>, DurabilityError> {
     let record = DurableRevisionEffectRecord {
         atomic_group1213: descriptor.atomic_group1213,
-        id: descriptor.revision_effect_id.unwrap_or(RevisionEffectId(descriptor.transaction_id.raw())),
-        prerequisites, transaction_epoch: descriptor.idempotency_epoch,
-        transaction_id: descriptor.transaction_id, intent: descriptor.intent.clone(),
+        id: descriptor
+            .revision_effect_id
+            .unwrap_or(RevisionEffectId(descriptor.transaction_id.raw())),
+        prerequisites,
+        transaction_epoch: descriptor.idempotency_epoch,
+        transaction_id: descriptor.transaction_id,
+        intent: descriptor.intent.clone(),
         change: descriptor.change.canonical_causal_projection(),
-        source_revision: descriptor.source_revision, target_revision: descriptor.target_revision,
+        source_revision: descriptor.source_revision,
+        target_revision: descriptor.target_revision,
     };
-    record.validate_identity().map_err(|reason| DurabilityError::Protocol { offset: 0, reason })?;
+    record
+        .validate_identity()
+        .map_err(|reason| DurabilityError::Protocol { offset: 0, reason })?;
     Ok(std::sync::Arc::new(record))
 }
 
@@ -197,17 +229,35 @@ impl<'a> CausalCommitOverlay<'a> {
                 .cloned()
         })?;
         let record = if let Some(pinned) = pinned {
-            if pinned.prerequisites != prerequisites || !pinned.matches_prepare_projection1091(descriptor) {
-                return Err(DurabilityError::Protocol { offset: 0,
-                    reason: "prepared causal receipt changed between PREPARE and COMMIT" });
+            if pinned.prerequisites != prerequisites
+                || !pinned.matches_prepare_projection1091(descriptor)
+            {
+                return Err(DurabilityError::Protocol {
+                    offset: 0,
+                    reason: "prepared causal receipt changed between PREPARE and COMMIT",
+                });
             }
-            pinned.validate_identity().map_err(|reason| DurabilityError::Protocol { offset: 0, reason })?;
+            pinned
+                .validate_identity()
+                .map_err(|reason| DurabilityError::Protocol { offset: 0, reason })?;
             pinned
         } else {
             issue_causal_record1091(descriptor, prerequisites)?
         };
-        validate_group_historical1217(&record, |id| self.effects.get(&id).or_else(||self.base_effects.get(&id)), |rev| self.frontiers.get(&rev).or_else(||self.base_frontiers.get(&rev)))?;
-        let boundary = self.base_frontiers.iter().next().map(|(_, frontier)| frontier);
+        validate_group_historical1217(
+            &record,
+            |id| self.effects.get(&id).or_else(|| self.base_effects.get(&id)),
+            |rev| {
+                self.frontiers
+                    .get(&rev)
+                    .or_else(|| self.base_frontiers.get(&rev))
+            },
+        )?;
+        let boundary = self
+            .base_frontiers
+            .iter()
+            .next()
+            .map(|(_, frontier)| frontier);
         if record.prerequisites.iter().any(|prerequisite| {
             !self.effects.contains_key(prerequisite)
                 && !self.base_effects.contains_key(prerequisite)
@@ -322,12 +372,16 @@ pub(super) fn causal_prerequisites_for_replicated_effect(
             }
             Ok(prerequisites)
         }
-        _ => replicated_causal_frontier_for_revision(local_frontiers, replication, record.source_revision)
-            .cloned()
-            .ok_or(DurabilityError::Protocol {
-                offset: 0,
-                reason: "replicated effect source is outside durable causal coverage",
-            }),
+        _ => replicated_causal_frontier_for_revision(
+            local_frontiers,
+            replication,
+            record.source_revision,
+        )
+        .cloned()
+        .ok_or(DurabilityError::Protocol {
+            offset: 0,
+            reason: "replicated effect source is outside durable causal coverage",
+        }),
     }
 }
 
@@ -338,7 +392,8 @@ fn append_committed_revision_effect(
     pinned: Option<&std::sync::Arc<DurableRevisionEffectRecord>>,
 ) -> Result<(), DurabilityError> {
     let prerequisites = causal_prerequisites_for_descriptor(frontiers, descriptor)?;
-    let id = descriptor.revision_effect_id
+    let id = descriptor
+        .revision_effect_id
         .unwrap_or(RevisionEffectId(descriptor.transaction_id.raw()));
     // Only reuse the original immutable receipt if it is exactly the record
     // the existing source-frontier derivation would have constructed. A scan
@@ -352,13 +407,16 @@ fn append_committed_revision_effect(
             && receipt.source_revision == descriptor.source_revision
             && receipt.target_revision == descriptor.target_revision
             && receipt.intent == descriptor.intent
-            && descriptor.change.matches_causal_projection1069(&receipt.change)
+            && descriptor
+                .change
+                .matches_causal_projection1069(&receipt.change)
     }) {
         std::sync::Arc::clone(receipt)
     } else {
         std::sync::Arc::new(DurableRevisionEffectRecord {
             atomic_group1213: descriptor.atomic_group1213,
-            id, prerequisites,
+            id,
+            prerequisites,
             transaction_epoch: descriptor.idempotency_epoch,
             transaction_id: descriptor.transaction_id,
             intent: descriptor.intent.clone(),
@@ -393,9 +451,12 @@ pub(super) fn recover_revision_effect_state(
     for committed in scan.committed() {
         let descriptor = &committed.descriptor;
         let key = crate::domain::DurableTransactionKey::new(
-            descriptor.idempotency_epoch, descriptor.transaction_id,
+            descriptor.idempotency_epoch,
+            descriptor.transaction_id,
         );
-        let pinned = scan.committed_transactions().get(&key)
+        let pinned = scan
+            .committed_transactions()
+            .get(&key)
             .and_then(|transaction| transaction.shared_effect());
         append_committed_revision_effect(&mut effects, &mut frontiers, descriptor, pinned)?;
     }
@@ -408,10 +469,12 @@ pub(super) fn validate_revision_effect_state(
     frontiers: &crate::store::CausalFrontiersH0007,
 ) -> Result<(), DurabilityError> {
     let _phase = cfmd_allocator::AllocationPhase::start("causal1085_full_ledger_validation");
-    let boundary = frontiers.get(&coverage_root).ok_or(DurabilityError::Protocol {
-        offset: 0,
-        reason: "durable causal coverage root has no frontier",
-    })?;
+    let boundary = frontiers
+        .get(&coverage_root)
+        .ok_or(DurabilityError::Protocol {
+            offset: 0,
+            reason: "durable causal coverage root has no frontier",
+        })?;
     if boundary.iter().any(|id| effects.contains_key(id)) {
         return Err(DurabilityError::Protocol {
             offset: 0,
@@ -422,8 +485,18 @@ pub(super) fn validate_revision_effect_state(
         effect
             .validate_identity()
             .map_err(|reason| DurabilityError::Protocol { offset: 0, reason })?;
-        if let Some((_,target)) = effect.intent.client_guard_digest().and_then(|g|g.group_historical1217()) {
-            if target > coverage_root { validate_group_historical1217(effect, |id|effects.get(&id), |rev|frontiers.get(&rev))?; }
+        if let Some((_, target)) = effect
+            .intent
+            .client_guard_digest()
+            .and_then(|g| g.group_historical1217())
+        {
+            if target > coverage_root {
+                validate_group_historical1217(
+                    effect,
+                    |id| effects.get(&id),
+                    |rev| frontiers.get(&rev),
+                )?;
+            }
         }
         if id != effect.id {
             return Err(DurabilityError::Protocol {
@@ -438,9 +511,11 @@ pub(super) fn validate_revision_effect_state(
                 reason: "durable causal effect is outside its retained coverage root",
             });
         }
-        if effect.prerequisites.iter().any(|id| {
-            !boundary.contains(id) && !effects.contains_key(id)
-        }) {
+        if effect
+            .prerequisites
+            .iter()
+            .any(|id| !boundary.contains(id) && !effects.contains_key(id))
+        {
             return Err(DurabilityError::Protocol {
                 offset: 0,
                 reason: "durable causal prerequisite is outside the retained relative ideal",
@@ -491,7 +566,9 @@ pub(super) fn validate_revision_effect_state(
             || (*revision != coverage_root
                 && (frontier.len() != 1
                     || frontier.iter().any(|id| {
-                        effects.get(id).is_none_or(|record| record.target_revision != *revision)
+                        effects
+                            .get(id)
+                            .is_none_or(|record| record.target_revision != *revision)
                     })))
     }) {
         return Err(DurabilityError::Protocol {
@@ -549,11 +626,18 @@ impl DurableRevisionStore {
                 reason: "causal-history release revision does not match durable head",
             });
         }
-        if self.causal_checkpoint416.as_ref().is_some_and(|candidate|
-            candidate.images.iter().any(|image| image.is_key_product1136()))
-            && (self.causal_coverage_root != self.durable_head || !self.revision_effects.is_empty()) {
-            return Err(DurabilityError::Protocol { offset: 0,
-                reason: "full release cannot discard historical product replay authority" });
+        if self.causal_checkpoint416.as_ref().is_some_and(|candidate| {
+            candidate
+                .images
+                .iter()
+                .any(|image| image.is_key_product1136())
+        }) && (self.causal_coverage_root != self.durable_head
+            || !self.revision_effects.is_empty())
+        {
+            return Err(DurabilityError::Protocol {
+                offset: 0,
+                reason: "full release cannot discard historical product replay authority",
+            });
         }
         self.release_causal_history_with_publisher938(None, |store| {
             if let Some(image) = exact {
@@ -576,8 +660,15 @@ impl DurableRevisionStore {
         physical: &crate::DurablePhysicalCheckpointImage,
         causal: Option<&crate::DurableCausalCheckpoint416>,
     ) -> Result<Option<super::DurableGenerationReceipt>, DurabilityError> {
-        self.release_causal_history_source_native_with_hook_h0002(head, source, physical, causal,
-            None, None, &mut super::publication_protocol::NoStoreFault)
+        self.release_causal_history_source_native_with_hook_h0002(
+            head,
+            source,
+            physical,
+            causal,
+            None,
+            None,
+            &mut super::publication_protocol::NoStoreFault,
+        )
     }
 
     pub(super) fn release_causal_history_source_native_with_hook_h0002(
@@ -596,22 +687,46 @@ impl DurableRevisionStore {
                 reason: "native causal-history release requires the exact durable head",
             });
         }
-        if [causal, self.causal_checkpoint416.as_ref()].into_iter().flatten().any(|candidate|
-            candidate.images.iter().any(|image| image.is_key_product1136()))
+        if [causal, self.causal_checkpoint416.as_ref()]
+            .into_iter()
+            .flatten()
+            .any(|candidate| {
+                candidate
+                    .images
+                    .iter()
+                    .any(|image| image.is_key_product1136())
+            })
             && (self.causal_coverage_root != self.durable_head || !self.revision_effects.is_empty())
-            && self.replay_cut_h0001.is_none_or(|proof| proof.target_revision() != head.id())
+            && self
+                .replay_cut_h0001
+                .is_none_or(|proof| proof.target_revision() != head.id())
         {
-            return Err(DurabilityError::Protocol { offset: 0,
-                reason: "historical product release requires independently replayed cut authority" });
+            return Err(DurabilityError::Protocol {
+                offset: 0,
+                reason: "historical product release requires independently replayed cut authority",
+            });
         }
         self.release_causal_history_with_publisher938(prepared_retry, |store| {
             if store.is_single_file() {
                 store.rotate_single_file_source_native_inner572(
-                    head, source, physical, causal, None, prepared_metadata, hook,
+                    head,
+                    source,
+                    physical,
+                    causal,
+                    None,
+                    prepared_metadata,
+                    hook,
                 )
             } else {
                 store.rotate_checkpoint_source_native_inner460(
-                    head, source, physical, causal, true, None, prepared_metadata, hook,
+                    head,
+                    source,
+                    physical,
+                    causal,
+                    true,
+                    None,
+                    prepared_metadata,
+                    hook,
                 )
             }
         })
@@ -652,13 +767,18 @@ impl DurableRevisionStore {
                 reason: "causal-history release is blocked by committed remote adoptions",
             });
         }
-        let released_frontiers: crate::store::CausalFrontiersH0007 = [(self.durable_head, BTreeSet::new())].into_iter().collect();
+        let released_frontiers: crate::store::CausalFrontiersH0007 =
+            [(self.durable_head, BTreeSet::new())].into_iter().collect();
         // Validate the proposed cut, not just intersection with removed effect
         // IDs: an empty source frontier is also a required revision boundary.
         for (_, envelope) in self.replication.effects_iter() {
             if !causal_prerequisites_for_replicated_effect(
-                &released_frontiers, &self.replication, &envelope.effect,
-            ).is_ok_and(|expected| expected == envelope.effect.prerequisites) {
+                &released_frontiers,
+                &self.replication,
+                &envelope.effect,
+            )
+            .is_ok_and(|expected| expected == envelope.effect.prerequisites)
+            {
                 return Err(DurabilityError::Protocol {
                     offset: 0,
                     reason: "causal-history release would change a retained replicated causal cut",
@@ -669,8 +789,12 @@ impl DurableRevisionStore {
         // release APIs retain their original synchronous preparation contract.
         let replacements = match prepared_retry {
             Some(root) => root,
-            None => super::retry_history::prepare_retry_retirement_h0008(&self.committed_transactions,
-                &self.revision_effects, self.causal_coverage_root)?.into_root(),
+            None => super::retry_history::prepare_retry_retirement_h0008(
+                &self.committed_transactions,
+                &self.revision_effects,
+                self.causal_coverage_root,
+            )?
+            .into_root(),
         };
         // A genesis-root mixed source is retained only for live causal history.
         // Explicit retirement drops that same archive atomically with the ledger;
@@ -682,11 +806,14 @@ impl DurableRevisionStore {
         {
             self.certify_retained_initial_mixed_archive1225()?;
             self.early_source687.take()
-        } else { None };
+        } else {
+            None
+        };
         let previous_retry = std::mem::replace(&mut self.committed_transactions, replacements);
         let previous_root = self.causal_coverage_root;
         let previous_effects = std::mem::take(&mut self.revision_effects);
-        let previous_frontiers = std::mem::replace(&mut self.revision_effect_frontiers, released_frontiers);
+        let previous_frontiers =
+            std::mem::replace(&mut self.revision_effect_frontiers, released_frontiers);
         let previous_physical = self.physical_checkpoint.clone();
         self.causal_coverage_root = self.durable_head;
         let result = publish(self);
@@ -705,7 +832,8 @@ impl DurableRevisionStore {
 
     #[cfg(test)]
     pub(super) fn test_release_prepared_retry_h0008(
-        &mut self, revision: &Revision,
+        &mut self,
+        revision: &Revision,
         ledger: &super::replay_cut_h0001::PinnedCausalLedgerH0007,
         retry: &super::retry_history::PinnedRetryH0008,
         prepared: &super::retry_history::PreparedRetryRetirementH0008,
@@ -801,7 +929,10 @@ impl DurableRevisionStore {
     }
 
     pub fn revision_transition_records_back_to_in1053<A: std::alloc::Allocator>(
-        &self, source: RevisionId, target: RevisionId, allocator: A,
+        &self,
+        source: RevisionId,
+        target: RevisionId,
+        allocator: A,
     ) -> Result<Option<Vec<std::sync::Arc<DurableRevisionEffectRecord>, A>>, DurabilityError> {
         self.revision_transition_records_back_to_bounded1154(source, target, allocator, usize::MAX)
     }
@@ -809,17 +940,33 @@ impl DurableRevisionStore {
     /// Capture at most the permitted number of shared causal records under the
     /// writer lock. Returning None grants no authority for an incomplete suffix.
     pub fn revision_transition_records_back_to_bounded1154<A: std::alloc::Allocator>(
-        &self, source: RevisionId, target: RevisionId, allocator: A, max_records: usize,
+        &self,
+        source: RevisionId,
+        target: RevisionId,
+        allocator: A,
+        max_records: usize,
     ) -> Result<Option<Vec<std::sync::Arc<DurableRevisionEffectRecord>, A>>, DurabilityError> {
-        self.causal_history_read1237().revision_transition_records_back_to_bounded1154(source, target, allocator, max_records)
+        self.causal_history_read1237()
+            .revision_transition_records_back_to_bounded1154(source, target, allocator, max_records)
     }
 
-    pub fn certify_watch_forward_lineage934(&self, source: RevisionId, target: RevisionId) -> Result<Option<usize>, DurabilityError> {
-        self.causal_history_read1237().certify_watch_forward_lineage934(source, target)
+    pub fn certify_watch_forward_lineage934(
+        &self,
+        source: RevisionId,
+        target: RevisionId,
+    ) -> Result<Option<usize>, DurabilityError> {
+        self.causal_history_read1237()
+            .certify_watch_forward_lineage934(source, target)
     }
 
-    pub fn watch_forward_page934(&self, source: RevisionId, target: RevisionId, limit: usize) -> Result<Option<Vec<std::sync::Arc<DurableRevisionEffectRecord>>>, DurabilityError> {
-        self.causal_history_read1237().watch_forward_page934(source, target, limit)
+    pub fn watch_forward_page934(
+        &self,
+        source: RevisionId,
+        target: RevisionId,
+        limit: usize,
+    ) -> Result<Option<Vec<std::sync::Arc<DurableRevisionEffectRecord>>>, DurabilityError> {
+        self.causal_history_read1237()
+            .watch_forward_page934(source, target, limit)
     }
 
     #[must_use]
@@ -838,37 +985,68 @@ impl DurableRevisionStore {
         self.revision_effect_frontiers.get(&revision)
     }
 
-    pub fn revision_effect_ideal(&self, revision: RevisionId) -> Result<Option<RevisionEffectIdeal<DurableTransactionIntent>>, DurabilityError> {
-        self.causal_history_read1237().revision_effect_ideal(revision)
+    pub fn revision_effect_ideal(
+        &self,
+        revision: RevisionId,
+    ) -> Result<Option<RevisionEffectIdeal<DurableTransactionIntent>>, DurabilityError> {
+        self.causal_history_read1237()
+            .revision_effect_ideal(revision)
     }
 
-    pub fn project_revision_effect_ideal639<T>(&self, revision: RevisionId, project: impl Fn(&DurableRevisionEffectRecord) -> T) -> Result<Option<Vec<T>>, DurabilityError> {
-        self.causal_history_read1237().project_revision_effect_ideal639(revision, project)
+    pub fn project_revision_effect_ideal639<T>(
+        &self,
+        revision: RevisionId,
+        project: impl Fn(&DurableRevisionEffectRecord) -> T,
+    ) -> Result<Option<Vec<T>>, DurabilityError> {
+        self.causal_history_read1237()
+            .project_revision_effect_ideal639(revision, project)
     }
 
-    fn project_revision_effect_ideal_in1053<T, A: std::alloc::Allocator>(&self, revision: RevisionId, allocator: A,
-        project: impl Fn(&std::sync::Arc<DurableRevisionEffectRecord>) -> T) -> Result<Option<Vec<T, A>>, DurabilityError> {
-        self.causal_history_read1237().project_revision_effect_ideal_in1053(revision, allocator, project)
+    fn project_revision_effect_ideal_in1053<T, A: std::alloc::Allocator>(
+        &self,
+        revision: RevisionId,
+        allocator: A,
+        project: impl Fn(&std::sync::Arc<DurableRevisionEffectRecord>) -> T,
+    ) -> Result<Option<Vec<T, A>>, DurabilityError> {
+        self.causal_history_read1237()
+            .project_revision_effect_ideal_in1053(revision, allocator, project)
     }
 
     /// Pin exactly the already validated causal ideal for a detached reader.
     /// A clone of the Arc does not duplicate or reissue the durable payload.
     pub fn pin_revision_effect_ideal1043(
-        &self, revision: RevisionId,
-    ) -> Result<Option<Vec<std::sync::Arc<DurableRevisionEffectRecord>, cfmd_allocator::HistoryAllocation>>, DurabilityError> {
+        &self,
+        revision: RevisionId,
+    ) -> Result<
+        Option<Vec<std::sync::Arc<DurableRevisionEffectRecord>, cfmd_allocator::HistoryAllocation>>,
+        DurabilityError,
+    > {
         let Some(records) = self.project_revision_effect_ideal_in1053(
-            revision, cfmd_allocator::HistoryAllocation, std::sync::Arc::clone,
-        )? else { return Ok(None); };
-        if records.iter().any(|record| record.target_revision > revision) {
+            revision,
+            cfmd_allocator::HistoryAllocation,
+            std::sync::Arc::clone,
+        )?
+        else {
+            return Ok(None);
+        };
+        if records
+            .iter()
+            .any(|record| record.target_revision > revision)
+        {
             return Err(DurabilityError::Protocol {
-                offset: 0, reason: "historical causal ideal contains a future effect",
+                offset: 0,
+                reason: "historical causal ideal contains a future effect",
             });
         }
         Ok(Some(records))
     }
 
-    pub fn revision_effect_records_for_revision(&self, revision: RevisionId) -> Result<Option<Vec<std::sync::Arc<DurableRevisionEffectRecord>>>, DurabilityError> {
-        self.causal_history_read1237().revision_effect_records_for_revision(revision)
+    pub fn revision_effect_records_for_revision(
+        &self,
+        revision: RevisionId,
+    ) -> Result<Option<Vec<std::sync::Arc<DurableRevisionEffectRecord>>>, DurabilityError> {
+        self.causal_history_read1237()
+            .revision_effect_records_for_revision(revision)
     }
 
     pub fn replicated_branch_effect_ideal(
@@ -913,10 +1091,10 @@ impl DurableRevisionStore {
 #[cfg(test)]
 mod cont1069_tests {
     use super::*;
-    use std::sync::Arc;
     use kernel_model::{DatabaseState, Value};
     use kernel_schema::{Schema, SemanticContext, SemanticEnvironment};
     use kernel_types::{ClientTransactionId, SchemaRevisionId, SemanticEnvId, SemanticId};
+    use std::sync::Arc;
 
     #[test]
     fn cont1069_receipt_reuse_requires_exact_canonical_record() {
@@ -927,16 +1105,26 @@ mod cont1069_tests {
         };
         let source = RevisionId::new(1);
         let target = RevisionId::new(2);
-        let revision = Revision::build(target, &context, &registry, DatabaseState::default()).unwrap();
+        let revision =
+            Revision::build(target, &context, &registry, DatabaseState::default()).unwrap();
         let descriptor = DurableRevisionDescriptor::relation_data(
-            ClientTransactionId::new(2), source, &revision, revision.semantic_revision(),
+            ClientTransactionId::new(2),
+            source,
+            &revision,
+            revision.semantic_revision(),
             vec![crate::DurableRelationMutation {
-                relation: SemanticId::new(11), inserted: vec![vec![Value::I64(2)]],
-                removed: Vec::new(), object_field_writes: Vec::new(),
+                relation: SemanticId::new(11),
+                inserted: vec![vec![Value::I64(2)]],
+                removed: Vec::new(),
+                object_field_writes: Vec::new(),
                 authorization: crate::DurableRelationAuthorization::default(),
-            }], &registry,
-        ).unwrap();
-        let id = descriptor.revision_effect_id.unwrap_or(RevisionEffectId(descriptor.transaction_id.raw()));
+            }],
+            &registry,
+        )
+        .unwrap();
+        let id = descriptor
+            .revision_effect_id
+            .unwrap_or(RevisionEffectId(descriptor.transaction_id.raw()));
         let mut baseline = crate::store::CausalEffectsH0007::default();
         let mut frontier = [(source, BTreeSet::new())].into_iter().collect();
         append_committed_revision_effect(&mut baseline, &mut frontier, &descriptor, None).unwrap();
@@ -944,15 +1132,27 @@ mod cont1069_tests {
         for variant in 0..4 {
             let mut wrong = expected.as_ref().clone();
             match variant {
-                1 => { wrong.prerequisites.insert(RevisionEffectId(99)); }
-                2 => { wrong.id = RevisionEffectId(99); }
-                3 => { wrong.target_revision = RevisionId::new(3); }
+                1 => {
+                    wrong.prerequisites.insert(RevisionEffectId(99));
+                }
+                2 => {
+                    wrong.id = RevisionEffectId(99);
+                }
+                3 => {
+                    wrong.target_revision = RevisionId::new(3);
+                }
                 _ => {}
             }
             let pinned = Arc::new(wrong);
             let mut effects = crate::store::CausalEffectsH0007::default();
             let mut frontier = [(source, BTreeSet::new())].into_iter().collect();
-            append_committed_revision_effect(&mut effects, &mut frontier, &descriptor, Some(&pinned)).unwrap();
+            append_committed_revision_effect(
+                &mut effects,
+                &mut frontier,
+                &descriptor,
+                Some(&pinned),
+            )
+            .unwrap();
             assert_eq!(effects[&id], expected);
             assert_eq!(Arc::ptr_eq(&effects[&id], &pinned), variant == 0);
         }
@@ -968,7 +1168,9 @@ pub struct CausalHistoryRead1237<'a> {
     pub(super) coverage_root: RevisionId,
 }
 impl<'a> CausalHistoryRead1237<'a> {
-    pub fn coverage_root(&self) -> RevisionId { self.coverage_root }
+    pub fn coverage_root(&self) -> RevisionId {
+        self.coverage_root
+    }
 
     /// A zero-copy, forward-order lineage check over the original durable frontier
     /// index. This deliberately rejects non-monotone revisions and interleaved
@@ -990,7 +1192,14 @@ impl<'a> CausalHistoryRead1237<'a> {
         }
         let mut cursor = source;
         let mut count = 0_usize;
-        for (&revision, frontier) in self.frontiers.iter_from_rank1103(self.frontiers.rank_before(&source) + usize::from(self.frontiers.contains_key(&source))).take_while(|(revision, _)| **revision <= target) {
+        for (&revision, frontier) in self
+            .frontiers
+            .iter_from_rank1103(
+                self.frontiers.rank_before(&source)
+                    + usize::from(self.frontiers.contains_key(&source)),
+            )
+            .take_while(|(revision, _)| **revision <= target)
+        {
             if frontier.len() != 1 || revision == self.coverage_root {
                 return Ok(None);
             }
@@ -999,7 +1208,8 @@ impl<'a> CausalHistoryRead1237<'a> {
                 offset: 0,
                 reason: "watch frontier references a missing original effect",
             })?;
-            if record.source_revision != cursor || record.target_revision != revision
+            if record.source_revision != cursor
+                || record.target_revision != revision
                 || record.validate_identity().is_err()
             {
                 return Ok(None);
@@ -1033,7 +1243,14 @@ impl<'a> CausalHistoryRead1237<'a> {
         }
         let mut cursor = source;
         let mut records = Vec::with_capacity(limit.min(128));
-        for (&revision, frontier) in self.frontiers.iter_from_rank1103(self.frontiers.rank_before(&source) + usize::from(self.frontiers.contains_key(&source))).take_while(|(revision, _)| **revision <= target) {
+        for (&revision, frontier) in self
+            .frontiers
+            .iter_from_rank1103(
+                self.frontiers.rank_before(&source)
+                    + usize::from(self.frontiers.contains_key(&source)),
+            )
+            .take_while(|(revision, _)| **revision <= target)
+        {
             if records.len() == limit {
                 break;
             }
@@ -1045,7 +1262,8 @@ impl<'a> CausalHistoryRead1237<'a> {
                 offset: 0,
                 reason: "watch page references a missing original effect",
             })?;
-            if record.source_revision != cursor || record.target_revision != revision
+            if record.source_revision != cursor
+                || record.target_revision != revision
                 || record.validate_identity().is_err()
             {
                 return Ok(None);
@@ -1060,30 +1278,68 @@ impl<'a> CausalHistoryRead1237<'a> {
     /// one bounded cursor. Extra intervening frontiers still reject;
     /// this is not a trusted scan through the lease's effect IDs alone.
     pub fn watch_exact_migration_suffix1403(
-        &self,source:RevisionId,target:RevisionId,max_records:usize,
-        admitted:impl ExactSizeIterator<Item=(RevisionId,RevisionId,RevisionEffectId)>,
-    )->Result<Option<Vec<std::sync::Arc<DurableRevisionEffectRecord>>>,DurabilityError>{
-        let len=admitted.len();
-        if source<self.coverage_root||target<source||len>max_records{return Ok(None);}
-        if source==target{return Ok((len==0).then(Vec::new));}
-        if len==0{return Ok(None);}
-        let start=self.frontiers.rank_before(&source).checked_add(usize::from(self.frontiers.contains_key(&source)))
+        &self,
+        source: RevisionId,
+        target: RevisionId,
+        max_records: usize,
+        admitted: impl ExactSizeIterator<Item = (RevisionId, RevisionId, RevisionEffectId)>,
+    ) -> Result<Option<Vec<std::sync::Arc<DurableRevisionEffectRecord>>>, DurabilityError> {
+        let len = admitted.len();
+        if source < self.coverage_root || target < source || len > max_records {
+            return Ok(None);
+        }
+        if source == target {
+            return Ok((len == 0).then(Vec::new));
+        }
+        if len == 0 {
+            return Ok(None);
+        }
+        let start = self
+            .frontiers
+            .rank_before(&source)
+            .checked_add(usize::from(self.frontiers.contains_key(&source)))
             .ok_or(DurabilityError::PayloadTooLarge)?;
-        let mut frontiers=self.frontiers.iter_from_rank1103(start);
-        let mut records=Vec::new();
-        records.try_reserve_exact(len).map_err(|_|DurabilityError::PayloadTooLarge)?;
-        let mut cursor=source;
-        for (src,tgt,id) in admitted{
-            let Some((&revision,frontier))=frontiers.next()else{return Ok(None);};
-            if src!=cursor||tgt!=revision||tgt<=src||tgt>target||frontier.len()!=1||frontier.first()!=Some(&id){
+        let mut frontiers = self.frontiers.iter_from_rank1103(start);
+        let mut records = Vec::new();
+        records
+            .try_reserve_exact(len)
+            .map_err(|_| DurabilityError::PayloadTooLarge)?;
+        let mut cursor = source;
+        for (src, tgt, id) in admitted {
+            let Some((&revision, frontier)) = frontiers.next() else {
+                return Ok(None);
+            };
+            if src != cursor
+                || tgt != revision
+                || tgt <= src
+                || tgt > target
+                || frontier.len() != 1
+                || frontier.first() != Some(&id)
+            {
                 return Ok(None);
             }
-            let record=self.effects.get(&id).ok_or(DurabilityError::Protocol{offset:0,reason:"watch page references a missing original effect"})?;
-            if record.id!=id||record.source_revision!=src||record.target_revision!=tgt||record.validate_identity().is_err(){return Ok(None);}
+            let record = self.effects.get(&id).ok_or(DurabilityError::Protocol {
+                offset: 0,
+                reason: "watch page references a missing original effect",
+            })?;
+            if record.id != id
+                || record.source_revision != src
+                || record.target_revision != tgt
+                || record.validate_identity().is_err()
+            {
+                return Ok(None);
+            }
             records.push(std::sync::Arc::clone(record));
-            cursor=tgt;
+            cursor = tgt;
         }
-        if cursor!=target||records.len()!=len||frontiers.next().is_some_and(|(revision,_)|*revision<=target){return Ok(None);}
+        if cursor != target
+            || records.len() != len
+            || frontiers
+                .next()
+                .is_some_and(|(revision, _)| *revision <= target)
+        {
+            return Ok(None);
+        }
         Ok(Some(records))
     }
 
@@ -1094,11 +1350,13 @@ impl<'a> CausalHistoryRead1237<'a> {
         let Some(frontier) = self.frontiers.get(&revision) else {
             return Ok(None);
         };
-        let boundary = self.frontiers.get(&self.coverage_root)
-            .ok_or(DurabilityError::Protocol {
-                offset: 0,
-                reason: "relative causal ideal is missing its coverage root",
-            })?;
+        let boundary =
+            self.frontiers
+                .get(&self.coverage_root)
+                .ok_or(DurabilityError::Protocol {
+                    offset: 0,
+                    reason: "relative causal ideal is missing its coverage root",
+                })?;
         let mut pending = frontier.iter().copied().collect::<Vec<_>>();
         let mut seen = BTreeSet::new();
         let mut events = Vec::new();
@@ -1109,13 +1367,10 @@ impl<'a> CausalHistoryRead1237<'a> {
             if !seen.insert(id) {
                 continue;
             }
-            let record = self
-                .effects
-                .get(&id)
-                .ok_or(DurabilityError::Protocol {
-                    offset: 0,
-                    reason: "durable revision frontier references a missing effect",
-                })?;
+            let record = self.effects.get(&id).ok_or(DurabilityError::Protocol {
+                offset: 0,
+                reason: "durable revision frontier references a missing effect",
+            })?;
             let payload = record.intent.clone();
             pending.extend(record.prerequisites.iter().copied());
             events.push(RevisionEffect {
@@ -1141,41 +1396,57 @@ impl<'a> CausalHistoryRead1237<'a> {
         revision: RevisionId,
         project: impl Fn(&DurableRevisionEffectRecord) -> T,
     ) -> Result<Option<Vec<T>>, DurabilityError> {
-        self.project_revision_effect_ideal_in1053(revision, std::alloc::Global, |record| project(record))
+        self.project_revision_effect_ideal_in1053(revision, std::alloc::Global, |record| {
+            project(record)
+        })
     }
 
     fn project_revision_effect_ideal_in1053<T, A: std::alloc::Allocator>(
-        &self, revision: RevisionId, allocator: A,
+        &self,
+        revision: RevisionId,
+        allocator: A,
         project: impl Fn(&std::sync::Arc<DurableRevisionEffectRecord>) -> T,
     ) -> Result<Option<Vec<T, A>>, DurabilityError> {
         let Some(frontier) = self.frontiers.get(&revision) else {
             return Ok(None);
         };
-        let boundary = self.frontiers.get(&self.coverage_root)
-            .ok_or(DurabilityError::Protocol {
-                offset: 0,
-                reason: "relative borrowed causal ideal has no coverage boundary",
-            })?;
+        let boundary =
+            self.frontiers
+                .get(&self.coverage_root)
+                .ok_or(DurabilityError::Protocol {
+                    offset: 0,
+                    reason: "relative borrowed causal ideal has no coverage boundary",
+                })?;
         if frontier.len() <= 1 {
             let mut chain = Vec::new_in(cfmd_allocator::HistoryScratchAllocation);
             let mut current = frontier.first().copied();
             let mut child_revision = None;
             let mut linear = true;
             while let Some(id) = current {
-                if boundary.contains(&id) { break; }
+                if boundary.contains(&id) {
+                    break;
+                }
                 let record = self.effects.get(&id).ok_or(DurabilityError::Protocol {
-                    offset: 0, reason: "borrowed causal ideal references a missing effect",
+                    offset: 0,
+                    reason: "borrowed causal ideal references a missing effect",
                 })?;
-                record.validate_identity().map_err(|_| DurabilityError::Protocol {
-                    offset: 0, reason: "borrowed causal ideal has invalid canonical effect identity",
-                })?;
+                record
+                    .validate_identity()
+                    .map_err(|_| DurabilityError::Protocol {
+                        offset: 0,
+                        reason: "borrowed causal ideal has invalid canonical effect identity",
+                    })?;
                 // Strictly descending revisions establish acyclicity without a visited map.
                 if child_revision.is_some_and(|child| record.target_revision >= child) {
-                    linear = false; break;
+                    linear = false;
+                    break;
                 }
                 let mut parents = record.prerequisites.difference(boundary);
                 current = parents.next().copied();
-                if parents.next().is_some() { linear = false; break; }
+                if parents.next().is_some() {
+                    linear = false;
+                    break;
+                }
                 chain.push(record);
                 child_revision = Some(record.target_revision);
             }
@@ -1185,9 +1456,11 @@ impl<'a> CausalHistoryRead1237<'a> {
                 return Ok(Some(ordered));
             }
         }
-        let mut pending = Vec::with_capacity_in(frontier.len(), cfmd_allocator::HistoryScratchAllocation);
+        let mut pending =
+            Vec::with_capacity_in(frontier.len(), cfmd_allocator::HistoryScratchAllocation);
         pending.extend(frontier.iter().copied());
-        let mut records = BTreeMap::<RevisionEffectId, &std::sync::Arc<DurableRevisionEffectRecord>>::new();
+        let mut records =
+            BTreeMap::<RevisionEffectId, &std::sync::Arc<DurableRevisionEffectRecord>>::new();
         while let Some(id) = pending.pop() {
             if boundary.contains(&id) || records.contains_key(&id) {
                 continue;
@@ -1196,10 +1469,12 @@ impl<'a> CausalHistoryRead1237<'a> {
                 offset: 0,
                 reason: "borrowed causal ideal references a missing effect",
             })?;
-            record.validate_identity().map_err(|_| DurabilityError::Protocol {
-                offset: 0,
-                reason: "borrowed causal ideal has invalid canonical effect identity",
-            })?;
+            record
+                .validate_identity()
+                .map_err(|_| DurabilityError::Protocol {
+                    offset: 0,
+                    reason: "borrowed causal ideal has invalid canonical effect identity",
+                })?;
             pending.extend(record.prerequisites.iter().copied());
             records.insert(id, record);
         }
@@ -1218,7 +1493,8 @@ impl<'a> CausalHistoryRead1237<'a> {
             }
         }
         successors.sort_unstable();
-        let mut ready = prerequisites.iter()
+        let mut ready = prerequisites
+            .iter()
             .filter_map(|(&id, &count)| (count == 0).then_some(id))
             .collect::<BTreeSet<_>>();
         let mut ordered = Vec::with_capacity_in(records.len(), allocator);
@@ -1226,11 +1502,17 @@ impl<'a> CausalHistoryRead1237<'a> {
             prerequisites.remove(&id);
             ordered.push(project(records[&id]));
             let first = successors.partition_point(|(parent, _)| *parent < id);
-            for (_, dependent) in successors[first..].iter().take_while(|(parent, _)| *parent == id) {
-                let count = prerequisites.get_mut(dependent)
+            for (_, dependent) in successors[first..]
+                .iter()
+                .take_while(|(parent, _)| *parent == id)
+            {
+                let count = prerequisites
+                    .get_mut(dependent)
                     .expect("causal successor waits for its recorded predecessor");
                 *count -= 1;
-                if *count == 0 { ready.insert(*dependent); }
+                if *count == 0 {
+                    ready.insert(*dependent);
+                }
             }
         }
         if !prerequisites.is_empty() {
@@ -1256,31 +1538,41 @@ impl<'a> CausalHistoryRead1237<'a> {
         };
         let mut records = Vec::with_capacity(ideal.events().len());
         for id in ideal.events().keys() {
-            let record = self
-                .effects
-                .get(id)
-                .ok_or(DurabilityError::Protocol {
-                    offset: 0,
-                    reason: "durable revision ideal references a missing effect record",
-                })?;
+            let record = self.effects.get(id).ok_or(DurabilityError::Protocol {
+                offset: 0,
+                reason: "durable revision ideal references a missing effect record",
+            })?;
             records.push(std::sync::Arc::clone(record));
         }
         Ok(Some(records))
     }
 
-    pub fn revision_effect_record(&self, id: RevisionEffectId) -> Option<&'a DurableRevisionEffectRecord> {
+    pub fn revision_effect_record(
+        &self,
+        id: RevisionEffectId,
+    ) -> Option<&'a DurableRevisionEffectRecord> {
         self.effects.get(&id).map(std::sync::Arc::as_ref)
     }
-    pub fn revision_effect_frontier(&self, revision: RevisionId) -> Option<&'a BTreeSet<RevisionEffectId>> {
+    pub fn revision_effect_frontier(
+        &self,
+        revision: RevisionId,
+    ) -> Option<&'a BTreeSet<RevisionEffectId>> {
         self.frontiers.get(&revision)
     }
     pub fn revision_transition_records_back_to_in1053<A: std::alloc::Allocator>(
-        &self, source: RevisionId, target: RevisionId, allocator: A,
+        &self,
+        source: RevisionId,
+        target: RevisionId,
+        allocator: A,
     ) -> Result<Option<Vec<std::sync::Arc<DurableRevisionEffectRecord>, A>>, DurabilityError> {
         self.revision_transition_records_back_to_bounded1154(source, target, allocator, usize::MAX)
     }
     fn revision_transition_records_back_to_bounded1154<A: std::alloc::Allocator>(
-        &self, source: RevisionId, target: RevisionId, allocator: A, max_records: usize,
+        &self,
+        source: RevisionId,
+        target: RevisionId,
+        allocator: A,
+        max_records: usize,
     ) -> Result<Option<Vec<std::sync::Arc<DurableRevisionEffectRecord>, A>>, DurabilityError> {
         if source == target {
             return Ok(Some(Vec::new_in(allocator)));
@@ -1289,7 +1581,9 @@ impl<'a> CausalHistoryRead1237<'a> {
         let mut seen = BTreeSet::new();
         let mut records = Vec::new_in(allocator);
         while cursor != source {
-            if records.len() == max_records { return Ok(None); }
+            if records.len() == max_records {
+                return Ok(None);
+            }
             if !seen.insert(cursor) {
                 return Err(DurabilityError::Protocol {
                     offset: 0,
@@ -1303,13 +1597,10 @@ impl<'a> CausalHistoryRead1237<'a> {
                 return Ok(None);
             }
             let id = *frontier.first().expect("singleton frontier");
-            let record = self
-                .effects
-                .get(&id)
-                .ok_or(DurabilityError::Protocol {
-                    offset: 0,
-                    reason: "durable revision frontier references a missing effect",
-                })?;
+            let record = self.effects.get(&id).ok_or(DurabilityError::Protocol {
+                offset: 0,
+                reason: "durable revision frontier references a missing effect",
+            })?;
             if record.target_revision != cursor {
                 return Err(DurabilityError::Protocol {
                     offset: 0,
@@ -1324,6 +1615,10 @@ impl<'a> CausalHistoryRead1237<'a> {
 }
 impl DurableRevisionStore {
     pub fn causal_history_read1237(&self) -> CausalHistoryRead1237<'_> {
-        CausalHistoryRead1237 { effects: &self.revision_effects, frontiers: &self.revision_effect_frontiers, coverage_root: self.causal_coverage_root }
+        CausalHistoryRead1237 {
+            effects: &self.revision_effects,
+            frontiers: &self.revision_effect_frontiers,
+            coverage_root: self.causal_coverage_root,
+        }
     }
 }

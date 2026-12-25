@@ -68,18 +68,26 @@ fn public_carrier_native_typed_queries_prepare_execute_and_reopen() {
                 vec![(2_i64, "two".to_owned()), (2_i64, "two-b".to_owned())]
             );
             assert_eq!(query.all(&reader).unwrap(), prepared.all(&reader).unwrap());
-            assert_eq!(query.one_or_none(&reader).unwrap_err().kind(), ErrorKind::Cardinality);
+            assert_eq!(
+                query.one_or_none(&reader).unwrap_err().kind(),
+                ErrorKind::Cardinality
+            );
             let next_epoch = db.source_epoch466().unwrap();
             db.commit_exact_source_native466(
-                TransactionId::new(939_201), &next_epoch,
+                TransactionId::new(939_201),
+                &next_epoch,
                 &[ExactRelationMutation {
                     relation: RelationId::new(939_20),
                     inserted: vec![vec![Value::I64(2), Value::Text("later".into())]],
                     removed: vec![],
                 }],
-            ).unwrap();
-            assert_eq!(prepared.all(&reader).unwrap().len(), 2,
-                "the prepared query must retain the original pinned snapshot");
+            )
+            .unwrap();
+            assert_eq!(
+                prepared.all(&reader).unwrap().len(),
+                2,
+                "the prepared query must retain the original pinned snapshot"
+            );
             assert_eq!(query.all(&db.snapshot().unwrap()).unwrap().len(), 3);
         }
         drop(db);
@@ -92,20 +100,30 @@ fn public_carrier_native_typed_queries_prepare_execute_and_reopen() {
 
         let restricted = reopened.session(Session::new(
             PrincipalId::new(939),
-            PermissionSet::new().with(Permission::ReadRelation(RelationId::new(939_99))).with(Permission::ModelRead),
+            PermissionSet::new()
+                .with(Permission::ReadRelation(RelationId::new(939_99)))
+                .with(Permission::ModelRead),
         ));
         let limited = restricted.snapshot().unwrap();
-        let relation = limited.relation::<Numbers>(RelationId::new(939_20)).unwrap();
+        let relation = limited
+            .relation::<Numbers>(RelationId::new(939_20))
+            .unwrap();
         let number = relation.field::<i64>(0).unwrap();
         let query = relation.query().select(number);
         assert!(query.prepare(&limited).is_err());
-        let authorized = Session::new(PrincipalId::new(940), PermissionSet::new()
-            .with(Permission::ReadRelation(RelationId::new(939_20)))
-            .with(Permission::ModelRead));
+        let authorized = Session::new(
+            PrincipalId::new(940),
+            PermissionSet::new()
+                .with(Permission::ReadRelation(RelationId::new(939_20)))
+                .with(Permission::ModelRead),
+        );
         let allowed = reopened.session(authorized.clone()).snapshot().unwrap();
         let prepared = query.prepare(&allowed).unwrap();
         authorized.revoke().unwrap();
-        assert!(prepared.all(&allowed).is_err(), "revoked authority must be rechecked on execution");
+        assert!(
+            prepared.all(&allowed).is_err(),
+            "revoked authority must be rechecked on execution"
+        );
         drop(allowed);
         drop(limited);
         drop(restricted);
@@ -116,7 +134,9 @@ fn public_carrier_native_typed_queries_prepare_execute_and_reopen() {
             Storage::SingleFile => {
                 std::fs::remove_file(&path).unwrap();
                 let wal = path.with_extension("cfmw");
-                if wal.exists() { std::fs::remove_file(wal).unwrap(); }
+                if wal.exists() {
+                    std::fs::remove_file(wal).unwrap();
+                }
             }
             Storage::Auto => unreachable!(),
         }

@@ -6,7 +6,7 @@ use kernel_auth::{
 };
 
 use crate::{
-    DurableRevisionStore, DurabilityError, ExternalFreshnessAuthority, ReplicationClusterId,
+    DurabilityError, DurableRevisionStore, ExternalFreshnessAuthority, ReplicationClusterId,
     ReplicationPeerAuthPolicy, ReplicationSourceIssue834, SignedReplicationPeerEvidence,
 };
 
@@ -72,10 +72,12 @@ pub fn verified_independent_source_floor_digest978(
     original: &SignedReplicationPeerEvidence,
 ) -> Result<AuthorityDigest, DurabilityError> {
     let source = *DurableRevisionStore::verify_foreign_signed_source_issue910(
-        source_trust, policy, original,
+        source_trust,
+        policy,
+        original,
     )?;
-    let (signed, cut) = read_verified(external, anchor_trust, policy.cluster, source)?
-        .ok_or_else(reject)?;
+    let (signed, cut) =
+        read_verified(external, anchor_trust, policy.cluster, source)?.ok_or_else(reject)?;
     if cut.deployment_policy_epoch != source.membership_epoch
         || cut.wal_lsn != source.source_generation
         || cut.wal_digest != AuthorityDigest(source.retained_suffix_digest.0)
@@ -86,7 +88,6 @@ pub fn verified_independent_source_floor_digest978(
     Ok(freshness_authority_record_digest(&signed))
 }
 
-
 pub fn verify_independent_source_floor974(
     external: &mut dyn ExternalFreshnessAuthority,
     anchor_trust: &TrustRootSet,
@@ -95,8 +96,13 @@ pub fn verify_independent_source_floor974(
     original: &SignedReplicationPeerEvidence,
 ) -> Result<(), DurabilityError> {
     verified_independent_source_floor_digest978(
-        external, anchor_trust, source_trust, policy, original,
-    ).map(|_| ())
+        external,
+        anchor_trust,
+        source_trust,
+        policy,
+        original,
+    )
+    .map(|_| ())
 }
 
 /// CAS a new signed original source into the existing external freshness
@@ -109,7 +115,9 @@ pub fn advance_independent_source_floor974(
     original: &SignedReplicationPeerEvidence,
 ) -> Result<bool, DurabilityError> {
     let source = *DurableRevisionStore::verify_foreign_signed_source_issue910(
-        source_trust, policy, original,
+        source_trust,
+        policy,
+        original,
     )?;
     let current = read_verified(external, anchor_trust, policy.cluster, source)?;
     let (serial, previous, expected) = match current {
@@ -145,7 +153,8 @@ pub fn advance_independent_source_floor974(
         trust_root_epoch: anchor_trust.epoch(),
         deployment_policy_epoch: source.membership_epoch,
     };
-    let signed = external.compare_and_set_signed(expected, FreshnessAuthorityState::DurableCut(cut))?;
+    let signed =
+        external.compare_and_set_signed(expected, FreshnessAuthorityState::DurableCut(cut))?;
     verify_freshness_authority(anchor_trust, &signed).map_err(|_| reject())?;
     if signed.state != FreshnessAuthorityState::DurableCut(cut) {
         return Err(reject());
@@ -164,16 +173,32 @@ pub struct ReceiverExternalEnrollment976 {
 }
 
 impl ReceiverExternalEnrollment976 {
-    pub fn new(cluster: ReplicationClusterId, endpoint: SocketAddr, trust: &TrustRootSet) -> Result<Self, DurabilityError> {
+    pub fn new(
+        cluster: ReplicationClusterId,
+        endpoint: SocketAddr,
+        trust: &TrustRootSet,
+    ) -> Result<Self, DurabilityError> {
         if trust.epoch() == 0 || endpoint.port() == 0 || endpoint.ip().is_unspecified() {
             return Err(reject());
         }
-        Ok(Self { cluster, endpoint, anchor_epoch: trust.epoch(), anchor_identity: trust.identity_digest() })
+        Ok(Self {
+            cluster,
+            endpoint,
+            anchor_epoch: trust.epoch(),
+            anchor_identity: trust.identity_digest(),
+        })
     }
 
-    pub fn matches(&self, external: &crate::TcpExternalFreshnessAuthority, trust: &TrustRootSet, cluster: ReplicationClusterId) -> bool {
-        self.cluster == cluster && self.endpoint == external.endpoint976()
-            && self.anchor_epoch == trust.epoch() && self.anchor_identity == trust.identity_digest()
+    pub fn matches(
+        &self,
+        external: &crate::TcpExternalFreshnessAuthority,
+        trust: &TrustRootSet,
+        cluster: ReplicationClusterId,
+    ) -> bool {
+        self.cluster == cluster
+            && self.endpoint == external.endpoint976()
+            && self.anchor_epoch == trust.epoch()
+            && self.anchor_identity == trust.identity_digest()
     }
 }
 
@@ -184,26 +209,59 @@ pub(crate) fn encode_enrollment976(value: ReceiverExternalEnrollment976) -> Vec<
     b.extend_from_slice(&value.anchor_epoch.to_le_bytes());
     b.extend_from_slice(&value.anchor_identity.0);
     match value.endpoint.ip() {
-        IpAddr::V4(ip) => { b.push(4); b.extend_from_slice(&ip.octets()); b.extend_from_slice(&[0; 12]); }
-        IpAddr::V6(ip) => { b.push(6); b.extend_from_slice(&ip.octets()); }
+        IpAddr::V4(ip) => {
+            b.push(4);
+            b.extend_from_slice(&ip.octets());
+            b.extend_from_slice(&[0; 12]);
+        }
+        IpAddr::V6(ip) => {
+            b.push(6);
+            b.extend_from_slice(&ip.octets());
+        }
     }
     b.extend_from_slice(&value.endpoint.port().to_le_bytes());
     b
 }
 
-pub(crate) fn decode_enrollment976(bytes: &[u8]) -> Result<ReceiverExternalEnrollment976, &'static str> {
-    if bytes.len() != 92 || bytes[0] != 1 { return Err("receiver external enrollment format"); }
+pub(crate) fn decode_enrollment976(
+    bytes: &[u8],
+) -> Result<ReceiverExternalEnrollment976, &'static str> {
+    if bytes.len() != 92 || bytes[0] != 1 {
+        return Err("receiver external enrollment format");
+    }
     let cluster = ReplicationClusterId(bytes[1..33].try_into().map_err(|_| "external cluster")?);
-    let anchor_epoch = u64::from_le_bytes(bytes[33..41].try_into().map_err(|_| "external anchor epoch")?);
-    let anchor_identity = kernel_auth::Sha256Digest(bytes[41..73].try_into().map_err(|_| "external anchor identity")?);
+    let anchor_epoch = u64::from_le_bytes(
+        bytes[33..41]
+            .try_into()
+            .map_err(|_| "external anchor epoch")?,
+    );
+    let anchor_identity = kernel_auth::Sha256Digest(
+        bytes[41..73]
+            .try_into()
+            .map_err(|_| "external anchor identity")?,
+    );
     let ip = match bytes[73] {
-        4 if bytes[78..90].iter().all(|v| *v == 0) => IpAddr::V4(Ipv4Addr::new(bytes[74],bytes[75],bytes[76],bytes[77])),
-        6 => IpAddr::V6(Ipv6Addr::from(<[u8;16]>::try_from(&bytes[74..90]).map_err(|_| "external ipv6")?)),
+        4 if bytes[78..90].iter().all(|v| *v == 0) => {
+            IpAddr::V4(Ipv4Addr::new(bytes[74], bytes[75], bytes[76], bytes[77]))
+        }
+        6 => IpAddr::V6(Ipv6Addr::from(
+            <[u8; 16]>::try_from(&bytes[74..90]).map_err(|_| "external ipv6")?,
+        )),
         _ => return Err("external endpoint family"),
     };
-    let port = u16::from_le_bytes([bytes[90],bytes[91]]);
-    if port == 0 || ip.is_unspecified() || anchor_epoch == 0 || anchor_identity.0 == [0;32] || cluster.0 == [0;32] {
+    let port = u16::from_le_bytes([bytes[90], bytes[91]]);
+    if port == 0
+        || ip.is_unspecified()
+        || anchor_epoch == 0
+        || anchor_identity.0 == [0; 32]
+        || cluster.0 == [0; 32]
+    {
         return Err("external enrollment contains empty authority");
     }
-    Ok(ReceiverExternalEnrollment976 { cluster, endpoint: SocketAddr::new(ip,port), anchor_epoch, anchor_identity })
+    Ok(ReceiverExternalEnrollment976 {
+        cluster,
+        endpoint: SocketAddr::new(ip, port),
+        anchor_epoch,
+        anchor_identity,
+    })
 }

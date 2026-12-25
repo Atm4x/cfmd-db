@@ -134,29 +134,53 @@ impl CarrierCommitEffect {
         self.source_revision == submitted.source_revision
             && self.target_revision == submitted.target_revision
             && self.mutations == submitted.mutations
-            && (submitted.delete_order1110().is_empty() || self.delete_order1110() == submitted.delete_order1110())
+            && (submitted.delete_order1110().is_empty()
+                || self.delete_order1110() == submitted.delete_order1110())
     }
 
     pub fn delete_order1110(&self) -> &[CarrierDeleteOrder1110] {
-        self.delete_order.as_ref().map_or(&[], |entries| entries.as_slice())
+        self.delete_order
+            .as_ref()
+            .map_or(&[], |entries| entries.as_slice())
     }
 
-    pub fn delete_order_for1110(&self, source: SourceOccurrenceHandle) -> Option<&CarrierDeleteOrder1110> {
+    pub fn delete_order_for1110(
+        &self,
+        source: SourceOccurrenceHandle,
+    ) -> Option<&CarrierDeleteOrder1110> {
         let entries = self.delete_order1110();
-        entries.binary_search_by_key(&source, |proof| proof.source).ok().map(|i| &entries[i])
+        entries
+            .binary_search_by_key(&source, |proof| proof.source)
+            .ok()
+            .map(|i| &entries[i])
     }
 
     /// Shape admission only. The source B1 issuer verifies the actual predecessor.
-    pub fn with_delete_order1110(mut self, mut order: Vec<CarrierDeleteOrder1110, cfmd_allocator::MetadataAllocation>) -> Option<Self> {
-        if order.is_empty() { self.delete_order = None; return Some(self); }
+    pub fn with_delete_order1110(
+        mut self,
+        mut order: Vec<CarrierDeleteOrder1110, cfmd_allocator::MetadataAllocation>,
+    ) -> Option<Self> {
+        if order.is_empty() {
+            self.delete_order = None;
+            return Some(self);
+        }
         order.sort_unstable_by_key(|proof| proof.source);
-        if order.windows(2).any(|pair| pair[0].source == pair[1].source)
-            || order.iter().any(|proof| proof.source.revision != self.source_revision
-                || !matches!(proof.source.owner, CarrierOwner::Relation(_))
-                || proof.predecessor == Some(proof.source.occurrence)) { return None; }
+        if order
+            .windows(2)
+            .any(|pair| pair[0].source == pair[1].source)
+            || order.iter().any(|proof| {
+                proof.source.revision != self.source_revision
+                    || !matches!(proof.source.owner, CarrierOwner::Relation(_))
+                    || proof.predecessor == Some(proof.source.occurrence)
+            })
+        {
+            return None;
+        }
         let matched = self.mutations.iter().filter(|mutation| matches!(mutation,
             CarrierMutation::Delete { source, .. } if order.binary_search_by_key(source, |proof| proof.source).is_ok())).count();
-        if matched != order.len() { return None; }
+        if matched != order.len() {
+            return None;
+        }
         self.delete_order = Some(Arc::new(order));
         Some(self)
     }
@@ -172,9 +196,16 @@ impl CarrierCommitEffect {
 /// successor builder must issue fresh source-bound B1 handles before commit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CarrierInverseRequirement640 {
-    Retire { current: Arc<Carrier> },
-    Reinstate { previous: Arc<Carrier> },
-    Replace { current: Arc<Carrier>, previous: Arc<Carrier> },
+    Retire {
+        current: Arc<Carrier>,
+    },
+    Reinstate {
+        previous: Arc<Carrier>,
+    },
+    Replace {
+        current: Arc<Carrier>,
+        previous: Arc<Carrier>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -205,7 +236,9 @@ impl CarrierCommitEffect {
                 return Err(CarrierInverseError640::UnboundOwner);
             }
             if let Some(source) = mutation.source() {
-                let old = mutation.previous().ok_or(CarrierInverseError640::InvalidPreviousIdentity)?;
+                let old = mutation
+                    .previous()
+                    .ok_or(CarrierInverseError640::InvalidPreviousIdentity)?;
                 if source.revision != self.source_revision
                     || source.owner != old.owner()
                     || source.occurrence != old.occurrence()
@@ -218,8 +251,7 @@ impl CarrierCommitEffect {
                 }
             }
             if let Some(new) = mutation.replacement() {
-                if new.source_revision() != self.target_revision
-                    || new.owner() != mutation.owner()
+                if new.source_revision() != self.target_revision || new.owner() != mutation.owner()
                 {
                     return Err(CarrierInverseError640::InvalidReplacementIdentity);
                 }
@@ -253,21 +285,37 @@ mod tests {
     #[test]
     fn cont640_inverse_requirements_preserve_occurrence_and_payload_without_reencoding() {
         let relation = kernel_types::SemanticId::new(640);
-        let old_handle = StableRowHandle { slot: 8, generation: 1 };
-        let new_handle = StableRowHandle { slot: 9, generation: 1 };
+        let old_handle = StableRowHandle {
+            slot: 8,
+            generation: 1,
+        };
+        let new_handle = StableRowHandle {
+            slot: 9,
+            generation: 1,
+        };
         let old = Arc::new(Carrier::new_relation_occurrence(
-            relation, Arc::new(vec![Value::I64(17)]), RevisionId::new(4),
-            old_handle, Arc::from([]),
+            relation,
+            Arc::new(vec![Value::I64(17)]),
+            RevisionId::new(4),
+            old_handle,
+            Arc::from([]),
         ));
         let new = Arc::new(Carrier::new_relation_occurrence(
-            relation, Arc::new(vec![Value::I64(25)]), RevisionId::new(8),
-            new_handle, Arc::from([]),
+            relation,
+            Arc::new(vec![Value::I64(25)]),
+            RevisionId::new(8),
+            new_handle,
+            Arc::from([]),
         ));
-        let effect = CarrierCommitEffect::new(RevisionId::new(7), RevisionId::new(8),
+        let effect = CarrierCommitEffect::new(
+            RevisionId::new(7),
+            RevisionId::new(8),
             vec![CarrierMutation::Update {
                 source: SourceOccurrenceHandle::new(RevisionId::new(7), old.owner(), old_handle),
-                old: Arc::clone(&old), new: Arc::clone(&new),
-            }]);
+                old: Arc::clone(&old),
+                new: Arc::clone(&new),
+            }],
+        );
         let steps = effect.inverse_requirements640().unwrap();
         let [CarrierInverseRequirement640::Replace { current, previous }] = steps.as_slice() else {
             panic!("an update requires one exact inverse replacement")
@@ -281,27 +329,73 @@ mod tests {
     #[test]
     fn cont640_inverse_obligations_reject_forged_and_overlapping_occurrences() {
         let owner = CarrierOwner::Entity(EntityId::new(641));
-        let old = Arc::new(Carrier::new(Arc::<[u8]>::from(&b"old"[..]), EntityId::new(641),
-            RevisionId::new(2), StableRowHandle { slot: 1, generation: 0 }, Arc::from([])));
-        let new = Arc::new(Carrier::new(Arc::<[u8]>::from(&b"new"[..]), EntityId::new(641),
-            RevisionId::new(8), StableRowHandle { slot: 2, generation: 0 }, Arc::from([])));
+        let old = Arc::new(Carrier::new(
+            Arc::<[u8]>::from(&b"old"[..]),
+            EntityId::new(641),
+            RevisionId::new(2),
+            StableRowHandle {
+                slot: 1,
+                generation: 0,
+            },
+            Arc::from([]),
+        ));
+        let new = Arc::new(Carrier::new(
+            Arc::<[u8]>::from(&b"new"[..]),
+            EntityId::new(641),
+            RevisionId::new(8),
+            StableRowHandle {
+                slot: 2,
+                generation: 0,
+            },
+            Arc::from([]),
+        ));
         let src = SourceOccurrenceHandle::new(RevisionId::new(7), owner, old.occurrence());
-        let valid = CarrierMutation::Update { source: src, old: Arc::clone(&old), new: Arc::clone(&new) };
-        let effect = CarrierCommitEffect::new(RevisionId::new(7), RevisionId::new(8),
-            vec![valid.clone(), valid]);
-        assert_eq!(effect.inverse_requirements640(), Err(CarrierInverseError640::DuplicateOccurrence));
-        let forged_source = CarrierCommitEffect::new(RevisionId::new(7), RevisionId::new(8),
+        let valid = CarrierMutation::Update {
+            source: src,
+            old: Arc::clone(&old),
+            new: Arc::clone(&new),
+        };
+        let effect = CarrierCommitEffect::new(
+            RevisionId::new(7),
+            RevisionId::new(8),
+            vec![valid.clone(), valid],
+        );
+        assert_eq!(
+            effect.inverse_requirements640(),
+            Err(CarrierInverseError640::DuplicateOccurrence)
+        );
+        let forged_source = CarrierCommitEffect::new(
+            RevisionId::new(7),
+            RevisionId::new(8),
             vec![CarrierMutation::Delete {
                 source: SourceOccurrenceHandle::new(RevisionId::new(6), owner, old.occurrence()),
                 old: Arc::clone(&old),
-            }]);
-        assert_eq!(forged_source.inverse_requirements640(), Err(CarrierInverseError640::InvalidPreviousIdentity));
-        let forged_target = CarrierCommitEffect::new(RevisionId::new(7), RevisionId::new(8),
-            vec![CarrierMutation::Create { new: Arc::clone(&old) }]);
-        assert_eq!(forged_target.inverse_requirements640(), Err(CarrierInverseError640::InvalidReplacementIdentity));
-        let negative_edge = CarrierCommitEffect::new(RevisionId::new(8), RevisionId::new(7),
-            vec![CarrierMutation::Create { new }]);
-        assert_eq!(negative_edge.inverse_requirements640(), Err(CarrierInverseError640::InvalidRevisionEdge));
+            }],
+        );
+        assert_eq!(
+            forged_source.inverse_requirements640(),
+            Err(CarrierInverseError640::InvalidPreviousIdentity)
+        );
+        let forged_target = CarrierCommitEffect::new(
+            RevisionId::new(7),
+            RevisionId::new(8),
+            vec![CarrierMutation::Create {
+                new: Arc::clone(&old),
+            }],
+        );
+        assert_eq!(
+            forged_target.inverse_requirements640(),
+            Err(CarrierInverseError640::InvalidReplacementIdentity)
+        );
+        let negative_edge = CarrierCommitEffect::new(
+            RevisionId::new(8),
+            RevisionId::new(7),
+            vec![CarrierMutation::Create { new }],
+        );
+        assert_eq!(
+            negative_edge.inverse_requirements640(),
+            Err(CarrierInverseError640::InvalidRevisionEdge)
+        );
     }
 
     #[test]

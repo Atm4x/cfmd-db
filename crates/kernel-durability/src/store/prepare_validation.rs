@@ -78,20 +78,33 @@ fn validate_full_revision_prepare_intent(
 /// Static PREPARE checks, reusable for the exact immutable native
 /// descriptor before taking FIFO publication authority.
 pub(super) fn validate_migration_semantics1269(
-    registry:&mut SemanticRegistry, descriptor:&DurableRevisionDescriptor,
-) -> Result<(),DurabilityError> {
-    validate_migration_semantics_target1366(registry,descriptor,|_,_,_|None)
+    registry: &mut SemanticRegistry,
+    descriptor: &DurableRevisionDescriptor,
+) -> Result<(), DurabilityError> {
+    validate_migration_semantics_target1366(registry, descriptor, |_, _, _| None)
 }
 
 pub(super) fn validate_migration_semantics_target1366(
-    registry:&mut SemanticRegistry,descriptor:&DurableRevisionDescriptor,
-    exact_target:impl FnOnce(&SemanticRegistry,&kernel_transport::SchemaMigrationProgram,
-        &std::sync::Arc<Vec<kernel_semantics::BuiltinSemanticModuleSpec>>)->Option<SemanticRegistry>,
-)->Result<(),DurabilityError>{
-    let DurableTransactionIntent::SchemaMigration{
-        source_revision,target_revision,program,migration_complement,semantic_modules,
-    }=&descriptor.intent else {
-        return Err(DurabilityError::Protocol{offset:0,reason:"schema migration validation requires migration intent"});
+    registry: &mut SemanticRegistry,
+    descriptor: &DurableRevisionDescriptor,
+    exact_target: impl FnOnce(
+        &SemanticRegistry,
+        &kernel_transport::SchemaMigrationProgram,
+        &std::sync::Arc<Vec<kernel_semantics::BuiltinSemanticModuleSpec>>,
+    ) -> Option<SemanticRegistry>,
+) -> Result<(), DurabilityError> {
+    let DurableTransactionIntent::SchemaMigration {
+        source_revision,
+        target_revision,
+        program,
+        migration_complement,
+        semantic_modules,
+    } = &descriptor.intent
+    else {
+        return Err(DurabilityError::Protocol {
+            offset: 0,
+            reason: "schema migration validation requires migration intent",
+        });
     };
     if *source_revision != descriptor.source_revision {
         return Err(DurabilityError::Protocol {
@@ -111,13 +124,16 @@ pub(super) fn validate_migration_semantics_target1366(
             reason: "schema migration intent is paired with a non-migration change",
         });
     };
-    if let Some(validated)=exact_target(registry,program,semantic_modules){
-        *registry=validated;
-    }else{
+    if let Some(validated) = exact_target(registry, program, semantic_modules) {
+        *registry = validated;
+    } else {
         install_semantic_module_packages(registry, semantic_modules)?;
-        registry.validate_context(program.target()).map_err(|_| DurabilityError::Protocol {
-            offset: 0, reason: "schema migration target semantic context is invalid",
-        })?;
+        registry
+            .validate_context(program.target())
+            .map_err(|_| DurabilityError::Protocol {
+                offset: 0,
+                reason: "schema migration target semantic context is invalid",
+            })?;
     }
     migration_complement
         .validate()
@@ -132,9 +148,10 @@ pub(super) fn validate_migration_semantics_target1366(
 }
 
 pub(super) fn validate_live_migration_step1269(
-    store:&DurableRevisionStore, migration_complement:&DurableMigrationComplement,
-    expected_source_schema:Option<SchemaRevisionId>,
-)->Result<(),DurabilityError> {
+    store: &DurableRevisionStore,
+    migration_complement: &DurableMigrationComplement,
+    expected_source_schema: Option<SchemaRevisionId>,
+) -> Result<(), DurabilityError> {
     if expected_source_schema.is_none() {
         if let Some(&position) =
             store
@@ -303,8 +320,10 @@ pub(super) fn validate_bound_prepare_intent(
         intent @ DurableTransactionIntent::RelationRewrite { .. } => {
             validate_relation_rewrite_prepare_intent(registry, descriptor, intent)
         }
-        DurableTransactionIntent::RelationData { .. } | DurableTransactionIntent::MixedRevision { .. } =>
-            validate_data_prepare_intent1237(registry, descriptor),
+        DurableTransactionIntent::RelationData { .. }
+        | DurableTransactionIntent::MixedRevision { .. } => {
+            validate_data_prepare_intent1237(registry, descriptor)
+        }
         DurableTransactionIntent::FullRevision {
             target_revision,
             encoded_target_revision,
@@ -328,9 +347,16 @@ pub(super) fn validate_bound_prepare_intent(
                 registry,
             )
         }
-        DurableTransactionIntent::SchemaMigration { migration_complement,.. }=>{
-            validate_migration_semantics1269(registry,descriptor)?;
-            validate_live_migration_step1269(store,migration_complement,expected_migration_source_schema)
+        DurableTransactionIntent::SchemaMigration {
+            migration_complement,
+            ..
+        } => {
+            validate_migration_semantics1269(registry, descriptor)?;
+            validate_live_migration_step1269(
+                store,
+                migration_complement,
+                expected_migration_source_schema,
+            )
         }
     }
 }
@@ -397,6 +423,9 @@ pub(super) fn validate_data_prepare_intent1237(
             install_semantic_module_packages(registry, semantic_modules)?;
             Ok(())
         }
-        _ => Err(DurabilityError::Protocol { offset: 0, reason: "native group requires data intent" }),
+        _ => Err(DurabilityError::Protocol {
+            offset: 0,
+            reason: "native group requires data intent",
+        }),
     }
 }

@@ -21,7 +21,10 @@ impl DurableRevisionStore {
         next_retry_epoch: IdempotencyEpoch,
     ) -> Result<DurableGenerationReceipt, DurabilityError> {
         self.release_complete_migration_chain_retention_with_hook735(
-            revision, retention_epoch, next_retry_epoch, &mut NoStoreFault,
+            revision,
+            retention_epoch,
+            next_retry_epoch,
+            &mut NoStoreFault,
         )
     }
 
@@ -50,10 +53,19 @@ impl DurableRevisionStore {
             || !self.checkpoint_adoptions568.is_empty()
             || self.causal_checkpoint416.is_some()
             || self.replication.has_retention_dependents734()
-            || self.portable_historical_epochs.keys().any(|key| !self.revision_effects.contains_key(key))
-            || self.checkpoint_realization.as_ref().is_some_and(|physical| {
-                physical.historical_roots().keys().any(|key| !self.revision_effects.contains_key(key))
-            })
+            || self
+                .portable_historical_epochs
+                .keys()
+                .any(|key| !self.revision_effects.contains_key(key))
+            || self
+                .checkpoint_realization
+                .as_ref()
+                .is_some_and(|physical| {
+                    physical
+                        .historical_roots()
+                        .keys()
+                        .any(|key| !self.revision_effects.contains_key(key))
+                })
         {
             return Err(invalid());
         }
@@ -66,23 +78,35 @@ impl DurableRevisionStore {
         let mut seen_keys = BTreeSet::new();
         for complement in &self.migration_complements {
             complement.validate().map_err(|_| invalid())?;
-            if matches!(complement.retention, ComplementRetention::Forever | ComplementRetention::ExternalArchive(_))
-                || (!complement.released && !complement.release_is_due(revision.id(), retention_epoch))
+            if matches!(
+                complement.retention,
+                ComplementRetention::Forever | ComplementRetention::ExternalArchive(_)
+            ) || (!complement.released
+                && !complement.release_is_due(revision.id(), retention_epoch))
             {
                 return Err(invalid());
             }
-            let candidates = self.revision_effects.values()
+            let candidates = self
+                .revision_effects
+                .values()
                 .filter(|effect| effect.source_revision == revision_cursor)
                 .collect::<Vec<_>>();
-            let [effect] = candidates.as_slice() else { return Err(invalid()); };
+            let [effect] = candidates.as_slice() else {
+                return Err(invalid());
+            };
             if !visited.insert(effect.id) || effect.prerequisites != parent.into_iter().collect() {
                 return Err(invalid());
             }
             let Some(anchor) = self.historical_epoch_anchors.get(&effect.id) else {
                 return Err(invalid());
             };
-            let DurableTransactionIntent::SchemaMigration { migration_complement, .. } = &effect.intent
-            else { return Err(invalid()); };
+            let DurableTransactionIntent::SchemaMigration {
+                migration_complement,
+                ..
+            } = &effect.intent
+            else {
+                return Err(invalid());
+            };
             let key = DurableTransactionKey::new(effect.transaction_epoch, effect.transaction_id);
             let Some(committed) = self.committed_transactions.get(&key) else {
                 return Err(invalid());
@@ -98,9 +122,12 @@ impl DurableRevisionStore {
                 || migration_complement.semantic_pins != complement.semantic_pins
                 || migration_complement.encoding_version != complement.encoding_version
                 || migration_complement.retention != complement.retention
-                || (!complement.released && migration_complement.local_complement != complement.local_complement)
+                || (!complement.released
+                    && migration_complement.local_complement != complement.local_complement)
                 || committed.target_revision() != effect.target_revision
-                || committed.shared_effect().is_none_or(|original| original.as_ref() != effect.as_ref())
+                || committed
+                    .shared_effect()
+                    .is_none_or(|original| original.as_ref() != effect.as_ref())
             {
                 return Err(invalid());
             }
@@ -111,7 +138,10 @@ impl DurableRevisionStore {
         if revision_cursor != self.durable_head
             || visited.len() != count
             || expected_frontiers != self.revision_effect_frontiers
-            || self.migration_complements.last().is_none_or(|last| last.target_schema != revision.semantic_revision().schema)
+            || self
+                .migration_complements
+                .last()
+                .is_none_or(|last| last.target_schema != revision.semantic_revision().schema)
         {
             return Err(invalid());
         }
@@ -127,13 +157,18 @@ impl DurableRevisionStore {
         let previous_retry_epoch = self.current_idempotency_epoch;
         let previous_retry_minimum = self.minimum_retry_epoch;
 
-        for index in 0..self.migration_complements.len(){
-            self.migration_complements.get_mut(index).expect("live complement").release_if_due(revision.id(),retention_epoch);
+        for index in 0..self.migration_complements.len() {
+            self.migration_complements
+                .get_mut(index)
+                .expect("live complement")
+                .release_if_due(revision.id(), retention_epoch);
         }
-        self.historical_epoch_anchors=Default::default();
+        self.historical_epoch_anchors = Default::default();
         self.portable_historical_epochs.clear();
         if let Some(realization) = &mut self.checkpoint_realization {
-            for id in &visited { realization.release_historical_root(*id); }
+            for id in &visited {
+                realization.release_historical_root(*id);
+            }
         }
         self.committed_transactions = Default::default();
         self.current_idempotency_epoch = next_retry_epoch;
@@ -141,7 +176,8 @@ impl DurableRevisionStore {
         self.causal_coverage_root = self.durable_head;
         self.revision_effects = Default::default();
         self.revision_effect_frontiers = Default::default();
-        self.revision_effect_frontiers.insert(self.durable_head, BTreeSet::new());
+        self.revision_effect_frontiers
+            .insert(self.durable_head, BTreeSet::new());
 
         let result = self.rotate_checkpoint_current_specs_with_hook(revision, hook);
         if result.is_err() && !self.poisoned {
@@ -170,7 +206,10 @@ impl DurableRevisionStore {
         hook: &mut impl StoreFaultHook,
     ) -> Result<DurableGenerationReceipt, DurabilityError> {
         self.release_complete_migration_chain_retention_with_hook735(
-            revision, retention_epoch, next_retry_epoch, hook,
+            revision,
+            retention_epoch,
+            next_retry_epoch,
+            hook,
         )
     }
 }

@@ -44,10 +44,13 @@ impl SourceOwnedClosure476 {
 
     pub(crate) fn verify_live_authority951(&self) -> Result<()> {
         for effect in &self.mutations {
-            self.authority.require(Permission::ReadRelation(effect.relation))?;
-            self.authority.require(Permission::WriteRelation(effect.relation))?;
+            self.authority
+                .require(Permission::ReadRelation(effect.relation))?;
+            self.authority
+                .require(Permission::WriteRelation(effect.relation))?;
             if self.deleted_relations.contains(&effect.relation) {
-                self.authority.require(Permission::DeleteObject(effect.relation))?;
+                self.authority
+                    .require(Permission::DeleteObject(effect.relation))?;
             }
         }
         Ok(())
@@ -404,24 +407,26 @@ impl<'a> Closure<'a> {
                 })
             })
             .collect();
-        let model_delta484 = kernel_durability::DurableModelDelta::from_parts(kernel_durability::DurableModelDeltaFields {
-            carriers: removed_by_type
-                .into_iter()
-                .map(
-                    |(carrier, removed)| kernel_durability::DurableCarrierPatch {
-                        carrier,
-                        target_present: true,
-                        inserted: (Vec::new()).into(),
-                        removed: removed.into(),
-                    },
-                )
-                .collect(),
-            fields,
-            lifecycle_entities_removed: deleted_live.into_iter().collect(),
-            lifecycle_roots_removed: (removed_roots).into(),
-            lifecycle_keeps_alive: keeps_alive,
-            ..Default::default()
-        });
+        let model_delta484 = kernel_durability::DurableModelDelta::from_parts(
+            kernel_durability::DurableModelDeltaFields {
+                carriers: removed_by_type
+                    .into_iter()
+                    .map(
+                        |(carrier, removed)| kernel_durability::DurableCarrierPatch {
+                            carrier,
+                            target_present: true,
+                            inserted: (Vec::new()).into(),
+                            removed: removed.into(),
+                        },
+                    )
+                    .collect(),
+                fields,
+                lifecycle_entities_removed: deleted_live.into_iter().collect(),
+                lifecycle_roots_removed: (removed_roots).into(),
+                lifecycle_keeps_alive: keeps_alive,
+                ..Default::default()
+            },
+        );
         let deleted_relations = self
             .deleted
             .iter()

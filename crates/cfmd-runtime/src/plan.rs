@@ -46,4 +46,3 @@ pub enum CommitOutcome {
     AlreadySatisfied { revision: RevisionId },
     AlreadyCommitted { revision: RevisionId },
 }
-

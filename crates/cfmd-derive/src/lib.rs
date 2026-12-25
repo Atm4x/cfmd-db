@@ -293,11 +293,14 @@ fn expand_entity(input: &DeriveInput) -> syn::Result<TokenStream2> {
     let identity_method = identity_method_tokens(identity.ident);
     // This index is fixed by the generated RowCodec and must not inspect
     // E::fields(): a self-Ref<T> field would recurse into E::fields() forever.
-    let identity_column = stored_fields.iter().position(|entry| matches!(entry.kind, FieldKind::Identity))
+    let identity_column = stored_fields
+        .iter()
+        .position(|entry| matches!(entry.kind, FieldKind::Identity))
         .expect("validated identity must be among inline fields");
     let source_graph = source_graph_tokens(name, identity.ident, &virtual_fields);
     let static_field = stored_fields.iter().map(|entry| &entry.field.ty);
-    let simple_declaration = many.is_empty() && stored_fields.iter().all(|entry| entry.rules.is_empty());
+    let simple_declaration =
+        many.is_empty() && stored_fields.iter().all(|entry| entry.rules.is_empty());
     let field_schema = stored_fields.iter().map(|entry| {
         let ident = entry.ident;
         let ty = &entry.field.ty;
@@ -484,72 +487,100 @@ fn bind_relations_tokens(
 ) -> TokenStream2 {
     // The same generated fields bind to an immutable source-native reader,
     // without carrying a full Revision or durable writer into the object.
-    let source_references = stored_fields.iter().filter_map(|entry| match &entry.kind {
-        FieldKind::Reference(_) => {
+    let source_references = stored_fields
+        .iter()
+        .filter_map(|entry| match &entry.kind {
+            FieldKind::Reference(_) => {
+                let ident = entry.ident;
+                Some(quote!(self.#ident.__bind_source_native470(reader.clone());))
+            }
+            FieldKind::OptionalReference(_) => {
+                let ident = entry.ident;
+                Some(quote! {
+                    if let Some(reference) = self.#ident.as_mut() {
+                        reference.__bind_source_native470(reader.clone());
+                    }
+                })
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let speculative_references = stored_fields
+        .iter()
+        .filter_map(|entry| match &entry.kind {
+            FieldKind::Reference(_) => {
+                let ident = entry.ident;
+                Some(quote!(self.#ident.__bind_speculative492(reader.clone());))
+            }
+            FieldKind::OptionalReference(_) => {
+                let ident = entry.ident;
+                Some(quote! {
+                    if let Some(reference) = self.#ident.as_mut() {
+                        reference.__bind_speculative492(reader.clone());
+                    }
+                })
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let speculative_many = virtual_fields
+        .iter()
+        .map(|entry| {
             let ident = entry.ident;
-            Some(quote!(self.#ident.__bind_source_native470(reader.clone());))
-        }
-        FieldKind::OptionalReference(_) => {
-            let ident = entry.ident;
-            Some(quote! {
-                if let Some(reference) = self.#ident.as_mut() {
-                    reference.__bind_source_native470(reader.clone());
-                }
-            })
-        }
-        _ => None,
-    }).collect::<Vec<_>>();
-    let speculative_references = stored_fields.iter().filter_map(|entry| match &entry.kind {
-        FieldKind::Reference(_) => {
-            let ident = entry.ident;
-            Some(quote!(self.#ident.__bind_speculative492(reader.clone());))
-        }
-        FieldKind::OptionalReference(_) => {
-            let ident = entry.ident;
-            Some(quote! {
-                if let Some(reference) = self.#ident.as_mut() {
-                    reference.__bind_speculative492(reader.clone());
-                }
-            })
-        }
-        _ => None,
-    }).collect::<Vec<_>>();
-    let speculative_many = virtual_fields.iter().map(|entry| {
-        let ident = entry.ident;
-        let FieldKind::VirtualMany { owned, orphan_delete, .. } = &entry.kind else {
-            unreachable!("explicit Many relationship expected")
-        };
-        let ownership = if *owned {
-            let policy = if *orphan_delete {
-                quote!(::cfmd::OrphanPolicy::DeleteIfUnowned)
-            } else { quote!(::cfmd::OrphanPolicy::Keep) };
-            quote!(self.#ident.__set_orphan_policy(#policy);)
-        } else { quote!() };
-        quote! {
-            self.#ident.__bind_speculative492::<#source>(
-                reader.clone(), source_id, stringify!(#ident));
-            #ownership
-        }
-    }).collect::<Vec<_>>();
-    let source_many = virtual_fields.iter().map(|entry| {
-        let ident = entry.ident;
-        let FieldKind::VirtualMany { owned, orphan_delete, .. } = &entry.kind else {
-            unreachable!("virtual relationship field expected")
-        };
-        let ownership = if *owned {
-            let policy = if *orphan_delete {
-                quote!(::cfmd::OrphanPolicy::DeleteIfUnowned)
-            } else {
-                quote!(::cfmd::OrphanPolicy::Keep)
+            let FieldKind::VirtualMany {
+                owned,
+                orphan_delete,
+                ..
+            } = &entry.kind
+            else {
+                unreachable!("explicit Many relationship expected")
             };
-            quote!(self.#ident.__set_orphan_policy(#policy);)
-        } else { quote!() };
-        quote! {
-            self.#ident.__bind_source_native470::<#source>(
-                reader.clone(), source_id, stringify!(#ident));
-            #ownership
-        }
-    }).collect::<Vec<_>>();
+            let ownership = if *owned {
+                let policy = if *orphan_delete {
+                    quote!(::cfmd::OrphanPolicy::DeleteIfUnowned)
+                } else {
+                    quote!(::cfmd::OrphanPolicy::Keep)
+                };
+                quote!(self.#ident.__set_orphan_policy(#policy);)
+            } else {
+                quote!()
+            };
+            quote! {
+                self.#ident.__bind_speculative492::<#source>(
+                    reader.clone(), source_id, stringify!(#ident));
+                #ownership
+            }
+        })
+        .collect::<Vec<_>>();
+    let source_many = virtual_fields
+        .iter()
+        .map(|entry| {
+            let ident = entry.ident;
+            let FieldKind::VirtualMany {
+                owned,
+                orphan_delete,
+                ..
+            } = &entry.kind
+            else {
+                unreachable!("virtual relationship field expected")
+            };
+            let ownership = if *owned {
+                let policy = if *orphan_delete {
+                    quote!(::cfmd::OrphanPolicy::DeleteIfUnowned)
+                } else {
+                    quote!(::cfmd::OrphanPolicy::Keep)
+                };
+                quote!(self.#ident.__set_orphan_policy(#policy);)
+            } else {
+                quote!()
+            };
+            quote! {
+                self.#ident.__bind_source_native470::<#source>(
+                    reader.clone(), source_id, stringify!(#ident));
+                #ownership
+            }
+        })
+        .collect::<Vec<_>>();
     quote! {
         fn __bind_source_relations470(
             &mut self, reader: &::cfmd::__private::DetachedReadContext468,

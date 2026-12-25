@@ -828,12 +828,16 @@ fn hosted_schema_aware_commit_uses_explicit_formation_identity_and_current_autho
         }],
     };
     assert_eq!(
-        target_hosted.execute(HostedRequest::Commit(disjoint_old_world.clone()))
-            .expect("disjoint stale old-world write must rebase across certified migration and data"),
+        target_hosted
+            .execute(HostedRequest::Commit(disjoint_old_world.clone()))
+            .expect(
+                "disjoint stale old-world write must rebase across certified migration and data"
+            ),
         HostedResponse::Commit(CommitResponse::Committed { revision: 5 }),
     );
     assert_eq!(
-        target_hosted.execute(HostedRequest::Commit(disjoint_old_world.clone()))
+        target_hosted
+            .execute(HostedRequest::Commit(disjoint_old_world.clone()))
             .expect("cross-schema disjoint retry must retain original WAL identity"),
         HostedResponse::Commit(CommitResponse::AlreadyCommitted { revision: 5 }),
     );
@@ -848,7 +852,8 @@ fn hosted_schema_aware_commit_uses_explicit_formation_identity_and_current_autho
         }],
     };
     assert_eq!(
-        target_hosted.execute(HostedRequest::Commit(conflicting_old_world))
+        target_hosted
+            .execute(HostedRequest::Commit(conflicting_old_world))
             .expect_err("overlapping historical old-world coordinate must remain a conflict")
             .code(),
         ProtocolErrorCode::TransactionConflict,
@@ -885,19 +890,22 @@ fn hosted_schema_aware_commit_uses_explicit_formation_identity_and_current_autho
         PermissionSet::from([Permission::WriteRelation(target_relation)]),
     )));
     assert_eq!(
-        reopened_hosted.execute(HostedRequest::Commit(already_satisfied.clone()))
+        reopened_hosted
+            .execute(HostedRequest::Commit(already_satisfied.clone()))
             .expect("durable retry seal survives independent cold-open"),
         HostedResponse::Commit(CommitResponse::AlreadyCommitted { revision: 4 }),
     );
     assert_eq!(
-        reopened_hosted.execute(HostedRequest::Commit(disjoint_old_world))
+        reopened_hosted
+            .execute(HostedRequest::Commit(disjoint_old_world))
             .expect("cross-schema disjoint retry survives cold-open and later source effects"),
         HostedResponse::Commit(CommitResponse::AlreadyCommitted { revision: 5 }),
     );
     let mut conflicting_retry = already_satisfied;
     conflicting_retry.mutations[0].inserted = vec![vec![ProtocolValue::I64(999)]];
     assert_eq!(
-        reopened_hosted.execute(HostedRequest::Commit(conflicting_retry))
+        reopened_hosted
+            .execute(HostedRequest::Commit(conflicting_retry))
             .expect_err("reused retry key must not authorize different effect")
             .code(),
         ProtocolErrorCode::TransactionConflict,
@@ -909,29 +917,43 @@ fn hosted_schema_aware_commit_uses_explicit_formation_identity_and_current_autho
 
 #[test]
 fn native_bridge_accepts_exact_identity_mapping_across_schema_epoch() {
-    use cfmd_runtime::{
-        MigrationHistoryPolicy, MigrationModel, RelationColumnId, TransactionId,
-    };
+    use cfmd_runtime::{MigrationHistoryPolicy, MigrationModel, RelationColumnId, TransactionId};
     static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-    let path = temp_directory().with_extension(format!("identity-{}", NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    let path = temp_directory().with_extension(format!(
+        "identity-{}",
+        NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
     fs::create_dir_all(&path).unwrap();
     let relation = RelationId::new(507_600);
     let column = RelationColumnId::new(507_601);
     let equivalence = EquivalenceId::new(507_602);
-    let schema = |revision| Schema::builder()
-        .revisions(revision, 1)
-        .equivalence(equivalence, PrimitiveEquivalence::I64Exact)
-        .relation(RelationSchema::set_with_column_ids(
-            relation, [(column, Type::i64())], [equivalence],
-        ))
-        .build().unwrap();
+    let schema = |revision| {
+        Schema::builder()
+            .revisions(revision, 1)
+            .equivalence(equivalence, PrimitiveEquivalence::I64Exact)
+            .relation(RelationSchema::set_with_column_ids(
+                relation,
+                [(column, Type::i64())],
+                [equivalence],
+            ))
+            .build()
+            .unwrap()
+    };
     let db = Database::create(&path, schema(507)).unwrap();
     let migration = MigrationModel::new(507_603, schema(508));
     let prepared = db.prepare_migration(&migration).unwrap();
-    db.execute_migration(&prepared, TransactionId::new(507_604), MigrationHistoryPolicy::Forget).unwrap();
+    db.execute_migration(
+        &prepared,
+        TransactionId::new(507_604),
+        MigrationHistoryPolicy::Forget,
+    )
+    .unwrap();
     let session = HostedSession::new(db.session(Session::new(
         PrincipalId::new(507_605),
-        PermissionSet::from([Permission::WriteRelation(relation), Permission::ReadRelation(relation)]),
+        PermissionSet::from([
+            Permission::WriteRelation(relation),
+            Permission::ReadRelation(relation),
+        ]),
     )));
     let intent = CommitRequest {
         base_revision: 1,
@@ -944,13 +966,16 @@ fn native_bridge_accepts_exact_identity_mapping_across_schema_epoch() {
         }],
     };
     assert_eq!(
-        session.execute(HostedRequest::Commit(intent.clone())).unwrap(),
+        session
+            .execute(HostedRequest::Commit(intent.clone()))
+            .unwrap(),
         HostedResponse::Commit(CommitResponse::Committed { revision: 3 }),
     );
     assert_eq!(
         session.execute(HostedRequest::Commit(intent)).unwrap(),
         HostedResponse::Commit(CommitResponse::AlreadyCommitted { revision: 3 }),
     );
-    drop(session); drop(db);
+    drop(session);
+    drop(db);
     fs::remove_dir_all(path).unwrap();
 }

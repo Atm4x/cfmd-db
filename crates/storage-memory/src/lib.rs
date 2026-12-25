@@ -691,7 +691,10 @@ impl MemoryStore {
             // Lifecycle stores a persistent set; identity transport consumes
             // an ordinary ordered set. Materialize only this boundary's IDs.
             base_to_descendant: IdentityTransport::identity(
-                &base_ids.iter().copied().collect::<std::collections::BTreeSet<_>>(),
+                &base_ids
+                    .iter()
+                    .copied()
+                    .collect::<std::collections::BTreeSet<_>>(),
             ),
         };
         if ancestor == descendant {
@@ -822,7 +825,10 @@ mod tests {
         let revision_id = store.bootstrap(&context, state).unwrap();
         let revision = store.revision(revision_id).unwrap();
         assert_eq!(revision.semantic_revision(), context.revision());
-        assert_eq!(revision.state().lifecycle.entities, [root].into_iter().collect());
+        assert_eq!(
+            revision.state().lifecycle.entities,
+            [root].into_iter().collect()
+        );
         assert_eq!(
             store.head().map(kernel_revision::Revision::id),
             Some(revision_id)

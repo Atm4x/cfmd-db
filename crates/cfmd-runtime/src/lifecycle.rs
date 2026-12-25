@@ -1,6 +1,4 @@
-use crate::plan::{
-    ObjectContract, ReferenceContract,
-};
+use crate::plan::{ObjectContract, ReferenceContract};
 use crate::{Error, ErrorKind, RelationId, Result, TypeId};
 
 fn invalid(message: &'static str) -> Error {
@@ -113,4 +111,3 @@ pub(crate) fn object_edge_columns(
     };
     (source == source_live && target == target_live).then_some([(0, *source), (1, *target)])
 }
-

@@ -1070,11 +1070,16 @@ mod typed_query_authority_sealed {
     pub trait Sealed {}
 }
 
-pub trait TypedQueryReadAuthority: crate::PreparedReadAuthority468 + typed_query_authority_sealed::Sealed {
+pub trait TypedQueryReadAuthority:
+    crate::PreparedReadAuthority468 + typed_query_authority_sealed::Sealed
+{
     fn prepare_typed_query(&self, query: &Query) -> Result<PreparedQuery>;
 }
 
-impl typed_query_authority_sealed::Sealed for ReadContext<kernel_revision::RowlessRevisionCandidate> {}
+impl typed_query_authority_sealed::Sealed
+    for ReadContext<kernel_revision::RowlessRevisionCandidate>
+{
+}
 impl typed_query_authority_sealed::Sealed for crate::DetachedReadContext468 {}
 
 impl TypedQueryReadAuthority for ReadContext<kernel_revision::RowlessRevisionCandidate> {
@@ -1109,7 +1114,10 @@ impl<R, P: Projection<R>> TypedQuery<R, P> {
         self
     }
 
-    pub fn prepare<C: TypedQueryReadAuthority>(&self, context: &C) -> Result<PreparedTypedQuery<R, P>> {
+    pub fn prepare<C: TypedQueryReadAuthority>(
+        &self,
+        context: &C,
+    ) -> Result<PreparedTypedQuery<R, P>> {
         if let Some(error) = &self.error {
             return Err(error.clone());
         }
@@ -1124,7 +1132,10 @@ impl<R, P: Projection<R>> TypedQuery<R, P> {
         self.prepare(context)?.all(context)
     }
 
-    pub fn first_or_none<C: TypedQueryReadAuthority>(&self, context: &C) -> Result<Option<P::Output>> {
+    pub fn first_or_none<C: TypedQueryReadAuthority>(
+        &self,
+        context: &C,
+    ) -> Result<Option<P::Output>> {
         self.prepare(context)?.first_or_none(context)
     }
 
@@ -1132,7 +1143,10 @@ impl<R, P: Projection<R>> TypedQuery<R, P> {
         self.prepare(context)?.one(context)
     }
 
-    pub fn one_or_none<C: TypedQueryReadAuthority>(&self, context: &C) -> Result<Option<P::Output>> {
+    pub fn one_or_none<C: TypedQueryReadAuthority>(
+        &self,
+        context: &C,
+    ) -> Result<Option<P::Output>> {
         self.prepare(context)?.one_or_none(context)
     }
 
@@ -1168,7 +1182,10 @@ impl<R, P: Projection<R>> PreparedTypedQuery<R, P> {
         decode_rows(&self.inner.execute(context)?, &self.projection)
     }
 
-    pub fn first_or_none<C: crate::PreparedReadAuthority468>(&self, context: &C) -> Result<Option<P::Output>> {
+    pub fn first_or_none<C: crate::PreparedReadAuthority468>(
+        &self,
+        context: &C,
+    ) -> Result<Option<P::Output>> {
         let mut values = self.all(context)?;
         Ok(values.drain(..).next())
     }
@@ -1182,7 +1199,10 @@ impl<R, P: Projection<R>> PreparedTypedQuery<R, P> {
         })
     }
 
-    pub fn one_or_none<C: crate::PreparedReadAuthority468>(&self, context: &C) -> Result<Option<P::Output>> {
+    pub fn one_or_none<C: crate::PreparedReadAuthority468>(
+        &self,
+        context: &C,
+    ) -> Result<Option<P::Output>> {
         let mut values = self.all(context)?;
         match values.len() {
             0 => Ok(None),

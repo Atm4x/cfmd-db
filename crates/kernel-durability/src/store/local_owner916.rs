@@ -5,11 +5,11 @@ use kernel_change::RevisionEffectId;
 use kernel_types::RevisionId;
 
 use super::{DurableRevisionStore, SourceIssuedCheckpointLineage457};
-use crate::runtime::DurabilityError;
 use crate::replication::{
-    ReplicaId, ReplicatedSourceKey831, ReplicationSourceIssue834, ReplicationCausalOwnerFrontier915,
-    ReplicationCompositeReader838, ReplicationRetentionPins827,
+    ReplicaId, ReplicatedSourceKey831, ReplicationCausalOwnerFrontier915,
+    ReplicationCompositeReader838, ReplicationRetentionPins827, ReplicationSourceIssue834,
 };
+use crate::runtime::DurabilityError;
 
 /// Distinct authority namespaces cannot alias even if their effect IDs coincide.
 /// A causal successor is *not* a physical/historical inverse replacement.
@@ -120,9 +120,13 @@ impl DurableRevisionStore {
         trust: &TrustRootSet,
         issue: &ReplicationSourceIssue834,
     ) -> Result<bool, DurabilityError> {
-        if self.original_source_owner_closure_signed_native917(issuer, trust, issue)?.is_none() {
+        if self
+            .original_source_owner_closure_signed_native917(issuer, trust, issue)?
+            .is_none()
+        {
             return Err(DurabilityError::Protocol {
-                offset: 0, reason: "retirement preparation requires exact original native issuer lease",
+                offset: 0,
+                reason: "retirement preparation requires exact original native issuer lease",
             });
         }
         self.with_durable_replication_mutation(|journal| {
@@ -131,7 +135,10 @@ impl DurableRevisionStore {
     }
 
     #[must_use]
-    pub fn original_source_retirement_prepared968(&self, issue: &ReplicationSourceIssue834) -> bool {
+    pub fn original_source_retirement_prepared968(
+        &self,
+        issue: &ReplicationSourceIssue834,
+    ) -> bool {
         self.replication.source_retirement_prepared968(issue)
     }
 
@@ -144,17 +151,24 @@ impl DurableRevisionStore {
         trust: &TrustRootSet,
         issue: &ReplicationSourceIssue834,
     ) -> Result<bool, DurabilityError> {
-        if self.original_source_owner_closure_signed_native917(issuer, trust, issue)?.is_none() {
+        if self
+            .original_source_owner_closure_signed_native917(issuer, trust, issue)?
+            .is_none()
+        {
             return Err(DurabilityError::Protocol {
-                offset: 0, reason: "owner roster requires pinned original issuer lease",
+                offset: 0,
+                reason: "owner roster requires pinned original issuer lease",
             });
         }
-        self.with_durable_replication_mutation(|journal| journal.record_source_owner_roster969(*issue))
+        self.with_durable_replication_mutation(|journal| {
+            journal.record_source_owner_roster969(*issue)
+        })
     }
 
     #[must_use]
     pub fn original_source_owner_roster969(
-        &self, issue: &ReplicationSourceIssue834,
+        &self,
+        issue: &ReplicationSourceIssue834,
     ) -> Option<(crate::replication::OriginalSourceOwnerRoster969, bool)> {
         self.replication.source_owner_roster969(issue)
     }
@@ -163,7 +177,8 @@ impl DurableRevisionStore {
     /// lease is not a Physical/inverse release or destructive permission.
     #[must_use]
     pub fn original_source_reader_capability970(
-        &self, capability: &crate::replication::ReplicationReaderCapability970,
+        &self,
+        capability: &crate::replication::ReplicationReaderCapability970,
     ) -> Option<bool> {
         self.replication.reader_capability970(capability)
     }
@@ -216,13 +231,25 @@ impl DurableRevisionStore {
                 .map(Owner::InstallerClaimant),
         );
         owners.extend(
-            self.replication.historical_replacement_owners922(source).into_iter()
-                .map(|(installer, effect)| Owner::ReceivedHistoricalOwnerTransfer922(installer, effect)),
+            self.replication
+                .historical_replacement_owners922(source)
+                .into_iter()
+                .map(|(installer, effect)| {
+                    Owner::ReceivedHistoricalOwnerTransfer922(installer, effect)
+                }),
         );
-        owners.extend(self.replication.source_historical_ack_owners923(source).into_iter()
-            .map(|(installer,effect)|Owner::SourceHistoricalOwnerAck923(installer,effect)));
-        owners.extend(self.replication.remote_floor_owners925(source).into_iter()
-            .map(|(installer,effect)|Owner::RemotePinnedRejoinFloor925(installer,effect)));
+        owners.extend(
+            self.replication
+                .source_historical_ack_owners923(source)
+                .into_iter()
+                .map(|(installer, effect)| Owner::SourceHistoricalOwnerAck923(installer, effect)),
+        );
+        owners.extend(
+            self.replication
+                .remote_floor_owners925(source)
+                .into_iter()
+                .map(|(installer, effect)| Owner::RemotePinnedRejoinFloor925(installer, effect)),
+        );
         if replicated.original_source_issued {
             owners.insert(Owner::ReplicatedSourceIssue);
         }
@@ -356,18 +383,18 @@ impl DurableRevisionStore {
         {
             return Ok(None);
         }
-        let Some(native) = self.replication_native_source_issue834(
-            issuer, issue.origin, issue.branch,
-        )? else {
+        let Some(native) =
+            self.replication_native_source_issue834(issuer, issue.origin, issue.branch)?
+        else {
             return Ok(None);
         };
         if native != *issue {
             return Ok(None);
         }
         self.verify_original_source_descriptor_lease917(issue)?;
-        if self.replication_native_source_issue834(
-            issuer, issue.origin, issue.branch,
-        )? != Some(*issue) {
+        if self.replication_native_source_issue834(issuer, issue.origin, issue.branch)?
+            != Some(*issue)
+        {
             return Ok(None);
         }
         let source = ReplicatedSourceKey831 {

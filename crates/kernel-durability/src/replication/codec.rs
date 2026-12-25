@@ -95,4 +95,4 @@ pub(crate) use votes::{
     validate_lock_summaries as transport_validate_lock_summaries,
 };
 
-pub(in crate::replication) use evidence::{encode_source_issue834, decode_source_issue834};
+pub(in crate::replication) use evidence::{decode_source_issue834, encode_source_issue834};

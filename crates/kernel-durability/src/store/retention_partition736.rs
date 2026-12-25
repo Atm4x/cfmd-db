@@ -49,25 +49,44 @@ impl DurableRevisionStore {
             || !self.checkpoint_adoptions568.is_empty()
             || self.causal_checkpoint416.as_ref().is_some_and(|causal| {
                 self.physical_checkpoint.as_ref().is_none_or(|physical| {
-                    let source_context = self.checkpoint_revision()
-                        .ok().map(|source| source.semantic_context().clone());
+                    let source_context = self
+                        .checkpoint_revision()
+                        .ok()
+                        .map(|source| source.semantic_context().clone());
                     source_context.is_none_or(|context| {
-                        causal.certify_b1_identity_checkpoint761(
-                            physical, &self.materialization_specs, &context,
-                            &self.semantic_registry,
-                        ).is_err()
-                        && causal.certify_rowfree_bag_union765(
-                            physical, &self.materialization_specs, &context,
-                            &self.semantic_registry,
-                        ).is_err()
+                        causal
+                            .certify_b1_identity_checkpoint761(
+                                physical,
+                                &self.materialization_specs,
+                                &context,
+                                &self.semantic_registry,
+                            )
+                            .is_err()
+                            && causal
+                                .certify_rowfree_bag_union765(
+                                    physical,
+                                    &self.materialization_specs,
+                                    &context,
+                                    &self.semantic_registry,
+                                )
+                                .is_err()
                     })
                 })
             })
             || self.replication.has_retention_dependents734()
-            || self.portable_historical_epochs.keys().any(|id| !self.revision_effects.contains_key(id))
-            || self.checkpoint_realization.as_ref().is_some_and(|physical| {
-                physical.historical_roots().keys().any(|id| !self.revision_effects.contains_key(id))
-            })
+            || self
+                .portable_historical_epochs
+                .keys()
+                .any(|id| !self.revision_effects.contains_key(id))
+            || self
+                .checkpoint_realization
+                .as_ref()
+                .is_some_and(|physical| {
+                    physical
+                        .historical_roots()
+                        .keys()
+                        .any(|id| !self.revision_effects.contains_key(id))
+                })
         {
             return Err(invalid());
         }
@@ -82,13 +101,22 @@ impl DurableRevisionStore {
         let mut boundary_revision = None;
         for complement in &self.migration_complements {
             complement.validate().map_err(|_| invalid())?;
-            let candidates = self.revision_effects.values()
+            let candidates = self
+                .revision_effects
+                .values()
                 .filter(|effect| effect.source_revision == cursor)
                 .collect::<Vec<_>>();
-            let [effect] = candidates.as_slice() else { return Err(invalid()); };
+            let [effect] = candidates.as_slice() else {
+                return Err(invalid());
+            };
             let expected_parent = parent.into_iter().collect::<BTreeSet<_>>();
-            let DurableTransactionIntent::SchemaMigration { migration_complement, .. } = &effect.intent
-            else { return Err(invalid()); };
+            let DurableTransactionIntent::SchemaMigration {
+                migration_complement,
+                ..
+            } = &effect.intent
+            else {
+                return Err(invalid());
+            };
             let key = DurableTransactionKey::new(effect.transaction_epoch, effect.transaction_id);
             let Some(anchor) = self.historical_epoch_anchors.get(&effect.id) else {
                 return Err(invalid());
@@ -108,16 +136,20 @@ impl DurableRevisionStore {
                 || migration_complement.semantic_pins != complement.semantic_pins
                 || migration_complement.encoding_version != complement.encoding_version
                 || migration_complement.retention != complement.retention
-                || (!complement.released && migration_complement.local_complement != complement.local_complement)
+                || (!complement.released
+                    && migration_complement.local_complement != complement.local_complement)
                 || committed.target_revision() != effect.target_revision
-                || committed.shared_effect().is_none_or(|original| original.as_ref() != effect.as_ref())
+                || committed
+                    .shared_effect()
+                    .is_none_or(|original| original.as_ref() != effect.as_ref())
             {
                 return Err(invalid());
             }
             let due = !matches!(
                 complement.retention,
                 ComplementRetention::Forever | ComplementRetention::ExternalArchive(_)
-            ) && (complement.released || complement.release_is_due(revision.id(), retention_epoch));
+            ) && (complement.released
+                || complement.release_is_due(revision.id(), retention_epoch));
             if due {
                 if !retained_suffix.is_empty() {
                     return Err(invalid());
@@ -136,14 +168,20 @@ impl DurableRevisionStore {
             || frontier != self.revision_effect_frontiers
             || expired_prefix.is_empty()
             || retained_suffix.is_empty()
-            || self.migration_complements.last().is_none_or(|last| last.target_schema != revision.semantic_revision().schema)
+            || self
+                .migration_complements
+                .last()
+                .is_none_or(|last| last.target_schema != revision.semantic_revision().schema)
         {
             return Err(invalid());
         }
         let boundary_revision = boundary_revision.ok_or_else(invalid)?;
         let predecessor_effect = *expired_prefix.last().ok_or_else(invalid)?;
         let first_retained_effect = retained_suffix[0];
-        let surviving = self.revision_effects.get(&first_retained_effect).ok_or_else(invalid)?;
+        let surviving = self
+            .revision_effects
+            .get(&first_retained_effect)
+            .ok_or_else(invalid)?;
         if surviving.source_revision != boundary_revision
             || surviving.prerequisites != BTreeSet::from([predecessor_effect])
         {
@@ -153,8 +191,7 @@ impl DurableRevisionStore {
         let capsule = self.issue_historical_generation_capsule660()?;
         self.certify_historical_generation_capsule660(&capsule)?;
         let source_closures = decode_generation_capsule660(&capsule)?;
-        if source_closures.len() != count
-            || !seen.iter().all(|id| source_closures.contains_key(id))
+        if source_closures.len() != count || !seen.iter().all(|id| source_closures.contains_key(id))
         {
             return Err(invalid());
         }
@@ -178,27 +215,34 @@ impl DurableRevisionStore {
         &mut self,
         revision: &Revision,
         retention_epoch: u64,
-    ) -> Result<(
-        SelectiveRetentionBoundary736,
-        super::recovery::HistoricalEpochMaterial,
-        crate::runtime::RecoveryScan,
-    ), DurabilityError> {
+    ) -> Result<
+        (
+            SelectiveRetentionBoundary736,
+            super::recovery::HistoricalEpochMaterial,
+            crate::runtime::RecoveryScan,
+        ),
+        DurabilityError,
+    > {
         let invalid = || DurabilityError::Protocol {
             offset: 0,
             reason: "retained suffix is not independently replayable from an exact cut",
         };
         let partition = self.audit_selective_retention_boundary736(revision, retention_epoch)?;
-        let material = self.historical_epoch_material(partition.first_retained_effect)?
+        let material = self
+            .historical_epoch_material(partition.first_retained_effect)?
             .ok_or_else(invalid)?;
         if material.checkpoint().id() > partition.boundary_revision
             || material.recovery_scan().durable_revision() != revision.id()
-            || !self.historical_epoch_anchors.contains_key(&partition.first_retained_effect)
+            || !self
+                .historical_epoch_anchors
+                .contains_key(&partition.first_retained_effect)
         {
             return Err(invalid());
         }
-        let suffix = material.recovery_scan().retained_suffix_from737(
-            partition.boundary_revision, &partition.retained_suffix,
-        ).ok_or_else(invalid)?;
+        let suffix = material
+            .recovery_scan()
+            .retained_suffix_from737(partition.boundary_revision, &partition.retained_suffix)
+            .ok_or_else(invalid)?;
         if suffix.durable_revision() != revision.id() {
             return Err(invalid());
         }
@@ -247,7 +291,8 @@ impl SelectivePredecessorReceipt739 {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, &'static str> {
-        if bytes.len() != Self::LEN || bytes[..4] != Self::TAG
+        if bytes.len() != Self::LEN
+            || bytes[..4] != Self::TAG
             || Sha256::digest(&bytes[..Self::LEN - 32]).as_slice() != &bytes[Self::LEN - 32..]
         {
             return Err("invalid selective predecessor receipt framing");
@@ -268,15 +313,22 @@ impl SelectivePredecessorReceipt739 {
         let boundary_schema = kernel_types::SchemaRevisionId::new(read8(bytes, &mut at));
         let predecessor_effect = RevisionEffectId(read16(bytes, &mut at));
         let first_retained_effect = RevisionEffectId(read16(bytes, &mut at));
-        let first_retained_transaction = kernel_types::ClientTransactionId::new(read16(bytes, &mut at));
+        let first_retained_transaction =
+            kernel_types::ClientTransactionId::new(read16(bytes, &mut at));
         let first_retained_epoch = crate::domain::IdempotencyEpoch::new(read8(bytes, &mut at));
         let expired_count = u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
         at += 4;
         let expired_identity_commitment = bytes[at..at + 32].try_into().unwrap();
         let result = Self {
-            boundary_revision, head_revision, boundary_schema, predecessor_effect,
-            first_retained_effect, first_retained_epoch, first_retained_transaction,
-            expired_count, expired_identity_commitment,
+            boundary_revision,
+            head_revision,
+            boundary_schema,
+            predecessor_effect,
+            first_retained_effect,
+            first_retained_epoch,
+            first_retained_transaction,
+            expired_count,
+            expired_identity_commitment,
         };
         if result.encode() != bytes
             || result.boundary_revision >= result.head_revision
@@ -303,21 +355,38 @@ impl DurableRevisionStore {
             reason: "selective predecessor receipt lacks exact original causal lineage",
         };
         let partition = self.audit_selective_retention_boundary736(revision, retention_epoch)?;
-        let successor = self.revision_effects.get(&partition.first_retained_effect).ok_or_else(invalid)?;
-        let parent = self.revision_effects.get(&partition.predecessor_effect).ok_or_else(invalid)?;
-        let DurableTransactionIntent::SchemaMigration { migration_complement, .. } = &successor.intent
-        else { return Err(invalid()); };
+        let successor = self
+            .revision_effects
+            .get(&partition.first_retained_effect)
+            .ok_or_else(invalid)?;
+        let parent = self
+            .revision_effects
+            .get(&partition.predecessor_effect)
+            .ok_or_else(invalid)?;
+        let DurableTransactionIntent::SchemaMigration {
+            migration_complement,
+            ..
+        } = &successor.intent
+        else {
+            return Err(invalid());
+        };
         if parent.target_revision != partition.boundary_revision
             || successor.source_revision != partition.boundary_revision
             || successor.prerequisites != BTreeSet::from([parent.id])
-            || self.historical_epoch_anchors.get(&successor.id).is_none_or(|anchor| {
-                anchor.source_schema != migration_complement.source_schema
-            })
+            || self
+                .historical_epoch_anchors
+                .get(&successor.id)
+                .is_none_or(|anchor| anchor.source_schema != migration_complement.source_schema)
         {
             return Err(invalid());
         }
-        let DurableTransactionIntent::SchemaMigration { migration_complement: predecessor_migration, .. } = &parent.intent
-        else { return Err(invalid()); };
+        let DurableTransactionIntent::SchemaMigration {
+            migration_complement: predecessor_migration,
+            ..
+        } = &parent.intent
+        else {
+            return Err(invalid());
+        };
         if predecessor_migration.target_schema != migration_complement.source_schema {
             return Err(invalid());
         }
@@ -370,16 +439,22 @@ impl DurableRevisionStore {
     /// Historical CFJP products require the exact committed source on ordinary
     /// native single-file rotations too, not just explicitly finite retention.
     pub(super) fn archive_replay_source_h0002(&self) -> bool {
-        !self.revision_effects.is_empty() && self.portable_relation_archive1049()
-            && self.causal_checkpoint416.as_ref().is_some_and(|causal|
-                causal.images.iter().any(|image| image.is_key_product1136()))
+        !self.revision_effects.is_empty()
+            && self.portable_relation_archive1049()
+            && self
+                .causal_checkpoint416
+                .as_ref()
+                .is_some_and(|causal| causal.images.iter().any(|image| image.is_key_product1136()))
     }
 
     /// Preserve the original native data transcript before the first schema
     /// cut, including mixed effects that need their original B1 and model.
     pub(super) fn initial_mixed_archive1225(&self) -> bool {
         self.backend.is_single_file()
-            && self.revision_effect_frontiers.get(&self.causal_coverage_root).is_some_and(|ids| ids.is_empty())
+            && self
+                .revision_effect_frontiers
+                .get(&self.causal_coverage_root)
+                .is_some_and(|ids| ids.is_empty())
             && !self.replication.has_retention_dependents734()
             && self.historical_epoch_anchors.is_empty()
             && self.portable_historical_epochs.is_empty()
@@ -387,62 +462,119 @@ impl DurableRevisionStore {
             && self.migration_complements.is_empty()
             && self.prepared_transactions.is_empty()
             && self.checkpoint_adoptions568.is_empty()
-            && self.revision_effects.values().all(|effect| matches!(effect.intent,
-                DurableTransactionIntent::RelationData { .. } | DurableTransactionIntent::MixedRevision { .. }))
-            && self.revision_effects.values().any(|effect| matches!(effect.intent,
-                DurableTransactionIntent::MixedRevision { .. }))
+            && self.revision_effects.values().all(|effect| {
+                matches!(
+                    effect.intent,
+                    DurableTransactionIntent::RelationData { .. }
+                        | DurableTransactionIntent::MixedRevision { .. }
+                )
+            })
+            && self.revision_effects.values().any(|effect| {
+                matches!(
+                    effect.intent,
+                    DurableTransactionIntent::MixedRevision { .. }
+                )
+            })
             && (self.early_source687.is_some() || self.checkpoint.id() == self.causal_coverage_root)
     }
 
     pub(super) fn certify_initial_mixed_archive1225(
-        &self, source: &super::portable_history::PortableHistoricalEpochClosure, head: RevisionId,
+        &self,
+        source: &super::portable_history::PortableHistoricalEpochClosure,
+        head: RevisionId,
     ) -> Result<(), DurabilityError> {
-        let invalid = || DurabilityError::Protocol { offset: 0,
-            reason: "mixed native archive differs from retained causal lineage" };
+        let invalid = || DurabilityError::Protocol {
+            offset: 0,
+            reason: "mixed native archive differs from retained causal lineage",
+        };
         let root = self.causal_coverage_root;
         let metadata = &source.metadata;
         let scan = &source.recovery_scan;
-        let chain = self.revision_transition_records_back_to(root, head)?.ok_or_else(invalid)?;
-        if source.effect_id.0 != 0 || source.checkpoint.id() != root || head > self.durable_head
-            || self.revision_effect_frontiers.get(&root).is_none_or(|ids| !ids.is_empty())
-            || scan.base_revision() != root || scan.durable_revision() != head
+        let chain = self
+            .revision_transition_records_back_to(root, head)?
+            .ok_or_else(invalid)?;
+        if source.effect_id.0 != 0
+            || source.checkpoint.id() != root
+            || head > self.durable_head
+            || self
+                .revision_effect_frontiers
+                .get(&root)
+                .is_none_or(|ids| !ids.is_empty())
+            || scan.base_revision() != root
+            || scan.durable_revision() != head
             || scan.tail_status() != &crate::runtime::TailStatus::Clean
-            || !scan.unresolved_prepares().is_empty() || !scan.replication_authority_frames().is_empty()
+            || !scan.unresolved_prepares().is_empty()
+            || !scan.replication_authority_frames().is_empty()
             || metadata.causal_coverage_root != Some(root)
             || metadata.revision_effect_frontiers.len() != 1
-            || metadata.revision_effect_frontiers.get(&root).is_none_or(|ids| !ids.is_empty())
+            || metadata
+                .revision_effect_frontiers
+                .get(&root)
+                .is_none_or(|ids| !ids.is_empty())
             || !metadata.revision_effects.is_empty()
-            || metadata.early_source687.is_some() || metadata.retained_portable_checkpoint817.is_some()
+            || metadata.early_source687.is_some()
+            || metadata.retained_portable_checkpoint817.is_some()
             || metadata.historical_generation_capsule660.is_some()
-            || !metadata.historical_epoch_anchors.is_empty() || !metadata.migration_complements.is_empty()
-            || !metadata.checkpoint_adoptions568.is_empty() || metadata.checkpoint_realization.is_some()
+            || !metadata.historical_epoch_anchors.is_empty()
+            || !metadata.migration_complements.is_empty()
+            || !metadata.checkpoint_adoptions568.is_empty()
+            || metadata.checkpoint_realization.is_some()
             || metadata.physical_checkpoint.as_ref().is_none_or(|image| {
-                image.revision != root || image.schema_revision != source.checkpoint.semantic_revision().schema
+                image.revision != root
+                    || image.schema_revision != source.checkpoint.semantic_revision().schema
                     || image.validate().is_err()
-                    || metadata.causal_checkpoint416.as_ref().is_some_and(|causal| {
-                        causal.certify_required_coverage416(image, &metadata.materializations, source.checkpoint.semantic_context()).is_err()
-                    })
+                    || metadata
+                        .causal_checkpoint416
+                        .as_ref()
+                        .is_some_and(|causal| {
+                            causal
+                                .certify_required_coverage416(
+                                    image,
+                                    &metadata.materializations,
+                                    source.checkpoint.semantic_context(),
+                                )
+                                .is_err()
+                        })
             })
             || scan.committed().len() != chain.len()
-            || scan.committed().iter().zip(chain.iter().rev()).any(|(commit, effect)| {
-                let descriptor = &commit.descriptor;
-                !matches!(descriptor.intent, DurableTransactionIntent::RelationData { .. } | DurableTransactionIntent::MixedRevision { .. })
-                    || descriptor.revision_effect_id != Some(effect.id)
-                    || descriptor.source_revision != effect.source_revision
-                    || descriptor.target_revision != effect.target_revision
-                    || descriptor.transaction_id != effect.transaction_id
-                    || descriptor.idempotency_epoch != effect.transaction_epoch
-                    || descriptor.atomic_group1213() != effect.atomic_group1213
-                    || descriptor.intent != effect.intent
-                    || descriptor.change.canonical_causal_projection() != effect.change
-            })
-        { return Err(invalid()); }
+            || scan
+                .committed()
+                .iter()
+                .zip(chain.iter().rev())
+                .any(|(commit, effect)| {
+                    let descriptor = &commit.descriptor;
+                    !matches!(
+                        descriptor.intent,
+                        DurableTransactionIntent::RelationData { .. }
+                            | DurableTransactionIntent::MixedRevision { .. }
+                    ) || descriptor.revision_effect_id != Some(effect.id)
+                        || descriptor.source_revision != effect.source_revision
+                        || descriptor.target_revision != effect.target_revision
+                        || descriptor.transaction_id != effect.transaction_id
+                        || descriptor.idempotency_epoch != effect.transaction_epoch
+                        || descriptor.atomic_group1213() != effect.atomic_group1213
+                        || descriptor.intent != effect.intent
+                        || descriptor.change.canonical_causal_projection() != effect.change
+                })
+        {
+            return Err(invalid());
+        }
         if let Some(proof) = &metadata.replay_cut_h0001 {
-            proof.verify_metadata(metadata).and_then(|_| proof.verify_checkpoint(
-                root, source.checkpoint.semantic_revision(), source.generation)).map_err(|_| invalid())?;
+            proof
+                .verify_metadata(metadata)
+                .and_then(|_| {
+                    proof.verify_checkpoint(
+                        root,
+                        source.checkpoint.semantic_revision(),
+                        source.generation,
+                    )
+                })
+                .map_err(|_| invalid())?;
         }
         super::causal_ledger::validate_revision_effect_state(
-            root, &metadata.revision_effects, &metadata.revision_effect_frontiers,
+            root,
+            &metadata.revision_effects,
+            &metadata.revision_effect_frontiers,
         )?;
         Ok(())
     }
@@ -450,9 +582,16 @@ impl DurableRevisionStore {
     pub(super) fn certify_retained_initial_mixed_archive1225(&self) -> Result<(), DurabilityError> {
         if let Some(archive) = &self.early_source687 {
             archive.visit_closures1028(|source| {
-                if source.recovery_scan.committed().iter().any(|entry| matches!(entry.descriptor.intent,
-                    DurableTransactionIntent::MixedRevision { .. })) {
-                    self.certify_initial_mixed_archive1225(source, source.recovery_scan.durable_revision())?;
+                if source.recovery_scan.committed().iter().any(|entry| {
+                    matches!(
+                        entry.descriptor.intent,
+                        DurableTransactionIntent::MixedRevision { .. }
+                    )
+                }) {
+                    self.certify_initial_mixed_archive1225(
+                        source,
+                        source.recovery_scan.durable_revision(),
+                    )?;
                 }
                 Ok(())
             })?;
@@ -467,21 +606,34 @@ impl DurableRevisionStore {
             && self.migration_complements.is_empty()
             && self.prepared_transactions.is_empty()
             && self.checkpoint_adoptions568.is_empty()
-            && self.revision_effects.values().all(|effect| matches!(effect.intent,
-                DurableTransactionIntent::RelationData { .. }))
+            && self.revision_effects.values().all(|effect| {
+                matches!(effect.intent, DurableTransactionIntent::RelationData { .. })
+            })
     }
 
     pub(super) fn finite_relation_history1048(&self) -> bool {
         !self.replication.has_retention_dependents734()
-            && self.historical_epoch_anchors.is_empty() && self.prepared_transactions.is_empty()
-            && self.revision_effects.values().all(|effect| effect.intent.relation_retention805().is_some())
-            && self.revision_effects.values().any(|effect| matches!(effect.intent.relation_retention805(),
-                Some(crate::domain::RelationDataRetention805::UntilEpoch(_) | crate::domain::RelationDataRetention805::UntilRevision(_))))
+            && self.historical_epoch_anchors.is_empty()
+            && self.prepared_transactions.is_empty()
+            && self
+                .revision_effects
+                .values()
+                .all(|effect| effect.intent.relation_retention805().is_some())
+            && self.revision_effects.values().any(|effect| {
+                matches!(
+                    effect.intent.relation_retention805(),
+                    Some(
+                        crate::domain::RelationDataRetention805::UntilEpoch(_)
+                            | crate::domain::RelationDataRetention805::UntilRevision(_)
+                    )
+                )
+            })
     }
 
     pub(super) fn published_relation_cut1046(&self) -> Result<bool, DurabilityError> {
         if self.backend.is_volatile()
-            || (self.retained_portable_checkpoint817.is_none() && self.early_source687.is_none()
+            || (self.retained_portable_checkpoint817.is_none()
+                && self.early_source687.is_none()
                 && !self.certified_partial_root_h0016())
             || self.causal_coverage_root > self.checkpoint.id()
             || !self.historical_epoch_anchors.is_empty()
@@ -490,7 +642,9 @@ impl DurableRevisionStore {
             || self.revision_effects.values().any(|effect| {
                 !matches!(effect.intent, DurableTransactionIntent::RelationData { .. })
             })
-            || self.revision_effect_frontiers.get(&self.causal_coverage_root)
+            || self
+                .revision_effect_frontiers
+                .get(&self.causal_coverage_root)
                 .is_none_or(|frontier| frontier.is_empty())
         {
             return Ok(false);
@@ -502,26 +656,50 @@ impl DurableRevisionStore {
         self.published_relative_root_with_archive1048(false)
     }
 
-    fn published_relative_root_with_archive1048(&self, check_archive: bool) -> Result<bool, DurabilityError> {
-        if self.backend.is_volatile() || self.causal_coverage_root > self.checkpoint.id()
-            || self.revision_effect_frontiers.get(&self.causal_coverage_root)
-                .is_none_or(|frontier| frontier.is_empty()) {
+    fn published_relative_root_with_archive1048(
+        &self,
+        check_archive: bool,
+    ) -> Result<bool, DurabilityError> {
+        if self.backend.is_volatile()
+            || self.causal_coverage_root > self.checkpoint.id()
+            || self
+                .revision_effect_frontiers
+                .get(&self.causal_coverage_root)
+                .is_none_or(|frontier| frontier.is_empty())
+        {
             return Ok(false);
         }
         if self.backend.is_single_file() {
             let mut reader = self.backend.single_file_source_reader856()?;
             let view = reader.generation_view()?;
-            let metadata = reader.with_section_reader(
-                crate::single_file::SingleFileSectionKind::Metadata, 0,
-                |reader, len| crate::metadata::decode_from_reader(reader, len)
-                    .map_err(|reason| DurabilityError::Corruption { offset: 0, reason }),
-            )?.ok_or(DurabilityError::Protocol { offset: 0, reason: "relative source lacks published metadata" })?;
-            let published = view.generation == self.generation && reader.generation_view()? == view
+            let metadata = reader
+                .with_section_reader(
+                    crate::single_file::SingleFileSectionKind::Metadata,
+                    0,
+                    |reader, len| {
+                        crate::metadata::decode_from_reader(reader, len)
+                            .map_err(|reason| DurabilityError::Corruption { offset: 0, reason })
+                    },
+                )?
+                .ok_or(DurabilityError::Protocol {
+                    offset: 0,
+                    reason: "relative source lacks published metadata",
+                })?;
+            let published = view.generation == self.generation
+                && reader.generation_view()? == view
                 && metadata.causal_coverage_root == Some(self.causal_coverage_root);
-            if published && check_archive && metadata.early_source687.as_ref()
-                != self.early_source687.as_ref().map(super::portable_history::EarlySourceArchive1028::frames) {
-                return Err(DurabilityError::Protocol { offset: 0,
-                    reason: "relative Single-file historical archive differs from published owner" });
+            if published
+                && check_archive
+                && metadata.early_source687.as_ref()
+                    != self
+                        .early_source687
+                        .as_ref()
+                        .map(super::portable_history::EarlySourceArchive1028::frames)
+            {
+                return Err(DurabilityError::Protocol {
+                    offset: 0,
+                    reason: "relative Single-file historical archive differs from published owner",
+                });
             }
             return Ok(published);
         }
@@ -531,21 +709,35 @@ impl DurableRevisionStore {
             return Ok(false);
         }
         let manifest = super::manifest::read_current_manifest(directory)?;
-        owner.validate_current(directory, manifest,
-            self.early_source687.as_ref().map(super::portable_history::EarlySourceArchive1028::frames))?;
-        Ok(manifest.generation == self.generation && manifest.base_revision == self.checkpoint.id())
+        owner.validate_current(
+            directory,
+            manifest,
+            self.early_source687
+                .as_ref()
+                .map(super::portable_history::EarlySourceArchive1028::frames),
+        )?;
+        Ok(
+            manifest.generation == self.generation
+                && manifest.base_revision == self.checkpoint.id(),
+        )
     }
 
     pub(super) fn certify_relation_archive1046(
-        &self, source: &super::portable_history::PortableHistoricalEpochClosure, head: RevisionId,
+        &self,
+        source: &super::portable_history::PortableHistoricalEpochClosure,
+        head: RevisionId,
     ) -> Result<(), DurabilityError> {
-        self.historical_causal_read1319().certify_relation_archive1046(source,head)
+        self.historical_causal_read1319()
+            .certify_relation_archive1046(source, head)
     }
 
     pub(super) fn certify_published_early_source1048(
-        &self, source: &super::portable_history::PortableHistoricalEpochClosure, root: RevisionId,
+        &self,
+        source: &super::portable_history::PortableHistoricalEpochClosure,
+        root: RevisionId,
     ) -> Result<(), DurabilityError> {
-        self.historical_causal_read1319().certify_published_early_source1048(source,root)
+        self.historical_causal_read1319()
+            .certify_published_early_source1048(source, root)
     }
 
     /// The publisher checks the exact *final* archive arguments, not only
@@ -556,16 +748,21 @@ impl DurableRevisionStore {
         early: Option<&crate::history_frames1034::HistoryFrames1034>,
         capsule: Option<&[u8]>,
     ) -> Result<(), DurabilityError> {
-        self.certify_retained_publication_sources_with_decoded1455(early,capsule,None)
+        self.certify_retained_publication_sources_with_decoded1455(early, capsule, None)
     }
 
     pub(super) fn certify_retained_publication_sources_with_decoded1455(
-        &self,early:Option<&crate::history_frames1034::HistoryFrames1034>,capsule:Option<&[u8]>,
-        proved:Option<&std::collections::BTreeMap<RevisionEffectId,Vec<u8>>>,
-    )->Result<(),DurabilityError>{
+        &self,
+        early: Option<&crate::history_frames1034::HistoryFrames1034>,
+        capsule: Option<&[u8]>,
+        proved: Option<&std::collections::BTreeMap<RevisionEffectId, Vec<u8>>>,
+    ) -> Result<(), DurabilityError> {
         let root = self.causal_coverage_root;
-        if root >= self.durable_head || self.revision_effect_frontiers.get(&root)
-            .is_none_or(|frontier| frontier.is_empty())
+        if root >= self.durable_head
+            || self
+                .revision_effect_frontiers
+                .get(&root)
+                .is_none_or(|frontier| frontier.is_empty())
         {
             return Ok(());
         }
@@ -574,19 +771,33 @@ impl DurableRevisionStore {
             reason: "relative checkpoint publication has unbound historical source bytes",
         };
         if self.published_relation_cut1046()? {
-            if capsule.is_some() { return Err(invalid()); }
+            if capsule.is_some() {
+                return Err(invalid());
+            }
             let archive = super::portable_history::EarlySourceArchive1028::from_persisted(
-                early.ok_or_else(invalid)?.clone());
-            return archive.visit_closures1028(|source| self.certify_relation_archive1046(source, self.durable_head));
+                early.ok_or_else(invalid)?.clone(),
+            );
+            return archive.visit_closures1028(|source| {
+                self.certify_relation_archive1046(source, self.durable_head)
+            });
         }
         let published_relative = self.published_relative_root1046()?;
-        if early != self.early_source687.as_ref().map(super::portable_history::EarlySourceArchive1028::frames) {
+        if early
+            != self
+                .early_source687
+                .as_ref()
+                .map(super::portable_history::EarlySourceArchive1028::frames)
+        {
             return Err(invalid());
         }
         if let Some(archive) = &self.early_source687 {
-            archive.visit_closures1028(|source| if published_relative {
-                self.certify_published_early_source1048(source, root)
-            } else { self.certify_boundary_normalized_closure746(source, root) })?;
+            archive.visit_closures1028(|source| {
+                if published_relative {
+                    self.certify_published_early_source1048(source, root)
+                } else {
+                    self.certify_boundary_normalized_closure746(source, root)
+                }
+            })?;
         }
         if self.historical_epoch_anchors.is_empty() {
             if capsule.is_some() {
@@ -595,29 +806,47 @@ impl DurableRevisionStore {
         } else {
             let archive = capsule.ok_or_else(invalid)?;
             let decoded;
-            let sources=match proved {
-                Some(exact)=>exact,
-                None=>{decoded=super::portable_history::decode_generation_capsule660(archive)?;&decoded},
+            let sources = match proved {
+                Some(exact) => exact,
+                None => {
+                    decoded = super::portable_history::decode_generation_capsule660(archive)?;
+                    &decoded
+                }
             };
             if sources.len() != self.historical_epoch_anchors.len()
                 || if published_relative {
-                    self.portable_historical_epochs.iter().any(|(id, bytes)| sources.get(id) != Some(bytes))
-                        || sources.keys().any(|id| !self.portable_historical_epochs.contains_key(id)
-                            && self.historical_epoch_anchors.get(id).is_none_or(|anchor| anchor.generation != self.generation))
-                } else { *sources != self.portable_historical_epochs }
+                    self.portable_historical_epochs
+                        .iter()
+                        .any(|(id, bytes)| sources.get(id) != Some(bytes))
+                        || sources.keys().any(|id| {
+                            !self.portable_historical_epochs.contains_key(id)
+                                && self
+                                    .historical_epoch_anchors
+                                    .get(id)
+                                    .is_none_or(|anchor| anchor.generation != self.generation)
+                        })
+                } else {
+                    *sources != self.portable_historical_epochs
+                }
             {
                 return Err(invalid());
             }
             for (&id, bytes) in sources {
-                let source = super::portable_history::PortableHistoricalEpochClosure::decode(bytes)?;
+                let source =
+                    super::portable_history::PortableHistoricalEpochClosure::decode(bytes)?;
                 if source.effect_id != id
-                    || self.historical_epoch_anchors.get(&id)
+                    || self
+                        .historical_epoch_anchors
+                        .get(&id)
                         .is_none_or(|anchor| anchor.generation != source.generation)
                 {
                     return Err(invalid());
                 }
-                if published_relative { self.certify_boundary_normalized_closure_prefix1046(&source, root)?; }
-                else { self.certify_boundary_normalized_closure746(&source, root)?; }
+                if published_relative {
+                    self.certify_boundary_normalized_closure_prefix1046(&source, root)?;
+                } else {
+                    self.certify_boundary_normalized_closure746(&source, root)?;
+                }
             }
         }
         Ok(())
@@ -631,38 +860,61 @@ impl DurableRevisionStore {
     pub(super) fn certify_retained_historical_source_closure745(
         &self,
     ) -> Result<(), DurabilityError> {
-        self.certify_retained_historical_source_closure_at1046(false, None,None)
+        self.certify_retained_historical_source_closure_at1046(false, None, None)
     }
 
     // Native single-file publication validates the newly issued causal image
     // separately, before installing it; at preflight the stored image still
     // belongs to the active checkpoint rather than the future head.
     pub(super) fn certify_retained_historical_source_closure_at1046(
-        &self, native_single_file: bool, candidate: Option<&BTreeMap<RevisionEffectId, Vec<u8>>>,
-        destination:Option<(&kernel_schema::SemanticContext,&[crate::DurableMaterializationSpec])>,
+        &self,
+        native_single_file: bool,
+        candidate: Option<&BTreeMap<RevisionEffectId, Vec<u8>>>,
+        destination: Option<(
+            &kernel_schema::SemanticContext,
+            &[crate::DurableMaterializationSpec],
+        )>,
     ) -> Result<(), DurabilityError> {
-        self.certify_retained_historical_source_closure1341(native_single_file,candidate,destination,None)
+        self.certify_retained_historical_source_closure1341(
+            native_single_file,
+            candidate,
+            destination,
+            None,
+        )
     }
 
     pub(super) fn certify_retained_historical_source_closure1341(
-        &self,native_single_file:bool,candidate:Option<&BTreeMap<RevisionEffectId,Vec<u8>>>,
-        destination:Option<(&kernel_schema::SemanticContext,&[crate::DurableMaterializationSpec])>,
-        cold_active:Option<&super::single_file_backend::VerifiedColdAnchors1341>,
-    )->Result<(),DurabilityError>{
+        &self,
+        native_single_file: bool,
+        candidate: Option<&BTreeMap<RevisionEffectId, Vec<u8>>>,
+        destination: Option<(
+            &kernel_schema::SemanticContext,
+            &[crate::DurableMaterializationSpec],
+        )>,
+        cold_active: Option<&super::single_file_backend::VerifiedColdAnchors1341>,
+    ) -> Result<(), DurabilityError> {
         let invalid = || DurabilityError::Protocol {
             offset: 0,
             reason: "relative causal checkpoint retains a predecessor historical source",
         };
         let root = self.causal_coverage_root;
-        let boundary = self.revision_effect_frontiers.get(&root).ok_or_else(invalid)?;
+        let boundary = self
+            .revision_effect_frontiers
+            .get(&root)
+            .ok_or_else(invalid)?;
         if boundary.is_empty() {
             return Ok(());
         }
         let published_relation_cut = self.published_relation_cut1046()?;
         let published_relative = self.published_relative_root1046()?;
         let disk_sources = published_relative && self.backend.is_single_file();
-        if cold_active.is_some_and(|proof|!disk_sources||!native_single_file||candidate.is_some()||destination.is_some()
-            ||!proof.matches(self)){
+        if cold_active.is_some_and(|proof| {
+            !disk_sources
+                || !native_single_file
+                || candidate.is_some()
+                || destination.is_some()
+                || !proof.matches(self)
+        }) {
             return Err(invalid());
         }
         if root >= self.durable_head
@@ -673,83 +925,135 @@ impl DurableRevisionStore {
             || self.causal_checkpoint416.as_ref().is_some_and(|causal| {
                 self.physical_checkpoint.as_ref().is_none_or(|physical| {
                     if self.certified_partial_root_h0016() && causal.revision == root {
-                        causal.certify_required_coverage416(physical, &self.materialization_specs,
-                            self.checkpoint.semantic_context()).is_err()
+                        causal
+                            .certify_required_coverage416(
+                                physical,
+                                &self.materialization_specs,
+                                self.checkpoint.semantic_context(),
+                            )
+                            .is_err()
                     } else if published_relative {
-                        let expected = if native_single_file { self.checkpoint.id() } else { self.durable_head };
+                        let expected = if native_single_file {
+                            self.checkpoint.id()
+                        } else {
+                            self.durable_head
+                        };
                         // Directory installs the independently certified destination image before this
                         // preflight. The active published checkpoint can be from the previous schema.
                         // Validate the full candidate with the exact destination context, never by
                         // weakening the physical schema or required materialization checks.
-                        let (context,specs)=destination.unwrap_or((self.checkpoint.semantic_context(),&self.materialization_specs));
-                        causal.revision != expected || causal.certify_required_coverage416(
-                            physical, specs, context,
-                        ).is_err()
+                        let (context, specs) = destination.unwrap_or((
+                            self.checkpoint.semantic_context(),
+                            &self.materialization_specs,
+                        ));
+                        causal.revision != expected
+                            || causal
+                                .certify_required_coverage416(physical, specs, context)
+                                .is_err()
                     } else {
-                        causal.revision != self.durable_head ||
-                            self.checkpoint_revision().ok().is_none_or(|checkpoint| {
-                                causal.certify_rowfree_bag_union765(
-                                    physical, &self.materialization_specs,
-                                    checkpoint.semantic_context(), &self.semantic_registry,
-                                ).is_err()
+                        causal.revision != self.durable_head
+                            || self.checkpoint_revision().ok().is_none_or(|checkpoint| {
+                                causal
+                                    .certify_rowfree_bag_union765(
+                                        physical,
+                                        &self.materialization_specs,
+                                        checkpoint.semantic_context(),
+                                        &self.semantic_registry,
+                                    )
+                                    .is_err()
                             })
-                        }
+                    }
                 })
             })
         {
             return Err(invalid());
         }
         super::causal_ledger::validate_revision_effect_state(
-            root, &self.revision_effects, &self.revision_effect_frontiers,
+            root,
+            &self.revision_effects,
+            &self.revision_effect_frontiers,
         )?;
         let new_source = |id: &RevisionEffectId| {
-            if published_relative && self.historical_epoch_anchors.get(id).is_some_and(|anchor| anchor.generation == self.generation) {
+            if published_relative
+                && self
+                    .historical_epoch_anchors
+                    .get(id)
+                    .is_some_and(|anchor| anchor.generation == self.generation)
+            {
                 candidate.and_then(|sources| sources.get(id))
-            } else { None }
+            } else {
+                None
+            }
         };
-        if (!published_relative && self.historical_epoch_anchors.len() != self.portable_historical_epochs.len())
+        if (!published_relative
+            && self.historical_epoch_anchors.len() != self.portable_historical_epochs.len())
             || self.historical_epoch_anchors.keys().any(|id| {
                 !self.revision_effects.contains_key(id)
-                    || (!disk_sources && !self.portable_historical_epochs.contains_key(id) && new_source(id).is_none())
+                    || (!disk_sources
+                        && !self.portable_historical_epochs.contains_key(id)
+                        && new_source(id).is_none())
             })
-            || self.portable_historical_epochs.keys().any(|id| {
-                !self.historical_epoch_anchors.contains_key(id)
-            })
-            || self.checkpoint_realization.as_ref().is_some_and(|physical| {
-                physical.historical_roots().keys().any(|id| {
-                    !self.revision_effects.contains_key(id)
+            || self
+                .portable_historical_epochs
+                .keys()
+                .any(|id| !self.historical_epoch_anchors.contains_key(id))
+            || self
+                .checkpoint_realization
+                .as_ref()
+                .is_some_and(|physical| {
+                    physical
+                        .historical_roots()
+                        .keys()
+                        .any(|id| !self.revision_effects.contains_key(id))
                 })
-            })
             || self.committed_transactions.values().any(|entry| {
                 entry.shared_effect().is_some_and(|effect| {
-                    self.revision_effects.get(&effect.id).is_none_or(|original| {
-                        original.as_ref() != effect.as_ref()
-                    })
+                    self.revision_effects
+                        .get(&effect.id)
+                        .is_none_or(|original| original.as_ref() != effect.as_ref())
                 }) || entry.target_revision() < root
             })
         {
             return Err(invalid());
         }
-        let retained_migrations = self.revision_effects.values().filter(|effect| {
-            matches!(effect.intent, DurableTransactionIntent::SchemaMigration { .. })
-        }).count();
+        let retained_migrations = self
+            .revision_effects
+            .values()
+            .filter(|effect| {
+                matches!(
+                    effect.intent,
+                    DurableTransactionIntent::SchemaMigration { .. }
+                )
+            })
+            .count();
         if self.migration_complements.len() < retained_migrations {
             return Err(invalid());
         }
         let expired_complement_count = self.migration_complements.len() - retained_migrations;
-        if self.migration_complements.iter().take(expired_complement_count).any(|step| {
-            step.validate().is_err() || !step.released || step.local_complement.is_some()
-        }) {
+        if self
+            .migration_complements
+            .iter()
+            .take(expired_complement_count)
+            .any(|step| {
+                step.validate().is_err() || !step.released || step.local_complement.is_some()
+            })
+        {
             return Err(invalid());
         }
-        for ((effect, intent_complement), complement) in self.revision_effects.values()
+        for ((effect, intent_complement), complement) in self
+            .revision_effects
+            .values()
             .filter_map(|effect| match &effect.intent {
-                DurableTransactionIntent::SchemaMigration { migration_complement, .. } => {
-                    Some((effect, migration_complement))
-                }
+                DurableTransactionIntent::SchemaMigration {
+                    migration_complement,
+                    ..
+                } => Some((effect, migration_complement)),
                 _ => None,
             })
-            .zip(self.migration_complements.iter_from(expired_complement_count))
+            .zip(
+                self.migration_complements
+                    .iter_from(expired_complement_count),
+            )
         {
             if effect.source_revision < root
                 || complement.validate().is_err()
@@ -764,38 +1068,67 @@ impl DurableRevisionStore {
                 return Err(invalid());
             }
         }
-        let mut disk = if disk_sources { Some(self.backend.single_file_source_reader856()?) } else { None };
+        let mut disk = if disk_sources {
+            Some(self.backend.single_file_source_reader856()?)
+        } else {
+            None
+        };
         for (&id, anchor) in &self.historical_epoch_anchors {
-            if cold_active.is_some_and(|proof|proof.contains(&id))
-                && anchor.generation==self.generation && !self.portable_historical_epochs.contains_key(&id){
+            if cold_active.is_some_and(|proof| proof.contains(&id))
+                && anchor.generation == self.generation
+                && !self.portable_historical_epochs.contains_key(&id)
+            {
                 // Exact original closure was decoded, compared and then
                 // destroyed before advancing to the next current anchor.
                 continue;
             }
             let bytes = if let Some(reader) = &mut disk {
                 if let Some(bytes) = reader.read_portable_historical_epoch(id)? {
-                    if self.portable_historical_epochs.get(&id).is_some_and(|local| local != &bytes)
-                        || candidate.and_then(|sources| sources.get(&id)).is_some_and(|issued| issued != &bytes) {
+                    if self
+                        .portable_historical_epochs
+                        .get(&id)
+                        .is_some_and(|local| local != &bytes)
+                        || candidate
+                            .and_then(|sources| sources.get(&id))
+                            .is_some_and(|issued| issued != &bytes)
+                    {
                         return Err(invalid());
                     }
                     std::borrow::Cow::Owned(bytes)
-                } else { std::borrow::Cow::Borrowed(new_source(&id).ok_or_else(invalid)?) }
-            } else { std::borrow::Cow::Borrowed(self.portable_historical_epochs.get(&id).or_else(|| new_source(&id)).ok_or_else(invalid)?) };
-            self.certify_retained_history_member1341(id,anchor,&bytes,published_relative)?;
+                } else {
+                    std::borrow::Cow::Borrowed(new_source(&id).ok_or_else(invalid)?)
+                }
+            } else {
+                std::borrow::Cow::Borrowed(
+                    self.portable_historical_epochs
+                        .get(&id)
+                        .or_else(|| new_source(&id))
+                        .ok_or_else(invalid)?,
+                )
+            };
+            self.certify_retained_history_member1341(id, anchor, &bytes, published_relative)?;
         }
         if let Some(archive) = &self.early_source687 {
             archive.visit_closures1028(|source| {
                 if published_relation_cut {
                     return self.certify_relation_archive1046(source, self.checkpoint.id());
                 }
-                if published_relative { self.certify_published_early_source1048(source, root)?; }
-                else { self.certify_boundary_normalized_closure746(source, root)?; }
+                if published_relative {
+                    self.certify_published_early_source1048(source, root)?;
+                } else {
+                    self.certify_boundary_normalized_closure746(source, root)?;
+                }
                 if source.checkpoint.id() < root
                     || source.recovery_scan.base_revision() < root
-                    || source.metadata.causal_coverage_root.is_some_and(|revision| revision < root)
-                    || source.recovery_scan.committed().iter().any(|record| {
-                        record.descriptor.source_revision < root
-                    })
+                    || source
+                        .metadata
+                        .causal_coverage_root
+                        .is_some_and(|revision| revision < root)
+                    || source
+                        .recovery_scan
+                        .committed()
+                        .iter()
+                        .any(|record| record.descriptor.source_revision < root)
                 {
                     return Err(invalid());
                 }
@@ -805,45 +1138,74 @@ impl DurableRevisionStore {
         Ok(())
     }
     pub(super) fn certify_retained_history_member1341(
-        &self,id:RevisionEffectId,anchor:&super::HistoricalEpochAnchor,bytes:&[u8],published_relative:bool,
-    )->Result<(),DurabilityError>{
-        let invalid=||DurabilityError::Protocol{offset:0,reason:"relative causal checkpoint retains a predecessor historical source"};
-        let root=self.causal_coverage_root;
+        &self,
+        id: RevisionEffectId,
+        anchor: &super::HistoricalEpochAnchor,
+        bytes: &[u8],
+        published_relative: bool,
+    ) -> Result<(), DurabilityError> {
+        let invalid = || DurabilityError::Protocol {
+            offset: 0,
+            reason: "relative causal checkpoint retains a predecessor historical source",
+        };
+        let root = self.causal_coverage_root;
         let source = super::portable_history::PortableHistoricalEpochClosure::decode(bytes)?;
-        if source.generation != anchor.generation { return Err(invalid()); }
-        if published_relative { self.certify_boundary_normalized_closure_prefix1046(&source, root)?; }
-        else { self.certify_boundary_normalized_closure746(&source, root)?; }
+        if source.generation != anchor.generation {
+            return Err(invalid());
+        }
+        if published_relative {
+            self.certify_boundary_normalized_closure_prefix1046(&source, root)?;
+        } else {
+            self.certify_boundary_normalized_closure746(&source, root)?;
+        }
         if source.effect_id != id
             || source.checkpoint.id() < root
             || source.recovery_scan.base_revision() < root
-            || source.metadata.causal_coverage_root.is_some_and(|revision| revision < root)
+            || source
+                .metadata
+                .causal_coverage_root
+                .is_some_and(|revision| revision < root)
             || source.metadata.early_source687.is_some()
             || source.metadata.historical_generation_capsule660.is_some()
-            || source.recovery_scan.committed().iter().any(|record| {
-                record.descriptor.source_revision < root
-            })
+            || source
+                .recovery_scan
+                .committed()
+                .iter()
+                .any(|record| record.descriptor.source_revision < root)
         {
             return Err(invalid());
         }
         Ok(())
     }
-
 }
 
 impl DurableRevisionStore {
-    pub(super) fn original_relation_material1048(&self) -> Result<(super::recovery::HistoricalEpochMaterial, [u8; 32]), DurabilityError> {
+    pub(super) fn original_relation_material1048(
+        &self,
+    ) -> Result<(super::recovery::HistoricalEpochMaterial, [u8; 32]), DurabilityError> {
         let (current, digest) = self.read_current_persisted_material1047()?;
         if current.checkpoint().id() == self.causal_coverage_root {
             return Ok((current, digest));
         }
-        let invalid = || DurabilityError::Protocol { offset: 0,
-            reason: "retained relation source does not cover the current causal root" };
+        let invalid = || DurabilityError::Protocol {
+            offset: 0,
+            reason: "retained relation source does not cover the current causal root",
+        };
         let archive = self.early_source687.as_ref().ok_or_else(invalid)?;
         if current.metadata().early_source687.as_ref() != Some(archive.frames())
             || (!self.published_relation_cut1046()? && !self.finite_relation_history1048())
-        { return Err(invalid()); }
-        archive.visit_closures1028(|source| self.certify_relation_archive1046(source, current.checkpoint().id()))?;
-        let material = archive.merge_before(current.generation(), current.checkpoint(), current.recovery_scan())?
+        {
+            return Err(invalid());
+        }
+        archive.visit_closures1028(|source| {
+            self.certify_relation_archive1046(source, current.checkpoint().id())
+        })?;
+        let material = archive
+            .merge_before(
+                current.generation(),
+                current.checkpoint(),
+                current.recovery_scan(),
+            )?
             .ok_or_else(invalid)?;
         use sha2::Digest;
         let mut commitment = sha2::Sha256::new();
@@ -891,8 +1253,11 @@ impl DurableRevisionStore {
     }
 
     fn original_relation_partition1047(
-        &self, head: RevisionId, retention_epoch: u64,
-        source: &super::recovery::HistoricalEpochMaterial, original_wal_sha256: [u8; 32],
+        &self,
+        head: RevisionId,
+        retention_epoch: u64,
+        source: &super::recovery::HistoricalEpochMaterial,
+        original_wal_sha256: [u8; 32],
     ) -> Result<OriginalRelationRetentionBoundary805, DurabilityError> {
         let invalid = || DurabilityError::Protocol {
             offset: 0,
@@ -900,9 +1265,12 @@ impl DurableRevisionStore {
         };
         let count = self.revision_effects.len();
         let scan = source.recovery_scan();
-        if self.poisoned || self.streaming_checkpoint.is_some()
-            || head != self.durable_head || !self.prepared_transactions.is_empty()
-            || count < 2 || self.committed_transactions.len() != count
+        if self.poisoned
+            || self.streaming_checkpoint.is_some()
+            || head != self.durable_head
+            || !self.prepared_transactions.is_empty()
+            || count < 2
+            || self.committed_transactions.len() != count
             || self.replication.has_retention_dependents734()
             || self.backend.is_volatile()
             || source.generation() != self.generation
@@ -910,18 +1278,30 @@ impl DurableRevisionStore {
             || scan.base_revision() != self.causal_coverage_root
             || scan.durable_revision() != head
             || scan.committed().len() != count
-            || (self.checkpoint.id() == self.causal_coverage_root && scan.next_lsn() != self.wal.next_lsn())
+            || (self.checkpoint.id() == self.causal_coverage_root
+                && scan.next_lsn() != self.wal.next_lsn())
             || scan.tail_status() != &crate::runtime::TailStatus::Clean
             || !scan.unresolved_prepares().is_empty()
             || !scan.replication_authority_frames().is_empty()
-            || !scan.committed_transactions().iter().eq(self.committed_transactions.iter())
-            || scan.committed().last().is_none_or(|last| last.descriptor.target_revision != head)
+            || !scan
+                .committed_transactions()
+                .iter()
+                .eq(self.committed_transactions.iter())
+            || scan
+                .committed()
+                .last()
+                .is_none_or(|last| last.descriptor.target_revision != head)
         {
             return Err(invalid());
         }
         let mut cursor = self.causal_coverage_root;
-        let seed = self.revision_effect_frontiers.get(&cursor).ok_or_else(invalid)?;
-        if seed.len() > 1 { return Err(invalid()); }
+        let seed = self
+            .revision_effect_frontiers
+            .get(&cursor)
+            .ok_or_else(invalid)?;
+        if seed.len() > 1 {
+            return Err(invalid());
+        }
         let mut predecessor = seed.iter().next().copied();
         let mut seen = BTreeSet::new();
         let mut frontier = crate::store::CausalFrontiersH0007::default();
@@ -955,7 +1335,9 @@ impl DurableRevisionStore {
                 return Err(invalid());
             }
             if policy.release_is_due(head, retention_epoch) {
-                if !retained.is_empty() { return Err(invalid()); }
+                if !retained.is_empty() {
+                    return Err(invalid());
+                }
                 expired.push(id);
                 boundary = Some(effect.target_revision);
             } else {
@@ -965,22 +1347,40 @@ impl DurableRevisionStore {
             predecessor = Some(id);
             frontier.insert(cursor, BTreeSet::from([id]));
         }
-        if cursor != head || seen.len() != count
+        if cursor != head
+            || seen.len() != count
             || frontier != self.revision_effect_frontiers
-            || expired.is_empty() || retained.is_empty()
+            || expired.is_empty()
+            || retained.is_empty()
         {
             return Err(invalid());
         }
         let boundary_revision = boundary.ok_or_else(invalid)?;
-        if scan.committed().iter().any(|record| record.descriptor.target_revision > boundary_revision
-            && record.descriptor.intent.relational_causal_observations().iter().any(|observation|
-                observation.observed_revision < boundary_revision && (observation.forest_cohort_receipt732.is_some_and(|receipt| receipt.native_source1160.is_some())
-                    || record.descriptor.intent.client_guard_digest().is_some_and(crate::ClientIntentGuardDigest::is_atomic_group_guarded1219)))) {
+        if scan.committed().iter().any(|record| {
+            record.descriptor.target_revision > boundary_revision
+                && record
+                    .descriptor
+                    .intent
+                    .relational_causal_observations()
+                    .iter()
+                    .any(|observation| {
+                        observation.observed_revision < boundary_revision
+                            && (observation
+                                .forest_cohort_receipt732
+                                .is_some_and(|receipt| receipt.native_source1160.is_some())
+                                || record.descriptor.intent.client_guard_digest().is_some_and(
+                                    crate::ClientIntentGuardDigest::is_atomic_group_guarded1219,
+                                ))
+                    })
+        }) {
             return Err(invalid());
         }
         let predecessor_effect = *expired.last().ok_or_else(invalid)?;
         let first_retained_effect = retained[0];
-        let surviving = self.revision_effects.get(&first_retained_effect).ok_or_else(invalid)?;
+        let surviving = self
+            .revision_effects
+            .get(&first_retained_effect)
+            .ok_or_else(invalid)?;
         if surviving.source_revision != boundary_revision
             || surviving.prerequisites != BTreeSet::from([predecessor_effect])
         {
@@ -997,7 +1397,6 @@ impl DurableRevisionStore {
     }
 }
 
-
 /// The original published checkpoint and complete committed WAL are carried
 /// together with the canonical retention projection. The fields are private:
 /// an external caller cannot manufacture a boundary source from terminal data.
@@ -1008,39 +1407,66 @@ pub struct OriginalRelationBoundarySource813 {
 }
 
 impl OriginalRelationBoundarySource813 {
-    pub fn checkpoint(&self) -> &Revision { self.material.checkpoint() }
-    pub fn original_scan(&self) -> &crate::runtime::RecoveryScan { self.material.recovery_scan() }
-    pub fn material1048(&self) -> &super::recovery::HistoricalEpochMaterial { &self.material }
-    pub fn retained(&self) -> &OriginalRelationRetainedScan808 { &self.retained }
+    pub fn checkpoint(&self) -> &Revision {
+        self.material.checkpoint()
+    }
+    pub fn original_scan(&self) -> &crate::runtime::RecoveryScan {
+        self.material.recovery_scan()
+    }
+    pub fn material1048(&self) -> &super::recovery::HistoricalEpochMaterial {
+        &self.material
+    }
+    pub fn retained(&self) -> &OriginalRelationRetainedScan808 {
+        &self.retained
+    }
 
     /// Whether an exact live boundary owner is also an inverse preimage of
     /// the retained suffix. False means it remains live at HEAD. This uses
     /// the immutable original source, not a caller-mutated audit projection.
     /// Neither result grants permission to release a query FIFO pin.
-    pub fn boundary_carrier_required_by_inverse_h0015(&self, claim: &kernel_model::Carrier)
-        -> Result<bool, DurabilityError> {
+    pub fn boundary_carrier_required_by_inverse_h0015(
+        &self,
+        claim: &kernel_model::Carrier,
+    ) -> Result<bool, DurabilityError> {
         let dependencies = &self.retained.dependencies;
         dependencies.certify_boundary_carrier_h0015(claim)?;
         let key = (claim.owner(), claim.occurrence());
-        Ok(dependencies.crossing_inverse_preimages.binary_search_by_key(&key,
-            |owner| (owner.owner(), owner.occurrence())).is_ok())
+        Ok(dependencies
+            .crossing_inverse_preimages
+            .binary_search_by_key(&key, |owner| (owner.owner(), owner.occurrence()))
+            .is_ok())
     }
 
     /// Verify the exact physical cut against its original committed PREPARE,
     /// not a caller-generated digest or the terminal physical image.
-    pub fn certify_boundary_physical_h0015(&self, boundary: &crate::DurablePhysicalCheckpointImage)
-        -> Result<(), DurabilityError> {
-        let invalid = || DurabilityError::Protocol { offset: 0,
-            reason: "retention boundary physical image differs from original committed source" };
+    pub fn certify_boundary_physical_h0015(
+        &self,
+        boundary: &crate::DurablePhysicalCheckpointImage,
+    ) -> Result<(), DurabilityError> {
+        let invalid = || DurabilityError::Protocol {
+            offset: 0,
+            reason: "retention boundary physical image differs from original committed source",
+        };
         let partition = &self.retained.dependencies.partition;
-        let committed = self.material.recovery_scan().committed().iter()
-            .find(|entry| entry.descriptor.revision_effect_id == Some(partition.predecessor_effect)
-                && entry.descriptor.target_revision == partition.boundary_revision)
+        let committed = self
+            .material
+            .recovery_scan()
+            .committed()
+            .iter()
+            .find(|entry| {
+                entry.descriptor.revision_effect_id == Some(partition.predecessor_effect)
+                    && entry.descriptor.target_revision == partition.boundary_revision
+            })
             .ok_or_else(invalid)?;
-        let digest = committed.descriptor.physical_transition.as_ref()
-            .and_then(|image| image.original_target_physical_digest819).ok_or_else(invalid)?;
+        let digest = committed
+            .descriptor
+            .physical_transition
+            .as_ref()
+            .and_then(|image| image.original_target_physical_digest819)
+            .ok_or_else(invalid)?;
         if boundary.revision != partition.boundary_revision
-            || digest != crate::DurableCausalCheckpoint416::physical_digest416(boundary) {
+            || digest != crate::DurableCausalCheckpoint416::physical_digest416(boundary)
+        {
             return Err(invalid());
         }
         Ok(())
@@ -1051,15 +1477,18 @@ impl DurableRevisionStore {
     /// Reissue boundary and retained suffix from one checked immutable source.
     /// No publication right is granted and the original boundary is never guessed from HEAD.
     pub fn issue_original_relation_boundary_source813(
-        &mut self, head: RevisionId, retention_epoch: u64,
+        &mut self,
+        head: RevisionId,
+        retention_epoch: u64,
     ) -> Result<OriginalRelationBoundarySource813, DurabilityError> {
         let (source, digest) = self.original_relation_material1048()?;
-        let retained = self.original_relation_retained_scan1047(head, retention_epoch, &source, digest)?;
+        let retained =
+            self.original_relation_retained_scan1047(head, retention_epoch, &source, digest)?;
         Ok(OriginalRelationBoundarySource813 {
-            material: source, retained,
+            material: source,
+            retained,
         })
     }
-
 }
 
 /// Original WAL-only Carrier closure for a policy-derived RelationData cut.
@@ -1072,7 +1501,8 @@ pub struct OriginalRelationCarrierDependencies806 {
     pub crossing_inverse_preimages: Vec<std::sync::Arc<kernel_model::Carrier>>,
     // Source-issued live owners at the policy boundary, sorted by (owner, handle).
     // An unowned legacy seed is not reconstructed from its logical row values.
-    boundary_carriers_h0015: Vec<std::sync::Arc<kernel_model::Carrier>, cfmd_allocator::HistoryScratchAllocation>,
+    boundary_carriers_h0015:
+        Vec<std::sync::Arc<kernel_model::Carrier>, cfmd_allocator::HistoryScratchAllocation>,
 }
 
 impl OriginalRelationCarrierDependencies806 {
@@ -1085,20 +1515,24 @@ impl OriginalRelationCarrierDependencies806 {
     /// Match a claimed B1 owner, including birth revision, generation, payload
     /// and semantic coordinates, against the independently issued roster.
     /// Missing owners (including unowned legacy seed rows) fail closed.
-    pub fn certify_boundary_carrier_h0015(&self, claim: &kernel_model::Carrier)
-        -> Result<(), DurabilityError> {
+    pub fn certify_boundary_carrier_h0015(
+        &self,
+        claim: &kernel_model::Carrier,
+    ) -> Result<(), DurabilityError> {
         let key = (claim.owner(), claim.occurrence());
-        let matches = self.boundary_carriers_h0015.binary_search_by_key(&key,
-            |owner| (owner.owner(), owner.occurrence())).ok()
+        let matches = self
+            .boundary_carriers_h0015
+            .binary_search_by_key(&key, |owner| (owner.owner(), owner.occurrence()))
+            .ok()
             .is_some_and(|index| self.boundary_carriers_h0015[index].as_ref() == claim);
         if !matches {
-            return Err(DurabilityError::Protocol { offset: 0,
-                reason: "retention boundary Carrier claim lacks original live owner" });
+            return Err(DurabilityError::Protocol {
+                offset: 0,
+                reason: "retention boundary Carrier claim lacks original live owner",
+            });
         }
         Ok(())
     }
-
-
 }
 
 impl DurableRevisionStore {
@@ -1123,19 +1557,21 @@ impl DurableRevisionStore {
     }
 
     fn original_relation_carrier_dependencies1047(
-        &self, head: RevisionId, retention_epoch: u64,
-        source: &super::recovery::HistoricalEpochMaterial, digest: [u8; 32],
+        &self,
+        head: RevisionId,
+        retention_epoch: u64,
+        source: &super::recovery::HistoricalEpochMaterial,
+        digest: [u8; 32],
     ) -> Result<OriginalRelationCarrierDependencies806, DurabilityError> {
         let invalid = || DurabilityError::Protocol {
             offset: 0,
             reason: "retained RelationData inverse lacks original expired Carrier ownership",
         };
-        let partition = self.original_relation_partition1047(head, retention_epoch, source, digest)?;
+        let partition =
+            self.original_relation_partition1047(head, retention_epoch, source, digest)?;
         let checkpoint = source.checkpoint();
         let scan = source.recovery_scan();
-        if checkpoint.id() != scan.base_revision()
-            || checkpoint.id() != self.causal_coverage_root
-        {
+        if checkpoint.id() != scan.base_revision() || checkpoint.id() != self.causal_coverage_root {
             return Err(invalid());
         }
         let expired_count = partition.expired_prefix.len();
@@ -1182,8 +1618,13 @@ impl DurableRevisionStore {
             } else {
                 partition.retained_suffix[index - expired_count]
             };
-            let crate::DurableRevisionChange::RelationData { carrier_effect: Some(carrier), .. } =
-                &descriptor.change else { return Err(invalid()); };
+            let crate::DurableRevisionChange::RelationData {
+                carrier_effect: Some(carrier),
+                ..
+            } = &descriptor.change
+            else {
+                return Err(invalid());
+            };
             if descriptor.revision_effect_id != Some(expected_id)
                 || carrier.source_revision() != descriptor.source_revision
                 || carrier.target_revision() != descriptor.target_revision
@@ -1225,7 +1666,9 @@ impl DurableRevisionStore {
                 }
             }
             if index + 1 == expired_count {
-                boundary_carriers_h0015.try_reserve_exact(live_owners.len()).map_err(|_| invalid())?;
+                boundary_carriers_h0015
+                    .try_reserve_exact(live_owners.len())
+                    .map_err(|_| invalid())?;
                 boundary_carriers_h0015.extend(live_owners.values().cloned());
             }
             if index >= expired_count {
@@ -1237,7 +1680,7 @@ impl DurableRevisionStore {
         for owner in &boundary_carriers_h0015 {
             let key = (owner.owner(), owner.occurrence());
             match (live_owners.get(&key), crossing.get(&key)) {
-                (Some(live), None) | (None, Some(live)) if live == owner => {},
+                (Some(live), None) | (None, Some(live)) if live == owner => {}
                 _ => return Err(invalid()),
             }
         }
@@ -1249,7 +1692,6 @@ impl DurableRevisionStore {
         })
     }
 }
-
 
 /// A transient, original-WAL-issued retained-only scan. Its committed PREPARE
 /// descriptors, LSNs, CRCs and retry identities are unchanged, but the expired
@@ -1278,14 +1720,18 @@ impl DurableRevisionStore {
     }
 
     fn original_relation_retained_scan1047(
-        &self, head: RevisionId, retention_epoch: u64,
-        source: &super::recovery::HistoricalEpochMaterial, digest: [u8; 32],
+        &self,
+        head: RevisionId,
+        retention_epoch: u64,
+        source: &super::recovery::HistoricalEpochMaterial,
+        digest: [u8; 32],
     ) -> Result<OriginalRelationRetainedScan808, DurabilityError> {
         let invalid = || DurabilityError::Protocol {
             offset: 0,
             reason: "retained RelationData scan is not an exact original WAL and inverse projection",
         };
-        let dependencies = self.original_relation_carrier_dependencies1047(head, retention_epoch, source, digest)?;
+        let dependencies =
+            self.original_relation_carrier_dependencies1047(head, retention_epoch, source, digest)?;
         let partition = &dependencies.partition;
         let checkpoint = source.checkpoint();
         let original = source.recovery_scan();
@@ -1297,31 +1743,41 @@ impl DurableRevisionStore {
         {
             return Err(invalid());
         }
-        let retained_scan = original.retained_suffix_from737(
-            partition.boundary_revision, &partition.retained_suffix,
-        ).ok_or_else(invalid)?;
+        let retained_scan = original
+            .retained_suffix_from737(partition.boundary_revision, &partition.retained_suffix)
+            .ok_or_else(invalid)?;
         if retained_scan.base_revision() != partition.boundary_revision
             || retained_scan.durable_revision() != head
             || retained_scan.committed().len() != dependencies.retained_descriptors.len()
             || retained_scan.committed_transactions().len() != retained_scan.committed().len()
-            || retained_scan.committed().iter().zip(&dependencies.retained_descriptors)
-                .any(|(entry, descriptor)| entry.descriptor.as_ref() != descriptor
-                    || descriptor.intent.relation_retention805().is_none_or(|retention|
-                        retention.release_is_due(head, retention_epoch)))
-            || original.committed()[..expired].iter().any(|entry|
-                retained_scan.committed_transactions().contains_key(
-                    &DurableTransactionKey::new(
+            || retained_scan
+                .committed()
+                .iter()
+                .zip(&dependencies.retained_descriptors)
+                .any(|(entry, descriptor)| {
+                    entry.descriptor.as_ref() != descriptor
+                        || descriptor
+                            .intent
+                            .relation_retention805()
+                            .is_none_or(|retention| retention.release_is_due(head, retention_epoch))
+                })
+            || original.committed()[..expired].iter().any(|entry| {
+                retained_scan
+                    .committed_transactions()
+                    .contains_key(&DurableTransactionKey::new(
                         entry.descriptor.idempotency_epoch,
                         entry.descriptor.transaction_id,
-                    ),
-                ))
+                    ))
+            })
         {
             return Err(invalid());
         }
-        Ok(OriginalRelationRetainedScan808 { dependencies, retained_scan })
+        Ok(OriginalRelationRetainedScan808 {
+            dependencies,
+            retained_scan,
+        })
     }
 }
-
 
 /// Read-only, original-generation byte-range proof. The suffix is scanned
 /// without seeded PREPAREs; the first byte is the original retained PREPARE,
@@ -1347,43 +1803,64 @@ impl DurableRevisionStore {
             reason: "original retained WAL has unbound raw or retry dependencies",
         };
         let original = self.issue_original_relation_retained_scan808(head, retention_epoch)?;
-        let first_lsn = original.retained_scan.committed()
-            .first().ok_or_else(invalid)?.prepare_lsn;
+        let first_lsn = original
+            .retained_scan
+            .committed()
+            .first()
+            .ok_or_else(invalid)?
+            .prepare_lsn;
         let root = self.backend.directory_root()?;
         let before = super::manifest::read_current_manifest(root)?;
         let (_, original_scan) = super::recovery::scan_published_generation_read_only(
-            root, before, &self.semantic_registry,
+            root,
+            before,
+            &self.semantic_registry,
         )?;
         let expired = original.dependencies.partition.expired_prefix.len();
         if original_scan.committed().len()
             != expired + original.dependencies.partition.retained_suffix.len()
-        { return Err(invalid()); }
-        if original_scan.committed()[..expired].iter().any(|entry|
-            entry.commit_lsn >= first_lsn
-        ) {
+        {
+            return Err(invalid());
+        }
+        if original_scan.committed()[..expired]
+            .iter()
+            .any(|entry| entry.commit_lsn >= first_lsn)
+        {
             return Err(DurabilityError::Protocol {
                 offset: 0,
                 reason: "retained PREPARE interleaves an expired COMMIT; raw prefix cannot be sliced",
             });
         }
         let boundary = original.dependencies.partition.boundary_revision;
-        let frontier = self.revision_effect_frontiers.get(&boundary)
-            .cloned().ok_or_else(invalid)?;
-        let (first_frame_offset, original_wal_length, scan, suffix_sha256) =
-            self.wal.native_mut().ok_or_else(invalid)?
-                .certify_original_causal_suffix(boundary, first_lsn, &frontier)?;
+        let frontier = self
+            .revision_effect_frontiers
+            .get(&boundary)
+            .cloned()
+            .ok_or_else(invalid)?;
+        let (first_frame_offset, original_wal_length, scan, suffix_sha256) = self
+            .wal
+            .native_mut()
+            .ok_or_else(invalid)?
+            .certify_original_causal_suffix(boundary, first_lsn, &frontier)?;
         if scan.base_revision() != original.retained_scan.base_revision()
             || scan.durable_revision() != original.retained_scan.durable_revision()
             || scan.next_lsn() != original.retained_scan.next_lsn()
             || scan.committed() != original.retained_scan.committed()
             || scan.committed_transactions() != original.retained_scan.committed_transactions()
             || scan.unresolved_prepares() != original.retained_scan.unresolved_prepares()
-            || scan.replication_authority_frames() != original.retained_scan.replication_authority_frames()
+            || scan.replication_authority_frames()
+                != original.retained_scan.replication_authority_frames()
             || super::manifest::read_current_manifest(root)? != before
             || self.issue_original_relation_retained_scan808(head, retention_epoch)? != original
-        { return Err(invalid()); }
+        {
+            return Err(invalid());
+        }
         Ok(OriginalRelationRawSuffix809 {
-            original, first_frame_offset, original_wal_length, first_lsn, suffix_sha256,
+            original,
+            first_frame_offset,
+            original_wal_length,
+            first_lsn,
+            suffix_sha256,
         })
     }
 }

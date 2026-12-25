@@ -172,37 +172,49 @@ mod tests {
     const FLAG: SemanticId = SemanticId(5);
 
     fn source() -> Value {
-        Value::Product(BTreeMap::from([
-            (LEFT, Value::I64(10)),
-            (
-                NESTED,
-                Value::Product(BTreeMap::from([
-                    (NAME, Value::Text("name".into())),
-                    (FLAG, Value::Bool(true)),
-                ]).into()),
-            ),
-            (RIGHT, Value::I64(30)),
-        ]).into())
+        Value::Product(
+            BTreeMap::from([
+                (LEFT, Value::I64(10)),
+                (
+                    NESTED,
+                    Value::Product(
+                        BTreeMap::from([
+                            (NAME, Value::Text("name".into())),
+                            (FLAG, Value::Bool(true)),
+                        ])
+                        .into(),
+                    ),
+                ),
+                (RIGHT, Value::I64(30)),
+            ])
+            .into(),
+        )
     }
 
     #[test]
     fn product_field_lens_preserves_explicit_complement_and_laws() {
         let lens = LensExpr::ProductField(NESTED);
         let source = source();
-        let new_view = Value::Product(BTreeMap::from([
-            (NAME, Value::Text("new".into())),
-            (FLAG, Value::Bool(false)),
-        ]).into());
+        let new_view = Value::Product(
+            BTreeMap::from([
+                (NAME, Value::Text("new".into())),
+                (FLAG, Value::Bool(false)),
+            ])
+            .into(),
+        );
         assert_eq!(lens.check_complement_round_trip(&source), Ok(true));
         assert_eq!(lens.check_get_put(&source), Ok(true));
         assert_eq!(lens.check_put_get(&source, &new_view), Ok(true));
         assert_eq!(
             lens.check_put_put(
                 &source,
-                &Value::Product(BTreeMap::from([
-                    (NAME, Value::Text("first".into())),
-                    (FLAG, Value::Bool(true)),
-                ]).into()),
+                &Value::Product(
+                    BTreeMap::from([
+                        (NAME, Value::Text("first".into())),
+                        (FLAG, Value::Bool(true)),
+                    ])
+                    .into()
+                ),
                 &new_view,
             ),
             Ok(true)

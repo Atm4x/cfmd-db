@@ -1,7 +1,9 @@
 use std::sync::Arc;
 
 use kernel_model::{Carrier, CarrierOwner, CarrierSemanticCoordinate};
-use kernel_semantics::{CarrierCommitEffect, CarrierDeleteOrder1110, CarrierMutation, SourceOccurrenceHandle};
+use kernel_semantics::{
+    CarrierCommitEffect, CarrierDeleteOrder1110, CarrierMutation, SourceOccurrenceHandle,
+};
 use kernel_types::{RevisionId, SemanticId, SemanticRevision, StableRowHandle};
 
 use crate::binary_codec::{
@@ -194,7 +196,10 @@ fn decode_source(cursor: &mut impl BinarySource) -> Result<SourceOccurrenceHandl
     ))
 }
 
-pub(crate) fn encode_carrier(out: &mut impl BinarySink, carrier: &Carrier) -> Result<(), CodecError> {
+pub(crate) fn encode_carrier(
+    out: &mut impl BinarySink,
+    carrier: &Carrier,
+) -> Result<(), CodecError> {
     encode_carrier_owner(out, carrier.owner())?;
     push_u64(out, carrier.source_revision().raw());
     encode_handle(out, carrier.occurrence())?;
@@ -260,7 +265,9 @@ fn decode_carrier(
             }
             let columns = cursor.len()?;
             let mut row = Vec::with_capacity(cursor.bounded_capacity(columns));
-            for _ in 0..columns { row.push(cursor.value(0)?); }
+            for _ in 0..columns {
+                row.push(cursor.value(0)?);
+            }
             match owner {
                 CarrierOwner::Relation(relation) => Carrier::new_relation_occurrence(
                     relation,
@@ -314,14 +321,20 @@ fn encode_carrier_effect_retry_h0002(
                 encode_carrier(out, new)?;
             }
             CarrierMutation::Delete { source, old } => {
-                let order = if include_order { effect.delete_order_for1110(*source) } else { None };
+                let order = if include_order {
+                    effect.delete_order_for1110(*source)
+                } else {
+                    None
+                };
                 out.push(if order.is_some() { 3 } else { 2 });
                 encode_source(out, *source)?;
                 encode_carrier(out, old)?;
                 if let Some(proof) = order {
                     out.push(u8::from(proof.explicit));
                     out.push(u8::from(proof.predecessor.is_some()));
-                    if let Some(handle) = proof.predecessor { encode_handle(out, handle)?; }
+                    if let Some(handle) = proof.predecessor {
+                        encode_handle(out, handle)?;
+                    }
                 }
             }
         }
@@ -331,13 +344,19 @@ fn encode_carrier_effect_retry_h0002(
 
 /// Commit the same canonical mutation sequence used by the native WAL codec.
 /// The two domains preserve the existing optional submitted delete-order rule.
-pub(crate) fn carrier_retry_digest_h0002(effect: &CarrierCommitEffect, include_order: bool)
-    -> Result<[u8; 32], CodecError> {
+pub(crate) fn carrier_retry_digest_h0002(
+    effect: &CarrierCommitEffect,
+    include_order: bool,
+) -> Result<[u8; 32], CodecError> {
     use sha2::{Digest, Sha256};
     struct Sink(Sha256);
     impl BinarySink for Sink {
-        fn push(&mut self, byte: u8) { self.0.update([byte]); }
-        fn extend_from_slice(&mut self, bytes: &[u8]) { self.0.update(bytes); }
+        fn push(&mut self, byte: u8) {
+            self.0.update([byte]);
+        }
+        fn extend_from_slice(&mut self, bytes: &[u8]) {
+            self.0.update(bytes);
+        }
     }
     let mut sink = Sink(Sha256::new());
     sink.extend_from_slice(b"CFMD-H0002-CARRIER-RETRY-v1\0");
@@ -373,16 +392,29 @@ fn decode_carrier_effect(
             3 => {
                 let source = decode_source(cursor)?;
                 let old = decode_carrier(cursor, &mut empty_coordinates)?;
-                let explicit = match cursor.u8()? { 0 => false, 1 => true, _ => return Err("invalid Carrier order marker") };
-                let predecessor = match cursor.u8()? { 0 => None, 1 => Some(decode_handle(cursor)?), _ => return Err("invalid Carrier predecessor tag") };
-                order.push(CarrierDeleteOrder1110 { source, predecessor, explicit });
+                let explicit = match cursor.u8()? {
+                    0 => false,
+                    1 => true,
+                    _ => return Err("invalid Carrier order marker"),
+                };
+                let predecessor = match cursor.u8()? {
+                    0 => None,
+                    1 => Some(decode_handle(cursor)?),
+                    _ => return Err("invalid Carrier predecessor tag"),
+                };
+                order.push(CarrierDeleteOrder1110 {
+                    source,
+                    predecessor,
+                    explicit,
+                });
                 CarrierMutation::Delete { source, old }
             }
             _ => return Err("invalid durable Carrier mutation tag"),
         });
     }
     CarrierCommitEffect::new(source_revision, target_revision, mutations)
-        .with_delete_order1110(order).ok_or("invalid Carrier deletion order certificate")
+        .with_delete_order1110(order)
+        .ok_or("invalid Carrier deletion order certificate")
 }
 
 #[cfg(test)]
@@ -431,38 +463,45 @@ mod carrier_framing_tests {
         );
         let mut proof = Vec::new_in(cfmd_allocator::MetadataAllocation);
         proof.push(kernel_semantics::CarrierDeleteOrder1110 {
-            source: SourceOccurrenceHandle::new(source_revision, CarrierOwner::Relation(relation), source_handle),
-            predecessor: Some(StableRowHandle {slot: 99, generation: 7}), explicit: true,
+            source: SourceOccurrenceHandle::new(
+                source_revision,
+                CarrierOwner::Relation(relation),
+                source_handle,
+            ),
+            predecessor: Some(StableRowHandle {
+                slot: 99,
+                generation: 7,
+            }),
+            explicit: true,
         });
         let enriched = effect.clone().with_delete_order1110(proof).unwrap();
         assert!(enriched.matches_submitted_intent1110(&effect));
         for effect in [effect, enriched] {
+            let change = DurableRevisionChange::MixedRevision {
+                semantic_revision: SemanticRevision::new(
+                    SchemaRevisionId::new(1),
+                    SemanticEnvId::new(2),
+                ),
+                relation_mutations: Vec::new(),
+                model_delta: DurableModelDelta::default(),
+                model_complement: Some(Box::default()),
+                carrier_effect: Some(effect.clone()),
+            };
 
-        let change = DurableRevisionChange::MixedRevision {
-            semantic_revision: SemanticRevision::new(
-                SchemaRevisionId::new(1),
-                SemanticEnvId::new(2),
-            ),
-            relation_mutations: Vec::new(),
-            model_delta: DurableModelDelta::default(),
-            model_complement: Some(Box::default()),
-            carrier_effect: Some(effect.clone()),
-        };
-
-        let mut encoded = Vec::new();
-        encode_revision_change(&mut encoded, &change).unwrap();
-        let mut cursor = Cursor::new(&encoded);
-        let decoded = decode_revision_change(&mut cursor).unwrap();
-        cursor.finish().unwrap();
-        assert_eq!(decoded, change);
-        let DurableRevisionChange::MixedRevision {
-            carrier_effect: Some(decoded_effect),
-            ..
-        } = decoded
-        else {
-            panic!("expected recovered Carrier framing");
-        };
-        assert_eq!(decoded_effect, effect);
+            let mut encoded = Vec::new();
+            encode_revision_change(&mut encoded, &change).unwrap();
+            let mut cursor = Cursor::new(&encoded);
+            let decoded = decode_revision_change(&mut cursor).unwrap();
+            cursor.finish().unwrap();
+            assert_eq!(decoded, change);
+            let DurableRevisionChange::MixedRevision {
+                carrier_effect: Some(decoded_effect),
+                ..
+            } = decoded
+            else {
+                panic!("expected recovered Carrier framing");
+            };
+            assert_eq!(decoded_effect, effect);
         }
     }
 }
@@ -478,13 +517,20 @@ mod cont1075_carrier_tests {
         let relation = SemanticId::new(7);
         let source = RevisionId::new(1);
         let target = RevisionId::new(2);
-        let mutations: Vec<_> = (0..129).map(|slot| CarrierMutation::Create {
-            new: Arc::new(Carrier::new_relation_occurrence(
-                relation, Arc::new(vec![Value::I64(slot as i64)]), target,
-                StableRowHandle { slot, generation: 0 },
-                Arc::<[CarrierSemanticCoordinate]>::from([]),
-            )),
-        }).collect();
+        let mutations: Vec<_> = (0..129)
+            .map(|slot| CarrierMutation::Create {
+                new: Arc::new(Carrier::new_relation_occurrence(
+                    relation,
+                    Arc::new(vec![Value::I64(slot as i64)]),
+                    target,
+                    StableRowHandle {
+                        slot,
+                        generation: 0,
+                    },
+                    Arc::<[CarrierSemanticCoordinate]>::from([]),
+                )),
+            })
+            .collect();
         let effect = CarrierCommitEffect::new(source, target, mutations);
         let mut wire = Vec::new();
         encode_carrier_effect(&mut wire, &effect).unwrap();
@@ -492,7 +538,10 @@ mod cont1075_carrier_tests {
         let decoded = decode_carrier_effect(&mut cursor).unwrap();
         assert_eq!(decoded, effect);
         assert!(cursor.finish().is_ok());
-        let first = decoded.mutations()[0].replacement().unwrap().semantic_coordinates();
+        let first = decoded.mutations()[0]
+            .replacement()
+            .unwrap()
+            .semantic_coordinates();
         for mutation in decoded.mutations() {
             let coords = mutation.replacement().unwrap().semantic_coordinates();
             assert!(std::ptr::eq(first, coords));
@@ -510,11 +559,24 @@ fn cont1169_rejects_obsolete_duplicate_carrier_change_tags() {
     use crate::domain::DurableModelDelta;
     let source = RevisionId::new(1);
     let target = RevisionId::new(2);
-    let semantic_revision = SemanticRevision::new(kernel_types::SchemaRevisionId::new(1), kernel_types::SemanticEnvId::new(1));
+    let semantic_revision = SemanticRevision::new(
+        kernel_types::SchemaRevisionId::new(1),
+        kernel_types::SemanticEnvId::new(1),
+    );
     let effect = CarrierCommitEffect::new(source, target, vec![]);
     for change in [
-        DurableRevisionChange::RelationData { semantic_revision, relation_mutations: vec![], carrier_effect: Some(effect.clone()) },
-        DurableRevisionChange::MixedRevision { semantic_revision, relation_mutations: vec![], model_delta: DurableModelDelta::default(), model_complement: None, carrier_effect: Some(effect) },
+        DurableRevisionChange::RelationData {
+            semantic_revision,
+            relation_mutations: vec![],
+            carrier_effect: Some(effect.clone()),
+        },
+        DurableRevisionChange::MixedRevision {
+            semantic_revision,
+            relation_mutations: vec![],
+            model_delta: DurableModelDelta::default(),
+            model_complement: None,
+            carrier_effect: Some(effect),
+        },
     ] {
         let mut current = Vec::new();
         encode_revision_change(&mut current, &change).unwrap();
@@ -523,11 +585,18 @@ fn cont1169_rejects_obsolete_duplicate_carrier_change_tags() {
         cursor.finish().unwrap();
         // Reproduce the retired layout exactly: old tag followed by schema,
         // environment and the duplicate (empty) row mutation section.
-        let old_tag = match current[0] { 8 => 7, 9 => 6, _ => panic!("Carrier encoding") };
+        let old_tag = match current[0] {
+            8 => 7,
+            9 => 6,
+            _ => panic!("Carrier encoding"),
+        };
         let mut old = current[..17].to_vec();
         old[0] = old_tag;
         encode_relation_mutations(&mut old, &[]).unwrap();
         old.extend_from_slice(&current[17..]);
-        assert_eq!(decode_revision_change(&mut Cursor::new(&old)), Err("invalid durable revision change tag"));
+        assert_eq!(
+            decode_revision_change(&mut Cursor::new(&old)),
+            Err("invalid durable revision change tag")
+        );
     }
 }

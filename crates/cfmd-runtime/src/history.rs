@@ -1,5 +1,3 @@
-
-
 use crate::{RelationId, RevisionId, Row, TransactionId};
 
 /// Read-only, source-issued history of the pinned Physical/B1 head.
@@ -164,7 +162,10 @@ impl SourceNativeHistory528 {
             .map(|effect| {
                 let changes = public_history_changes(&effect);
                 SourceNativeHistoryEntry528 {
-                    migration_target_schema1086: effect.semantic_change.as_ref().map(|change| change.target_schema.raw()),
+                    migration_target_schema1086: effect
+                        .semantic_change
+                        .as_ref()
+                        .map(|change| change.target_schema.raw()),
                     effect_id: effect.effect_id,
                     prerequisites: effect.prerequisites,
                     transaction: TransactionId::new(effect.transaction_id.raw()),
@@ -420,4 +421,3 @@ fn public_history_changes(
         })
         .collect()
 }
-

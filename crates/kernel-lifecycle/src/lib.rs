@@ -334,19 +334,27 @@ impl DenseLifecycleProjection {
     /// Exact flat-root derivative: the caller has certified that the source
     /// and target have no keeps-alive edges and root changes equal live changes.
     pub fn with_flat_root_changes1058<A: std::alloc::Allocator>(
-        &self, ids: Arc<DenseEntityIds>, changes: impl IntoIterator<Item = (EntityId, bool)>,
+        &self,
+        ids: Arc<DenseEntityIds>,
+        changes: impl IntoIterator<Item = (EntityId, bool)>,
         allocator: A,
     ) -> Option<Self> {
-        if !self.keeps_alive.is_empty() { return None; }
+        if !self.keeps_alive.is_empty() {
+            return None;
+        }
         let mut result = self.clone();
         result.ids = ids;
         let mut local_changes = Vec::new_in(allocator);
         for (entity, present) in changes {
             let local = result.ids.local(entity)?;
-            if result.roots.contains(local) == present { return None; }
+            if result.roots.contains(local) == present {
+                return None;
+            }
             local_changes.push((local, present));
         }
-        result.roots.apply_distinct_changes1058(&mut local_changes)?;
+        result
+            .roots
+            .apply_distinct_changes1058(&mut local_changes)?;
         Some(result)
     }
 
@@ -354,33 +362,79 @@ impl DenseLifecycleProjection {
     /// Dense IDs retain their source slots; changed parent sets share untouched
     /// persistent pages instead of copying all children of a touched parent.
     pub fn with_admitted_graph_changes1119<A: std::alloc::Allocator>(
-        &self, source: &LifecycleGraph, target: &LifecycleGraph, ids: Arc<DenseEntityIds>, allocator: A,
+        &self,
+        source: &LifecycleGraph,
+        target: &LifecycleGraph,
+        ids: Arc<DenseEntityIds>,
+        allocator: A,
     ) -> Option<Self> {
         let mut result = self.clone();
         result.ids = ids;
         let mut valid = true;
         let mut roots = Vec::new_in(allocator);
-        target.roots.visit_exact_changes(&source.roots, |entity, present, old| {
-            let Some(local) = result.ids.local(*entity) else { valid = false; return; };
-            if result.roots.contains(local) != old || (present && !target.entities.contains(entity)) { valid = false; return; }
-            roots.push((local, present));
-        });
-        result.roots.apply_distinct_changes1058(&mut roots)?;
-        target.keeps_alive.visit_exact_changes(&source.keeps_alive, |parent, after, before| {
-            let Some(local) = result.ids.local(*parent) else { valid = false; return; };
-            if after.is_some() && !target.entities.contains(parent) { valid = false; return; }
-            let empty = PersistentOrdSet::default();
-            let mut children = result.keeps_alive.get(&local).cloned().unwrap_or_default();
-            if children.len() != before.map_or(0, PersistentOrdSet::len) { valid = false; return; }
-            after.unwrap_or(&empty).visit_exact_changes(before.unwrap_or(&empty), |child, present, old| {
-                let Some(child_local) = result.ids.local(*child) else { valid = false; return; };
-                if children.contains(&child_local) != old || (present && !target.entities.contains(child)) { valid = false; return; }
-                if present { children.insert(child_local); } else { children.remove(&child_local); }
+        target
+            .roots
+            .visit_exact_changes(&source.roots, |entity, present, old| {
+                let Some(local) = result.ids.local(*entity) else {
+                    valid = false;
+                    return;
+                };
+                if result.roots.contains(local) != old
+                    || (present && !target.entities.contains(entity))
+                {
+                    valid = false;
+                    return;
+                }
+                roots.push((local, present));
             });
-            if children.len() != after.map_or(0, PersistentOrdSet::len) { valid = false; return; }
-            if children.is_empty() { result.keeps_alive.remove(&local); }
-            else { result.keeps_alive.insert(local, children); }
-        });
+        result.roots.apply_distinct_changes1058(&mut roots)?;
+        target
+            .keeps_alive
+            .visit_exact_changes(&source.keeps_alive, |parent, after, before| {
+                let Some(local) = result.ids.local(*parent) else {
+                    valid = false;
+                    return;
+                };
+                if after.is_some() && !target.entities.contains(parent) {
+                    valid = false;
+                    return;
+                }
+                let empty = PersistentOrdSet::default();
+                let mut children = result.keeps_alive.get(&local).cloned().unwrap_or_default();
+                if children.len() != before.map_or(0, PersistentOrdSet::len) {
+                    valid = false;
+                    return;
+                }
+                after.unwrap_or(&empty).visit_exact_changes(
+                    before.unwrap_or(&empty),
+                    |child, present, old| {
+                        let Some(child_local) = result.ids.local(*child) else {
+                            valid = false;
+                            return;
+                        };
+                        if children.contains(&child_local) != old
+                            || (present && !target.entities.contains(child))
+                        {
+                            valid = false;
+                            return;
+                        }
+                        if present {
+                            children.insert(child_local);
+                        } else {
+                            children.remove(&child_local);
+                        }
+                    },
+                );
+                if children.len() != after.map_or(0, PersistentOrdSet::len) {
+                    valid = false;
+                    return;
+                }
+                if children.is_empty() {
+                    result.keeps_alive.remove(&local);
+                } else {
+                    result.keeps_alive.insert(local, children);
+                }
+            });
         valid.then_some(result)
     }
 
@@ -1055,19 +1109,31 @@ mod tests {
         let mut source = LifecycleGraph::default();
         source.entities.extend((1..=4097).map(id));
         source.roots.insert(id(1));
-        for child in 2..=4097 { assert!(source.insert_keeps_alive(id(1),id(child))); }
+        for child in 2..=4097 {
+            assert!(source.insert_keeps_alive(id(1), id(child)));
+        }
         let ids = Arc::new(DenseEntityIds::compile_ordered(source.entities.iter()).unwrap());
         let initial = DenseLifecycleProjection::compile_with_shared_ids(&source, Arc::clone(&ids));
         let mut next = source.clone();
-        assert!(next.remove_keeps_alive(id(1),id(2)));
+        assert!(next.remove_keeps_alive(id(1), id(2)));
         assert!(next.roots.insert(id(2)));
-        assert!(next.insert_keeps_alive(id(2),id(3)));
-        let advanced = initial.with_admitted_graph_changes1119(&source,&next,Arc::clone(&ids),std::alloc::Global).unwrap();
-        assert_eq!(advanced,DenseLifecycleProjection::compile_with_shared_ids(&next,Arc::clone(&ids)));
-        assert_eq!(advanced.live_entities(),next.live_entities());
-        let restored=advanced.with_admitted_graph_changes1119(&next,&source,Arc::clone(&ids),std::alloc::Global).unwrap();
-        assert_eq!(restored,initial);
-        assert_eq!(initial,DenseLifecycleProjection::compile_with_shared_ids(&source,ids));
+        assert!(next.insert_keeps_alive(id(2), id(3)));
+        let advanced = initial
+            .with_admitted_graph_changes1119(&source, &next, Arc::clone(&ids), std::alloc::Global)
+            .unwrap();
+        assert_eq!(
+            advanced,
+            DenseLifecycleProjection::compile_with_shared_ids(&next, Arc::clone(&ids))
+        );
+        assert_eq!(advanced.live_entities(), next.live_entities());
+        let restored = advanced
+            .with_admitted_graph_changes1119(&next, &source, Arc::clone(&ids), std::alloc::Global)
+            .unwrap();
+        assert_eq!(restored, initial);
+        assert_eq!(
+            initial,
+            DenseLifecycleProjection::compile_with_shared_ids(&source, ids)
+        );
     }
 
     #[test]

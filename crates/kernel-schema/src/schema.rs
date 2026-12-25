@@ -683,14 +683,17 @@ impl Schema {
             ));
         }
         let edge = self.relations.get(&definition.relation).ok_or(
-            SchemaError::UnknownOwnedRelationshipRelation(definition.relation)
+            SchemaError::UnknownOwnedRelationshipRelation(definition.relation),
         )?;
-        let ordinal = self.relation_column_ordinal(definition.relation, definition.target_column)
+        let ordinal = self
+            .relation_column_ordinal(definition.relation, definition.target_column)
             .ok_or(SchemaError::InvalidOwnedTargetColumn(definition.relation))?;
         if let Some(object) = self.objects.get(&definition.target_relation) {
-            if edge.columns.get(ordinal) != Some(&TypeExpr::Scalar(
-                crate::ScalarType::HistoricalEntityId(object.entity_type),
-            )) {
+            if edge.columns.get(ordinal)
+                != Some(&TypeExpr::Scalar(crate::ScalarType::HistoricalEntityId(
+                    object.entity_type,
+                )))
+            {
                 return Err(SchemaError::InvalidOwnedTargetColumn(definition.relation));
             }
         }
@@ -735,14 +738,20 @@ impl Schema {
                 definition.entity_type,
             ));
         }
-        for owned in self.owned_relationships.values()
+        for owned in self
+            .owned_relationships
+            .values()
             .filter(|owned| owned.target_relation == definition.relation)
         {
-            let ordinal = self.relation_column_ordinal(owned.relation, owned.target_column)
+            let ordinal = self
+                .relation_column_ordinal(owned.relation, owned.target_column)
                 .ok_or(SchemaError::InvalidOwnedTargetColumn(owned.relation))?;
-            let valid = self.relation(owned.relation)
+            let valid = self
+                .relation(owned.relation)
                 .and_then(|relation| relation.columns.get(ordinal))
-                == Some(&TypeExpr::Scalar(crate::ScalarType::HistoricalEntityId(definition.entity_type)));
+                == Some(&TypeExpr::Scalar(crate::ScalarType::HistoricalEntityId(
+                    definition.entity_type,
+                )));
             if !valid {
                 return Err(SchemaError::InvalidOwnedTargetColumn(owned.relation));
             }
@@ -782,8 +791,10 @@ impl Schema {
         let relation = self.relation(owned.relation)?;
         let column = self.relation_column_ordinal(owned.relation, owned.target_column)?;
         (relation.columns.get(column)
-            == Some(&TypeExpr::Scalar(crate::ScalarType::HistoricalEntityId(object.entity_type))))
-            .then_some((column, object.entity_type))
+            == Some(&TypeExpr::Scalar(crate::ScalarType::HistoricalEntityId(
+                object.entity_type,
+            ))))
+        .then_some((column, object.entity_type))
     }
 
     pub fn set_schema_access(&mut self, policy: SchemaAccess) -> Result<(), SchemaError> {

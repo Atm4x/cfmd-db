@@ -8,67 +8,108 @@ use kernel_semantics::CanonicalEqKey;
 /// One reusable canonical tuple scratch. Common narrow relations need no
 /// heap scratch; wider tuples use the same domain-owned buffer on every row.
 pub(super) enum CanonicalKeyScratch {
-    Inline { keys: [CanonicalEqKey; 4], len: usize },
+    Inline {
+        keys: [CanonicalEqKey; 4],
+        len: usize,
+    },
     Wide(kernel_model::PayloadVec<CanonicalEqKey>),
 }
 
 impl CanonicalKeyScratch {
     pub(super) fn new(arity: usize) -> Self {
         if arity <= 4 {
-            Self::Inline { keys: std::array::from_fn(|_| CanonicalEqKey::Unit), len: 0 }
+            Self::Inline {
+                keys: std::array::from_fn(|_| CanonicalEqKey::Unit),
+                len: 0,
+            }
         } else {
             Self::Wide(kernel_model::PayloadVec::with_capacity(arity))
         }
     }
 
-    pub(super) fn fill(&mut self, values: impl IntoIterator<Item = Result<CanonicalEqKey, RelQueryError>>) -> Result<(), RelQueryError> {
+    pub(super) fn fill(
+        &mut self,
+        values: impl IntoIterator<Item = Result<CanonicalEqKey, RelQueryError>>,
+    ) -> Result<(), RelQueryError> {
         match self {
             Self::Inline { keys, len } => {
-                for key in &mut keys[..*len] { *key = CanonicalEqKey::Unit; }
+                for key in &mut keys[..*len] {
+                    *key = CanonicalEqKey::Unit;
+                }
                 *len = 0;
                 for value in values {
-                    let slot = keys.get_mut(*len).ok_or(RelQueryError::EquivalenceArityMismatch)?;
+                    let slot = keys
+                        .get_mut(*len)
+                        .ok_or(RelQueryError::EquivalenceArityMismatch)?;
                     *slot = value?;
                     *len += 1;
                 }
             }
             Self::Wide(keys) => {
                 keys.truncate(0);
-                for value in values { keys.push(value?); }
+                for value in values {
+                    keys.push(value?);
+                }
             }
         }
         Ok(())
     }
 
     pub(super) fn as_slice(&self) -> &[CanonicalEqKey] {
-        match self { Self::Inline { keys, len } => &keys[..*len], Self::Wide(keys) => keys.as_slice() }
+        match self {
+            Self::Inline { keys, len } => &keys[..*len],
+            Self::Wide(keys) => keys.as_slice(),
+        }
     }
 
     /// Transfer a canonical tuple into an operation-local allocator-owned slab.
-    pub(super) fn append_to<A: std::alloc::Allocator>(&mut self, dest: &mut Vec<CanonicalEqKey, A>) -> std::ops::Range<usize> {
+    pub(super) fn append_to<A: std::alloc::Allocator>(
+        &mut self,
+        dest: &mut Vec<CanonicalEqKey, A>,
+    ) -> std::ops::Range<usize> {
         let start = dest.len();
         match self {
             Self::Inline { keys, len } => {
                 let size = std::mem::take(len);
-                dest.extend(keys[..size].iter_mut().map(|key| std::mem::replace(key, CanonicalEqKey::Unit)));
+                dest.extend(
+                    keys[..size]
+                        .iter_mut()
+                        .map(|key| std::mem::replace(key, CanonicalEqKey::Unit)),
+                );
             }
             Self::Wide(keys) => {
-                dest.extend(keys.iter_mut().map(|key| std::mem::replace(key, CanonicalEqKey::Unit)));
+                dest.extend(
+                    keys.iter_mut()
+                        .map(|key| std::mem::replace(key, CanonicalEqKey::Unit)),
+                );
                 keys.truncate(0);
             }
         }
         start..dest.len()
     }
 
-    pub(super) fn take_key_observed1489(&mut self,work:&mut super::OccurrenceWork1105)->Result<CanonicalRowKey,RelQueryError>{
+    pub(super) fn take_key_observed1489(
+        &mut self,
+        work: &mut super::OccurrenceWork1105,
+    ) -> Result<CanonicalRowKey, RelQueryError> {
         match self {
-            Self::Inline{keys,len}=>{
-                let count=std::mem::take(len);
-                work.admit_b1_tuple1489(count,keys[..count].iter_mut().map(|key|Ok(std::mem::replace(key,CanonicalEqKey::Unit))))
+            Self::Inline { keys, len } => {
+                let count = std::mem::take(len);
+                work.admit_b1_tuple1489(
+                    count,
+                    keys[..count]
+                        .iter_mut()
+                        .map(|key| Ok(std::mem::replace(key, CanonicalEqKey::Unit))),
+                )
             }
-            Self::Wide(keys)=>{
-                let result=work.admit_b1_tuple1489(keys.len(),keys.iter_mut().map(|key|Ok(std::mem::replace(key,CanonicalEqKey::Unit))));
-                keys.truncate(0);result
+            Self::Wide(keys) => {
+                let result = work.admit_b1_tuple1489(
+                    keys.len(),
+                    keys.iter_mut()
+                        .map(|key| Ok(std::mem::replace(key, CanonicalEqKey::Unit))),
+                );
+                keys.truncate(0);
+                result
             }
         }
     }
@@ -77,10 +118,16 @@ impl CanonicalKeyScratch {
         match self {
             Self::Inline { keys, len } => {
                 let size = std::mem::take(len);
-                keys[..size].iter_mut().map(|key| std::mem::replace(key, CanonicalEqKey::Unit)).collect()
+                keys[..size]
+                    .iter_mut()
+                    .map(|key| std::mem::replace(key, CanonicalEqKey::Unit))
+                    .collect()
             }
             Self::Wide(keys) => {
-                let result = keys.iter_mut().map(|key| std::mem::replace(key, CanonicalEqKey::Unit)).collect();
+                let result = keys
+                    .iter_mut()
+                    .map(|key| std::mem::replace(key, CanonicalEqKey::Unit))
+                    .collect();
                 keys.truncate(0);
                 result
             }
@@ -97,48 +144,78 @@ pub fn canonical_row_key(
     if row.len() != column_equivalences.len() {
         return Err(RelQueryError::EquivalenceArityMismatch);
     }
-    CanonicalRowKey::try_from_iter(row.iter().zip(column_equivalences).map(|(value, equivalence)| {
-        registry.canonical_equivalence_key(context, *equivalence, value).map_err(RelQueryError::from)
-    }))
+    CanonicalRowKey::try_from_iter(row.iter().zip(column_equivalences).map(
+        |(value, equivalence)| {
+            registry
+                .canonical_equivalence_key(context, *equivalence, value)
+                .map_err(RelQueryError::from)
+        },
+    ))
 }
 
 /// Exact small-multiset certificate for retained Carrier removals. Canonical
 /// keys are computed once per row; duplicate classes consume distinct slots.
 pub fn canonical_row_mass_eq1076(
-    expected: &[Row], observed: &[&Row],
+    expected: &[Row],
+    observed: &[&Row],
     equivalences: &[kernel_types::SemanticId],
     context: &kernel_schema::SemanticContext,
     registry: &kernel_semantics::SemanticRegistry,
 ) -> Result<bool, RelQueryError> {
-    if expected.len() != observed.len() { return Ok(false); }
-    if expected.is_empty() { return Ok(true); }
+    if expected.len() != observed.len() {
+        return Ok(false);
+    }
+    if expected.is_empty() {
+        return Ok(true);
+    }
     if expected.len() <= 4 {
         let arity = equivalences.len();
-        let mut keys: [CanonicalKeyScratch; 4] = std::array::from_fn(|_| CanonicalKeyScratch::new(0));
+        let mut keys: [CanonicalKeyScratch; 4] =
+            std::array::from_fn(|_| CanonicalKeyScratch::new(0));
         let fill = |scratch: &mut CanonicalKeyScratch, row: &Row| {
-            if row.len() != arity { return Err(RelQueryError::EquivalenceArityMismatch); }
-            scratch.fill(row.iter().zip(equivalences).map(|(value, equivalence)|
-                registry.canonical_equivalence_key(context, *equivalence, value).map_err(RelQueryError::from)))
+            if row.len() != arity {
+                return Err(RelQueryError::EquivalenceArityMismatch);
+            }
+            scratch.fill(row.iter().zip(equivalences).map(|(value, equivalence)| {
+                registry
+                    .canonical_equivalence_key(context, *equivalence, value)
+                    .map_err(RelQueryError::from)
+            }))
         };
         for (scratch, row) in keys.iter_mut().zip(expected) {
-            if arity > 4 { *scratch = CanonicalKeyScratch::new(arity); }
+            if arity > 4 {
+                *scratch = CanonicalKeyScratch::new(arity);
+            }
             fill(scratch, row)?;
         }
         let mut key = CanonicalKeyScratch::new(arity);
         let mut consumed = 0_u8;
         for row in observed {
             fill(&mut key, row)?;
-            let Some(index) = keys[..expected.len()].iter().enumerate().position(|(i, candidate)|
-                consumed & (1 << i) == 0 && candidate.as_slice() == key.as_slice()) else { return Ok(false); };
+            let Some(index) =
+                keys[..expected.len()]
+                    .iter()
+                    .enumerate()
+                    .position(|(i, candidate)| {
+                        consumed & (1 << i) == 0 && candidate.as_slice() == key.as_slice()
+                    })
+            else {
+                return Ok(false);
+            };
             consumed |= 1 << index;
         }
         return Ok(true);
     }
     let mut left = Vec::with_capacity_in(expected.len(), cfmd_allocator::HistoryScratchAllocation);
     let mut right = Vec::with_capacity_in(observed.len(), cfmd_allocator::HistoryScratchAllocation);
-    for row in expected { left.push(canonical_row_key(row, equivalences, context, registry)?); }
-    for row in observed { right.push(canonical_row_key(row, equivalences, context, registry)?); }
-    left.sort_unstable(); right.sort_unstable();
+    for row in expected {
+        left.push(canonical_row_key(row, equivalences, context, registry)?);
+    }
+    for row in observed {
+        right.push(canonical_row_key(row, equivalences, context, registry)?);
+    }
+    left.sort_unstable();
+    right.sort_unstable();
     Ok(left == right)
 }
 
@@ -199,7 +276,10 @@ impl CanonicalRowPositionIndex {
             return;
         }
         let slot = self.bucket_slot_by_position[position];
-        let mut old_bucket = self.by_key.get(&old_key).cloned()
+        let mut old_bucket = self
+            .by_key
+            .get(&old_key)
+            .cloned()
             .expect("certified Scan position must have an indexed key");
         debug_assert_eq!(old_bucket[slot], position);
         old_bucket.swap_remove(slot);
@@ -286,30 +366,60 @@ mod position_index_tests {
     fn cont1076_canonical_mass_matches_sorted_oracle() {
         use kernel_model::Value;
         use kernel_schema::{Schema, SemanticContext, SemanticEnvironment};
-        use kernel_semantics::{SemanticRegistry, EquivalenceModule};
-        use kernel_types::{SemanticId, SchemaRevisionId, SemanticEnvId};
+        use kernel_semantics::{EquivalenceModule, SemanticRegistry};
+        use kernel_types::{SchemaRevisionId, SemanticEnvId, SemanticId};
         let gamma = SemanticId::new(1076);
         let mut registry = SemanticRegistry::default();
         let digest = registry.install_equivalence(EquivalenceModule::TextAsciiCaseInsensitive);
         let mut environment = SemanticEnvironment::new(SemanticEnvId::new(1076));
         environment.pin_module(gamma, digest);
-        let context = SemanticContext { schema: Schema::new(SchemaRevisionId::new(1076)), environment };
+        let context = SemanticContext {
+            schema: Schema::new(SchemaRevisionId::new(1076)),
+            environment,
+        };
         for width in [1, 4, 5, 12] {
             let eq = vec![gamma; width];
             for n in 0..=32 {
-                let expected = (0..n).map(|i| vec![Value::Text(format!("class{}", i % 3).into()); width]).collect::<Vec<_>>();
-                let mut observed = (0..n).rev().map(|i| vec![Value::Text(format!("CLASS{}", i % 3).into()); width]).collect::<Vec<_>>();
+                let expected = (0..n)
+                    .map(|i| vec![Value::Text(format!("class{}", i % 3).into()); width])
+                    .collect::<Vec<_>>();
+                let mut observed = (0..n)
+                    .rev()
+                    .map(|i| vec![Value::Text(format!("CLASS{}", i % 3).into()); width])
+                    .collect::<Vec<_>>();
                 for corruption in 0..3 {
                     let refs = observed.iter().collect::<Vec<_>>();
-                    let mut l = expected.iter().map(|row| canonical_row_key(row, &eq, &context, &registry).unwrap()).collect::<Vec<_>>();
-                    let mut r = observed.iter().map(|row| canonical_row_key(row, &eq, &context, &registry).unwrap()).collect::<Vec<_>>();
-                    l.sort_unstable(); r.sort_unstable();
-                    assert_eq!(canonical_row_mass_eq1076(&expected, &refs, &eq, &context, &registry).unwrap(), l == r);
-                    if let Some(row) = observed.first_mut() { row[0] = Value::Text(format!("alter{corruption}").into()); }
+                    let mut l = expected
+                        .iter()
+                        .map(|row| canonical_row_key(row, &eq, &context, &registry).unwrap())
+                        .collect::<Vec<_>>();
+                    let mut r = observed
+                        .iter()
+                        .map(|row| canonical_row_key(row, &eq, &context, &registry).unwrap())
+                        .collect::<Vec<_>>();
+                    l.sort_unstable();
+                    r.sort_unstable();
+                    assert_eq!(
+                        canonical_row_mass_eq1076(&expected, &refs, &eq, &context, &registry)
+                            .unwrap(),
+                        l == r
+                    );
+                    if let Some(row) = observed.first_mut() {
+                        row[0] = Value::Text(format!("alter{corruption}").into());
+                    }
                 }
                 if n > 0 {
                     observed[0].pop();
-                    assert!(canonical_row_mass_eq1076(&expected, &observed.iter().collect::<Vec<_>>(), &eq, &context, &registry).is_err());
+                    assert!(
+                        canonical_row_mass_eq1076(
+                            &expected,
+                            &observed.iter().collect::<Vec<_>>(),
+                            &eq,
+                            &context,
+                            &registry
+                        )
+                        .is_err()
+                    );
                 }
             }
         }
@@ -389,44 +499,62 @@ struct UnsealedPositions1597 {
 
 impl UnsealedPositions1597 {
     fn new() -> Self {
-        Self { by_key: PersistentOrdMap::default(), by_position: PersistentVec::default(),
-               bucket_slot_by_position: PersistentVec::default() }
+        Self {
+            by_key: PersistentOrdMap::default(),
+            by_position: PersistentVec::default(),
+            bucket_slot_by_position: PersistentVec::default(),
+        }
     }
     fn push_checked(mut self, scratch: &mut CanonicalKeyScratch, position: usize) -> Self {
-        let (first, slot) = if let Some((representative, _)) = self.by_key.get_key_value(scratch.as_slice()) {
-            let first = representative.clone();
-            let bucket = self.by_key.get_mut(scratch.as_slice()).expect("stable owned index key");
-            let slot = bucket.len();
-            bucket.push(position);
-            (first, slot)
-        } else {
-            let first = scratch.take_key();
-            let mut bucket = PersistentVec::default();
-            bucket.push(position);
-            let (next, _) = self.by_key.into_insert1085(first.clone(), bucket);
-            self.by_key = next;
-            (first, 0)
-        };
+        let (first, slot) =
+            if let Some((representative, _)) = self.by_key.get_key_value(scratch.as_slice()) {
+                let first = representative.clone();
+                let bucket = self
+                    .by_key
+                    .get_mut(scratch.as_slice())
+                    .expect("stable owned index key");
+                let slot = bucket.len();
+                bucket.push(position);
+                (first, slot)
+            } else {
+                let first = scratch.take_key();
+                let mut bucket = PersistentVec::default();
+                bucket.push(position);
+                let (next, _) = self.by_key.into_insert1085(first.clone(), bucket);
+                self.by_key = next;
+                (first, 0)
+            };
         self.by_position.push(first);
         self.bucket_slot_by_position.push(slot);
         self
     }
     fn seal(self) -> CanonicalRowPositionIndex {
-        CanonicalRowPositionIndex { by_key: self.by_key, by_position: self.by_position,
-                                   bucket_slot_by_position: self.bucket_slot_by_position }
+        CanonicalRowPositionIndex {
+            by_key: self.by_key,
+            by_position: self.by_position,
+            bucket_slot_by_position: self.bucket_slot_by_position,
+        }
     }
 }
 
 #[inline(never)]
 fn canonical_row_position_index_sealed1597(
-    rows: &[Row], column_equivalences: &[kernel_types::SemanticId],
-    context: &kernel_schema::SemanticContext, registry: &kernel_semantics::SemanticRegistry,
+    rows: &[Row],
+    column_equivalences: &[kernel_types::SemanticId],
+    context: &kernel_schema::SemanticContext,
+    registry: &kernel_semantics::SemanticRegistry,
 ) -> Result<CanonicalRowPositionIndex, RelQueryError> {
     let mut open = UnsealedPositions1597::new();
     let mut scratch = CanonicalKeyScratch::new(column_equivalences.len());
     for (index, row) in rows.iter().enumerate() {
-        if row.len() != column_equivalences.len() { return Err(RelQueryError::EquivalenceArityMismatch); }
-        scratch.fill(row.iter().zip(column_equivalences).map(|(value, eq)| registry.canonical_equivalence_key(context, *eq, value).map_err(Into::into)))?;
+        if row.len() != column_equivalences.len() {
+            return Err(RelQueryError::EquivalenceArityMismatch);
+        }
+        scratch.fill(row.iter().zip(column_equivalences).map(|(value, eq)| {
+            registry
+                .canonical_equivalence_key(context, *eq, value)
+                .map_err(Into::into)
+        }))?;
         open = open.push_checked(&mut scratch, index);
     }
     Ok(open.seal())

@@ -3,8 +3,8 @@ use std::{collections::BTreeMap, sync::Arc};
 use crate::AggregateSpec;
 
 use super::{
-    FactorProgram, MaterializedRelPlanState, RelCausalCapsule,
-    RelCausalCapsulePayload, RelExpr, RelObservationForest, RelQueryError, RelationReadSource,
+    FactorProgram, MaterializedRelPlanState, RelCausalCapsule, RelCausalCapsulePayload, RelExpr,
+    RelObservationForest, RelQueryError, RelationReadSource,
 };
 
 /// Source-issued, revision-bound bridge for a two-input bag equijoin COUNT.
@@ -31,12 +31,15 @@ impl SourcePlanFactorCountWitness699 {
         source: &impl RelationReadSource,
         registry: &kernel_semantics::SemanticRegistry,
     ) -> Result<Self, RelQueryError> {
-        let revision = plan.revision.ok_or(RelQueryError::RevisionBindingMismatch)?;
+        let revision = plan
+            .revision
+            .ok_or(RelQueryError::RevisionBindingMismatch)?;
         let RelExpr::Group {
             input,
             aggregate: AggregateSpec::Count { .. },
             ..
-        } = &plan.query else {
+        } = &plan.query
+        else {
             return Err(RelQueryError::InconsistentIncrementalDelta);
         };
         let RelExpr::JoinEq { left, right, .. } = input.as_ref() else {
@@ -55,9 +58,8 @@ impl SourcePlanFactorCountWitness699 {
             || factor.factor_nodes.len() != 1
             || factor.factor_owner_routes[0] != Some(0)
             || !factor.certifies_factorized_source_topology698(registry)
-            || FactorProgram::compile(
-                &plan.query, plan.semantic_context.context(), registry,
-            ).is_none()
+            || FactorProgram::compile(&plan.query, plan.semantic_context.context(), registry)
+                .is_none()
         {
             return Err(RelQueryError::InconsistentIncrementalDelta);
         }
@@ -87,9 +89,7 @@ impl SourcePlanFactorCountWitness699 {
 
         Ok(Self {
             source_plan: Arc::new(plan.clone()),
-            source_factor: RelCausalCapsule::capture_forest_root(
-                Arc::new(factor.clone()), 0,
-            )?,
+            source_factor: RelCausalCapsule::capture_forest_root(Arc::new(factor.clone()), 0)?,
         })
     }
 
@@ -111,7 +111,8 @@ impl SourcePlanFactorCountWitness699 {
         if !matches!(&recovered.payload, RelCausalCapsulePayload::Forest { .. }) {
             return false;
         }
-        self.source_factor.certifies_exact_shared_continuation691(recovered, registry)
+        self.source_factor
+            .certifies_exact_shared_continuation691(recovered, registry)
     }
 
     /// The issued original Plan and both independently source-built states
@@ -124,16 +125,18 @@ impl SourcePlanFactorCountWitness699 {
         registry: &kernel_semantics::SemanticRegistry,
     ) -> bool {
         if !matches!(&original.payload, RelCausalCapsulePayload::Plan(plan)
-            if plan.as_ref() == self.source_plan.as_ref()) {
+            if plan.as_ref() == self.source_plan.as_ref())
+        {
             return false;
         }
         let RelCausalCapsulePayload::Forest { forest, root: 0 } = &self.source_factor.payload
-        else { return false; };
-        Self::issue_from_pinned_source699(
-            &self.source_plan, forest, source, registry,
-        ).is_ok_and(|issued| {
-            issued.source_plan == self.source_plan && issued.source_factor == self.source_factor
-        })
+        else {
+            return false;
+        };
+        Self::issue_from_pinned_source699(&self.source_plan, forest, source, registry).is_ok_and(
+            |issued| {
+                issued.source_plan == self.source_plan && issued.source_factor == self.source_factor
+            },
+        )
     }
-
 }

@@ -11,7 +11,8 @@ use crate::factor_program::{
 };
 use crate::{
     CanonicalRowKey, ExactDelta, ExactDeltaSink, OrderComparison, RelExpr, RelObservationForest,
-    RelQueryError, RelType, RelationReadSource, RelationValue, Row, canonical_row_key, materialize_exact_delta_view,
+    RelQueryError, RelType, RelationReadSource, RelationValue, Row, canonical_row_key,
+    materialize_exact_delta_view,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -111,8 +112,8 @@ pub struct ProductBranch1133 {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProductBranchPredicate1133 {
-    EqualColumns(usize,usize),
-    Constant(usize,i64,Option<OrderComparison>),
+    EqualColumns(usize, usize),
+    Constant(usize, i64, Option<OrderComparison>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -151,12 +152,22 @@ pub(crate) fn visit_carrier_signed_rows1120(
     visit: &mut dyn FnMut(SemanticId, bool, &[Value]) -> Result<(), RelQueryError>,
 ) -> Result<(), RelQueryError> {
     for mutation in commit.mutations() {
-        let CarrierOwner::Relation(relation) = mutation.owner() else { continue; };
+        let CarrierOwner::Relation(relation) = mutation.owner() else {
+            continue;
+        };
         if let Some(old) = mutation.previous() {
-            visit(relation, false, old.relation_row().ok_or(RelQueryError::TypeMismatch)?)?;
+            visit(
+                relation,
+                false,
+                old.relation_row().ok_or(RelQueryError::TypeMismatch)?,
+            )?;
         }
         if let Some(new) = mutation.replacement() {
-            visit(relation, true, new.relation_row().ok_or(RelQueryError::TypeMismatch)?)?;
+            visit(
+                relation,
+                true,
+                new.relation_row().ok_or(RelQueryError::TypeMismatch)?,
+            )?;
         }
     }
     Ok(())
@@ -182,7 +193,12 @@ impl DirectBlockerProducer {
         let (RelExpr::Scan(left_relation), RelExpr::Scan(right_relation)) = (left, right) else {
             return None;
         };
-        Some(Self { expression: Arc::new(expression.clone()), left_relation: *left_relation, right_relation: *right_relation, state: state.clone() })
+        Some(Self {
+            expression: Arc::new(expression.clone()),
+            left_relation: *left_relation,
+            right_relation: *right_relation,
+            state: state.clone(),
+        })
     }
 
     fn plan_signed_rows1122(
@@ -190,8 +206,16 @@ impl DirectBlockerProducer {
         context: &kernel_schema::SemanticContext,
         registry: &kernel_semantics::SemanticRegistry,
         emit_effect: bool,
-        visit: impl FnOnce(&mut dyn FnMut(SemanticId, bool, &[Value]) -> Result<(), RelQueryError>) -> Result<(), RelQueryError>,
-    ) -> Result<crate::PlannedDeltaEffect<crate::factor_program::FactorBlockerProjectionPatch, ExactDelta<Row>>, RelQueryError> {
+        visit: impl FnOnce(
+            &mut dyn FnMut(SemanticId, bool, &[Value]) -> Result<(), RelQueryError>,
+        ) -> Result<(), RelQueryError>,
+    ) -> Result<
+        crate::PlannedDeltaEffect<
+            crate::factor_program::FactorBlockerProjectionPatch,
+            ExactDelta<Row>,
+        >,
+        RelQueryError,
+    > {
         let mut left = ExactDelta::default();
         let mut right = ExactDelta::default();
         visit(&mut |relation, insert, row| {
@@ -204,7 +228,8 @@ impl DirectBlockerProducer {
             }
             Ok(())
         })?;
-        self.state.plan_exact_delta_views1122(&left, &right, context, registry, emit_effect)
+        self.state
+            .plan_exact_delta_views1122(&left, &right, context, registry, emit_effect)
     }
 
     fn observe(
@@ -213,17 +238,26 @@ impl DirectBlockerProducer {
         context: &kernel_schema::SemanticContext,
         registry: &kernel_semantics::SemanticRegistry,
     ) -> Result<CarrierObservationEffect, RelQueryError> {
-        let planned = self.plan_signed_rows1122(context, registry, true, |visit| visit_carrier_signed_rows1120(commit, visit))?;
+        let planned = self.plan_signed_rows1122(context, registry, true, |visit| {
+            visit_carrier_signed_rows1120(commit, visit)
+        })?;
         let result_type = self.state.result_type().clone();
         let delta = materialize_exact_delta_view(&planned.effect, result_type.clone())?;
         self.state.commit_patch(planned.patch);
         Ok(CarrierObservationEffect {
-            inserted: delta.inserted.into_iter().map(|row| ObservationRow::Derived(Arc::new(row))).collect(),
-            removed: delta.removed.into_iter().map(|row| ObservationRow::Derived(Arc::new(row))).collect(),
+            inserted: delta
+                .inserted
+                .into_iter()
+                .map(|row| ObservationRow::Derived(Arc::new(row)))
+                .collect(),
+            removed: delta
+                .removed
+                .into_iter()
+                .map(|row| ObservationRow::Derived(Arc::new(row)))
+                .collect(),
             result_type,
         })
     }
-
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -234,21 +268,64 @@ struct GammaCountBinding {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum GammaCountLaw1120 { Join, AntiJoin }
+enum GammaCountLaw1120 {
+    Join,
+    AntiJoin,
+}
 
 impl GammaCountLaw1120 {
     fn bind(expression: &RelExpr) -> Option<(Self, SemanticId, [(SemanticId, usize); 2])> {
-        let RelExpr::Group { input, group_columns, group_equivalences, aggregate: crate::AggregateSpec::Count { .. } } = expression else { return None; };
-        if !group_columns.is_empty() || !group_equivalences.is_empty() { return None; }
+        let RelExpr::Group {
+            input,
+            group_columns,
+            group_equivalences,
+            aggregate: crate::AggregateSpec::Count { .. },
+        } = expression
+        else {
+            return None;
+        };
+        if !group_columns.is_empty() || !group_equivalences.is_empty() {
+            return None;
+        }
         let (law, left, right, left_column, right_column, equivalence) = match input.as_ref() {
-            RelExpr::JoinEq { left, right, left_column, right_column, equivalence } =>
-                (Self::Join, left, right, *left_column, *right_column, *equivalence),
-            RelExpr::AntiJoin { left, right, left_column, right_column, equivalence } =>
-                (Self::AntiJoin, left, right, *left_column, *right_column, *equivalence),
+            RelExpr::JoinEq {
+                left,
+                right,
+                left_column,
+                right_column,
+                equivalence,
+            } => (
+                Self::Join,
+                left,
+                right,
+                *left_column,
+                *right_column,
+                *equivalence,
+            ),
+            RelExpr::AntiJoin {
+                left,
+                right,
+                left_column,
+                right_column,
+                equivalence,
+            } => (
+                Self::AntiJoin,
+                left,
+                right,
+                *left_column,
+                *right_column,
+                *equivalence,
+            ),
             _ => return None,
         };
-        let (RelExpr::Scan(left), RelExpr::Scan(right)) = (left.as_ref(), right.as_ref()) else { return None; };
-        Some((law, equivalence, [(*left, left_column), (*right, right_column)]))
+        let (RelExpr::Scan(left), RelExpr::Scan(right)) = (left.as_ref(), right.as_ref()) else {
+            return None;
+        };
+        Some((
+            law,
+            equivalence,
+            [(*left, left_column), (*right, right_column)],
+        ))
     }
 }
 
@@ -268,7 +345,9 @@ impl GammaBinaryCountProducer {
         context: &kernel_schema::SemanticContext,
         registry: &kernel_semantics::SemanticRegistry,
     ) -> Result<Option<Self>, RelQueryError> {
-        let Some((law, equivalence, coordinates)) = GammaCountLaw1120::bind(expression) else { return Ok(None); };
+        let Some((law, equivalence, coordinates)) = GammaCountLaw1120::bind(expression) else {
+            return Ok(None);
+        };
         // Typecheck before building retained coordinates so the join equality and
         // aggregate result equivalences are validated by the canonical query contract.
         let result_type = expression.typecheck(context, registry)?;
@@ -313,9 +392,15 @@ impl GammaBinaryCountProducer {
         };
         let right = bindings[1].counts.get(key);
         match law {
-            GammaCountLaw1120::Join => right.map_or_else(ExactNatural::zero, |right| left.multiplied(right)),
+            GammaCountLaw1120::Join => {
+                right.map_or_else(ExactNatural::zero, |right| left.multiplied(right))
+            }
             GammaCountLaw1120::AntiJoin => {
-                if right.is_none_or(ExactNatural::is_zero) { left.clone() } else { ExactNatural::zero() }
+                if right.is_none_or(ExactNatural::is_zero) {
+                    left.clone()
+                } else {
+                    ExactNatural::zero()
+                }
             }
         }
     }
@@ -384,17 +469,24 @@ impl GammaBinaryCountProducer {
         &mut self,
         context: &kernel_schema::SemanticContext,
         registry: &kernel_semantics::SemanticRegistry,
-        visit: impl FnOnce(&mut dyn FnMut(SemanticId, bool, &[kernel_model::Value]) -> Result<(), RelQueryError>) -> Result<(), RelQueryError>,
+        visit: impl FnOnce(
+            &mut dyn FnMut(SemanticId, bool, &[kernel_model::Value]) -> Result<(), RelQueryError>,
+        ) -> Result<(), RelQueryError>,
     ) -> Result<(), RelQueryError> {
         let mut touched = BTreeMap::new();
         visit(&mut |relation, insert, row| {
             // A binding update only changes its own key's contribution, so
             // first touch also works when a self-join binds different columns.
             for binding in 0..self.bindings.len() {
-                if self.bindings[binding].relation != relation { continue; }
+                if self.bindings[binding].relation != relation {
+                    continue;
+                }
                 let key = self.key_for(binding, row, context, registry)?;
                 if !touched.contains_key(&key) {
-                    touched.insert(key.clone(), Self::contribution(self.law, &self.bindings, &key));
+                    touched.insert(
+                        key.clone(),
+                        Self::contribution(self.law, &self.bindings, &key),
+                    );
                 }
                 self.adjust_binding(binding, key, insert)?;
             }
@@ -404,7 +496,8 @@ impl GammaBinaryCountProducer {
             if !self.total.checked_sub_assign(old_contribution) {
                 return Err(RelQueryError::InconsistentIncrementalDelta);
             }
-            self.total.add_assign(&Self::contribution(self.law, &self.bindings, key));
+            self.total
+                .add_assign(&Self::contribution(self.law, &self.bindings, key));
         }
         Ok(())
     }
@@ -416,7 +509,9 @@ impl GammaBinaryCountProducer {
         registry: &kernel_semantics::SemanticRegistry,
     ) -> Result<CarrierObservationEffect, RelQueryError> {
         let old_total = self.total.clone();
-        self.apply_signed_rows1119(context, registry, |visit| visit_carrier_signed_rows1120(commit, visit))?;
+        self.apply_signed_rows1119(context, registry, |visit| {
+            visit_carrier_signed_rows1120(commit, visit)
+        })?;
         if self.total == old_total {
             return Ok(CarrierObservationEffect {
                 inserted: Vec::new(),
@@ -563,27 +658,46 @@ impl WorkloadSelectedObservationPlan {
         // Factor boundary projections and ordered aggregate outputs remain
         // distinct active producers. Select their certified workload owner
         // before admitting a composed structural coordinate graph.
-        if matches!(expression, RelExpr::Distinct { .. } | RelExpr::TopKWithTies { .. }) && FactorProgram::compile(expression, context, registry).is_some() {
-            return Self::compile_workload_selected_from_source(expression, gamma_source, context, registry);
+        if matches!(
+            expression,
+            RelExpr::Distinct { .. } | RelExpr::TopKWithTies { .. }
+        ) && FactorProgram::compile(expression, context, registry).is_some()
+        {
+            return Self::compile_workload_selected_from_source(
+                expression,
+                gamma_source,
+                context,
+                registry,
+            );
         }
         if Self::native_set_plan1173(expression, context).is_some() {
             let result_type = expression.typecheck(context, registry)?;
-            if !matches!(result_type.semantics, kernel_schema::RelationSemantics::Set { .. }) {
+            if !matches!(
+                result_type.semantics,
+                kernel_schema::RelationSemantics::Set { .. }
+            ) {
                 return Err(RelQueryError::InconsistentIncrementalDelta);
             }
             return Ok(Some(Self {
                 producer: WorkloadSelectedObservationProducer::NativeSet1173(expression.clone()),
-                result_type, semantic_revision: context.revision(), bound_revision: None,
+                result_type,
+                semantic_revision: context.revision(),
+                bound_revision: None,
             }));
         }
         if Self::key_product_plan1127(expression, context).is_some() {
             let result_type = expression.typecheck(context, registry)?;
-            if !matches!(result_type.semantics, kernel_schema::RelationSemantics::Bag { .. }) {
+            if !matches!(
+                result_type.semantics,
+                kernel_schema::RelationSemantics::Bag { .. }
+            ) {
                 return Err(RelQueryError::InconsistentIncrementalDelta);
             }
             return Ok(Some(Self {
                 producer: WorkloadSelectedObservationProducer::KeyProduct1127(expression.clone()),
-                result_type, semantic_revision: context.revision(), bound_revision: None,
+                result_type,
+                semantic_revision: context.revision(),
+                bound_revision: None,
             }));
         }
         Self::compile_workload_selected_from_source(expression, gamma_source, context, registry)
@@ -591,214 +705,503 @@ impl WorkloadSelectedObservationPlan {
 
     /// Certifies an exact typed equality constraint graph with ordered Bag leaf aliases.
     /// A common-key tree has a specialized coordinate representation.
-    pub fn key_product_plan1127(expression: &RelExpr,
-        context: &kernel_schema::SemanticContext) -> Option<KeyProductPlan1127> {
-        if crate::structural_product1134::set_semantics1176(expression,context)==Some(true) { return None; }
+    pub fn key_product_plan1127(
+        expression: &RelExpr,
+        context: &kernel_schema::SemanticContext,
+    ) -> Option<KeyProductPlan1127> {
+        if crate::structural_product1134::set_semantics1176(expression, context) == Some(true) {
+            return None;
+        }
         // Both compile routes certify a native product owner; no execution fallback.
         if crate::structural_product1134::requires_structural_product1134(expression)
-            || expression.scan_relations().into_iter().any(|id|context.schema.relation(id).is_some_and(|d|d.columns.is_empty()||matches!(d.semantics,kernel_schema::RelationSemantics::Set{..})))
-            || matches!(expression,RelExpr::PromoteToBag(input) if Self::set_result1177(input,context)==Some(true)) {
-            return crate::structural_product1134::compile_structural_product1134(expression,context,false);
+            || expression.scan_relations().into_iter().any(|id| {
+                context.schema.relation(id).is_some_and(|d| {
+                    d.columns.is_empty()
+                        || matches!(d.semantics, kernel_schema::RelationSemantics::Set { .. })
+                })
+            })
+            || matches!(expression,RelExpr::PromoteToBag(input) if Self::set_result1177(input,context)==Some(true))
+        {
+            return crate::structural_product1134::compile_structural_product1134(
+                expression, context, false,
+            );
         }
-        Self::i64_key_product_plan1127(expression,context)
-            .or_else(||crate::structural_product1134::compile_structural_product1134(expression,context,true))
+        Self::i64_key_product_plan1127(expression, context).or_else(|| {
+            crate::structural_product1134::compile_structural_product1134(expression, context, true)
+        })
     }
 
     /// Context-derived result multiplicity, not a substitute for full pinned typechecking.
-    pub fn set_result1177(expression:&RelExpr,context:&kernel_schema::SemanticContext)->Option<bool>{
-        crate::structural_product1134::set_semantics1176(expression,context)
+    pub fn set_result1177(
+        expression: &RelExpr,
+        context: &kernel_schema::SemanticContext,
+    ) -> Option<bool> {
+        crate::structural_product1134::set_semantics1176(expression, context)
     }
 
     /// Direct Set scans and filters retain the authoritative physical HEAD owner.
-    pub fn head_owned_set_source1177(expression:&RelExpr,context:&kernel_schema::SemanticContext)->Option<kernel_types::SemanticId>{
-        match expression{
-            RelExpr::Scan(id) if Self::set_result1177(expression,context)==Some(true)=>Some(*id),
-            RelExpr::FilterEqConst{input,..}|RelExpr::FilterEqColumns{input,..}|RelExpr::FilterOrderConst{input,..}=>Self::head_owned_set_source1177(input,context),
-            _=>None,
+    pub fn head_owned_set_source1177(
+        expression: &RelExpr,
+        context: &kernel_schema::SemanticContext,
+    ) -> Option<kernel_types::SemanticId> {
+        match expression {
+            RelExpr::Scan(id) if Self::set_result1177(expression, context) == Some(true) => {
+                Some(*id)
+            }
+            RelExpr::FilterEqConst { input, .. }
+            | RelExpr::FilterEqColumns { input, .. }
+            | RelExpr::FilterOrderConst { input, .. } => {
+                Self::head_owned_set_source1177(input, context)
+            }
+            _ => None,
         }
     }
 
     /// Structural reduction roots own an extensional Set, not a Bag chronology.
     /// Keep the already specialized direct Factor/Gamma producers for their
     /// non-structural grammar; select this owner for composed structural input.
-    pub fn native_set_plan1173(expression: &RelExpr, context: &kernel_schema::SemanticContext) -> Option<KeyProductPlan1127> {
-        if Self::head_owned_set_source1177(expression,context).is_some(){return None;}
-        fn composed(input:&RelExpr)->bool { match input {
-            RelExpr::JoinEq{..}|RelExpr::Union{..}|RelExpr::Difference{..}|RelExpr::AntiJoin{..}|RelExpr::Group{..}|RelExpr::Distinct{..}|RelExpr::PromoteToBag(_)|RelExpr::TopKWithTies{..}=>true,
-            RelExpr::Project{input,..}|RelExpr::FilterEqColumns{input,..}|RelExpr::FilterEqConst{input,..}|RelExpr::FilterOrderConst{input,..}=>composed(input),
-            _=>false,
-        }}
+    pub fn native_set_plan1173(
+        expression: &RelExpr,
+        context: &kernel_schema::SemanticContext,
+    ) -> Option<KeyProductPlan1127> {
+        if Self::head_owned_set_source1177(expression, context).is_some() {
+            return None;
+        }
+        fn composed(input: &RelExpr) -> bool {
+            match input {
+                RelExpr::JoinEq { .. }
+                | RelExpr::Union { .. }
+                | RelExpr::Difference { .. }
+                | RelExpr::AntiJoin { .. }
+                | RelExpr::Group { .. }
+                | RelExpr::Distinct { .. }
+                | RelExpr::PromoteToBag(_)
+                | RelExpr::TopKWithTies { .. } => true,
+                RelExpr::Project { input, .. }
+                | RelExpr::FilterEqColumns { input, .. }
+                | RelExpr::FilterEqConst { input, .. }
+                | RelExpr::FilterOrderConst { input, .. } => composed(input),
+                _ => false,
+            }
+        }
         match expression {
-            RelExpr::Group { input, .. } if crate::structural_product1134::requires_structural_product1134(input) || Self::set_result1177(input,context)==Some(true) || input.scan_relations().into_iter().any(|id|context.schema.relation(id).is_some_and(|d|d.columns.is_empty())) => {},
-            RelExpr::Distinct { input, .. } if composed(input)||Self::set_result1177(input,context)==Some(true) || input.scan_relations().into_iter().any(|id|context.schema.relation(id).is_some_and(|d|d.columns.is_empty())) => {},
-            RelExpr::Project{..}|RelExpr::Union{..}|RelExpr::JoinEq{..}|RelExpr::Difference{..}|RelExpr::AntiJoin{..}|RelExpr::FilterEqConst{..}|RelExpr::FilterEqColumns{..}|RelExpr::FilterOrderConst{..}|RelExpr::TopKWithTies{..}
-                if crate::structural_product1134::set_semantics1176(expression,context)==Some(true) => {},
+            RelExpr::Group { input, .. }
+                if crate::structural_product1134::requires_structural_product1134(input)
+                    || Self::set_result1177(input, context) == Some(true)
+                    || input.scan_relations().into_iter().any(|id| {
+                        context
+                            .schema
+                            .relation(id)
+                            .is_some_and(|d| d.columns.is_empty())
+                    }) => {}
+            RelExpr::Distinct { input, .. }
+                if composed(input)
+                    || Self::set_result1177(input, context) == Some(true)
+                    || input.scan_relations().into_iter().any(|id| {
+                        context
+                            .schema
+                            .relation(id)
+                            .is_some_and(|d| d.columns.is_empty())
+                    }) => {}
+            RelExpr::Project { .. }
+            | RelExpr::Union { .. }
+            | RelExpr::JoinEq { .. }
+            | RelExpr::Difference { .. }
+            | RelExpr::AntiJoin { .. }
+            | RelExpr::FilterEqConst { .. }
+            | RelExpr::FilterEqColumns { .. }
+            | RelExpr::FilterOrderConst { .. }
+            | RelExpr::TopKWithTies { .. }
+                if crate::structural_product1134::set_semantics1176(expression, context)
+                    == Some(true) => {}
             _ => return None,
         }
         crate::structural_product1134::compile_structural_product1134(expression, context, false)
     }
 
-    pub fn certifies_native_set1173(&self, expression: &RelExpr, context: &kernel_schema::SemanticContext) -> bool {
+    pub fn certifies_native_set1173(
+        &self,
+        expression: &RelExpr,
+        context: &kernel_schema::SemanticContext,
+    ) -> bool {
         matches!(&self.producer, WorkloadSelectedObservationProducer::NativeSet1173(retained) if retained == expression)
             && Self::native_set_plan1173(expression, context).is_some()
     }
 
-    fn i64_key_product_plan1127(expression: &RelExpr,
-        context: &kernel_schema::SemanticContext) -> Option<KeyProductPlan1127> {
+    fn i64_key_product_plan1127(
+        expression: &RelExpr,
+        context: &kernel_schema::SemanticContext,
+    ) -> Option<KeyProductPlan1127> {
         type Origin = (usize, usize);
         type Edge = (Origin, Origin);
         fn exact(context: &kernel_schema::SemanticContext, equivalence: SemanticId) -> bool {
-            context.environment.module(equivalence) == Some(kernel_semantics::EquivalenceModule::I64Exact.digest())
+            context.environment.module(equivalence)
+                == Some(kernel_semantics::EquivalenceModule::I64Exact.digest())
         }
-        fn check(context: &kernel_schema::SemanticContext, relation: SemanticId, column: usize) -> Option<()> {
+        fn check(
+            context: &kernel_schema::SemanticContext,
+            relation: SemanticId,
+            column: usize,
+        ) -> Option<()> {
             let definition = context.schema.relation(relation)?;
-            let kernel_schema::RelationSemantics::Bag { column_equivalences } = &definition.semantics else { return None; };
-            (definition.columns.get(column)? == &kernel_schema::TypeExpr::Scalar(kernel_schema::ScalarType::I64)
-                && exact(context, *column_equivalences.get(column)?)).then_some(())
+            let kernel_schema::RelationSemantics::Bag {
+                column_equivalences,
+            } = &definition.semantics
+            else {
+                return None;
+            };
+            (definition.columns.get(column)?
+                == &kernel_schema::TypeExpr::Scalar(kernel_schema::ScalarType::I64)
+                && exact(context, *column_equivalences.get(column)?))
+            .then_some(())
         }
-        fn leaf(expression: &RelExpr, context: &kernel_schema::SemanticContext) -> Option<Vec<ProductBranch1133>> {
+        fn leaf(
+            expression: &RelExpr,
+            context: &kernel_schema::SemanticContext,
+        ) -> Option<Vec<ProductBranch1133>> {
             match expression {
                 RelExpr::Scan(relation) => {
-                    let definition=context.schema.relation(*relation)?;
-                    if !matches!(definition.semantics, kernel_schema::RelationSemantics::Bag { .. }) {return None;}
-                    Some(vec![ProductBranch1133{relation:*relation,columns:(0..definition.columns.len()).collect(),predicates:Vec::new()}])
+                    let definition = context.schema.relation(*relation)?;
+                    if !matches!(
+                        definition.semantics,
+                        kernel_schema::RelationSemantics::Bag { .. }
+                    ) {
+                        return None;
+                    }
+                    Some(vec![ProductBranch1133 {
+                        relation: *relation,
+                        columns: (0..definition.columns.len()).collect(),
+                        predicates: Vec::new(),
+                    }])
                 }
                 RelExpr::Project { input, columns } => {
-                    let mut branches=leaf(input,context)?;
-                    for branch in &mut branches {branch.columns=columns.iter().map(|c|branch.columns.get(*c).copied()).collect::<Option<Vec<_>>>()?;}
-                    Some(branches)
-                }
-                RelExpr::Union { left, right } => {
-                    let mut l=leaf(left,context)?;let r=leaf(right,context)?;
-                    if l.first()?.columns.len()!=r.first()?.columns.len(){return None;}
-                    l.extend(r);Some(l)
-                }
-                RelExpr::FilterEqColumns {input,left_column,right_column,equivalence} => {
-                    if !exact(context,*equivalence){return None;}
-                    let mut branches=leaf(input,context)?;
+                    let mut branches = leaf(input, context)?;
                     for branch in &mut branches {
-                        let l=*branch.columns.get(*left_column)?;let r=*branch.columns.get(*right_column)?;
-                        check(context,branch.relation,l)?;check(context,branch.relation,r)?;
-                        branch.predicates.push(ProductBranchPredicate1133::EqualColumns(l,r));
+                        branch.columns = columns
+                            .iter()
+                            .map(|c| branch.columns.get(*c).copied())
+                            .collect::<Option<Vec<_>>>()?;
                     }
                     Some(branches)
                 }
-                RelExpr::FilterEqConst {input,column,value:Value::I64(value),equivalence} => {
-                    if !exact(context,*equivalence){return None;}
-                    let mut branches=leaf(input,context)?;
-                    for branch in &mut branches {let c=*branch.columns.get(*column)?;check(context,branch.relation,c)?;branch.predicates.push(ProductBranchPredicate1133::Constant(c,*value,None));}
+                RelExpr::Union { left, right } => {
+                    let mut l = leaf(left, context)?;
+                    let r = leaf(right, context)?;
+                    if l.first()?.columns.len() != r.first()?.columns.len() {
+                        return None;
+                    }
+                    l.extend(r);
+                    Some(l)
+                }
+                RelExpr::FilterEqColumns {
+                    input,
+                    left_column,
+                    right_column,
+                    equivalence,
+                } => {
+                    if !exact(context, *equivalence) {
+                        return None;
+                    }
+                    let mut branches = leaf(input, context)?;
+                    for branch in &mut branches {
+                        let l = *branch.columns.get(*left_column)?;
+                        let r = *branch.columns.get(*right_column)?;
+                        check(context, branch.relation, l)?;
+                        check(context, branch.relation, r)?;
+                        branch
+                            .predicates
+                            .push(ProductBranchPredicate1133::EqualColumns(l, r));
+                    }
                     Some(branches)
                 }
-                RelExpr::FilterOrderConst {input,column,value:Value::I64(value),ordering,comparison} => {
-                    if context.environment.module(*ordering)!=Some(kernel_semantics::OrderingModule::I64Ascending.digest()){return None;}
-                    let mut branches=leaf(input,context)?;
-                    for branch in &mut branches {let c=*branch.columns.get(*column)?;check(context,branch.relation,c)?;branch.predicates.push(ProductBranchPredicate1133::Constant(c,*value,Some(*comparison)));}
+                RelExpr::FilterEqConst {
+                    input,
+                    column,
+                    value: Value::I64(value),
+                    equivalence,
+                } => {
+                    if !exact(context, *equivalence) {
+                        return None;
+                    }
+                    let mut branches = leaf(input, context)?;
+                    for branch in &mut branches {
+                        let c = *branch.columns.get(*column)?;
+                        check(context, branch.relation, c)?;
+                        branch
+                            .predicates
+                            .push(ProductBranchPredicate1133::Constant(c, *value, None));
+                    }
                     Some(branches)
                 }
-                _=>None,
-            }
-        }
-        fn check_role(context:&kernel_schema::SemanticContext,roles:&[Vec<ProductBranch1133>],origin:Origin)->Option<()> {
-            for branch in roles.get(origin.0)? {check(context,branch.relation,*branch.columns.get(origin.1)?)?;}
-            Some(())
-        }
-        fn walk(expression: &RelExpr, context: &kernel_schema::SemanticContext,
-            roles: &mut Vec<Vec<ProductBranch1133>>, edges: &mut Vec<Edge>,
-            predicates: &mut Vec<(Origin,i64,Option<OrderComparison>)>) -> Option<Vec<Origin>> {
-            match expression {
-                RelExpr::Scan(_) | RelExpr::Union { .. } => {
-                    let branches=leaf(expression,context)?;let width=branches.first()?.columns.len();
-                    let alias=roles.len();roles.push(branches);
-                    Some((0..width).map(|column|(alias,column)).collect())
-                }
-                RelExpr::Project { input, columns } => {
-                    let origins = walk(input, context, roles, edges, predicates)?;
-                    columns.iter().map(|column| origins.get(*column).copied()).collect()
-                }
-                RelExpr::JoinEq { left, right, left_column, right_column, equivalence } => {
-                    if !exact(context, *equivalence) { return None; }
-                    let mut left = walk(left, context, roles, edges, predicates)?;
-                    let right = walk(right, context, roles, edges, predicates)?;
-                    let l = *left.get(*left_column)?; let r = *right.get(*right_column)?;
-                    check_role(context,roles,l)?; check_role(context,roles,r)?;
-                    edges.push((l,r)); left.extend(right); Some(left)
-                }
-                RelExpr::FilterEqColumns { input, left_column, right_column, equivalence } => {
-                    if !exact(context, *equivalence) { return None; }
-                    let origins = walk(input, context, roles, edges, predicates)?;
-                    let l = *origins.get(*left_column)?; let r = *origins.get(*right_column)?;
-                    check_role(context,roles,l)?; check_role(context,roles,r)?;
-                    edges.push((l,r)); Some(origins)
-                }
-                RelExpr::FilterEqConst { input, column, value: Value::I64(value), equivalence } => {
-                    if !exact(context, *equivalence) { return None; }
-                    let origins = walk(input, context, roles, edges, predicates)?;
-                    let origin = *origins.get(*column)?;
-                    check_role(context,roles,origin)?;
-                    predicates.push((origin,*value,None)); Some(origins)
-                }
-                RelExpr::FilterOrderConst { input, column, value: Value::I64(value), ordering, comparison } => {
-                    if context.environment.module(*ordering) != Some(kernel_semantics::OrderingModule::I64Ascending.digest()) { return None; }
-                    let origins = walk(input, context, roles, edges, predicates)?;
-                    let origin = *origins.get(*column)?;
-                    check_role(context,roles,origin)?;
-                    predicates.push((origin,*value,Some(*comparison))); Some(origins)
+                RelExpr::FilterOrderConst {
+                    input,
+                    column,
+                    value: Value::I64(value),
+                    ordering,
+                    comparison,
+                } => {
+                    if context.environment.module(*ordering)
+                        != Some(kernel_semantics::OrderingModule::I64Ascending.digest())
+                    {
+                        return None;
+                    }
+                    let mut branches = leaf(input, context)?;
+                    for branch in &mut branches {
+                        let c = *branch.columns.get(*column)?;
+                        check(context, branch.relation, c)?;
+                        branch.predicates.push(ProductBranchPredicate1133::Constant(
+                            c,
+                            *value,
+                            Some(*comparison),
+                        ));
+                    }
+                    Some(branches)
                 }
                 _ => None,
             }
         }
-        let mut roles = Vec::new(); let mut edges = Vec::new(); let mut predicates = Vec::new();
+        fn check_role(
+            context: &kernel_schema::SemanticContext,
+            roles: &[Vec<ProductBranch1133>],
+            origin: Origin,
+        ) -> Option<()> {
+            for branch in roles.get(origin.0)? {
+                check(context, branch.relation, *branch.columns.get(origin.1)?)?;
+            }
+            Some(())
+        }
+        fn walk(
+            expression: &RelExpr,
+            context: &kernel_schema::SemanticContext,
+            roles: &mut Vec<Vec<ProductBranch1133>>,
+            edges: &mut Vec<Edge>,
+            predicates: &mut Vec<(Origin, i64, Option<OrderComparison>)>,
+        ) -> Option<Vec<Origin>> {
+            match expression {
+                RelExpr::Scan(_) | RelExpr::Union { .. } => {
+                    let branches = leaf(expression, context)?;
+                    let width = branches.first()?.columns.len();
+                    let alias = roles.len();
+                    roles.push(branches);
+                    Some((0..width).map(|column| (alias, column)).collect())
+                }
+                RelExpr::Project { input, columns } => {
+                    let origins = walk(input, context, roles, edges, predicates)?;
+                    columns
+                        .iter()
+                        .map(|column| origins.get(*column).copied())
+                        .collect()
+                }
+                RelExpr::JoinEq {
+                    left,
+                    right,
+                    left_column,
+                    right_column,
+                    equivalence,
+                } => {
+                    if !exact(context, *equivalence) {
+                        return None;
+                    }
+                    let mut left = walk(left, context, roles, edges, predicates)?;
+                    let right = walk(right, context, roles, edges, predicates)?;
+                    let l = *left.get(*left_column)?;
+                    let r = *right.get(*right_column)?;
+                    check_role(context, roles, l)?;
+                    check_role(context, roles, r)?;
+                    edges.push((l, r));
+                    left.extend(right);
+                    Some(left)
+                }
+                RelExpr::FilterEqColumns {
+                    input,
+                    left_column,
+                    right_column,
+                    equivalence,
+                } => {
+                    if !exact(context, *equivalence) {
+                        return None;
+                    }
+                    let origins = walk(input, context, roles, edges, predicates)?;
+                    let l = *origins.get(*left_column)?;
+                    let r = *origins.get(*right_column)?;
+                    check_role(context, roles, l)?;
+                    check_role(context, roles, r)?;
+                    edges.push((l, r));
+                    Some(origins)
+                }
+                RelExpr::FilterEqConst {
+                    input,
+                    column,
+                    value: Value::I64(value),
+                    equivalence,
+                } => {
+                    if !exact(context, *equivalence) {
+                        return None;
+                    }
+                    let origins = walk(input, context, roles, edges, predicates)?;
+                    let origin = *origins.get(*column)?;
+                    check_role(context, roles, origin)?;
+                    predicates.push((origin, *value, None));
+                    Some(origins)
+                }
+                RelExpr::FilterOrderConst {
+                    input,
+                    column,
+                    value: Value::I64(value),
+                    ordering,
+                    comparison,
+                } => {
+                    if context.environment.module(*ordering)
+                        != Some(kernel_semantics::OrderingModule::I64Ascending.digest())
+                    {
+                        return None;
+                    }
+                    let origins = walk(input, context, roles, edges, predicates)?;
+                    let origin = *origins.get(*column)?;
+                    check_role(context, roles, origin)?;
+                    predicates.push((origin, *value, Some(*comparison)));
+                    Some(origins)
+                }
+                _ => None,
+            }
+        }
+        let mut roles = Vec::new();
+        let mut edges = Vec::new();
+        let mut predicates = Vec::new();
         let outputs = walk(expression, context, &mut roles, &mut edges, &mut predicates)?;
-        if roles.len() < 2 || outputs.is_empty() || edges.len()+1<roles.len() { return None; }
+        if roles.len() < 2 || outputs.is_empty() || edges.len() + 1 < roles.len() {
+            return None;
+        }
         let mut columns = vec![Vec::new(); roles.len()];
-        for &(l,r) in &edges {
-            for (role,column) in [l,r] { if !columns[role].contains(&column) { columns[role].push(column); } }
-        }
-        let keys=columns.iter().map(|c|c.first().copied()).collect::<Option<Vec<_>>>()?;
-        let mut aliases=Vec::new();
-        for (i,branches) in roles.iter().enumerate(){for branch in branches{aliases.push((branch.relation,*branch.columns.get(keys[i])?));}}
-        let has_union=roles.iter().any(|r|r.len()>1);
-        let branch_counts=if has_union{roles.iter().map(Vec::len).collect()}else{Vec::new()};
-        let multi = columns.iter().any(|c|c.len()>1) || edges.len()+1!=roles.len() || !predicates.is_empty();
-        let mut right_payload = false;
-        for &(alias,column) in &outputs {
-            check_role(context,&roles,(alias,column))?;
-            right_payload |= alias!=0 && column!=keys[alias];
-        }
-        let (left_output_columns,payload_projection) = if multi || right_payload || has_union {
-            let tree_edges = if multi { edges.iter().map(|&(l,r)| {
-                let remap = |(i,c):Origin| (i,columns[i].iter().position(|&x|x==c).expect("certified key column"));
-                (remap(l),remap(r))
-            }).collect() } else { Vec::new() };
-            let mut local = Vec::with_capacity(predicates.len());
-            for ((alias,column),value,comparison) in predicates {
-                let position=if let Some(p)=columns[alias].iter().position(|&x|x==column){p}else{columns[alias].push(column);columns[alias].len()-1};
-                local.push((alias,position,value,comparison));
+        for &(l, r) in &edges {
+            for (role, column) in [l, r] {
+                if !columns[role].contains(&column) {
+                    columns[role].push(column);
+                }
             }
-            let mut output=Vec::with_capacity(outputs.len());
-            for &(alias,column) in &outputs {
-                let position=if let Some(p)=columns[alias].iter().position(|&c|c==column){p}else{columns[alias].push(column);columns[alias].len()-1};
-                output.push((alias,position));
+        }
+        let keys = columns
+            .iter()
+            .map(|c| c.first().copied())
+            .collect::<Option<Vec<_>>>()?;
+        let mut aliases = Vec::new();
+        for (i, branches) in roles.iter().enumerate() {
+            for branch in branches {
+                aliases.push((branch.relation, *branch.columns.get(keys[i])?));
             }
-            (Vec::new(),Some(PayloadProductProjection1130{columns,output,tree_edges,predicates:local,branch_counts,structural:None}))
+        }
+        let has_union = roles.iter().any(|r| r.len() > 1);
+        let branch_counts = if has_union {
+            roles.iter().map(Vec::len).collect()
         } else {
-            (outputs.iter().map(|&(alias,column)|if keys[alias]==column{keys[0]}else{column}).collect(),None)
+            Vec::new()
         };
-        Some(KeyProductPlan1127 { aliases, role_sources:roles, output_width:outputs.len(), left_output_columns, payload_projection })
+        let multi = columns.iter().any(|c| c.len() > 1)
+            || edges.len() + 1 != roles.len()
+            || !predicates.is_empty();
+        let mut right_payload = false;
+        for &(alias, column) in &outputs {
+            check_role(context, &roles, (alias, column))?;
+            right_payload |= alias != 0 && column != keys[alias];
+        }
+        let (left_output_columns, payload_projection) = if multi || right_payload || has_union {
+            let tree_edges = if multi {
+                edges
+                    .iter()
+                    .map(|&(l, r)| {
+                        let remap = |(i, c): Origin| {
+                            (
+                                i,
+                                columns[i]
+                                    .iter()
+                                    .position(|&x| x == c)
+                                    .expect("certified key column"),
+                            )
+                        };
+                        (remap(l), remap(r))
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            let mut local = Vec::with_capacity(predicates.len());
+            for ((alias, column), value, comparison) in predicates {
+                let position = if let Some(p) = columns[alias].iter().position(|&x| x == column) {
+                    p
+                } else {
+                    columns[alias].push(column);
+                    columns[alias].len() - 1
+                };
+                local.push((alias, position, value, comparison));
+            }
+            let mut output = Vec::with_capacity(outputs.len());
+            for &(alias, column) in &outputs {
+                let position = if let Some(p) = columns[alias].iter().position(|&c| c == column) {
+                    p
+                } else {
+                    columns[alias].push(column);
+                    columns[alias].len() - 1
+                };
+                output.push((alias, position));
+            }
+            (
+                Vec::new(),
+                Some(PayloadProductProjection1130 {
+                    columns,
+                    output,
+                    tree_edges,
+                    predicates: local,
+                    branch_counts,
+                    structural: None,
+                }),
+            )
+        } else {
+            (
+                outputs
+                    .iter()
+                    .map(|&(alias, column)| {
+                        if keys[alias] == column {
+                            keys[0]
+                        } else {
+                            column
+                        }
+                    })
+                    .collect(),
+                None,
+            )
+        };
+        Some(KeyProductPlan1127 {
+            aliases,
+            role_sources: roles,
+            output_width: outputs.len(),
+            left_output_columns,
+            payload_projection,
+        })
     }
 
-    pub fn certifies_key_product1127(&self, expression: &RelExpr,
-        context: &kernel_schema::SemanticContext) -> bool {
+    pub fn certifies_key_product1127(
+        &self,
+        expression: &RelExpr,
+        context: &kernel_schema::SemanticContext,
+    ) -> bool {
         matches!(&self.producer, WorkloadSelectedObservationProducer::KeyProduct1127(retained) if retained == expression)
             && Self::key_product_plan1127(expression, context).is_some()
     }
 
     /// Only the physical causal owner can advance the publication frontier.
-    pub fn advance_physical_owner1173(&mut self, expression: &RelExpr,
-        source: kernel_types::RevisionId, target: kernel_types::RevisionId,
-        context: &kernel_schema::SemanticContext) -> Result<(), RelQueryError> {
-        if !(self.certifies_key_product1127(expression, context) || self.certifies_native_set1173(expression, context))
-            || self.semantic_revision != context.revision() || self.bound_revision != Some(source) || source >= target {
+    pub fn advance_physical_owner1173(
+        &mut self,
+        expression: &RelExpr,
+        source: kernel_types::RevisionId,
+        target: kernel_types::RevisionId,
+        context: &kernel_schema::SemanticContext,
+    ) -> Result<(), RelQueryError> {
+        if !(self.certifies_key_product1127(expression, context)
+            || self.certifies_native_set1173(expression, context))
+            || self.semantic_revision != context.revision()
+            || self.bound_revision != Some(source)
+            || source >= target
+        {
             return Err(RelQueryError::RevisionBindingMismatch);
         }
         self.bound_revision = Some(target);
@@ -818,7 +1221,9 @@ impl WorkloadSelectedObservationPlan {
         // same-relation case) has a strictly narrower Γ sufficient statistic than a Factor
         // owner. Compile that retained coordinate before consulting Factor ownership so this
         // capability can never regress into a universal Factor lowering.
-        if let Some(gamma) = GammaBinaryCountProducer::build(expression, gamma_source, context, registry)? {
+        if let Some(gamma) =
+            GammaBinaryCountProducer::build(expression, gamma_source, context, registry)?
+        {
             return Ok(Some(Self {
                 result_type: gamma.result_type.clone(),
                 producer: WorkloadSelectedObservationProducer::SharedGamma(gamma),
@@ -844,10 +1249,17 @@ impl WorkloadSelectedObservationPlan {
             return Ok(None);
         }
         let result_type = expression.typecheck(context, registry)?;
-        let bridge = forest.selected_single_factor1120().ok_or(RelQueryError::InconsistentIncrementalDelta)?;
-        if bridge.is_canonical_set1121() { bridge.validate_canonical_root1121()?; }
+        let bridge = forest
+            .selected_single_factor1120()
+            .ok_or(RelQueryError::InconsistentIncrementalDelta)?;
+        if bridge.is_canonical_set1121() {
+            bridge.validate_canonical_root1121()?;
+        }
         Ok(Some(Self {
-            producer: WorkloadSelectedObservationProducer::Factor(Box::new(bridge), Arc::new(expression.clone())),
+            producer: WorkloadSelectedObservationProducer::Factor(
+                Box::new(bridge),
+                Arc::new(expression.clone()),
+            ),
             result_type,
             semantic_revision: context.revision(),
             bound_revision: None,
@@ -919,7 +1331,12 @@ impl WorkloadSelectedObservationPlan {
                         RelExpr::Project { input, columns } => {
                             let source_width = input.typecheck(context, registry)?.columns.len();
                             let is_bijective = columns.len() == source_width
-                                && columns.iter().copied().collect::<std::collections::BTreeSet<_>>().len() == source_width
+                                && columns
+                                    .iter()
+                                    .copied()
+                                    .collect::<std::collections::BTreeSet<_>>()
+                                    .len()
+                                    == source_width
                                 && columns.iter().all(|column| *column < source_width);
                             Ok(is_bijective && source_append_law(input, context, registry)?)
                         }
@@ -929,9 +1346,12 @@ impl WorkloadSelectedObservationPlan {
                 source_append_law(expression, context, registry)
             }
             WorkloadSelectedObservationProducer::KeyProduct1127(_) => Ok(false),
-            WorkloadSelectedObservationProducer::NativeSet1173(_) => Ok(self.certifies_native_set1173(expression, context)),
-            WorkloadSelectedObservationProducer::Factor(bridge, retained) => Ok(
-                retained.as_ref() == expression && bridge.is_canonical_set1121()),
+            WorkloadSelectedObservationProducer::NativeSet1173(_) => {
+                Ok(self.certifies_native_set1173(expression, context))
+            }
+            WorkloadSelectedObservationProducer::Factor(bridge, retained) => {
+                Ok(retained.as_ref() == expression && bridge.is_canonical_set1121())
+            }
             WorkloadSelectedObservationProducer::SharedGamma(_)
             | WorkloadSelectedObservationProducer::Blocker(_) => Ok(matches!(
                 expression,
@@ -944,68 +1364,172 @@ impl WorkloadSelectedObservationPlan {
         }
     }
 
-    pub fn certifies_lazy_bag1123(&self, expression: &RelExpr, context: &kernel_schema::SemanticContext) -> bool {
-        if self.certifies_key_product1127(expression, context) { return true; }
+    pub fn certifies_lazy_bag1123(
+        &self,
+        expression: &RelExpr,
+        context: &kernel_schema::SemanticContext,
+    ) -> bool {
+        if self.certifies_key_product1127(expression, context) {
+            return true;
+        }
         let selected = match (&self.producer, expression) {
-            (WorkloadSelectedObservationProducer::Blocker(blocker), RelExpr::AntiJoin { .. } | RelExpr::Difference { .. }) => blocker.expression.as_ref() == expression,
-            (WorkloadSelectedObservationProducer::Linear(retained), RelExpr::Union { .. }) => retained == expression,
+            (
+                WorkloadSelectedObservationProducer::Blocker(blocker),
+                RelExpr::AntiJoin { .. } | RelExpr::Difference { .. },
+            ) => blocker.expression.as_ref() == expression,
+            (WorkloadSelectedObservationProducer::Linear(retained), RelExpr::Union { .. }) => {
+                retained == expression
+            }
             _ => false,
         };
         selected && Self::certifies_lazy_bag_shape1123(expression, context)
     }
 
-    pub fn certifies_lazy_bag_shape1123(expression: &RelExpr, context: &kernel_schema::SemanticContext) -> bool {
+    pub fn certifies_lazy_bag_shape1123(
+        expression: &RelExpr,
+        context: &kernel_schema::SemanticContext,
+    ) -> bool {
         let (left, right) = match expression {
-            RelExpr::AntiJoin { left, right, .. } | RelExpr::Difference { left, right } | RelExpr::Union { left, right } => (left, right),
+            RelExpr::AntiJoin { left, right, .. }
+            | RelExpr::Difference { left, right }
+            | RelExpr::Union { left, right } => (left, right),
             _ => return false,
         };
-        let (RelExpr::Scan(left), RelExpr::Scan(right)) = (left.as_ref(), right.as_ref()) else { return false; };
-        let (Some(l), Some(r)) = (context.schema.relation(*left), context.schema.relation(*right)) else { return false; };
-        let (kernel_schema::RelationSemantics::Bag { column_equivalences: le }, kernel_schema::RelationSemantics::Bag { column_equivalences: re }) = (&l.semantics, &r.semantics) else { return false; };
-        if !l.columns.iter().chain(&r.columns).all(|ty| *ty == kernel_schema::TypeExpr::Scalar(kernel_schema::ScalarType::I64))
-            || !le.iter().chain(re).all(|eq| context.environment.module(*eq) == Some(kernel_semantics::EquivalenceModule::I64Exact.digest())) { return false; }
+        let (RelExpr::Scan(left), RelExpr::Scan(right)) = (left.as_ref(), right.as_ref()) else {
+            return false;
+        };
+        let (Some(l), Some(r)) = (
+            context.schema.relation(*left),
+            context.schema.relation(*right),
+        ) else {
+            return false;
+        };
+        let (
+            kernel_schema::RelationSemantics::Bag {
+                column_equivalences: le,
+            },
+            kernel_schema::RelationSemantics::Bag {
+                column_equivalences: re,
+            },
+        ) = (&l.semantics, &r.semantics)
+        else {
+            return false;
+        };
+        if !l
+            .columns
+            .iter()
+            .chain(&r.columns)
+            .all(|ty| *ty == kernel_schema::TypeExpr::Scalar(kernel_schema::ScalarType::I64))
+            || !le.iter().chain(re).all(|eq| {
+                context.environment.module(*eq)
+                    == Some(kernel_semantics::EquivalenceModule::I64Exact.digest())
+            })
+        {
+            return false;
+        }
         match expression {
-            RelExpr::AntiJoin { left_column, right_column, equivalence, .. } => *right_column == 0 && r.columns.len() == 1 && le.get(*left_column) == Some(equivalence) && re.first() == Some(equivalence),
-            RelExpr::Difference { .. } | RelExpr::Union { .. } => l.columns == r.columns && le == re,
+            RelExpr::AntiJoin {
+                left_column,
+                right_column,
+                equivalence,
+                ..
+            } => {
+                *right_column == 0
+                    && r.columns.len() == 1
+                    && le.get(*left_column) == Some(equivalence)
+                    && re.first() == Some(equivalence)
+            }
+            RelExpr::Difference { .. } | RelExpr::Union { .. } => {
+                l.columns == r.columns && le == re
+            }
             _ => false,
         }
     }
 
     fn matches_migration_producer1119(&self, expression: &RelExpr) -> bool {
         match &self.producer {
-            WorkloadSelectedObservationProducer::Linear(retained) | WorkloadSelectedObservationProducer::KeyProduct1127(retained) | WorkloadSelectedObservationProducer::NativeSet1173(retained) => retained == expression,
-            WorkloadSelectedObservationProducer::SharedGamma(gamma) => {
-                GammaCountLaw1120::bind(expression).is_some_and(|(law, equivalence, coordinates)| {
-                    law == gamma.law && equivalence == gamma.equivalence
-                        && coordinates.into_iter().zip(&gamma.bindings).all(|((relation,column), binding)|
-                            relation == binding.relation && column == binding.column)
-                })
+            WorkloadSelectedObservationProducer::Linear(retained)
+            | WorkloadSelectedObservationProducer::KeyProduct1127(retained)
+            | WorkloadSelectedObservationProducer::NativeSet1173(retained) => {
+                retained == expression
             }
+            WorkloadSelectedObservationProducer::SharedGamma(gamma) => GammaCountLaw1120::bind(
+                expression,
+            )
+            .is_some_and(|(law, equivalence, coordinates)| {
+                law == gamma.law
+                    && equivalence == gamma.equivalence
+                    && coordinates.into_iter().zip(&gamma.bindings).all(
+                        |((relation, column), binding)| {
+                            relation == binding.relation && column == binding.column
+                        },
+                    )
+            }),
             WorkloadSelectedObservationProducer::Factor(bridge, retained) => {
                 retained.as_ref() == expression && bridge.is_canonical_set1121()
             }
-            WorkloadSelectedObservationProducer::Blocker(blocker) => blocker.expression.as_ref() == expression,
+            WorkloadSelectedObservationProducer::Blocker(blocker) => {
+                blocker.expression.as_ref() == expression
+            }
         }
     }
 
     /// An initially rebuilt target producer must be closed under exact target
     /// B1 deltas. This is a static capability check, not a bootstrap scan.
-    pub fn certifies_migration_derivative1119(&self, expression: &RelExpr,
-        target: &kernel_schema::SemanticContext, registry: &kernel_semantics::SemanticRegistry,
+    pub fn certifies_migration_derivative1119(
+        &self,
+        expression: &RelExpr,
+        target: &kernel_schema::SemanticContext,
+        registry: &kernel_semantics::SemanticRegistry,
     ) -> Result<bool, RelQueryError> {
-        if !self.matches_migration_producer1119(expression) { return Ok(false); }
+        if !self.matches_migration_producer1119(expression) {
+            return Ok(false);
+        }
         expression.typecheck(target, registry)?;
-        if self.certifies_lazy_bag1123(expression, target) { return Ok(true); }
-        if matches!(&self.producer, WorkloadSelectedObservationProducer::Blocker(_)) { return Ok(false); }
-        if matches!(&self.producer, WorkloadSelectedObservationProducer::Linear(_))
-            && !linear_expression_supported(expression, target, registry)? { return Ok(false); }
-        if matches!(&self.producer, WorkloadSelectedObservationProducer::Factor(..)) {
-            let Some(program) = FactorProgram::compile(expression, target, registry) else { return Ok(false); };
-            let Some(witness) = program.plan_decomposition() else { return Ok(false); };
-            if program.check_certificate(expression, &witness, target, registry).is_none() { return Ok(false); }
+        if self.certifies_lazy_bag1123(expression, target) {
+            return Ok(true);
+        }
+        if matches!(
+            &self.producer,
+            WorkloadSelectedObservationProducer::Blocker(_)
+        ) {
+            return Ok(false);
+        }
+        if matches!(
+            &self.producer,
+            WorkloadSelectedObservationProducer::Linear(_)
+        ) && !linear_expression_supported(expression, target, registry)?
+        {
+            return Ok(false);
+        }
+        if matches!(
+            &self.producer,
+            WorkloadSelectedObservationProducer::Factor(..)
+        ) {
+            let Some(program) = FactorProgram::compile(expression, target, registry) else {
+                return Ok(false);
+            };
+            let Some(witness) = program.plan_decomposition() else {
+                return Ok(false);
+            };
+            if program
+                .check_certificate(expression, &witness, target, registry)
+                .is_none()
+            {
+                return Ok(false);
+            }
             for variable in program.observable.boundary() {
-                let Some(binding) = program.variables.iter().find(|binding| binding.id == *variable) else { return Ok(false); };
-                if !registry.resolve_primitive_equivalence(target, binding.equivalence)?.is_some_and(|section| section.has_canonical_section()) {
+                let Some(binding) = program
+                    .variables
+                    .iter()
+                    .find(|binding| binding.id == *variable)
+                else {
+                    return Ok(false);
+                };
+                if !registry
+                    .resolve_primitive_equivalence(target, binding.equivalence)?
+                    .is_some_and(|section| section.has_canonical_section())
+                {
                     return Ok(false);
                 }
             }
@@ -1016,13 +1540,24 @@ impl WorkloadSelectedObservationPlan {
     /// Consume the cloned, already target-schema-bound plan and the exact B1
     /// row stream. The caller pins the same semantic authority and dependencies.
     /// No fictitious Carrier birth or output delta materialization is needed.
-    pub fn advance_migration_rows1119(mut self, expression: &RelExpr,
-        source_revision: kernel_types::RevisionId, target_revision: kernel_types::RevisionId,
-        context: &kernel_schema::SemanticContext, registry: &kernel_semantics::SemanticRegistry,
-        visit: impl FnOnce(&mut dyn FnMut(SemanticId, bool, &[kernel_model::Value]) -> Result<(), RelQueryError>) -> Result<(), RelQueryError>,
+    pub fn advance_migration_rows1119(
+        mut self,
+        expression: &RelExpr,
+        source_revision: kernel_types::RevisionId,
+        target_revision: kernel_types::RevisionId,
+        context: &kernel_schema::SemanticContext,
+        registry: &kernel_semantics::SemanticRegistry,
+        visit: impl FnOnce(
+            &mut dyn FnMut(SemanticId, bool, &[kernel_model::Value]) -> Result<(), RelQueryError>,
+        ) -> Result<(), RelQueryError>,
     ) -> Result<Option<Self>, RelQueryError> {
-        if self.semantic_revision != context.revision() || self.bound_revision != Some(source_revision)
-            || source_revision >= target_revision || !self.matches_migration_producer1119(expression) { return Ok(None); }
+        if self.semantic_revision != context.revision()
+            || self.bound_revision != Some(source_revision)
+            || source_revision >= target_revision
+            || !self.matches_migration_producer1119(expression)
+        {
+            return Ok(None);
+        }
         let blocker_eligible = self.certifies_lazy_bag1123(expression, context);
         match &mut self.producer {
             WorkloadSelectedObservationProducer::SharedGamma(gamma) => {
@@ -1032,9 +1567,13 @@ impl WorkloadSelectedObservationPlan {
             WorkloadSelectedObservationProducer::Factor(bridge, _) => {
                 bridge.apply_signed_rows1120(context, registry, visit)?;
             }
-            WorkloadSelectedObservationProducer::Linear(_) | WorkloadSelectedObservationProducer::KeyProduct1127(_) | WorkloadSelectedObservationProducer::NativeSet1173(_) => {}
+            WorkloadSelectedObservationProducer::Linear(_)
+            | WorkloadSelectedObservationProducer::KeyProduct1127(_)
+            | WorkloadSelectedObservationProducer::NativeSet1173(_) => {}
             WorkloadSelectedObservationProducer::Blocker(blocker) => {
-                if !blocker_eligible { return Ok(None); }
+                if !blocker_eligible {
+                    return Ok(None);
+                }
                 let planned = blocker.plan_signed_rows1122(context, registry, false, visit)?;
                 blocker.state.commit_patch(planned.patch);
             }
@@ -1045,25 +1584,46 @@ impl WorkloadSelectedObservationPlan {
 
     /// Only producers whose retained state is independent of the schema binding.
     /// The runtime must also certify unchanged source payloads and dependency frontier.
-    pub fn rebind_passthrough_schema1118(&self, expression: &RelExpr,
-        source: &kernel_schema::SemanticContext, target: &kernel_schema::SemanticContext,
-        registry: &kernel_semantics::SemanticRegistry, target_revision: kernel_types::RevisionId,
+    pub fn rebind_passthrough_schema1118(
+        &self,
+        expression: &RelExpr,
+        source: &kernel_schema::SemanticContext,
+        target: &kernel_schema::SemanticContext,
+        registry: &kernel_semantics::SemanticRegistry,
+        target_revision: kernel_types::RevisionId,
     ) -> Result<Option<Self>, RelQueryError> {
         if self.semantic_revision != source.revision()
-            || !self.bound_revision.is_some_and(|revision| revision < target_revision)
+            || !self
+                .bound_revision
+                .is_some_and(|revision| revision < target_revision)
             || !source.schema.migration_base_equivalent(&target.schema)
-            || !source.environment.definitionally_equivalent(&target.environment)
-            || !expression.scan_relations().into_iter().all(|id| source.schema.relation(id) == target.schema.relation(id))
+            || !source
+                .environment
+                .definitionally_equivalent(&target.environment)
+            || !expression
+                .scan_relations()
+                .into_iter()
+                .all(|id| source.schema.relation(id) == target.schema.relation(id))
             || (!self.certifies_deferred_output_order413(expression, target, registry)?
-                && !(self.certifies_lazy_bag1123(expression, source) && self.certifies_lazy_bag1123(expression, target)))
-            || expression.typecheck(target, registry)? != self.result_type {
+                && !(self.certifies_lazy_bag1123(expression, source)
+                    && self.certifies_lazy_bag1123(expression, target)))
+            || expression.typecheck(target, registry)? != self.result_type
+        {
             return Ok(None);
         }
-        if !self.matches_migration_producer1119(expression) { return Ok(None); }
+        if !self.matches_migration_producer1119(expression) {
+            return Ok(None);
+        }
         let mut successor = self.clone();
         if let WorkloadSelectedObservationProducer::Blocker(blocker) = &mut successor.producer {
-            if !self.certifies_lazy_bag1123(expression, source) || !self.certifies_lazy_bag1123(expression, target) { return Ok(None); }
-            blocker.state.rebind_exact_passthrough1124(source, target, registry)?;
+            if !self.certifies_lazy_bag1123(expression, source)
+                || !self.certifies_lazy_bag1123(expression, target)
+            {
+                return Ok(None);
+            }
+            blocker
+                .state
+                .rebind_exact_passthrough1124(source, target, registry)?;
         }
         successor.semantic_revision = target.revision();
         successor.bound_revision = Some(target_revision);
@@ -1071,30 +1631,64 @@ impl WorkloadSelectedObservationPlan {
     }
 
     /// Read the retained exact global join count without enumerating its join.
-    pub fn retained_count_output1118(&self, context: &kernel_schema::SemanticContext) -> Result<Option<RelationValue>, RelQueryError> {
-        if self.semantic_revision != context.revision() { return Err(RelQueryError::SemanticRevisionMismatch); }
-        if let WorkloadSelectedObservationProducer::Factor(bridge, _) = &self.producer {
-            return if bridge.is_global_count1120() { bridge.output_value().map(Some) } else { Ok(None) };
+    pub fn retained_count_output1118(
+        &self,
+        context: &kernel_schema::SemanticContext,
+    ) -> Result<Option<RelationValue>, RelQueryError> {
+        if self.semantic_revision != context.revision() {
+            return Err(RelQueryError::SemanticRevisionMismatch);
         }
-        let WorkloadSelectedObservationProducer::SharedGamma(gamma) = &self.producer else { return Ok(None); };
+        if let WorkloadSelectedObservationProducer::Factor(bridge, _) = &self.producer {
+            return if bridge.is_global_count1120() {
+                bridge.output_value().map(Some)
+            } else {
+                Ok(None)
+            };
+        }
+        let WorkloadSelectedObservationProducer::SharedGamma(gamma) = &self.producer else {
+            return Ok(None);
+        };
         let rows = vec![GammaBinaryCountProducer::count_row(&gamma.total)?];
         Ok(Some(match &self.result_type.semantics {
             kernel_schema::RelationSemantics::Bag { .. } => RelationValue::Bag(rows),
-            kernel_schema::RelationSemantics::Set { column_equivalences } => RelationValue::Set { rows, column_equivalences: column_equivalences.clone() },
+            kernel_schema::RelationSemantics::Set {
+                column_equivalences,
+            } => RelationValue::Set {
+                rows,
+                column_equivalences: column_equivalences.clone(),
+            },
         }))
     }
 
-    pub fn retained_factor_set_output1121(&self, context: &kernel_schema::SemanticContext) -> Result<Option<RelationValue>, RelQueryError> {
-        if self.semantic_revision != context.revision() { return Err(RelQueryError::SemanticRevisionMismatch); }
-        let WorkloadSelectedObservationProducer::Factor(bridge, _) = &self.producer else { return Ok(None); };
-        if bridge.is_global_count1120() || !bridge.is_canonical_set1121() { return Ok(None); }
+    pub fn retained_factor_set_output1121(
+        &self,
+        context: &kernel_schema::SemanticContext,
+    ) -> Result<Option<RelationValue>, RelQueryError> {
+        if self.semantic_revision != context.revision() {
+            return Err(RelQueryError::SemanticRevisionMismatch);
+        }
+        let WorkloadSelectedObservationProducer::Factor(bridge, _) = &self.producer else {
+            return Ok(None);
+        };
+        if bridge.is_global_count1120() || !bridge.is_canonical_set1121() {
+            return Ok(None);
+        }
         bridge.output_value().map(Some)
     }
 
-    pub fn retained_factor_set_digest1121(&self, context: &kernel_schema::SemanticContext) -> Result<Option<[u8; 32]>, RelQueryError> {
-        if self.semantic_revision != context.revision() { return Err(RelQueryError::SemanticRevisionMismatch); }
-        let WorkloadSelectedObservationProducer::Factor(bridge, _) = &self.producer else { return Ok(None); };
-        if bridge.is_global_count1120() || !bridge.is_canonical_set1121() { return Ok(None); }
+    pub fn retained_factor_set_digest1121(
+        &self,
+        context: &kernel_schema::SemanticContext,
+    ) -> Result<Option<[u8; 32]>, RelQueryError> {
+        if self.semantic_revision != context.revision() {
+            return Err(RelQueryError::SemanticRevisionMismatch);
+        }
+        let WorkloadSelectedObservationProducer::Factor(bridge, _) = &self.producer else {
+            return Ok(None);
+        };
+        if bridge.is_global_count1120() || !bridge.is_canonical_set1121() {
+            return Ok(None);
+        }
         bridge.canonical_set_digest1121().map(Some)
     }
 
@@ -1117,12 +1711,21 @@ impl WorkloadSelectedObservationPlan {
         context: &kernel_schema::SemanticContext,
         registry: &kernel_semantics::SemanticRegistry,
     ) -> Result<Option<ExactDelta<Row>>, RelQueryError> {
-        let WorkloadSelectedObservationProducer::Blocker(blocker) = &mut self.producer else { return Ok(None); };
-        if context.revision() != self.semantic_revision { return Err(RelQueryError::SemanticRevisionMismatch); }
-        if self.bound_revision.is_some_and(|revision| revision != commit.source_revision()) {
+        let WorkloadSelectedObservationProducer::Blocker(blocker) = &mut self.producer else {
+            return Ok(None);
+        };
+        if context.revision() != self.semantic_revision {
+            return Err(RelQueryError::SemanticRevisionMismatch);
+        }
+        if self
+            .bound_revision
+            .is_some_and(|revision| revision != commit.source_revision())
+        {
             return Err(RelQueryError::RevisionBindingMismatch);
         }
-        let planned = blocker.plan_signed_rows1122(context, registry, true, |visit| visit_carrier_signed_rows1120(commit, visit))?;
+        let planned = blocker.plan_signed_rows1122(context, registry, true, |visit| {
+            visit_carrier_signed_rows1120(commit, visit)
+        })?;
         blocker.state.commit_patch(planned.patch);
         self.bound_revision = Some(commit.target_revision());
         Ok(Some(planned.effect))
@@ -1207,7 +1810,11 @@ impl WorkloadSelectedObservationPlan {
                 result_type: delta.result_type,
             });
         }
-        if matches!(&self.producer, WorkloadSelectedObservationProducer::KeyProduct1127(_) | WorkloadSelectedObservationProducer::NativeSet1173(_)) {
+        if matches!(
+            &self.producer,
+            WorkloadSelectedObservationProducer::KeyProduct1127(_)
+                | WorkloadSelectedObservationProducer::NativeSet1173(_)
+        ) {
             return Err(RelQueryError::InconsistentIncrementalDelta);
         }
         let WorkloadSelectedObservationProducer::Linear(expression) = &self.producer else {
@@ -1705,11 +2312,13 @@ mod tests {
         let anti = RelExpr::AntiJoin {
             left: Box::new(RelExpr::Scan(a)),
             right: Box::new(RelExpr::Scan(b)),
-            left_column: 0, right_column: 0,
+            left_column: 0,
+            right_column: 0,
             equivalence: SemanticId::new(41_403),
         };
         let projected = RelExpr::Project {
-            input: Box::new(RelExpr::Scan(a)), columns: vec![0],
+            input: Box::new(RelExpr::Scan(a)),
+            columns: vec![0],
         };
         assert_eq!(union.causal_identity_sources414(), Some(vec![a, b]));
         assert_eq!(repeated.causal_identity_sources414(), Some(vec![a, a]));
@@ -1746,25 +2355,38 @@ mod tests {
                 old: old_carrier,
             }],
         );
-        let mut plan = WorkloadSelectedObservationPlan::compile_linear(
-            &query, &context, &registry,
-        ).unwrap().unwrap();
-        assert!(!plan.certifies_deferred_output_order413(
-            &query, &context, &registry,
-        ).unwrap());
-        let delta = plan.observe(&commit, &context, &registry).unwrap()
-            .into_relation_delta().unwrap();
-        let chronological = delta.apply_to_value(old_output, &context, &registry).unwrap();
+        let mut plan = WorkloadSelectedObservationPlan::compile_linear(&query, &context, &registry)
+            .unwrap()
+            .unwrap();
+        assert!(
+            !plan
+                .certifies_deferred_output_order413(&query, &context, &registry,)
+                .unwrap()
+        );
+        let delta = plan
+            .observe(&commit, &context, &registry)
+            .unwrap()
+            .into_relation_delta()
+            .unwrap();
+        let chronological = delta
+            .apply_to_value(old_output, &context, &registry)
+            .unwrap();
         model.relations.insert(relation, old_rows[..2].to_vec());
         let recomputed = query.evaluate(&model, &context, &registry).unwrap();
-        assert_eq!(chronological.rows(), &[
-            vec![Value::Text("Beta".into())],
-            vec![Value::Text("Alpha".into())],
-        ]);
-        assert_eq!(recomputed.rows(), &[
-            vec![Value::Text("Alpha".into())],
-            vec![Value::Text("Beta".into())],
-        ]);
+        assert_eq!(
+            chronological.rows(),
+            &[
+                vec![Value::Text("Beta".into())],
+                vec![Value::Text("Alpha".into())],
+            ]
+        );
+        assert_eq!(
+            recomputed.rows(),
+            &[
+                vec![Value::Text("Alpha".into())],
+                vec![Value::Text("Beta".into())],
+            ]
+        );
         assert_ne!(chronological, recomputed);
     }
 
@@ -1775,23 +2397,28 @@ mod tests {
             input: Box::new(RelExpr::Scan(left)),
             columns: vec![0],
         };
-        let plan = WorkloadSelectedObservationPlan::compile_linear(
-            &projection, &context, &registry,
-        ).unwrap().unwrap();
-        assert!(!plan.certifies_deferred_output_order413(
-            &projection, &context, &registry,
-        ).unwrap());
+        let plan =
+            WorkloadSelectedObservationPlan::compile_linear(&projection, &context, &registry)
+                .unwrap()
+                .unwrap();
+        assert!(
+            !plan
+                .certifies_deferred_output_order413(&projection, &context, &registry,)
+                .unwrap()
+        );
 
         let permutation = RelExpr::Project {
             input: Box::new(RelExpr::Scan(left)),
             columns: vec![1, 0],
         };
-        let plan = WorkloadSelectedObservationPlan::compile_linear(
-            &permutation, &context, &registry,
-        ).unwrap().unwrap();
-        assert!(plan.certifies_deferred_output_order413(
-            &permutation, &context, &registry,
-        ).unwrap());
+        let plan =
+            WorkloadSelectedObservationPlan::compile_linear(&permutation, &context, &registry)
+                .unwrap()
+                .unwrap();
+        assert!(
+            plan.certifies_deferred_output_order413(&permutation, &context, &registry,)
+                .unwrap()
+        );
 
         let filtered = RelExpr::FilterEqConst {
             input: Box::new(RelExpr::Scan(left)),
@@ -1799,23 +2426,26 @@ mod tests {
             value: Value::Text("alpha".into()),
             equivalence: text_eq,
         };
-        let plan = WorkloadSelectedObservationPlan::compile_linear(
-            &filtered, &context, &registry,
-        ).unwrap().unwrap();
-        assert!(plan.certifies_deferred_output_order413(
-            &filtered, &context, &registry,
-        ).unwrap());
+        let plan = WorkloadSelectedObservationPlan::compile_linear(&filtered, &context, &registry)
+            .unwrap()
+            .unwrap();
+        assert!(
+            plan.certifies_deferred_output_order413(&filtered, &context, &registry,)
+                .unwrap()
+        );
 
         let union = RelExpr::Union {
             left: Box::new(RelExpr::Scan(left)),
             right: Box::new(RelExpr::Scan(right)),
         };
-        let plan = WorkloadSelectedObservationPlan::compile_linear(
-            &union, &context, &registry,
-        ).unwrap().unwrap();
-        assert!(!plan.certifies_deferred_output_order413(
-            &union, &context, &registry,
-        ).unwrap());
+        let plan = WorkloadSelectedObservationPlan::compile_linear(&union, &context, &registry)
+            .unwrap()
+            .unwrap();
+        assert!(
+            !plan
+                .certifies_deferred_output_order413(&union, &context, &registry,)
+                .unwrap()
+        );
     }
 
     #[test]
@@ -1930,7 +2560,9 @@ mod tests {
             }),
             group_columns: vec![],
             group_equivalences: vec![],
-            aggregate: crate::AggregateSpec::Count { result_equivalence: eq },
+            aggregate: crate::AggregateSpec::Count {
+                result_equivalence: eq,
+            },
         };
         struct Borrowed<'a> {
             model: &'a FiniteModel,
@@ -1985,7 +2617,10 @@ mod tests {
                     relations[0],
                     Arc::new(vec![Value::I64(0)]),
                     RevisionId::new(2),
-                    StableRowHandle { slot: 1, generation: 0 },
+                    StableRowHandle {
+                        slot: 1,
+                        generation: 0,
+                    },
                     Arc::from([]),
                 )),
             }],
@@ -1997,7 +2632,10 @@ mod tests {
         assert_eq!(old.removed[0].row().unwrap(), &vec![Value::I64(0)]);
         assert_eq!(old.inserted[0].row().unwrap(), &vec![Value::I64(1)]);
 
-        let broken = Borrowed { fail: true, ..physical };
+        let broken = Borrowed {
+            fail: true,
+            ..physical
+        };
         assert!(matches!(
             WorkloadSelectedObservationPlan::compile_workload_selected_from_source(
                 &query, &broken, &context, &registry,
@@ -2286,26 +2924,97 @@ mod tests {
     fn cont1118_retained_count_schema_rebind_without_join_materialization() {
         let (context, registry, eq, relations, mut model) = factor_fixture();
         let n = 4096;
-        for relation in relations { model.relations.insert(relation, vec![vec![Value::I64(0)]; n]); }
+        for relation in relations {
+            model
+                .relations
+                .insert(relation, vec![vec![Value::I64(0)]; n]);
+        }
         let query = RelExpr::Group {
-            input: Box::new(RelExpr::JoinEq { left: Box::new(RelExpr::Scan(relations[0])), right: Box::new(RelExpr::Scan(relations[1])),
-                left_column: 0, right_column: 0, equivalence: eq }), group_columns: vec![], group_equivalences: vec![],
-            aggregate: crate::AggregateSpec::Count { result_equivalence: eq },
+            input: Box::new(RelExpr::JoinEq {
+                left: Box::new(RelExpr::Scan(relations[0])),
+                right: Box::new(RelExpr::Scan(relations[1])),
+                left_column: 0,
+                right_column: 0,
+                equivalence: eq,
+            }),
+            group_columns: vec![],
+            group_equivalences: vec![],
+            aggregate: crate::AggregateSpec::Count {
+                result_equivalence: eq,
+            },
         };
-        let mut plan = WorkloadSelectedObservationPlan::compile_workload_selected(&query, &model, &context, &registry).unwrap().unwrap();
+        let mut plan = WorkloadSelectedObservationPlan::compile_workload_selected(
+            &query, &model, &context, &registry,
+        )
+        .unwrap()
+        .unwrap();
         plan.bind_revision(RevisionId::new(1)).unwrap();
-        assert_eq!(plan.retained_count_output1118(&context).unwrap().unwrap().rows(), &[vec![Value::I64((n*n) as i64)]]);
-        let mut target = context.clone(); target.schema.revision = kernel_types::SchemaRevisionId::new(99);
-        let mut rebound = plan.rebind_passthrough_schema1118(&query, &context, &target, &registry, RevisionId::new(2)).unwrap().unwrap();
+        assert_eq!(
+            plan.retained_count_output1118(&context)
+                .unwrap()
+                .unwrap()
+                .rows(),
+            &[vec![Value::I64((n * n) as i64)]]
+        );
+        let mut target = context.clone();
+        target.schema.revision = kernel_types::SchemaRevisionId::new(99);
+        let mut rebound = plan
+            .rebind_passthrough_schema1118(&query, &context, &target, &registry, RevisionId::new(2))
+            .unwrap()
+            .unwrap();
         let mut wrong = query.clone();
         if let RelExpr::Group { input, .. } = &mut wrong {
-            if let RelExpr::JoinEq { right, .. } = input.as_mut() { *right = Box::new(RelExpr::Scan(relations[0])); }
+            if let RelExpr::JoinEq { right, .. } = input.as_mut() {
+                *right = Box::new(RelExpr::Scan(relations[0]));
+            }
         }
-        assert!(plan.rebind_passthrough_schema1118(&wrong, &context, &target, &registry, RevisionId::new(2)).unwrap().is_none());
-        let added = Arc::new(Carrier::new_relation_occurrence(relations[1], Arc::new(vec![Value::I64(0)]), RevisionId::new(3), StableRowHandle { slot: n, generation: 0 }, Arc::from([])));
-        rebound.observe(&CarrierCommitEffect::new(RevisionId::new(2), RevisionId::new(3), vec![CarrierMutation::Create { new: added }]), &target, &registry).unwrap();
-        assert_eq!(rebound.retained_count_output1118(&target).unwrap().unwrap().rows(), &[vec![Value::I64((n*(n+1)) as i64)]]);
-        assert_eq!(plan.retained_count_output1118(&context).unwrap().unwrap().rows(), &[vec![Value::I64((n*n) as i64)]]);
+        assert!(
+            plan.rebind_passthrough_schema1118(
+                &wrong,
+                &context,
+                &target,
+                &registry,
+                RevisionId::new(2)
+            )
+            .unwrap()
+            .is_none()
+        );
+        let added = Arc::new(Carrier::new_relation_occurrence(
+            relations[1],
+            Arc::new(vec![Value::I64(0)]),
+            RevisionId::new(3),
+            StableRowHandle {
+                slot: n,
+                generation: 0,
+            },
+            Arc::from([]),
+        ));
+        rebound
+            .observe(
+                &CarrierCommitEffect::new(
+                    RevisionId::new(2),
+                    RevisionId::new(3),
+                    vec![CarrierMutation::Create { new: added }],
+                ),
+                &target,
+                &registry,
+            )
+            .unwrap();
+        assert_eq!(
+            rebound
+                .retained_count_output1118(&target)
+                .unwrap()
+                .unwrap()
+                .rows(),
+            &[vec![Value::I64((n * (n + 1)) as i64)]]
+        );
+        assert_eq!(
+            plan.retained_count_output1118(&context)
+                .unwrap()
+                .unwrap()
+                .rows(),
+            &[vec![Value::I64((n * n) as i64)]]
+        );
         assert!(rebound.retained_count_output1118(&context).is_err());
     }
 
@@ -2615,44 +3324,85 @@ mod tests {
         use kernel_schema::{RelationDef, RelationSemantics, ScalarType, TypeExpr};
         let (mut context, registry, eq, _, mut model) = factor_fixture();
         let relation = SemanticId::new(8_801_199);
-        context.schema.define_relation(RelationDef {
-            id: relation, columns: vec![TypeExpr::Scalar(ScalarType::I64); 2],
-            semantics: RelationSemantics::Bag { column_equivalences: vec![eq; 2] },
-        }).unwrap();
-        let row = |a,b| vec![Value::I64(a),Value::I64(b)];
+        context
+            .schema
+            .define_relation(RelationDef {
+                id: relation,
+                columns: vec![TypeExpr::Scalar(ScalarType::I64); 2],
+                semantics: RelationSemantics::Bag {
+                    column_equivalences: vec![eq; 2],
+                },
+            })
+            .unwrap();
+        let row = |a, b| vec![Value::I64(a), Value::I64(b)];
         let query = RelExpr::Group {
             input: Box::new(RelExpr::JoinEq {
-                left: Box::new(RelExpr::Scan(relation)), right: Box::new(RelExpr::Scan(relation)),
-                left_column: 0, right_column: 1, equivalence: eq,
-            }), group_columns: vec![], group_equivalences: vec![],
-            aggregate: crate::AggregateSpec::Count { result_equivalence: eq },
+                left: Box::new(RelExpr::Scan(relation)),
+                right: Box::new(RelExpr::Scan(relation)),
+                left_column: 0,
+                right_column: 1,
+                equivalence: eq,
+            }),
+            group_columns: vec![],
+            group_equivalences: vec![],
+            aggregate: crate::AggregateSpec::Count {
+                result_equivalence: eq,
+            },
         };
-        let mut rows = vec![row(1,2),row(2,1),row(2,2),row(3,1)];
+        let mut rows = vec![row(1, 2), row(2, 1), row(2, 2), row(3, 1)];
         model.relations.insert(relation, rows.clone());
-        let mut plan = WorkloadSelectedObservationPlan::compile_workload_selected(&query,&model,&context,&registry).unwrap().unwrap();
+        let mut plan = WorkloadSelectedObservationPlan::compile_workload_selected(
+            &query, &model, &context, &registry,
+        )
+        .unwrap()
+        .unwrap();
         let mut revision = RevisionId::new(1);
         plan.bind_revision(revision).unwrap();
-        assert!(plan.certifies_migration_derivative1119(&query,&context,&registry).unwrap());
+        assert!(
+            plan.certifies_migration_derivative1119(&query, &context, &registry)
+                .unwrap()
+        );
         for (removed, inserted) in [
-            (vec![row(1,2),row(2,2)],vec![row(1,1),row(3,2),row(3,3)]),
-            (vec![row(2,1),row(3,1),row(1,1)],vec![row(4,5),row(5,4),row(4,4)]),
-            (vec![row(3,2),row(3,3)],vec![row(4,4),row(5,5)]),
+            (
+                vec![row(1, 2), row(2, 2)],
+                vec![row(1, 1), row(3, 2), row(3, 3)],
+            ),
+            (
+                vec![row(2, 1), row(3, 1), row(1, 1)],
+                vec![row(4, 5), row(5, 4), row(4, 4)],
+            ),
+            (vec![row(3, 2), row(3, 3)], vec![row(4, 4), row(5, 5)]),
         ] {
             let prior = plan.clone();
-            let prior_value = query.evaluate(&model,&context,&registry).unwrap();
-            let next = RevisionId::new(revision.raw()+1);
-            plan = plan.advance_migration_rows1119(&query,revision,next,&context,&registry,|visit| {
-                for row in &removed { visit(relation,false,row)?; }
-                for row in &inserted { visit(relation,true,row)?; }
-                Ok(())
-            }).unwrap().unwrap();
-            for row in &removed { rows.remove(rows.iter().position(|r|r==row).unwrap()); }
+            let prior_value = query.evaluate(&model, &context, &registry).unwrap();
+            let next = RevisionId::new(revision.raw() + 1);
+            plan = plan
+                .advance_migration_rows1119(&query, revision, next, &context, &registry, |visit| {
+                    for row in &removed {
+                        visit(relation, false, row)?;
+                    }
+                    for row in &inserted {
+                        visit(relation, true, row)?;
+                    }
+                    Ok(())
+                })
+                .unwrap()
+                .unwrap();
+            for row in &removed {
+                rows.remove(rows.iter().position(|r| r == row).unwrap());
+            }
             rows.extend(inserted);
-            model.relations.insert(relation,rows.clone());
-            assert_eq!(plan.retained_count_output1118(&context).unwrap().unwrap(),query.evaluate(&model,&context,&registry).unwrap());
-            assert_eq!(prior.retained_count_output1118(&context).unwrap().unwrap(),prior_value);
-            assert_eq!(plan.bound_revision(),Some(next));
-            revision=next;
+            model.relations.insert(relation, rows.clone());
+            assert_eq!(
+                plan.retained_count_output1118(&context).unwrap().unwrap(),
+                query.evaluate(&model, &context, &registry).unwrap()
+            );
+            assert_eq!(
+                prior.retained_count_output1118(&context).unwrap().unwrap(),
+                prior_value
+            );
+            assert_eq!(plan.bound_revision(), Some(next));
+            revision = next;
         }
     }
 
@@ -2660,140 +3410,368 @@ mod tests {
     fn cont1120_antijoin_count_zero_crossing_native_mass() {
         let (context, registry, eq, relations, mut model) = factor_fixture();
         let query = RelExpr::Group {
-            input: Box::new(RelExpr::AntiJoin { left: Box::new(RelExpr::Scan(relations[0])), right: Box::new(RelExpr::Scan(relations[1])), left_column: 0, right_column: 0, equivalence: eq }),
-            group_columns: vec![], group_equivalences: vec![], aggregate: crate::AggregateSpec::Count { result_equivalence: eq },
+            input: Box::new(RelExpr::AntiJoin {
+                left: Box::new(RelExpr::Scan(relations[0])),
+                right: Box::new(RelExpr::Scan(relations[1])),
+                left_column: 0,
+                right_column: 0,
+                equivalence: eq,
+            }),
+            group_columns: vec![],
+            group_equivalences: vec![],
+            aggregate: crate::AggregateSpec::Count {
+                result_equivalence: eq,
+            },
         };
         let row = |v| vec![Value::I64(v)];
         let n = 4096_usize;
         model.relations.insert(relations[0], vec![row(7); n]);
         model.relations.insert(relations[1], vec![row(7)]);
-        let mut plan = WorkloadSelectedObservationPlan::compile_workload_selected(&query,&model,&context,&registry).unwrap().unwrap();
-        assert!(matches!(&plan.producer, WorkloadSelectedObservationProducer::SharedGamma(gamma) if gamma.law == GammaCountLaw1120::AntiJoin));
+        let mut plan = WorkloadSelectedObservationPlan::compile_workload_selected(
+            &query, &model, &context, &registry,
+        )
+        .unwrap()
+        .unwrap();
+        assert!(
+            matches!(&plan.producer, WorkloadSelectedObservationProducer::SharedGamma(gamma) if gamma.law == GammaCountLaw1120::AntiJoin)
+        );
         plan.bind_revision(RevisionId::new(1)).unwrap();
-        assert!(plan.certifies_migration_derivative1119(&query,&context,&registry).unwrap());
-        let mut revision=RevisionId::new(1);
-        for batch in [vec![(relations[1],false,7)], vec![(relations[1],true,7),(relations[0],true,8)],
-                      vec![(relations[0],false,7),(relations[1],false,7),(relations[1],true,8)],
-                      vec![(relations[1],true,7)]] {
+        assert!(
+            plan.certifies_migration_derivative1119(&query, &context, &registry)
+                .unwrap()
+        );
+        let mut revision = RevisionId::new(1);
+        for batch in [
+            vec![(relations[1], false, 7)],
+            vec![(relations[1], true, 7), (relations[0], true, 8)],
+            vec![
+                (relations[0], false, 7),
+                (relations[1], false, 7),
+                (relations[1], true, 8),
+            ],
+            vec![(relations[1], true, 7)],
+        ] {
             let old = plan.retained_count_output1118(&context).unwrap().unwrap();
-            let before = query.evaluate(&model,&context,&registry).unwrap();
-            assert_eq!(old,before);
-            let next=RevisionId::new(revision.raw()+1);
-            let prior=plan.clone();
-            plan=plan.advance_migration_rows1119(&query,revision,next,&context,&registry,|visit| {
-                for &(r,insert,v) in &batch {visit(r,insert,&row(v))?;}
-                Ok(())
-            }).unwrap().unwrap();
-            for (r,insert,v) in batch {
-                let rows=model.relations.get_mut(&r).unwrap();
-                if insert {rows.push(row(v));} else {rows.remove(rows.iter().position(|x|x==&row(v)).unwrap());}
+            let before = query.evaluate(&model, &context, &registry).unwrap();
+            assert_eq!(old, before);
+            let next = RevisionId::new(revision.raw() + 1);
+            let prior = plan.clone();
+            plan = plan
+                .advance_migration_rows1119(&query, revision, next, &context, &registry, |visit| {
+                    for &(r, insert, v) in &batch {
+                        visit(r, insert, &row(v))?;
+                    }
+                    Ok(())
+                })
+                .unwrap()
+                .unwrap();
+            for (r, insert, v) in batch {
+                let rows = model.relations.get_mut(&r).unwrap();
+                if insert {
+                    rows.push(row(v));
+                } else {
+                    rows.remove(rows.iter().position(|x| x == &row(v)).unwrap());
+                }
             }
-            assert_eq!(plan.retained_count_output1118(&context).unwrap().unwrap(),query.evaluate(&model,&context,&registry).unwrap());
-            assert_eq!(prior.retained_count_output1118(&context).unwrap().unwrap(),before);
-            revision=next;
+            assert_eq!(
+                plan.retained_count_output1118(&context).unwrap().unwrap(),
+                query.evaluate(&model, &context, &registry).unwrap()
+            );
+            assert_eq!(
+                prior.retained_count_output1118(&context).unwrap().unwrap(),
+                before
+            );
+            revision = next;
         }
         let mut join = query.clone();
-        if let RelExpr::Group{input,..}=&mut join {
-            *input=Box::new(RelExpr::JoinEq{left:Box::new(RelExpr::Scan(relations[0])),right:Box::new(RelExpr::Scan(relations[1])),left_column:0,right_column:0,equivalence:eq});
+        if let RelExpr::Group { input, .. } = &mut join {
+            *input = Box::new(RelExpr::JoinEq {
+                left: Box::new(RelExpr::Scan(relations[0])),
+                right: Box::new(RelExpr::Scan(relations[1])),
+                left_column: 0,
+                right_column: 0,
+                equivalence: eq,
+            });
         }
-        assert!(!plan.certifies_migration_derivative1119(&join,&context,&registry).unwrap());
+        assert!(
+            !plan
+                .certifies_migration_derivative1119(&join, &context, &registry)
+                .unwrap()
+        );
     }
 
     #[test]
     fn cont1120_single_selected_producer_is_not_seeded_twice() {
         use std::cell::Cell;
-        struct CountReads<'a>{model:&'a FiniteModel, visits:Cell<usize>}
-        impl RelationReadSource for CountReads<'_>{
-            fn visit_rows(&self, relation:SemanticId, visitor:&mut dyn FnMut(&[Value])->Result<(),RelQueryError>)->Result<(),RelQueryError>{
-                self.visits.set(self.visits.get()+1);
-                self.model.visit_rows(relation,visitor)
-            }
-            fn row_count(&self,relation:SemanticId)->Result<usize,RelQueryError>{self.model.row_count(relation)}
+        struct CountReads<'a> {
+            model: &'a FiniteModel,
+            visits: Cell<usize>,
         }
-        let (context,registry,eq,relations,mut model)=factor_fixture();
-        for relation in relations {model.relations.insert(relation,vec![vec![Value::I64(7)];8]);}
-        let source=CountReads{model:&model,visits:Cell::new(0)};
-        let join=|left,right|RelExpr::JoinEq{left:Box::new(left),right:Box::new(right),left_column:0,right_column:0,equivalence:eq};
-        let factor=RelExpr::Group{input:Box::new(join(join(RelExpr::Scan(relations[0]),RelExpr::Scan(relations[1])),RelExpr::Scan(relations[2]))),group_columns:vec![],group_equivalences:vec![],aggregate:crate::AggregateSpec::Count{result_equivalence:eq}};
-        let plan=WorkloadSelectedObservationPlan::compile_workload_selected_from_source(&factor,&source,&context,&registry).unwrap().unwrap();
-        assert!(matches!(&plan.producer,WorkloadSelectedObservationProducer::Factor(..)));
-        assert_eq!(source.visits.get(),3,"selected Factor owner seeded again");
+        impl RelationReadSource for CountReads<'_> {
+            fn visit_rows(
+                &self,
+                relation: SemanticId,
+                visitor: &mut dyn FnMut(&[Value]) -> Result<(), RelQueryError>,
+            ) -> Result<(), RelQueryError> {
+                self.visits.set(self.visits.get() + 1);
+                self.model.visit_rows(relation, visitor)
+            }
+            fn row_count(&self, relation: SemanticId) -> Result<usize, RelQueryError> {
+                self.model.row_count(relation)
+            }
+        }
+        let (context, registry, eq, relations, mut model) = factor_fixture();
+        for relation in relations {
+            model
+                .relations
+                .insert(relation, vec![vec![Value::I64(7)]; 8]);
+        }
+        let source = CountReads {
+            model: &model,
+            visits: Cell::new(0),
+        };
+        let join = |left, right| RelExpr::JoinEq {
+            left: Box::new(left),
+            right: Box::new(right),
+            left_column: 0,
+            right_column: 0,
+            equivalence: eq,
+        };
+        let factor = RelExpr::Group {
+            input: Box::new(join(
+                join(RelExpr::Scan(relations[0]), RelExpr::Scan(relations[1])),
+                RelExpr::Scan(relations[2]),
+            )),
+            group_columns: vec![],
+            group_equivalences: vec![],
+            aggregate: crate::AggregateSpec::Count {
+                result_equivalence: eq,
+            },
+        };
+        let plan = WorkloadSelectedObservationPlan::compile_workload_selected_from_source(
+            &factor, &source, &context, &registry,
+        )
+        .unwrap()
+        .unwrap();
+        assert!(matches!(
+            &plan.producer,
+            WorkloadSelectedObservationProducer::Factor(..)
+        ));
+        assert_eq!(source.visits.get(), 3, "selected Factor owner seeded again");
         source.visits.set(0);
-        let anti=RelExpr::AntiJoin{left:Box::new(RelExpr::Scan(relations[0])),right:Box::new(RelExpr::Scan(relations[1])),left_column:0,right_column:0,equivalence:eq};
-        let plan=WorkloadSelectedObservationPlan::compile_workload_selected_from_source(&anti,&source,&context,&registry).unwrap().unwrap();
-        assert!(matches!(&plan.producer,WorkloadSelectedObservationProducer::Blocker(_)));
-        assert_eq!(source.visits.get(),2,"selected Blocker owner seeded again");
+        let anti = RelExpr::AntiJoin {
+            left: Box::new(RelExpr::Scan(relations[0])),
+            right: Box::new(RelExpr::Scan(relations[1])),
+            left_column: 0,
+            right_column: 0,
+            equivalence: eq,
+        };
+        let plan = WorkloadSelectedObservationPlan::compile_workload_selected_from_source(
+            &anti, &source, &context, &registry,
+        )
+        .unwrap()
+        .unwrap();
+        assert!(matches!(
+            &plan.producer,
+            WorkloadSelectedObservationProducer::Blocker(_)
+        ));
+        assert_eq!(
+            source.visits.get(),
+            2,
+            "selected Blocker owner seeded again"
+        );
         // Multirow chronology remains a distinct capability and is not waived.
-        assert!(plan.certifies_migration_derivative1119(&anti,&context,&registry).unwrap());
+        assert!(
+            plan.certifies_migration_derivative1119(&anti, &context, &registry)
+                .unwrap()
+        );
     }
 
     #[test]
     fn cont1120_factor_global_count_signed_rows_without_join_expansion() {
         let (context, registry, eq, relations, mut model) = factor_fixture();
         let join = |left, right| RelExpr::JoinEq {
-            left: Box::new(left), right: Box::new(right), left_column: 0,
-            right_column: 0, equivalence: eq,
+            left: Box::new(left),
+            right: Box::new(right),
+            left_column: 0,
+            right_column: 0,
+            equivalence: eq,
         };
         let query = RelExpr::Group {
-            input: Box::new(join(join(RelExpr::Scan(relations[0]), RelExpr::Scan(relations[1])), RelExpr::Scan(relations[1]))),
-            group_columns: vec![], group_equivalences: vec![],
-            aggregate: crate::AggregateSpec::Count { result_equivalence: eq },
+            input: Box::new(join(
+                join(RelExpr::Scan(relations[0]), RelExpr::Scan(relations[1])),
+                RelExpr::Scan(relations[1]),
+            )),
+            group_columns: vec![],
+            group_equivalences: vec![],
+            aggregate: crate::AggregateSpec::Count {
+                result_equivalence: eq,
+            },
         };
         let row = |v| vec![Value::I64(v)];
         let n = 4096_i64;
-        model.relations.insert(relations[0], vec![row(7); n as usize]);
-        model.relations.insert(relations[1], vec![row(7); n as usize]);
-        let mut plan = WorkloadSelectedObservationPlan::compile_workload_selected(&query, &model, &context, &registry).unwrap().unwrap();
-        assert!(matches!(&plan.producer, WorkloadSelectedObservationProducer::Factor(..)));
+        model
+            .relations
+            .insert(relations[0], vec![row(7); n as usize]);
+        model
+            .relations
+            .insert(relations[1], vec![row(7); n as usize]);
+        let mut plan = WorkloadSelectedObservationPlan::compile_workload_selected(
+            &query, &model, &context, &registry,
+        )
+        .unwrap()
+        .unwrap();
+        assert!(matches!(
+            &plan.producer,
+            WorkloadSelectedObservationProducer::Factor(..)
+        ));
         plan.bind_revision(RevisionId::new(1)).unwrap();
-        assert!(plan.certifies_migration_derivative1119(&query, &context, &registry).unwrap());
-        let count = |plan: &WorkloadSelectedObservationPlan| plan.retained_count_output1118(&context).unwrap().unwrap().rows()[0][0].clone();
-        assert_eq!(count(&plan), Value::I64(n*n*n));
-        let next = plan.clone().advance_migration_rows1119(&query, RevisionId::new(1), RevisionId::new(2), &context, &registry, |visit| {
-            visit(relations[0], false, &row(7))?;
-            visit(relations[0], true, &row(8))?;
-            visit(relations[1], false, &row(7))?;
-            visit(relations[1], true, &row(8))?;
-            visit(relations[1], true, &row(7))?;
-            Ok(())
-        }).unwrap().unwrap();
-        assert_eq!(count(&next), Value::I64((n-1)*n*n + 1));
-        assert_eq!(count(&plan), Value::I64(n*n*n));
-        assert_eq!(next.bound_revision(), Some(RevisionId::new(2)));
-        assert!(next.clone().advance_migration_rows1119(&query, RevisionId::new(1), RevisionId::new(3), &context, &registry, |_| panic!("stale callback")).unwrap().is_none());
-        let wrong = RelExpr::Group {
-            input: Box::new(join(join(RelExpr::Scan(relations[0]), RelExpr::Scan(relations[1])), RelExpr::Scan(relations[2]))),
-            group_columns: vec![], group_equivalences: vec![],
-            aggregate: crate::AggregateSpec::Count { result_equivalence: eq },
+        assert!(
+            plan.certifies_migration_derivative1119(&query, &context, &registry)
+                .unwrap()
+        );
+        let count = |plan: &WorkloadSelectedObservationPlan| {
+            plan.retained_count_output1118(&context)
+                .unwrap()
+                .unwrap()
+                .rows()[0][0]
+                .clone()
         };
-        assert!(!next.certifies_migration_derivative1119(&wrong, &context, &registry).unwrap());
-        assert!(next.clone().advance_migration_rows1119(&wrong, RevisionId::new(2), RevisionId::new(3), &context, &registry, |_| panic!("foreign callback")).unwrap().is_none());
+        assert_eq!(count(&plan), Value::I64(n * n * n));
+        let next = plan
+            .clone()
+            .advance_migration_rows1119(
+                &query,
+                RevisionId::new(1),
+                RevisionId::new(2),
+                &context,
+                &registry,
+                |visit| {
+                    visit(relations[0], false, &row(7))?;
+                    visit(relations[0], true, &row(8))?;
+                    visit(relations[1], false, &row(7))?;
+                    visit(relations[1], true, &row(8))?;
+                    visit(relations[1], true, &row(7))?;
+                    Ok(())
+                },
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!(count(&next), Value::I64((n - 1) * n * n + 1));
+        assert_eq!(count(&plan), Value::I64(n * n * n));
+        assert_eq!(next.bound_revision(), Some(RevisionId::new(2)));
+        assert!(
+            next.clone()
+                .advance_migration_rows1119(
+                    &query,
+                    RevisionId::new(1),
+                    RevisionId::new(3),
+                    &context,
+                    &registry,
+                    |_| panic!("stale callback")
+                )
+                .unwrap()
+                .is_none()
+        );
+        let wrong = RelExpr::Group {
+            input: Box::new(join(
+                join(RelExpr::Scan(relations[0]), RelExpr::Scan(relations[1])),
+                RelExpr::Scan(relations[2]),
+            )),
+            group_columns: vec![],
+            group_equivalences: vec![],
+            aggregate: crate::AggregateSpec::Count {
+                result_equivalence: eq,
+            },
+        };
+        assert!(
+            !next
+                .certifies_migration_derivative1119(&wrong, &context, &registry)
+                .unwrap()
+        );
+        assert!(
+            next.clone()
+                .advance_migration_rows1119(
+                    &wrong,
+                    RevisionId::new(2),
+                    RevisionId::new(3),
+                    &context,
+                    &registry,
+                    |_| panic!("foreign callback")
+                )
+                .unwrap()
+                .is_none()
+        );
         // A failed signed transition cannot mutate the previous persistent owner.
-        assert!(next.clone().advance_migration_rows1119(&query, RevisionId::new(2), RevisionId::new(3), &context, &registry, |visit| {
-            visit(relations[0], true, &row(9))?;
-            visit(relations[1], false, &row(999))
-        }).is_err());
-        assert_eq!(count(&next), Value::I64((n-1)*n*n + 1));
+        assert!(
+            next.clone()
+                .advance_migration_rows1119(
+                    &query,
+                    RevisionId::new(2),
+                    RevisionId::new(3),
+                    &context,
+                    &registry,
+                    |visit| {
+                        visit(relations[0], true, &row(9))?;
+                        visit(relations[1], false, &row(999))
+                    }
+                )
+                .is_err()
+        );
+        assert_eq!(count(&next), Value::I64((n - 1) * n * n + 1));
         // Differential independent finite oracle, including an empty group.
-        model.relations.insert(relations[0], vec![row(1),row(1),row(2)]);
-        model.relations.insert(relations[1], vec![row(1),row(2),row(2)]);
-        let mut small = WorkloadSelectedObservationPlan::compile_workload_selected(&query, &model, &context, &registry).unwrap().unwrap();
+        model
+            .relations
+            .insert(relations[0], vec![row(1), row(1), row(2)]);
+        model
+            .relations
+            .insert(relations[1], vec![row(1), row(2), row(2)]);
+        let mut small = WorkloadSelectedObservationPlan::compile_workload_selected(
+            &query, &model, &context, &registry,
+        )
+        .unwrap()
+        .unwrap();
         small.bind_revision(RevisionId::new(1)).unwrap();
         let mut revision = RevisionId::new(1);
-        for batch in [vec![(relations[0],false,1),(relations[1],false,1),(relations[1],true,2)],
-                      vec![(relations[0],false,2)],
-                      vec![(relations[0],true,2),(relations[1],true,1)]] {
-            let target = RevisionId::new(revision.raw()+1);
-            small = small.advance_migration_rows1119(&query,revision,target,&context,&registry,|visit| {
-                for &(r,insert,v) in &batch {visit(r,insert,&row(v))?;}
-                Ok(())
-            }).unwrap().unwrap();
-            for (r,insert,v) in batch {
+        for batch in [
+            vec![
+                (relations[0], false, 1),
+                (relations[1], false, 1),
+                (relations[1], true, 2),
+            ],
+            vec![(relations[0], false, 2)],
+            vec![(relations[0], true, 2), (relations[1], true, 1)],
+        ] {
+            let target = RevisionId::new(revision.raw() + 1);
+            small = small
+                .advance_migration_rows1119(
+                    &query,
+                    revision,
+                    target,
+                    &context,
+                    &registry,
+                    |visit| {
+                        for &(r, insert, v) in &batch {
+                            visit(r, insert, &row(v))?;
+                        }
+                        Ok(())
+                    },
+                )
+                .unwrap()
+                .unwrap();
+            for (r, insert, v) in batch {
                 let rows = model.relations.get_mut(&r).unwrap();
-                if insert {rows.push(row(v));} else {rows.remove(rows.iter().position(|a|a==&row(v)).unwrap());}
+                if insert {
+                    rows.push(row(v));
+                } else {
+                    rows.remove(rows.iter().position(|a| a == &row(v)).unwrap());
+                }
             }
-            assert_eq!(small.retained_count_output1118(&context).unwrap().unwrap(), query.evaluate(&model,&context,&registry).unwrap());
-            revision=target;
+            assert_eq!(
+                small.retained_count_output1118(&context).unwrap().unwrap(),
+                query.evaluate(&model, &context, &registry).unwrap()
+            );
+            revision = target;
         }
     }
 
@@ -2882,11 +3860,12 @@ mod tests {
     #[test]
     fn cont352_blocker_bootstrap_consumes_borrowed_source_and_rejects_reader_failure() {
         let (context, registry, _eq, relations, mut model) = factor_fixture();
-        model.relations.insert(
-            relations[0],
-            vec![vec![Value::I64(0)], vec![Value::I64(1)]],
-        );
-        model.relations.insert(relations[1], vec![vec![Value::I64(1)]]);
+        model
+            .relations
+            .insert(relations[0], vec![vec![Value::I64(0)], vec![Value::I64(1)]]);
+        model
+            .relations
+            .insert(relations[1], vec![vec![Value::I64(1)]]);
 
         struct Borrowed<'a> {
             model: &'a FiniteModel,
@@ -2946,18 +3925,31 @@ mod tests {
                     relations[1],
                     Arc::new(vec![Value::I64(0)]),
                     RevisionId::new(2),
-                    StableRowHandle { slot: 1, generation: 0 },
+                    StableRowHandle {
+                        slot: 1,
+                        generation: 0,
+                    },
                     Arc::from([]),
                 )),
             }],
         );
         let physical_effect = from_root.observe(&commit, &context, &registry).unwrap();
         let model_effect = from_model.observe(&commit, &context, &registry).unwrap();
-        assert!(physical_effect.is_empty(), "physical right-class already blocks zero");
-        assert_eq!(model_effect.removed.len(), 1, "old model right-class blocks one");
+        assert!(
+            physical_effect.is_empty(),
+            "physical right-class already blocks zero"
+        );
+        assert_eq!(
+            model_effect.removed.len(),
+            1,
+            "old model right-class blocks one"
+        );
         assert_eq!(model_effect.removed[0].row().unwrap(), &vec![Value::I64(0)]);
 
-        let broken = Borrowed { fail: true, ..borrowed };
+        let broken = Borrowed {
+            fail: true,
+            ..borrowed
+        };
         assert!(matches!(
             WorkloadSelectedObservationPlan::compile_workload_selected_from_source(
                 &query, &broken, &context, &registry,

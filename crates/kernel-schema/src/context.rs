@@ -63,7 +63,8 @@ pub struct SemanticContext {
 
 impl PartialEq for SemanticContext {
     fn eq(&self, other: &Self) -> bool {
-        std::ptr::eq(self, other) || (self.schema == other.schema && self.environment == other.environment)
+        std::ptr::eq(self, other)
+            || (self.schema == other.schema && self.environment == other.environment)
     }
 }
 

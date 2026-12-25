@@ -1,5 +1,5 @@
-use std::cmp::Ordering;
 use cfmd_allocator::{PayloadBox, PersistentAllocation};
+use std::cmp::Ordering;
 
 use kernel_exact::ExactNatural;
 
@@ -15,9 +15,18 @@ pub enum AggregateError {
 pub struct ExactCount(ExactNatural);
 
 impl ExactCount {
-    pub fn magnitude_bits1248(&self)->usize{self.0.bit_len()}
-    pub fn limb_capacity1248(&self)->usize{self.0.limb_capacity()}
-    pub fn try_reserve_limbs1248(&mut self,capacity:usize)->Result<(),std::collections::TryReserveError>{self.0.try_reserve_limbs1244(capacity)}
+    pub fn magnitude_bits1248(&self) -> usize {
+        self.0.bit_len()
+    }
+    pub fn limb_capacity1248(&self) -> usize {
+        self.0.limb_capacity()
+    }
+    pub fn try_reserve_limbs1248(
+        &mut self,
+        capacity: usize,
+    ) -> Result<(), std::collections::TryReserveError> {
+        self.0.try_reserve_limbs1244(capacity)
+    }
     pub fn add_one(&mut self) {
         self.0.add_u128(1);
     }
@@ -192,7 +201,10 @@ impl<K: Ord + Clone> ExactOrderedMultiset<K> {
                 .as_ref()
                 .is_some_and(|left| left.balance_factor() < 0)
             {
-                let left = PayloadBox::make_mut(&mut node).left.take().map(Self::rotate_left);
+                let left = PayloadBox::make_mut(&mut node)
+                    .left
+                    .take()
+                    .map(Self::rotate_left);
                 PayloadBox::make_mut(&mut node).left = left;
             }
             return Self::rotate_right(node);
@@ -203,7 +215,10 @@ impl<K: Ord + Clone> ExactOrderedMultiset<K> {
                 .as_ref()
                 .is_some_and(|right| right.balance_factor() > 0)
             {
-                let right = PayloadBox::make_mut(&mut node).right.take().map(Self::rotate_right);
+                let right = PayloadBox::make_mut(&mut node)
+                    .right
+                    .take()
+                    .map(Self::rotate_right);
                 PayloadBox::make_mut(&mut node).right = right;
             }
             return Self::rotate_left(node);
@@ -211,21 +226,20 @@ impl<K: Ord + Clone> ExactOrderedMultiset<K> {
         node
     }
 
-    fn insert_node(
-        node: Option<OrderLink<K>>,
-        key: K,
-    ) -> (Option<OrderLink<K>>, bool) {
+    fn insert_node(node: Option<OrderLink<K>>, key: K) -> (Option<OrderLink<K>>, bool) {
         let Some(mut node) = node else {
             return (Some(PayloadBox::new(ExactOrderNode::new(key))), true);
         };
         let inserted_distinct = match key.cmp(&node.key) {
             Ordering::Less => {
-                let (left, inserted) = Self::insert_node(PayloadBox::make_mut(&mut node).left.take(), key);
+                let (left, inserted) =
+                    Self::insert_node(PayloadBox::make_mut(&mut node).left.take(), key);
                 PayloadBox::make_mut(&mut node).left = left;
                 inserted
             }
             Ordering::Greater => {
-                let (right, inserted) = Self::insert_node(PayloadBox::make_mut(&mut node).right.take(), key);
+                let (right, inserted) =
+                    Self::insert_node(PayloadBox::make_mut(&mut node).right.take(), key);
                 PayloadBox::make_mut(&mut node).right = right;
                 inserted
             }
@@ -237,11 +251,13 @@ impl<K: Ord + Clone> ExactOrderedMultiset<K> {
         (Some(Self::rebalance(node)), inserted_distinct)
     }
 
-    fn take_min(
-        mut node: OrderLink<K>,
-    ) -> (Option<OrderLink<K>>, K, ExactCount) {
+    fn take_min(mut node: OrderLink<K>) -> (Option<OrderLink<K>>, K, ExactCount) {
         let Some(left) = PayloadBox::make_mut(&mut node).left.take() else {
-            return (PayloadBox::make_mut(&mut node).right.take(), node.key.clone(), node.multiplicity.clone());
+            return (
+                PayloadBox::make_mut(&mut node).right.take(),
+                node.key.clone(),
+                node.multiplicity.clone(),
+            );
         };
         let (new_left, key, multiplicity) = Self::take_min(left);
         PayloadBox::make_mut(&mut node).left = new_left;
@@ -254,12 +270,14 @@ impl<K: Ord + Clone> ExactOrderedMultiset<K> {
         };
         match key.cmp(&node.key) {
             Ordering::Less => {
-                let (left, removed_distinct) = Self::remove_node(PayloadBox::make_mut(&mut node).left.take(), key)?;
+                let (left, removed_distinct) =
+                    Self::remove_node(PayloadBox::make_mut(&mut node).left.take(), key)?;
                 PayloadBox::make_mut(&mut node).left = left;
                 Ok((Some(Self::rebalance(node)), removed_distinct))
             }
             Ordering::Greater => {
-                let (right, removed_distinct) = Self::remove_node(PayloadBox::make_mut(&mut node).right.take(), key)?;
+                let (right, removed_distinct) =
+                    Self::remove_node(PayloadBox::make_mut(&mut node).right.take(), key)?;
                 PayloadBox::make_mut(&mut node).right = right;
                 Ok((Some(Self::rebalance(node)), removed_distinct))
             }
@@ -268,7 +286,10 @@ impl<K: Ord + Clone> ExactOrderedMultiset<K> {
                     PayloadBox::make_mut(&mut node).multiplicity.remove_one()?;
                     return Ok((Some(Self::rebalance(node)), false));
                 }
-                match (PayloadBox::make_mut(&mut node).left.take(), PayloadBox::make_mut(&mut node).right.take()) {
+                match (
+                    PayloadBox::make_mut(&mut node).left.take(),
+                    PayloadBox::make_mut(&mut node).right.take(),
+                ) {
                     (None, None) => Ok((None, true)),
                     (Some(left), None) => Ok((Some(left), true)),
                     (None, Some(right)) => Ok((Some(right), true)),
@@ -428,16 +449,25 @@ impl<K: Ord + Clone> ExactOrderedMultiset<K> {
 
 impl<K: PartialEq> PartialEq for ExactOrderedMultiset<K> {
     fn eq(&self, other: &Self) -> bool {
-        if self.distinct_len != other.distinct_len { return false; }
+        if self.distinct_len != other.distinct_len {
+            return false;
+        }
         if let (Some(a), Some(b)) = (&self.root, &other.root) {
-            if a.ptr_eq(b) { return true; }
-            if a.subtree_count != b.subtree_count { return false; }
+            if a.ptr_eq(b) {
+                return true;
+            }
+            if a.subtree_count != b.subtree_count {
+                return false;
+            }
         }
         fn entries<K>(root: Option<&ExactOrderNode<K>>) -> impl Iterator<Item = (&K, &ExactCount)> {
             let mut stack = Vec::new_in(PersistentAllocation);
             let mut cursor = root;
             std::iter::from_fn(move || {
-                while let Some(node) = cursor { stack.push(node); cursor = node.left.as_deref(); }
+                while let Some(node) = cursor {
+                    stack.push(node);
+                    cursor = node.left.as_deref();
+                }
                 let node = stack.pop()?;
                 cursor = node.right.as_deref();
                 Some((&node.key, &node.multiplicity))
@@ -455,21 +485,41 @@ pub struct ExactF64Sum {
 }
 
 impl ExactF64Sum {
-    pub fn try_reserve_limbs1244(&mut self,capacity:usize)->Result<(),std::collections::TryReserveError>{self.magnitude.try_reserve_limbs1244(capacity)}
-    pub fn magnitude_bits1244(&self)->usize{self.magnitude.bit_len()}
-    pub fn limb_capacity1248(&self)->usize{self.magnitude.limb_capacity()}
+    pub fn try_reserve_limbs1244(
+        &mut self,
+        capacity: usize,
+    ) -> Result<(), std::collections::TryReserveError> {
+        self.magnitude.try_reserve_limbs1244(capacity)
+    }
+    pub fn magnitude_bits1244(&self) -> usize {
+        self.magnitude.bit_len()
+    }
+    pub fn limb_capacity1248(&self) -> usize {
+        self.magnitude.limb_capacity()
+    }
     /// Requested limb allocation of a signed merge, assuming the same-sign
     /// growth is explicitly reserved before calling merge/remove_sum.
     /// A replacement copies only the incoming magnitude, not its capacity.
     pub fn merge_layout1245(&self, other: &Self, remove: bool) -> (usize, usize) {
-        if other.magnitude.is_zero() { return (0, 0); }
+        if other.magnitude.is_zero() {
+            return (0, 0);
+        }
         let incoming = other.magnitude.bit_len().div_ceil(64);
-        if self.magnitude.is_zero() || self.negative != (other.negative ^ remove) && self.magnitude < other.magnitude {
+        if self.magnitude.is_zero()
+            || self.negative != (other.negative ^ remove) && self.magnitude < other.magnitude
+        {
             return (0, incoming);
         }
         if self.negative == (other.negative ^ remove) {
-            let needed = self.magnitude.bit_len().div_ceil(64).max(incoming).saturating_add(1);
-            if needed > self.magnitude.limb_capacity() { return (needed, needed); }
+            let needed = self
+                .magnitude
+                .bit_len()
+                .div_ceil(64)
+                .max(incoming)
+                .saturating_add(1);
+            if needed > self.magnitude.limb_capacity() {
+                return (needed, needed);
+            }
         }
         (0, 0)
     }
@@ -841,7 +891,9 @@ mod tests {
     #[test]
     fn cont1099_persistent_ordered_snapshot_and_independent_shape() {
         let mut before = ExactOrderedMultiset::default();
-        for i in 0..4096 { before.add_one(i); }
+        for i in 0..4096 {
+            before.add_one(i);
+        }
         let frozen = before.clone();
         let mut oracle = (0..4096).collect::<Vec<i64>>();
         let mut seed = 7u64;
@@ -851,16 +903,21 @@ mod tests {
             let removed = oracle.remove(pos);
             before.remove_one(&removed).unwrap();
             let inserted = ((seed >> 32) % 8192) as i64;
-            before.add_one(inserted); oracle.push(inserted);
+            before.add_one(inserted);
+            oracle.push(inserted);
         }
         oracle.sort_unstable();
         let mut rebuilt = ExactOrderedMultiset::default();
-        for &v in oracle.iter().rev() { rebuilt.add_one(v); }
+        for &v in oracle.iter().rev() {
+            rebuilt.add_one(v);
+        }
         assert_eq!(before, rebuilt);
-        for (rank, value) in oracle.iter().enumerate() { assert_eq!(before.select_from_start(rank as u64), Some(value)); }
+        for (rank, value) in oracle.iter().enumerate() {
+            assert_eq!(before.select_from_start(rank as u64), Some(value));
+        }
         assert_eq!(frozen.total_count(), ExactCount::from_u128(4096));
-        assert_eq!(frozen.select_from_start(0),Some(&0));
-        assert_eq!(frozen.select_from_end(0),Some(&4095));
+        assert_eq!(frozen.select_from_start(0), Some(&0));
+        assert_eq!(frozen.select_from_end(0), Some(&4095));
     }
 
     #[test]

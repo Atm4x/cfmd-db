@@ -44,7 +44,8 @@ pub fn canonical_object_lifecycle_id(entity_type: SemanticId, historical_id: Ent
     const OFFSET: u128 = 144_066_263_297_769_815_596_495_629_667_062_367_629;
     const PRIME: u128 = 309_485_009_821_345_068_724_781_371;
     let mut hash = OFFSET;
-    for byte in b"cfmd.object.lifecycle-id.v1\0".iter()
+    for byte in b"cfmd.object.lifecycle-id.v1\0"
+        .iter()
         .chain(entity_type.raw().to_le_bytes().iter())
         .chain(historical_id.raw().to_le_bytes().iter())
     {

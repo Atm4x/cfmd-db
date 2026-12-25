@@ -33,8 +33,12 @@ impl DenseTypeExtents {
         ids: &DenseEntityIds,
     ) -> Self {
         Self::compile_from_carrier_rows(
-            model.carriers.iter().map(|(&kind, rows)| (kind, rows.iter().copied())),
-            schema, ids,
+            model
+                .carriers
+                .iter()
+                .map(|(&kind, rows)| (kind, rows.iter().copied())),
+            schema,
+            ids,
         )
     }
 
@@ -50,7 +54,10 @@ impl DenseTypeExtents {
         I: Iterator<Item = (SemanticId, R)> + Clone,
         R: Iterator<Item = EntityId>,
     {
-        let mut targets = carriers.clone().map(|(kind, _)| kind).collect::<BTreeSet<_>>();
+        let mut targets = carriers
+            .clone()
+            .map(|(kind, _)| kind)
+            .collect::<BTreeSet<_>>();
         targets.extend(schema.type_definitions().map(|(id, _)| id));
         targets.extend(schema.capabilities().map(|capability| capability.id));
         for (subtype, supertype) in schema.inclusions() {
@@ -165,9 +172,13 @@ impl DenseTypeExtents {
     /// Recompute only touched (ancestor, entity) coordinates from the target
     /// carrier union. A removed subtype is not necessarily a removed ancestor.
     pub fn with_carrier_changes1057<A: std::alloc::Allocator + Copy>(
-        &self, schema: &kernel_schema::Schema, ids: Arc<DenseEntityIds>,
+        &self,
+        schema: &kernel_schema::Schema,
+        ids: Arc<DenseEntityIds>,
         target: kernel_model::ModelNonRelationView<'_>,
-        changes: &[(SemanticId, EntityId)], catalog_changes: &[(SemanticId, bool)], allocator: A,
+        changes: &[(SemanticId, EntityId)],
+        catalog_changes: &[(SemanticId, bool)],
+        allocator: A,
         losses: &mut Vec<EntityId, A>,
     ) -> Option<Self> {
         let mut result = self.clone();
@@ -176,13 +187,19 @@ impl DenseTypeExtents {
         // A newly present, otherwise unknown key starts with a sparse empty
         // extent; a key-only change need not allocate dense words.
         for &(kind, present) in catalog_changes {
-            if target.carriers.contains_key(&kind) != present { return None; }
-            if present { result.extents.entry(kind).or_default(); }
+            if target.carriers.contains_key(&kind) != present {
+                return None;
+            }
+            if present {
+                result.extents.entry(kind).or_default();
+            }
         }
         let mut touched = Vec::new_in(allocator);
         for &(kind, entity) in changes {
             for ancestor in schema.subtype_closure().ancestors(kind) {
-                if result.extents.contains_key(&ancestor) { touched.push((ancestor, entity)); }
+                if result.extents.contains_key(&ancestor) {
+                    touched.push((ancestor, entity));
+                }
             }
         }
         touched.sort_unstable();
@@ -194,11 +211,17 @@ impl DenseTypeExtents {
             words.clear();
             for &(_, entity) in group {
                 let local = result.ids.local(entity)?;
-                let wanted = target.lifecycle.entities.contains(&entity) && schema.subtype_closure().descendants(ancestor).any(|kind| {
-                    target.carriers.get(&kind).is_some_and(|members| members.contains(&entity))
-                });
+                let wanted = target.lifecycle.entities.contains(&entity)
+                    && schema.subtype_closure().descendants(ancestor).any(|kind| {
+                        target
+                            .carriers
+                            .get(&kind)
+                            .is_some_and(|members| members.contains(&entity))
+                    });
                 if extent.contains(local) != wanted {
-                    if !wanted { losses.push(entity); }
+                    if !wanted {
+                        losses.push(entity);
+                    }
                     words.push((local, wanted));
                 }
             }
@@ -206,9 +229,20 @@ impl DenseTypeExtents {
         }
         // Record membership losses before dropping a catalog-owned extent.
         for &(kind, present) in catalog_changes {
-            if !present && schema.type_definition(kind).is_none() && schema.capability(kind).is_none()
-                && !schema.inclusions().any(|(sub, sup)| sub == kind || sup == kind) {
-                if result.extents.get(&kind).is_some_and(|extent| extent.len() != 0) { return None; }
+            if !present
+                && schema.type_definition(kind).is_none()
+                && schema.capability(kind).is_none()
+                && !schema
+                    .inclusions()
+                    .any(|(sub, sup)| sub == kind || sup == kind)
+            {
+                if result
+                    .extents
+                    .get(&kind)
+                    .is_some_and(|extent| extent.len() != 0)
+                {
+                    return None;
+                }
                 result.extents.remove(&kind);
             }
         }
@@ -216,15 +250,21 @@ impl DenseTypeExtents {
     }
 
     /// Number of logical extent roots, including schema-owned empty extents.
-    pub fn extent_catalog_len_i0011(&self) -> usize { self.extents.len() }
+    pub fn extent_catalog_len_i0011(&self) -> usize {
+        self.extents.len()
+    }
 
     /// Independent audit compares external memberships, never local ordinals.
     pub fn equivalent_memberships1052(&self, other: &Self) -> bool {
-        self.extents.keys().eq(other.extents.keys()) && self.extents.iter().all(|(kind, extent)| {
-            extent.len() == other.extents[kind].len() && extent.iter().all(|local| {
-                self.ids.external(local).is_some_and(|entity| other.contains(entity, *kind))
+        self.extents.keys().eq(other.extents.keys())
+            && self.extents.iter().all(|(kind, extent)| {
+                extent.len() == other.extents[kind].len()
+                    && extent.iter().all(|local| {
+                        self.ids
+                            .external(local)
+                            .is_some_and(|entity| other.contains(entity, *kind))
+                    })
             })
-        })
     }
 
     #[must_use]

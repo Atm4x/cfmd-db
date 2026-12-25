@@ -11,16 +11,16 @@ use kernel_auth::{
 use crate::runtime::DurabilityError;
 use crate::store::ExternalFreshnessAuthority;
 use crate::wsfr982::{
-    SignedWsfrTransition982, WsfrReceipt982, WitnessReaderRegistry982, WsfrTrustedIssuer983,
-    decode_wsfr_operation982, encode_wsfr_receipt982, encode_wsfr_operation982, decode_wsfr_receipt982,
-    decode_wsfr_receipt_for_operation1013,
+    SignedWsfrTransition982, WitnessReaderRegistry982, WsfrReceipt982, WsfrTrustedIssuer983,
+    decode_wsfr_operation982, decode_wsfr_receipt_for_operation1013, decode_wsfr_receipt982,
+    encode_wsfr_operation982, encode_wsfr_receipt982,
 };
 
-const SOURCE_STATUS_MAGIC1026: &[u8;4] = b"WSQ6";
+const SOURCE_STATUS_MAGIC1026: &[u8; 4] = b"WSQ6";
 const SOURCE_STATUS_DOMAIN1026: &[u8] = b"CFMD/WSFR/ANCHORED-SOURCE-STATUS/1026/V1\0";
 const SOURCE_STATUS_SIGNED_LEN1026: usize = 4 + 72 + 32 + 32 + 32;
 const SOURCE_STATUS_LEN1026: usize = SOURCE_STATUS_SIGNED_LEN1026 + 64;
-const LIVE_MAGIC1007: &[u8;4] = b"WGL8";
+const LIVE_MAGIC1007: &[u8; 4] = b"WGL8";
 const LIVE_DOMAIN1007: &[u8] = b"CFMD/WSFR/LIVE-GRANT/1008/V1\0";
 const LIVE_CERT_END1008: usize = 4 + crate::wsfr_generation999::CERT_BYTES;
 const LIVE_OP_END1008: usize = LIVE_CERT_END1008 + crate::wsfr982::READER_OPERATION_BYTES1008;
@@ -63,7 +63,9 @@ impl TcpExternalFreshnessAuthority {
     }
 
     #[must_use]
-    pub const fn endpoint976(&self) -> SocketAddr { self.endpoint }
+    pub const fn endpoint976(&self) -> SocketAddr {
+        self.endpoint
+    }
 
     pub fn wsfr982_transition(
         &self,
@@ -71,7 +73,9 @@ impl TcpExternalFreshnessAuthority {
         pinned_witness_key: [u8; 32],
     ) -> Result<WsfrReceipt982, DurabilityError> {
         if !cfg!(test) && matches!(op.kind, crate::WsfrTransitionKind982::Register(_)) {
-            return Err(protocol("WSFR naked Register API retired: use cohort reservation transport"));
+            return Err(protocol(
+                "WSFR naked Register API retired: use cohort reservation transport",
+            ));
         }
         let response = self.transact(&encode_wsfr_operation982(op))?;
         let receipt = decode_wsfr_receipt_for_operation1013(&response, pinned_witness_key, op)?;
@@ -85,20 +89,30 @@ impl TcpExternalFreshnessAuthority {
     }
 
     pub fn wsfr982_transition_reserved1001(
-        &self, op: &SignedWsfrTransition982,
+        &self,
+        op: &SignedWsfrTransition982,
         reservation: &crate::WsfrGenerationReservation999,
-        authority_key: [u8;32], enrollment: kernel_auth::Sha256Digest,
-        pinned_witness_key: [u8;32],
+        authority_key: [u8; 32],
+        enrollment: kernel_auth::Sha256Digest,
+        pinned_witness_key: [u8; 32],
     ) -> Result<WsfrReceipt982, DurabilityError> {
         let reader = match op.kind {
             crate::WsfrTransitionKind982::Register(reader) => reader,
             _ => return Err(protocol("WSFR reservation transport requires Register")),
         };
         reservation.verify_for_grant999(
-            op.source, enrollment, reader.reader_key, reader.intent_id, authority_key,
+            op.source,
+            enrollment,
+            reader.reader_key,
+            reader.intent_id,
+            authority_key,
         )?;
-        if reservation.generation != reader.generation || op.reservation1008.as_ref() != Some(reservation) {
-            return Err(protocol("WSFR reservation generation differs from signed operation"));
+        if reservation.generation != reader.generation
+            || op.reservation1008.as_ref() != Some(reservation)
+        {
+            return Err(protocol(
+                "WSFR reservation generation differs from signed operation",
+            ));
         }
         op.verify()?;
         let mut request = b"WGC8".to_vec();
@@ -109,17 +123,24 @@ impl TcpExternalFreshnessAuthority {
         Ok(receipt)
     }
 
-    pub(crate) fn wsfr_source_status1026(&self, source: crate::WsfrSource982,
-        enrollment: kernel_auth::Sha256Digest, issuer: &ed25519_dalek::SigningKey,
-        generation_authority: [u8;32], pinned_witness: [u8;32],
+    pub(crate) fn wsfr_source_status1026(
+        &self,
+        source: crate::WsfrSource982,
+        enrollment: kernel_auth::Sha256Digest,
+        issuer: &ed25519_dalek::SigningKey,
+        generation_authority: [u8; 32],
+        pinned_witness: [u8; 32],
     ) -> Result<WsfrReceipt982, DurabilityError> {
         use ed25519_dalek::Signer as _;
         if issuer.verifying_key().to_bytes() != source.issuer_key_bytes992() {
             return Err(protocol("WSFR source status issuer mismatch"));
         }
-        let mut nonce = [0;32];
-        getrandom::fill(&mut nonce).map_err(|_| protocol("WSFR source status nonce unavailable"))?;
-        if nonce == [0;32] { return Err(protocol("WSFR source status nonce invalid")); }
+        let mut nonce = [0; 32];
+        getrandom::fill(&mut nonce)
+            .map_err(|_| protocol("WSFR source status nonce unavailable"))?;
+        if nonce == [0; 32] {
+            return Err(protocol("WSFR source status nonce invalid"));
+        }
         let mut request = SOURCE_STATUS_MAGIC1026.to_vec();
         request.extend_from_slice(&source.lineage());
         request.extend_from_slice(&source.epoch().to_le_bytes());
@@ -127,7 +148,8 @@ impl TcpExternalFreshnessAuthority {
         request.extend_from_slice(&enrollment.0);
         request.extend_from_slice(&generation_authority);
         request.extend_from_slice(&nonce);
-        let mut message = SOURCE_STATUS_DOMAIN1026.to_vec(); message.extend_from_slice(&request);
+        let mut message = SOURCE_STATUS_DOMAIN1026.to_vec();
+        message.extend_from_slice(&request);
         request.extend_from_slice(&issuer.sign(&message).to_bytes());
         let reply = self.transact(&request)?;
         let receipt = decode_wsfr_receipt982(&reply, pinned_witness)?;
@@ -137,29 +159,43 @@ impl TcpExternalFreshnessAuthority {
         Ok(receipt)
     }
 
-    pub(crate) fn wsfr_live_grant1007(&self, register: &SignedWsfrTransition982,
-        current: &crate::WsfrGenerationReservation999, reader: &SigningKey,
-        pinned_witness_key: [u8;32],
+    pub(crate) fn wsfr_live_grant1007(
+        &self,
+        register: &SignedWsfrTransition982,
+        current: &crate::WsfrGenerationReservation999,
+        reader: &SigningKey,
+        pinned_witness_key: [u8; 32],
     ) -> Result<WsfrReceipt982, DurabilityError> {
         use ed25519_dalek::Signer as _;
         register.verify()?;
-        let mut nonce = [0;32];
+        let mut nonce = [0; 32];
         getrandom::fill(&mut nonce).map_err(|_| protocol("WSFR live query entropy unavailable"))?;
         let mut request = live_request_unsigned1014(register, current, nonce);
-        let mut signed = LIVE_DOMAIN1007.to_vec(); signed.extend_from_slice(&request);
+        let mut signed = LIVE_DOMAIN1007.to_vec();
+        signed.extend_from_slice(&request);
         request.extend_from_slice(&reader.sign(&signed).to_bytes());
         self.observe_signed_live_request1014(&request, register, pinned_witness_key)
     }
 
-    fn observe_signed_live_request1014(&self, request: &[u8], register: &SignedWsfrTransition982,
-        pinned_witness_key: [u8;32]) -> Result<WsfrReceipt982, DurabilityError> {
+    fn observe_signed_live_request1014(
+        &self,
+        request: &[u8],
+        register: &SignedWsfrTransition982,
+        pinned_witness_key: [u8; 32],
+    ) -> Result<WsfrReceipt982, DurabilityError> {
         let response = self.transact(request)?;
         if response.len() != LIVE_RECEIPT_BYTES1007 + 64 {
             return Err(protocol("WSFR live grant response length invalid"));
         }
         let (bytes, signature) = response.split_at(LIVE_RECEIPT_BYTES1007);
-        let mut signed = LIVE_DOMAIN1007.to_vec(); signed.extend_from_slice(request); signed.extend_from_slice(bytes);
-        crate::wsfr_generation999::strict_verify(pinned_witness_key, &signed, signature.try_into().unwrap())?;
+        let mut signed = LIVE_DOMAIN1007.to_vec();
+        signed.extend_from_slice(request);
+        signed.extend_from_slice(bytes);
+        crate::wsfr_generation999::strict_verify(
+            pinned_witness_key,
+            &signed,
+            signature.try_into().unwrap(),
+        )?;
         let receipt = decode_wsfr_receipt_for_operation1013(bytes, pinned_witness_key, register)?;
         if receipt.phase != crate::WsfrPhase982::Open || receipt.live_intents == 0 {
             return Err(protocol("WSFR live grant response not open and live"));
@@ -168,8 +204,11 @@ impl TcpExternalFreshnessAuthority {
     }
 
     pub(crate) fn wsfr_release_with_admission1006(
-        &self, release: &SignedWsfrTransition982, register: &SignedWsfrTransition982,
-        admission: &WsfrReceipt982, pinned_witness_key: [u8;32],
+        &self,
+        release: &SignedWsfrTransition982,
+        register: &SignedWsfrTransition982,
+        admission: &WsfrReceipt982,
+        pinned_witness_key: [u8; 32],
     ) -> Result<WsfrReceipt982, DurabilityError> {
         admission.verify_for_operation(pinned_witness_key, register)?;
         let mut request = b"WGR8".to_vec();
@@ -177,7 +216,8 @@ impl TcpExternalFreshnessAuthority {
         request.extend_from_slice(&encode_wsfr_operation982(register));
         request.extend_from_slice(&encode_wsfr_receipt982(admission));
         let response = self.transact(&request)?;
-        let receipt = decode_wsfr_receipt_for_operation1013(&response, pinned_witness_key, release)?;
+        let receipt =
+            decode_wsfr_receipt_for_operation1013(&response, pinned_witness_key, release)?;
         Ok(receipt)
     }
 
@@ -213,10 +253,16 @@ impl TcpExternalFreshnessAuthority {
     }
 }
 
-fn live_request_unsigned1014(register: &SignedWsfrTransition982,
-    current: &crate::WsfrGenerationReservation999, nonce: [u8;32]) -> Vec<u8> {
-    let mut request=LIVE_MAGIC1007.to_vec(); request.extend_from_slice(&current.encode());
-    request.extend_from_slice(&encode_wsfr_operation982(register)); request.extend_from_slice(&nonce); request
+fn live_request_unsigned1014(
+    register: &SignedWsfrTransition982,
+    current: &crate::WsfrGenerationReservation999,
+    nonce: [u8; 32],
+) -> Vec<u8> {
+    let mut request = LIVE_MAGIC1007.to_vec();
+    request.extend_from_slice(&current.encode());
+    request.extend_from_slice(&encode_wsfr_operation982(register));
+    request.extend_from_slice(&nonce);
+    request
 }
 
 /// Custodian-owned single-use challenge. The owner signs the exact request,
@@ -226,46 +272,84 @@ fn live_request_unsigned1014(register: &SignedWsfrTransition982,
 pub struct WsfrTargetLiveChallenge1014<'a> {
     request: Vec<u8>,
     register: SignedWsfrTransition982,
-    principal: [u8;32],
+    principal: [u8; 32],
     witnesses: &'a [crate::WsfrWitness982<'a>],
 }
 impl<'a> WsfrTargetLiveChallenge1014<'a> {
-    pub fn new(evidence: &crate::VerifiedWsfrTargetEvidence1014,
+    pub fn new(
+        evidence: &crate::VerifiedWsfrTargetEvidence1014,
         current: &crate::WsfrGenerationReservation999,
         enrollment: &crate::ReceiverWitnessEnrollment980,
-        witnesses: &'a [crate::WsfrWitness982<'a>]) -> Result<Self,DurabilityError> {
-        let target=evidence.reservation();
+        witnesses: &'a [crate::WsfrWitness982<'a>],
+    ) -> Result<Self, DurabilityError> {
+        let target = evidence.reservation();
         current.verify(target.authority_key)?;
-        if current.source!=target.source || current.enrollment!=target.enrollment || current.principal!=target.principal
-            || current.generation<target.generation || (current.generation==target.generation && current!=target)
-            || enrollment.commitment()!=target.enrollment {
+        if current.source != target.source
+            || current.enrollment != target.enrollment
+            || current.principal != target.principal
+            || current.generation < target.generation
+            || (current.generation == target.generation && current != target)
+            || enrollment.commitment() != target.enrollment
+        {
             return Err(protocol("WSFR custodian live challenge lane mismatch"));
         }
-        crate::wsfr982::validate_witness_set982(witnesses,enrollment)?;
-        let mut keys:Vec<_>=witnesses.iter().map(|w|w.pinned_signer).collect(); keys.sort_unstable();
-        if keys!=evidence.witness_keys() {return Err(protocol("WSFR custodian live challenge roster mismatch"));}
-        let mut nonce=[0;32]; getrandom::fill(&mut nonce).map_err(|_|protocol("WSFR custodian challenge entropy"))?;
-        if nonce==[0;32] {return Err(protocol("WSFR custodian challenge zero nonce"));}
-        let register=evidence.register().clone();
-        let request=live_request_unsigned1014(&register,current,nonce);
-        Ok(Self{request,register,principal:target.principal,witnesses})
+        crate::wsfr982::validate_witness_set982(witnesses, enrollment)?;
+        let mut keys: Vec<_> = witnesses.iter().map(|w| w.pinned_signer).collect();
+        keys.sort_unstable();
+        if keys != evidence.witness_keys() {
+            return Err(protocol("WSFR custodian live challenge roster mismatch"));
+        }
+        let mut nonce = [0; 32];
+        getrandom::fill(&mut nonce).map_err(|_| protocol("WSFR custodian challenge entropy"))?;
+        if nonce == [0; 32] {
+            return Err(protocol("WSFR custodian challenge zero nonce"));
+        }
+        let register = evidence.register().clone();
+        let request = live_request_unsigned1014(&register, current, nonce);
+        Ok(Self {
+            request,
+            register,
+            principal: target.principal,
+            witnesses,
+        })
     }
-    pub fn signing_message(&self)->Vec<u8> {
-        let mut message=LIVE_DOMAIN1007.to_vec(); message.extend_from_slice(&self.request); message
+    pub fn signing_message(&self) -> Vec<u8> {
+        let mut message = LIVE_DOMAIN1007.to_vec();
+        message.extend_from_slice(&self.request);
+        message
     }
-    pub fn observe(mut self, signature:[u8;64])->Result<(),DurabilityError> {
-        crate::wsfr_generation999::strict_verify(self.principal,&self.signing_message(),signature)?;
+    pub fn observe(mut self, signature: [u8; 64]) -> Result<(), DurabilityError> {
+        crate::wsfr_generation999::strict_verify(
+            self.principal,
+            &self.signing_message(),
+            signature,
+        )?;
         self.request.extend_from_slice(&signature);
         for batch in self.witnesses.chunks(4) {
             std::thread::scope(|scope| {
-                let request=&self.request; let register=&self.register;
-                let workers:Vec<_>=batch.iter().map(|w|scope.spawn(move|| {
-                    w.external.observe_signed_live_request1014(request,register,w.pinned_signer)
-                })).collect();
-                let mut outcome=Ok(());
+                let request = &self.request;
+                let register = &self.register;
+                let workers: Vec<_> = batch
+                    .iter()
+                    .map(|w| {
+                        scope.spawn(move || {
+                            w.external.observe_signed_live_request1014(
+                                request,
+                                register,
+                                w.pinned_signer,
+                            )
+                        })
+                    })
+                    .collect();
+                let mut outcome = Ok(());
                 for worker in workers {
-                    let result=worker.join().map_err(|_|protocol("WSFR custodian live worker panicked"))?.map(|_|());
-                    if outcome.is_ok(){outcome=result;}
+                    let result = worker
+                        .join()
+                        .map_err(|_| protocol("WSFR custodian live worker panicked"))?
+                        .map(|_| ());
+                    if outcome.is_ok() {
+                        outcome = result;
+                    }
                 }
                 outcome
             })?;
@@ -582,111 +666,202 @@ mod tests {
 
     #[test]
     fn cont974_source_qualified_external_floor_rejects_old_issuer_after_server_restart() {
-        use ed25519_dalek::Signer as _;
         use crate::{
-            advance_independent_source_floor974, verify_independent_source_floor974,
             ReplicaId, ReplicationBranchId, ReplicationClusterId, ReplicationPeerAuthPolicy,
             ReplicationPeerEvidence, ReplicationSourceIssue834, SignedReplicationPeerEvidence,
-            replication_peer_evidence_signing_message,
+            advance_independent_source_floor974, replication_peer_evidence_signing_message,
+            verify_independent_source_floor974,
         };
+        use ed25519_dalek::Signer as _;
         use kernel_auth::{Sha256Digest, TrustRootSet, key_id};
         use kernel_types::RevisionId;
 
         let dir = std::env::temp_dir().join(format!(
-            "cfmd-external-source-fence-974-{}", std::process::id()
+            "cfmd-external-source-fence-974-{}",
+            std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&dir);
         let source_key = ed25519_dalek::SigningKey::from_bytes(&[0x43; 32]);
         let anchor_key = ed25519_dalek::SigningKey::from_bytes(&[0x74; 32]);
-        let source_trust = TrustRootSet::bootstrap(3, &[ *source_key.verifying_key().as_bytes() ]).unwrap();
-        let anchor_trust = TrustRootSet::bootstrap(7, &[ *anchor_key.verifying_key().as_bytes() ]).unwrap();
+        let source_trust =
+            TrustRootSet::bootstrap(3, &[*source_key.verifying_key().as_bytes()]).unwrap();
+        let anchor_trust =
+            TrustRootSet::bootstrap(7, &[*anchor_key.verifying_key().as_bytes()]).unwrap();
         let signer = key_id(source_key.verifying_key().as_bytes());
         let policy = ReplicationPeerAuthPolicy {
-            cluster: ReplicationClusterId([0xa3; 32]), trust_epoch: 3,
+            cluster: ReplicationClusterId([0xa3; 32]),
+            trust_epoch: 3,
             peer_keys: [(ReplicaId::new(1), signer)].into_iter().collect(),
         };
         let issue = ReplicationSourceIssue834 {
-            origin: ReplicaId::new(1), branch: ReplicationBranchId::new(97),
-            membership_epoch: 3, source_generation: 9,
+            origin: ReplicaId::new(1),
+            branch: ReplicationBranchId::new(97),
+            membership_epoch: 3,
+            source_generation: 9,
             checkpoint_revision: RevisionId::new(22),
-            manifest_root: Sha256Digest([1; 32]), semantic_digest: Sha256Digest([2; 32]),
-            physical_digest: Sha256Digest([3; 32]), retained_suffix_digest: Sha256Digest([4; 32]),
+            manifest_root: Sha256Digest([1; 32]),
+            semantic_digest: Sha256Digest([2; 32]),
+            physical_digest: Sha256Digest([3; 32]),
+            retained_suffix_digest: Sha256Digest([4; 32]),
         };
         let sign = |issue| {
             let evidence = ReplicationPeerEvidence::SourceIssue(issue);
             let message = replication_peer_evidence_signing_message(
-                policy.cluster, policy.trust_epoch, signer, &evidence,
-            ).unwrap();
+                policy.cluster,
+                policy.trust_epoch,
+                signer,
+                &evidence,
+            )
+            .unwrap();
             SignedReplicationPeerEvidence {
-                trust_epoch: policy.trust_epoch, signer, evidence,
+                trust_epoch: policy.trust_epoch,
+                signer,
+                evidence,
                 signature: source_key.sign(&message).to_bytes(),
             }
         };
         let original = sign(issue);
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
-        let server = TcpExternalFreshnessAuthorityServer::from_listener(
-            listener, &dir, anchor_key.clone(),
-        ).unwrap();
+        let server =
+            TcpExternalFreshnessAuthorityServer::from_listener(listener, &dir, anchor_key.clone())
+                .unwrap();
         let worker = std::thread::spawn(move || {
-            for _ in 0..10 { server.serve_one().unwrap(); }
+            for _ in 0..10 {
+                server.serve_one().unwrap();
+            }
         });
-        let connect = || TcpExternalFreshnessAuthority::new(
-            addr, Duration::from_secs(2), Duration::from_secs(2),
-        );
+        let connect = || {
+            TcpExternalFreshnessAuthority::new(addr, Duration::from_secs(2), Duration::from_secs(2))
+        };
         let mut external = connect();
-        assert!(verify_independent_source_floor974(
-            &mut external, &anchor_trust, &source_trust, &policy, &original,
-        ).is_err());
-        assert!(advance_independent_source_floor974(
-            &mut external, &anchor_trust, &source_trust, &policy, &original,
-        ).unwrap());
+        assert!(
+            verify_independent_source_floor974(
+                &mut external,
+                &anchor_trust,
+                &source_trust,
+                &policy,
+                &original,
+            )
+            .is_err()
+        );
+        assert!(
+            advance_independent_source_floor974(
+                &mut external,
+                &anchor_trust,
+                &source_trust,
+                &policy,
+                &original,
+            )
+            .unwrap()
+        );
         verify_independent_source_floor974(
-            &mut external, &anchor_trust, &source_trust, &policy, &original,
-        ).unwrap();
-        assert!(!advance_independent_source_floor974(
-            &mut external, &anchor_trust, &source_trust, &policy, &original,
-        ).unwrap());
+            &mut external,
+            &anchor_trust,
+            &source_trust,
+            &policy,
+            &original,
+        )
+        .unwrap();
+        assert!(
+            !advance_independent_source_floor974(
+                &mut external,
+                &anchor_trust,
+                &source_trust,
+                &policy,
+                &original,
+            )
+            .unwrap()
+        );
         let mut forged = original.clone();
         forged.signature[0] ^= 0x80;
-        assert!(advance_independent_source_floor974(
-            &mut external, &anchor_trust, &source_trust, &policy, &forged,
-        ).is_err());
+        assert!(
+            advance_independent_source_floor974(
+                &mut external,
+                &anchor_trust,
+                &source_trust,
+                &policy,
+                &forged,
+            )
+            .is_err()
+        );
         let mut next = issue;
         next.source_generation += 1;
         next.checkpoint_revision = RevisionId::new(23);
         next.manifest_root = Sha256Digest([5; 32]);
         let later = sign(next);
-        assert!(advance_independent_source_floor974(
-            &mut external, &anchor_trust, &source_trust, &policy, &later,
-        ).unwrap());
-        assert!(verify_independent_source_floor974(
-            &mut external, &anchor_trust, &source_trust, &policy, &original,
-        ).is_err());
+        assert!(
+            advance_independent_source_floor974(
+                &mut external,
+                &anchor_trust,
+                &source_trust,
+                &policy,
+                &later,
+            )
+            .unwrap()
+        );
+        assert!(
+            verify_independent_source_floor974(
+                &mut external,
+                &anchor_trust,
+                &source_trust,
+                &policy,
+                &original,
+            )
+            .is_err()
+        );
         verify_independent_source_floor974(
-            &mut external, &anchor_trust, &source_trust, &policy, &later,
-        ).unwrap();
-        assert!(advance_independent_source_floor974(
-            &mut external, &anchor_trust, &source_trust, &policy, &original,
-        ).is_err());
+            &mut external,
+            &anchor_trust,
+            &source_trust,
+            &policy,
+            &later,
+        )
+        .unwrap();
+        assert!(
+            advance_independent_source_floor974(
+                &mut external,
+                &anchor_trust,
+                &source_trust,
+                &policy,
+                &original,
+            )
+            .is_err()
+        );
         worker.join().unwrap();
         let second_listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let second_addr = second_listener.local_addr().unwrap();
-        let restarted = TcpExternalFreshnessAuthorityServer::from_listener(
-            second_listener, &dir, anchor_key,
-        ).unwrap();
+        let restarted =
+            TcpExternalFreshnessAuthorityServer::from_listener(second_listener, &dir, anchor_key)
+                .unwrap();
         let restarted_worker = std::thread::spawn(move || {
-            for _ in 0..2 { restarted.serve_one().unwrap(); }
+            for _ in 0..2 {
+                restarted.serve_one().unwrap();
+            }
         });
         let mut after_restart = TcpExternalFreshnessAuthority::new(
-            second_addr, Duration::from_secs(2), Duration::from_secs(2),
+            second_addr,
+            Duration::from_secs(2),
+            Duration::from_secs(2),
         );
-        assert!(verify_independent_source_floor974(
-            &mut after_restart, &anchor_trust, &source_trust, &policy, &original,
-        ).is_err());
+        assert!(
+            verify_independent_source_floor974(
+                &mut after_restart,
+                &anchor_trust,
+                &source_trust,
+                &policy,
+                &original,
+            )
+            .is_err()
+        );
         verify_independent_source_floor974(
-            &mut after_restart, &anchor_trust, &source_trust, &policy, &later,
-        ).unwrap();
+            &mut after_restart,
+            &anchor_trust,
+            &source_trust,
+            &policy,
+            &later,
+        )
+        .unwrap();
         restarted_worker.join().unwrap();
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -828,10 +1003,9 @@ pub struct TcpExternalFreshnessAuthorityServer {
 
 #[derive(Debug)]
 struct WsfrGenerationIngress1001 {
-    authority_key: [u8;32],
+    authority_key: [u8; 32],
     enrollments: std::collections::BTreeMap<crate::WsfrSource982, kernel_auth::Sha256Digest>,
 }
-
 
 impl TcpExternalFreshnessAuthorityServer {
     pub fn bind(
@@ -880,16 +1054,17 @@ impl TcpExternalFreshnessAuthorityServer {
     /// Configured only from a pre-provisioned remote endpoint and pinned keys.
     /// Without this verifier, every CW97 request fails closed.
     pub fn with_wsfr_remote_anchor990(
-        mut self, anchor: crate::TcpWsfrAnchorReadVerifier990,
+        mut self,
+        anchor: crate::TcpWsfrAnchorReadVerifier990,
     ) -> Result<Self, DurabilityError> {
         if anchor.pinned_witness_key() != self.signing_key.verifying_key().to_bytes() {
             return Err(DurabilityError::Protocol {
-                offset: 0, reason: "WSFR remote anchor pinned to another witness",
+                offset: 0,
+                reason: "WSFR remote anchor pinned to another witness",
             });
         }
-        let registry = WitnessReaderRegistry982::open(
-            &self.state_directory, self.signing_key.clone(),
-        )?;
+        let registry =
+            WitnessReaderRegistry982::open(&self.state_directory, self.signing_key.clone())?;
         anchor.require_committed990(registry.issuer_trust_head989()?)?;
         self.wsfr_anchor = Some(anchor);
         Ok(self)
@@ -898,11 +1073,13 @@ impl TcpExternalFreshnessAuthorityServer {
     /// The separate authoritative WS82 state machine is mandatory for every
     /// CW97 transition. WI87-only WA89 never proves monotonic reader intents.
     pub fn with_wsfr_source_anchor992(
-        mut self, anchor: crate::TcpWsfrSourceStateAnchorVerifier992,
+        mut self,
+        anchor: crate::TcpWsfrSourceStateAnchorVerifier992,
     ) -> Result<Self, DurabilityError> {
         if anchor.pinned_witness_key() != self.signing_key.verifying_key().to_bytes() {
             return Err(DurabilityError::Protocol {
-                offset: 0, reason: "WSFR source anchor pinned to a different witness",
+                offset: 0,
+                reason: "WSFR source anchor pinned to a different witness",
             });
         }
         self.wsfr_source_anchor = Some(anchor);
@@ -913,7 +1090,9 @@ impl TcpExternalFreshnessAuthorityServer {
     /// Reopening with a different pin or cohort fails closed. No network request can
     /// provision or change this roster.
     pub fn with_wsfr_generation_authority1001(
-        mut self, authority_key: [u8;32], entries: Vec<(crate::WsfrSource982, kernel_auth::Sha256Digest)>,
+        mut self,
+        authority_key: [u8; 32],
+        entries: Vec<(crate::WsfrSource982, kernel_auth::Sha256Digest)>,
     ) -> Result<Self, DurabilityError> {
         let key = ed25519_dalek::VerifyingKey::from_bytes(&authority_key)
             .map_err(|_| protocol("WSFR generation authority public key invalid"))?;
@@ -922,9 +1101,14 @@ impl TcpExternalFreshnessAuthorityServer {
         }
         let mut roster = std::collections::BTreeMap::new();
         for (source, enrollment) in entries {
-            if enrollment.0 == [0;32] || source.lineage() == [0;32]
-                || source.epoch() == 0 || roster.insert(source, enrollment).is_some() {
-                return Err(protocol("WSFR generation source enrollment invalid or duplicate"));
+            if enrollment.0 == [0; 32]
+                || source.lineage() == [0; 32]
+                || source.epoch() == 0
+                || roster.insert(source, enrollment).is_some()
+            {
+                return Err(protocol(
+                    "WSFR generation source enrollment invalid or duplicate",
+                ));
             }
         }
         let mut image = b"CFMD/WSFR/WITNESS-GENERATION-ROSTER/1001/V1\0".to_vec();
@@ -936,39 +1120,55 @@ impl TcpExternalFreshnessAuthorityServer {
             image.extend_from_slice(&source.issuer_key_bytes992());
             image.extend_from_slice(&enrollment.0);
         }
-        let path = self.state_directory.join(".cfmd-wsfr-generation-roster1001");
+        let path = self
+            .state_directory
+            .join(".cfmd-wsfr-generation-roster1001");
         match fs::read(&path) {
-            Ok(existing) if existing == image => {},
-            Ok(_) => return Err(protocol("WSFR generation authority enrollment changed on existing witness")),
+            Ok(existing) if existing == image => {}
+            Ok(_) => {
+                return Err(protocol(
+                    "WSFR generation authority enrollment changed on existing witness",
+                ));
+            }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 let pending = path.with_extension("generation1001-prepared");
                 match fs::read(&pending) {
                     Ok(prepared) if prepared == image => {
                         File::open(&pending)?.sync_all()?;
-                    },
-                    Ok(_) => return Err(protocol("WSFR generation roster interrupted provisioning diverged")),
+                    }
+                    Ok(_) => {
+                        return Err(protocol(
+                            "WSFR generation roster interrupted provisioning diverged",
+                        ));
+                    }
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                        let mut file = OpenOptions::new().create_new(true).write(true).open(&pending)?;
+                        let mut file = OpenOptions::new()
+                            .create_new(true)
+                            .write(true)
+                            .open(&pending)?;
                         file.write_all(&image)?;
                         file.sync_all()?;
-                    },
+                    }
                     Err(error) => return Err(error.into()),
                 }
                 fs::rename(pending, &path)?;
                 File::open(&self.state_directory)?.sync_all()?;
-            },
+            }
             Err(error) => return Err(error.into()),
         }
-        self.wsfr_generation = Some(WsfrGenerationIngress1001 { authority_key, enrollments: roster });
+        self.wsfr_generation = Some(WsfrGenerationIngress1001 {
+            authority_key,
+            enrollments: roster,
+        });
         Ok(self)
     }
 
     #[cfg(test)]
     pub(crate) fn attach_wsfr_test_remote_anchor990(self) -> Self {
         let witness_key = self.signing_key.verifying_key().to_bytes();
-        let registry = WitnessReaderRegistry982::open(
-            &self.state_directory, self.signing_key.clone(),
-        ).unwrap();
+        let registry =
+            WitnessReaderRegistry982::open(&self.state_directory, self.signing_key.clone())
+                .unwrap();
         let head = registry.issuer_trust_head989().unwrap();
         drop(registry);
         let mut seed = [0_u8; 32];
@@ -977,37 +1177,65 @@ impl TcpExternalFreshnessAuthorityServer {
         getrandom::fill(&mut seed).unwrap();
         let responder = SigningKey::from_bytes(&seed);
         let mut name = String::from("cfmd-wsfr990-fixture-");
-        for byte in &seed[..12] { use std::fmt::Write; write!(&mut name, "{byte:02x}").unwrap(); }
+        for byte in &seed[..12] {
+            use std::fmt::Write;
+            write!(&mut name, "{byte:02x}").unwrap();
+        }
         let directory = std::env::temp_dir().join(name);
-        let authority = crate::WsfrMonotoneAnchor989::bootstrap_admin989(
-            &directory, admin.clone(), head,
-        ).unwrap();
+        let authority =
+            crate::WsfrMonotoneAnchor989::bootstrap_admin989(&directory, admin.clone(), head)
+                .unwrap();
         drop(authority);
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let server = crate::TcpWsfrAnchorReadServer990::from_listener(
-            listener, &directory, admin.verifying_key().to_bytes(), witness_key,
+            listener,
+            &directory,
+            admin.verifying_key().to_bytes(),
+            witness_key,
             responder.clone(),
-        ).unwrap();
+        )
+        .unwrap();
         let endpoint = server.local_addr().unwrap();
-        std::thread::spawn(move || loop { let _ = server.serve_one(); });
+        std::thread::spawn(move || {
+            loop {
+                let _ = server.serve_one();
+            }
+        });
         let verifier = crate::TcpWsfrAnchorReadVerifier990::new(
-            endpoint, std::time::Duration::from_secs(2),
-            admin.verifying_key().to_bytes(), witness_key,
+            endpoint,
+            std::time::Duration::from_secs(2),
+            admin.verifying_key().to_bytes(),
+            witness_key,
             responder.verifying_key().to_bytes(),
-        ).unwrap();
+        )
+        .unwrap();
         let source_directory = directory.with_extension("ws82-source-anchor");
         let source_listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let source_server = crate::TcpWsfrSourceStateAnchorServer992::from_listener(
-            source_listener, source_directory, witness_key, responder.clone(),
-        ).unwrap().allow_unpinned_fixture1008();
+            source_listener,
+            source_directory,
+            witness_key,
+            responder.clone(),
+        )
+        .unwrap()
+        .allow_unpinned_fixture1008();
         let source_endpoint = source_server.local_addr().unwrap();
-        std::thread::spawn(move || loop { let _ = source_server.serve_one(); });
+        std::thread::spawn(move || {
+            loop {
+                let _ = source_server.serve_one();
+            }
+        });
         let source_verifier = crate::TcpWsfrSourceStateAnchorVerifier992::new(
-            source_endpoint, std::time::Duration::from_secs(2),
-            witness_key, responder.verifying_key().to_bytes(),
-        ).unwrap();
-        self.with_wsfr_remote_anchor990(verifier).unwrap()
-            .with_wsfr_source_anchor992(source_verifier).unwrap()
+            source_endpoint,
+            std::time::Duration::from_secs(2),
+            witness_key,
+            responder.verifying_key().to_bytes(),
+        )
+        .unwrap();
+        self.with_wsfr_remote_anchor990(verifier)
+            .unwrap()
+            .with_wsfr_source_anchor992(source_verifier)
+            .unwrap()
     }
 
     /// Bootstrap is an explicit local witness-administrator operation. The verified
@@ -1027,9 +1255,8 @@ impl TcpExternalFreshnessAuthorityServer {
         additions: &[WsfrTrustedIssuer983],
         revocations: &[crate::wsfr982::WsfrSource982],
     ) -> Result<(), DurabilityError> {
-        let mut registry = WitnessReaderRegistry982::open(
-            &self.state_directory, self.signing_key.clone(),
-        )?;
+        let mut registry =
+            WitnessReaderRegistry982::open(&self.state_directory, self.signing_key.clone())?;
         registry.advance_issuer_trust986(expected_epoch, next_epoch, additions, revocations)
     }
 
@@ -1039,14 +1266,16 @@ impl TcpExternalFreshnessAuthorityServer {
         next_epoch: u64,
         proof: &crate::wsfr982::WsfrAuthenticatedSuccessor987,
     ) -> Result<(), DurabilityError> {
-        let mut registry = WitnessReaderRegistry982::open(
-            &self.state_directory, self.signing_key.clone(),
-        )?;
+        let mut registry =
+            WitnessReaderRegistry982::open(&self.state_directory, self.signing_key.clone())?;
         registry.advance_issuer_successor987(expected_epoch, next_epoch, proof)
     }
 
     #[cfg(test)]
-    pub(crate) fn bootstrap_wsfr_test_source986(self, source: crate::wsfr982::WsfrSource982) -> Self {
+    pub(crate) fn bootstrap_wsfr_test_source986(
+        self,
+        source: crate::wsfr982::WsfrSource982,
+    ) -> Self {
         self.bootstrap_wsfr_trusted_issuers986(vec![WsfrTrustedIssuer983::test_only(source)])
             .expect("durable test issuer enrollment")
             .attach_wsfr_test_remote_anchor990()
@@ -1054,17 +1283,24 @@ impl TcpExternalFreshnessAuthorityServer {
 
     /// Administrative, explicitly invoked WS82 roll-forward from the pinned
     /// remote state authority. This never admits unanchored network writes.
-    pub fn recover_wsfr_source993(&self, source: crate::WsfrSource982) -> Result<bool, DurabilityError> {
-        let mut registry = WitnessReaderRegistry982::open(
-            &self.state_directory, self.signing_key.clone(),
-        )?;
+    pub fn recover_wsfr_source993(
+        &self,
+        source: crate::WsfrSource982,
+    ) -> Result<bool, DurabilityError> {
+        let mut registry =
+            WitnessReaderRegistry982::open(&self.state_directory, self.signing_key.clone())?;
         let trust_anchor = self.wsfr_anchor.as_ref().ok_or(DurabilityError::Protocol {
-            offset: 0, reason: "WSFR WS82 recovery requires remote WA89 trust-head authority",
+            offset: 0,
+            reason: "WSFR WS82 recovery requires remote WA89 trust-head authority",
         })?;
         trust_anchor.require_committed990(registry.issuer_trust_head989()?)?;
-        let source_anchor = self.wsfr_source_anchor.as_ref().ok_or(DurabilityError::Protocol {
-            offset: 0, reason: "WSFR WS82 recovery requires remote WS93 source-state authority",
-        })?;
+        let source_anchor = self
+            .wsfr_source_anchor
+            .as_ref()
+            .ok_or(DurabilityError::Protocol {
+                offset: 0,
+                reason: "WSFR WS82 recovery requires remote WS93 source-state authority",
+            })?;
         let changed = registry.recover_anchored993(source, source_anchor)?;
         trust_anchor.require_committed990(registry.issuer_trust_head989()?)?;
         Ok(changed)
@@ -1079,7 +1315,7 @@ impl TcpExternalFreshnessAuthorityServer {
         stream.set_nodelay(true)?;
         let request = read_wire_frame(&mut stream)?;
         if request.starts_with(SOURCE_STATUS_MAGIC1026) {
-            if request.len() != SOURCE_STATUS_LEN1026 || request[140..172] == [0;32] {
+            if request.len() != SOURCE_STATUS_LEN1026 || request[140..172] == [0; 32] {
                 return Err(protocol("WSFR source status query shape"));
             }
             let source = crate::WsfrSource982 {
@@ -1088,18 +1324,39 @@ impl TcpExternalFreshnessAuthorityServer {
                 issuer_key: request[44..76].try_into().unwrap(),
             };
             let enrollment = kernel_auth::Sha256Digest(request[76..108].try_into().unwrap());
-            let pins = self.wsfr_generation.as_ref().ok_or(protocol("WSFR source status requires pinned generation roster"))?;
-            if pins.enrollments.get(&source) != Some(&enrollment) || request[108..140] != pins.authority_key {
-                return Err(protocol("WSFR source status enrollment or generation authority differs"));
+            let pins = self.wsfr_generation.as_ref().ok_or(protocol(
+                "WSFR source status requires pinned generation roster",
+            ))?;
+            if pins.enrollments.get(&source) != Some(&enrollment)
+                || request[108..140] != pins.authority_key
+            {
+                return Err(protocol(
+                    "WSFR source status enrollment or generation authority differs",
+                ));
             }
-            let mut message = SOURCE_STATUS_DOMAIN1026.to_vec(); message.extend_from_slice(&request[..SOURCE_STATUS_SIGNED_LEN1026]);
-            crate::wsfr_generation999::strict_verify(source.issuer_key_bytes992(), &message,
-                request[SOURCE_STATUS_SIGNED_LEN1026..].try_into().unwrap())?;
-            let registry = WitnessReaderRegistry982::open(&self.state_directory, self.signing_key.clone())?;
-            let trust_anchor = self.wsfr_anchor.as_ref().ok_or(protocol("WSFR source status requires WA89 anchor"))?;
-            let source_anchor = self.wsfr_source_anchor.as_ref().ok_or(protocol("WSFR source status requires WS93 anchor"))?;
+            let mut message = SOURCE_STATUS_DOMAIN1026.to_vec();
+            message.extend_from_slice(&request[..SOURCE_STATUS_SIGNED_LEN1026]);
+            crate::wsfr_generation999::strict_verify(
+                source.issuer_key_bytes992(),
+                &message,
+                request[SOURCE_STATUS_SIGNED_LEN1026..].try_into().unwrap(),
+            )?;
+            let registry =
+                WitnessReaderRegistry982::open(&self.state_directory, self.signing_key.clone())?;
+            let trust_anchor = self
+                .wsfr_anchor
+                .as_ref()
+                .ok_or(protocol("WSFR source status requires WA89 anchor"))?;
+            let source_anchor = self
+                .wsfr_source_anchor
+                .as_ref()
+                .ok_or(protocol("WSFR source status requires WS93 anchor"))?;
             trust_anchor.require_committed990(registry.issuer_trust_head989()?)?;
-            let receipt = registry.observe_anchored_source1026(source, kernel_auth::sha256(&request), source_anchor)?;
+            let receipt = registry.observe_anchored_source1026(
+                source,
+                kernel_auth::sha256(&request),
+                source_anchor,
+            )?;
             trust_anchor.require_committed990(registry.issuer_trust_head989()?)?;
             return write_wire_frame(&mut stream, &encode_wsfr_receipt982(&receipt));
         }
@@ -1108,34 +1365,74 @@ impl TcpExternalFreshnessAuthorityServer {
             if request.len() != LIVE_REQUEST_BYTES1007 {
                 return Err(protocol("WSFR live grant query length invalid"));
             }
-            let pins = self.wsfr_generation.as_ref()
+            let pins = self
+                .wsfr_generation
+                .as_ref()
                 .ok_or(protocol("WSFR live grant requires pinned authority roster"))?;
-            let current = crate::WsfrGenerationReservation999::decode(&request[4..LIVE_CERT_END1008], pins.authority_key)?;
+            let current = crate::WsfrGenerationReservation999::decode(
+                &request[4..LIVE_CERT_END1008],
+                pins.authority_key,
+            )?;
             let register = decode_wsfr_operation982(&request[LIVE_CERT_END1008..LIVE_OP_END1008])?;
             let reader = match register.kind {
                 crate::WsfrTransitionKind982::Register(reader) => reader,
                 _ => return Err(protocol("WSFR live grant requires signed Register")),
             };
-            let enrollment = pins.enrollments.get(&register.source)
+            let enrollment = pins
+                .enrollments
+                .get(&register.source)
                 .ok_or(protocol("WSFR live grant source not enrolled"))?;
-            current.verify_for_grant999(register.source, *enrollment, reader.reader_key, current.grant_id, pins.authority_key)?;
-            let original = register.reservation1008.as_ref().ok_or(protocol("WSFR live query missing exact original certificate"))?;
-            original.verify_for_grant999(register.source, *enrollment, reader.reader_key, reader.intent_id, pins.authority_key)?;
-            if request[LIVE_OP_END1008..LIVE_NONCE_END1008] == [0;32] { return Err(protocol("WSFR live grant query nonce invalid")); }
-            let mut signed = LIVE_DOMAIN1007.to_vec(); signed.extend_from_slice(&request[..LIVE_NONCE_END1008]);
-            crate::wsfr_generation999::strict_verify(reader.reader_key, &signed, request[LIVE_NONCE_END1008..].try_into().unwrap())?;
-            let registry = WitnessReaderRegistry982::open(&self.state_directory, self.signing_key.clone())?;
-            let anchor = self.wsfr_anchor.as_ref().ok_or(protocol("WSFR live grant requires independent WA89 anchor"))?;
+            current.verify_for_grant999(
+                register.source,
+                *enrollment,
+                reader.reader_key,
+                current.grant_id,
+                pins.authority_key,
+            )?;
+            let original = register.reservation1008.as_ref().ok_or(protocol(
+                "WSFR live query missing exact original certificate",
+            ))?;
+            original.verify_for_grant999(
+                register.source,
+                *enrollment,
+                reader.reader_key,
+                reader.intent_id,
+                pins.authority_key,
+            )?;
+            if request[LIVE_OP_END1008..LIVE_NONCE_END1008] == [0; 32] {
+                return Err(protocol("WSFR live grant query nonce invalid"));
+            }
+            let mut signed = LIVE_DOMAIN1007.to_vec();
+            signed.extend_from_slice(&request[..LIVE_NONCE_END1008]);
+            crate::wsfr_generation999::strict_verify(
+                reader.reader_key,
+                &signed,
+                request[LIVE_NONCE_END1008..].try_into().unwrap(),
+            )?;
+            let registry =
+                WitnessReaderRegistry982::open(&self.state_directory, self.signing_key.clone())?;
+            let anchor = self
+                .wsfr_anchor
+                .as_ref()
+                .ok_or(protocol("WSFR live grant requires independent WA89 anchor"))?;
             anchor.require_committed990(registry.issuer_trust_head989()?)?;
-            let source_anchor = self.wsfr_source_anchor.as_ref().ok_or(protocol("WSFR live grant requires independent WS93 anchor"))?;
+            let source_anchor = self
+                .wsfr_source_anchor
+                .as_ref()
+                .ok_or(protocol("WSFR live grant requires independent WS93 anchor"))?;
             let receipt = registry.require_live_grant1007(register, &current, source_anchor)?;
             anchor.require_committed990(registry.issuer_trust_head989()?)?;
             let mut reply = encode_wsfr_receipt982(&receipt).to_vec();
-            let mut signed = LIVE_DOMAIN1007.to_vec(); signed.extend_from_slice(&request); signed.extend_from_slice(&reply);
+            let mut signed = LIVE_DOMAIN1007.to_vec();
+            signed.extend_from_slice(&request);
+            signed.extend_from_slice(&reply);
             reply.extend_from_slice(&self.signing_key.sign(&signed).to_bytes());
             return write_wire_frame(&mut stream, &reply);
         }
-        if request.starts_with(b"CW08") || request.starts_with(b"WGC8") || request.starts_with(b"WGR8") {
+        if request.starts_with(b"CW08")
+            || request.starts_with(b"WGC8")
+            || request.starts_with(b"WGR8")
+        {
             let mut release_proof = None;
             let (transition, reservation) = if request.starts_with(b"WGR8") {
                 const OP_BYTES: usize = crate::wsfr982::READER_OPERATION_BYTES1008;
@@ -1143,13 +1440,19 @@ impl TcpExternalFreshnessAuthorityServer {
                 if request.len() != 4 + 2 * OP_BYTES + RECEIPT_BYTES {
                     return Err(protocol("WSFR WGR8 release envelope size invalid"));
                 }
-                let release = decode_wsfr_operation982(&request[4..4+OP_BYTES])?;
-                let register = decode_wsfr_operation982(&request[4+OP_BYTES..4+2*OP_BYTES])?;
+                let release = decode_wsfr_operation982(&request[4..4 + OP_BYTES])?;
+                let register = decode_wsfr_operation982(&request[4 + OP_BYTES..4 + 2 * OP_BYTES])?;
                 if !matches!(release.kind, crate::WsfrTransitionKind982::Release(_))
-                    || !matches!(register.kind, crate::WsfrTransitionKind982::Register(_)) {
-                    return Err(protocol("WSFR WGR8 envelope requires signed Release and original Register"));
+                    || !matches!(register.kind, crate::WsfrTransitionKind982::Register(_))
+                {
+                    return Err(protocol(
+                        "WSFR WGR8 envelope requires signed Release and original Register",
+                    ));
                 }
-                let admission = decode_wsfr_receipt982(&request[4+2*OP_BYTES..], self.signing_key.verifying_key().to_bytes())?;
+                let admission = decode_wsfr_receipt982(
+                    &request[4 + 2 * OP_BYTES..],
+                    self.signing_key.verifying_key().to_bytes(),
+                )?;
                 release_proof = Some((register, admission));
                 (release, None)
             } else if request.starts_with(b"WGC8") {
@@ -1158,24 +1461,34 @@ impl TcpExternalFreshnessAuthorityServer {
                 if request.len() != expected {
                     return Err(protocol("WSFR WGC8 registration envelope size invalid"));
                 }
-                let pins = self.wsfr_generation.as_ref()
-                    .ok_or(protocol("WSFR generation authority has no administrator-pinned roster"))?;
+                let pins = self.wsfr_generation.as_ref().ok_or(protocol(
+                    "WSFR generation authority has no administrator-pinned roster",
+                ))?;
                 let reservation = crate::WsfrGenerationReservation999::decode(
-                    &request[4..4 + RESERVATION_BYTES], pins.authority_key,
+                    &request[4..4 + RESERVATION_BYTES],
+                    pins.authority_key,
                 )?;
                 let transition = decode_wsfr_operation982(&request[4 + RESERVATION_BYTES..])?;
                 let reader = match transition.kind {
                     crate::WsfrTransitionKind982::Register(reader) => reader,
                     _ => return Err(protocol("WSFR WGC8 envelope only admits signed Register")),
                 };
-                let enrollment = pins.enrollments.get(&transition.source)
-                    .ok_or(protocol("WSFR source has no independently provisioned generation enrollment"))?;
+                let enrollment = pins.enrollments.get(&transition.source).ok_or(protocol(
+                    "WSFR source has no independently provisioned generation enrollment",
+                ))?;
                 reservation.verify_for_grant999(
-                    transition.source, *enrollment, reader.reader_key, reader.intent_id,
+                    transition.source,
+                    *enrollment,
+                    reader.reader_key,
+                    reader.intent_id,
                     pins.authority_key,
                 )?;
-                if reservation.generation != reader.generation || transition.reservation1008.as_ref() != Some(&reservation) {
-                    return Err(protocol("WSFR generation request differs from signed reservation"));
+                if reservation.generation != reader.generation
+                    || transition.reservation1008.as_ref() != Some(&reservation)
+                {
+                    return Err(protocol(
+                        "WSFR generation request differs from signed reservation",
+                    ));
                 }
                 (transition, Some(reservation))
             } else {
@@ -1184,40 +1497,63 @@ impl TcpExternalFreshnessAuthorityServer {
                     // Historical in-crate fixtures use raw registration only under cfg(test).
                     // Compiled production builds have no such ingress path.
                     if !cfg!(test) || self.wsfr_generation.is_some() {
-                        return Err(protocol("WSFR raw CW08 Register forbidden: signed authority reservation required"));
+                        return Err(protocol(
+                            "WSFR raw CW08 Register forbidden: signed authority reservation required",
+                        ));
                     }
                 }
                 (transition, None)
             };
-            if let crate::WsfrTransitionKind982::Register(reader) | crate::WsfrTransitionKind982::Release(reader) = transition.kind {
+            if let crate::WsfrTransitionKind982::Register(reader)
+            | crate::WsfrTransitionKind982::Release(reader) = transition.kind
+            {
                 match (&self.wsfr_generation, transition.reservation1008.as_ref()) {
                     (Some(pins), Some(cert)) => {
-                        let enrollment = pins.enrollments.get(&transition.source)
+                        let enrollment = pins
+                            .enrollments
+                            .get(&transition.source)
                             .ok_or(protocol("WSFR reader transition source not enrolled"))?;
-                        cert.verify_for_grant999(transition.source, *enrollment, reader.reader_key, reader.intent_id, pins.authority_key)?;
-                    },
-                    (None, None) if cfg!(test) => {},
-                    _ => return Err(protocol("WSFR reader transition requires administrator-pinned exact certificate")),
+                        cert.verify_for_grant999(
+                            transition.source,
+                            *enrollment,
+                            reader.reader_key,
+                            reader.intent_id,
+                            pins.authority_key,
+                        )?;
+                    }
+                    (None, None) if cfg!(test) => {}
+                    _ => {
+                        return Err(protocol(
+                            "WSFR reader transition requires administrator-pinned exact certificate",
+                        ));
+                    }
                 }
             }
-            let mut registry = WitnessReaderRegistry982::open(
-                &self.state_directory,
-                self.signing_key.clone(),
-            )?;
+            let mut registry =
+                WitnessReaderRegistry982::open(&self.state_directory, self.signing_key.clone())?;
             let anchor = self.wsfr_anchor.as_ref().ok_or(DurabilityError::Protocol {
                 offset: 0, reason: "WSFR TCP admission requires an independently pinned remote trust-head authority",
             })?;
             anchor.require_committed990(registry.issuer_trust_head989()?)?;
             if !registry.admits_issuer986(transition.source)? {
                 return Err(DurabilityError::Protocol {
-                    offset: 0, reason: "WSFR witness has no durable independently trusted issuer enrollment",
+                    offset: 0,
+                    reason: "WSFR witness has no durable independently trusted issuer enrollment",
                 });
             }
-            let source_anchor = self.wsfr_source_anchor.as_ref().ok_or(DurabilityError::Protocol {
-                offset: 0, reason: "WSFR TCP admission requires a pinned independent WS82 state anchor",
-            })?;
+            let source_anchor = self.wsfr_source_anchor.as_ref().ok_or(
+                DurabilityError::Protocol {
+                    offset: 0,
+                    reason: "WSFR TCP admission requires a pinned independent WS82 state anchor",
+                },
+            )?;
             let receipt = match release_proof {
-                Some((register, admission)) => registry.release_with_admission1006(transition, register, admission, source_anchor)?,
+                Some((register, admission)) => registry.release_with_admission1006(
+                    transition,
+                    register,
+                    admission,
+                    source_anchor,
+                )?,
                 None => registry.apply_anchored992(transition, source_anchor)?,
             };
             let _committed_reservation = reservation;
@@ -1588,7 +1924,8 @@ mod cont994_admin_recovery_tests {
         let prior_open = fs::read(&local_path).unwrap();
         let reader = WsfrReader982 {
             intent_id: [0xA5; 32],
-            reader_key: reader_key.verifying_key().to_bytes(), generation: 1 
+            reader_key: reader_key.verifying_key().to_bytes(),
+            generation: 1,
         };
         assert_eq!(
             send(
@@ -1615,13 +1952,15 @@ mod cont994_admin_recovery_tests {
         let after = WitnessReaderRegistry982::open(&directory, witness.clone()).unwrap();
         assert_eq!(after.observe(source).unwrap().unwrap().live_intents, 1);
         drop(after);
-        assert!(server
-            .recover_wsfr_source993(WsfrSource982 {
-                lineage: [0xA6; 32],
-                epoch: source.epoch(),
-                issuer_key: source.issuer_key_bytes992(),
-            })
-            .is_err());
+        assert!(
+            server
+                .recover_wsfr_source993(WsfrSource982 {
+                    lineage: [0xA6; 32],
+                    epoch: source.epoch(),
+                    issuer_key: source.issuer_key_bytes992(),
+                })
+                .is_err()
+        );
         send(
             SignedWsfrTransition982::sign(source, WsfrTransitionKind982::Freeze, &issuer).unwrap(),
             true,
@@ -1665,43 +2004,87 @@ mod cont1001_generation_roster_tests {
     #[test]
     fn cont1001_witness_generation_roster_cold_reopen_and_torn_prepare_fail_closed() {
         let root = std::env::temp_dir().join(format!(
-            "cfmd-cont1001-roster-{}-{}", std::process::id(),
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos(),
+            "cfmd-cont1001-roster-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos(),
         ));
-        let witness = SigningKey::from_bytes(&[31;32]);
-        let authority = SigningKey::from_bytes(&[32;32]);
-        let other = SigningKey::from_bytes(&[33;32]);
+        let witness = SigningKey::from_bytes(&[31; 32]);
+        let authority = SigningKey::from_bytes(&[32; 32]);
+        let other = SigningKey::from_bytes(&[33; 32]);
         let source = crate::WsfrSource982 {
-            lineage: [34;32], epoch: 1, issuer_key: SigningKey::from_bytes(&[35;32]).verifying_key().to_bytes(),
+            lineage: [34; 32],
+            epoch: 1,
+            issuer_key: SigningKey::from_bytes(&[35; 32]).verifying_key().to_bytes(),
         };
-        let enrollment = kernel_auth::Sha256Digest([36;32]);
-        let init = || TcpExternalFreshnessAuthorityServer::from_listener(
-            TcpListener::bind("127.0.0.1:0").unwrap(), &root, witness.clone(),
-        ).unwrap();
-        let server = init().with_wsfr_generation_authority1001(
-            authority.verifying_key().to_bytes(), vec![(source, enrollment)],
-        ).unwrap();
+        let enrollment = kernel_auth::Sha256Digest([36; 32]);
+        let init = || {
+            TcpExternalFreshnessAuthorityServer::from_listener(
+                TcpListener::bind("127.0.0.1:0").unwrap(),
+                &root,
+                witness.clone(),
+            )
+            .unwrap()
+        };
+        let server = init()
+            .with_wsfr_generation_authority1001(
+                authority.verifying_key().to_bytes(),
+                vec![(source, enrollment)],
+            )
+            .unwrap();
         drop(server);
-        assert!(init().with_wsfr_generation_authority1001(
-            authority.verifying_key().to_bytes(), vec![(source, enrollment)],
-        ).is_ok());
+        assert!(
+            init()
+                .with_wsfr_generation_authority1001(
+                    authority.verifying_key().to_bytes(),
+                    vec![(source, enrollment)],
+                )
+                .is_ok()
+        );
         let committed = root.join(".cfmd-wsfr-generation-roster1001");
         let interrupted = committed.with_extension("generation1001-prepared");
         fs::rename(&committed, &interrupted).unwrap();
-        assert!(init().with_wsfr_generation_authority1001(
-            authority.verifying_key().to_bytes(), vec![(source, enrollment)],
-        ).is_ok(), "exact prepared roster must safely roll forward after power boundary");
+        assert!(
+            init()
+                .with_wsfr_generation_authority1001(
+                    authority.verifying_key().to_bytes(),
+                    vec![(source, enrollment)],
+                )
+                .is_ok(),
+            "exact prepared roster must safely roll forward after power boundary"
+        );
         assert!(committed.exists());
-        assert!(init().with_wsfr_generation_authority1001(
-            other.verifying_key().to_bytes(), vec![(source, enrollment)],
-        ).is_err());
-        assert!(init().with_wsfr_generation_authority1001(
-            authority.verifying_key().to_bytes(), vec![(source, kernel_auth::Sha256Digest([37;32]))],
-        ).is_err());
-        fs::write(root.join(".cfmd-wsfr-generation-roster1001"), b"torn-commit").unwrap();
-        assert!(init().with_wsfr_generation_authority1001(
-            authority.verifying_key().to_bytes(), vec![(source, enrollment)],
-        ).is_err());
+        assert!(
+            init()
+                .with_wsfr_generation_authority1001(
+                    other.verifying_key().to_bytes(),
+                    vec![(source, enrollment)],
+                )
+                .is_err()
+        );
+        assert!(
+            init()
+                .with_wsfr_generation_authority1001(
+                    authority.verifying_key().to_bytes(),
+                    vec![(source, kernel_auth::Sha256Digest([37; 32]))],
+                )
+                .is_err()
+        );
+        fs::write(
+            root.join(".cfmd-wsfr-generation-roster1001"),
+            b"torn-commit",
+        )
+        .unwrap();
+        assert!(
+            init()
+                .with_wsfr_generation_authority1001(
+                    authority.verifying_key().to_bytes(),
+                    vec![(source, enrollment)],
+                )
+                .is_err()
+        );
         fs::remove_dir_all(root).unwrap();
     }
 }

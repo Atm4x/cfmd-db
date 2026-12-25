@@ -1,5 +1,5 @@
-use std::fs::{File, OpenOptions};
 use super::publication_io_h0009 as io_work;
+use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::Path;
 
@@ -329,10 +329,12 @@ pub(super) fn read_original_checkpoint_frame797(
             return Err(DurabilityError::PayloadTooLarge);
         }
         let mut bytes = vec![0_u8; size];
-        reader.read_exact(&mut bytes).map_err(|_| DurabilityError::Corruption {
-            offset: 0,
-            reason: "original checkpoint stream was truncated",
-        })?;
+        reader
+            .read_exact(&mut bytes)
+            .map_err(|_| DurabilityError::Corruption {
+                offset: 0,
+                reason: "original checkpoint stream was truncated",
+            })?;
         let revision = checkpoint::decode_revision(&bytes, registry)?;
         Ok((revision.id(), bytes))
     })
@@ -348,23 +350,33 @@ pub(super) fn read_pinned_checkpoint_frame1028(
 ) -> Result<Vec<u8>, DurabilityError> {
     with_verified_checkpoint_stream(directory, manifest, |reader, len| {
         let size = usize::try_from(len).map_err(|_| DurabilityError::PayloadTooLarge)?;
-        if size > MAX_CHECKPOINT_LEN { return Err(DurabilityError::PayloadTooLarge); }
+        if size > MAX_CHECKPOINT_LEN {
+            return Err(DurabilityError::PayloadTooLarge);
+        }
         let mut bytes = vec![0_u8; size];
-        reader.read_exact(&mut bytes).map_err(|_| DurabilityError::Corruption {
-            offset: 0, reason: "original checkpoint stream was truncated",
-        })?;
+        reader
+            .read_exact(&mut bytes)
+            .map_err(|_| DurabilityError::Corruption {
+                offset: 0,
+                reason: "original checkpoint stream was truncated",
+            })?;
         match authority {
             super::CheckpointAuthority::Full(revision) => {
                 let mut remaining = bytes.as_slice();
                 checkpoint::stream_revision(revision, &mut |chunk| {
-                    remaining = remaining.strip_prefix(chunk).ok_or(DurabilityError::Corruption {
-                        offset: 0, reason: "published checkpoint differs from pinned full owner",
-                    })?;
+                    remaining =
+                        remaining
+                            .strip_prefix(chunk)
+                            .ok_or(DurabilityError::Corruption {
+                                offset: 0,
+                                reason: "published checkpoint differs from pinned full owner",
+                            })?;
                     Ok(())
                 })?;
                 if !remaining.is_empty() {
                     return Err(DurabilityError::Corruption {
-                        offset: 0, reason: "published checkpoint has trailing bytes",
+                        offset: 0,
+                        reason: "published checkpoint has trailing bytes",
                     });
                 }
             }
@@ -497,7 +509,8 @@ pub(super) fn write_checkpoint_generation(
 /// Same chunked checkpoint root as the full serializer, sourced only from
 /// a pinned Physical/B1 and the immutable non-relation semantic candidate.
 pub(super) fn write_checkpoint_generation_source457(
-    directory: &Path, generation: u64,
+    directory: &Path,
+    generation: u64,
     head: &kernel_revision::RowlessRevisionCandidate,
     source: &dyn super::SourceIssuedCheckpointLineage457,
 ) -> Result<u32, DurabilityError> {
@@ -505,9 +518,13 @@ pub(super) fn write_checkpoint_generation_source457(
     let mut chunk = Vec::with_capacity(DEFAULT_CHECKPOINT_CHUNK_SIZE);
     let mut chunk_crcs = Vec::new();
     let mut flush = |chunk: &mut Vec<u8>| -> Result<(), DurabilityError> {
-        if chunk.is_empty() { return Ok(()); }
+        if chunk.is_empty() {
+            return Ok(());
+        }
         let ordinal = chunk_crcs.len();
-        let mut file = OpenOptions::new().create_new(true).write(true)
+        let mut file = OpenOptions::new()
+            .create_new(true)
+            .write(true)
             .open(checkpoint_chunk_path(directory, generation, ordinal))?;
         io_work::write_all(&mut file, chunk)?;
         io_work::sync_all(&file)?;
@@ -517,22 +534,35 @@ pub(super) fn write_checkpoint_generation_source457(
         Ok(())
     };
     crate::checkpoint::stream_source_native_revision457(
-        head.id(), head.semantic_context(), head.non_relation_view(), source,
+        head.id(),
+        head.semantic_context(),
+        head.non_relation_view(),
+        source,
         &mut |mut bytes| {
-            logical_len = logical_len.checked_add(bytes.len())
+            logical_len = logical_len
+                .checked_add(bytes.len())
                 .ok_or(DurabilityError::PayloadTooLarge)?;
-            if logical_len > MAX_CHECKPOINT_LEN { return Err(DurabilityError::PayloadTooLarge); }
+            if logical_len > MAX_CHECKPOINT_LEN {
+                return Err(DurabilityError::PayloadTooLarge);
+            }
             while !bytes.is_empty() {
                 let count = (DEFAULT_CHECKPOINT_CHUNK_SIZE - chunk.len()).min(bytes.len());
                 chunk.extend_from_slice(&bytes[..count]);
                 bytes = &bytes[count..];
-                if chunk.len() == DEFAULT_CHECKPOINT_CHUNK_SIZE { flush(&mut chunk)?; }
+                if chunk.len() == DEFAULT_CHECKPOINT_CHUNK_SIZE {
+                    flush(&mut chunk)?;
+                }
             }
             Ok(())
         },
     )?;
     flush(&mut chunk)?;
     write_chunked_checkpoint_root(
-        directory, generation, head.id(), logical_len, &chunk_crcs, DEFAULT_CHECKPOINT_CHUNK_SIZE,
+        directory,
+        generation,
+        head.id(),
+        logical_len,
+        &chunk_crcs,
+        DEFAULT_CHECKPOINT_CHUNK_SIZE,
     )
 }

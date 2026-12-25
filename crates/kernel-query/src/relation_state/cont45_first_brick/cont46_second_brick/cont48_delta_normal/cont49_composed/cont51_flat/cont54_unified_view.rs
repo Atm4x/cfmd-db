@@ -29,8 +29,7 @@ impl OccurrenceView for RelationBaseWitness {
     }
     fn fifo(&self, key: &CanonicalRowKey, offset: usize) -> Option<StableRowHandle> {
         let bucket = self.occurrences.get(key)?;
-        bucket.get(offset)
-            .copied()
+        bucket.get(offset).copied()
     }
     fn logical_rank(&self, handle: StableRowHandle) -> Option<usize> {
         self.ordered_occurrences.rank_of(&handle)

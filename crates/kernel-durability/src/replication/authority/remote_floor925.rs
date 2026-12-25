@@ -64,17 +64,20 @@ impl ReplicationAuthorityJournal {
         issue: &ReplicationSourceIssue834,
     ) -> bool {
         let candidate = (issue.membership_epoch, issue.source_generation);
-        self.source_issues.iter().any(|(&(epoch, origin, branch, generation), signed)| {
-            if origin != issue.origin || branch != issue.branch {
-                return false;
-            }
-            let crate::replication::ReplicationPeerEvidence::SourceIssue(recorded) = signed.evidence
-            else {
-                return true;
-            };
-            let key = (epoch, generation);
-            key > candidate || (key == candidate && recorded != *issue)
-        })
+        self.source_issues
+            .iter()
+            .any(|(&(epoch, origin, branch, generation), signed)| {
+                if origin != issue.origin || branch != issue.branch {
+                    return false;
+                }
+                let crate::replication::ReplicationPeerEvidence::SourceIssue(recorded) =
+                    signed.evidence
+                else {
+                    return true;
+                };
+                let key = (epoch, generation);
+                key > candidate || (key == candidate && recorded != *issue)
+            })
     }
 
     /// An authenticated, receiver-persisted newer source floor dominates old
@@ -88,8 +91,14 @@ impl ReplicationAuthorityJournal {
         self.pinned_remote_source_floors925.values().any(|floor| {
             floor.source.origin == issue.origin
                 && floor.source.branch == issue.branch
-                && ((floor.source.membership_epoch, floor.source.source_generation) > candidate
-                    || ((floor.source.membership_epoch, floor.source.source_generation) == candidate
+                && ((
+                    floor.source.membership_epoch,
+                    floor.source.source_generation,
+                ) > candidate
+                    || ((
+                        floor.source.membership_epoch,
+                        floor.source.source_generation,
+                    ) == candidate
                         && floor.source != *issue))
         })
     }

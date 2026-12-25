@@ -2,7 +2,10 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use sha2::{Digest, Sha256};
 
-use crate::{AggregateSpec, CanonicalRowKey, canonical_row_key, SourceGammaSupportImage662, SourceGammaSupportKind662};
+use crate::{
+    AggregateSpec, CanonicalRowKey, SourceGammaSupportImage662, SourceGammaSupportKind662,
+    canonical_row_key,
+};
 
 use super::{
     MaterializedRelPlanState, RelCausalCapsule, RelCausalCapsulePayload, RelExpr,
@@ -168,7 +171,8 @@ impl SourceMultiRootFactorCountWitness702 {
         root: usize,
     ) -> Result<RelCausalCapsule, RelQueryError> {
         RelCausalCapsule::capture(
-            self.source_plans.get(root)
+            self.source_plans
+                .get(root)
                 .ok_or(RelQueryError::InconsistentIncrementalDelta)?,
         )
     }
@@ -182,17 +186,29 @@ impl SourceMultiRootFactorCountWitness702 {
         source: &impl RelationReadSource,
         registry: &kernel_semantics::SemanticRegistry,
     ) -> bool {
-        let Some(plan) = self.source_plans.get(root) else { return false; };
+        let Some(plan) = self.source_plans.get(root) else {
+            return false;
+        };
         let RelCausalCapsulePayload::Plan(original_plan) = &original.payload else {
             return false;
         };
         original_plan.as_ref() == plan
-            && original.revision() == self.source_factor.world_revision.unwrap_or(original.revision())
+            && original.revision()
+                == self
+                    .source_factor
+                    .world_revision
+                    .unwrap_or(original.revision())
             && self.source_factor.transition_epoch == plan.transition_epoch
-            && self.source_factor.certifies_factorized_source_topology698(registry)
+            && self
+                .source_factor
+                .certifies_factorized_source_topology698(registry)
             && Self::read_bags702(
-                &plan.query, source, plan.semantic_context.context(), registry,
-            ).is_ok_and(|source_bags| source_bags == self.source_bags)
+                &plan.query,
+                source,
+                plan.semantic_context.context(),
+                registry,
+            )
+            .is_ok_and(|source_bags| source_bags == self.source_bags)
     }
 
     /// Issue only after independent full Plan and shared Factor builds against
@@ -375,8 +391,14 @@ impl SourceMultiRootFactorCountWitness702 {
             return Err(invalid());
         }
         let next_chain = Self::step_chain704(
-            self.transition_chain703, current, target_revision,
-            candidate_factor.transition_epoch, deltas, &next_bags, context, registry,
+            self.transition_chain703,
+            current,
+            target_revision,
+            candidate_factor.transition_epoch,
+            deltas,
+            &next_bags,
+            context,
+            registry,
         )?;
         Ok(Self {
             source_plans: candidate_plans.into_boxed_slice(),
@@ -388,8 +410,10 @@ impl SourceMultiRootFactorCountWitness702 {
     }
 
     fn step_chain704(
-        chain: [u8; 32], source_revision: kernel_types::RevisionId,
-        target_revision: kernel_types::RevisionId, epoch: u64,
+        chain: [u8; 32],
+        source_revision: kernel_types::RevisionId,
+        target_revision: kernel_types::RevisionId,
+        epoch: u64,
         deltas: &BTreeMap<kernel_types::SemanticId, RelationDelta>,
         next_bags: &BTreeMap<kernel_types::SemanticId, BTreeMap<CanonicalRowKey, u64>>,
         context: &kernel_schema::SemanticContext,
@@ -414,12 +438,11 @@ impl SourceMultiRootFactorCountWitness702 {
                 for row in rows {
                     let key = canonical_row_key(row, equivalences, context, registry)?;
                     let entry = counts.entry(key).or_insert(0);
-                    *entry = entry.checked_add(1)
+                    *entry = entry
+                        .checked_add(1)
                         .ok_or(RelQueryError::InconsistentIncrementalDelta)?;
                 }
-                Self::update_bag_digest703(
-                    &mut digest, &BTreeMap::from([(*relation, counts)]),
-                );
+                Self::update_bag_digest703(&mut digest, &BTreeMap::from([(*relation, counts)]));
             }
         }
         Self::update_bag_digest703(&mut digest, next_bags);
@@ -428,7 +451,8 @@ impl SourceMultiRootFactorCountWitness702 {
 
     fn bags_from_images704(
         images: &[SourceGammaSupportImage662],
-    ) -> Result<BTreeMap<kernel_types::SemanticId, BTreeMap<CanonicalRowKey, u64>>, RelQueryError> {
+    ) -> Result<BTreeMap<kernel_types::SemanticId, BTreeMap<CanonicalRowKey, u64>>, RelQueryError>
+    {
         let invalid = || RelQueryError::InconsistentIncrementalDelta;
         if images.len() != 2 || images[0].relation >= images[1].relation {
             return Err(invalid());
@@ -436,7 +460,8 @@ impl SourceMultiRootFactorCountWitness702 {
         let mut bags = BTreeMap::new();
         for image in images {
             let classes = match &image.support {
-                SourceGammaSupportKind662::Current { classes, .. } => classes.iter()
+                SourceGammaSupportKind662::Current { classes, .. } => classes
+                    .iter()
                     .map(|(key, handles)| (key.clone(), handles.len() as u64))
                     .collect::<Vec<_>>(),
                 SourceGammaSupportKind662::Historical { classes } => classes.clone(),
@@ -465,9 +490,11 @@ impl SourceMultiRootFactorCountWitness702 {
     pub fn replay_source_chain704(
         initial_revision: kernel_types::RevisionId,
         initial_images: &[SourceGammaSupportImage662],
-        transitions: &[(kernel_types::RevisionId,
+        transitions: &[(
+            kernel_types::RevisionId,
             BTreeMap<kernel_types::SemanticId, RelationDelta>,
-            Vec<SourceGammaSupportImage662>)],
+            Vec<SourceGammaSupportImage662>,
+        )],
         context: &kernel_schema::SemanticContext,
         registry: &kernel_semantics::SemanticRegistry,
     ) -> Result<([u8; 32], u64), RelQueryError> {
@@ -477,7 +504,9 @@ impl SourceMultiRootFactorCountWitness702 {
             if image.revision > initial_revision
                 || image.schema_revision != binding.schema
                 || image.environment_revision != binding.environment
-            { return Err(invalid()); }
+            {
+                return Err(invalid());
+            }
         }
         let mut bags = Self::bags_from_images704(initial_images)?;
         for relation in bags.keys() {
@@ -490,19 +519,26 @@ impl SourceMultiRootFactorCountWitness702 {
         let mut revision = initial_revision;
         let mut epoch = 1_u64;
         for (target, deltas, images) in transitions {
-            if *target <= revision || deltas.is_empty()
+            if *target <= revision
+                || deltas.is_empty()
                 || !deltas.keys().all(|relation| bags.contains_key(relation))
-            { return Err(invalid()); }
+            {
+                return Err(invalid());
+            }
             for (relation, delta) in deltas {
                 let ty = RelExpr::Scan(*relation).typecheck(context, registry)?;
-                if ty != delta.result_type { return Err(invalid()); }
+                if ty != delta.result_type {
+                    return Err(invalid());
+                }
                 let equivalences = relation_column_equivalences(&ty);
                 let rows = bags.get_mut(relation).ok_or_else(invalid)?;
                 for row in &delta.removed {
                     let key = canonical_row_key(row, equivalences, context, registry)?;
                     let count = rows.get_mut(&key).ok_or_else(invalid)?;
                     *count = count.checked_sub(1).ok_or_else(invalid)?;
-                    if *count == 0 { rows.remove(&key); }
+                    if *count == 0 {
+                        rows.remove(&key);
+                    }
                 }
                 for row in &delta.inserted {
                     let key = canonical_row_key(row, equivalences, context, registry)?;
@@ -510,11 +546,14 @@ impl SourceMultiRootFactorCountWitness702 {
                     *count = count.checked_add(1).ok_or_else(invalid)?;
                 }
             }
-            if images.iter().any(|image| image.revision > *target
-                || image.schema_revision != binding.schema
-                || image.environment_revision != binding.environment)
-                || Self::bags_from_images704(images)? != bags
-            { return Err(invalid()); }
+            if images.iter().any(|image| {
+                image.revision > *target
+                    || image.schema_revision != binding.schema
+                    || image.environment_revision != binding.environment
+            }) || Self::bags_from_images704(images)? != bags
+            {
+                return Err(invalid());
+            }
             epoch = epoch.checked_add(1).ok_or_else(invalid)?;
             chain = Self::step_chain704(
                 chain, revision, *target, epoch, deltas, &bags, context, registry,

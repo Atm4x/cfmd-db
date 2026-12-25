@@ -69,7 +69,11 @@ impl SourceTypedGraphReplay710 {
             registry,
         )?;
         let mut quotient_masses = super::source_quotient_replay711::decode_quotient_images711(
-            &relations, initial_images, initial_revision, context, registry,
+            &relations,
+            initial_images,
+            initial_revision,
+            context,
+            registry,
         )?;
         let binding =
             kernel_semantics::SchemaAuthority::certify(context, registry).map_err(|_| invalid())?;
@@ -114,7 +118,11 @@ impl SourceTypedGraphReplay710 {
                 &relations, images, *revision, context, registry,
             )?;
             super::source_quotient_replay711::certify_quotient_step711(
-                &mut quotient_masses, deltas, &trusted_masses, context, registry,
+                &mut quotient_masses,
+                deltas,
+                &trusted_masses,
+                context,
+                registry,
             )?;
             let calculated = source_bag_masses710(&relations, &source, context, registry)?;
             if trusted_masses != calculated {

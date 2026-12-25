@@ -51,10 +51,12 @@ impl RelationReadSource for kernel_model::FiniteModel {
     }
 
     fn row_count(&self, relation: kernel_types::SemanticId) -> Result<usize, RelQueryError> {
-        Ok(self.relations.get(&relation).map_or(0, kernel_model::SharedRelationRows::len))
+        Ok(self
+            .relations
+            .get(&relation)
+            .map_or(0, kernel_model::SharedRelationRows::len))
     }
 }
-
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RelationValue {
@@ -269,15 +271,20 @@ impl RelExpr {
         match self {
             Self::AntiJoin { left, right, .. } | Self::Difference { left, right }
                 if matches!(left.as_ref(), Self::Scan(_))
-                    && matches!(right.as_ref(), Self::Scan(_)) => {
-                let Self::Scan(left) = left.as_ref() else { unreachable!() };
+                    && matches!(right.as_ref(), Self::Scan(_)) =>
+            {
+                let Self::Scan(left) = left.as_ref() else {
+                    unreachable!()
+                };
                 Some(vec![*left])
             }
             Self::Union { left, right }
                 if matches!(left.as_ref(), Self::Scan(_))
-                    && matches!(right.as_ref(), Self::Scan(_)) => {
-                let (Self::Scan(left), Self::Scan(right)) =
-                    (left.as_ref(), right.as_ref()) else { unreachable!() };
+                    && matches!(right.as_ref(), Self::Scan(_)) =>
+            {
+                let (Self::Scan(left), Self::Scan(right)) = (left.as_ref(), right.as_ref()) else {
+                    unreachable!()
+                };
                 Some(vec![*left, *right])
             }
             _ => None,

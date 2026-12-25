@@ -10,7 +10,7 @@ use super::super::{
     ReplicationPublishedSourceMaterial830, ReplicationQuorumCertificate,
 };
 use crate::binary_codec::{Cursor, push_len, push_u64, push_u128};
-use crate::native_causal_codec::{encode_effect, decode_effect};
+use crate::native_causal_codec::{decode_effect, encode_effect};
 
 use crate::runtime::CodecError;
 

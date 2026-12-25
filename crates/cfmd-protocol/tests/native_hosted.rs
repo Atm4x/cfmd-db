@@ -280,22 +280,37 @@ fn native_capabilities_join_watch_and_read_only_history() {
         .execute(HostedRequest::OpenWatch(OpenWatchRequest {
             target: SnapshotTarget::Head,
             query: ProtocolQuery::JoinEq {
-                left: Box::new(ProtocolQuery::Scan { relation: relation.raw() }),
-                right: Box::new(ProtocolQuery::Scan { relation: relation.raw() }),
+                left: Box::new(ProtocolQuery::Scan {
+                    relation: relation.raw(),
+                }),
+                right: Box::new(ProtocolQuery::Scan {
+                    relation: relation.raw(),
+                }),
                 left_column: 0,
                 right_column: 0,
                 equivalence: 780_002,
             },
         }))
         .unwrap()
-    else { panic!("native join derivative must open") };
+    else {
+        panic!("native join derivative must open")
+    };
     assert_eq!(join.initial.revision, 1);
-    hosted.execute(HostedRequest::CloseWatch { subscription: join.subscription }).unwrap();
+    hosted
+        .execute(HostedRequest::CloseWatch {
+            subscription: join.subscription,
+        })
+        .unwrap();
     assert_eq!(
-        hosted.execute(HostedRequest::OpenWatch(OpenWatchRequest {
-            target: SnapshotTarget::Revision(1),
-            query: ProtocolQuery::Scan { relation: relation.raw() },
-        })).unwrap_err().code(),
+        hosted
+            .execute(HostedRequest::OpenWatch(OpenWatchRequest {
+                target: SnapshotTarget::Revision(1),
+                query: ProtocolQuery::Scan {
+                    relation: relation.raw()
+                },
+            }))
+            .unwrap_err()
+            .code(),
         ProtocolErrorCode::ContractNotRepresentable,
     );
     drop(hosted);

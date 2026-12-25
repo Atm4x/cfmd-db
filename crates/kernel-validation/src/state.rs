@@ -268,7 +268,14 @@ fn validate_state_with_extents_certified_frame_impl(
         }
     }
 
-    validate_entity_rules_scope_i0004(context, registry, state.non_relation_view(), entity_types, &compiled_rules, None)?;
+    validate_entity_rules_scope_i0004(
+        context,
+        registry,
+        state.non_relation_view(),
+        entity_types,
+        &compiled_rules,
+        None,
+    )?;
 
     validate_relation_rows(
         context,
@@ -515,7 +522,12 @@ fn validate_capability_required_fields(
     state: &DatabaseState,
     entity_types: &DenseTypeExtents,
 ) -> Result<(), ValidationError> {
-    validate_capability_required_fields_from_view(context, registry, state.non_relation_view(), entity_types)
+    validate_capability_required_fields_from_view(
+        context,
+        registry,
+        state.non_relation_view(),
+        entity_types,
+    )
 }
 
 fn validate_capability_required_fields_from_view(
@@ -535,10 +547,14 @@ fn visit_contract_owners_i0004(
 ) -> Result<(), ValidationError> {
     if let Some(changed) = changed {
         for &entity in changed {
-            if entity_types.contains(entity, owner) { visit(entity)?; }
+            if entity_types.contains(entity, owner) {
+                visit(entity)?;
+            }
         }
     } else {
-        for entity in entity_types.entities(owner) { visit(entity)?; }
+        for entity in entity_types.entities(owner) {
+            visit(entity)?;
+        }
     }
     Ok(())
 }
@@ -602,15 +618,34 @@ pub fn validate_checkpoint_field_with_extents1062(
     owner: kernel_types::EntityId,
     value: &Value,
 ) -> Result<(), ValidationError> {
-    let field = context.schema.field(field_id)
+    let field = context
+        .schema
+        .field(field_id)
         .ok_or(ValidationError::UnknownField(field_id))?;
     if !entity_types.contains(owner, field.owner) {
-        return Err(ValidationError::FieldOwnerMismatch { field: field_id, entity: owner });
+        return Err(ValidationError::FieldOwnerMismatch {
+            field: field_id,
+            entity: owner,
+        });
     }
-    validate_value(value, &field.value, context, registry, entity_types, &BTreeMap::new())?;
+    validate_value(
+        value,
+        &field.value,
+        context,
+        registry,
+        entity_types,
+        &BTreeMap::new(),
+    )?;
     for (index, rule) in rules.field_rules(field_id).iter().enumerate() {
-        if !rule.matches(value).map_err(|_| ValidationError::FieldRuleTypeMismatch { field: field_id })? {
-            return Err(ValidationError::FieldRuleViolation { field: field_id, entity: owner, rule_index: index });
+        if !rule
+            .matches(value)
+            .map_err(|_| ValidationError::FieldRuleTypeMismatch { field: field_id })?
+        {
+            return Err(ValidationError::FieldRuleViolation {
+                field: field_id,
+                entity: owner,
+                rule_index: index,
+            });
         }
     }
     Ok(())
@@ -627,7 +662,13 @@ pub fn validate_changed_entity_contracts_i0004(
     rules: &crate::CompiledRulePlan,
     entities: &[kernel_types::EntityId],
 ) -> Result<(), ValidationError> {
-    validate_capability_required_fields_scope_i0004(context, registry, view, entity_types, Some(entities))?;
+    validate_capability_required_fields_scope_i0004(
+        context,
+        registry,
+        view,
+        entity_types,
+        Some(entities),
+    )?;
     validate_entity_rules_scope_i0004(context, registry, view, entity_types, rules, Some(entities))
 }
 
@@ -642,11 +683,24 @@ fn validate_entity_rules_scope_i0004(
     for owner in rules.entity_rule_owners() {
         visit_contract_owners_i0004(entity_types, owner, changed, |entity| {
             for (rule_index, rule) in rules.entity_rules(owner).iter().enumerate() {
-                if !rule.matches_semantic(&|coordinate| match coordinate {
-                    kernel_schema::RuleValueExpr::Input => None,
-                    kernel_schema::RuleValueExpr::Field(field) => view.fields.get(&(*field, entity)),
-                }, context, registry).unwrap_or(false) {
-                    return Err(ValidationError::EntityRuleViolation { owner, entity, rule_index });
+                if !rule
+                    .matches_semantic(
+                        &|coordinate| match coordinate {
+                            kernel_schema::RuleValueExpr::Input => None,
+                            kernel_schema::RuleValueExpr::Field(field) => {
+                                view.fields.get(&(*field, entity))
+                            }
+                        },
+                        context,
+                        registry,
+                    )
+                    .unwrap_or(false)
+                {
+                    return Err(ValidationError::EntityRuleViolation {
+                        owner,
+                        entity,
+                        rule_index,
+                    });
                 }
             }
             Ok(())
@@ -668,10 +722,19 @@ pub fn validate_checkpoint_non_relation_with_extents(
     let rules = crate::CompiledRulePlan::compile(context);
     validate_capability_required_fields_from_view(context, registry, view, entity_types)?;
     for (&(field_id, owner), value) in view.fields {
-        validate_checkpoint_field_with_extents1062(context, registry, entity_types, &rules, field_id, owner, value)?;
+        validate_checkpoint_field_with_extents1062(
+            context,
+            registry,
+            entity_types,
+            &rules,
+            field_id,
+            owner,
+            value,
+        )?;
     }
     validate_entity_rules_scope_i0004(context, registry, view, entity_types, &rules, None)?;
-    registry.validate_values(context, view.fields.values())
+    registry
+        .validate_values(context, view.fields.values())
         .map_err(ValidationError::Semantic)?;
     Ok(())
 }
@@ -764,7 +827,9 @@ pub fn validate_checkpoint_relation_row_with_extents(
     tuple: &[Value],
     compiled_rules: &crate::CompiledRulePlan,
 ) -> Result<(), ValidationError> {
-    let relation = context.schema.relation(relation_id)
+    let relation = context
+        .schema
+        .relation(relation_id)
         .ok_or(ValidationError::UnknownRelation(relation_id))?;
     if tuple.len() != relation.columns.len() {
         return Err(ValidationError::RelationArityMismatch {
@@ -774,23 +839,43 @@ pub fn validate_checkpoint_relation_row_with_extents(
         });
     }
     for (column, (value, expected)) in tuple.iter().zip(&relation.columns).enumerate() {
-        validate_value(value, expected, context, registry, entity_types, &BTreeMap::new())?;
+        validate_value(
+            value,
+            expected,
+            context,
+            registry,
+            entity_types,
+            &BTreeMap::new(),
+        )?;
         for (rule_index, rule) in compiled_rules
-            .relation_column_rules(context, relation_id, column).iter().enumerate()
+            .relation_column_rules(context, relation_id, column)
+            .iter()
+            .enumerate()
         {
-            if !rule.matches(value).map_err(|_| ValidationError::FieldRuleTypeMismatch {field: relation_id})? {
+            if !rule
+                .matches(value)
+                .map_err(|_| ValidationError::FieldRuleTypeMismatch { field: relation_id })?
+            {
                 return Err(ValidationError::RelationColumnRuleViolation {
-                    relation: relation_id, row: row_index, column, rule_index,
+                    relation: relation_id,
+                    row: row_index,
+                    column,
+                    rule_index,
                 });
             }
         }
     }
-    if let RelationSemantics::Set {column_equivalences} = &relation.semantics {
+    if let RelationSemantics::Set {
+        column_equivalences,
+    } = &relation.semantics
+    {
         for (ty, equivalence) in relation.columns.iter().zip(column_equivalences) {
             validate_equivalence_type(*equivalence, ty, context, registry)?;
         }
     }
-    registry.validate_values(context, tuple.iter()).map_err(ValidationError::Semantic)?;
+    registry
+        .validate_values(context, tuple.iter())
+        .map_err(ValidationError::Semantic)?;
     Ok(())
 }
 

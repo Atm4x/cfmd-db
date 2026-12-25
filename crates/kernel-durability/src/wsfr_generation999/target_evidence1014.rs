@@ -52,35 +52,68 @@ pub struct WsfrTargetEvidenceBytes1014<'a> {
 /// Historical proof only: independent fresh liveness and resource custody are
 /// still required before publication.
 pub struct OwnedWsfrTargetEvidence1019 {
-    request: Vec<u8>, finalized_cohort: Vec<u8>, finalized_ack: Vec<u8>,
-    execution: Vec<u8>, intent: Vec<u8>,
+    request: Vec<u8>,
+    finalized_cohort: Vec<u8>,
+    finalized_ack: Vec<u8>,
+    execution: Vec<u8>,
+    intent: Vec<u8>,
 }
 impl OwnedWsfrTargetEvidence1019 {
     pub fn as_bytes(&self) -> WsfrTargetEvidenceBytes1014<'_> {
-        WsfrTargetEvidenceBytes1014 { request:&self.request,finalized_cohort:&self.finalized_cohort,
-            finalized_ack:&self.finalized_ack,execution:&self.execution,intent:&self.intent }
+        WsfrTargetEvidenceBytes1014 {
+            request: &self.request,
+            finalized_cohort: &self.finalized_cohort,
+            finalized_ack: &self.finalized_ack,
+            execution: &self.execution,
+            intent: &self.intent,
+        }
     }
 }
 impl WsfrAdmissionJournal1005 {
-    pub(crate) fn target_material1019(&self, pins:&WsfrTargetEvidencePins1014, execution:[u8;32]) -> Result<OwnedWsfrTargetEvidence1019,DurabilityError> {
-        if self.directory.join("completion.wxc1").try_exists()? || self.directory.join("release.cw98").try_exists()? {
+    pub(crate) fn target_material1019(
+        &self,
+        pins: &WsfrTargetEvidencePins1014,
+        execution: [u8; 32],
+    ) -> Result<OwnedWsfrTargetEvidence1019, DurabilityError> {
+        if self.directory.join("completion.wxc1").try_exists()?
+            || self.directory.join("release.cw98").try_exists()?
+        {
             return Err(invalid("WSFR target material requires incomplete owner"));
         }
         self.target_recovery_material1020(pins, execution)
     }
-    pub(crate) fn original_target_material1021(&self, pins:&WsfrTargetEvidencePins1014) -> Result<OwnedWsfrTargetEvidence1019,DurabilityError> {
-        let execution=read_bounded1005(&self.directory.join("execution.wgx1"),4+5*32+1+64)?
-            .ok_or_else(||invalid("WSFR recovery lacks original execution"))?;
-        self.target_recovery_material1020(pins,sha256(&execution).0)
+    pub(crate) fn original_target_material1021(
+        &self,
+        pins: &WsfrTargetEvidencePins1014,
+    ) -> Result<OwnedWsfrTargetEvidence1019, DurabilityError> {
+        let execution =
+            read_bounded1005(&self.directory.join("execution.wgx1"), 4 + 5 * 32 + 1 + 64)?
+                .ok_or_else(|| invalid("WSFR recovery lacks original execution"))?;
+        self.target_recovery_material1020(pins, sha256(&execution).0)
     }
-    pub(crate) fn target_recovery_material1020(&self, pins:&WsfrTargetEvidencePins1014, execution:[u8;32]) -> Result<OwnedWsfrTargetEvidence1019,DurabilityError> {
-        let read=|name:&str,max:usize| read_bounded1005(&self.directory.join(name),max)?.ok_or_else(||invalid("WSFR target material missing original file"));
-        let material=OwnedWsfrTargetEvidence1019 { request:read("request.wgj1",JOURNAL_BYTES1005)?,
-            finalized_cohort:read("finalize.wgt0",MAX_FINALIZE_FRAME1005)?,finalized_ack:read("finalize.wgf0",FINALIZED_BYTES)?,
-            execution:read("execution.wgx1",4+5*32+1+64)?,intent:read("target.wxi3",4+4*32+64)? };
-        let verified=VerifiedWsfrTargetEvidence1014::verify(pins,&material.as_bytes())?;
-        if verified.execution_digest()!=execution || verified.reservation().source!=self.source || verified.reservation().principal!=self.principal
-            || verified.reservation().enrollment!=self.enrollment || verified.reservation().grant_id!=self.grant {
+    pub(crate) fn target_recovery_material1020(
+        &self,
+        pins: &WsfrTargetEvidencePins1014,
+        execution: [u8; 32],
+    ) -> Result<OwnedWsfrTargetEvidence1019, DurabilityError> {
+        let read = |name: &str, max: usize| {
+            read_bounded1005(&self.directory.join(name), max)?
+                .ok_or_else(|| invalid("WSFR target material missing original file"))
+        };
+        let material = OwnedWsfrTargetEvidence1019 {
+            request: read("request.wgj1", JOURNAL_BYTES1005)?,
+            finalized_cohort: read("finalize.wgt0", MAX_FINALIZE_FRAME1005)?,
+            finalized_ack: read("finalize.wgf0", FINALIZED_BYTES)?,
+            execution: read("execution.wgx1", 4 + 5 * 32 + 1 + 64)?,
+            intent: read("target.wxi3", 4 + 4 * 32 + 64)?,
+        };
+        let verified = VerifiedWsfrTargetEvidence1014::verify(pins, &material.as_bytes())?;
+        if verified.execution_digest() != execution
+            || verified.reservation().source != self.source
+            || verified.reservation().principal != self.principal
+            || verified.reservation().enrollment != self.enrollment
+            || verified.reservation().grant_id != self.grant
+        {
             return Err(invalid("WSFR target material differs from locked owner"));
         }
         Ok(material)
@@ -222,7 +255,7 @@ pub struct VerifiedWsfrTargetEvidence1014 {
     execution_digest: [u8; 32],
     context: [u8; 32],
     intent: TargetIntent1013,
-    witness_keys: Vec<[u8;32]>,
+    witness_keys: Vec<[u8; 32]>,
 }
 impl VerifiedWsfrTargetEvidence1014 {
     pub fn verify(
@@ -253,7 +286,11 @@ impl VerifiedWsfrTargetEvidence1014 {
             execution_digest,
             context,
             intent,
-            witness_keys: { let mut keys=pins.witness_keys.clone(); keys.sort_unstable(); keys },
+            witness_keys: {
+                let mut keys = pins.witness_keys.clone();
+                keys.sort_unstable();
+                keys
+            },
         })
     }
     pub fn reservation(&self) -> &WsfrGenerationReservation999 {
@@ -280,7 +317,9 @@ impl VerifiedWsfrTargetEvidence1014 {
     pub fn intent_commitment(&self) -> [u8; 32] {
         self.intent.commitment(self.execution_digest)
     }
-    pub(crate) fn witness_keys(&self) -> &[[u8;32]] { &self.witness_keys }
+    pub(crate) fn witness_keys(&self) -> &[[u8; 32]] {
+        &self.witness_keys
+    }
     pub(crate) fn target_intent(&self) -> TargetIntent1013 {
         self.intent
     }

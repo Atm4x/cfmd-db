@@ -17,7 +17,11 @@ impl DurableRevisionStore {
         next_retry_epoch: IdempotencyEpoch,
     ) -> Result<DurableGenerationReceipt, DurabilityError> {
         self.release_isolated_migration_retention_with_hook734(
-            revision, effect_id, retention_epoch, next_retry_epoch, &mut NoStoreFault,
+            revision,
+            effect_id,
+            retention_epoch,
+            next_retry_epoch,
+            &mut NoStoreFault,
         )
     }
 
@@ -36,7 +40,10 @@ impl DurableRevisionStore {
             });
         }
         self.release_complete_migration_chain_retention_with_hook735(
-            revision, retention_epoch, next_retry_epoch, hook,
+            revision,
+            retention_epoch,
+            next_retry_epoch,
+            hook,
         )
     }
 }
@@ -52,7 +59,11 @@ impl DurableRevisionStore {
         hook: &mut impl StoreFaultHook,
     ) -> Result<DurableGenerationReceipt, DurabilityError> {
         self.release_isolated_migration_retention_with_hook734(
-            revision, effect_id, retention_epoch, next_retry_epoch, hook,
+            revision,
+            effect_id,
+            retention_epoch,
+            next_retry_epoch,
+            hook,
         )
     }
 }

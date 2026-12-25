@@ -63,7 +63,9 @@ impl From<Value> for kernel_model::Value {
                     .map(|(key, value)| (kernel_types::SemanticId::new(key.raw()), value.into()))
                     .collect(),
             ),
-            Value::Option(value) => Self::Option(value.map(|value| kernel_model::PayloadBox::new((*value).into()))),
+            Value::Option(value) => {
+                Self::Option(value.map(|value| kernel_model::PayloadBox::new((*value).into())))
+            }
             Value::Variant { tag, value } => Self::Variant {
                 tag: kernel_types::SemanticId::new(tag.raw()),
                 value: kernel_model::PayloadBox::new((*value).into()),

@@ -10,8 +10,8 @@ use crate::binary_codec::{BinarySource, ReadBinarySource};
 use crate::runtime::DurabilityError;
 use crate::store::{SourceIssuedCheckpointLineage457, SourceIssuedCheckpointRows};
 
-use super::revision_codec::{CHECKPOINT_CODEC_VERSION, decode_context};
 use super::compact_native1074::{self, ReceiptIndex1074, VERSION1074};
+use super::revision_codec::{CHECKPOINT_CODEC_VERSION, decode_context};
 use super::semantic_codec::ordered_semantic_id;
 use super::state_codec::{decode_non_relation_state, verify_non_relation_view1072};
 
@@ -115,10 +115,13 @@ pub fn decode_source_native_checkpoint(
 }
 
 pub(crate) fn decode_source_native_checkpoint1074(
-    reader: &mut dyn Read, length: u64, source: &dyn SourceIssuedCheckpointRows,
+    reader: &mut dyn Read,
+    length: u64,
+    source: &dyn SourceIssuedCheckpointRows,
     receipts: Option<&ReceiptIndex1074<'_>>,
 ) -> Result<SourceNativeCheckpointImage, DurabilityError> {
-    let scan = decode_source_native_checkpoint_core390(reader, length, source, None, false, receipts)?;
+    let scan =
+        decode_source_native_checkpoint_core390(reader, length, source, None, false, receipts)?;
     Ok(SourceNativeCheckpointImage {
         revision: scan.revision,
         semantic_context: scan.semantic_context,
@@ -139,17 +142,30 @@ pub(crate) fn decode_source_native_checkpoint_births390(
 }
 
 pub(crate) fn decode_source_native_checkpoint_births1074(
-    reader: &mut dyn Read, length: u64, source: &dyn SourceIssuedCheckpointRows,
-    proposal: &CheckpointBootstrapProposal, receipts: Option<&ReceiptIndex1074<'_>>,
+    reader: &mut dyn Read,
+    length: u64,
+    source: &dyn SourceIssuedCheckpointRows,
+    proposal: &CheckpointBootstrapProposal,
+    receipts: Option<&ReceiptIndex1074<'_>>,
 ) -> Result<SourceNativeBirthImage390, DurabilityError> {
-    let scan = decode_source_native_checkpoint_core390(reader, length, source, Some(proposal), true, receipts)?;
+    let scan = decode_source_native_checkpoint_core390(
+        reader,
+        length,
+        source,
+        Some(proposal),
+        true,
+        receipts,
+    )?;
     let mut coordinates = BTreeMap::new();
     // The streaming scan has just compared these exact fields and keys with
     // the persisted bytes. Retain only nonempty coordinates, never row values.
     for (&relation, occurrences) in &proposal.provenance {
         for occurrence in occurrences {
             if !occurrence.coordinates.is_empty() {
-                coordinates.insert((relation, occurrence.handle), Arc::clone(&occurrence.coordinates));
+                coordinates.insert(
+                    (relation, occurrence.handle),
+                    Arc::clone(&occurrence.coordinates),
+                );
             }
         }
     }
@@ -170,8 +186,14 @@ pub(crate) fn decode_source_native_checkpoint_admission390(
     source: &dyn SourceIssuedCheckpointRows,
     proposal: &CheckpointBootstrapProposal,
 ) -> Result<SourceNativeAdmissionImage390, DurabilityError> {
-    let scan =
-        decode_source_native_checkpoint_core390(reader, length, source, Some(proposal), false, None)?;
+    let scan = decode_source_native_checkpoint_core390(
+        reader,
+        length,
+        source,
+        Some(proposal),
+        false,
+        None,
+    )?;
     Ok(SourceNativeAdmissionImage390 {
         revision: scan.revision,
         semantic_context: scan.semantic_context,
@@ -191,10 +213,20 @@ pub(crate) fn decode_source_native_checkpoint_writable1029(
 }
 
 pub(crate) fn decode_source_native_checkpoint_writable1074(
-    reader: &mut dyn Read, length: u64, source: &dyn SourceIssuedCheckpointLineage457,
-    proposal: &CheckpointBootstrapProposal, receipts: Option<&ReceiptIndex1074<'_>>,
+    reader: &mut dyn Read,
+    length: u64,
+    source: &dyn SourceIssuedCheckpointLineage457,
+    proposal: &CheckpointBootstrapProposal,
+    receipts: Option<&ReceiptIndex1074<'_>>,
 ) -> Result<(RevisionId, SemanticContext, ModelNonRelationState), DurabilityError> {
-    let scan = decode_source_native_checkpoint_core390(reader, length, source, Some(proposal), false, receipts)?;
+    let scan = decode_source_native_checkpoint_core390(
+        reader,
+        length,
+        source,
+        Some(proposal),
+        false,
+        receipts,
+    )?;
     for definition in proposal.semantic_context.schema.relations() {
         let relation = definition.id;
         let count = proposal.cardinality(relation).unwrap_or(0);
@@ -206,23 +238,37 @@ pub(crate) fn decode_source_native_checkpoint_writable1074(
             }
             let matches = if let Some(ranks) = ranks {
                 let expected = &ranks[rank];
-                handle == expected.handle && birth == expected.source_revision
+                handle == expected.handle
+                    && birth == expected.source_revision
                     && coordinates == expected.coordinates.as_ref()
             } else {
-                handle == (StableRowHandle { slot: rank, generation: 0 })
-                    && birth == proposal.revision && coordinates.is_empty()
+                handle
+                    == (StableRowHandle {
+                        slot: rank,
+                        generation: 0,
+                    })
+                    && birth == proposal.revision
+                    && coordinates.is_empty()
             };
             if !matches {
-                return Err(reject("writable native issuer differs from admitted Carrier lineage"));
+                return Err(reject(
+                    "writable native issuer differs from admitted Carrier lineage",
+                ));
             }
             rank += 1;
             Ok(())
         })?;
         if rank != count {
-            return Err(reject("writable native issuer lacks admitted Carrier lineage"));
+            return Err(reject(
+                "writable native issuer lacks admitted Carrier lineage",
+            ));
         }
     }
-    Ok((scan.revision, scan.semantic_context, scan.non_relation_state))
+    Ok((
+        scan.revision,
+        scan.semantic_context,
+        scan.non_relation_state,
+    ))
 }
 
 fn decode_source_native_checkpoint_core390(
@@ -257,8 +303,18 @@ fn decode_source_native_checkpoint_core390(
         None => decode_non_relation_state(&mut cursor)?.into_non_relation_state(),
     };
     if version == VERSION1074 {
-        return compact_native1074::scan1074(&mut cursor, revision, semantic_context, state, source, proposal, collect_births,
-            receipts.ok_or_else(|| reject("compact native checkpoint requires pinned causal metadata"))?);
+        return compact_native1074::scan1074(
+            &mut cursor,
+            revision,
+            semantic_context,
+            state,
+            source,
+            proposal,
+            collect_births,
+            receipts.ok_or_else(|| {
+                reject("compact native checkpoint requires pinned causal metadata")
+            })?,
+        );
     }
     let count = cursor.len().map_err(reject)?;
     let mut previous = None;
@@ -319,9 +375,10 @@ fn decode_source_native_checkpoint_core390(
             return Err(reject("Carrier checkpoint cardinality mismatch"));
         }
         let proposed_entries = if let Some(proposal) = proposal {
-            let entries = proposal.provenance.get(&relation).ok_or_else(|| {
-                reject("native checkpoint bootstrap missing Carrier relation")
-            })?;
+            let entries = proposal
+                .provenance
+                .get(&relation)
+                .ok_or_else(|| reject("native checkpoint bootstrap missing Carrier relation"))?;
             if entries.len() != rows {
                 return Err(reject(
                     "native checkpoint bootstrap Carrier cardinality mismatch",
@@ -388,14 +445,12 @@ fn decode_source_native_checkpoint_core390(
                             "native checkpoint bootstrap Gamma coordinate mismatch",
                         ));
                     }
-                    cursor.validate_borrowed_bytes1072(reference.key(), &mut key_scratch).map_err(reject)?;
+                    cursor
+                        .validate_borrowed_bytes1072(reference.key(), &mut key_scratch)
+                        .map_err(reject)?;
                 } else {
                     let key = cursor.take_owned(key_len).map_err(reject)?;
-                    coordinates.push(CarrierSemanticCoordinate::new(
-                        coordinate,
-                        equivalence,
-                        key,
-                    ));
+                    coordinates.push(CarrierSemanticCoordinate::new(coordinate, equivalence, key));
                 }
                 coordinates_seen += 1;
             }
@@ -540,7 +595,10 @@ pub(crate) fn parse_checkpoint_bootstrap1072(
 }
 
 pub(crate) fn parse_checkpoint_bootstrap1074(
-    reader: &mut dyn Read, length: u64, retain_model: bool, receipts: Option<&ReceiptIndex1074<'_>>,
+    reader: &mut dyn Read,
+    length: u64,
+    retain_model: bool,
+    receipts: Option<&ReceiptIndex1074<'_>>,
 ) -> Result<CheckpointBootstrapProposal, DurabilityError> {
     let mut cursor = ReadBinarySource::new(reader, length);
     let version = cursor.u16().map_err(reject)?;
@@ -551,8 +609,16 @@ pub(crate) fn parse_checkpoint_bootstrap1074(
     let semantic_context = decode_context(&mut cursor, version.min(CHECKPOINT_CODEC_VERSION))?;
     let non_relation_state = decode_non_relation_state(&mut cursor)?.into_non_relation_state();
     if version == VERSION1074 {
-        return compact_native1074::bootstrap1074(&mut cursor, revision, semantic_context, non_relation_state, retain_model,
-            receipts.ok_or_else(|| reject("compact native checkpoint requires pinned causal metadata"))?);
+        return compact_native1074::bootstrap1074(
+            &mut cursor,
+            revision,
+            semantic_context,
+            non_relation_state,
+            retain_model,
+            receipts.ok_or_else(|| {
+                reject("compact native checkpoint requires pinned causal metadata")
+            })?,
+        );
     }
     let relation_count = cursor.len().map_err(reject)?;
     let mut cardinalities = BTreeMap::new();
@@ -618,7 +684,9 @@ pub(crate) fn parse_checkpoint_bootstrap1074(
                 handle,
                 coordinates: if coordinates.is_empty() {
                     Arc::clone(empty_coordinates.get_or_insert_with(|| Arc::from([])))
-                } else { Arc::from(coordinates) },
+                } else {
+                    Arc::from(coordinates)
+                },
             });
         }
         provenance.insert(relation, occurrences);

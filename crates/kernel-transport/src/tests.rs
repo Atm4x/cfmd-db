@@ -1458,54 +1458,97 @@ fn schema_migration_row_rewrite_changes_relation_column_type_without_host_callba
             .materialize_owned(&relation),
         Some(vec![vec![kernel_model::Value::F64Bits(7.0_f64.to_bits())]])
     );
-    let (before, after) = migration.transport_row_local_inverse_pair868(
-        relation, &vec![kernel_model::Value::I64(7)], &vec![kernel_model::Value::I64(8)],
-    ).unwrap();
-    assert_eq!(before, vec![kernel_model::Value::F64Bits(7.0_f64.to_bits())]);
+    let (before, after) = migration
+        .transport_row_local_inverse_pair868(
+            relation,
+            &vec![kernel_model::Value::I64(7)],
+            &vec![kernel_model::Value::I64(8)],
+        )
+        .unwrap();
+    assert_eq!(
+        before,
+        vec![kernel_model::Value::F64Bits(7.0_f64.to_bits())]
+    );
     assert_eq!(after, vec![kernel_model::Value::F64Bits(8.0_f64.to_bits())]);
-    assert!(migration.transport_row_local_inverse_pair868(
-        relation, &vec![kernel_model::Value::I64(9)], &vec![kernel_model::Value::I64(9)],
-    ).is_err());
-    assert!(migration.transport_row_local_inverse_pair868(
-        relation, &vec![kernel_model::Value::I64(9)], &vec![],
-    ).is_err());
-    assert!(migration.transport_row_local_inverse_pair868(
-        relation,
-        &vec![kernel_model::Value::I64(9_007_199_254_740_992)],
-        &vec![kernel_model::Value::I64(9_007_199_254_740_993)],
-    ).is_err(), "a locally lossy row conversion must be rejected");
+    assert!(
+        migration
+            .transport_row_local_inverse_pair868(
+                relation,
+                &vec![kernel_model::Value::I64(9)],
+                &vec![kernel_model::Value::I64(9)],
+            )
+            .is_err()
+    );
+    assert!(
+        migration
+            .transport_row_local_inverse_pair868(
+                relation,
+                &vec![kernel_model::Value::I64(9)],
+                &vec![],
+            )
+            .is_err()
+    );
+    assert!(
+        migration
+            .transport_row_local_inverse_pair868(
+                relation,
+                &vec![kernel_model::Value::I64(9_007_199_254_740_992)],
+                &vec![kernel_model::Value::I64(9_007_199_254_740_993)],
+            )
+            .is_err(),
+        "a locally lossy row conversion must be rejected"
+    );
 
     let mut split_schema = Schema::new(SchemaRevisionId::new(212));
-    split_schema.define_relation(kernel_schema::RelationDef {
-        id: relation,
-        columns: vec![TypeExpr::Scalar(ScalarType::F64); 2],
-        semantics: kernel_schema::RelationSemantics::Set {
-            column_equivalences: vec![eq_f64; 2],
-        },
-    }).unwrap();
+    split_schema
+        .define_relation(kernel_schema::RelationDef {
+            id: relation,
+            columns: vec![TypeExpr::Scalar(ScalarType::F64); 2],
+            semantics: kernel_schema::RelationSemantics::Set {
+                column_equivalences: vec![eq_f64; 2],
+            },
+        })
+        .unwrap();
     let split_target = SemanticContext {
-        schema: split_schema, environment: target.environment.clone(),
+        schema: split_schema,
+        environment: target.environment.clone(),
     };
     let split_cols = split_target.schema.relation_column_ids(relation).unwrap();
-    let split_rewrites = split_cols.iter().map(|column| MigrationColumnRewrite {
-        source_columns: vec![input_column], target_column: *column,
-        transform: ExactQuery::new(kernel_query::Expr::I64ToF64(Box::new(
-            kernel_query::Expr::ProductField {
-                input: Box::new(kernel_query::Expr::Input), field: input_column,
-            },
-        ))),
-    }).collect();
+    let split_rewrites = split_cols
+        .iter()
+        .map(|column| MigrationColumnRewrite {
+            source_columns: vec![input_column],
+            target_column: *column,
+            transform: ExactQuery::new(kernel_query::Expr::I64ToF64(Box::new(
+                kernel_query::Expr::ProductField {
+                    input: Box::new(kernel_query::Expr::Input),
+                    field: input_column,
+                },
+            ))),
+        })
+        .collect();
     let split_migration = SchemaMigrationTransport::verify(
-        &source, &split_target, &registry, vec![],
+        &source,
+        &split_target,
+        &registry,
+        vec![],
         vec![MigrationRelationRewrite::Rows(MigrationRowRewrite {
-            source_relation: relation, target_relation: relation,
+            source_relation: relation,
+            target_relation: relation,
             columns: split_rewrites,
         })],
-    ).unwrap();
-    assert!(split_migration.transport_row_local_inverse_pair868(
-        relation, &vec![kernel_model::Value::I64(7)],
-        &vec![kernel_model::Value::I64(8)],
-    ).is_err(), "one physical occurrence cannot be split into two output coordinates");
+    )
+    .unwrap();
+    assert!(
+        split_migration
+            .transport_row_local_inverse_pair868(
+                relation,
+                &vec![kernel_model::Value::I64(7)],
+                &vec![kernel_model::Value::I64(8)],
+            )
+            .is_err(),
+        "one physical occurrence cannot be split into two output coordinates"
+    );
 }
 
 #[test]
@@ -2496,167 +2539,347 @@ fn cont866_local_inverse_pair_transports_rename_and_conversion_but_refuses_loss(
     let registry = SemanticRegistry::default();
     let mut source_schema = Schema::new(SchemaRevisionId::new(866_010));
     for id in [original_field, stable_field] {
-        source_schema.define_field(FieldDef {
-            id, owner: owner_type, value: TypeExpr::Scalar(ScalarType::I64),
-        }).unwrap();
+        source_schema
+            .define_field(FieldDef {
+                id,
+                owner: owner_type,
+                value: TypeExpr::Scalar(ScalarType::I64),
+            })
+            .unwrap();
     }
     let source = SemanticContext {
         schema: source_schema,
         environment: SemanticEnvironment::new(SemanticEnvId::new(866_012)),
     };
     let mut target_schema = Schema::new(SchemaRevisionId::new(866_011));
-    target_schema.define_field(FieldDef {
-        id: renamed_field, owner: owner_type,
-        value: TypeExpr::Scalar(ScalarType::F64),
-    }).unwrap();
-    target_schema.define_field(FieldDef {
-        id: stable_field, owner: owner_type,
-        value: TypeExpr::Scalar(ScalarType::I64),
-    }).unwrap();
+    target_schema
+        .define_field(FieldDef {
+            id: renamed_field,
+            owner: owner_type,
+            value: TypeExpr::Scalar(ScalarType::F64),
+        })
+        .unwrap();
+    target_schema
+        .define_field(FieldDef {
+            id: stable_field,
+            owner: owner_type,
+            value: TypeExpr::Scalar(ScalarType::I64),
+        })
+        .unwrap();
     let target = SemanticContext {
         schema: target_schema,
         environment: source.environment.clone(),
     };
     let input = kernel_query::Expr::ProductField {
-        input: Box::new(kernel_query::Expr::Input), field: original_field,
+        input: Box::new(kernel_query::Expr::Input),
+        field: original_field,
     };
     let rewrite = MigrationFieldRewrite {
-        source_fields: vec![original_field], target_field: renamed_field,
+        source_fields: vec![original_field],
+        target_field: renamed_field,
         transform: ExactQuery::new(kernel_query::Expr::I64ToF64(Box::new(input))),
     };
     let transport = SchemaMigrationTransport::verify(
-        &source, &target, &registry, vec![rewrite.clone()], vec![],
-    ).unwrap();
+        &source,
+        &target,
+        &registry,
+        vec![rewrite.clone()],
+        vec![],
+    )
+    .unwrap();
     let mut before = DatabaseState::default();
     before.lifecycle.entities.insert(entity);
     before.lifecycle.roots.insert(entity);
-    before.model.carriers.insert(owner_type, [entity].into_iter().collect());
-    before.model.fields.insert((original_field, entity), kernel_model::Value::I64(10));
-    before.model.fields.insert((stable_field, entity), kernel_model::Value::I64(50));
+    before
+        .model
+        .carriers
+        .insert(owner_type, [entity].into_iter().collect());
+    before
+        .model
+        .fields
+        .insert((original_field, entity), kernel_model::Value::I64(10));
+    before
+        .model
+        .fields
+        .insert((stable_field, entity), kernel_model::Value::I64(50));
     let mut after = before.clone();
-    after.model.fields.insert((original_field, entity), kernel_model::Value::I64(11));
+    after
+        .model
+        .fields
+        .insert((original_field, entity), kernel_model::Value::I64(11));
     let touched = BTreeSet::from([(original_field, entity)]);
-    let (transported_post, transported_pre) = transport.transport_local_inverse_pair866(
-        &after.clone_non_relation_state(), &before.clone_non_relation_state(), &touched,
-    ).unwrap();
-    let sparse = transport.transport_sparse_inverse_fields867(&[(
-        original_field, entity,
-        Some(kernel_model::Value::I64(10)), Some(kernel_model::Value::I64(11)),
-    )]).unwrap();
-    assert_eq!(sparse, vec![(
-        renamed_field, entity,
-        Some(kernel_model::Value::F64Bits((10.0_f64).to_bits())),
-        Some(kernel_model::Value::F64Bits((11.0_f64).to_bits())),
-    )]);
-    assert!(transport.transport_sparse_inverse_fields867(&[(
-        original_field, entity,
-        Some(kernel_model::Value::I64(9_007_199_254_740_992)),
-        Some(kernel_model::Value::I64(9_007_199_254_740_993)),
-    )]).is_err());
-    assert_eq!(transported_post.view().fields.get(&(renamed_field, entity)),
-        Some(&kernel_model::Value::F64Bits((11.0_f64).to_bits())));
-    assert_eq!(transported_pre.view().fields.get(&(renamed_field, entity)),
-        Some(&kernel_model::Value::F64Bits((10.0_f64).to_bits())));
-    assert_eq!(transported_pre.view().fields.get(&(stable_field, entity)),
-        Some(&kernel_model::Value::I64(50)));
-    assert!(transported_pre.view().fields.get(&(original_field, entity)).is_none());
-    assert!(transport.transport_local_inverse_pair866(
-        &after.clone_non_relation_state(), &before.clone_non_relation_state(),
-        &BTreeSet::from([(stable_field, entity)]),
-    ).is_err(), "caller cannot omit the actual changed source coordinate");
+    let (transported_post, transported_pre) = transport
+        .transport_local_inverse_pair866(
+            &after.clone_non_relation_state(),
+            &before.clone_non_relation_state(),
+            &touched,
+        )
+        .unwrap();
+    let sparse = transport
+        .transport_sparse_inverse_fields867(&[(
+            original_field,
+            entity,
+            Some(kernel_model::Value::I64(10)),
+            Some(kernel_model::Value::I64(11)),
+        )])
+        .unwrap();
+    assert_eq!(
+        sparse,
+        vec![(
+            renamed_field,
+            entity,
+            Some(kernel_model::Value::F64Bits((10.0_f64).to_bits())),
+            Some(kernel_model::Value::F64Bits((11.0_f64).to_bits())),
+        )]
+    );
+    assert!(
+        transport
+            .transport_sparse_inverse_fields867(&[(
+                original_field,
+                entity,
+                Some(kernel_model::Value::I64(9_007_199_254_740_992)),
+                Some(kernel_model::Value::I64(9_007_199_254_740_993)),
+            )])
+            .is_err()
+    );
+    assert_eq!(
+        transported_post.view().fields.get(&(renamed_field, entity)),
+        Some(&kernel_model::Value::F64Bits((11.0_f64).to_bits()))
+    );
+    assert_eq!(
+        transported_pre.view().fields.get(&(renamed_field, entity)),
+        Some(&kernel_model::Value::F64Bits((10.0_f64).to_bits()))
+    );
+    assert_eq!(
+        transported_pre.view().fields.get(&(stable_field, entity)),
+        Some(&kernel_model::Value::I64(50))
+    );
+    assert!(
+        transported_pre
+            .view()
+            .fields
+            .get(&(original_field, entity))
+            .is_none()
+    );
+    assert!(
+        transport
+            .transport_local_inverse_pair866(
+                &after.clone_non_relation_state(),
+                &before.clone_non_relation_state(),
+                &BTreeSet::from([(stable_field, entity)]),
+            )
+            .is_err(),
+        "caller cannot omit the actual changed source coordinate"
+    );
 
     let mut colliding_before = before.clone();
-    colliding_before.model.fields.insert((original_field, entity),
-        kernel_model::Value::I64(9_007_199_254_740_992));
+    colliding_before.model.fields.insert(
+        (original_field, entity),
+        kernel_model::Value::I64(9_007_199_254_740_992),
+    );
     let mut colliding_after = colliding_before.clone();
-    colliding_after.model.fields.insert((original_field, entity),
-        kernel_model::Value::I64(9_007_199_254_740_993));
-    assert!(transport.transport_local_inverse_pair866(
-        &colliding_after.clone_non_relation_state(),
-        &colliding_before.clone_non_relation_state(), &touched,
-    ).is_err(), "i64-to-f64 must reject a witnessed rounding collision");
+    colliding_after.model.fields.insert(
+        (original_field, entity),
+        kernel_model::Value::I64(9_007_199_254_740_993),
+    );
+    assert!(
+        transport
+            .transport_local_inverse_pair866(
+                &colliding_after.clone_non_relation_state(),
+                &colliding_before.clone_non_relation_state(),
+                &touched,
+            )
+            .is_err(),
+        "i64-to-f64 must reject a witnessed rounding collision"
+    );
 
     let mut dropped_schema = Schema::new(SchemaRevisionId::new(866_013));
-    dropped_schema.define_field(FieldDef {
-        id: stable_field, owner: owner_type,
-        value: TypeExpr::Scalar(ScalarType::I64),
-    }).unwrap();
+    dropped_schema
+        .define_field(FieldDef {
+            id: stable_field,
+            owner: owner_type,
+            value: TypeExpr::Scalar(ScalarType::I64),
+        })
+        .unwrap();
     let dropped = SemanticContext {
-        schema: dropped_schema, environment: source.environment.clone(),
+        schema: dropped_schema,
+        environment: source.environment.clone(),
     };
-    let drop_transport = SchemaMigrationTransport::verify(
-        &source, &dropped, &registry, vec![], vec![],
-    ).unwrap();
-    assert!(drop_transport.transport_local_inverse_pair866(
-        &after.clone_non_relation_state(), &before.clone_non_relation_state(), &touched,
-    ).is_err(), "dropped input cannot be represented by native inverse");
+    let drop_transport =
+        SchemaMigrationTransport::verify(&source, &dropped, &registry, vec![], vec![]).unwrap();
+    assert!(
+        drop_transport
+            .transport_local_inverse_pair866(
+                &after.clone_non_relation_state(),
+                &before.clone_non_relation_state(),
+                &touched,
+            )
+            .is_err(),
+        "dropped input cannot be represented by native inverse"
+    );
 
     let extra_target = SemanticId::new(866_006);
     let mut split_schema = target.schema.clone();
-    split_schema.define_field(FieldDef {
-        id: extra_target, owner: owner_type,
-        value: TypeExpr::Scalar(ScalarType::F64),
-    }).unwrap();
+    split_schema
+        .define_field(FieldDef {
+            id: extra_target,
+            owner: owner_type,
+            value: TypeExpr::Scalar(ScalarType::F64),
+        })
+        .unwrap();
     let split = SemanticContext {
-        schema: split_schema, environment: source.environment.clone(),
+        schema: split_schema,
+        environment: source.environment.clone(),
     };
     let mut duplicate = rewrite;
     duplicate.target_field = extra_target;
     let split_transport = SchemaMigrationTransport::verify(
-        &source, &split, &registry,
-        vec![MigrationFieldRewrite { target_field: renamed_field, ..duplicate.clone() }, duplicate],
+        &source,
+        &split,
+        &registry,
+        vec![
+            MigrationFieldRewrite {
+                target_field: renamed_field,
+                ..duplicate.clone()
+            },
+            duplicate,
+        ],
         vec![],
-    ).unwrap();
-    assert!(split_transport.transport_local_inverse_pair866(
-        &after.clone_non_relation_state(), &before.clone_non_relation_state(), &touched,
-    ).is_err(), "fanout requires a separate reversible-product law");
-    assert!(split_transport.transport_sparse_inverse_fields867(&[(
-        original_field, entity, Some(kernel_model::Value::I64(10)),
-        Some(kernel_model::Value::I64(11)),
-    )]).is_err(), "indexed lookup must retain the fanout rejection");
-    assert!(transport.transport_sparse_inverse_fields867(&[(
-        SemanticId::new(866_999), entity, Some(kernel_model::Value::I64(10)),
-        Some(kernel_model::Value::I64(11)),
-    )]).is_err(), "unknown source dependencies must fail closed");
-    let two_fields = transport.transport_sparse_inverse_fields867(&[
-        (stable_field, entity, Some(kernel_model::Value::I64(50)),
-            Some(kernel_model::Value::I64(51))),
-        (original_field, entity, Some(kernel_model::Value::I64(10)),
-            Some(kernel_model::Value::I64(11))),
-    ]).unwrap();
+    )
+    .unwrap();
+    assert!(
+        split_transport
+            .transport_local_inverse_pair866(
+                &after.clone_non_relation_state(),
+                &before.clone_non_relation_state(),
+                &touched,
+            )
+            .is_err(),
+        "fanout requires a separate reversible-product law"
+    );
+    assert!(
+        split_transport
+            .transport_sparse_inverse_fields867(&[(
+                original_field,
+                entity,
+                Some(kernel_model::Value::I64(10)),
+                Some(kernel_model::Value::I64(11)),
+            )])
+            .is_err(),
+        "indexed lookup must retain the fanout rejection"
+    );
+    assert!(
+        transport
+            .transport_sparse_inverse_fields867(&[(
+                SemanticId::new(866_999),
+                entity,
+                Some(kernel_model::Value::I64(10)),
+                Some(kernel_model::Value::I64(11)),
+            )])
+            .is_err(),
+        "unknown source dependencies must fail closed"
+    );
+    let two_fields = transport
+        .transport_sparse_inverse_fields867(&[
+            (
+                stable_field,
+                entity,
+                Some(kernel_model::Value::I64(50)),
+                Some(kernel_model::Value::I64(51)),
+            ),
+            (
+                original_field,
+                entity,
+                Some(kernel_model::Value::I64(10)),
+                Some(kernel_model::Value::I64(11)),
+            ),
+        ])
+        .unwrap();
     assert_eq!(two_fields.len(), 2);
     assert_eq!(two_fields[0].0, stable_field.min(renamed_field));
 }
 
 #[test]
 fn cont1102_total_bag_historical_transport_preserves_sparse_occurrences() {
-    use kernel_types::{RevisionId, StableRowHandle};
     use kernel_model::{Carrier, Value};
+    use kernel_types::{RevisionId, StableRowHandle};
     use std::sync::Arc;
     let mut registry = SemanticRegistry::default();
     let eq = SemanticId::new(1_102_001);
     let mut environment = SemanticEnvironment::new(SemanticEnvId::new(1_102_001));
-    environment.pin_module(eq, registry.install_equivalence(EquivalenceModule::I64Exact));
+    environment.pin_module(
+        eq,
+        registry.install_equivalence(EquivalenceModule::I64Exact),
+    );
     let source_relation = SemanticId::new(1_102_002);
     let target_relation = SemanticId::new(1_102_003);
     let context = |relation, rev| {
         let mut schema = Schema::new(SchemaRevisionId::new(rev));
-        schema.define_relation(kernel_schema::RelationDef {
-            id: relation, columns: vec![TypeExpr::Scalar(ScalarType::I64)],
-            semantics: kernel_schema::RelationSemantics::Bag { column_equivalences: vec![eq] },
-        }).unwrap();
-        SemanticContext { schema, environment: environment.clone() }
+        schema
+            .define_relation(kernel_schema::RelationDef {
+                id: relation,
+                columns: vec![TypeExpr::Scalar(ScalarType::I64)],
+                semantics: kernel_schema::RelationSemantics::Bag {
+                    column_equivalences: vec![eq],
+                },
+            })
+            .unwrap();
+        SemanticContext {
+            schema,
+            environment: environment.clone(),
+        }
     };
     let source = context(source_relation, 1_102_001);
     let target = context(target_relation, 1_102_002);
-    let handles = [StableRowHandle { slot: 2, generation: 1 }, StableRowHandle { slot: 17, generation: 3 }];
+    let handles = [
+        StableRowHandle {
+            slot: 2,
+            generation: 1,
+        },
+        StableRowHandle {
+            slot: 17,
+            generation: 3,
+        },
+    ];
     let mut state = DatabaseState::default();
-    assert!(state.model.relations.insert_carriers(source_relation, handles.iter().map(|&h| Arc::new(Carrier::new_relation_occurrence(source_relation, Arc::new(vec![Value::I64(7)]), RevisionId::new(1), h, Arc::from([])))).collect()));
-    let revision = kernel_revision::Revision::build(RevisionId::new(2), &source, &registry, state).unwrap();
-    let program = SchemaMigrationProgram::new(target.clone(), vec![], vec![MigrationRelationRewrite::Query(RelationRewrite { target_relation, transform: RelExpr::Project { input: Box::new(RelExpr::Scan(source_relation)), columns: vec![0] } })]);
+    assert!(
+        state.model.relations.insert_carriers(
+            source_relation,
+            handles
+                .iter()
+                .map(|&h| Arc::new(Carrier::new_relation_occurrence(
+                    source_relation,
+                    Arc::new(vec![Value::I64(7)]),
+                    RevisionId::new(1),
+                    h,
+                    Arc::from([])
+                )))
+                .collect()
+        )
+    );
+    let revision =
+        kernel_revision::Revision::build(RevisionId::new(2), &source, &registry, state).unwrap();
+    let program = SchemaMigrationProgram::new(
+        target.clone(),
+        vec![],
+        vec![MigrationRelationRewrite::Query(RelationRewrite {
+            target_relation,
+            transform: RelExpr::Project {
+                input: Box::new(RelExpr::Scan(source_relation)),
+                columns: vec![0],
+            },
+        })],
+    );
     let transport = program.verify(&source, &registry).unwrap();
-    let successor = transport.transport_revision(&revision, RevisionId::new(3), &registry).unwrap();
-    let rows = successor.state().model.relations.get(&target_relation).unwrap();
+    let successor = transport
+        .transport_revision(&revision, RevisionId::new(3), &registry)
+        .unwrap();
+    let rows = successor
+        .state()
+        .model
+        .relations
+        .get(&target_relation)
+        .unwrap();
     assert_eq!(rows.len(), handles.len());
     for (rank, &handle) in handles.iter().enumerate() {
         let carrier = rows.carrier_at(rank).unwrap();

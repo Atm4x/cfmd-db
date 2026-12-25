@@ -5,8 +5,8 @@ use std::path::Path;
 use cfmd::dynamic::{Query, RelationId, WatchEvent};
 use cfmd::{
     CfmdEntity, CfmdSchema, Context, ContextAdmission, Database, DatabaseBuilder, Diagnostic,
-    EntitySet, Error, ErrorDiagnosticExt, ExternalFreshness, Id, Many, NativeQueryWatch529,
-    Object, ObjectQuery, Plan, PrincipalId, QueryNodeId, QuerySource, RecoveryAuthority,
+    EntitySet, Error, ErrorDiagnosticExt, ExternalFreshness, Id, Many, NativeQueryWatch529, Object,
+    ObjectQuery, Plan, PrincipalId, QueryNodeId, QuerySource, RecoveryAuthority,
     RecoveryDiagnostic, RecoveryOperation, RecoveryReason, Ref, Result, Schema, SourcePlan479,
     Storage, TransactionId,
 };
@@ -51,7 +51,8 @@ fn context_admission(database: &Database) -> Result<ContextAdmission> {
 }
 
 fn scoped_context_api(database: &Database) -> Result<()> {
-    let context: Context<ContractSchema> = database.context::<ContractSchema>()?
+    let context: Context<ContractSchema> = database
+        .context::<ContractSchema>()?
         .with_idempotency_key(TransactionId::new(540_001))?;
     context.add_in(
         |schema| &schema.items,
@@ -100,12 +101,9 @@ fn carrier_native_public_contract_compiles() {
     let _ = |query: &ObjectQuery<ContractItem>| -> (QueryNodeId, QuerySource) {
         (query.node_id(), query.source())
     };
-    let _ = |reference: &Ref<ContractItem>| -> Result<ObjectQuery<ContractItem>> {
-        reference.query()
-    };
-    let _ = |many: &Many<ContractChild>| -> Result<ObjectQuery<ContractChild>> {
-        many.query()
-    };
+    let _ =
+        |reference: &Ref<ContractItem>| -> Result<ObjectQuery<ContractItem>> { reference.query() };
+    let _ = |many: &Many<ContractChild>| -> Result<ObjectQuery<ContractChild>> { many.query() };
     assert_eq!(ContractParent::fields().len(), 2);
     assert_eq!(ContractParent::many_fields().len(), 1);
     let _ = ContractParent::cfmd_new

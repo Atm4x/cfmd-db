@@ -28,22 +28,49 @@ impl TransportSlotReceipt1012 {
         bytes.extend_from_slice(&self.sender.raw().to_le_bytes());
         bytes.extend_from_slice(&self.sequence.to_le_bytes());
         bytes.extend_from_slice(&self.signature_digest.0);
-        for digest in [self.execution, self.frame_digest, self.target, self.installed, self.result] {
+        for digest in [
+            self.execution,
+            self.frame_digest,
+            self.target,
+            self.installed,
+            self.result,
+        ] {
             bytes.extend_from_slice(&digest);
         }
         bytes
     }
 
     pub(crate) fn decode(bytes: &[u8]) -> Result<Self, &'static str> {
-        if bytes.len() != 216 { return Err("transport execution slot length"); }
-        let number = |offset: usize| u64::from_le_bytes(bytes[offset..offset+8].try_into().unwrap());
-        let digest = |offset: usize| <[u8;32]>::try_from(&bytes[offset..offset+32]).unwrap();
-        let receipt = Self { epoch: number(0), sender: ReplicaId::new(number(8)), sequence: number(16),
-            signature_digest: Sha256Digest(digest(24)), execution: digest(56), frame_digest: digest(88),
-            target: digest(120), installed: digest(152), result: digest(184) };
-        if receipt.epoch == 0 || receipt.sender.raw() == 0 || receipt.sequence == 0
-            || [receipt.signature_digest.0, receipt.execution, receipt.frame_digest, receipt.target,
-                receipt.installed, receipt.result].contains(&[0;32]) {
+        if bytes.len() != 216 {
+            return Err("transport execution slot length");
+        }
+        let number =
+            |offset: usize| u64::from_le_bytes(bytes[offset..offset + 8].try_into().unwrap());
+        let digest = |offset: usize| <[u8; 32]>::try_from(&bytes[offset..offset + 32]).unwrap();
+        let receipt = Self {
+            epoch: number(0),
+            sender: ReplicaId::new(number(8)),
+            sequence: number(16),
+            signature_digest: Sha256Digest(digest(24)),
+            execution: digest(56),
+            frame_digest: digest(88),
+            target: digest(120),
+            installed: digest(152),
+            result: digest(184),
+        };
+        if receipt.epoch == 0
+            || receipt.sender.raw() == 0
+            || receipt.sequence == 0
+            || [
+                receipt.signature_digest.0,
+                receipt.execution,
+                receipt.frame_digest,
+                receipt.target,
+                receipt.installed,
+                receipt.result,
+            ]
+            .contains(&[0; 32])
+        {
             return Err("transport execution slot zero field");
         }
         Ok(receipt)
@@ -51,19 +78,39 @@ impl TransportSlotReceipt1012 {
 }
 
 impl ReplicationAuthorityJournal {
-    pub(crate) fn transport_slot1012(&self, execution: [u8;32]) -> Option<TransportSlotReceipt1012> {
-        self.transport_slots1012.get(&execution).copied().or_else(|| {
-            self.transport_lanes1015.values().find_map(|lane| lane.slots.get(&execution).copied())
-        })
+    pub(crate) fn transport_slot1012(
+        &self,
+        execution: [u8; 32],
+    ) -> Option<TransportSlotReceipt1012> {
+        self.transport_slots1012
+            .get(&execution)
+            .copied()
+            .or_else(|| {
+                self.transport_lanes1015
+                    .values()
+                    .find_map(|lane| lane.slots.get(&execution).copied())
+            })
     }
 
-    fn validate_transport_slot1012(&self, receipt: &TransportSlotReceipt1012) -> Result<(), DurabilityError> {
-        if self.strict_transport1015() || self.transport_slots1012.contains_key(&receipt.execution)
+    fn validate_transport_slot1012(
+        &self,
+        receipt: &TransportSlotReceipt1012,
+    ) -> Result<(), DurabilityError> {
+        if self.strict_transport1015()
+            || self.transport_slots1012.contains_key(&receipt.execution)
             || Self::transport_committed_sequence913(self, receipt.epoch, receipt.sender)
                 .is_some_and(|last| receipt.sequence <= last)
-            || self.current_membership().is_none_or(|m| !m.members.contains(&receipt.sender))
-            || self.peer_auth_policy.as_ref().is_none_or(|p| p.trust_epoch != receipt.epoch || !p.peer_keys.contains_key(&receipt.sender)) {
-            return Err(DurabilityError::Protocol { offset: 0, reason: "transport execution slot conflicts with durable state" });
+            || self
+                .current_membership()
+                .is_none_or(|m| !m.members.contains(&receipt.sender))
+            || self.peer_auth_policy.as_ref().is_none_or(|p| {
+                p.trust_epoch != receipt.epoch || !p.peer_keys.contains_key(&receipt.sender)
+            })
+        {
+            return Err(DurabilityError::Protocol {
+                offset: 0,
+                reason: "transport execution slot conflicts with durable state",
+            });
         }
         TransportSlotReceipt1012::decode(&receipt.encode())
             .map_err(|reason| DurabilityError::Protocol { offset: 0, reason })?;
@@ -71,24 +118,35 @@ impl ReplicationAuthorityJournal {
     }
 
     fn insert_transport_slot1012(&mut self, receipt: TransportSlotReceipt1012) {
-        self.transport_commits913.insert((receipt.epoch, receipt.sender), (receipt.sequence, receipt.signature_digest));
+        self.transport_commits913.insert(
+            (receipt.epoch, receipt.sender),
+            (receipt.sequence, receipt.signature_digest),
+        );
         self.transport_slots1012.insert(receipt.execution, receipt);
     }
 
-    pub(super) fn apply_transport_slot1012(&mut self, receipt: TransportSlotReceipt1012) -> Result<(), DurabilityError> {
+    pub(super) fn apply_transport_slot1012(
+        &mut self,
+        receipt: TransportSlotReceipt1012,
+    ) -> Result<(), DurabilityError> {
         self.validate_transport_slot1012(&receipt)?;
         self.insert_transport_slot1012(receipt);
         Ok(())
     }
 
-    pub(crate) fn commit_transport_slot1012(&mut self, receipt: TransportSlotReceipt1012) -> Result<(), DurabilityError> {
+    pub(crate) fn commit_transport_slot1012(
+        &mut self,
+        receipt: TransportSlotReceipt1012,
+    ) -> Result<(), DurabilityError> {
         self.validate_transport_slot1012(&receipt)?;
-        self.append_frame(crate::replication::codec::KIND_TRANSPORT_SLOT1012, &receipt.encode())?;
+        self.append_frame(
+            crate::replication::codec::KIND_TRANSPORT_SLOT1012,
+            &receipt.encode(),
+        )?;
         self.insert_transport_slot1012(receipt);
         Ok(())
     }
 }
-
 
 impl ReplicationAuthorityJournal {
     pub(crate) fn transport_committed_sequence913(
@@ -96,9 +154,18 @@ impl ReplicationAuthorityJournal {
         epoch: u64,
         sender: ReplicaId,
     ) -> Option<u64> {
-        self.transport_lanes1015.get(&(epoch, sender))
-            .and_then(|lane| lane.records.last().map(|effect| effect.record.proposal.sequence()))
-            .or_else(|| self.transport_commits913.get(&(epoch, sender)).map(|(seq, _)| *seq))
+        self.transport_lanes1015
+            .get(&(epoch, sender))
+            .and_then(|lane| {
+                lane.records
+                    .last()
+                    .map(|effect| effect.record.proposal.sequence())
+            })
+            .or_else(|| {
+                self.transport_commits913
+                    .get(&(epoch, sender))
+                    .map(|(seq, _)| *seq)
+            })
     }
 
     pub(crate) fn commit_transport_session913(
@@ -109,9 +176,10 @@ impl ReplicationAuthorityJournal {
         let epoch = frame.trust_epoch;
         let sender = frame.sender;
         let sequence = frame.sequence;
-        if self.strict_transport1015() || self
-            .current_membership()
-            .is_none_or(|m| !m.members.contains(&sender))
+        if self.strict_transport1015()
+            || self
+                .current_membership()
+                .is_none_or(|m| !m.members.contains(&sender))
             || self
                 .peer_auth_policy
                 .as_ref()
@@ -170,9 +238,10 @@ impl ReplicationAuthorityJournal {
         seq: u64,
         proof: Sha256Digest,
     ) -> Result<(), DurabilityError> {
-        if self.strict_transport1015() || self
-            .current_membership()
-            .is_none_or(|m| !m.members.contains(&sender))
+        if self.strict_transport1015()
+            || self
+                .current_membership()
+                .is_none_or(|m| !m.members.contains(&sender))
             || self
                 .peer_auth_policy
                 .as_ref()

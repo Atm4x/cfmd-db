@@ -28,8 +28,14 @@ fn certify_unchanged_b1_physical764(
     persisted == Some(archived)
         && !relations.is_empty()
         && relations.iter().all(|relation| {
-            let before = archived.relations.iter().find(|image| image.relation == *relation);
-            let after = head.relations.iter().find(|image| image.relation == *relation);
+            let before = archived
+                .relations
+                .iter()
+                .find(|image| image.relation == *relation);
+            let after = head
+                .relations
+                .iter()
+                .find(|image| image.relation == *relation);
             before.is_some() && before == after
         })
 }
@@ -42,8 +48,10 @@ impl DurableRevisionStore {
         path: &std::path::Path,
     ) -> Result<Vec<NativeRetainedCommitLineage963>, DurabilityError> {
         if self.backend.is_single_file() || self.backend.is_volatile() {
-            return Err(DurabilityError::Protocol { offset: 0,
-                reason: "external normalized WAL staging is restricted to directory durability" });
+            return Err(DurabilityError::Protocol {
+                offset: 0,
+                reason: "external normalized WAL staging is restricted to directory durability",
+            });
         }
         let original = self.issue_original_relation_retained_scan808(head, retention_epoch)?;
         let invalid = || DurabilityError::Protocol {
@@ -57,29 +65,37 @@ impl DurableRevisionStore {
             || !scan.unresolved_prepares().is_empty()
             || !scan.replication_authority_frames().is_empty()
             || scan.committed_transactions().len() != scan.committed().len()
-        { return Err(invalid()); }
-        let frontier = self.revision_effect_frontier(boundary)
-            .cloned().ok_or_else(invalid)?;
+        {
+            return Err(invalid());
+        }
+        let frontier = self
+            .revision_effect_frontier(boundary)
+            .cloned()
+            .ok_or_else(invalid)?;
         let mut effects = Vec::with_capacity(scan.committed().len());
         let mut cursor = boundary;
         let mut seen = BTreeSet::new();
         for entry in scan.committed() {
             let descriptor = &entry.descriptor;
-            let key = DurableTransactionKey::new(
-                descriptor.idempotency_epoch, descriptor.transaction_id,
-            );
+            let key =
+                DurableTransactionKey::new(descriptor.idempotency_epoch, descriptor.transaction_id);
             let effect_id = descriptor.revision_effect_id.ok_or_else(invalid)?;
-            let effect = self.revision_effect_record(effect_id)
-                .cloned().ok_or_else(invalid)?;
+            let effect = self
+                .revision_effect_record(effect_id)
+                .cloned()
+                .ok_or_else(invalid)?;
             if !seen.insert(key)
                 || descriptor.source_revision != cursor
                 || descriptor.target_revision <= cursor
                 || entry.prepare_lsn == 0
                 || entry.commit_lsn <= entry.prepare_lsn
-                || scan.committed_transactions().get(&key).is_none_or(|committed| {
-                    committed.target_revision() != descriptor.target_revision
-                        || !committed.same_client_intent(&descriptor.intent)
-                })
+                || scan
+                    .committed_transactions()
+                    .get(&key)
+                    .is_none_or(|committed| {
+                        committed.target_revision() != descriptor.target_revision
+                            || !committed.same_client_intent(&descriptor.intent)
+                    })
                 || effect.source_revision != descriptor.source_revision
                 || effect.target_revision != descriptor.target_revision
                 || effect.transaction_id != descriptor.transaction_id
@@ -87,19 +103,27 @@ impl DurableRevisionStore {
                 || effect.intent != descriptor.intent
                 || effect.change != descriptor.change.canonical_causal_projection()
                 || effect.validate_identity().is_err()
-            { return Err(invalid()); }
+            {
+                return Err(invalid());
+            }
             effects.push(effect);
             cursor = descriptor.target_revision;
         }
-        if cursor != head { return Err(invalid()); }
-        let generation = self.generation.checked_add(1)
+        if cursor != head {
+            return Err(invalid());
+        }
+        let generation = self
+            .generation
+            .checked_add(1)
             .ok_or(DurabilityError::PayloadTooLarge)?;
         let mut candidate = NativeCausalAppendJournal::create_with_frontier(
             path, generation, boundary, 1, &frontier,
         )?;
         let mut lineage = Vec::with_capacity(effects.len());
         for (entries, records) in scan.committed().chunks(512).zip(effects.chunks(512)) {
-            let group = entries.iter().zip(records)
+            let group = entries
+                .iter()
+                .zip(records)
                 .map(|(entry, effect)| (entry.descriptor.as_ref(), effect))
                 .collect::<Vec<_>>();
             let receipts = candidate.commit_group(&group)?;
@@ -121,14 +145,28 @@ impl DurableRevisionStore {
             || durable.durable_revision() != head
             || durable.committed().len() != scan.committed().len()
             || durable.committed_transactions() != scan.committed_transactions()
-            || durable.committed().iter().zip(scan.committed())
+            || durable
+                .committed()
+                .iter()
+                .zip(scan.committed())
                 .any(|(replayed, issued)| replayed.descriptor != issued.descriptor)
-            || durable.committed().iter().zip(&lineage)
-                .any(|(replayed, mapped)| replayed.prepare_lsn != mapped.normalized_prepare_lsn
-                    || replayed.commit_lsn != mapped.normalized_commit_lsn)
-            || !reopened.committed.iter().map(std::sync::Arc::as_ref).eq(effects.iter())
+            || durable
+                .committed()
+                .iter()
+                .zip(&lineage)
+                .any(|(replayed, mapped)| {
+                    replayed.prepare_lsn != mapped.normalized_prepare_lsn
+                        || replayed.commit_lsn != mapped.normalized_commit_lsn
+                })
+            || !reopened
+                .committed
+                .iter()
+                .map(std::sync::Arc::as_ref)
+                .eq(effects.iter())
             || self.issue_original_relation_retained_scan808(head, retention_epoch)? != original
-        { return Err(invalid()); }
+        {
+            return Err(invalid());
+        }
         Ok(lineage)
     }
 
@@ -157,22 +195,26 @@ impl DurableRevisionStore {
         let persisted = if self.backend.is_single_file() {
             let container = self.backend.single_file_container()?;
             let before = container.generation_view()?;
-            let metadata = container.with_section_reader(
-                crate::single_file::SingleFileSectionKind::Metadata,
-                0,
-                |reader, length| crate::metadata::decode_from_reader(reader, length)
-                    .map_err(|reason| DurabilityError::Corruption { offset: 0, reason }),
-            )?.ok_or_else(invalid)?;
-            if before.generation != self.generation
-                || container.generation_view()? != before
-            {
+            let metadata = container
+                .with_section_reader(
+                    crate::single_file::SingleFileSectionKind::Metadata,
+                    0,
+                    |reader, length| {
+                        crate::metadata::decode_from_reader(reader, length)
+                            .map_err(|reason| DurabilityError::Corruption { offset: 0, reason })
+                    },
+                )?
+                .ok_or_else(invalid)?;
+            if before.generation != self.generation || container.generation_view()? != before {
                 return Err(invalid());
             }
             metadata
         } else {
             let root = self.backend.directory_root()?;
             let before = super::manifest::read_current_manifest(root)?;
-            if before.generation != self.generation { return Err(invalid()); }
+            if before.generation != self.generation {
+                return Err(invalid());
+            }
             let metadata = super::metadata_storage::read_published_metadata(root, before)?;
             if super::manifest::read_current_manifest(root)? != before {
                 return Err(invalid());
@@ -211,8 +253,14 @@ impl DurableRevisionStore {
         capsule: &[u8],
     ) -> Result<DurableGenerationReceipt, DurabilityError> {
         self.publish_verified_mixed_retention_with_hook748(
-            head, retention_epoch, boundary, boundary_physical,
-            head_physical, capsule, None, &mut NoStoreFault,
+            head,
+            retention_epoch,
+            boundary,
+            boundary_physical,
+            head_physical,
+            capsule,
+            None,
+            &mut NoStoreFault,
         )
     }
 
@@ -234,8 +282,14 @@ impl DurableRevisionStore {
         head_b1: &dyn SourceIssuedCheckpointRows,
     ) -> Result<DurableGenerationReceipt, DurabilityError> {
         self.publish_verified_mixed_retention_with_hook748(
-            head, retention_epoch, boundary, boundary_physical,
-            head_physical, capsule, Some((source_b1, head_b1)), &mut NoStoreFault,
+            head,
+            retention_epoch,
+            boundary,
+            boundary_physical,
+            head_physical,
+            capsule,
+            Some((source_b1, head_b1)),
+            &mut NoStoreFault,
         )
     }
 
@@ -254,13 +308,24 @@ impl DurableRevisionStore {
         point: u8,
         marker: &std::path::Path,
     ) -> Result<DurableGenerationReceipt, DurabilityError> {
-        if point > 6 { return Err(DurabilityError::Protocol {
-            offset: 0, reason: "B1 selective checkpoint crash point is out of range",
-        }); }
+        if point > 6 {
+            return Err(DurabilityError::Protocol {
+                offset: 0,
+                reason: "B1 selective checkpoint crash point is out of range",
+            });
+        }
         self.publish_verified_mixed_retention_with_hook748(
-            head, retention_epoch, boundary, boundary_physical, head_physical,
-            capsule, Some((source_b1, head_b1)),
-            &mut super::publication_protocol::TestCrashBarrier697 { target: point, marker },
+            head,
+            retention_epoch,
+            boundary,
+            boundary_physical,
+            head_physical,
+            capsule,
+            Some((source_b1, head_b1)),
+            &mut super::publication_protocol::TestCrashBarrier697 {
+                target: point,
+                marker,
+            },
         )
     }
 
@@ -286,8 +351,17 @@ impl DurableRevisionStore {
             });
         }
         self.publish_verified_mixed_retention_with_hook748(
-            head, retention_epoch, boundary, boundary_physical, head_physical,
-            capsule, None, &mut super::publication_protocol::TestCrashBarrier697 { target: point, marker },
+            head,
+            retention_epoch,
+            boundary,
+            boundary_physical,
+            head_physical,
+            capsule,
+            None,
+            &mut super::publication_protocol::TestCrashBarrier697 {
+                target: point,
+                marker,
+            },
         )
     }
 
@@ -299,7 +373,10 @@ impl DurableRevisionStore {
         boundary_physical: &DurablePhysicalCheckpointImage,
         head_physical: &DurablePhysicalCheckpointImage,
         capsule: &[u8],
-        b1_native: Option<(&dyn SourceIssuedCheckpointRows, &dyn SourceIssuedCheckpointRows)>,
+        b1_native: Option<(
+            &dyn SourceIssuedCheckpointRows,
+            &dyn SourceIssuedCheckpointRows,
+        )>,
         hook: &mut impl StoreFaultHook,
     ) -> Result<DurableGenerationReceipt, DurabilityError> {
         self.require_unreserved_causal_cut1089()?;
@@ -307,7 +384,8 @@ impl DurableRevisionStore {
             offset: 0,
             reason: "mixed retention requires an exact independent source-native and owner-closed cut",
         };
-        if self.poisoned || self.streaming_checkpoint.is_some()
+        if self.poisoned
+            || self.streaming_checkpoint.is_some()
             || self.backend.is_volatile()
             || head.id() != self.durable_head
             || !self.artifact_cores.is_empty()
@@ -315,17 +393,27 @@ impl DurableRevisionStore {
             || self.early_source687.is_some()
             || self.causal_checkpoint416.as_ref().is_some_and(|causal| {
                 self.physical_checkpoint.as_ref().is_none_or(|physical| {
-                    let source_context = self.checkpoint_revision()
-                        .ok().map(|source| source.semantic_context().clone());
+                    let source_context = self
+                        .checkpoint_revision()
+                        .ok()
+                        .map(|source| source.semantic_context().clone());
                     source_context.is_none_or(|context| {
-                        causal.certify_b1_identity_checkpoint761(
-                            physical, &self.materialization_specs, &context,
-                            &self.semantic_registry,
-                        ).is_err()
-                        && causal.certify_rowfree_bag_union765(
-                            physical, &self.materialization_specs, &context,
-                            &self.semantic_registry,
-                        ).is_err()
+                        causal
+                            .certify_b1_identity_checkpoint761(
+                                physical,
+                                &self.materialization_specs,
+                                &context,
+                                &self.semantic_registry,
+                            )
+                            .is_err()
+                            && causal
+                                .certify_rowfree_bag_union765(
+                                    physical,
+                                    &self.materialization_specs,
+                                    &context,
+                                    &self.semantic_registry,
+                                )
+                                .is_err()
                     })
                 })
             })
@@ -351,7 +439,8 @@ impl DurableRevisionStore {
         {
             return Err(invalid());
         }
-        let (_, original, suffix) = self.issue_retained_suffix_replay_inputs737(head, retention_epoch)?;
+        let (_, original, suffix) =
+            self.issue_retained_suffix_replay_inputs737(head, retention_epoch)?;
         // A pure selection chain over an unchanged Set is extensional under
         // pinned Γ. Typecheck once at its source, then verify the same Γ and
         // relation definition at every causal step. Nonunary/stateful plans
@@ -362,39 +451,62 @@ impl DurableRevisionStore {
         for spec in &self.materialization_specs {
             let source_context = original.checkpoint().semantic_context();
             let set = crate::DurableCausalCheckpoint416::head_owned_set_source416(
-                &spec.query, source_context,
+                &spec.query,
+                source_context,
             );
             let b1 = crate::DurableCausalCheckpoint416::b1_identity_scan_source761(
-                &spec.query, source_context,
+                &spec.query,
+                source_context,
             );
             let union = crate::DurableCausalCheckpoint416::rowfree_bag_union_sources765(
-                &spec.query, source_context,
+                &spec.query,
+                source_context,
             );
-            let relation = set.or(b1).or_else(|| union.map(|[a, _]| a))
+            let relation = set
+                .or(b1)
+                .or_else(|| union.map(|[a, _]| a))
                 .ok_or_else(invalid)?;
-            let result_type = spec.query.typecheck(source_context, &self.semantic_registry)
+            let result_type = spec
+                .query
+                .typecheck(source_context, &self.semantic_registry)
                 .map_err(|_| invalid())?;
-            if (set.is_some() && !matches!(result_type.semantics, kernel_schema::RelationSemantics::Set { .. }))
+            if (set.is_some()
+                && !matches!(
+                    result_type.semantics,
+                    kernel_schema::RelationSemantics::Set { .. }
+                ))
                 || ((b1.is_some() || union.is_some())
-                    && !matches!(result_type.semantics, kernel_schema::RelationSemantics::Bag { .. }))
+                    && !matches!(
+                        result_type.semantics,
+                        kernel_schema::RelationSemantics::Bag { .. }
+                    ))
             {
                 return Err(invalid());
             }
-            if b1.is_some() { b1_identity_scans.insert(relation); }
+            if b1.is_some() {
+                b1_identity_scans.insert(relation);
+            }
             if let Some([left, right]) = union {
                 b1_identity_scans.extend([left, right]);
                 union_materializations += 1;
             }
             for watched in union.map_or_else(|| vec![relation], |pair| pair.to_vec()) {
-                let definition = source_context.schema.relation(watched).ok_or_else(invalid)?;
-                scan_set_definitions.entry(watched).or_insert_with(|| definition.clone());
+                let definition = source_context
+                    .schema
+                    .relation(watched)
+                    .ok_or_else(invalid)?;
+                scan_set_definitions
+                    .entry(watched)
+                    .or_insert_with(|| definition.clone());
             }
         }
         let mut union_rebound765 = None;
         if !b1_identity_scans.is_empty() {
             self.certify_persisted_causal_source767()?;
             let (source, target) = b1_native.ok_or_else(invalid)?;
-            let archived = original.exact_physical_checkpoint721().ok_or_else(invalid)?;
+            let archived = original
+                .exact_physical_checkpoint721()
+                .ok_or_else(invalid)?;
             // The source Physical image belongs to the retained generation and
             // the head image to the last canonical WAL transition. For this
             // identity-only Bag class, each scanned native relation must have
@@ -402,7 +514,10 @@ impl DurableRevisionStore {
             // images. An external reader's certificate cannot substitute for
             // this comparison, even if both readers collude.
             if !certify_unchanged_b1_physical764(
-                self.physical_checkpoint.as_ref(), archived, head_physical, &b1_identity_scans,
+                self.physical_checkpoint.as_ref(),
+                archived,
+                head_physical,
+                &b1_identity_scans,
             ) {
                 return Err(invalid());
             }
@@ -417,75 +532,116 @@ impl DurableRevisionStore {
             }
             let causal = self.causal_checkpoint416.as_ref().ok_or_else(invalid)?;
             if union_materializations != 0 {
-                if union_materializations != self.materialization_specs.len() { return Err(invalid()); }
-                union_rebound765 = Some(causal.certify_native_rowfree_bag_union765(
-                    archived, head_physical, &self.materialization_specs,
-                    original.checkpoint(), head, &self.semantic_registry,
-                    source, target,
-                ).map_err(|_| invalid())?);
-            } else {
-            for spec in &self.materialization_specs {
-                let relation = crate::DurableCausalCheckpoint416::b1_identity_scan_source761(
-                    &spec.query, original.checkpoint().semantic_context(),
-                ).ok_or_else(invalid)?;
-                let image = causal.images.iter().find(|image| image.materialization == spec.id)
-                    .ok_or_else(invalid)?;
-                if image.bytes.len() < 112 { return Err(invalid()); }
-                let events = &image.bytes[80..image.bytes.len() - 32];
-                let source_rows = original.checkpoint().state().model.relations
-                    .get_shared(&relation).ok_or_else(invalid)?;
-                let head_rows = head.state().model.relations
-                    .get_shared(&relation).ok_or_else(invalid)?;
-                if source_rows.len() != head_rows.len() { return Err(invalid()); }
-                let certify_event = |rank: usize, handle: kernel_types::StableRowHandle| {
-                    let start = rank.checked_mul(49).ok_or_else(invalid)?;
-                    let end = rank.checked_add(1).and_then(|n| n.checked_mul(49))
-                        .ok_or_else(invalid)?;
-                    let event = events.get(start..end).ok_or_else(invalid)?;
-                    let slot = u64::try_from(handle.slot).map_err(|_| invalid())?;
-                    let generation = u64::try_from(handle.generation).map_err(|_| invalid())?;
-                    if event[32..40] != slot.to_le_bytes()
-                        || event[40..48] != generation.to_le_bytes()
-                    {
-                        return Err(invalid());
-                    }
-                    Ok(())
-                };
-                let mut source_count = 0usize;
-                source.visit_occurrences(relation, &mut |handle, row| {
-                    if source_rows.get(source_count).is_none_or(|expected| expected.as_slice() != row) {
-                        return Err(invalid());
-                    }
-                    certify_event(source_count, handle)?;
-                    source_count += 1;
-                    Ok(())
-                })?;
-                let mut target_count = 0usize;
-                target.visit_occurrences(relation, &mut |handle, row| {
-                    if head_rows.get(target_count).is_none_or(|expected| expected.as_slice() != row)
-                        || source_rows.get(target_count).is_none_or(|expected| expected.as_slice() != row)
-                    {
-                        return Err(invalid());
-                    }
-                    certify_event(target_count, handle)?;
-                    target_count += 1;
-                    Ok(())
-                })?;
-                if source_count != source_rows.len() || target_count != source_count
-                    || events.len() != source_count.checked_mul(49).ok_or_else(invalid)?
-                {
+                if union_materializations != self.materialization_specs.len() {
                     return Err(invalid());
                 }
-                for reader in [source, target] {
-                    let mut count = 0usize;
-                    reader.visit_handles(relation, &mut |handle| {
-                        certify_event(count, handle)?;
-                        count += 1;
+                union_rebound765 = Some(
+                    causal
+                        .certify_native_rowfree_bag_union765(
+                            archived,
+                            head_physical,
+                            &self.materialization_specs,
+                            original.checkpoint(),
+                            head,
+                            &self.semantic_registry,
+                            source,
+                            target,
+                        )
+                        .map_err(|_| invalid())?,
+                );
+            } else {
+                for spec in &self.materialization_specs {
+                    let relation = crate::DurableCausalCheckpoint416::b1_identity_scan_source761(
+                        &spec.query,
+                        original.checkpoint().semantic_context(),
+                    )
+                    .ok_or_else(invalid)?;
+                    let image = causal
+                        .images
+                        .iter()
+                        .find(|image| image.materialization == spec.id)
+                        .ok_or_else(invalid)?;
+                    if image.bytes.len() < 112 {
+                        return Err(invalid());
+                    }
+                    let events = &image.bytes[80..image.bytes.len() - 32];
+                    let source_rows = original
+                        .checkpoint()
+                        .state()
+                        .model
+                        .relations
+                        .get_shared(&relation)
+                        .ok_or_else(invalid)?;
+                    let head_rows = head
+                        .state()
+                        .model
+                        .relations
+                        .get_shared(&relation)
+                        .ok_or_else(invalid)?;
+                    if source_rows.len() != head_rows.len() {
+                        return Err(invalid());
+                    }
+                    let certify_event = |rank: usize, handle: kernel_types::StableRowHandle| {
+                        let start = rank.checked_mul(49).ok_or_else(invalid)?;
+                        let end = rank
+                            .checked_add(1)
+                            .and_then(|n| n.checked_mul(49))
+                            .ok_or_else(invalid)?;
+                        let event = events.get(start..end).ok_or_else(invalid)?;
+                        let slot = u64::try_from(handle.slot).map_err(|_| invalid())?;
+                        let generation = u64::try_from(handle.generation).map_err(|_| invalid())?;
+                        if event[32..40] != slot.to_le_bytes()
+                            || event[40..48] != generation.to_le_bytes()
+                        {
+                            return Err(invalid());
+                        }
+                        Ok(())
+                    };
+                    let mut source_count = 0usize;
+                    source.visit_occurrences(relation, &mut |handle, row| {
+                        if source_rows
+                            .get(source_count)
+                            .is_none_or(|expected| expected.as_slice() != row)
+                        {
+                            return Err(invalid());
+                        }
+                        certify_event(source_count, handle)?;
+                        source_count += 1;
                         Ok(())
                     })?;
-                    if count != source_count { return Err(invalid()); }
+                    let mut target_count = 0usize;
+                    target.visit_occurrences(relation, &mut |handle, row| {
+                        if head_rows
+                            .get(target_count)
+                            .is_none_or(|expected| expected.as_slice() != row)
+                            || source_rows
+                                .get(target_count)
+                                .is_none_or(|expected| expected.as_slice() != row)
+                        {
+                            return Err(invalid());
+                        }
+                        certify_event(target_count, handle)?;
+                        target_count += 1;
+                        Ok(())
+                    })?;
+                    if source_count != source_rows.len()
+                        || target_count != source_count
+                        || events.len() != source_count.checked_mul(49).ok_or_else(invalid)?
+                    {
+                        return Err(invalid());
+                    }
+                    for reader in [source, target] {
+                        let mut count = 0usize;
+                        reader.visit_handles(relation, &mut |handle| {
+                            certify_event(count, handle)?;
+                            count += 1;
+                            Ok(())
+                        })?;
+                        if count != source_count {
+                            return Err(invalid());
+                        }
+                    }
                 }
-            }
             }
         } else if b1_native.is_some() {
             return Err(invalid());
@@ -502,10 +658,18 @@ impl DurableRevisionStore {
             Ok(())
         };
         verify_scans(original.checkpoint())?;
-        let boundary_commit = original.recovery_scan().committed().iter()
-            .find(|commit| commit.descriptor.revision_effect_id == Some(partition.predecessor_effect))
+        let boundary_commit = original
+            .recovery_scan()
+            .committed()
+            .iter()
+            .find(|commit| {
+                commit.descriptor.revision_effect_id == Some(partition.predecessor_effect)
+            })
             .ok_or_else(invalid)?;
-        let boundary_transition = boundary_commit.descriptor.physical_transition.as_ref()
+        let boundary_transition = boundary_commit
+            .descriptor
+            .physical_transition
+            .as_ref()
             .ok_or_else(invalid)?;
         if boundary_transition.incremental
             || boundary_transition.source_issued_query722
@@ -517,8 +681,13 @@ impl DurableRevisionStore {
             return Err(invalid());
         }
         let last = suffix.committed().last().ok_or_else(invalid)?;
-        let last_physical = last.descriptor.physical_transition.as_ref().ok_or_else(invalid)?;
-        if last_physical.incremental || last_physical.relations.as_slice() != head_physical.relations.as_slice()
+        let last_physical = last
+            .descriptor
+            .physical_transition
+            .as_ref()
+            .ok_or_else(invalid)?;
+        if last_physical.incremental
+            || last_physical.relations.as_slice() != head_physical.relations.as_slice()
             || last_physical.target_revision != head.id()
             || last_physical.target_schema_revision != head.semantic_revision().schema
         {
@@ -532,8 +701,16 @@ impl DurableRevisionStore {
         // boundary preimage still live in the newly issued CPH1. Exact field
         // transport is admitted only with unchanged ownership/carriers;
         // foreign owners, plans and other raw dependencies remain closed.
-        let expired = partition.expired_prefix.iter().copied().collect::<BTreeSet<_>>();
-        let retained = partition.retained_suffix.iter().copied().collect::<BTreeSet<_>>();
+        let expired = partition
+            .expired_prefix
+            .iter()
+            .copied()
+            .collect::<BTreeSet<_>>();
+        let retained = partition
+            .retained_suffix
+            .iter()
+            .copied()
+            .collect::<BTreeSet<_>>();
         let mut replayed = original.checkpoint().clone();
         let source_lifecycle = replayed.state().lifecycle.clone();
         let source_carriers = replayed.state().model.carriers.clone();
@@ -545,37 +722,49 @@ impl DurableRevisionStore {
             let descriptor = &entry.descriptor;
             let id = descriptor.revision_effect_id.ok_or_else(invalid)?;
             let record = self.revision_effects.get(&id).ok_or_else(invalid)?;
-            let DurableTransactionIntent::SchemaMigration { program, .. } = &record.intent
-            else { return Err(invalid()); };
+            let DurableTransactionIntent::SchemaMigration { program, .. } = &record.intent else {
+                return Err(invalid());
+            };
             if !replayed_ids.insert(id)
                 || descriptor.source_revision != replayed.id()
                 || descriptor.target_revision != record.target_revision
                 || !matches!(&descriptor.intent,
                     DurableTransactionIntent::SchemaMigration { program: committed, .. }
                         if committed == program)
-                || (expired.contains(&id) && (!program.field_rewrites().is_empty()
-                    || !program.relation_rewrites().is_empty()))
-                || (!b1_identity_scans.is_empty() && (!program.field_rewrites().is_empty()
-                    || !program.relation_rewrites().is_empty()))
-                || (retained.contains(&id) && program.relation_rewrites().iter().any(|rewrite| {
-                    matches!(rewrite, MigrationRelationRewrite::Query(_))
-                        && !descriptor.physical_transition.as_ref().is_some_and(|image| {
-                            image.source_issued_query722
-                                && !image.incremental
-                                && program.field_rewrites().is_empty()
-                        })
-                }))
+                || (expired.contains(&id)
+                    && (!program.field_rewrites().is_empty()
+                        || !program.relation_rewrites().is_empty()))
+                || (!b1_identity_scans.is_empty()
+                    && (!program.field_rewrites().is_empty()
+                        || !program.relation_rewrites().is_empty()))
+                || (retained.contains(&id)
+                    && program.relation_rewrites().iter().any(|rewrite| {
+                        matches!(rewrite, MigrationRelationRewrite::Query(_))
+                            && !descriptor
+                                .physical_transition
+                                .as_ref()
+                                .is_some_and(|image| {
+                                    image.source_issued_query722
+                                        && !image.incremental
+                                        && program.field_rewrites().is_empty()
+                                })
+                    }))
             {
                 return Err(invalid());
             }
-            retained_field_rewrite |= retained.contains(&id) && !program.field_rewrites().is_empty();
-            retained_source_query |= retained.contains(&id) && program.relation_rewrites()
-                .iter().any(|rewrite| matches!(rewrite, MigrationRelationRewrite::Query(_)));
-            let transport = program.verify(replayed.semantic_context(), &self.semantic_registry)
+            retained_field_rewrite |=
+                retained.contains(&id) && !program.field_rewrites().is_empty();
+            retained_source_query |= retained.contains(&id)
+                && program
+                    .relation_rewrites()
+                    .iter()
+                    .any(|rewrite| matches!(rewrite, MigrationRelationRewrite::Query(_)));
+            let transport = program
+                .verify(replayed.semantic_context(), &self.semantic_registry)
                 .map_err(|_| invalid())?;
-            replayed = descriptor.replay_schema_migration1106(
-                &replayed,&transport,&self.semantic_registry,
-            ).map_err(|_| invalid())?;
+            replayed = descriptor
+                .replay_schema_migration1106(&replayed, &transport, &self.semantic_registry)
+                .map_err(|_| invalid())?;
             verify_scans(&replayed)?;
             if replayed.state().lifecycle != source_lifecycle
                 || replayed.state().model.carriers != source_carriers
@@ -596,8 +785,9 @@ impl DurableRevisionStore {
         // ownership world is unchanged. The source field values remain in the
         // independently certified retained CPH1; they cannot be inferred from
         // the (possibly non-injective) target field values.
-        if retained_field_rewrite && (boundary.state().lifecycle != head.state().lifecycle
-            || boundary.state().model.carriers != head.state().model.carriers)
+        if retained_field_rewrite
+            && (boundary.state().lifecycle != head.state().lifecycle
+                || boundary.state().model.carriers != head.state().model.carriers)
         {
             return Err(invalid());
         }
@@ -612,9 +802,16 @@ impl DurableRevisionStore {
             return Err(invalid());
         }
         self.certify_boundary_normalized_generation_capsule747(
-            head, retention_epoch, boundary, boundary_physical, capsule,
+            head,
+            retention_epoch,
+            boundary,
+            boundary_physical,
+            capsule,
         )?;
-        let retained = partition.retained_suffix.into_iter().collect::<BTreeSet<_>>();
+        let retained = partition
+            .retained_suffix
+            .into_iter()
+            .collect::<BTreeSet<_>>();
         let source_portable = super::portable_history::decode_generation_capsule660(capsule)?;
         if source_portable.len() != retained.len()
             || source_portable.keys().any(|id| !retained.contains(id))
@@ -640,7 +837,10 @@ impl DurableRevisionStore {
         }
 
         for index in 0..partition.expired_prefix.len() {
-            let complement=self.migration_complements.get_mut(index).expect("certified expiring complement");
+            let complement = self
+                .migration_complements
+                .get_mut(index)
+                .expect("certified expiring complement");
             complement.release_if_due(head.id(), retention_epoch);
             if !complement.released || complement.local_complement.is_some() {
                 self.migration_complements = saved_complements;
@@ -648,12 +848,14 @@ impl DurableRevisionStore {
                 return Err(invalid());
             }
         }
-        self.historical_epoch_anchors.retain(|id, _| retained.contains(id));
+        self.historical_epoch_anchors
+            .retain(|id, _| retained.contains(id));
         self.portable_historical_epochs = source_portable.into();
         self.committed_transactions = retry.committed;
         self.retired_retry_keys744 = retry.retired;
         self.revision_effects.retain(|id, _| retained.contains(id));
-        self.revision_effect_frontiers.retain(|id, _| *id >= boundary.id());
+        self.revision_effect_frontiers
+            .retain(|id, _| *id >= boundary.id());
         self.causal_coverage_root = boundary.id();
         self.physical_checkpoint = Some(head_physical.clone());
 
@@ -669,7 +871,8 @@ impl DurableRevisionStore {
             store.physical_checkpoint = saved_physical;
             store.causal_checkpoint416 = saved_causal;
         };
-        if let Err(error) = self.certify_retained_historical_source_closure745()
+        if let Err(error) = self
+            .certify_retained_historical_source_closure745()
             .and_then(|()| self.certify_retained_publication_sources747(None, Some(capsule)))
         {
             restore(self);
@@ -678,7 +881,8 @@ impl DurableRevisionStore {
 
         // No earlier generation may remain a physical owner of retained history:
         // every surviving anchor is represented by a newly source-certified CPH1.
-        if self.backend.is_single_file() && !self.pinned_historical_generations_for(None).is_empty() {
+        if self.backend.is_single_file() && !self.pinned_historical_generations_for(None).is_empty()
+        {
             restore(self);
             return Err(invalid());
         }
@@ -704,8 +908,16 @@ mod cont764_physical_tests {
             revision: RevisionId::new(1),
             schema_revision: SchemaRevisionId::new(1),
             relations: vec![
-                DurablePhysicalRelationImage { next_occurrence_slot: 0, relation: bag, bytes: vec![0x35, 0x36].into() },
-                DurablePhysicalRelationImage { next_occurrence_slot: 0, relation: other, bytes: vec![0x70].into() },
+                DurablePhysicalRelationImage {
+                    next_occurrence_slot: 0,
+                    relation: bag,
+                    bytes: vec![0x35, 0x36].into(),
+                },
+                DurablePhysicalRelationImage {
+                    next_occurrence_slot: 0,
+                    relation: other,
+                    bytes: vec![0x70].into(),
+                },
             ],
         };
         let head = DurablePhysicalCheckpointImage {
@@ -714,20 +926,62 @@ mod cont764_physical_tests {
             relations: source.relations.clone(),
         };
         let watched = BTreeSet::from([bag]);
-        assert!(certify_unchanged_b1_physical764(Some(&source), &source, &head, &watched));
+        assert!(certify_unchanged_b1_physical764(
+            Some(&source),
+            &source,
+            &head,
+            &watched
+        ));
         let mut changed = head.clone();
-        { let mut bytes = changed.relations[0].bytes.to_vec().unwrap(); bytes[1] ^= 1; changed.relations[0].bytes = bytes.into(); }
-        assert!(!certify_unchanged_b1_physical764(Some(&source), &source, &changed, &watched));
+        {
+            let mut bytes = changed.relations[0].bytes.to_vec().unwrap();
+            bytes[1] ^= 1;
+            changed.relations[0].bytes = bytes.into();
+        }
+        assert!(!certify_unchanged_b1_physical764(
+            Some(&source),
+            &source,
+            &changed,
+            &watched
+        ));
         let mut wrong_archive = source.clone();
-        { let mut bytes = wrong_archive.relations[0].bytes.to_vec().unwrap(); bytes[0] ^= 1; wrong_archive.relations[0].bytes = bytes.into(); }
-        assert!(!certify_unchanged_b1_physical764(Some(&source), &wrong_archive, &head, &watched));
+        {
+            let mut bytes = wrong_archive.relations[0].bytes.to_vec().unwrap();
+            bytes[0] ^= 1;
+            wrong_archive.relations[0].bytes = bytes.into();
+        }
+        assert!(!certify_unchanged_b1_physical764(
+            Some(&source),
+            &wrong_archive,
+            &head,
+            &watched
+        ));
         let mut missing = head.clone();
         missing.relations.remove(0);
-        assert!(!certify_unchanged_b1_physical764(Some(&source), &source, &missing, &watched));
-        assert!(!certify_unchanged_b1_physical764(Some(&source), &source, &head, &BTreeSet::new()));
+        assert!(!certify_unchanged_b1_physical764(
+            Some(&source),
+            &source,
+            &missing,
+            &watched
+        ));
+        assert!(!certify_unchanged_b1_physical764(
+            Some(&source),
+            &source,
+            &head,
+            &BTreeSet::new()
+        ));
         let mut unrelated = head.clone();
-        { let mut bytes = unrelated.relations[1].bytes.to_vec().unwrap(); bytes[0] ^= 1; unrelated.relations[1].bytes = bytes.into(); }
-        assert!(certify_unchanged_b1_physical764(Some(&source), &source, &unrelated, &watched));
+        {
+            let mut bytes = unrelated.relations[1].bytes.to_vec().unwrap();
+            bytes[0] ^= 1;
+            unrelated.relations[1].bytes = bytes.into();
+        }
+        assert!(certify_unchanged_b1_physical764(
+            Some(&source),
+            &source,
+            &unrelated,
+            &watched
+        ));
     }
 }
 
@@ -750,7 +1004,12 @@ impl DurableRevisionStore {
         cph1: &[u8],
     ) -> Result<DurableGenerationReceipt, DurabilityError> {
         self.publish_original_relation_retained_generation_with_hook821(
-            head, retention_epoch, boundary, boundary_physical, cph1, &mut NoStoreFault,
+            head,
+            retention_epoch,
+            boundary,
+            boundary_physical,
+            cph1,
+            &mut NoStoreFault,
         )
     }
 
@@ -767,12 +1026,20 @@ impl DurableRevisionStore {
     ) -> Result<DurableGenerationReceipt, DurabilityError> {
         if point > 6 {
             return Err(DurabilityError::Protocol {
-                offset: 0, reason: "native RelationData checkpoint crash point out of range",
+                offset: 0,
+                reason: "native RelationData checkpoint crash point out of range",
             });
         }
         self.publish_original_relation_retained_generation_with_hook821(
-            head, retention_epoch, boundary, boundary_physical, cph1,
-            &mut super::publication_protocol::TestCrashBarrier697 { target: point, marker },
+            head,
+            retention_epoch,
+            boundary,
+            boundary_physical,
+            cph1,
+            &mut super::publication_protocol::TestCrashBarrier697 {
+                target: point,
+                marker,
+            },
         )
     }
 
@@ -781,59 +1048,98 @@ impl DurableRevisionStore {
     // that destructive projection. The future selective replay publisher must
     // independently certify a boundary image before replacing this guard.
     fn require_legacy_relation_cut_without_history_h0015(
-        &self, causal: Option<&crate::DurableCausalCheckpoint416>,
+        &self,
+        causal: Option<&crate::DurableCausalCheckpoint416>,
     ) -> Result<(), DurabilityError> {
         if self.retained_replay_origin_h0003()?.is_some()
-            || causal.is_some_and(|checkpoint| checkpoint.images.iter().any(|image|
-                image.is_key_product1136() || image.bytes.starts_with(b"CFCO1123")
-                    || image.bytes.starts_with(b"CFBL1125")))
+            || causal.is_some_and(|checkpoint| {
+                checkpoint.images.iter().any(|image| {
+                    image.is_key_product1136()
+                        || image.bytes.starts_with(b"CFCO1123")
+                        || image.bytes.starts_with(b"CFBL1125")
+                })
+            })
         {
-            return Err(DurabilityError::Protocol { offset: 0,
-                reason: "selective RelationData cut requires independent historical boundary authority" });
+            return Err(DurabilityError::Protocol {
+                offset: 0,
+                reason: "selective RelationData cut requires independent historical boundary authority",
+            });
         }
         Ok(())
     }
 
     fn validate_original_relation_cut1048(
-        &mut self, head: kernel_types::RevisionId, retention_epoch: u64,
-        boundary: &Revision, boundary_physical: &DurablePhysicalCheckpointImage, cph1: &[u8],
-    ) -> Result<(super::retention_partition736::OriginalRelationBoundarySource813,
-        super::portable_history::PortableHistoricalEpochClosure), DurabilityError> {
+        &mut self,
+        head: kernel_types::RevisionId,
+        retention_epoch: u64,
+        boundary: &Revision,
+        boundary_physical: &DurablePhysicalCheckpointImage,
+        cph1: &[u8],
+    ) -> Result<
+        (
+            super::retention_partition736::OriginalRelationBoundarySource813,
+            super::portable_history::PortableHistoricalEpochClosure,
+        ),
+        DurabilityError,
+    > {
         self.require_unreserved_causal_cut1089()?;
         self.require_legacy_relation_cut_without_history_h0015(self.causal_checkpoint416.as_ref())?;
         let invalid = || DurabilityError::Protocol {
             offset: 0,
             reason: "selective RelationData generation lacks original source-issued boundary",
         };
-        if self.poisoned || self.streaming_checkpoint.is_some()
-            || self.backend.is_volatile() || self.external_freshness.is_some()
-            || self.durable_head != head || self.causal_coverage_root >= boundary.id()
+        if self.poisoned
+            || self.streaming_checkpoint.is_some()
+            || self.backend.is_volatile()
+            || self.external_freshness.is_some()
+            || self.durable_head != head
+            || self.causal_coverage_root >= boundary.id()
             || !self.prepared_transactions.is_empty()
             || !self.migration_complements.is_empty()
             || !self.historical_epoch_anchors.is_empty()
             || !self.portable_historical_epochs.is_empty()
             || ((self.early_source687.is_some() || self.retained_portable_checkpoint817.is_some())
-                && !self.published_relation_cut1046()? && !self.finite_relation_history1048())
+                && !self.published_relation_cut1046()?
+                && !self.finite_relation_history1048())
             || !self.checkpoint_adoptions568.is_empty()
             || self.checkpoint_realization.is_some()
             || !self.artifact_cores.is_empty()
             || self.replication.has_retention_dependents734()
         {
-            return Err(DurabilityError::Protocol { offset: 0, reason: "816 source preflight" });
+            return Err(DurabilityError::Protocol {
+                offset: 0,
+                reason: "816 source preflight",
+            });
         }
         let original = self.issue_original_relation_boundary_source813(head, retention_epoch)?;
         self.require_legacy_relation_cut_without_history_h0015(
-            original.material1048().metadata().causal_checkpoint416.as_ref())?;
+            original
+                .material1048()
+                .metadata()
+                .causal_checkpoint416
+                .as_ref(),
+        )?;
         let suffix = original.retained().retained_scan.clone();
-        if boundary_physical.revision != boundary.id() { return Err(invalid()); }
+        if boundary_physical.revision != boundary.id() {
+            return Err(invalid());
+        }
         original.certify_boundary_physical_h0015(boundary_physical)?;
         if suffix.base_revision() != boundary.id()
             || suffix.durable_revision() != head
-            || self.stage_original_relation_cph1_candidate815(
-                head, retention_epoch, boundary, boundary_physical,
-            )?.as_slice() != cph1
+            || self
+                .stage_original_relation_cph1_candidate815(
+                    head,
+                    retention_epoch,
+                    boundary,
+                    boundary_physical,
+                )?
+                .as_slice()
+                != cph1
         {
-            return Err(DurabilityError::Protocol { offset: 0, reason: "816 suffix reissue" });
+            return Err(DurabilityError::Protocol {
+                offset: 0,
+                reason: "816 suffix reissue",
+            });
         }
         let closure = super::portable_history::PortableHistoricalEpochClosure::decode(cph1)?;
         if closure.checkpoint != *boundary
@@ -844,21 +1150,35 @@ impl DurableRevisionStore {
             || !closure.metadata.historical_epoch_anchors.is_empty()
             || !closure.metadata.migration_complements.is_empty()
         {
-            return Err(DurabilityError::Protocol { offset: 0, reason: "816 candidate closure" });
+            return Err(DurabilityError::Protocol {
+                offset: 0,
+                reason: "816 candidate closure",
+            });
         }
         Ok((original, closure))
     }
 
     fn publish_original_relation_retained_generation_with_hook821(
-        &mut self, head: kernel_types::RevisionId, retention_epoch: u64,
-        boundary: &Revision, boundary_physical: &DurablePhysicalCheckpointImage,
-        cph1: &[u8], hook: &mut impl StoreFaultHook,
+        &mut self,
+        head: kernel_types::RevisionId,
+        retention_epoch: u64,
+        boundary: &Revision,
+        boundary_physical: &DurablePhysicalCheckpointImage,
+        cph1: &[u8],
+        hook: &mut impl StoreFaultHook,
     ) -> Result<DurableGenerationReceipt, DurabilityError> {
-        if self.backend.is_single_file() { return Err(DurabilityError::Protocol {
-            offset: 0, reason: "directory cut requires directory generation writer",
-        }); }
+        if self.backend.is_single_file() {
+            return Err(DurabilityError::Protocol {
+                offset: 0,
+                reason: "directory cut requires directory generation writer",
+            });
+        }
         let (original, closure) = self.validate_original_relation_cut1048(
-            head, retention_epoch, boundary, boundary_physical, cph1,
+            head,
+            retention_epoch,
+            boundary,
+            boundary_physical,
+            cph1,
         )?;
         let suffix = closure.recovery_scan.clone();
         let directory = self.backend.directory_root()?.to_path_buf();
@@ -868,7 +1188,10 @@ impl DurableRevisionStore {
             || self.issue_original_relation_boundary_source813(head, retention_epoch)? != original
             || super::manifest::read_current_manifest(&directory)? != original_manifest
         {
-            return Err(DurabilityError::Protocol { offset: 0, reason: "816 manifest reissue" });
+            return Err(DurabilityError::Protocol {
+                offset: 0,
+                reason: "816 manifest reissue",
+            });
         }
         let saved = (
             self.committed_transactions.clone(),
@@ -894,10 +1217,19 @@ impl DurableRevisionStore {
         let cores = self.artifact_cores.clone();
         let mut publication = super::publication_protocol::PublicationAttempt::default();
         let result = self.publish_checkpoint_generation457(
-            boundary.id(), &materializations, &artifacts, &cores,
-            None, hook, &mut publication,
+            boundary.id(),
+            &materializations,
+            &artifacts,
+            &cores,
+            None,
+            hook,
+            &mut publication,
             super::CheckpointAuthority::Full(boundary.clone()),
-            None, Some(&suffix), true, None,None,
+            None,
+            Some(&suffix),
+            true,
+            None,
+            None,
             |directory, generation| {
                 super::checkpoint_storage::write_checkpoint_generation(
                     directory, generation, boundary,
@@ -924,76 +1256,153 @@ impl DurableRevisionStore {
         result
     }
     pub fn publish_original_relation_retained_head1048(
-        &mut self, head: &kernel_revision::RowlessRevisionCandidate,
+        &mut self,
+        head: &kernel_revision::RowlessRevisionCandidate,
         source: std::sync::Arc<dyn crate::SourceIssuedCheckpointLineage457>,
         head_physical: &DurablePhysicalCheckpointImage,
         head_causal: Option<&crate::DurableCausalCheckpoint416>,
-        retention_epoch: u64, boundary: &Revision,
-        boundary_physical: &DurablePhysicalCheckpointImage, cph1: &[u8],
+        retention_epoch: u64,
+        boundary: &Revision,
+        boundary_physical: &DurablePhysicalCheckpointImage,
+        cph1: &[u8],
     ) -> Result<DurableGenerationReceipt, DurabilityError> {
-        self.publish_original_relation_retained_head_with_hook1048(head, source, head_physical,
-            head_causal, retention_epoch, boundary, boundary_physical, cph1, &mut NoStoreFault)
+        self.publish_original_relation_retained_head_with_hook1048(
+            head,
+            source,
+            head_physical,
+            head_causal,
+            retention_epoch,
+            boundary,
+            boundary_physical,
+            cph1,
+            &mut NoStoreFault,
+        )
     }
 
     #[cfg(feature = "test-crash697")]
     pub fn test_publish_original_relation_retained_head_crash1048(
-        &mut self, head: &kernel_revision::RowlessRevisionCandidate,
+        &mut self,
+        head: &kernel_revision::RowlessRevisionCandidate,
         source: std::sync::Arc<dyn crate::SourceIssuedCheckpointLineage457>,
         head_physical: &DurablePhysicalCheckpointImage,
         head_causal: Option<&crate::DurableCausalCheckpoint416>,
-        retention_epoch: u64, boundary: &Revision,
-        boundary_physical: &DurablePhysicalCheckpointImage, cph1: &[u8],
-        point: u8, marker: &std::path::Path,
+        retention_epoch: u64,
+        boundary: &Revision,
+        boundary_physical: &DurablePhysicalCheckpointImage,
+        cph1: &[u8],
+        point: u8,
+        marker: &std::path::Path,
     ) -> Result<DurableGenerationReceipt, DurabilityError> {
-        if point > 6 { return Err(DurabilityError::Protocol { offset: 0,
-            reason: "native RelationData checkpoint crash point out of range" }); }
-        self.publish_original_relation_retained_head_with_hook1048(head, source, head_physical,
-            head_causal, retention_epoch, boundary, boundary_physical, cph1,
-            &mut super::publication_protocol::TestCrashBarrier697 { target: point, marker })
+        if point > 6 {
+            return Err(DurabilityError::Protocol {
+                offset: 0,
+                reason: "native RelationData checkpoint crash point out of range",
+            });
+        }
+        self.publish_original_relation_retained_head_with_hook1048(
+            head,
+            source,
+            head_physical,
+            head_causal,
+            retention_epoch,
+            boundary,
+            boundary_physical,
+            cph1,
+            &mut super::publication_protocol::TestCrashBarrier697 {
+                target: point,
+                marker,
+            },
+        )
     }
 
     fn publish_original_relation_retained_head_with_hook1048(
-        &mut self, head: &kernel_revision::RowlessRevisionCandidate,
+        &mut self,
+        head: &kernel_revision::RowlessRevisionCandidate,
         source: std::sync::Arc<dyn crate::SourceIssuedCheckpointLineage457>,
         head_physical: &DurablePhysicalCheckpointImage,
         head_causal: Option<&crate::DurableCausalCheckpoint416>,
-        retention_epoch: u64, boundary: &Revision,
-        boundary_physical: &DurablePhysicalCheckpointImage, cph1: &[u8],
+        retention_epoch: u64,
+        boundary: &Revision,
+        boundary_physical: &DurablePhysicalCheckpointImage,
+        cph1: &[u8],
         hook: &mut impl StoreFaultHook,
     ) -> Result<DurableGenerationReceipt, DurabilityError> {
-        let invalid = || DurabilityError::Protocol { offset: 0,
-            reason: "selective Single-file head differs from original native source" };
-        if !self.backend.is_single_file() || head_physical.revision != head.id()
+        let invalid = || DurabilityError::Protocol {
+            offset: 0,
+            reason: "selective Single-file head differs from original native source",
+        };
+        if !self.backend.is_single_file()
+            || head_physical.revision != head.id()
             || head_physical.schema_revision != head.semantic_context().schema.revision
             || !self.pinned_historical_generations_for(None).is_empty()
-        { return Err(invalid()); }
+        {
+            return Err(invalid());
+        }
         self.require_legacy_relation_cut_without_history_h0015(head_causal)?;
         let (original, closure) = self.validate_original_relation_cut1048(
-            head.id(), retention_epoch, boundary, boundary_physical, cph1,
+            head.id(),
+            retention_epoch,
+            boundary,
+            boundary_physical,
+            cph1,
         )?;
-        let committed_digest = original.original_scan().committed().last()
+        let committed_digest = original
+            .original_scan()
+            .committed()
+            .last()
             .filter(|entry| entry.descriptor.target_revision == head.id())
             .and_then(|entry| entry.descriptor.physical_transition.as_ref())
-            .and_then(|image| image.original_target_physical_digest819).ok_or_else(invalid)?;
+            .and_then(|image| image.original_target_physical_digest819)
+            .ok_or_else(invalid)?;
         if committed_digest != crate::DurableCausalCheckpoint416::physical_digest416(head_physical)
-            || self.issue_original_relation_boundary_source813(head.id(), retention_epoch)? != original
-        { return Err(invalid()); }
-        let archive = super::portable_history::EarlySourceArchive1028::from_normalized_relation_cut1047(cph1)?;
+            || self.issue_original_relation_boundary_source813(head.id(), retention_epoch)?
+                != original
+        {
+            return Err(invalid());
+        }
+        let archive =
+            super::portable_history::EarlySourceArchive1028::from_normalized_relation_cut1047(
+                cph1,
+            )?;
         let saved = (
-            std::mem::replace(&mut self.committed_transactions, closure.metadata.committed_transactions),
-            std::mem::replace(&mut self.retired_retry_keys744, closure.metadata.retired_retry_keys744),
-            std::mem::replace(&mut self.revision_effects, closure.metadata.revision_effects),
-            std::mem::replace(&mut self.revision_effect_frontiers, closure.metadata.revision_effect_frontiers),
+            std::mem::replace(
+                &mut self.committed_transactions,
+                closure.metadata.committed_transactions,
+            ),
+            std::mem::replace(
+                &mut self.retired_retry_keys744,
+                closure.metadata.retired_retry_keys744,
+            ),
+            std::mem::replace(
+                &mut self.revision_effects,
+                closure.metadata.revision_effects,
+            ),
+            std::mem::replace(
+                &mut self.revision_effect_frontiers,
+                closure.metadata.revision_effect_frontiers,
+            ),
             std::mem::replace(&mut self.causal_coverage_root, boundary.id()),
             self.early_source687.take(),
         );
-        let result = self.rotate_single_file_source_native_inner572(head, source, head_physical,
-            head_causal, Some(archive), None, hook);
+        let result = self.rotate_single_file_source_native_inner572(
+            head,
+            source,
+            head_physical,
+            head_causal,
+            Some(archive),
+            None,
+            hook,
+        );
         if result.is_err() && !self.poisoned {
-            (self.committed_transactions, self.retired_retry_keys744, self.revision_effects,
-                self.revision_effect_frontiers, self.causal_coverage_root, self.early_source687) = saved;
+            (
+                self.committed_transactions,
+                self.retired_retry_keys744,
+                self.revision_effects,
+                self.revision_effect_frontiers,
+                self.causal_coverage_root,
+                self.early_source687,
+            ) = saved;
         }
         result
     }
-
 }

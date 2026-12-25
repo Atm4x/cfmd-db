@@ -279,16 +279,29 @@ pub(super) struct FreshnessRecoveryMaterial {
 }
 
 impl WalFreshnessSource {
-    fn native_state(&self) -> Result<crate::native_causal_journal::NativeCausalJournalState, DurabilityError> {
+    fn native_state(
+        &self,
+    ) -> Result<crate::native_causal_journal::NativeCausalJournalState, DurabilityError> {
         if let Some(single_file) = &self.native_single_file {
-            Ok(crate::native_causal_journal::NativeCausalAppendJournal::open_in_region(
-                &self.path, self.start_offset, self.end_offset,
-                single_file.generation, single_file.base, self.first_lsn,
-                &self.native_frontier, &single_file.seeds, single_file.crypto.clone(),
-            )?.state().clone())
+            Ok(
+                crate::native_causal_journal::NativeCausalAppendJournal::open_in_region(
+                    &self.path,
+                    self.start_offset,
+                    self.end_offset,
+                    single_file.generation,
+                    single_file.base,
+                    self.first_lsn,
+                    &self.native_frontier,
+                    &single_file.seeds,
+                    single_file.crypto.clone(),
+                )?
+                .state()
+                .clone(),
+            )
         } else {
             crate::native_causal_journal::NativeCausalAppendJournal::read_with_frontier(
-                &self.path, &self.native_frontier,
+                &self.path,
+                &self.native_frontier,
             )
         }
     }
@@ -299,8 +312,12 @@ impl WalFreshnessSource {
     }
 
     fn digest_at_lsn(&self, target_lsn: u64) -> Result<AuthorityDigest, DurabilityError> {
-        self.native_state()?.physical_prefix_roots.get(&target_lsn).copied()
-            .map(AuthorityDigest).ok_or(DurabilityError::Protocol {
+        self.native_state()?
+            .physical_prefix_roots
+            .get(&target_lsn)
+            .copied()
+            .map(AuthorityDigest)
+            .ok_or(DurabilityError::Protocol {
                 offset: 0,
                 reason: "external native freshness cut crosses an unissued physical record",
             })
@@ -309,10 +326,16 @@ impl WalFreshnessSource {
 
 fn new_freshness_birth_nonce_h0014() -> Result<[u8; 32], DurabilityError> {
     let mut nonce = [0; 32];
-    getrandom::fill(&mut nonce).map_err(|_| DurabilityError::Protocol { offset: 0,
-        reason: "external freshness birth entropy unavailable" })?;
-    if nonce == [0; 32] { return Err(DurabilityError::Protocol { offset: 0,
-        reason: "external freshness birth nonce is zero" }); }
+    getrandom::fill(&mut nonce).map_err(|_| DurabilityError::Protocol {
+        offset: 0,
+        reason: "external freshness birth entropy unavailable",
+    })?;
+    if nonce == [0; 32] {
+        return Err(DurabilityError::Protocol {
+            offset: 0,
+            reason: "external freshness birth nonce is zero",
+        });
+    }
     Ok(nonce)
 }
 
@@ -445,7 +468,12 @@ impl ExternalFreshnessState {
                 reason: "external freshness rebind source trust cut changed",
             });
         }
-        Ok(Self::rebind_target(config, source, authority, new_freshness_birth_nonce_h0014()?))
+        Ok(Self::rebind_target(
+            config,
+            source,
+            authority,
+            new_freshness_birth_nonce_h0014()?,
+        ))
     }
 
     pub(super) fn handoff(&self) -> Result<ExternalFreshnessHandoff, DurabilityError> {
@@ -507,7 +535,15 @@ impl ExternalFreshnessState {
             expected_record: current.record_digest,
             next,
         });
-        Ok((Self::anchored(config, current, authority, local.generation.binding.birth_nonce_h0014), pending))
+        Ok((
+            Self::anchored(
+                config,
+                current,
+                authority,
+                local.generation.binding.birth_nonce_h0014,
+            ),
+            pending,
+        ))
     }
 
     pub(super) fn complete_recovery_advance(
@@ -742,9 +778,12 @@ fn advance_external_freshness_state(
     if binding.store_id != state.config.store_id
         || binding.birth_nonce_h0014 != state.birth_nonce_h0014
         || binding.trust_root_epoch != state.config.trust_roots.epoch()
-        || binding.deployment_policy_epoch != state.config.deployment_policy_epoch {
-        return Err(DurabilityError::Protocol { offset: 0,
-            reason: "published generation differs from live freshness birth identity" });
+        || binding.deployment_policy_epoch != state.config.deployment_policy_epoch
+    {
+        return Err(DurabilityError::Protocol {
+            offset: 0,
+            reason: "published generation differs from live freshness birth identity",
+        });
     }
     let generation_digest =
         state
@@ -959,12 +998,19 @@ impl DurableRevisionStore {
         }
         let protection_floor = self.backend.protection_profile();
         let next_lsn = self.wal.next_lsn();
-        let established = self.revision_effect_frontiers.get(&self.durable_head)
-            .cloned().ok_or(DurabilityError::Protocol {
-                offset: 0, reason: "demotion has no established causal frontier",
+        let established = self
+            .revision_effect_frontiers
+            .get(&self.durable_head)
+            .cloned()
+            .ok_or(DurabilityError::Protocol {
+                offset: 0,
+                reason: "demotion has no established causal frontier",
             })?;
         self.wal = crate::wal::RuntimeRevisionWal::volatile_from(
-            self.generation, self.durable_head, next_lsn, &established,
+            self.generation,
+            self.durable_head,
+            next_lsn,
+            &established,
         )?;
         self.backend = super::backend::DurabilityBackend::volatile(protection_floor);
         Ok(())

@@ -409,32 +409,52 @@ struct PreparedMigrationColumnRewrite {
 
 /// Borrowed original verified RowLocal authority. Resolving takes one
 /// catalog lookup per relation, not once for every migrated occurrence.
-pub struct VerifiedRowLocalSlice1380<'a>{
-    source:kernel_types::SemanticId,
-    columns:&'a [PreparedMigrationColumnRewrite],
+pub struct VerifiedRowLocalSlice1380<'a> {
+    source: kernel_types::SemanticId,
+    columns: &'a [PreparedMigrationColumnRewrite],
 }
 
-impl VerifiedRowLocalSlice1380<'_>{
-    pub fn source_relation(&self)->kernel_types::SemanticId{self.source}
+impl VerifiedRowLocalSlice1380<'_> {
+    pub fn source_relation(&self) -> kernel_types::SemanticId {
+        self.source
+    }
 
-    pub fn transform(&self,source_row:&[kernel_model::Value])->Result<kernel_query::Row,TransportError>{
-        let mut target=Vec::with_capacity(self.columns.len());
-        for column in self.columns{
+    pub fn transform(
+        &self,
+        source_row: &[kernel_model::Value],
+    ) -> Result<kernel_query::Row, TransportError> {
+        let mut target = Vec::with_capacity(self.columns.len());
+        for column in self.columns {
             // The DAG was checked against a sorted field map; repeated
             // source IDs have identical ordinals and are a single product
             // field. Keep their original preverified multiplicity in the
             // structural plan but never allocate a temporary tree per row.
-            let distinct=usize::from(!column.source_columns.is_empty())+
-                column.source_columns.windows(2).filter(|pair|pair[0].0!=pair[1].0).count();
-            let mut fields=kernel_model::PayloadVec::with_capacity(distinct);
-            for group in column.source_columns.chunk_by(|a,b|a.0==b.0){
-                let (id,ordinal)=group[0];
-                let value=source_row.get(ordinal).ok_or(TransportError::UnknownSourceMigrationColumn(self.source,id))?;
-                fields.push((id,value.clone()));
+            let distinct = usize::from(!column.source_columns.is_empty())
+                + column
+                    .source_columns
+                    .windows(2)
+                    .filter(|pair| pair[0].0 != pair[1].0)
+                    .count();
+            let mut fields = kernel_model::PayloadVec::with_capacity(distinct);
+            for group in column.source_columns.chunk_by(|a, b| a.0 == b.0) {
+                let (id, ordinal) = group[0];
+                let value =
+                    source_row
+                        .get(ordinal)
+                        .ok_or(TransportError::UnknownSourceMigrationColumn(
+                            self.source,
+                            id,
+                        ))?;
+                fields.push((id, value.clone()));
             }
-            let product=kernel_model::ValueProduct::from_sorted_fields(fields).expect("prepared source field order");
-            target.push(column.transform.evaluate(&kernel_model::Value::Product(product))
-                .map_err(TransportError::TransformExecution)?);
+            let product = kernel_model::ValueProduct::from_sorted_fields(fields)
+                .expect("prepared source field order");
+            target.push(
+                column
+                    .transform
+                    .evaluate(&kernel_model::Value::Product(product))
+                    .map_err(TransportError::TransformExecution)?,
+            );
         }
         Ok(target)
     }
@@ -462,8 +482,8 @@ enum PreparedMigrationRelationRewrite {
     Query {
         rewrite: PreparedRelationRewrite,
         source_relations: BTreeSet<kernel_types::SemanticId>,
-        bag_occurrence1462:Option<BagOccurrenceQuery1104>,
-        initial_query_owner1510:kernel_types::SemanticId,
+        bag_occurrence1462: Option<BagOccurrenceQuery1104>,
+        initial_query_owner1510: kernel_types::SemanticId,
     },
     Rows {
         source_relation: kernel_types::SemanticId,
@@ -473,10 +493,12 @@ enum PreparedMigrationRelationRewrite {
 }
 
 impl PreparedMigrationRelationRewrite {
-    fn target1462(&self)->kernel_types::SemanticId{
+    fn target1462(&self) -> kernel_types::SemanticId {
         match self {
-            Self::Query{rewrite,..}=>rewrite.target_relation,
-            Self::Rows{target_relation,..}=>*target_relation,
+            Self::Query { rewrite, .. } => rewrite.target_relation,
+            Self::Rows {
+                target_relation, ..
+            } => *target_relation,
         }
     }
 }
@@ -485,22 +507,42 @@ impl PreparedMigrationRelationRewrite {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BagOccurrenceQuery1104 {
     source_relation: kernel_types::SemanticId,
-    program:Arc<kernel_query::LinearIslandNormalForm>,
+    program: Arc<kernel_query::LinearIslandNormalForm>,
 }
 impl BagOccurrenceQuery1104 {
-    pub fn source_relation(&self) -> kernel_types::SemanticId { self.source_relation }
-    pub fn is_total(&self) -> bool { self.program.predicates().is_empty() }
-    pub fn predicate_count(&self) -> usize { self.program.predicates().len() }
-    pub fn accepted_projection1270(&self, row:&[Value], context:&SemanticContext, registry:&SemanticRegistry)
-        -> Result<Option<&[usize]>,RelQueryError> {
-        self.program.accepted_projection1270(row,context,registry)
+    pub fn source_relation(&self) -> kernel_types::SemanticId {
+        self.source_relation
     }
-    pub fn accepted_projection_cold1653(&self,row:&[Value],context:&SemanticContext,registry:&SemanticRegistry,
-        work:&mut kernel_query::OccurrenceWork1105)->Result<Option<&[usize]>,RelQueryError>{
-        self.program.accepted_projection_cold1653(row,context,registry,work)
+    pub fn is_total(&self) -> bool {
+        self.program.predicates().is_empty()
     }
-    pub fn project(&self, row: &[Value], context: &SemanticContext, registry: &SemanticRegistry)
-        -> Result<Option<kernel_query::Row>, RelQueryError> {
+    pub fn predicate_count(&self) -> usize {
+        self.program.predicates().len()
+    }
+    pub fn accepted_projection1270(
+        &self,
+        row: &[Value],
+        context: &SemanticContext,
+        registry: &SemanticRegistry,
+    ) -> Result<Option<&[usize]>, RelQueryError> {
+        self.program.accepted_projection1270(row, context, registry)
+    }
+    pub fn accepted_projection_cold1653(
+        &self,
+        row: &[Value],
+        context: &SemanticContext,
+        registry: &SemanticRegistry,
+        work: &mut kernel_query::OccurrenceWork1105,
+    ) -> Result<Option<&[usize]>, RelQueryError> {
+        self.program
+            .accepted_projection_cold1653(row, context, registry, work)
+    }
+    pub fn project(
+        &self,
+        row: &[Value],
+        context: &SemanticContext,
+        registry: &SemanticRegistry,
+    ) -> Result<Option<kernel_query::Row>, RelQueryError> {
         self.program.project_if_accepted(row, context, registry)
     }
 }
@@ -533,26 +575,50 @@ pub enum MigrationRelationSlice {
 }
 
 /// Exact borrowed projection of the original prepared migration route.
-#[derive(Debug,Clone,Copy)]
-pub enum MigrationRelationSliceRef1462<'a>{
-    Passthrough {relation:kernel_types::SemanticId},
-    RowLocal {source_relation:kernel_types::SemanticId,target_relation:kernel_types::SemanticId},
-    Query {target_relation:kernel_types::SemanticId,source_relations:&'a BTreeSet<kernel_types::SemanticId>},
+#[derive(Debug, Clone, Copy)]
+pub enum MigrationRelationSliceRef1462<'a> {
+    Passthrough {
+        relation: kernel_types::SemanticId,
+    },
+    RowLocal {
+        source_relation: kernel_types::SemanticId,
+        target_relation: kernel_types::SemanticId,
+    },
+    Query {
+        target_relation: kernel_types::SemanticId,
+        source_relations: &'a BTreeSet<kernel_types::SemanticId>,
+    },
 }
-impl<'a> MigrationRelationSliceRef1462<'a>{
-    pub fn dependencies(self)->impl Iterator<Item=kernel_types::SemanticId>+'a{
-        let (one,many)=match self{
-            Self::Passthrough{relation}=>(Some(relation),None),
-            Self::RowLocal{source_relation,..}=>(Some(source_relation),None),
-            Self::Query{source_relations,..}=>(None,Some(source_relations)),
+impl<'a> MigrationRelationSliceRef1462<'a> {
+    pub fn dependencies(self) -> impl Iterator<Item = kernel_types::SemanticId> + 'a {
+        let (one, many) = match self {
+            Self::Passthrough { relation } => (Some(relation), None),
+            Self::RowLocal {
+                source_relation, ..
+            } => (Some(source_relation), None),
+            Self::Query {
+                source_relations, ..
+            } => (None, Some(source_relations)),
         };
         one.into_iter().chain(many.into_iter().flatten().copied())
     }
-    fn into_owned1462(self)->MigrationRelationSlice{
+    fn into_owned1462(self) -> MigrationRelationSlice {
         match self {
-            Self::Passthrough{relation}=>MigrationRelationSlice::Passthrough{relation},
-            Self::RowLocal{source_relation,target_relation}=>MigrationRelationSlice::RowLocal{source_relation,target_relation},
-            Self::Query{target_relation,source_relations}=>MigrationRelationSlice::Query{target_relation,source_relations:source_relations.clone()},
+            Self::Passthrough { relation } => MigrationRelationSlice::Passthrough { relation },
+            Self::RowLocal {
+                source_relation,
+                target_relation,
+            } => MigrationRelationSlice::RowLocal {
+                source_relation,
+                target_relation,
+            },
+            Self::Query {
+                target_relation,
+                source_relations,
+            } => MigrationRelationSlice::Query {
+                target_relation,
+                source_relations: source_relations.clone(),
+            },
         }
     }
 }
@@ -719,26 +785,31 @@ impl AccessPolicyChange {
     }
 }
 
-#[derive(Debug,Clone)]
+#[derive(Debug, Clone)]
 pub struct SchemaMigrationProgram {
-    target:std::sync::Arc<SemanticContext>,
-    field_rewrites:Option<std::sync::Arc<Vec<MigrationFieldRewrite>>>,
-    relation_rewrites:Option<std::sync::Arc<Vec<MigrationRelationRewrite>>>,
+    target: std::sync::Arc<SemanticContext>,
+    field_rewrites: Option<std::sync::Arc<Vec<MigrationFieldRewrite>>>,
+    relation_rewrites: Option<std::sync::Arc<Vec<MigrationRelationRewrite>>>,
 }
-impl PartialEq for SchemaMigrationProgram{
-    fn eq(&self,other:&Self)->bool{
-        fn same<T:PartialEq>(a:&Option<std::sync::Arc<Vec<T>>>,b:&Option<std::sync::Arc<Vec<T>>>)->bool{
-            match(a,b){
-                (None,None)=>true,
-                (Some(a),Some(b))=>std::sync::Arc::ptr_eq(a,b)||a.as_slice()==b.as_slice(),
-                _=>false,
+impl PartialEq for SchemaMigrationProgram {
+    fn eq(&self, other: &Self) -> bool {
+        fn same<T: PartialEq>(
+            a: &Option<std::sync::Arc<Vec<T>>>,
+            b: &Option<std::sync::Arc<Vec<T>>>,
+        ) -> bool {
+            match (a, b) {
+                (None, None) => true,
+                (Some(a), Some(b)) => std::sync::Arc::ptr_eq(a, b) || a.as_slice() == b.as_slice(),
+                _ => false,
             }
         }
-        (std::sync::Arc::ptr_eq(&self.target,&other.target)||self.target.as_ref()==other.target.as_ref())
-            &&same(&self.field_rewrites,&other.field_rewrites)&&same(&self.relation_rewrites,&other.relation_rewrites)
+        (std::sync::Arc::ptr_eq(&self.target, &other.target)
+            || self.target.as_ref() == other.target.as_ref())
+            && same(&self.field_rewrites, &other.field_rewrites)
+            && same(&self.relation_rewrites, &other.relation_rewrites)
     }
 }
-impl Eq for SchemaMigrationProgram{}
+impl Eq for SchemaMigrationProgram {}
 
 impl SchemaMigrationProgram {
     #[must_use]
@@ -751,9 +822,11 @@ impl SchemaMigrationProgram {
         // archive and epoch pins share these original allocations. Cold
         // decoders build independent owners and still compare full semantics.
         Self {
-            target:std::sync::Arc::new(target),
-            field_rewrites:(!field_rewrites.is_empty()).then(||std::sync::Arc::new(field_rewrites)),
-            relation_rewrites:(!relation_rewrites.is_empty()).then(||std::sync::Arc::new(relation_rewrites)),
+            target: std::sync::Arc::new(target),
+            field_rewrites: (!field_rewrites.is_empty())
+                .then(|| std::sync::Arc::new(field_rewrites)),
+            relation_rewrites: (!relation_rewrites.is_empty())
+                .then(|| std::sync::Arc::new(relation_rewrites)),
         }
     }
 
@@ -764,12 +837,12 @@ impl SchemaMigrationProgram {
 
     #[must_use]
     pub fn field_rewrites(&self) -> &[MigrationFieldRewrite] {
-        self.field_rewrites.as_deref().map_or(&[],Vec::as_slice)
+        self.field_rewrites.as_deref().map_or(&[], Vec::as_slice)
     }
 
     #[must_use]
     pub fn relation_rewrites(&self) -> &[MigrationRelationRewrite] {
-        self.relation_rewrites.as_deref().map_or(&[],Vec::as_slice)
+        self.relation_rewrites.as_deref().map_or(&[], Vec::as_slice)
     }
 
     pub fn verify(
@@ -811,27 +884,35 @@ pub struct SchemaMigrationTransport {
     relation_passthrough: BTreeSet<kernel_types::SemanticId>,
     access_policy_changes: Vec<AccessPolicyChange>,
     // Formed once with the verified immutable program, never in retry/fence.
-    migration_incidence1410:Option<Arc<kernel_revision::OwnedMigrationIncidence1410>>,
+    migration_incidence1410: Option<Arc<kernel_revision::OwnedMigrationIncidence1410>>,
 }
 
-fn visit_migration_literals_i0007(expr: &kernel_query::Expr,
-    visit: &mut impl FnMut(&kernel_model::Value)) {
+fn visit_migration_literals_i0007(
+    expr: &kernel_query::Expr,
+    visit: &mut impl FnMut(&kernel_model::Value),
+) {
     use kernel_query::Expr;
     match expr {
-        Expr::Input => {},
+        Expr::Input => {}
         Expr::Const(value) | Expr::TypedConst { value, .. } => visit(value),
-        Expr::ProductField { input, .. } | Expr::WidenSum { input, .. }
-        | Expr::SeqLength(input) | Expr::SeqSumI64(input) | Expr::I64ToF64(input) =>
-            visit_migration_literals_i0007(input, visit),
+        Expr::ProductField { input, .. }
+        | Expr::WidenSum { input, .. }
+        | Expr::SeqLength(input)
+        | Expr::SeqSumI64(input)
+        | Expr::I64ToF64(input) => visit_migration_literals_i0007(input, visit),
         Expr::AddI64(a, b) => {
             visit_migration_literals_i0007(a, visit);
             visit_migration_literals_i0007(b, visit);
-        },
-        Expr::If { condition, when_true, when_false } => {
+        }
+        Expr::If {
+            condition,
+            when_true,
+            when_false,
+        } => {
             visit_migration_literals_i0007(condition, visit);
             visit_migration_literals_i0007(when_true, visit);
             visit_migration_literals_i0007(when_false, visit);
-        },
+        }
     }
 }
 
@@ -1181,10 +1262,17 @@ impl SchemaBridge {
             ))?;
         let source_column = source_schema
             .relation_column_ordinal(source.relation, source.target_column)
-            .ok_or(TransportError::UnrepresentableOwnedRelationship(source_relation))?;
-        let target_column = self.transport.target.schema
+            .ok_or(TransportError::UnrepresentableOwnedRelationship(
+                source_relation,
+            ))?;
+        let target_column = self
+            .transport
+            .target
+            .schema
             .relation_column_ordinal(target.relation, target.target_column)
-            .ok_or(TransportError::UnrepresentableOwnedRelationship(source_relation))?;
+            .ok_or(TransportError::UnrepresentableOwnedRelationship(
+                source_relation,
+            ))?;
         if target.target_relation != target_object_relation
             || source_column != target_column
             || target.orphan_policy != source.orphan_policy
@@ -1356,7 +1444,10 @@ impl SchemaMigrationTransport {
         registry
             .validate_context(target)
             .map_err(TransportError::TargetSemantics)?;
-        if !source.schema.migration_membership_equivalent_i0010(&target.schema) {
+        if !source
+            .schema
+            .migration_membership_equivalent_i0010(&target.schema)
+        {
             return Err(TransportError::UnsupportedStructuralChange);
         }
 
@@ -1443,7 +1534,8 @@ impl SchemaMigrationTransport {
         // One exact comparison index during verified program formation.
         // Never hash an expression or build a duplicate forest owner during
         // physical bootstrap/retirement. Target iteration is semantic-id order.
-        let mut query_owners=std::collections::HashMap::<&RelExpr,kernel_types::SemanticId>::new();
+        let mut query_owners =
+            std::collections::HashMap::<&RelExpr, kernel_types::SemanticId>::new();
         for target_relation in target.schema.relations() {
             let relation_definition_unchanged =
                 source.schema.relation(target_relation.id) == Some(target_relation);
@@ -1464,7 +1556,9 @@ impl SchemaMigrationTransport {
                 .ok_or(TransportError::UnknownTargetRelation(target_relation.id))?;
             match rewrite {
                 MigrationRelationRewrite::Query(rewrite) => {
-                    let initial_query_owner1510=*query_owners.entry(&rewrite.transform).or_insert(target_relation.id);
+                    let initial_query_owner1510 = *query_owners
+                        .entry(&rewrite.transform)
+                        .or_insert(target_relation.id);
                     let source_relations = rewrite.transform.scan_relations();
                     let prepared = rewrite
                         .transform
@@ -1477,18 +1571,38 @@ impl SchemaMigrationTransport {
                             RelQueryError::TypeMismatch,
                         ));
                     }
-                    let bag_occurrence1462=if matches!(prepared.result_type().semantics,kernel_schema::RelationSemantics::Bag{..}){
-                        kernel_query::LinearIslandNormalForm::compile_bag_occurrence1104(prepared.expression(),source)
-                            .filter(|(origin,_)|source.schema.relation(*origin).is_some_and(|r|r.columns.iter().all(|ty|ty.validate().is_ok()))
-                                &&target_relation.columns.iter().all(|ty|ty.validate().is_ok()))
-                            .map(|(source_relation,program)|BagOccurrenceQuery1104{source_relation,program:Arc::new(program)})
-                    }else{None};
+                    let bag_occurrence1462 =
+                        if matches!(
+                            prepared.result_type().semantics,
+                            kernel_schema::RelationSemantics::Bag { .. }
+                        ) {
+                            kernel_query::LinearIslandNormalForm::compile_bag_occurrence1104(
+                                prepared.expression(),
+                                source,
+                            )
+                            .filter(|(origin, _)| {
+                                source.schema.relation(*origin).is_some_and(|r| {
+                                    r.columns.iter().all(|ty| ty.validate().is_ok())
+                                }) && target_relation
+                                    .columns
+                                    .iter()
+                                    .all(|ty| ty.validate().is_ok())
+                            })
+                            .map(|(source_relation, program)| BagOccurrenceQuery1104 {
+                                source_relation,
+                                program: Arc::new(program),
+                            })
+                        } else {
+                            None
+                        };
                     prepared_relations.push(PreparedMigrationRelationRewrite::Query {
                         rewrite: PreparedRelationRewrite {
                             target_relation: target_relation.id,
                             transform: prepared,
                         },
-                        source_relations,bag_occurrence1462,initial_query_owner1510,
+                        source_relations,
+                        bag_occurrence1462,
+                        initial_query_owner1510,
                     });
                 }
                 MigrationRelationRewrite::Rows(rewrite) => {
@@ -1555,7 +1669,7 @@ impl SchemaMigrationTransport {
                                 QueryTypeError::TypeMismatch,
                             ));
                         }
-                        source_columns.sort_unstable_by_key(|(id,_)|*id);
+                        source_columns.sort_unstable_by_key(|(id, _)| *id);
                         prepared_columns.push(PreparedMigrationColumnRewrite {
                             target_column: target_column_id,
                             source_columns,
@@ -1589,26 +1703,47 @@ impl SchemaMigrationTransport {
         let mut field_literal_entity_refs_i0008 = Vec::new();
         for (index, rewrite) in prepared_fields.iter().enumerate() {
             for actual in source.schema.subtype_closure().descendants(rewrite.owner) {
-                field_owner_rewrites_i0002.entry(actual).or_default().push(index);
+                field_owner_rewrites_i0002
+                    .entry(actual)
+                    .or_default()
+                    .push(index);
             }
             visit_migration_literals_i0007(rewrite.transform.root(), &mut |value| {
-                value.visit_typed_live_refs_i0003(&mut |kind, entity| field_literal_refs_i0003.push((entity, kind, index)));
-                value.visit_entity_reference_ids(&mut |entity| field_literal_entity_refs_i0008.push((entity, index)));
+                value.visit_typed_live_refs_i0003(&mut |kind, entity| {
+                    field_literal_refs_i0003.push((entity, kind, index))
+                });
+                value.visit_entity_reference_ids(&mut |entity| {
+                    field_literal_entity_refs_i0008.push((entity, index))
+                });
             });
             for source_field in &rewrite.source_fields {
-                field_dependents_i0002.entry(*source_field).or_default().push(index);
+                field_dependents_i0002
+                    .entry(*source_field)
+                    .or_default()
+                    .push(index);
                 let unary = (rewrite.source_fields.len() == 1
-                    && !field_passthrough.contains(source_field)).then_some(index);
+                    && !field_passthrough.contains(source_field))
+                .then_some(index);
                 use std::collections::btree_map::Entry;
                 match sparse_inverse_field_index.entry(*source_field) {
-                    Entry::Vacant(entry) => { entry.insert(unary); }
-                    Entry::Occupied(mut entry) => { entry.insert(None); }
+                    Entry::Vacant(entry) => {
+                        entry.insert(unary);
+                    }
+                    Entry::Occupied(mut entry) => {
+                        entry.insert(None);
+                    }
                 }
             }
         }
-        field_literal_refs_i0003.sort_unstable(); field_literal_refs_i0003.dedup();
-        field_literal_entity_refs_i0008.sort_unstable(); field_literal_entity_refs_i0008.dedup();
-        debug_assert!(prepared_relations.windows(2).all(|pair|pair[0].target1462()<pair[1].target1462()));
+        field_literal_refs_i0003.sort_unstable();
+        field_literal_refs_i0003.dedup();
+        field_literal_entity_refs_i0008.sort_unstable();
+        field_literal_entity_refs_i0008.dedup();
+        debug_assert!(
+            prepared_relations
+                .windows(2)
+                .all(|pair| pair[0].target1462() < pair[1].target1462())
+        );
         let mut transport = Self {
             source: source.clone(),
             target: target.clone(),
@@ -1622,10 +1757,11 @@ impl SchemaMigrationTransport {
             relation_rewrites: prepared_relations,
             relation_passthrough,
             access_policy_changes: Vec::new(),
-            migration_incidence1410:None,
+            migration_incidence1410: None,
         };
-        transport.migration_incidence1410=transport.form_migration_incidence1410()
-            .map(|certificate|Arc::new(certificate.into_owned1410()));
+        transport.migration_incidence1410 = transport
+            .form_migration_incidence1410()
+            .map(|certificate| Arc::new(certificate.into_owned1410()));
         let bridge = SchemaBridge::from_verified_transport(transport.clone());
         transport.access_policy_changes = bridge.schema_access_changes();
         Ok(transport)
@@ -1769,36 +1905,68 @@ impl SchemaMigrationTransport {
     /// a second journal. `None` means the requested relation is not part of the
     /// target schema.
     #[must_use]
-    pub fn relation_slice(&self,target_relation:kernel_types::SemanticId)->Option<MigrationRelationSlice>{
-        self.relation_slice_ref1462(target_relation).map(MigrationRelationSliceRef1462::into_owned1462)
+    pub fn relation_slice(
+        &self,
+        target_relation: kernel_types::SemanticId,
+    ) -> Option<MigrationRelationSlice> {
+        self.relation_slice_ref1462(target_relation)
+            .map(MigrationRelationSliceRef1462::into_owned1462)
     }
 
-    fn prepared_relation1462(&self,target:kernel_types::SemanticId)->Option<&PreparedMigrationRelationRewrite>{
+    fn prepared_relation1462(
+        &self,
+        target: kernel_types::SemanticId,
+    ) -> Option<&PreparedMigrationRelationRewrite> {
         // Formation traverses Schema::relations() in stable semantic-id order.
-        let at=self.relation_rewrites.binary_search_by_key(&target,PreparedMigrationRelationRewrite::target1462).ok()?;
+        let at = self
+            .relation_rewrites
+            .binary_search_by_key(&target, PreparedMigrationRelationRewrite::target1462)
+            .ok()?;
         self.relation_rewrites.get(at)
     }
 
-    pub fn rewritten_relation_targets1546(&self)->impl Iterator<Item=kernel_types::SemanticId>+'_{
-        self.relation_rewrites.iter().map(PreparedMigrationRelationRewrite::target1462)
+    pub fn rewritten_relation_targets1546(
+        &self,
+    ) -> impl Iterator<Item = kernel_types::SemanticId> + '_ {
+        self.relation_rewrites
+            .iter()
+            .map(PreparedMigrationRelationRewrite::target1462)
     }
 
-    pub fn relation_slice_ref1462(&self,target_relation:kernel_types::SemanticId)->Option<MigrationRelationSliceRef1462<'_>>{
-        if self.relation_passthrough.contains(&target_relation){
-            return Some(MigrationRelationSliceRef1462::Passthrough{relation:target_relation});
+    pub fn relation_slice_ref1462(
+        &self,
+        target_relation: kernel_types::SemanticId,
+    ) -> Option<MigrationRelationSliceRef1462<'_>> {
+        if self.relation_passthrough.contains(&target_relation) {
+            return Some(MigrationRelationSliceRef1462::Passthrough {
+                relation: target_relation,
+            });
         }
         Some(match self.prepared_relation1462(target_relation)? {
-            PreparedMigrationRelationRewrite::Query{source_relations,..}=>
-                MigrationRelationSliceRef1462::Query{target_relation,source_relations},
-            PreparedMigrationRelationRewrite::Rows{source_relation,..}=>
-                MigrationRelationSliceRef1462::RowLocal{source_relation:*source_relation,target_relation},
+            PreparedMigrationRelationRewrite::Query {
+                source_relations, ..
+            } => MigrationRelationSliceRef1462::Query {
+                target_relation,
+                source_relations,
+            },
+            PreparedMigrationRelationRewrite::Rows {
+                source_relation, ..
+            } => MigrationRelationSliceRef1462::RowLocal {
+                source_relation: *source_relation,
+                target_relation,
+            },
         })
     }
 
-    pub fn query_dependencies1462(&self,target:kernel_types::SemanticId)->Option<&BTreeSet<kernel_types::SemanticId>>{
-        match self.prepared_relation1462(target)?{
-            PreparedMigrationRelationRewrite::Query{source_relations,..}=>Some(source_relations),
-            _=>None,
+    pub fn query_dependencies1462(
+        &self,
+        target: kernel_types::SemanticId,
+    ) -> Option<&BTreeSet<kernel_types::SemanticId>> {
+        match self.prepared_relation1462(target)? {
+            PreparedMigrationRelationRewrite::Query {
+                source_relations, ..
+            } => Some(source_relations),
+            _ => None,
         }
     }
 
@@ -1880,34 +2048,72 @@ impl SchemaMigrationTransport {
     /// Derive a source/target incidence correspondence from the verified
     /// row-local ASTs. A permutation is a bijection of actual values, never
     /// a new identity, copied occurrence, or changed ownership policy.
-    pub fn certify_migration_incidence_i0013(&self) -> Option<kernel_revision::MigrationIncidenceCorrespondenceI0013<'_>> {
-        self.migration_incidence1410.as_deref().map(kernel_revision::OwnedMigrationIncidence1410::borrow1410)
+    pub fn certify_migration_incidence_i0013(
+        &self,
+    ) -> Option<kernel_revision::MigrationIncidenceCorrespondenceI0013<'_>> {
+        self.migration_incidence1410
+            .as_deref()
+            .map(kernel_revision::OwnedMigrationIncidence1410::borrow1410)
     }
 
-    fn form_migration_incidence1410(&self) -> Option<kernel_revision::MigrationIncidenceCorrespondenceI0013<'_>> {
+    fn form_migration_incidence1410(
+        &self,
+    ) -> Option<kernel_revision::MigrationIncidenceCorrespondenceI0013<'_>> {
         let mut maps = BTreeMap::new();
-        if [self.source(), self.target()].into_iter().any(|c|
-            c.schema.objects().next().is_some() || c.schema.owned_relationships().next().is_some()) {
-            for def in self.target.schema.relations().filter(|r| kernel_revision::object_incidence_relation_i0004(&self.target.schema, r)) {
+        if [self.source(), self.target()].into_iter().any(|c| {
+            c.schema.objects().next().is_some() || c.schema.owned_relationships().next().is_some()
+        }) {
+            for def in self.target.schema.relations().filter(|r| {
+                kernel_revision::object_incidence_relation_i0004(&self.target.schema, r)
+            }) {
                 let map = match self.relation_slice(def.id)? {
-                    MigrationRelationSlice::Passthrough { relation } if relation == def.id => (0..def.columns.len()).collect(),
-                    MigrationRelationSlice::RowLocal { source_relation, target_relation } if source_relation == def.id && target_relation == def.id => {
-                        let columns = self.relation_rewrites.iter().find_map(|rewrite| match rewrite {
-                            PreparedMigrationRelationRewrite::Rows { source_relation, target_relation, columns }
-                                if *source_relation == def.id && *target_relation == def.id => Some(columns),
-                            _ => None,
-                        })?;
-                        columns.iter().map(|column| {
-                            let [(id, ordinal)] = column.source_columns.as_slice() else { return None; };
-                            (column.transform.root() == &(kernel_query::Expr::ProductField { input: Box::new(kernel_query::Expr::Input), field: *id })).then_some(*ordinal)
-                        }).collect::<Option<Vec<_>>>()?
+                    MigrationRelationSlice::Passthrough { relation } if relation == def.id => {
+                        (0..def.columns.len()).collect()
+                    }
+                    MigrationRelationSlice::RowLocal {
+                        source_relation,
+                        target_relation,
+                    } if source_relation == def.id && target_relation == def.id => {
+                        let columns =
+                            self.relation_rewrites
+                                .iter()
+                                .find_map(|rewrite| match rewrite {
+                                    PreparedMigrationRelationRewrite::Rows {
+                                        source_relation,
+                                        target_relation,
+                                        columns,
+                                    } if *source_relation == def.id
+                                        && *target_relation == def.id =>
+                                    {
+                                        Some(columns)
+                                    }
+                                    _ => None,
+                                })?;
+                        columns
+                            .iter()
+                            .map(|column| {
+                                let [(id, ordinal)] = column.source_columns.as_slice() else {
+                                    return None;
+                                };
+                                (column.transform.root()
+                                    == &(kernel_query::Expr::ProductField {
+                                        input: Box::new(kernel_query::Expr::Input),
+                                        field: *id,
+                                    }))
+                                    .then_some(*ordinal)
+                            })
+                            .collect::<Option<Vec<_>>>()?
                     }
                     _ => return None,
                 };
                 maps.insert(def.id, map);
             }
         }
-        kernel_revision::MigrationIncidenceCorrespondenceI0013::certify(self.source(), self.target(), maps)
+        kernel_revision::MigrationIncidenceCorrespondenceI0013::certify(
+            self.source(),
+            self.target(),
+            maps,
+        )
     }
 
     /// Returns the target relation for a source observation whose exact row
@@ -2009,7 +2215,8 @@ impl SchemaMigrationTransport {
         for rewrite in &self.relation_rewrites {
             if let PreparedMigrationRelationRewrite::Query {
                 rewrite,
-                source_relations, ..
+                source_relations,
+                ..
             } = rewrite
                 && source_relations.contains(&source_relation)
             {
@@ -2120,7 +2327,8 @@ impl SchemaMigrationTransport {
         for rewrite in &self.relation_rewrites {
             if let PreparedMigrationRelationRewrite::Query {
                 rewrite,
-                source_relations, ..
+                source_relations,
+                ..
             } = rewrite
                 && source_relations.contains(&source_relation)
             {
@@ -2186,7 +2394,8 @@ impl SchemaMigrationTransport {
             match rewrite {
                 PreparedMigrationRelationRewrite::Query {
                     rewrite,
-                    source_relations, ..
+                    source_relations,
+                    ..
                 } if source_relations.contains(&source_relation) => {
                     return Err(TransportError::MigrationSliceNotRowLocal(
                         rewrite.target_relation,
@@ -2407,19 +2616,43 @@ impl SchemaMigrationTransport {
 
     /// Source-ordered Scan/Filter/Project over a Bag. The typed pipeline
     /// preserves occurrence identity, including reappearance in the middle.
-    pub fn bag_occurrence_query1104(&self,target_relation:kernel_types::SemanticId)->Option<BagOccurrenceQuery1104>{
-        let PreparedMigrationRelationRewrite::Query{bag_occurrence1462,..}=self.prepared_relation1462(target_relation)? else{return None;};
+    pub fn bag_occurrence_query1104(
+        &self,
+        target_relation: kernel_types::SemanticId,
+    ) -> Option<BagOccurrenceQuery1104> {
+        let PreparedMigrationRelationRewrite::Query {
+            bag_occurrence1462, ..
+        } = self.prepared_relation1462(target_relation)?
+        else {
+            return None;
+        };
         bag_occurrence1462.clone()
     }
 
-    pub fn query_initial_owner1510(&self,target_relation:kernel_types::SemanticId)->Option<kernel_types::SemanticId>{
-        let PreparedMigrationRelationRewrite::Query{initial_query_owner1510,..}=self.prepared_relation1462(target_relation)? else{return None;};
+    pub fn query_initial_owner1510(
+        &self,
+        target_relation: kernel_types::SemanticId,
+    ) -> Option<kernel_types::SemanticId> {
+        let PreparedMigrationRelationRewrite::Query {
+            initial_query_owner1510,
+            ..
+        } = self.prepared_relation1462(target_relation)?
+        else {
+            return None;
+        };
         Some(*initial_query_owner1510)
     }
 
     /// Borrow the verified typed Query expression; no second schema authority.
-    pub fn query_expression1105(&self,target_relation:kernel_types::SemanticId)->Option<&kernel_query::RelExpr>{
-        let PreparedMigrationRelationRewrite::Query{rewrite,..}=self.prepared_relation1462(target_relation)? else{return None;};
+    pub fn query_expression1105(
+        &self,
+        target_relation: kernel_types::SemanticId,
+    ) -> Option<&kernel_query::RelExpr> {
+        let PreparedMigrationRelationRewrite::Query { rewrite, .. } =
+            self.prepared_relation1462(target_relation)?
+        else {
+            return None;
+        };
         Some(rewrite.transform.expression())
     }
 
@@ -2431,10 +2664,16 @@ impl SchemaMigrationTransport {
         target_relation: kernel_types::SemanticId,
         source: &dyn kernel_query::RelationReadSource,
         registry: &SemanticRegistry,
-        work:&std::cell::RefCell<kernel_query::OccurrenceWork1105>,
+        work: &std::cell::RefCell<kernel_query::OccurrenceWork1105>,
     ) -> Result<Option<kernel_query::RelationValue>, TransportError> {
-        let Some(PreparedMigrationRelationRewrite::Query{rewrite,..})=self.prepared_relation1462(target_relation) else{return Ok(None);};
-        let value=rewrite.transform.evaluate_with_work1244(source,&self.source,registry,work)
+        let Some(PreparedMigrationRelationRewrite::Query { rewrite, .. }) =
+            self.prepared_relation1462(target_relation)
+        else {
+            return Ok(None);
+        };
+        let value = rewrite
+            .transform
+            .evaluate_with_work1244(source, &self.source, registry, work)
             .map_err(TransportError::RelationTransformExecution)?;
         Ok(Some(value))
     }
@@ -2446,20 +2685,34 @@ impl SchemaMigrationTransport {
     /// without ever constructing the whole relation in memory. General query
     /// slices are rejected explicitly because their semantics may depend on
     /// multiple relations or global relational operators.
-    pub fn verified_row_local_slice1380(&self,target_relation:kernel_types::SemanticId)
-        ->Result<VerifiedRowLocalSlice1380<'_>,TransportError>{
-        let rewrite=self.prepared_relation1462(target_relation)
+    pub fn verified_row_local_slice1380(
+        &self,
+        target_relation: kernel_types::SemanticId,
+    ) -> Result<VerifiedRowLocalSlice1380<'_>, TransportError> {
+        let rewrite = self
+            .prepared_relation1462(target_relation)
             .ok_or(TransportError::UnknownTargetRelation(target_relation))?;
-        let PreparedMigrationRelationRewrite::Rows{source_relation,columns,..}=rewrite else{
+        let PreparedMigrationRelationRewrite::Rows {
+            source_relation,
+            columns,
+            ..
+        } = rewrite
+        else {
             return Err(TransportError::MigrationSliceNotRowLocal(target_relation));
         };
-        Ok(VerifiedRowLocalSlice1380{source:*source_relation,columns})
+        Ok(VerifiedRowLocalSlice1380 {
+            source: *source_relation,
+            columns,
+        })
     }
 
     pub fn transform_row_local_slice(
-        &self,target_relation:kernel_types::SemanticId,source_row:&[kernel_model::Value],
-    )->Result<kernel_query::Row,TransportError>{
-        self.verified_row_local_slice1380(target_relation)?.transform(source_row)
+        &self,
+        target_relation: kernel_types::SemanticId,
+        source_row: &[kernel_model::Value],
+    ) -> Result<kernel_query::Row, TransportError> {
+        self.verified_row_local_slice1380(target_relation)?
+            .transform(source_row)
     }
 
     /// Transports a single retained before/after row pair through a verified
@@ -2477,18 +2730,31 @@ impl SchemaMigrationTransport {
         source_pre: &kernel_query::Row,
         source_post: &kernel_query::Row,
     ) -> Result<(kernel_query::Row, kernel_query::Row), TransportError> {
-        let rewrite = self.relation_rewrites.iter().find(|rewrite| match rewrite {
-            PreparedMigrationRelationRewrite::Rows { target_relation: target, .. } =>
-                *target == target_relation,
-            PreparedMigrationRelationRewrite::Query { rewrite, .. } =>
-                rewrite.target_relation == target_relation,
-        }).ok_or(TransportError::UnknownTargetRelation(target_relation))?;
+        let rewrite = self
+            .relation_rewrites
+            .iter()
+            .find(|rewrite| match rewrite {
+                PreparedMigrationRelationRewrite::Rows {
+                    target_relation: target,
+                    ..
+                } => *target == target_relation,
+                PreparedMigrationRelationRewrite::Query { rewrite, .. } => {
+                    rewrite.target_relation == target_relation
+                }
+            })
+            .ok_or(TransportError::UnknownTargetRelation(target_relation))?;
         let PreparedMigrationRelationRewrite::Rows {
-            source_relation, columns, ..
-        } = rewrite else {
+            source_relation,
+            columns,
+            ..
+        } = rewrite
+        else {
             return Err(TransportError::MigrationSliceNotRowLocal(target_relation));
         };
-        let source_definition = self.source.schema.relation(*source_relation)
+        let source_definition = self
+            .source
+            .schema
+            .relation(*source_relation)
             .ok_or(TransportError::UnknownSourceRelation(*source_relation))?;
         if source_pre.len() != source_definition.columns.len()
             || source_post.len() != source_pre.len()
@@ -2499,34 +2765,56 @@ impl SchemaMigrationTransport {
         if self.relation_passthrough.contains(source_relation)
             || self.relation_rewrites.iter().any(|other| match other {
                 PreparedMigrationRelationRewrite::Rows {
-                    source_relation: source, target_relation: target, ..
+                    source_relation: source,
+                    target_relation: target,
+                    ..
                 } => source == source_relation && *target != target_relation,
-                PreparedMigrationRelationRewrite::Query { source_relations, .. } =>
-                    source_relations.contains(source_relation),
+                PreparedMigrationRelationRewrite::Query {
+                    source_relations, ..
+                } => source_relations.contains(source_relation),
             })
         {
-            return Err(TransportError::UnrepresentableSourceRelationEffect(*source_relation));
+            return Err(TransportError::UnrepresentableSourceRelationEffect(
+                *source_relation,
+            ));
         }
-        let changed_source = source_pre.iter().zip(source_post.iter())
-            .enumerate().filter_map(|(index, (pre, post))| (pre != post).then_some(index))
+        let changed_source = source_pre
+            .iter()
+            .zip(source_post.iter())
+            .enumerate()
+            .filter_map(|(index, (pre, post))| (pre != post).then_some(index))
             .collect::<BTreeSet<_>>();
         let mut expected_targets = BTreeSet::new();
         for index in changed_source {
-            let matching = columns.iter().enumerate().filter(|(_, column)|
-                column.source_columns.iter().any(|(_, source_ordinal)| *source_ordinal == index)
-            ).collect::<Vec<_>>();
+            let matching = columns
+                .iter()
+                .enumerate()
+                .filter(|(_, column)| {
+                    column
+                        .source_columns
+                        .iter()
+                        .any(|(_, source_ordinal)| *source_ordinal == index)
+                })
+                .collect::<Vec<_>>();
             if matching.len() != 1 || matching[0].1.source_columns.len() != 1 {
-                return Err(TransportError::UnrepresentableSourceRelationEffect(*source_relation));
+                return Err(TransportError::UnrepresentableSourceRelationEffect(
+                    *source_relation,
+                ));
             }
             expected_targets.insert(matching[0].0);
         }
         let pre = self.transform_row_local_slice(target_relation, source_pre)?;
         let post = self.transform_row_local_slice(target_relation, source_post)?;
-        let actual_targets = pre.iter().zip(&post).enumerate()
+        let actual_targets = pre
+            .iter()
+            .zip(&post)
+            .enumerate()
             .filter_map(|(index, (old, new))| (old != new).then_some(index))
             .collect::<BTreeSet<_>>();
         if actual_targets != expected_targets || actual_targets.is_empty() {
-            return Err(TransportError::UnrepresentableSourceRelationEffect(*source_relation));
+            return Err(TransportError::UnrepresentableSourceRelationEffect(
+                *source_relation,
+            ));
         }
         Ok((pre, post))
     }
@@ -2544,7 +2832,13 @@ impl SchemaMigrationTransport {
         source_post: &kernel_model::ModelNonRelationState,
         source_pre: &kernel_model::ModelNonRelationState,
         touched: &BTreeSet<(kernel_types::SemanticId, EntityId)>,
-    ) -> Result<(kernel_model::ModelNonRelationState, kernel_model::ModelNonRelationState), TransportError> {
+    ) -> Result<
+        (
+            kernel_model::ModelNonRelationState,
+            kernel_model::ModelNonRelationState,
+        ),
+        TransportError,
+    > {
         let post = source_post.view();
         let pre = source_pre.view();
         let unrepresentable = |field| TransportError::UnrepresentableSourceFieldDependency(field);
@@ -2577,10 +2871,12 @@ impl SchemaMigrationTransport {
         let target_post = self.transport_non_relation_state(source_post)?;
         let target_pre = self.transport_non_relation_state(source_pre)?;
         let mut actual_target = BTreeSet::new();
-        target_post.view().fields.visit_exact_changes(
-            &target_pre.view().fields,
-            |key, _, _| { actual_target.insert(*key); },
-        );
+        target_post
+            .view()
+            .fields
+            .visit_exact_changes(&target_pre.view().fields, |key, _, _| {
+                actual_target.insert(*key);
+            });
         if actual_target != target_footprint {
             return Err(TransportError::UnsupportedStructuralChange);
         }
@@ -2595,122 +2891,215 @@ impl SchemaMigrationTransport {
     /// O(log d) per changed field, where d is the number of source dependencies.
     pub fn transport_sparse_inverse_fields867(
         &self,
-        source_pairs: &[(kernel_types::SemanticId, EntityId, Option<Value>, Option<Value>)],
-    ) -> Result<Vec<(kernel_types::SemanticId, EntityId, Option<Value>, Option<Value>)>, TransportError> {
+        source_pairs: &[(
+            kernel_types::SemanticId,
+            EntityId,
+            Option<Value>,
+            Option<Value>,
+        )],
+    ) -> Result<
+        Vec<(
+            kernel_types::SemanticId,
+            EntityId,
+            Option<Value>,
+            Option<Value>,
+        )>,
+        TransportError,
+    > {
         let mut target = BTreeMap::new();
         let mut seen_source = BTreeSet::new();
         for (field, owner, pre, post) in source_pairs {
             if pre == post || !seen_source.insert((*field, *owner)) {
                 return Err(TransportError::UnsupportedStructuralChange);
             }
-            let (target_field, target_pre, target_post) =
-                match self.sparse_inverse_field_index.get(field) {
-                    Some(Some(index)) => {
-                        let rewrite = &self.field_rewrites[*index];
-                        let evaluate = |value: &Option<Value>| -> Result<Option<Value>, TransportError> {
-                            let input = value.as_ref().ok_or(
-                                TransportError::MissingMigrationSourceValue(*field),
-                            )?;
+            let (target_field, target_pre, target_post) = match self
+                .sparse_inverse_field_index
+                .get(field)
+            {
+                Some(Some(index)) => {
+                    let rewrite = &self.field_rewrites[*index];
+                    let evaluate =
+                        |value: &Option<Value>| -> Result<Option<Value>, TransportError> {
+                            let input = value
+                                .as_ref()
+                                .ok_or(TransportError::MissingMigrationSourceValue(*field))?;
                             let mut fields = BTreeMap::new();
                             fields.insert(*field, input.clone());
-                            Ok(Some(rewrite.transform.evaluate(&Value::Product(fields.into()))
-                                .map_err(TransportError::TransformExecution)?))
+                            Ok(Some(
+                                rewrite
+                                    .transform
+                                    .evaluate(&Value::Product(fields.into()))
+                                    .map_err(TransportError::TransformExecution)?,
+                            ))
                         };
-                        (rewrite.target_field, evaluate(pre)?, evaluate(post)?)
-                    }
-                    Some(None) => return Err(TransportError::UnrepresentableSourceFieldDependency(*field)),
-                    None if self.field_passthrough.contains(field) =>
-                        (*field, pre.clone(), post.clone()),
-                    None => return Err(TransportError::UnrepresentableSourceFieldDependency(*field)),
-                };
-            if target_pre == target_post || target.insert(
-                (target_field, *owner), (target_pre, target_post)
-            ).is_some() {
+                    (rewrite.target_field, evaluate(pre)?, evaluate(post)?)
+                }
+                Some(None) => {
+                    return Err(TransportError::UnrepresentableSourceFieldDependency(*field));
+                }
+                None if self.field_passthrough.contains(field) => {
+                    (*field, pre.clone(), post.clone())
+                }
+                None => return Err(TransportError::UnrepresentableSourceFieldDependency(*field)),
+            };
+            if target_pre == target_post
+                || target
+                    .insert((target_field, *owner), (target_pre, target_post))
+                    .is_some()
+            {
                 return Err(TransportError::UnrepresentableSourceFieldDependency(*field));
             }
         }
         if target.is_empty() {
             return Err(TransportError::UnsupportedStructuralChange);
         }
-        Ok(target.into_iter().map(|((field, owner), (pre, post))|
-            (field, owner, pre, post)).collect())
+        Ok(target
+            .into_iter()
+            .map(|((field, owner), (pre, post))| (field, owner, pre, post))
+            .collect())
     }
 
     /// The verified forward image of one touched field. Unlike historical
     /// observation transport, dropping a field is a legitimate empty image.
-    pub fn visit_field_dependents_i0002(&self, field: kernel_types::SemanticId,
-        mut visit: impl FnMut(kernel_types::SemanticId)) {
-        if self.field_passthrough.contains(&field) { visit(field); }
+    pub fn visit_field_dependents_i0002(
+        &self,
+        field: kernel_types::SemanticId,
+        mut visit: impl FnMut(kernel_types::SemanticId),
+    ) {
+        if self.field_passthrough.contains(&field) {
+            visit(field);
+        }
         if let Some(indices) = self.field_dependents_i0002.get(&field) {
-            for &index in indices { visit(self.field_rewrites[index].target_field); }
+            for &index in indices {
+                visit(self.field_rewrites[index].target_field);
+            }
         }
     }
 
     /// Direct membership edits affect every rewrite of this owner, even a
     /// constant/default rewrite without any source field dependency.
-    pub fn visit_owner_field_rewrites_i0002(&self, owner_type: kernel_types::SemanticId,
-        mut visit: impl FnMut(kernel_types::SemanticId)) {
+    pub fn visit_owner_field_rewrites_i0002(
+        &self,
+        owner_type: kernel_types::SemanticId,
+        mut visit: impl FnMut(kernel_types::SemanticId),
+    ) {
         if let Some(indices) = self.field_owner_rewrites_i0002.get(&owner_type) {
-            for &index in indices { visit(self.field_rewrites[index].target_field); }
+            for &index in indices {
+                visit(self.field_rewrites[index].target_field);
+            }
         }
     }
 
     /// Only literal live references can introduce a target identity absent
     /// from source values. Index their actual type tags, not expected types.
-    pub fn literal_reference_rewrites_i0003(&self, entity: EntityId)
-        -> (usize, impl Iterator<Item=(kernel_types::SemanticId, kernel_types::SemanticId, kernel_types::SemanticId)> + '_) {
+    pub fn literal_reference_rewrites_i0003(
+        &self,
+        entity: EntityId,
+    ) -> (
+        usize,
+        impl Iterator<
+            Item = (
+                kernel_types::SemanticId,
+                kernel_types::SemanticId,
+                kernel_types::SemanticId,
+            ),
+        > + '_,
+    ) {
         let mut comparisons = 0usize;
-        let first = self.field_literal_refs_i0003.partition_point(|&(id, _, _)| {
-            comparisons += 1; id < entity
-        });
+        let first = self
+            .field_literal_refs_i0003
+            .partition_point(|&(id, _, _)| {
+                comparisons += 1;
+                id < entity
+            });
         let tail = &self.field_literal_refs_i0003[first..];
-        let end = tail.partition_point(|&(id, _, _)| { comparisons += 1; id == entity });
-        (comparisons, tail[..end].iter().map(|&(_, kind, index)| {
-            let rewrite = &self.field_rewrites[index];
-            (kind, rewrite.owner, rewrite.target_field)
-        }))
+        let end = tail.partition_point(|&(id, _, _)| {
+            comparisons += 1;
+            id == entity
+        });
+        (
+            comparisons,
+            tail[..end].iter().map(|&(_, kind, index)| {
+                let rewrite = &self.field_rewrites[index];
+                (kind, rewrite.owner, rewrite.target_field)
+            }),
+        )
     }
 
     /// Cascade uses the untyped lifecycle identity namespace, including
     /// historical references. Ordinary extent loss uses the live index.
-    pub fn literal_cascade_rewrites_i0008(&self, entity: EntityId)
-        -> (usize, impl Iterator<Item=(kernel_types::SemanticId, kernel_types::SemanticId)> + '_) {
+    pub fn literal_cascade_rewrites_i0008(
+        &self,
+        entity: EntityId,
+    ) -> (
+        usize,
+        impl Iterator<Item = (kernel_types::SemanticId, kernel_types::SemanticId)> + '_,
+    ) {
         let mut comparisons = 0usize;
-        let first = self.field_literal_entity_refs_i0008.partition_point(|&(id, _)| {
-            comparisons += 1; id < entity
-        });
+        let first = self
+            .field_literal_entity_refs_i0008
+            .partition_point(|&(id, _)| {
+                comparisons += 1;
+                id < entity
+            });
         let tail = &self.field_literal_entity_refs_i0008[first..];
-        let end = tail.partition_point(|&(id, _)| { comparisons += 1; id == entity });
-        (comparisons, tail[..end].iter().map(|&(_, index)| {
-            let rewrite = &self.field_rewrites[index];
-            (rewrite.owner, rewrite.target_field)
-        }))
+        let end = tail.partition_point(|&(id, _)| {
+            comparisons += 1;
+            id == entity
+        });
+        (
+            comparisons,
+            tail[..end].iter().map(|&(_, index)| {
+                let rewrite = &self.field_rewrites[index];
+                (rewrite.owner, rewrite.target_field)
+            }),
+        )
     }
 
     /// Evaluate one target field at one immutable source endpoint. The
     /// observer accounts for every input and constant read (including other
     /// branches of an If, as a conservative bound). Missing rewrite inputs
     /// have exactly the same meaning as in the full bootstrap transport.
-    pub fn evaluate_field_coordinate_i0002(&self, source: kernel_model::ModelNonRelationView<'_>,
-        field: kernel_types::SemanticId, owner: EntityId, mut observe: impl FnMut(&Value),
+    pub fn evaluate_field_coordinate_i0002(
+        &self,
+        source: kernel_model::ModelNonRelationView<'_>,
+        field: kernel_types::SemanticId,
+        owner: EntityId,
+        mut observe: impl FnMut(&Value),
     ) -> Result<(Option<Value>, usize), TransportError> {
         if self.field_passthrough.contains(&field) {
             let value = source.fields.get(&(field, owner));
-            if let Some(value) = value { observe(value); }
+            if let Some(value) = value {
+                observe(value);
+            }
             return Ok((value.cloned(), 1));
         }
-        let index = self.field_rewrites.binary_search_by_key(&field, |rewrite| rewrite.target_field)
+        let index = self
+            .field_rewrites
+            .binary_search_by_key(&field, |rewrite| rewrite.target_field)
             .map_err(|_| TransportError::UnknownTargetField(field))?;
         let rewrite = &self.field_rewrites[index];
         let mut membership_work = 0usize;
-        let present = self.source.schema.subtype_closure().descendants(rewrite.owner).any(|actual| {
-            membership_work = membership_work.saturating_add(1);
-            source.carriers.get(&actual).is_some_and(|members| members.contains(&owner))
-        });
-        if !present { return Ok((None, membership_work)); }
+        let present = self
+            .source
+            .schema
+            .subtype_closure()
+            .descendants(rewrite.owner)
+            .any(|actual| {
+                membership_work = membership_work.saturating_add(1);
+                source
+                    .carriers
+                    .get(&actual)
+                    .is_some_and(|members| members.contains(&owner))
+            });
+        if !present {
+            return Ok((None, membership_work));
+        }
         let mut inputs = BTreeMap::new();
         for &input in &rewrite.source_fields {
-            let value = source.fields.get(&(input, owner))
+            let value = source
+                .fields
+                .get(&(input, owner))
                 .ok_or(TransportError::MissingMigrationSourceValue(input))?;
             observe(value);
             inputs.insert(input, value.clone());
@@ -2719,17 +3108,32 @@ impl SchemaMigrationTransport {
             use kernel_query::Expr;
             let children = match expr {
                 Expr::Input => 0,
-                Expr::Const(value) | Expr::TypedConst { value, .. } => { observe(value); 0 }
-                Expr::ProductField { input, .. } | Expr::WidenSum { input, .. }
-                | Expr::SeqLength(input) | Expr::SeqSumI64(input) | Expr::I64ToF64(input) => work(input, observe),
+                Expr::Const(value) | Expr::TypedConst { value, .. } => {
+                    observe(value);
+                    0
+                }
+                Expr::ProductField { input, .. }
+                | Expr::WidenSum { input, .. }
+                | Expr::SeqLength(input)
+                | Expr::SeqSumI64(input)
+                | Expr::I64ToF64(input) => work(input, observe),
                 Expr::AddI64(a, b) => work(a, observe).saturating_add(work(b, observe)),
-                Expr::If { condition, when_true, when_false } => work(condition, observe)
-                    .saturating_add(work(when_true, observe)).saturating_add(work(when_false, observe)),
+                Expr::If {
+                    condition,
+                    when_true,
+                    when_false,
+                } => work(condition, observe)
+                    .saturating_add(work(when_true, observe))
+                    .saturating_add(work(when_false, observe)),
             };
             children.saturating_add(1)
         }
-        let nodes = work(rewrite.transform.root(), &mut observe).saturating_add(rewrite.source_fields.len()).saturating_add(membership_work);
-        let value = rewrite.transform.evaluate(&Value::Product(inputs.into()))
+        let nodes = work(rewrite.transform.root(), &mut observe)
+            .saturating_add(rewrite.source_fields.len())
+            .saturating_add(membership_work);
+        let value = rewrite
+            .transform
+            .evaluate(&Value::Product(inputs.into()))
             .map_err(TransportError::TransformExecution)?;
         Ok((Some(value), nodes))
     }
@@ -2748,32 +3152,61 @@ impl SchemaMigrationTransport {
         // The verified constructor puts only exactly matching distinct
         // source AND target field IDs in this immutable intersection.
         self.field_rewrites.is_empty()
-            && self.source().schema.fields().len()==self.field_passthrough.len()
-            && self.target().schema.fields().len()==self.field_passthrough.len()
+            && self.source().schema.fields().len() == self.field_passthrough.len()
+            && self.target().schema.fields().len() == self.field_passthrough.len()
     }
 
     /// A total coordinate permutation, not a general field transformation.
     /// Both domains are covered exactly once; every value and owner is preserved.
     pub fn certifies_bijective_field_rename1225(&self) -> bool {
-        if self.field_rewrites.is_empty() || !self.relation_rewrites.is_empty()
-            || !self.source.environment.modules().eq(self.target.environment.modules())
-            || !self.source.schema.relations().all(|r| self.relation_passthrough.contains(&r.id))
-            || !self.target.schema.relations().all(|r| self.relation_passthrough.contains(&r.id))
+        if self.field_rewrites.is_empty()
+            || !self.relation_rewrites.is_empty()
+            || !self
+                .source
+                .environment
+                .modules()
+                .eq(self.target.environment.modules())
+            || !self
+                .source
+                .schema
+                .relations()
+                .all(|r| self.relation_passthrough.contains(&r.id))
+            || !self
+                .target
+                .schema
+                .relations()
+                .all(|r| self.relation_passthrough.contains(&r.id))
             || self.source.schema.owned_relationships().next().is_some()
             || self.target.schema.owned_relationships().next().is_some()
-            || !self.source.schema.capabilities().eq(self.target.schema.capabilities())
-        { return false; }
+            || !self
+                .source
+                .schema
+                .capabilities()
+                .eq(self.target.schema.capabilities())
+        {
+            return false;
+        }
         let mut sources = self.field_passthrough.clone();
         let mut targets = self.field_passthrough.clone();
         for rewrite in &self.field_rewrites {
-            let [source] = rewrite.source_fields.as_slice() else { return false; };
+            let [source] = rewrite.source_fields.as_slice() else {
+                return false;
+            };
             if !matches!(rewrite.transform.root(), kernel_query::Expr::ProductField { input, field }
                 if **input == kernel_query::Expr::Input && field == source)
-                || !sources.insert(*source) || !targets.insert(rewrite.target_field)
-                || !self.source.schema.field(*source).zip(self.target.schema.field(rewrite.target_field))
-                    .is_some_and(|(a,b)| a.owner == b.owner && a.value == b.value)
-                || self.source.schema.field_rules(*source) != self.target.schema.field_rules(rewrite.target_field)
-            { return false; }
+                || !sources.insert(*source)
+                || !targets.insert(rewrite.target_field)
+                || !self
+                    .source
+                    .schema
+                    .field(*source)
+                    .zip(self.target.schema.field(rewrite.target_field))
+                    .is_some_and(|(a, b)| a.owner == b.owner && a.value == b.value)
+                || self.source.schema.field_rules(*source)
+                    != self.target.schema.field_rules(rewrite.target_field)
+            {
+                return false;
+            }
         }
         self.source.schema.fields().all(|f| sources.contains(&f.id))
             && self.target.schema.fields().all(|f| targets.contains(&f.id))
@@ -2786,7 +3219,10 @@ impl SchemaMigrationTransport {
         &self,
         source: &kernel_model::ModelNonRelationState,
     ) -> Result<kernel_model::ModelNonRelationState, TransportError> {
-        if self.field_rewrites.is_empty() && self.field_passthrough.is_empty() && source.view().fields.is_empty() {
+        if self.field_rewrites.is_empty()
+            && self.field_passthrough.is_empty()
+            && source.view().fields.is_empty()
+        {
             return Ok(source.clone());
         }
         let fields = self.transport_fields_from_view(source.view())?;
@@ -2806,19 +3242,32 @@ impl SchemaMigrationTransport {
             }
         }
         for rewrite in &self.field_rewrites {
-            for actual in self.source.schema.subtype_closure().descendants(rewrite.owner) {
-                let Some(entities) = source_view.carriers.get(&actual) else { continue; };
+            for actual in self
+                .source
+                .schema
+                .subtype_closure()
+                .descendants(rewrite.owner)
+            {
+                let Some(entities) = source_view.carriers.get(&actual) else {
+                    continue;
+                };
                 for entity in entities {
                     // Multiple direct memberships can reach the same inherited
                     // owner. The target coordinate is evaluated exactly once.
-                    if fields.contains_key(&(rewrite.target_field, *entity)) { continue; }
+                    if fields.contains_key(&(rewrite.target_field, *entity)) {
+                        continue;
+                    }
                     let mut inputs = BTreeMap::new();
                     for source_field in &rewrite.source_fields {
-                        let value = source_view.fields.get(&(*source_field, *entity))
+                        let value = source_view
+                            .fields
+                            .get(&(*source_field, *entity))
                             .ok_or(TransportError::MissingMigrationSourceValue(*source_field))?;
                         inputs.insert(*source_field, value.clone());
                     }
-                    let value = rewrite.transform.evaluate(&Value::Product(inputs.into()))
+                    let value = rewrite
+                        .transform
+                        .evaluate(&Value::Product(inputs.into()))
                         .map_err(TransportError::TransformExecution)?;
                     fields.insert((rewrite.target_field, *entity), value);
                 }
@@ -2831,7 +3280,10 @@ impl SchemaMigrationTransport {
         &self,
         source_state: &DatabaseState,
         registry: &SemanticRegistry,
-        placements: &std::collections::BTreeMap<kernel_types::SemanticId,Vec<kernel_types::StableRowHandle>>,
+        placements: &std::collections::BTreeMap<
+            kernel_types::SemanticId,
+            Vec<kernel_types::StableRowHandle>,
+        >,
     ) -> Result<DatabaseState, TransportError> {
         let fields = self.transport_fields_from_view(source_state.non_relation_view())?;
 
@@ -2849,14 +3301,20 @@ impl SchemaMigrationTransport {
                     // but visits the original semantic model, never a native
                     // image payload. A verified B1 placement constrains only
                     // cardinality, not any value, key or result membership.
-                    let mut cold=kernel_query::OccurrenceWork1105::new(usize::MAX).with_native_cold_scan1265();
-                    if let Some(placement)=placements.get(&rewrite.target_relation) {
+                    let mut cold = kernel_query::OccurrenceWork1105::new(usize::MAX)
+                        .with_native_cold_scan1265();
+                    if let Some(placement) = placements.get(&rewrite.target_relation) {
                         cold.begin_native_cold_query1277(placement.len());
                     }
-                    let work=std::cell::RefCell::new(cold);
-                    let result=rewrite.transform.evaluate_with_work1244(&source_state.model,&self.source,registry,&work)
+                    let work = std::cell::RefCell::new(cold);
+                    let result = rewrite
+                        .transform
+                        .evaluate_with_work1244(&source_state.model, &self.source, registry, &work)
                         .map_err(TransportError::RelationTransformExecution)?;
-                    if placements.get(&rewrite.target_relation).is_some_and(|p|p.len()!=result.rows().len()){
+                    if placements
+                        .get(&rewrite.target_relation)
+                        .is_some_and(|p| p.len() != result.rows().len())
+                    {
                         return Err(TransportError::SourceRevisionMismatch);
                     }
                     relations.insert(rewrite.target_relation, result.into_rows());
@@ -2867,11 +3325,14 @@ impl SchemaMigrationTransport {
                     columns,
                 } => {
                     let source_rows = source_state.model.relations.get(source_relation);
-                    let count=source_rows.map_or(0,|rows|rows.len());
-                    let mut target_rows=Vec::new();
-                    target_rows.try_reserve_exact(count).map_err(|_|TransportError::RelationTransformExecution(
-                        kernel_query::RelQueryError::OccurrenceWorkBudgetExceeded1105))?;
-                    for source_row in source_rows.into_iter().flat_map(|rows|rows.iter()) {
+                    let count = source_rows.map_or(0, |rows| rows.len());
+                    let mut target_rows = Vec::new();
+                    target_rows.try_reserve_exact(count).map_err(|_| {
+                        TransportError::RelationTransformExecution(
+                            kernel_query::RelQueryError::OccurrenceWorkBudgetExceeded1105,
+                        )
+                    })?;
+                    for source_row in source_rows.into_iter().flat_map(|rows| rows.iter()) {
                         let mut target_row = Vec::with_capacity(columns.len());
                         for column in columns {
                             let mut input = BTreeMap::new();
@@ -2917,68 +3378,156 @@ impl SchemaMigrationTransport {
         target_id: kernel_types::RevisionId,
         registry: &SemanticRegistry,
     ) -> Result<kernel_revision::Revision, TransportError> {
-        self.transport_revision_with_query_placement1106(source,target_id,registry,&std::collections::BTreeMap::new())
+        self.transport_revision_with_query_placement1106(
+            source,
+            target_id,
+            registry,
+            &std::collections::BTreeMap::new(),
+        )
     }
 
     /// Historical replay of the same Query values with the independently
     /// authenticated native occurrence placement, rather than dense rank IDs.
     pub fn transport_revision_with_query_placement1106(
-        &self,source:&kernel_revision::Revision,target_id:kernel_types::RevisionId,
-        registry:&SemanticRegistry,placements:&std::collections::BTreeMap<kernel_types::SemanticId,Vec<kernel_types::StableRowHandle>>,
-    )->Result<kernel_revision::Revision,TransportError>{
+        &self,
+        source: &kernel_revision::Revision,
+        target_id: kernel_types::RevisionId,
+        registry: &SemanticRegistry,
+        placements: &std::collections::BTreeMap<
+            kernel_types::SemanticId,
+            Vec<kernel_types::StableRowHandle>,
+        >,
+    ) -> Result<kernel_revision::Revision, TransportError> {
         if source.semantic_context() != &self.source {
             return Err(TransportError::SourceRevisionMismatch);
         }
-        let mut state=self.transport_state(source.state(),registry,placements)?;
+        let mut state = self.transport_state(source.state(), registry, placements)?;
         // Total occurrence rewrites preserve coordinates, not the old epoch birth.
         for rewrite in &self.relation_rewrites {
             let (source_relation, target_relation, query) = match rewrite {
-                PreparedMigrationRelationRewrite::Rows { source_relation, target_relation, .. } => (*source_relation, *target_relation, None),
+                PreparedMigrationRelationRewrite::Rows {
+                    source_relation,
+                    target_relation,
+                    ..
+                } => (*source_relation, *target_relation, None),
                 PreparedMigrationRelationRewrite::Query { rewrite, .. } => {
-                    let Some(query) = self.bag_occurrence_query1104(rewrite.target_relation) else { continue; };
-                    (query.source_relation(), rewrite.target_relation, Some(query))
+                    let Some(query) = self.bag_occurrence_query1104(rewrite.target_relation) else {
+                        continue;
+                    };
+                    (
+                        query.source_relation(),
+                        rewrite.target_relation,
+                        Some(query),
+                    )
                 }
             };
-            let Some(rows) = source.state().model.relations.get(&source_relation) else { continue; };
-            if !rows.is_carrier_owned() { continue; }
-            let projected=state.model.relations.remove(&target_relation)
-                .and_then(|rows|rows.into_fresh_materialized_rows1698())
+            let Some(rows) = source.state().model.relations.get(&source_relation) else {
+                continue;
+            };
+            if !rows.is_carrier_owned() {
+                continue;
+            }
+            let projected = state
+                .model
+                .relations
+                .remove(&target_relation)
+                .and_then(|rows| rows.into_fresh_materialized_rows1698())
                 .ok_or(TransportError::SourceRevisionMismatch)?;
-            let mut carriers=Vec::new();
-            carriers.try_reserve_exact(projected.len()).map_err(|_|TransportError::RelationTransformExecution(
-                kernel_query::RelQueryError::OccurrenceWorkBudgetExceeded1105))?;
-            let mut projected=projected.into_iter();
+            let mut carriers = Vec::new();
+            carriers.try_reserve_exact(projected.len()).map_err(|_| {
+                TransportError::RelationTransformExecution(
+                    kernel_query::RelQueryError::OccurrenceWorkBudgetExceeded1105,
+                )
+            })?;
+            let mut projected = projected.into_iter();
             for rank in 0..rows.len() {
-                let old = rows.carrier_at(rank).ok_or(TransportError::SourceRevisionMismatch)?;
+                let old = rows
+                    .carrier_at(rank)
+                    .ok_or(TransportError::SourceRevisionMismatch)?;
                 if let Some(plan) = &query {
-                    let row = old.relation_row().ok_or(TransportError::SourceRevisionMismatch)?;
-                    let Some(expected) = plan.project(row, &self.source, registry)
-                        .map_err(TransportError::RelationTransformExecution)? else { continue; };
-                    let row = projected.next().ok_or(TransportError::SourceRevisionMismatch)?;
-                    if expected != row { return Err(TransportError::SourceRevisionMismatch); }
+                    let row = old
+                        .relation_row()
+                        .ok_or(TransportError::SourceRevisionMismatch)?;
+                    let Some(expected) = plan
+                        .project(row, &self.source, registry)
+                        .map_err(TransportError::RelationTransformExecution)?
+                    else {
+                        continue;
+                    };
+                    let row = projected
+                        .next()
+                        .ok_or(TransportError::SourceRevisionMismatch)?;
+                    if expected != row {
+                        return Err(TransportError::SourceRevisionMismatch);
+                    }
                     carriers.push(Arc::new(kernel_model::Carrier::new_relation_occurrence(
-                        target_relation, Arc::new(row), target_id, old.occurrence(), Arc::from([]))));
+                        target_relation,
+                        Arc::new(row),
+                        target_id,
+                        old.occurrence(),
+                        Arc::from([]),
+                    )));
                 } else {
-                    let row = projected.next().ok_or(TransportError::SourceRevisionMismatch)?;
+                    let row = projected
+                        .next()
+                        .ok_or(TransportError::SourceRevisionMismatch)?;
                     carriers.push(Arc::new(kernel_model::Carrier::new_relation_occurrence(
-                        target_relation, Arc::new(row), target_id, old.occurrence(), Arc::from([]))));
+                        target_relation,
+                        Arc::new(row),
+                        target_id,
+                        old.occurrence(),
+                        Arc::from([]),
+                    )));
                 }
             }
-            if projected.next().is_some() || !state.model.relations.insert_carriers(target_relation, carriers) {
+            if projected.next().is_some()
+                || !state
+                    .model
+                    .relations
+                    .insert_carriers(target_relation, carriers)
+            {
                 return Err(TransportError::SourceRevisionMismatch);
             }
         }
-        for (&relation,handles) in placements{
-            if !matches!(self.relation_slice(relation),Some(MigrationRelationSlice::Query{..}))||self.bag_occurrence_query1104(relation).is_some(){return Err(TransportError::SourceRevisionMismatch);}
-            let rows=state.model.relations.remove(&relation)
-                .and_then(|rows|rows.into_fresh_materialized_rows1698())
+        for (&relation, handles) in placements {
+            if !matches!(
+                self.relation_slice(relation),
+                Some(MigrationRelationSlice::Query { .. })
+            ) || self.bag_occurrence_query1104(relation).is_some()
+            {
+                return Err(TransportError::SourceRevisionMismatch);
+            }
+            let rows = state
+                .model
+                .relations
+                .remove(&relation)
+                .and_then(|rows| rows.into_fresh_materialized_rows1698())
                 .ok_or(TransportError::SourceRevisionMismatch)?;
-            if rows.len()!=handles.len()||handles.iter().any(|h|h.generation!=0){return Err(TransportError::SourceRevisionMismatch);}
-            let mut carriers=Vec::new();
-            carriers.try_reserve_exact(rows.len()).map_err(|_|TransportError::RelationTransformExecution(
-                kernel_query::RelQueryError::OccurrenceWorkBudgetExceeded1105))?;
-            carriers.extend(rows.into_iter().zip(handles.iter().copied()).map(|(row,h)|Arc::new(kernel_model::Carrier::new_relation_occurrence(relation,Arc::new(row),target_id,h,Arc::from([])))));
-            if !state.model.relations.insert_carriers(relation,carriers){return Err(TransportError::SourceRevisionMismatch);}
+            if rows.len() != handles.len() || handles.iter().any(|h| h.generation != 0) {
+                return Err(TransportError::SourceRevisionMismatch);
+            }
+            let mut carriers = Vec::new();
+            carriers.try_reserve_exact(rows.len()).map_err(|_| {
+                TransportError::RelationTransformExecution(
+                    kernel_query::RelQueryError::OccurrenceWorkBudgetExceeded1105,
+                )
+            })?;
+            carriers.extend(
+                rows.into_iter()
+                    .zip(handles.iter().copied())
+                    .map(|(row, h)| {
+                        Arc::new(kernel_model::Carrier::new_relation_occurrence(
+                            relation,
+                            Arc::new(row),
+                            target_id,
+                            h,
+                            Arc::from([]),
+                        ))
+                    }),
+            );
+            if !state.model.relations.insert_carriers(relation, carriers) {
+                return Err(TransportError::SourceRevisionMismatch);
+            }
         }
         kernel_revision::Revision::build(target_id, &self.target, registry, state)
             .map_err(TransportError::InvalidRevision)
@@ -2996,157 +3545,336 @@ impl SchemaMigrationTransport {
 }
 
 #[test]
-fn cont1340_immutable_schema_program_shares_rewrites_but_compares_independent_input(){
-    use kernel_schema::{Schema,SemanticContext,SemanticEnvironment};
-    use kernel_types::{SchemaRevisionId,SemanticEnvId,SemanticId};
-    let context=SemanticContext{
-        schema:Schema::new(SchemaRevisionId::new(9)),
-        environment:SemanticEnvironment::new(SemanticEnvId::new(3)),
+fn cont1340_immutable_schema_program_shares_rewrites_but_compares_independent_input() {
+    use kernel_schema::{Schema, SemanticContext, SemanticEnvironment};
+    use kernel_types::{SchemaRevisionId, SemanticEnvId, SemanticId};
+    let context = SemanticContext {
+        schema: Schema::new(SchemaRevisionId::new(9)),
+        environment: SemanticEnvironment::new(SemanticEnvId::new(3)),
     };
-    let rows=|| (0..4096).map(|id|MigrationRelationRewrite::Rows(MigrationRowRewrite{
-        source_relation:SemanticId::new(id),target_relation:SemanticId::new(id+5000),columns:Vec::new(),
-    })).collect::<Vec<_>>();
-    let original=SchemaMigrationProgram::new(context.clone(),Vec::new(),rows());
-    let clone=original.clone();
-    assert!(std::ptr::eq(original.target(),clone.target()));
-    assert_eq!(original.relation_rewrites().as_ptr(),clone.relation_rewrites().as_ptr());
-    let independent=SchemaMigrationProgram::new(context.clone(),Vec::new(),rows());
-    assert_ne!(original.relation_rewrites().as_ptr(),independent.relation_rewrites().as_ptr());
-    assert_eq!(original,independent);
-    let mut changed=rows();
-    changed[4095]=MigrationRelationRewrite::Rows(MigrationRowRewrite{
-        source_relation:SemanticId::new(24),target_relation:SemanticId::new(4095+5000),columns:Vec::new(),
+    let rows = || {
+        (0..4096)
+            .map(|id| {
+                MigrationRelationRewrite::Rows(MigrationRowRewrite {
+                    source_relation: SemanticId::new(id),
+                    target_relation: SemanticId::new(id + 5000),
+                    columns: Vec::new(),
+                })
+            })
+            .collect::<Vec<_>>()
+    };
+    let original = SchemaMigrationProgram::new(context.clone(), Vec::new(), rows());
+    let clone = original.clone();
+    assert!(std::ptr::eq(original.target(), clone.target()));
+    assert_eq!(
+        original.relation_rewrites().as_ptr(),
+        clone.relation_rewrites().as_ptr()
+    );
+    let independent = SchemaMigrationProgram::new(context.clone(), Vec::new(), rows());
+    assert_ne!(
+        original.relation_rewrites().as_ptr(),
+        independent.relation_rewrites().as_ptr()
+    );
+    assert_eq!(original, independent);
+    let mut changed = rows();
+    changed[4095] = MigrationRelationRewrite::Rows(MigrationRowRewrite {
+        source_relation: SemanticId::new(24),
+        target_relation: SemanticId::new(4095 + 5000),
+        columns: Vec::new(),
     });
-    let mismatch=SchemaMigrationProgram::new(context,Vec::new(),changed);
-    assert_ne!(original,mismatch);
-    println!("CONT1340_PROGRAM_OWNER rewrites=4096 exact_clone_pointer=true independent_value_equality=true last_edit_detected=true PASS");
+    let mismatch = SchemaMigrationProgram::new(context, Vec::new(), changed);
+    assert_ne!(original, mismatch);
+    println!(
+        "CONT1340_PROGRAM_OWNER rewrites=4096 exact_clone_pointer=true independent_value_equality=true last_edit_detected=true PASS"
+    );
 }
 
 #[test]
-fn cont1411_original_incidence_owner_is_exact_and_shared(){
-    use kernel_schema::{Schema,SemanticEnvironment,RelationDef,RelationSemantics,TypeExpr,ScalarType,ObjectDef};
-    use kernel_types::{SemanticId,SchemaRevisionId,SemanticEnvId};
-    use kernel_query::{Expr,ExactQuery};
-    use kernel_semantics::EquivalenceModule;
-    let [kind,relation,old_id,new_id,other,eq_id,eq_payload]=[14110,14111,14112,14113,14114,14115,14116].map(SemanticId::new);
-    let mut registry=SemanticRegistry::default();
-    let mut environment=SemanticEnvironment::new(SemanticEnvId::new(14110));
-    environment.pin_module(eq_id,registry.install_equivalence(EquivalenceModule::HistoricalEntityIdExact(kind)));
-    environment.pin_module(eq_payload,registry.install_equivalence(EquivalenceModule::I64Exact));
-    let mk=|permuted:bool|{
-        let mut schema=Schema::new(SchemaRevisionId::new(14110+u64::from(permuted)));
-        let object_id=if permuted{new_id}else{old_id};
-        let mut columns=vec![TypeExpr::Scalar(ScalarType::HistoricalEntityId(kind)),TypeExpr::Scalar(ScalarType::I64)];
-        let mut equivalences=vec![eq_id,eq_payload];let mut names=vec![object_id,other];
-        if permuted{columns.reverse();equivalences.reverse();names.reverse();}
-        schema.define_relation_with_column_ids(RelationDef{id:relation,columns,
-            semantics:RelationSemantics::Set{column_equivalences:equivalences}},names).unwrap();
-        schema.define_object(ObjectDef{relation,entity_type:kind,identity_column:object_id}).unwrap();
-        SemanticContext{schema,environment:environment.clone()}
+fn cont1411_original_incidence_owner_is_exact_and_shared() {
+    use kernel_query::{ExactQuery, Expr};
+    use kernel_schema::{
+        ObjectDef, RelationDef, RelationSemantics, ScalarType, Schema, SemanticEnvironment,
+        TypeExpr,
     };
-    let (source,target)=(mk(false),mk(true));
-    let rewrite=MigrationRelationRewrite::Rows(MigrationRowRewrite{
-        source_relation:relation,target_relation:relation,
-        columns:[(other,other),(old_id,new_id)].map(|(from,to)|MigrationColumnRewrite{
-            source_columns:vec![from],target_column:to,
-            transform:ExactQuery::new(Expr::ProductField{input:Box::new(Expr::Input),field:from}),
-        }).to_vec(),
+    use kernel_semantics::EquivalenceModule;
+    use kernel_types::{SchemaRevisionId, SemanticEnvId, SemanticId};
+    let [kind, relation, old_id, new_id, other, eq_id, eq_payload] =
+        [14110, 14111, 14112, 14113, 14114, 14115, 14116].map(SemanticId::new);
+    let mut registry = SemanticRegistry::default();
+    let mut environment = SemanticEnvironment::new(SemanticEnvId::new(14110));
+    environment.pin_module(
+        eq_id,
+        registry.install_equivalence(EquivalenceModule::HistoricalEntityIdExact(kind)),
+    );
+    environment.pin_module(
+        eq_payload,
+        registry.install_equivalence(EquivalenceModule::I64Exact),
+    );
+    let mk = |permuted: bool| {
+        let mut schema = Schema::new(SchemaRevisionId::new(14110 + u64::from(permuted)));
+        let object_id = if permuted { new_id } else { old_id };
+        let mut columns = vec![
+            TypeExpr::Scalar(ScalarType::HistoricalEntityId(kind)),
+            TypeExpr::Scalar(ScalarType::I64),
+        ];
+        let mut equivalences = vec![eq_id, eq_payload];
+        let mut names = vec![object_id, other];
+        if permuted {
+            columns.reverse();
+            equivalences.reverse();
+            names.reverse();
+        }
+        schema
+            .define_relation_with_column_ids(
+                RelationDef {
+                    id: relation,
+                    columns,
+                    semantics: RelationSemantics::Set {
+                        column_equivalences: equivalences,
+                    },
+                },
+                names,
+            )
+            .unwrap();
+        schema
+            .define_object(ObjectDef {
+                relation,
+                entity_type: kind,
+                identity_column: object_id,
+            })
+            .unwrap();
+        SemanticContext {
+            schema,
+            environment: environment.clone(),
+        }
+    };
+    let (source, target) = (mk(false), mk(true));
+    let rewrite = MigrationRelationRewrite::Rows(MigrationRowRewrite {
+        source_relation: relation,
+        target_relation: relation,
+        columns: [(other, other), (old_id, new_id)]
+            .map(|(from, to)| MigrationColumnRewrite {
+                source_columns: vec![from],
+                target_column: to,
+                transform: ExactQuery::new(Expr::ProductField {
+                    input: Box::new(Expr::Input),
+                    field: from,
+                }),
+            })
+            .to_vec(),
     });
-    let transport=SchemaMigrationTransport::verify(&source,&target,&registry,vec![],vec![rewrite]).unwrap();
-    let cached=transport.migration_incidence1410.as_ref().unwrap();
-    let direct=transport.form_migration_incidence1410().unwrap().into_owned1410();
-    assert_eq!(cached.as_ref(),&direct);
-    let cloned=transport.clone();
-    assert!(Arc::ptr_eq(cached,cloned.migration_incidence1410.as_ref().unwrap()));
-    for current in [&transport,&cloned]{
-        let proof=current.certify_migration_incidence_i0013().unwrap();
-        assert!(proof.certifies(&source,&target)&&proof.covers(relation)&&!proof.covers(other));
-        assert!(!proof.certifies(&target,&source));
-        let mut wrong=target.clone();
-        wrong.environment.pin_module(eq_payload,registry.install_equivalence(EquivalenceModule::TextExact));
-        assert!(!proof.certifies(&source,&wrong));
+    let transport =
+        SchemaMigrationTransport::verify(&source, &target, &registry, vec![], vec![rewrite])
+            .unwrap();
+    let cached = transport.migration_incidence1410.as_ref().unwrap();
+    let direct = transport
+        .form_migration_incidence1410()
+        .unwrap()
+        .into_owned1410();
+    assert_eq!(cached.as_ref(), &direct);
+    let cloned = transport.clone();
+    assert!(Arc::ptr_eq(
+        cached,
+        cloned.migration_incidence1410.as_ref().unwrap()
+    ));
+    for current in [&transport, &cloned] {
+        let proof = current.certify_migration_incidence_i0013().unwrap();
+        assert!(
+            proof.certifies(&source, &target) && proof.covers(relation) && !proof.covers(other)
+        );
+        assert!(!proof.certifies(&target, &source));
+        let mut wrong = target.clone();
+        wrong.environment.pin_module(
+            eq_payload,
+            registry.install_equivalence(EquivalenceModule::TextExact),
+        );
+        assert!(!proof.certifies(&source, &wrong));
     }
-    assert!(kernel_revision::MigrationIncidenceCorrespondenceI0013::certify(
-        &source,&target,BTreeMap::from([(relation,vec![0,1])])).is_none());
+    assert!(
+        kernel_revision::MigrationIncidenceCorrespondenceI0013::certify(
+            &source,
+            &target,
+            BTreeMap::from([(relation, vec![0, 1])])
+        )
+        .is_none()
+    );
 }
 
 #[test]
 fn cont1511_verified_query_aliases_use_canonical_exact_owners() {
-    use kernel_schema::{Schema,SemanticEnvironment,RelationDef,RelationSemantics,TypeExpr,ScalarType};
-    use kernel_types::{SemanticId,SchemaRevisionId,SemanticEnvId};
-    use kernel_semantics::EquivalenceModule;
-    let [a,b,x,y,z,eq]=[15_110,15_111,15_115,15_116,15_117,15_118].map(SemanticId::new);
-    let mut registry=SemanticRegistry::default();
-    let mut environment=SemanticEnvironment::new(SemanticEnvId::new(15_110));
-    environment.pin_module(eq,registry.install_equivalence(EquivalenceModule::I64Exact));
-    let context=|epoch,ids:&[SemanticId]|{
-        let mut schema=Schema::new(SchemaRevisionId::new(epoch));
-        for &id in ids{
-            schema.define_relation(RelationDef{id,columns:vec![TypeExpr::Scalar(ScalarType::I64)],
-                semantics:RelationSemantics::Bag{column_equivalences:vec![eq]}}).unwrap();
-        }
-        SemanticContext{schema,environment:environment.clone()}
+    use kernel_schema::{
+        RelationDef, RelationSemantics, ScalarType, Schema, SemanticEnvironment, TypeExpr,
     };
-    let source=context(15_110,&[a,b]);let target=context(15_111,&[z,b,y,x]);
-    let union=|l,r|RelExpr::Union{left:Box::new(RelExpr::Scan(l)),right:Box::new(RelExpr::Scan(r))};
-    let expressions=[(z,union(b,a)),(y,union(a,b)),(x,union(a,b))];
-    for reversed in [false,true]{
-        let mut rewrites=expressions.iter().map(|(target,transform)|MigrationRelationRewrite::Query(RelationRewrite{
-            target_relation:*target,transform:transform.clone(),
-        })).collect::<Vec<_>>();
-        if reversed{rewrites.reverse();}
-        let transport=SchemaMigrationProgram::new(target.clone(),vec![],rewrites).verify(&source,&registry).unwrap();
-        let independent=|expr:&RelExpr|expressions.iter().filter(|(_,r)|r==expr).map(|(target,_)|*target).min();
-        for (relation,expr) in &expressions{
-            assert_eq!(transport.query_initial_owner1510(*relation),independent(expr));
-            assert_eq!(transport.query_dependencies1462(*relation),Some(&BTreeSet::from([a,b])));
-            assert_eq!(transport.query_expression1105(*relation),Some(expr));
+    use kernel_semantics::EquivalenceModule;
+    use kernel_types::{SchemaRevisionId, SemanticEnvId, SemanticId};
+    let [a, b, x, y, z, eq] = [15_110, 15_111, 15_115, 15_116, 15_117, 15_118].map(SemanticId::new);
+    let mut registry = SemanticRegistry::default();
+    let mut environment = SemanticEnvironment::new(SemanticEnvId::new(15_110));
+    environment.pin_module(
+        eq,
+        registry.install_equivalence(EquivalenceModule::I64Exact),
+    );
+    let context = |epoch, ids: &[SemanticId]| {
+        let mut schema = Schema::new(SchemaRevisionId::new(epoch));
+        for &id in ids {
+            schema
+                .define_relation(RelationDef {
+                    id,
+                    columns: vec![TypeExpr::Scalar(ScalarType::I64)],
+                    semantics: RelationSemantics::Bag {
+                        column_equivalences: vec![eq],
+                    },
+                })
+                .unwrap();
         }
-        assert_eq!(transport.query_initial_owner1510(b),None);
+        SemanticContext {
+            schema,
+            environment: environment.clone(),
+        }
+    };
+    let source = context(15_110, &[a, b]);
+    let target = context(15_111, &[z, b, y, x]);
+    let union = |l, r| RelExpr::Union {
+        left: Box::new(RelExpr::Scan(l)),
+        right: Box::new(RelExpr::Scan(r)),
+    };
+    let expressions = [(z, union(b, a)), (y, union(a, b)), (x, union(a, b))];
+    for reversed in [false, true] {
+        let mut rewrites = expressions
+            .iter()
+            .map(|(target, transform)| {
+                MigrationRelationRewrite::Query(RelationRewrite {
+                    target_relation: *target,
+                    transform: transform.clone(),
+                })
+            })
+            .collect::<Vec<_>>();
+        if reversed {
+            rewrites.reverse();
+        }
+        let transport = SchemaMigrationProgram::new(target.clone(), vec![], rewrites)
+            .verify(&source, &registry)
+            .unwrap();
+        let independent = |expr: &RelExpr| {
+            expressions
+                .iter()
+                .filter(|(_, r)| r == expr)
+                .map(|(target, _)| *target)
+                .min()
+        };
+        for (relation, expr) in &expressions {
+            assert_eq!(
+                transport.query_initial_owner1510(*relation),
+                independent(expr)
+            );
+            assert_eq!(
+                transport.query_dependencies1462(*relation),
+                Some(&BTreeSet::from([a, b]))
+            );
+            assert_eq!(transport.query_expression1105(*relation), Some(expr));
+        }
+        assert_eq!(transport.query_initial_owner1510(b), None);
     }
-    println!("CONT1511_QUERY_OWNER same_ast_alias=true same_dependency_reversed_union_not_alias=true canonical_semantic_id=true PASS");
+    println!(
+        "CONT1511_QUERY_OWNER same_ast_alias=true same_dependency_reversed_union_not_alias=true canonical_semantic_id=true PASS"
+    );
 }
 
 #[test]
-fn cont1470_indexed_borrowed_transport_matches_original_route_and_plan(){
-    use kernel_schema::{Schema,SemanticEnvironment,RelationDef,RelationSemantics,TypeExpr,ScalarType};
-    use kernel_types::{SemanticId,SchemaRevisionId,SemanticEnvId};
-    use kernel_semantics::EquivalenceModule;
-    let [left,right,linear,compound,other,eq]=[14_701,14_702,14_705,14_703,14_706,14_707].map(SemanticId::new);
-    let mut registry=SemanticRegistry::default();
-    let mut environment=SemanticEnvironment::new(SemanticEnvId::new(14_701));
-    environment.pin_module(eq,registry.install_equivalence(EquivalenceModule::I64Exact));
-    let context=|epoch,ids:&[SemanticId]|{
-        let mut schema=Schema::new(SchemaRevisionId::new(epoch));
-        for &id in ids{
-            schema.define_relation(RelationDef{id,columns:vec![TypeExpr::Scalar(ScalarType::I64)],
-                semantics:RelationSemantics::Bag{column_equivalences:vec![eq]}}).unwrap();
-        }
-        SemanticContext{schema,environment:environment.clone()}
+fn cont1470_indexed_borrowed_transport_matches_original_route_and_plan() {
+    use kernel_schema::{
+        RelationDef, RelationSemantics, ScalarType, Schema, SemanticEnvironment, TypeExpr,
     };
-    let source=context(14_701,&[left,right]);
-    let target=context(14_702,&[linear,right,compound]);
-    let expressions=[
-        (linear,RelExpr::Scan(left)),
-        (compound,RelExpr::Union{left:Box::new(RelExpr::Scan(left)),right:Box::new(RelExpr::Scan(right))}),
+    use kernel_semantics::EquivalenceModule;
+    use kernel_types::{SchemaRevisionId, SemanticEnvId, SemanticId};
+    let [left, right, linear, compound, other, eq] =
+        [14_701, 14_702, 14_705, 14_703, 14_706, 14_707].map(SemanticId::new);
+    let mut registry = SemanticRegistry::default();
+    let mut environment = SemanticEnvironment::new(SemanticEnvId::new(14_701));
+    environment.pin_module(
+        eq,
+        registry.install_equivalence(EquivalenceModule::I64Exact),
+    );
+    let context = |epoch, ids: &[SemanticId]| {
+        let mut schema = Schema::new(SchemaRevisionId::new(epoch));
+        for &id in ids {
+            schema
+                .define_relation(RelationDef {
+                    id,
+                    columns: vec![TypeExpr::Scalar(ScalarType::I64)],
+                    semantics: RelationSemantics::Bag {
+                        column_equivalences: vec![eq],
+                    },
+                })
+                .unwrap();
+        }
+        SemanticContext {
+            schema,
+            environment: environment.clone(),
+        }
+    };
+    let source = context(14_701, &[left, right]);
+    let target = context(14_702, &[linear, right, compound]);
+    let expressions = [
+        (linear, RelExpr::Scan(left)),
+        (
+            compound,
+            RelExpr::Union {
+                left: Box::new(RelExpr::Scan(left)),
+                right: Box::new(RelExpr::Scan(right)),
+            },
+        ),
     ];
-    let rewrites=expressions.iter().map(|(target,transform)|MigrationRelationRewrite::Query(RelationRewrite {
-        target_relation:*target,transform:transform.clone(),
-    })).collect();
-    let transport=SchemaMigrationProgram::new(target,vec![],rewrites).verify(&source,&registry).unwrap();
-    for (id,expr) in expressions{
-        let borrowed=transport.relation_slice_ref1462(id).unwrap();
-        let wanted=expr.scan_relations();
-        assert_eq!(borrowed.dependencies().collect::<BTreeSet<_>>(),wanted);
-        assert!(std::ptr::eq(transport.query_dependencies1462(id).unwrap(),
-            match borrowed{MigrationRelationSliceRef1462::Query{source_relations,..}=>source_relations,_=>panic!("query")}));
-        assert_eq!(transport.query_expression1105(id),Some(&expr));
-        let old=kernel_query::LinearIslandNormalForm::compile_bag_occurrence1104(&expr,&source);
-        let got=transport.bag_occurrence_query1104(id);
-        assert_eq!(got.as_ref().map(|p|(p.source_relation,p.program.as_ref())),old.as_ref().map(|(id,plan)|(*id,plan)));
-        if let Some(got)=got{assert!(Arc::ptr_eq(&got.program,&transport.bag_occurrence_query1104(id).unwrap().program));}
+    let rewrites = expressions
+        .iter()
+        .map(|(target, transform)| {
+            MigrationRelationRewrite::Query(RelationRewrite {
+                target_relation: *target,
+                transform: transform.clone(),
+            })
+        })
+        .collect();
+    let transport = SchemaMigrationProgram::new(target, vec![], rewrites)
+        .verify(&source, &registry)
+        .unwrap();
+    for (id, expr) in expressions {
+        let borrowed = transport.relation_slice_ref1462(id).unwrap();
+        let wanted = expr.scan_relations();
+        assert_eq!(borrowed.dependencies().collect::<BTreeSet<_>>(), wanted);
+        assert!(std::ptr::eq(
+            transport.query_dependencies1462(id).unwrap(),
+            match borrowed {
+                MigrationRelationSliceRef1462::Query {
+                    source_relations, ..
+                } => source_relations,
+                _ => panic!("query"),
+            }
+        ));
+        assert_eq!(transport.query_expression1105(id), Some(&expr));
+        let old = kernel_query::LinearIslandNormalForm::compile_bag_occurrence1104(&expr, &source);
+        let got = transport.bag_occurrence_query1104(id);
+        assert_eq!(
+            got.as_ref()
+                .map(|p| (p.source_relation, p.program.as_ref())),
+            old.as_ref().map(|(id, plan)| (*id, plan))
+        );
+        if let Some(got) = got {
+            assert!(Arc::ptr_eq(
+                &got.program,
+                &transport.bag_occurrence_query1104(id).unwrap().program
+            ));
+        }
     }
-    assert_eq!(transport.relation_slice_ref1462(right).unwrap().dependencies().collect::<Vec<_>>(),vec![right]);
+    assert_eq!(
+        transport
+            .relation_slice_ref1462(right)
+            .unwrap()
+            .dependencies()
+            .collect::<Vec<_>>(),
+        vec![right]
+    );
     assert!(transport.relation_slice_ref1462(other).is_none());
-    println!("CONT1470_INDEXED_TRANSPORT borrowed_original_dependencies=true exact_linear_plan=true same_compiled_owner=true missing_refused=true PASS");
+    println!(
+        "CONT1470_INDEXED_TRANSPORT borrowed_original_dependencies=true exact_linear_plan=true same_compiled_owner=true missing_refused=true PASS"
+    );
 }

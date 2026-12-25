@@ -106,7 +106,10 @@ impl SourceCarrierLineage714 {
                         rows.remove(&new.occurrence())?;
                     }
                     CarrierMutation::Delete { source, old } => {
-                        if rows.insert(source.occurrence, old.relation_row()?.clone()).is_some() {
+                        if rows
+                            .insert(source.occurrence, old.relation_row()?.clone())
+                            .is_some()
+                        {
                             return None;
                         }
                     }
@@ -127,12 +130,15 @@ impl SourceCarrierLineage714 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Arc;
     use crate::{RelExpr, RelationBaseWitness, SourceGammaSupportImage662};
     use kernel_model::Carrier;
-    use kernel_schema::{RelationDef, RelationSemantics, ScalarType, Schema, SemanticContext, SemanticEnvironment, TypeExpr};
+    use kernel_schema::{
+        RelationDef, RelationSemantics, ScalarType, Schema, SemanticContext, SemanticEnvironment,
+        TypeExpr,
+    };
     use kernel_semantics::{EquivalenceModule, SemanticRegistry, SourceOccurrenceHandle};
     use kernel_types::{SchemaRevisionId, SemanticEnvId};
+    use std::sync::Arc;
 
     #[test]
     fn cont714_reverse_lineage_preserves_raw_collisions_and_rejects_aba_missing_edges() {
@@ -143,73 +149,168 @@ mod tests {
         let mut environment = SemanticEnvironment::new(SemanticEnvId::new(714));
         environment.pin_module(eq, digest);
         let mut schema = Schema::new(SchemaRevisionId::new(714));
-        schema.define_relation(RelationDef { id: relation,
-            columns: vec![TypeExpr::Scalar(ScalarType::Text)],
-            semantics: RelationSemantics::Bag { column_equivalences: vec![eq] },
-        }).unwrap();
-        let context = SemanticContext { schema, environment };
+        schema
+            .define_relation(RelationDef {
+                id: relation,
+                columns: vec![TypeExpr::Scalar(ScalarType::Text)],
+                semantics: RelationSemantics::Bag {
+                    column_equivalences: vec![eq],
+                },
+            })
+            .unwrap();
+        let context = SemanticContext {
+            schema,
+            environment,
+        };
         let r0 = RevisionId::new(7140);
         let r1 = RevisionId::new(7141);
         let r2 = RevisionId::new(7142);
-        let old_handle = StableRowHandle { slot: 1, generation: 1 };
-        let new_handle = StableRowHandle { slot: 1, generation: 2 };
+        let old_handle = StableRowHandle {
+            slot: 1,
+            generation: 1,
+        };
+        let new_handle = StableRowHandle {
+            slot: 1,
+            generation: 2,
+        };
         let alpha = vec![Value::Text("AlPhA".into())];
         let lower = vec![Value::Text("alpha".into())];
-        let newest = RelationBaseWitness::build_with_occurrence_handles(r2, relation,
-            &[lower.clone()], &[new_handle], RelExpr::Scan(relation).typecheck(&context, &registry).unwrap(),
-            &context, &registry).unwrap();
+        let newest = RelationBaseWitness::build_with_occurrence_handles(
+            r2,
+            relation,
+            &[lower.clone()],
+            &[new_handle],
+            RelExpr::Scan(relation)
+                .typecheck(&context, &registry)
+                .unwrap(),
+            &context,
+            &registry,
+        )
+        .unwrap();
         let image = SourceGammaSupportImage662::issue(&newest.support_witness()).unwrap();
-        let head = SourceOccurrenceValueWitness713::bind_source(&image, &[new_handle],
-            &context, &registry, |h| (h == new_handle).then(|| lower.clone())).unwrap();
-        let old = Arc::new(Carrier::new_relation_occurrence(relation,
-            Arc::new(alpha.clone()), r0, old_handle, Arc::from([])));
-        let new = Arc::new(Carrier::new_relation_occurrence(relation,
-            Arc::new(lower.clone()), r2, new_handle, Arc::from([])));
-        let delete = CarrierCommitEffect::new(r0, r1,
-            vec![CarrierMutation::Delete { source: SourceOccurrenceHandle::new(r0,
-                CarrierOwner::Relation(relation), old_handle), old: old.clone() }]);
-        let create = CarrierCommitEffect::new(r1, r2,
-            vec![CarrierMutation::Create { new: new.clone() }]);
+        let head = SourceOccurrenceValueWitness713::bind_source(
+            &image,
+            &[new_handle],
+            &context,
+            &registry,
+            |h| (h == new_handle).then(|| lower.clone()),
+        )
+        .unwrap();
+        let old = Arc::new(Carrier::new_relation_occurrence(
+            relation,
+            Arc::new(alpha.clone()),
+            r0,
+            old_handle,
+            Arc::from([]),
+        ));
+        let new = Arc::new(Carrier::new_relation_occurrence(
+            relation,
+            Arc::new(lower.clone()),
+            r2,
+            new_handle,
+            Arc::from([]),
+        ));
+        let delete = CarrierCommitEffect::new(
+            r0,
+            r1,
+            vec![CarrierMutation::Delete {
+                source: SourceOccurrenceHandle::new(
+                    r0,
+                    CarrierOwner::Relation(relation),
+                    old_handle,
+                ),
+                old: old.clone(),
+            }],
+        );
+        let create =
+            CarrierCommitEffect::new(r1, r2, vec![CarrierMutation::Create { new: new.clone() }]);
         let history = SourceCarrierLineage714::reverse_from_committed_chain(
-            &head, r0, &[create.clone(), delete.clone()]).unwrap();
+            &head,
+            r0,
+            &[create.clone(), delete.clone()],
+        )
+        .unwrap();
         assert_eq!(history.states()[&r0][&old_handle], alpha);
         assert_eq!(history.states()[&r1].len(), 0);
         assert_eq!(history.states()[&r2][&new_handle], lower);
-        assert!(SourceCarrierLineage714::reverse_from_committed_chain(&head, r0,
-            &[create.clone()]).is_none());
-        assert!(SourceCarrierLineage714::reverse_from_committed_chain(&head, r0,
-            &[delete.clone(), create.clone()]).is_none());
-        let forged = CarrierCommitEffect::new(r0, r1,
-            vec![CarrierMutation::Delete { source: SourceOccurrenceHandle::new(r0,
-                CarrierOwner::Relation(relation), new_handle), old }]);
-        assert!(SourceCarrierLineage714::reverse_from_committed_chain(&head, r0,
-            &[create, forged]).is_none());
-        let prior_same_handle = Arc::new(Carrier::new_relation_occurrence(relation,
-            Arc::new(alpha.clone()), r0, new_handle, Arc::from([])));
+        assert!(
+            SourceCarrierLineage714::reverse_from_committed_chain(&head, r0, &[create.clone()])
+                .is_none()
+        );
+        assert!(
+            SourceCarrierLineage714::reverse_from_committed_chain(
+                &head,
+                r0,
+                &[delete.clone(), create.clone()]
+            )
+            .is_none()
+        );
+        let forged = CarrierCommitEffect::new(
+            r0,
+            r1,
+            vec![CarrierMutation::Delete {
+                source: SourceOccurrenceHandle::new(
+                    r0,
+                    CarrierOwner::Relation(relation),
+                    new_handle,
+                ),
+                old,
+            }],
+        );
+        assert!(
+            SourceCarrierLineage714::reverse_from_committed_chain(&head, r0, &[create, forged])
+                .is_none()
+        );
+        let prior_same_handle = Arc::new(Carrier::new_relation_occurrence(
+            relation,
+            Arc::new(alpha.clone()),
+            r0,
+            new_handle,
+            Arc::from([]),
+        ));
         let update = CarrierMutation::Update {
             source: SourceOccurrenceHandle::new(r0, CarrierOwner::Relation(relation), new_handle),
-            old: prior_same_handle.clone(), new: new.clone(),
+            old: prior_same_handle.clone(),
+            new: new.clone(),
         };
         let update_effect = CarrierCommitEffect::new(r0, r2, vec![update.clone()]);
-        let updated = SourceCarrierLineage714::reverse_from_committed_chain(
-            &head, r0, &[update_effect]).unwrap();
+        let updated =
+            SourceCarrierLineage714::reverse_from_committed_chain(&head, r0, &[update_effect])
+                .unwrap();
         assert_eq!(updated.states()[&r0][&new_handle], alpha);
         let duplicate = CarrierCommitEffect::new(r0, r2, vec![update.clone(), update]);
-        assert!(SourceCarrierLineage714::reverse_from_committed_chain(
-            &head, r0, &[duplicate]).is_none());
-        let no_relation_change = CarrierCommitEffect::new(r0, r2,
-            Vec::<CarrierMutation>::new());
-        let same = SourceCarrierLineage714::reverse_from_committed_chain(
-            &head, r0, &[no_relation_change]).unwrap();
+        assert!(
+            SourceCarrierLineage714::reverse_from_committed_chain(&head, r0, &[duplicate])
+                .is_none()
+        );
+        let no_relation_change = CarrierCommitEffect::new(r0, r2, Vec::<CarrierMutation>::new());
+        let same =
+            SourceCarrierLineage714::reverse_from_committed_chain(&head, r0, &[no_relation_change])
+                .unwrap();
         assert_eq!(same.states()[&r0], same.states()[&r2]);
-        let wrong_new = Arc::new(Carrier::new_relation_occurrence(relation,
-            Arc::new(vec![Value::Text("ALPHA!".into())]), r2, new_handle, Arc::from([])));
-        let forged_value = CarrierCommitEffect::new(r0, r2,
+        let wrong_new = Arc::new(Carrier::new_relation_occurrence(
+            relation,
+            Arc::new(vec![Value::Text("ALPHA!".into())]),
+            r2,
+            new_handle,
+            Arc::from([]),
+        ));
+        let forged_value = CarrierCommitEffect::new(
+            r0,
+            r2,
             vec![CarrierMutation::Update {
-                source: SourceOccurrenceHandle::new(r0, CarrierOwner::Relation(relation), new_handle),
-                old: prior_same_handle, new: wrong_new,
-            }]);
-        assert!(SourceCarrierLineage714::reverse_from_committed_chain(
-            &head, r0, &[forged_value]).is_none());
+                source: SourceOccurrenceHandle::new(
+                    r0,
+                    CarrierOwner::Relation(relation),
+                    new_handle,
+                ),
+                old: prior_same_handle,
+                new: wrong_new,
+            }],
+        );
+        assert!(
+            SourceCarrierLineage714::reverse_from_committed_chain(&head, r0, &[forged_value])
+                .is_none()
+        );
     }
 }

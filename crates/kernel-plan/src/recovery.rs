@@ -46,7 +46,14 @@ pub fn replay_durable_revisions_until(
     registry: &kernel_semantics::SemanticRegistry,
     target_revision: RevisionId,
 ) -> Result<kernel_revision::Revision, RuntimeRecoveryError> {
-    replay_durable_revisions_to(base_revision, scan, registry, Some(target_revision), None, &mut |_| Ok(()))
+    replay_durable_revisions_to(
+        base_revision,
+        scan,
+        registry,
+        Some(target_revision),
+        None,
+        &mut |_| Ok(()),
+    )
 }
 
 /// Replays one authenticated source chain and returns its terminal revision,
@@ -58,7 +65,14 @@ pub(crate) fn replay_durable_revisions_until_observed696(
     terminal_revision: RevisionId,
     mut observe: impl FnMut(&kernel_revision::Revision) -> Result<(), RuntimeRecoveryError>,
 ) -> Result<kernel_revision::Revision, RuntimeRecoveryError> {
-    replay_durable_revisions_to(base_revision, scan, registry, Some(terminal_revision), None, &mut observe)
+    replay_durable_revisions_to(
+        base_revision,
+        scan,
+        registry,
+        Some(terminal_revision),
+        None,
+        &mut observe,
+    )
 }
 
 /// Replays one causal WAL stream and exposes only source-authenticated revisions.
@@ -70,8 +84,15 @@ pub(crate) fn replay_durable_revisions_observed683(
     terminal_revision: RevisionId,
     mut observe: impl FnMut(&kernel_revision::Revision) -> Result<(), RuntimeRecoveryError>,
 ) -> Result<(), RuntimeRecoveryError> {
-    replay_durable_revisions_to(base_revision, scan, registry, Some(terminal_revision), None, &mut observe)
-        .map(|_| ())
+    replay_durable_revisions_to(
+        base_revision,
+        scan,
+        registry,
+        Some(terminal_revision),
+        None,
+        &mut observe,
+    )
+    .map(|_| ())
 }
 
 /// Archive replay carries the admitted B1 allocation frontier from its exact
@@ -82,26 +103,42 @@ pub(crate) fn replay_archived_revisions1109(
     mut observe: impl FnMut(&kernel_revision::Revision) -> Result<(), RuntimeRecoveryError>,
 ) -> Result<kernel_revision::Revision, RuntimeRecoveryError> {
     let baseline = material.exact_physical_checkpoint721();
-    replay_durable_revisions_to(material.checkpoint(), material.recovery_scan(),
-        material.semantic_registry(), Some(terminal), baseline.as_ref().map(|image| image.relations.as_slice()),
-        &mut observe)
+    replay_durable_revisions_to(
+        material.checkpoint(),
+        material.recovery_scan(),
+        material.semantic_registry(),
+        Some(terminal),
+        baseline.as_ref().map(|image| image.relations.as_slice()),
+        &mut observe,
+    )
 }
 
 fn seed_replay_witnesses1109(
     revision: &mut kernel_revision::Revision,
     images: &[kernel_durability::DurablePhysicalRelationImage],
     registry: &kernel_semantics::SemanticRegistry,
-) -> Result<kernel_persistent::PersistentOrdMap<SemanticId, RelationBaseWitness>, RuntimeRecoveryError> {
+) -> Result<
+    kernel_persistent::PersistentOrdMap<SemanticId, RelationBaseWitness>,
+    RuntimeRecoveryError,
+> {
     let mut witnesses = RuntimeRevisionBundle::relation_base_witnesses(revision, registry)?;
     for relation in images {
-        let witness = witnesses.get(&relation.relation).cloned()
+        let witness = witnesses
+            .get(&relation.relation)
+            .cloned()
             .ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
         let frontier = usize::try_from(relation.next_occurrence_slot)
             .map_err(|_| RuntimeRecoveryError::BaseRevisionMismatch)?;
-        witnesses.insert(relation.relation, witness.restore_checkpoint_frontier1048(frontier)
-            .map_err(PhysicalExecutionError::from)?);
+        witnesses.insert(
+            relation.relation,
+            witness
+                .restore_checkpoint_frontier1048(frontier)
+                .map_err(PhysicalExecutionError::from)?,
+        );
     }
-    for (_, witness) in &witnesses { revision.bind_relation_carrier_authority(witness)?; }
+    for (_, witness) in &witnesses {
+        revision.bind_relation_carrier_authority(witness)?;
+    }
     Ok(witnesses)
 }
 
@@ -146,16 +183,24 @@ fn replay_native_carrier_mixed841(
     model_delta: Option<&kernel_durability::DurableModelDelta>,
     registry: &kernel_semantics::SemanticRegistry,
     physical: Option<&crate::DirectRelationSetRoot>,
-    mut retained: Option<&mut Option<kernel_persistent::PersistentOrdMap<SemanticId, RelationBaseWitness>>>,
+    mut retained: Option<
+        &mut Option<kernel_persistent::PersistentOrdMap<SemanticId, RelationBaseWitness>>,
+    >,
 ) -> Result<kernel_revision::Revision, RuntimeRecoveryError> {
-    if source.id() != effect.source_revision() || target != effect.target_revision()
+    if source.id() != effect.source_revision()
+        || target != effect.target_revision()
         || physical.is_some_and(|root| root.revision() != source.id())
     {
         return Err(RuntimeRecoveryError::BaseRevisionMismatch);
     }
     type Patch = (
         Vec<(kernel_types::StableRowHandle, kernel_query::Row)>,
-        Vec<(kernel_types::StableRowHandle, kernel_query::Row, kernel_query::Row, Arc<kernel_model::Carrier>)>,
+        Vec<(
+            kernel_types::StableRowHandle,
+            kernel_query::Row,
+            kernel_query::Row,
+            Arc<kernel_model::Carrier>,
+        )>,
         Vec<Arc<kernel_model::Carrier>>,
     );
     let mut patches = BTreeMap::<SemanticId, Patch>::new();
@@ -169,22 +214,33 @@ fn replay_native_carrier_mixed841(
                     patches.entry(relation).or_default().2.push(Arc::clone(new));
                 }
             }
-            kernel_semantics::CarrierMutation::Delete { source: handle, old } => {
+            kernel_semantics::CarrierMutation::Delete {
+                source: handle,
+                old,
+            } => {
                 if let kernel_model::CarrierOwner::Relation(relation) = handle.owner {
-                    if handle.revision != source.id() || old.owner() != handle.owner
+                    if handle.revision != source.id()
+                        || old.owner() != handle.owner
                         || old.occurrence() != handle.occurrence
                     {
                         return Err(RuntimeRecoveryError::BaseRevisionMismatch);
                     }
                     patches.entry(relation).or_default().0.push((
                         handle.occurrence,
-                        old.relation_row().cloned().ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?,
+                        old.relation_row()
+                            .cloned()
+                            .ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?,
                     ));
                 }
             }
-            kernel_semantics::CarrierMutation::Update { source: handle, old, new } => {
+            kernel_semantics::CarrierMutation::Update {
+                source: handle,
+                old,
+                new,
+            } => {
                 if let kernel_model::CarrierOwner::Relation(relation) = handle.owner {
-                    if handle.revision != source.id() || old.owner() != handle.owner
+                    if handle.revision != source.id()
+                        || old.owner() != handle.owner
                         || new.owner() != handle.owner
                         || new.source_revision() != target
                         || old.occurrence() != handle.occurrence
@@ -194,8 +250,12 @@ fn replay_native_carrier_mixed841(
                     }
                     patches.entry(relation).or_default().1.push((
                         handle.occurrence,
-                        old.relation_row().cloned().ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?,
-                        new.relation_row().cloned().ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?,
+                        old.relation_row()
+                            .cloned()
+                            .ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?,
+                        new.relation_row()
+                            .cloned()
+                            .ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?,
                         Arc::clone(new),
                     ));
                 }
@@ -214,28 +274,52 @@ fn replay_native_carrier_mixed841(
     let mut next_witnesses = source_witnesses.clone();
     for (relation, (mut removed, mut updated, created)) in patches {
         let witness = if let Some(physical) = physical {
-            physical.pin_relation_epoch307(relation)?.admitted_b1_source330()?
+            physical
+                .pin_relation_epoch307(relation)?
+                .admitted_b1_source330()?
         } else {
-            source_witnesses.as_ref().and_then(|w| w.get(&relation))
-                .cloned().ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?
+            source_witnesses
+                .as_ref()
+                .and_then(|w| w.get(&relation))
+                .cloned()
+                .ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?
         };
-        let source_rows = state.model.relations.get_shared(&relation)
+        let source_rows = state
+            .model
+            .relations
+            .get_shared(&relation)
             .ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
         if !source_rows.is_carrier_owned() || source_rows.len() != witness.occurrence_count() {
             return Err(RuntimeRecoveryError::BaseRevisionMismatch);
         }
         removed.sort_unstable_by_key(|(handle, _)| *handle);
         updated.sort_unstable_by_key(|(handle, _, _, _)| *handle);
-        let updated_edits = updated.iter().map(|(handle, old, new, _)|
-            (*handle, old.clone(), new.clone())).collect::<Vec<_>>();
-        let created_rows = created.iter().map(|new|
-            new.relation_row().cloned().ok_or(RuntimeRecoveryError::BaseRevisionMismatch)
-        ).collect::<Result<Vec<_>,_>>()?;
-        let issued = witness.advance_exact_source_mixed652(
-            target, &removed, &updated_edits, &created_rows, registry,
-        ).map_err(PhysicalExecutionError::from)?;
-        if issued.created_handles() != created.iter().map(|new| new.occurrence())
-            .collect::<Vec<_>>()
+        let updated_edits = updated
+            .iter()
+            .map(|(handle, old, new, _)| (*handle, old.clone(), new.clone()))
+            .collect::<Vec<_>>();
+        let created_rows = created
+            .iter()
+            .map(|new| {
+                new.relation_row()
+                    .cloned()
+                    .ok_or(RuntimeRecoveryError::BaseRevisionMismatch)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let issued = witness
+            .advance_exact_source_mixed652(
+                target,
+                &removed,
+                &updated_edits,
+                &created_rows,
+                registry,
+            )
+            .map_err(PhysicalExecutionError::from)?;
+        if issued.created_handles()
+            != created
+                .iter()
+                .map(|new| new.occurrence())
+                .collect::<Vec<_>>()
         {
             return Err(RuntimeRecoveryError::BaseRevisionMismatch);
         }
@@ -245,17 +329,27 @@ fn replay_native_carrier_mixed841(
         let mut removed_positions = Vec::with_capacity(removed.len());
         let mut updated_positions = Vec::with_capacity(updated.len());
         for (handle, expected) in &removed {
-            let position = source_rows.carrier_rank_in_order(*handle)
+            let position = source_rows
+                .carrier_rank_in_order(*handle)
                 .ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
-            if source_rows.carrier_at(position).and_then(|carrier| carrier.relation_row()) != Some(expected) {
+            if source_rows
+                .carrier_at(position)
+                .and_then(|carrier| carrier.relation_row())
+                != Some(expected)
+            {
                 return Err(RuntimeRecoveryError::BaseRevisionMismatch);
             }
             removed_positions.push(position);
         }
         for (handle, expected, _, new) in &updated {
-            let position = source_rows.carrier_rank_in_order(*handle)
+            let position = source_rows
+                .carrier_rank_in_order(*handle)
                 .ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
-            if source_rows.carrier_at(position).and_then(|carrier| carrier.relation_row()) != Some(expected) {
+            if source_rows
+                .carrier_at(position)
+                .and_then(|carrier| carrier.relation_row())
+                != Some(expected)
+            {
                 return Err(RuntimeRecoveryError::BaseRevisionMismatch);
             }
             updated_positions.push((position, Arc::clone(new)));
@@ -263,9 +357,14 @@ fn replay_native_carrier_mixed841(
         removed_positions.sort_unstable();
         updated_positions.sort_unstable_by_key(|(position, _)| *position);
         if removed_positions.windows(2).any(|pair| pair[0] == pair[1])
-            || updated_positions.windows(2).any(|pair| pair[0].0 == pair[1].0)
+            || updated_positions
+                .windows(2)
+                .any(|pair| pair[0].0 == pair[1].0)
             || !state.model.relations.patch_carriers_native(
-                relation, &removed_positions, &updated_positions, created,
+                relation,
+                &removed_positions,
+                &updated_positions,
+                created,
             )
         {
             return Err(RuntimeRecoveryError::BaseRevisionMismatch);
@@ -274,13 +373,18 @@ fn replay_native_carrier_mixed841(
     if let Some(delta) = model_delta {
         delta.apply_to_nonrelation(state.non_relation_mut());
     }
-    let revision = kernel_revision::Revision::build(target, source.semantic_context(), registry, state)?
-        .canonicalize_nonreferencing_recovery_frames();
+    let revision =
+        kernel_revision::Revision::build(target, source.semantic_context(), registry, state)?
+            .canonicalize_nonreferencing_recovery_frames();
     if let (Some(slot), Some(next)) = (retained.take(), next_witnesses) {
         let mut admitted = kernel_persistent::PersistentOrdMap::default();
         for (relation, witness) in &next {
-            admitted.insert(*relation, witness.admitted_source_epoch(target, revision.semantic_context())
-                .map_err(PhysicalExecutionError::from)?);
+            admitted.insert(
+                *relation,
+                witness
+                    .admitted_source_epoch(target, revision.semantic_context())
+                    .map_err(PhysicalExecutionError::from)?,
+            );
         }
         *slot = Some(admitted);
     }
@@ -308,18 +412,27 @@ fn replay_carrier_delta_incremental(
     {
         return None;
     }
-    if carrier_effect.mutations().iter().any(|mutation| matches!(
-        mutation,
-        kernel_semantics::CarrierMutation::Update { source, new, .. }
-            if new.occurrence() == source.occurrence
-    )) {
+    if carrier_effect.mutations().iter().any(|mutation| {
+        matches!(
+            mutation,
+            kernel_semantics::CarrierMutation::Update { source, new, .. }
+                if new.occurrence() == source.occurrence
+        )
+    }) {
         let physical = match &source_authority {
             CarrierReplaySource::Direct(root) => Some(*root),
             CarrierReplaySource::Retained(_) => None,
         };
         let issued = replay_native_carrier_mixed841(
-            source, target_revision, carrier_effect, model_delta, registry, physical, None,
-        ).ok()?;
+            source,
+            target_revision,
+            carrier_effect,
+            model_delta,
+            registry,
+            physical,
+            None,
+        )
+        .ok()?;
         if let CarrierReplaySource::Retained(retained) = source_authority {
             *retained = None;
         }
@@ -521,8 +634,12 @@ fn replay_carrier_delta_incremental(
             } => column_equivalences,
         };
         for (handle, expected) in &removed {
-            let position=rows.carrier_rank_in_order(*handle)?;
-            if advance.removed_positions().binary_search(&position).is_err() {
+            let position = rows.carrier_rank_in_order(*handle)?;
+            if advance
+                .removed_positions()
+                .binary_search(&position)
+                .is_err()
+            {
                 return None;
             }
             let actual = rows.carrier_at(position)?;
@@ -747,16 +864,32 @@ fn replay_carrier_framed_change(
 ) -> Result<kernel_revision::Revision, RuntimeRecoveryError> {
     // An explicitly ordered or sparse-frontier epoch must replay exact source
     // identities. Value FIFO is not an identity proof for arbitrary deletes.
-    if retained.as_ref().is_some_and(|witnesses| witnesses.values().any(|witness|
-        witness.has_explicit_occurrence_order1106()
-        || witness.next_occurrence_slot().checked_sub(1).is_some_and(|slot|
-            !witness.contains_occurrence_handle1056(kernel_types::StableRowHandle { slot, generation: 0 }))))
-        || carrier_effect.mutations().iter().any(|mutation| matches!(mutation,
+    if retained.as_ref().is_some_and(|witnesses| {
+        witnesses.values().any(|witness| {
+            witness.has_explicit_occurrence_order1106()
+                || witness
+                    .next_occurrence_slot()
+                    .checked_sub(1)
+                    .is_some_and(|slot| {
+                        !witness.contains_occurrence_handle1056(kernel_types::StableRowHandle {
+                            slot,
+                            generation: 0,
+                        })
+                    })
+        })
+    }) || carrier_effect.mutations().iter().any(|mutation| {
+        matches!(mutation,
             kernel_semantics::CarrierMutation::Update { source, new, .. }
-                if new.occurrence() == source.occurrence))
-    {
+                if new.occurrence() == source.occurrence)
+    }) {
         return replay_native_carrier_mixed841(
-            source, target_revision, carrier_effect, model_delta, registry, None, Some(retained),
+            source,
+            target_revision,
+            carrier_effect,
+            model_delta,
+            registry,
+            None,
+            Some(retained),
         );
     }
     if let Some(revision) = replay_carrier_delta_incremental(
@@ -771,13 +904,21 @@ fn replay_carrier_framed_change(
         return Ok(revision);
     }
     *retained = None;
-    if carrier_effect.mutations().iter().any(|mutation| matches!(
-        mutation,
-        kernel_semantics::CarrierMutation::Update { source, new, .. }
-            if new.occurrence() == source.occurrence
-    )) {
+    if carrier_effect.mutations().iter().any(|mutation| {
+        matches!(
+            mutation,
+            kernel_semantics::CarrierMutation::Update { source, new, .. }
+                if new.occurrence() == source.occurrence
+        )
+    }) {
         return replay_native_carrier_mixed841(
-            source, target_revision, carrier_effect, model_delta, registry, None, Some(retained),
+            source,
+            target_revision,
+            carrier_effect,
+            model_delta,
+            registry,
+            None,
+            Some(retained),
         );
     }
     if carrier_effect.source_revision() != source.id()
@@ -942,8 +1083,9 @@ fn replay_durable_revisions_to(
         return Err(RuntimeRecoveryError::BaseRevisionMismatch);
     }
     let mut current = base_revision.clone();
-    let mut retained_carrier_witnesses = checkpoint_images.map(|images|
-        seed_replay_witnesses1109(&mut current, images, registry)).transpose()?;
+    let mut retained_carrier_witnesses = checkpoint_images
+        .map(|images| seed_replay_witnesses1109(&mut current, images, registry))
+        .transpose()?;
     observe(&current)?;
     if target_revision == Some(current.id()) {
         return Ok(current);
@@ -1082,12 +1224,18 @@ fn replay_durable_revisions_to(
                     .verify(current.semantic_context(), registry)
                     .map_err(RuntimeRecoveryError::MigrationTransport)?;
                 current = descriptor
-                    .replay_schema_migration1106(&current,&transport,registry)
+                    .replay_schema_migration1106(&current, &transport, registry)
                     .map_err(RuntimeRecoveryError::MigrationTransport)?;
-                if let Some(image) = descriptor.physical_transition.as_ref().filter(|image|
-                    !image.incremental && (image.source_issued_query722 || !image.row_local_preimages718.is_empty())) {
+                if let Some(image) = descriptor.physical_transition.as_ref().filter(|image| {
+                    !image.incremental
+                        && (image.source_issued_query722
+                            || !image.row_local_preimages718.is_empty())
+                }) {
                     retained_carrier_witnesses = Some(seed_replay_witnesses1109(
-                        &mut current, &image.relations, registry)?);
+                        &mut current,
+                        &image.relations,
+                        registry,
+                    )?);
                 }
             }
             DurableRevisionChange::FullRevision
@@ -1304,7 +1452,11 @@ fn recover_direct_carrier_transition195(
     }
     type Patch = (
         Vec<(kernel_types::StableRowHandle, kernel_query::Row)>,
-        Vec<(kernel_types::StableRowHandle, kernel_query::Row, kernel_query::Row)>,
+        Vec<(
+            kernel_types::StableRowHandle,
+            kernel_query::Row,
+            kernel_query::Row,
+        )>,
         Vec<(kernel_types::StableRowHandle, kernel_query::Row)>,
     );
     let mut patches = BTreeMap::<SemanticId, Patch>::new();
@@ -1317,27 +1469,40 @@ fn recover_direct_carrier_transition195(
                     }
                     patches.entry(relation).or_default().2.push((
                         new.occurrence(),
-                        new.relation_row().cloned().ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?,
+                        new.relation_row()
+                            .cloned()
+                            .ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?,
                     ));
                 }
             }
-            kernel_semantics::CarrierMutation::Delete { source: handle, old } => {
+            kernel_semantics::CarrierMutation::Delete {
+                source: handle,
+                old,
+            } => {
                 if let kernel_model::CarrierOwner::Relation(relation) = handle.owner {
-                    if handle.revision != source.revision() || old.owner() != handle.owner
+                    if handle.revision != source.revision()
+                        || old.owner() != handle.owner
                         || old.occurrence() != handle.occurrence
                     {
                         return Err(RuntimeRecoveryError::BaseRevisionMismatch);
                     }
                     patches.entry(relation).or_default().0.push((
                         handle.occurrence,
-                        old.relation_row().cloned().ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?,
+                        old.relation_row()
+                            .cloned()
+                            .ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?,
                     ));
                 }
             }
-            kernel_semantics::CarrierMutation::Update { source: handle, old, new } => {
+            kernel_semantics::CarrierMutation::Update {
+                source: handle,
+                old,
+                new,
+            } => {
                 if let kernel_model::CarrierOwner::Relation(relation) = handle.owner {
                     if handle.revision != source.revision()
-                        || old.owner() != handle.owner || new.owner() != handle.owner
+                        || old.owner() != handle.owner
+                        || new.owner() != handle.owner
                         || old.occurrence() != handle.occurrence
                         || new.source_revision() != target
                         || new.occurrence() != handle.occurrence
@@ -1346,8 +1511,12 @@ fn recover_direct_carrier_transition195(
                     }
                     patches.entry(relation).or_default().1.push((
                         handle.occurrence,
-                        old.relation_row().cloned().ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?,
-                        new.relation_row().cloned().ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?,
+                        old.relation_row()
+                            .cloned()
+                            .ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?,
+                        new.relation_row()
+                            .cloned()
+                            .ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?,
                     ));
                 }
             }
@@ -1357,14 +1526,20 @@ fn recover_direct_carrier_transition195(
     for (relation, (mut removed, mut updated, created)) in patches {
         removed.sort_unstable_by_key(|(handle, _)| *handle);
         updated.sort_unstable_by_key(|(handle, _, _)| *handle);
-        let created_rows = created.iter().map(|(_, row)| row.clone()).collect::<Vec<_>>();
+        let created_rows = created
+            .iter()
+            .map(|(_, row)| row.clone())
+            .collect::<Vec<_>>();
         let pinned = source.pin_relation_epoch307(relation)?;
         let b1 = pinned.admitted_b1_source330()?;
-        let issued = b1.advance_exact_source_mixed652(
-            target, &removed, &updated, &created_rows, registry,
-        ).map_err(PhysicalExecutionError::from)?;
-        if issued.created_handles() != created.iter().map(|(handle, _)| *handle)
-            .collect::<Vec<_>>()
+        let issued = b1
+            .advance_exact_source_mixed652(target, &removed, &updated, &created_rows, registry)
+            .map_err(PhysicalExecutionError::from)?;
+        if issued.created_handles()
+            != created
+                .iter()
+                .map(|(handle, _)| *handle)
+                .collect::<Vec<_>>()
         {
             return Err(RuntimeRecoveryError::BaseRevisionMismatch);
         }
@@ -1380,15 +1555,24 @@ fn recover_direct_carrier_transition195(
         }
         prepared.push((relation, removed, updated, created_rows));
     }
-    let borrowed = prepared.iter().map(|(relation, removed, updated, created)| (
-        *relation,
-        crate::direct_relation_root::SourceIssuedRelationEdits647::MixedExact {
-            removed, updated, created,
-        },
-    )).collect::<Vec<_>>();
-    Ok(Arc::clone(source.prepare_source_issued_edits647(
-        target, &borrowed, registry,
-    )?.successor()))
+    let borrowed = prepared
+        .iter()
+        .map(|(relation, removed, updated, created)| {
+            (
+                *relation,
+                crate::direct_relation_root::SourceIssuedRelationEdits647::MixedExact {
+                    removed,
+                    updated,
+                    created,
+                },
+            )
+        })
+        .collect::<Vec<_>>();
+    Ok(Arc::clone(
+        source
+            .prepare_source_issued_edits647(target, &borrowed, registry)?
+            .successor(),
+    ))
 }
 
 /// Reconstruct the *physical* mixed effect, not its potentially wider model
@@ -1410,9 +1594,14 @@ fn recover_direct_mixed_transition196(
     let mut advances = Vec::with_capacity(images.len());
     let mut mutation_index = 0;
     for image in images {
-        let receipt =
-            crate::runtime_impl::PhysicalTransitionReceipt196::decode(image.relation, &image.bytes.contiguous().map_err(|_| RuntimeRecoveryError::BaseRevisionMismatch)?)
-                .map_err(|_| RuntimeRecoveryError::BaseRevisionMismatch)?;
+        let receipt = crate::runtime_impl::PhysicalTransitionReceipt196::decode(
+            image.relation,
+            &image
+                .bytes
+                .contiguous()
+                .map_err(|_| RuntimeRecoveryError::BaseRevisionMismatch)?,
+        )
+        .map_err(|_| RuntimeRecoveryError::BaseRevisionMismatch)?;
         let pinned = source.pin_relation_epoch307(image.relation)?;
         let root = pinned.source();
         let delta = RelationDelta {
@@ -1451,12 +1640,13 @@ fn recover_direct_mixed_transition196(
         } else {
             std::borrow::Cow::Owned(pinned.derive_receipt320(target, &delta, registry)?)
         };
-        if u64::try_from(advance.successor().next_occurrence_slot()).ok() != Some(image.next_occurrence_slot)
+        if u64::try_from(advance.successor().next_occurrence_slot()).ok()
+            != Some(image.next_occurrence_slot)
             || advance
-            .removed_handles()
-            .iter()
-            .copied()
-            .ne(receipt.removed.iter().map(|(handle, _)| *handle))
+                .removed_handles()
+                .iter()
+                .copied()
+                .ne(receipt.removed.iter().map(|(handle, _)| *handle))
             || advance
                 .inserted_handles()
                 .iter()
@@ -1545,7 +1735,14 @@ pub(super) fn recover_committed_physical195(
             return Err(RuntimeRecoveryError::BaseRevisionMismatch);
         }
         (
-            replay_durable_revisions_to(base_revision, scan, registry, Some(image.target_revision), Some(&baseline.relations), &mut |_| Ok(()))?,
+            replay_durable_revisions_to(
+                base_revision,
+                scan,
+                registry,
+                Some(image.target_revision),
+                Some(&baseline.relations),
+                &mut |_| Ok(()),
+            )?,
             image.relations.as_slice(),
             index + 1,
         )
@@ -1603,7 +1800,9 @@ fn advance_committed_physical727(
     descriptor: &kernel_durability::DurableRevisionDescriptor,
     registry: &kernel_semantics::SemanticRegistry,
 ) -> Result<Arc<crate::DirectRelationSetRoot>, RuntimeRecoveryError> {
-    let image = descriptor.physical_transition.as_ref()
+    let image = descriptor
+        .physical_transition
+        .as_ref()
         .ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
     if !image.incremental
         || image.source_revision != physical.revision()
@@ -1613,17 +1812,29 @@ fn advance_committed_physical727(
     {
         return Err(RuntimeRecoveryError::BaseRevisionMismatch);
     }
-    if let DurableRevisionChange::RelationData { carrier_effect: Some(effect), .. }
-        | DurableRevisionChange::MixedRevision { carrier_effect: Some(effect), .. } = &descriptor.change {
+    if let DurableRevisionChange::RelationData {
+        carrier_effect: Some(effect),
+        ..
+    }
+    | DurableRevisionChange::MixedRevision {
+        carrier_effect: Some(effect),
+        ..
+    } = &descriptor.change
+    {
         crate::runtime_impl::certify_delete_order1110(physical, effect)?;
     }
     let mutations = match &descriptor.change {
-        DurableRevisionChange::RelationData { relation_mutations, .. }
-        | DurableRevisionChange::MixedRevision { relation_mutations, .. } => relation_mutations,
+        DurableRevisionChange::RelationData {
+            relation_mutations, ..
+        }
+        | DurableRevisionChange::MixedRevision {
+            relation_mutations, ..
+        } => relation_mutations,
         _ => return Err(RuntimeRecoveryError::BaseRevisionMismatch),
     };
     if let DurableRevisionChange::MixedRevision {
-        carrier_effect: Some(effect), ..
+        carrier_effect: Some(effect),
+        ..
     } = &descriptor.change
     {
         if image.relations.is_empty() && mutations.is_empty() {
@@ -1632,13 +1843,24 @@ fn advance_committed_physical727(
             // relation receipt. Replaying an empty receipt would silently
             // preserve the old B1 root while the logical revision advances.
             return recover_direct_carrier_transition195(
-                physical, effect, descriptor.target_revision, registry,
+                physical,
+                effect,
+                descriptor.target_revision,
+                registry,
             );
         }
     }
-    if matches!(&descriptor.change, DurableRevisionChange::MixedRevision { .. }) {
+    if matches!(
+        &descriptor.change,
+        DurableRevisionChange::MixedRevision { .. }
+    ) {
         return recover_direct_mixed_transition196(
-            physical, mutations, &image.relations, descriptor.target_revision, registry, None,
+            physical,
+            mutations,
+            &image.relations,
+            descriptor.target_revision,
+            registry,
+            None,
         );
     }
     if !image.relations.is_empty() {
@@ -1650,7 +1872,10 @@ fn advance_committed_physical727(
         _ => None,
     } {
         return recover_direct_carrier_transition195(
-            physical, carrier, descriptor.target_revision, registry,
+            physical,
+            carrier,
+            descriptor.target_revision,
+            registry,
         );
     }
     let mut deltas = Vec::with_capacity(mutations.len());
@@ -1658,13 +1883,20 @@ fn advance_committed_physical727(
         let result_type = RelExpr::Scan(mutation.relation)
             .typecheck(physical.semantic_context(), registry)
             .map_err(PhysicalExecutionError::from)?;
-        deltas.push((mutation.relation, RelationDelta {
-            inserted: mutation.inserted.clone(),
-            removed: mutation.removed.clone(),
-            result_type,
-        }));
+        deltas.push((
+            mutation.relation,
+            RelationDelta {
+                inserted: mutation.inserted.clone(),
+                removed: mutation.removed.clone(),
+                result_type,
+            },
+        ));
     }
-    Ok(Arc::clone(physical.prepare(descriptor.target_revision, &deltas, registry)?.successor()))
+    Ok(Arc::clone(
+        physical
+            .prepare(descriptor.target_revision, &deltas, registry)?
+            .successor(),
+    ))
 }
 
 /// Replays one archived physical stream from its exact CPH1 baseline, emitting
@@ -1681,7 +1913,8 @@ pub(crate) fn recover_historical_physical_observed727(
     let base = material.checkpoint();
     let scan = material.recovery_scan();
     let registry = material.semantic_registry();
-    let image = material.exact_physical_checkpoint721()
+    let image = material
+        .exact_physical_checkpoint721()
         .ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
     if scan.base_revision() != base.id()
         || image.revision != base.id()
@@ -1691,7 +1924,10 @@ pub(crate) fn recover_historical_physical_observed727(
         return Err(RuntimeRecoveryError::BaseRevisionMismatch);
     }
     let mut physical = crate::DirectRelationSetRoot::recover_durable_images190(
-        base, material.physical_artifact_specs721(), &image.relations, registry,
+        base,
+        material.physical_artifact_specs721(),
+        &image.relations,
+        registry,
     )?;
     physical.certify_revision(base, registry)?;
     observe(&physical)?;
@@ -1705,7 +1941,9 @@ pub(crate) fn recover_historical_physical_observed727(
         {
             return Err(RuntimeRecoveryError::BaseRevisionMismatch);
         }
-        let transition = descriptor.physical_transition.as_ref()
+        let transition = descriptor
+            .physical_transition
+            .as_ref()
             .ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
         physical = if transition.incremental {
             advance_committed_physical727(&physical, descriptor, registry)?
@@ -1715,7 +1953,8 @@ pub(crate) fn recover_historical_physical_observed727(
             {
                 return Err(RuntimeRecoveryError::BaseRevisionMismatch);
             }
-            let target = logical_anchors.get(&descriptor.target_revision)
+            let target = logical_anchors
+                .get(&descriptor.target_revision)
                 .ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
             if target.id() != descriptor.target_revision
                 || target.semantic_context().schema.revision != transition.target_schema_revision
@@ -1723,7 +1962,10 @@ pub(crate) fn recover_historical_physical_observed727(
                 return Err(RuntimeRecoveryError::BaseRevisionMismatch);
             }
             crate::DirectRelationSetRoot::recover_durable_images190(
-                target, material.physical_artifact_specs721(), &transition.relations, registry,
+                target,
+                material.physical_artifact_specs721(),
+                &transition.relations,
+                registry,
             )?
         };
         if let Some(target) = logical_anchors.get(&physical.revision()) {
@@ -1900,7 +2142,14 @@ pub(super) fn recover_source_bound_projections(
             return Err(RuntimeRecoveryError::BaseRevisionMismatch);
         }
         (
-            replay_durable_revisions_to(base_revision, scan, registry, Some(image.target_revision), Some(&baseline.relations), &mut |_| Ok(()))?,
+            replay_durable_revisions_to(
+                base_revision,
+                scan,
+                registry,
+                Some(image.target_revision),
+                Some(&baseline.relations),
+                &mut |_| Ok(()),
+            )?,
             image.relations.as_slice(),
             index + 1,
         )
@@ -2509,7 +2758,8 @@ fn replay_durable_artifact_core(
         relation,
         key_parts,
         encoded_keys_by_ordinal,
-    } = core else {
+    } = core
+    else {
         return Err(PhysicalExecutionError::PhysicalTypeMismatch);
     };
     if *source_revision != base_revision.id() {
@@ -2632,34 +2882,76 @@ pub(super) fn matching_durable_artifact_core<'a>(
 ) -> Option<&'a DurableArtifactCore> {
     cores.iter().find(|core| match (spec, core) {
         (
-            DurablePhysicalArtifactSpec::SemanticQuotientFactor { relation, key_parts, .. },
+            DurablePhysicalArtifactSpec::SemanticQuotientFactor {
+                relation,
+                key_parts,
+                ..
+            },
             DurableArtifactCore::SemanticQuotientFactor {
-                source_revision, relation: core_relation, key_parts: core_key_parts, ..
+                source_revision,
+                relation: core_relation,
+                key_parts: core_key_parts,
+                ..
             },
-        ) => *source_revision == target_revision && relation == core_relation
-            && key_parts == core_key_parts,
+        ) => {
+            *source_revision == target_revision
+                && relation == core_relation
+                && key_parts == core_key_parts
+        }
         (
-            DurablePhysicalArtifactSpec::I64Index { relation, key_column, equivalence, .. },
+            DurablePhysicalArtifactSpec::I64Index {
+                relation,
+                key_column,
+                equivalence,
+                ..
+            },
             DurableArtifactCore::I64Index {
-                source_revision, relation: core_relation, key_column: core_column,
-                equivalence: core_equivalence, ..
+                source_revision,
+                relation: core_relation,
+                key_column: core_column,
+                equivalence: core_equivalence,
+                ..
             },
-        ) => *source_revision == target_revision && relation == core_relation
-            && key_column == core_column && equivalence == core_equivalence,
+        ) => {
+            *source_revision == target_revision
+                && relation == core_relation
+                && key_column == core_column
+                && equivalence == core_equivalence
+        }
         (
-            DurablePhysicalArtifactSpec::SemanticStatistics { relation, key_parts, .. },
+            DurablePhysicalArtifactSpec::SemanticStatistics {
+                relation,
+                key_parts,
+                ..
+            },
             DurableArtifactCore::SemanticStatistics {
-                source_revision, relation: core_relation, key_parts: core_key_parts, ..
+                source_revision,
+                relation: core_relation,
+                key_parts: core_key_parts,
+                ..
             },
-        ) => *source_revision == target_revision && relation == core_relation
-            && key_parts == core_key_parts,
+        ) => {
+            *source_revision == target_revision
+                && relation == core_relation
+                && key_parts == core_key_parts
+        }
         (
-            DurablePhysicalArtifactSpec::ObservableAtom { relation, key_parts, .. },
-            DurableArtifactCore::ObservableAtom {
-                source_revision, relation: core_relation, key_parts: core_key_parts, ..
+            DurablePhysicalArtifactSpec::ObservableAtom {
+                relation,
+                key_parts,
+                ..
             },
-        ) => *source_revision == target_revision && relation == core_relation
-            && key_parts == core_key_parts,
+            DurableArtifactCore::ObservableAtom {
+                source_revision,
+                relation: core_relation,
+                key_parts: core_key_parts,
+                ..
+            },
+        ) => {
+            *source_revision == target_revision
+                && relation == core_relation
+                && key_parts == core_key_parts
+        }
         _ => false,
     })
 }
@@ -2912,7 +3204,8 @@ impl NativeHistoricalPreimageChain839 {
         }
         for (index, frame) in self.frames.iter().enumerate() {
             let revision = kernel_durability::decode_revision_checkpoint_candidate740(
-                &frame.canonical_semantic, &self.semantic_registry,
+                &frame.canonical_semantic,
+                &self.semantic_registry,
             )?;
             if revision.id() != frame.revision
                 || kernel_durability::encode_revision_checkpoint_candidate740(&revision)
@@ -2925,54 +3218,60 @@ impl NativeHistoricalPreimageChain839 {
                 return Err(RuntimeRecoveryError::BaseRevisionMismatch);
             }
             let native = crate::DirectRelationSetRoot::recover_durable_images190(
-                &revision, &self.physical_artifact_specs,
-                &frame.physical.relations, &self.semantic_registry,
+                &revision,
+                &self.physical_artifact_specs,
+                &frame.physical.relations,
+                &self.semantic_registry,
             )?;
             native.certify_revision(&revision, &self.semantic_registry)?;
             if native.durable_physical_images324()? != frame.physical.relations {
                 return Err(RuntimeRecoveryError::BaseRevisionMismatch);
             }
-            if index > 0 && self.transitions[index - 1]
-                != (self.frames[index - 1].revision, frame.revision)
+            if index > 0
+                && self.transitions[index - 1] != (self.frames[index - 1].revision, frame.revision)
             {
                 return Err(RuntimeRecoveryError::BaseRevisionMismatch);
             }
         }
         for (index, descriptor) in self.original_descriptors.iter().enumerate() {
             let (from, to) = self.transitions[index];
-            if descriptor.source_revision != from || descriptor.target_revision != to
-                || from >= to
+            if descriptor.source_revision != from || descriptor.target_revision != to || from >= to
             {
                 return Err(RuntimeRecoveryError::BaseRevisionMismatch);
             }
             let source = kernel_durability::decode_revision_checkpoint_candidate740(
-                &self.frames[index].canonical_semantic, &self.semantic_registry,
+                &self.frames[index].canonical_semantic,
+                &self.semantic_registry,
             )?;
             let target = kernel_durability::decode_revision_checkpoint_candidate740(
-                &self.frames[index + 1].canonical_semantic, &self.semantic_registry,
+                &self.frames[index + 1].canonical_semantic,
+                &self.semantic_registry,
             )?;
             let before = source.state().non_relation_view();
             let after = target.state().non_relation_view();
             match &descriptor.change {
-                DurableRevisionChange::RelationData { semantic_revision, .. }
-                    if *semantic_revision == source.semantic_revision()
-                        && kernel_durability::DurableModelDelta::between_nonrelation(
-                            before, after,
-                        ).is_empty() => {},
-                DurableRevisionChange::MixedRevision {
-                    semantic_revision, model_delta, model_complement, ..
+                DurableRevisionChange::RelationData {
+                    semantic_revision, ..
                 } if *semantic_revision == source.semantic_revision()
-                    && kernel_durability::DurableModelDelta::between_nonrelation(
-                        before, after,
-                    ) == *model_delta
+                    && kernel_durability::DurableModelDelta::between_nonrelation(before, after)
+                        .is_empty() => {}
+                DurableRevisionChange::MixedRevision {
+                    semantic_revision,
+                    model_delta,
+                    model_complement,
+                    ..
+                } if *semantic_revision == source.semantic_revision()
+                    && kernel_durability::DurableModelDelta::between_nonrelation(before, after)
+                        == *model_delta
                     && match model_complement.as_deref() {
-                        Some(inverse) =>
+                        Some(inverse) => {
                             model_delta.complement_from_nonrelation(before) == *inverse
                                 && kernel_durability::DurableModelDelta::between_nonrelation(
                                     after, before,
-                                ) == *inverse,
+                                ) == *inverse
+                        }
                         None => model_delta.is_empty(),
-                    } => {},
+                    } => {}
                 _ => return Err(RuntimeRecoveryError::BaseRevisionMismatch),
             }
         }
@@ -2984,15 +3283,27 @@ impl NativeHistoricalPreimageChain839 {
     pub fn read_preimage839(
         &self,
         revision: RevisionId,
-    ) -> Result<(kernel_revision::Revision, std::sync::Arc<crate::DirectRelationSetRoot>), RuntimeRecoveryError> {
-        let frame = self.frames.iter().find(|frame| frame.revision == revision)
+    ) -> Result<
+        (
+            kernel_revision::Revision,
+            std::sync::Arc<crate::DirectRelationSetRoot>,
+        ),
+        RuntimeRecoveryError,
+    > {
+        let frame = self
+            .frames
+            .iter()
+            .find(|frame| frame.revision == revision)
             .ok_or(RuntimeRecoveryError::BaseRevisionMismatch)?;
         let semantic = kernel_durability::decode_revision_checkpoint_candidate740(
-            &frame.canonical_semantic, &self.semantic_registry,
+            &frame.canonical_semantic,
+            &self.semantic_registry,
         )?;
         let native = crate::DirectRelationSetRoot::recover_durable_images190(
-            &semantic, &self.physical_artifact_specs,
-            &frame.physical.relations, &self.semantic_registry,
+            &semantic,
+            &self.physical_artifact_specs,
+            &frame.physical.relations,
+            &self.semantic_registry,
         )?;
         native.certify_revision(&semantic, &self.semantic_registry)?;
         if native.durable_physical_images324()? != frame.physical.relations {
@@ -3028,35 +3339,42 @@ pub fn stage_original_native_historical_preimages839(
         return Err(RuntimeRecoveryError::DurableHeadMismatch);
     }
     let mut frames = Vec::with_capacity(scan.committed().len() + 1);
-    replay_archived_revisions1109(
-        &source, scan.durable_revision(),
-        |revision| {
-            let original = crate::runtime_impl::recover_cold_historical_physical_source721(
-                &source, revision,
-            )?;
-            let physical = kernel_durability::DurablePhysicalCheckpointImage {
-                revision: revision.id(),
-                schema_revision: revision.semantic_context().schema.revision,
-                relations: original.durable_physical_images324()?,
-            };
-            frames.push(NativeHistoricalPreimageFrame839 {
-                revision: revision.id(),
-                canonical_semantic: kernel_durability::encode_revision_checkpoint_candidate740(
-                    revision,
-                ).map_err(|_| RuntimeRecoveryError::BaseRevisionMismatch)?,
-                physical,
-            });
-            Ok(())
-        },
-    )?;
+    replay_archived_revisions1109(&source, scan.durable_revision(), |revision| {
+        let original =
+            crate::runtime_impl::recover_cold_historical_physical_source721(&source, revision)?;
+        let physical = kernel_durability::DurablePhysicalCheckpointImage {
+            revision: revision.id(),
+            schema_revision: revision.semantic_context().schema.revision,
+            relations: original.durable_physical_images324()?,
+        };
+        frames.push(NativeHistoricalPreimageFrame839 {
+            revision: revision.id(),
+            canonical_semantic: kernel_durability::encode_revision_checkpoint_candidate740(
+                revision,
+            )
+            .map_err(|_| RuntimeRecoveryError::BaseRevisionMismatch)?,
+            physical,
+        });
+        Ok(())
+    })?;
     if frames.len() != scan.committed().len() + 1 {
         return Err(RuntimeRecoveryError::BaseRevisionMismatch);
     }
     let chain = NativeHistoricalPreimageChain839 {
-        transitions: scan.committed().iter().map(|commit| (
-            commit.descriptor.source_revision, commit.descriptor.target_revision,
-        )).collect(),
-        original_descriptors: scan.committed().iter().map(|commit| commit.descriptor.as_ref().clone())
+        transitions: scan
+            .committed()
+            .iter()
+            .map(|commit| {
+                (
+                    commit.descriptor.source_revision,
+                    commit.descriptor.target_revision,
+                )
+            })
+            .collect(),
+        original_descriptors: scan
+            .committed()
+            .iter()
+            .map(|commit| commit.descriptor.as_ref().clone())
             .collect(),
         frames,
         physical_artifact_specs: source.physical_artifact_specs721().to_vec(),
@@ -3081,17 +3399,24 @@ fn issue_original_relation_boundary1047(
     registry: &kernel_semantics::SemanticRegistry,
     head: RevisionId,
 ) -> Result<OriginalRelationBoundaryCandidate813, RuntimeRecoveryError> {
-    let original_head = replay_durable_revisions(source.checkpoint(), source.original_scan(), registry)?;
+    let original_head =
+        replay_durable_revisions(source.checkpoint(), source.original_scan(), registry)?;
     let boundary = replay_durable_revisions_until(
-        source.checkpoint(), source.original_scan(), registry,
+        source.checkpoint(),
+        source.original_scan(),
+        registry,
         source.retained().dependencies.partition.boundary_revision,
     )?;
     let replayed = replay_durable_revisions(&boundary, &source.retained().retained_scan, registry)?;
-    if original_head.id() != head || replayed != original_head
+    if original_head.id() != head
+        || replayed != original_head
         || boundary.id() != source.retained().dependencies.partition.boundary_revision
-    { return Err(RuntimeRecoveryError::DurableHeadMismatch); }
+    {
+        return Err(RuntimeRecoveryError::DurableHeadMismatch);
+    }
     Ok(OriginalRelationBoundaryCandidate813 {
-        boundary, retained: source.retained().retained_scan.clone(),
+        boundary,
+        retained: source.retained().retained_scan.clone(),
         original_wal_sha256: source.retained().dependencies.partition.original_wal_sha256,
     })
 }
@@ -3127,11 +3452,21 @@ fn issue_original_relation_native_boundary1047(
     retention_epoch: u64,
     anti_id: kernel_types::MaterializationId,
     group_id: kernel_types::MaterializationId,
-) -> Result<(OriginalRelationNativeBoundary814, crate::runtime_impl::OriginalGammaNativeReplay1048), RuntimeRecoveryError> {
+) -> Result<
+    (
+        OriginalRelationNativeBoundary814,
+        crate::runtime_impl::OriginalGammaNativeReplay1048,
+    ),
+    RuntimeRecoveryError,
+> {
     let source = store.issue_original_relation_boundary_source813(head, retention_epoch)?;
     let boundary = source.retained().dependencies.partition.boundary_revision;
     let native = crate::runtime_impl::issue_original_gamma_native_boundary814(
-        source.material1048(), anti_id, group_id, boundary, head,
+        source.material1048(),
+        anti_id,
+        group_id,
+        boundary,
+        head,
     )?;
     let physical = &native.boundary;
     let semantic = issue_original_relation_boundary1047(&source, store.semantic_registry(), head)?;
@@ -3139,8 +3474,16 @@ fn issue_original_relation_native_boundary1047(
         || physical.schema_revision != semantic.boundary.semantic_context().schema.revision
         || physical.relations.is_empty()
         || store.issue_original_relation_boundary_source813(head, retention_epoch)? != source
-    { return Err(RuntimeRecoveryError::BaseRevisionMismatch); }
-    Ok((OriginalRelationNativeBoundary814 { semantic, physical: physical.clone() }, native))
+    {
+        return Err(RuntimeRecoveryError::BaseRevisionMismatch);
+    }
+    Ok((
+        OriginalRelationNativeBoundary814 {
+            semantic,
+            physical: physical.clone(),
+        },
+        native,
+    ))
 }
 
 pub fn stage_original_relation_native_boundary_and_wal814(
@@ -3151,7 +3494,13 @@ pub fn stage_original_relation_native_boundary_and_wal814(
     group_id: kernel_types::MaterializationId,
     wal_path: &std::path::Path,
 ) -> Result<OriginalRelationNativeBoundary814, RuntimeRecoveryError> {
-    let (result, _) = issue_original_relation_native_boundary1047(store, head, retention_epoch, anti_id, group_id)?;
+    let (result, _) = issue_original_relation_native_boundary1047(
+        store,
+        head,
+        retention_epoch,
+        anti_id,
+        group_id,
+    )?;
     store.stage_original_relation_native_causal_candidate963(head, retention_epoch, wal_path)?;
     Ok(result)
 }
@@ -3174,25 +3523,50 @@ pub fn issue_original_relation_native_cph1_cut1047(
     anti_id: kernel_types::MaterializationId,
     group_id: kernel_types::MaterializationId,
 ) -> Result<OriginalRelationCph1Cut815, RuntimeRecoveryError> {
-    issue_original_relation_native_cph1_with_head1048(store, head, retention_epoch, anti_id, group_id)
-        .map(|(cut, _)| cut)
+    issue_original_relation_native_cph1_with_head1048(
+        store,
+        head,
+        retention_epoch,
+        anti_id,
+        group_id,
+    )
+    .map(|(cut, _)| cut)
 }
 
 fn issue_original_relation_native_cph1_with_head1048(
     store: &mut kernel_durability::DurableRevisionStore,
-    head: RevisionId, retention_epoch: u64, anti_id: kernel_types::MaterializationId,
+    head: RevisionId,
+    retention_epoch: u64,
+    anti_id: kernel_types::MaterializationId,
     group_id: kernel_types::MaterializationId,
-) -> Result<(OriginalRelationCph1Cut815, crate::runtime_impl::OriginalGammaNativeReplay1048), RuntimeRecoveryError> {
-    let (boundary, native) = issue_original_relation_native_boundary1047(store, head, retention_epoch, anti_id, group_id)?;
+) -> Result<
+    (
+        OriginalRelationCph1Cut815,
+        crate::runtime_impl::OriginalGammaNativeReplay1048,
+    ),
+    RuntimeRecoveryError,
+> {
+    let (boundary, native) = issue_original_relation_native_boundary1047(
+        store,
+        head,
+        retention_epoch,
+        anti_id,
+        group_id,
+    )?;
     let cph1 = store.stage_original_relation_cph1_candidate815(
-        head, retention_epoch, &boundary.semantic.boundary, &boundary.physical,
+        head,
+        retention_epoch,
+        &boundary.semantic.boundary,
+        &boundary.physical,
     )?;
     let decoded = kernel_durability::decode_portable_checkpoint_candidate796(&cph1)?;
     let material = decoded.material();
     if material.checkpoint() != &boundary.semantic.boundary
         || material.recovery_scan() != &boundary.semantic.retained
         || material.exact_physical_checkpoint721() != Some(&boundary.physical)
-    { return Err(RuntimeRecoveryError::BaseRevisionMismatch); }
+    {
+        return Err(RuntimeRecoveryError::BaseRevisionMismatch);
+    }
     Ok((OriginalRelationCph1Cut815 { boundary, cph1 }, native))
 }
 
@@ -3204,45 +3578,100 @@ pub fn stage_original_relation_native_cph1_and_wal815(
     group_id: kernel_types::MaterializationId,
     wal_path: &std::path::Path,
 ) -> Result<OriginalRelationCph1Cut815, RuntimeRecoveryError> {
-    let result = issue_original_relation_native_cph1_cut1047(store, head, retention_epoch, anti_id, group_id)?;
+    let result = issue_original_relation_native_cph1_cut1047(
+        store,
+        head,
+        retention_epoch,
+        anti_id,
+        group_id,
+    )?;
     store.stage_original_relation_native_causal_candidate963(head, retention_epoch, wal_path)?;
     Ok(result)
 }
 
 pub fn publish_original_relation_native_retained_cut1048(
     store: &mut kernel_durability::DurableRevisionStore,
-    head: RevisionId, retention_epoch: u64,
-    anti_id: kernel_types::MaterializationId, group_id: kernel_types::MaterializationId,
+    head: RevisionId,
+    retention_epoch: u64,
+    anti_id: kernel_types::MaterializationId,
+    group_id: kernel_types::MaterializationId,
     proposed: &OriginalRelationCph1Cut815,
 ) -> Result<kernel_durability::DurableGenerationReceipt, RuntimeRecoveryError> {
     let original = store.issue_original_relation_boundary_source813(head, retention_epoch)?;
-    let (reissued, native) = issue_original_relation_native_cph1_with_head1048(store, head, retention_epoch, anti_id, group_id)?;
+    let (reissued, native) = issue_original_relation_native_cph1_with_head1048(
+        store,
+        head,
+        retention_epoch,
+        anti_id,
+        group_id,
+    )?;
     if reissued != *proposed
         || store.issue_original_relation_boundary_source813(head, retention_epoch)? != original
-    { return Err(RuntimeRecoveryError::BaseRevisionMismatch); }
+    {
+        return Err(RuntimeRecoveryError::BaseRevisionMismatch);
+    }
     let boundary = &reissued.boundary;
     if !store.is_single_file() {
-        return store.publish_original_relation_retained_generation816(head, retention_epoch,
-            &boundary.semantic.boundary, &boundary.physical, &reissued.cph1).map_err(Into::into);
+        return store
+            .publish_original_relation_retained_generation816(
+                head,
+                retention_epoch,
+                &boundary.semantic.boundary,
+                &boundary.physical,
+                &reissued.cph1,
+            )
+            .map_err(Into::into);
     }
-    store.publish_original_relation_retained_head1048(&native.head, native.source, &native.head_physical,
-        native.head_causal.as_ref(), retention_epoch, &boundary.semantic.boundary,
-        &boundary.physical, &reissued.cph1).map_err(Into::into)
+    store
+        .publish_original_relation_retained_head1048(
+            &native.head,
+            native.source,
+            &native.head_physical,
+            native.head_causal.as_ref(),
+            retention_epoch,
+            &boundary.semantic.boundary,
+            &boundary.physical,
+            &reissued.cph1,
+        )
+        .map_err(Into::into)
 }
 
 #[cfg(feature = "test-crash697")]
 pub(crate) fn test_publish_original_relation_native_retained_cut_crash1048(
     store: &mut kernel_durability::DurableRevisionStore,
-    head: RevisionId, retention_epoch: u64,
-    anti_id: kernel_types::MaterializationId, group_id: kernel_types::MaterializationId,
-    proposed: &OriginalRelationCph1Cut815, point: u8, marker: &std::path::Path,
+    head: RevisionId,
+    retention_epoch: u64,
+    anti_id: kernel_types::MaterializationId,
+    group_id: kernel_types::MaterializationId,
+    proposed: &OriginalRelationCph1Cut815,
+    point: u8,
+    marker: &std::path::Path,
 ) -> Result<kernel_durability::DurableGenerationReceipt, RuntimeRecoveryError> {
-    let (reissued, native) = issue_original_relation_native_cph1_with_head1048(store, head, retention_epoch, anti_id, group_id)?;
-    if reissued != *proposed { return Err(RuntimeRecoveryError::BaseRevisionMismatch); }
+    let (reissued, native) = issue_original_relation_native_cph1_with_head1048(
+        store,
+        head,
+        retention_epoch,
+        anti_id,
+        group_id,
+    )?;
+    if reissued != *proposed {
+        return Err(RuntimeRecoveryError::BaseRevisionMismatch);
+    }
     let boundary = &reissued.boundary;
-    store.test_publish_original_relation_retained_head_crash1048(&native.head, native.source,
-        &native.head_physical, native.head_causal.as_ref(), retention_epoch,
-        &boundary.semantic.boundary, &boundary.physical, &reissued.cph1, point, marker).map_err(Into::into)
+    store
+        .test_publish_original_relation_retained_head_crash1048(
+            &native.head,
+            native.source,
+            &native.head_physical,
+            native.head_causal.as_ref(),
+            retention_epoch,
+            &boundary.semantic.boundary,
+            &boundary.physical,
+            &reissued.cph1,
+            point,
+            marker,
+        )
+        .map_err(Into::into)
 }
 
 /// Reissues a proposed native selective cut from the original published WAL
@@ -3258,31 +3687,41 @@ pub fn publish_original_relation_native_retained_generation818(
     normalized_wal_path: &std::path::Path,
     proposed: &OriginalRelationCph1Cut815,
 ) -> Result<kernel_durability::DurableGenerationReceipt, RuntimeRecoveryError> {
-    static NEXT_VERIFICATION: std::sync::atomic::AtomicU64 =
-        std::sync::atomic::AtomicU64::new(0);
+    static NEXT_VERIFICATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     struct VerificationWal(std::path::PathBuf);
     impl Drop for VerificationWal {
-        fn drop(&mut self) { let _ = std::fs::remove_file(&self.0); }
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
     }
     let attempt = NEXT_VERIFICATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let scratch = VerificationWal(normalized_wal_path.with_extension(format!(
-        "verify818-{}-{attempt}.cfna", std::process::id(),
-    )));
+    let scratch = VerificationWal(
+        normalized_wal_path
+            .with_extension(format!("verify818-{}-{attempt}.cfna", std::process::id(),)),
+    );
     let original = store.issue_original_relation_boundary_source813(head, retention_epoch)?;
     let reissued = stage_original_relation_native_cph1_and_wal815(
-        store, head, retention_epoch, anti_id, group_id, &scratch.0,
+        store,
+        head,
+        retention_epoch,
+        anti_id,
+        group_id,
+        &scratch.0,
     )?;
     if reissued != *proposed
         || store.issue_original_relation_boundary_source813(head, retention_epoch)? != original
     {
         return Err(RuntimeRecoveryError::BaseRevisionMismatch);
     }
-    store.publish_original_relation_retained_generation816(
-        head, retention_epoch,
-        &reissued.boundary.semantic.boundary,
-        &reissued.boundary.physical,
-        &reissued.cph1,
-    ).map_err(Into::into)
+    store
+        .publish_original_relation_retained_generation816(
+            head,
+            retention_epoch,
+            &reissued.boundary.semantic.boundary,
+            &reissued.boundary.physical,
+            &reissued.cph1,
+        )
+        .map_err(Into::into)
 }
 
 /// A transient semantic replay candidate for a selective-retention boundary.
@@ -3307,13 +3746,17 @@ pub fn certify_selective_retained_semantic_replay737(
     let (partition, historical, suffix) =
         store.issue_retained_suffix_replay_inputs737(target, retention_epoch)?;
     let full = replay_durable_revisions(
-        historical.checkpoint(), historical.recovery_scan(), historical.semantic_registry(),
+        historical.checkpoint(),
+        historical.recovery_scan(),
+        historical.semantic_registry(),
     )?;
     if full != *target {
         return Err(RuntimeRecoveryError::DurableHeadMismatch);
     }
     let boundary = replay_durable_revisions_until(
-        historical.checkpoint(), historical.recovery_scan(), historical.semantic_registry(),
+        historical.checkpoint(),
+        historical.recovery_scan(),
+        historical.semantic_registry(),
         partition.boundary_revision,
     )?;
     let recovered = replay_durable_revisions(&boundary, &suffix, historical.semantic_registry())?;
@@ -3350,36 +3793,41 @@ pub fn certify_selective_retained_physical_replay738(
         store.issue_retained_suffix_replay_inputs737(target, retention_epoch)?;
     let registry = material.semantic_registry();
     let boundary = replay_durable_revisions_until(
-        material.checkpoint(), material.recovery_scan(), registry,
+        material.checkpoint(),
+        material.recovery_scan(),
+        registry,
         partition.boundary_revision,
     )?;
-    let full = replay_durable_revisions(
-        material.checkpoint(), material.recovery_scan(), registry,
-    )?;
+    let full = replay_durable_revisions(material.checkpoint(), material.recovery_scan(), registry)?;
     if full != *target
         || replay_durable_revisions(&boundary, &suffix, registry)? != full
         || suffix.committed().is_empty()
-        || suffix.committed().iter().any(|entry| {
-            entry.descriptor.physical_transition.is_none()
-        })
+        || suffix
+            .committed()
+            .iter()
+            .any(|entry| entry.descriptor.physical_transition.is_none())
     {
         return Err(RuntimeRecoveryError::BaseRevisionMismatch);
     }
-    let original_boundary = crate::runtime_impl::recover_cold_historical_physical_source721(
-        &material, &boundary,
-    )?;
-    let original_head = crate::runtime_impl::recover_cold_historical_physical_source721(
-        &material, target,
-    )?;
+    let original_boundary =
+        crate::runtime_impl::recover_cold_historical_physical_source721(&material, &boundary)?;
+    let original_head =
+        crate::runtime_impl::recover_cold_historical_physical_source721(&material, target)?;
     let boundary_image = kernel_durability::DurablePhysicalCheckpointImage {
         revision: boundary.id(),
         schema_revision: boundary.semantic_context().schema.revision,
         relations: original_boundary.durable_physical_images324()?,
     };
-    boundary_image.validate().map_err(|_| RuntimeRecoveryError::BaseRevisionMismatch)?;
+    boundary_image
+        .validate()
+        .map_err(|_| RuntimeRecoveryError::BaseRevisionMismatch)?;
     let suffix_head = recover_committed_physical195(
-        &boundary, &suffix, material.physical_artifact_specs721(),
-        &boundary_image, registry, None,
+        &boundary,
+        &suffix,
+        material.physical_artifact_specs721(),
+        &boundary_image,
+        registry,
+        None,
     )?;
     suffix_head.certify_revision(target, registry)?;
     if suffix_head.revision() != original_head.revision()
@@ -3389,12 +3837,16 @@ pub fn certify_selective_retained_physical_replay738(
         return Err(RuntimeRecoveryError::BaseRevisionMismatch);
     }
     let b1_frontiers = |root: &crate::DirectRelationSetRoot| {
-        root.semantic_context().schema.relations().map(|definition| {
-            let relation = definition.id;
-            root.relation(relation).map(|physical| {
-                (relation, physical.occurrence().next_occurrence_slot())
-            }).ok_or(RuntimeRecoveryError::BaseRevisionMismatch)
-        }).collect::<Result<BTreeMap<_, _>, _>>()
+        root.semantic_context()
+            .schema
+            .relations()
+            .map(|definition| {
+                let relation = definition.id;
+                root.relation(relation)
+                    .map(|physical| (relation, physical.occurrence().next_occurrence_slot()))
+                    .ok_or(RuntimeRecoveryError::BaseRevisionMismatch)
+            })
+            .collect::<Result<BTreeMap<_, _>, _>>()
     };
     let boundary_b1_frontiers = b1_frontiers(&original_boundary)?;
     let head_b1_frontiers = b1_frontiers(&original_head)?;
@@ -3445,12 +3897,16 @@ pub(crate) fn physical_image_commitment740(
 fn b1_frontiers740(
     root: &crate::DirectRelationSetRoot,
 ) -> Result<BTreeMap<SemanticId, usize>, RuntimeRecoveryError> {
-    root.semantic_context().schema.relations().map(|definition| {
-        let relation = definition.id;
-        root.relation(relation)
-            .map(|physical| (relation, physical.occurrence().next_occurrence_slot()))
-            .ok_or(RuntimeRecoveryError::BaseRevisionMismatch)
-    }).collect()
+    root.semantic_context()
+        .schema
+        .relations()
+        .map(|definition| {
+            let relation = definition.id;
+            root.relation(relation)
+                .map(|physical| (relation, physical.occurrence().next_occurrence_slot()))
+                .ok_or(RuntimeRecoveryError::BaseRevisionMismatch)
+        })
+        .collect()
 }
 
 impl SelectiveBoundaryCheckpointCandidate740 {
@@ -3500,14 +3956,17 @@ impl SelectiveBoundaryCheckpointCandidate740 {
             return Err(invalid());
         }
         let boundary = kernel_durability::decode_revision_checkpoint_candidate740(
-            &self.canonical_checkpoint, &self.semantic_registry,
-        ).map_err(|_| invalid())?;
+            &self.canonical_checkpoint,
+            &self.semantic_registry,
+        )
+        .map_err(|_| invalid())?;
         let recoded = kernel_durability::encode_revision_checkpoint_candidate740(&boundary)
             .map_err(|_| invalid())?;
         if recoded != self.canonical_checkpoint
             || boundary.id() != self.predecessor.boundary_revision
             || boundary.semantic_context().schema.revision != self.predecessor.boundary_schema
-            || replay_durable_revisions(&boundary, &self.retained_suffix, &self.semantic_registry)? != *head
+            || replay_durable_revisions(&boundary, &self.retained_suffix, &self.semantic_registry)?
+                != *head
         {
             return Err(invalid());
         }
@@ -3515,18 +3974,23 @@ impl SelectiveBoundaryCheckpointCandidate740 {
         // entirely. Admit the boundary Physical/B1 image on its own before
         // accepting the suffix replay, even if the suffix replaces all rows.
         let admitted_boundary = crate::DirectRelationSetRoot::recover_durable_images190(
-            &boundary, &self.physical_artifact_specs,
-            &self.physical_checkpoint.relations, &self.semantic_registry,
+            &boundary,
+            &self.physical_artifact_specs,
+            &self.physical_checkpoint.relations,
+            &self.semantic_registry,
         )?;
         if b1_frontiers740(&admitted_boundary)? != self.boundary_b1_frontiers
-            || admitted_boundary.durable_physical_images324()?
-                != self.physical_checkpoint.relations
+            || admitted_boundary.durable_physical_images324()? != self.physical_checkpoint.relations
         {
             return Err(invalid());
         }
         let replayed = recover_committed_physical195(
-            &boundary, &self.retained_suffix, &self.physical_artifact_specs,
-            &self.physical_checkpoint, &self.semantic_registry, None,
+            &boundary,
+            &self.retained_suffix,
+            &self.physical_artifact_specs,
+            &self.physical_checkpoint,
+            &self.semantic_registry,
+            None,
         )?;
         replayed.certify_revision(head, &self.semantic_registry)?;
         if b1_frontiers740(&replayed)? != self.head_b1_frontiers
@@ -3557,27 +4021,28 @@ pub fn certify_selective_boundary_checkpoint_candidate740(
     if predecessor.boundary_revision != partition.boundary_revision
         || predecessor.predecessor_effect != partition.predecessor_effect
         || predecessor.first_retained_effect != partition.first_retained_effect
-        || suffix.committed().iter().any(|commit| commit.descriptor.physical_transition.is_none())
+        || suffix
+            .committed()
+            .iter()
+            .any(|commit| commit.descriptor.physical_transition.is_none())
     {
         return Err(invalid());
     }
     let registry = material.semantic_registry();
     let boundary = replay_durable_revisions_until(
-        material.checkpoint(), material.recovery_scan(), registry,
+        material.checkpoint(),
+        material.recovery_scan(),
+        registry,
         partition.boundary_revision,
     )?;
-    if replay_durable_revisions(
-        material.checkpoint(), material.recovery_scan(), registry,
-    )? != *head
+    if replay_durable_revisions(material.checkpoint(), material.recovery_scan(), registry)? != *head
     {
         return Err(invalid());
     }
-    let original_boundary = crate::runtime_impl::recover_cold_historical_physical_source721(
-        &material, &boundary,
-    )?;
-    let original_head = crate::runtime_impl::recover_cold_historical_physical_source721(
-        &material, head,
-    )?;
+    let original_boundary =
+        crate::runtime_impl::recover_cold_historical_physical_source721(&material, &boundary)?;
+    let original_head =
+        crate::runtime_impl::recover_cold_historical_physical_source721(&material, head)?;
     let physical_checkpoint = kernel_durability::DurablePhysicalCheckpointImage {
         revision: boundary.id(),
         schema_revision: boundary.semantic_context().schema.revision,
@@ -3590,8 +4055,15 @@ pub fn certify_selective_boundary_checkpoint_candidate740(
             .map_err(|_| invalid())?,
         physical_checkpoint,
         retained_suffix: suffix,
-        retained_effects: partition.retained_suffix.iter()
-            .map(|id| store.revision_effect_record(*id).cloned().ok_or_else(invalid))
+        retained_effects: partition
+            .retained_suffix
+            .iter()
+            .map(|id| {
+                store
+                    .revision_effect_record(*id)
+                    .cloned()
+                    .ok_or_else(invalid)
+            })
             .collect::<Result<Vec<_>, _>>()?,
         physical_artifact_specs: material.physical_artifact_specs721().to_vec(),
         semantic_registry: registry.clone(),
@@ -3613,37 +4085,50 @@ pub fn certify_boundary_normalized_retained_sources746(
     store: &mut kernel_durability::DurableRevisionStore,
     head: &kernel_revision::Revision,
     retention_epoch: u64,
-) -> Result<std::collections::BTreeMap<kernel_change::RevisionEffectId, Vec<u8>>, RuntimeRecoveryError> {
+) -> Result<
+    std::collections::BTreeMap<kernel_change::RevisionEffectId, Vec<u8>>,
+    RuntimeRecoveryError,
+> {
     let invalid = || RuntimeRecoveryError::BaseRevisionMismatch;
-    let certified = certify_selective_boundary_checkpoint_candidate740(
-        store, head, retention_epoch,
-    )?;
+    let certified =
+        certify_selective_boundary_checkpoint_candidate740(store, head, retention_epoch)?;
     certified.verify_independent_replay740(head)?;
     let boundary = kernel_durability::decode_revision_checkpoint_candidate740(
-        &certified.canonical_checkpoint, &certified.semantic_registry,
-    ).map_err(|_| invalid())?;
+        &certified.canonical_checkpoint,
+        &certified.semantic_registry,
+    )
+    .map_err(|_| invalid())?;
     let candidates = store.issue_boundary_normalized_historical_sources746(
-        head, retention_epoch, &boundary, &certified.physical_checkpoint,
+        head,
+        retention_epoch,
+        &boundary,
+        &certified.physical_checkpoint,
     )?;
     if candidates.len() != certified.retained_effects.len() {
         return Err(invalid());
     }
     for (id, bytes) in &candidates {
         let material = store.certify_boundary_normalized_historical_material746(
-            head, retention_epoch, &boundary, &certified.physical_checkpoint, *id, bytes,
+            head,
+            retention_epoch,
+            &boundary,
+            &certified.physical_checkpoint,
+            *id,
+            bytes,
         )?;
         if material.checkpoint() != &boundary
             || material.recovery_scan() != &certified.retained_suffix
             || material.exact_physical_checkpoint721() != Some(&certified.physical_checkpoint)
             || replay_durable_revisions(
-                material.checkpoint(), material.recovery_scan(), material.semantic_registry(),
+                material.checkpoint(),
+                material.recovery_scan(),
+                material.semantic_registry(),
             )? != *head
         {
             return Err(invalid());
         }
-        let physical = crate::runtime_impl::recover_cold_historical_physical_source721(
-            &material, head,
-        )?;
+        let physical =
+            crate::runtime_impl::recover_cold_historical_physical_source721(&material, head)?;
         physical.certify_revision(head, material.semantic_registry())?;
         if b1_frontiers740(&physical)? != certified.head_b1_frontiers
             || physical_image_commitment740(&physical.durable_physical_images324()?)
@@ -3665,7 +4150,8 @@ pub fn certify_historical_bag_union_causal_candidate765(
     source_effect: kernel_change::RevisionEffectId,
 ) -> Result<kernel_durability::DurableCausalCheckpoint416, RuntimeRecoveryError> {
     let invalid = || RuntimeRecoveryError::BaseRevisionMismatch;
-    let material = store.historical_epoch_material(source_effect)?
+    let material = store
+        .historical_epoch_material(source_effect)?
         .ok_or_else(invalid)?;
     if material.recovery_scan().durable_revision() != head.id()
         || material.checkpoint().id() != store.checkpoint_revision()?.id()
@@ -3674,17 +4160,19 @@ pub fn certify_historical_bag_union_causal_candidate765(
     {
         return Err(invalid());
     }
-    let archived = material.exact_physical_checkpoint721().ok_or_else(invalid)?;
+    let archived = material
+        .exact_physical_checkpoint721()
+        .ok_or_else(invalid)?;
     if store.exact_physical_checkpoint188() != Some(archived) {
         return Err(invalid());
     }
     let old = store.causal_output_checkpoint416().ok_or_else(invalid)?;
     let source_root = crate::runtime_impl::recover_cold_historical_physical_source721(
-        &material, material.checkpoint(),
+        &material,
+        material.checkpoint(),
     )?;
-    let head_root = crate::runtime_impl::recover_cold_historical_physical_source721(
-        &material, head,
-    )?;
+    let head_root =
+        crate::runtime_impl::recover_cold_historical_physical_source721(&material, head)?;
     source_root.certify_revision(material.checkpoint(), material.semantic_registry())?;
     head_root.certify_revision(head, material.semantic_registry())?;
     let head_physical = kernel_durability::DurablePhysicalCheckpointImage {
@@ -3692,11 +4180,20 @@ pub fn certify_historical_bag_union_causal_candidate765(
         schema_revision: head.semantic_revision().schema,
         relations: head_root.durable_physical_images324()?,
     };
-    let last = material.recovery_scan().committed().last().ok_or_else(invalid)?;
-    let terminal = last.descriptor.physical_transition.as_ref().ok_or_else(invalid)?;
+    let last = material
+        .recovery_scan()
+        .committed()
+        .last()
+        .ok_or_else(invalid)?;
+    let terminal = last
+        .descriptor
+        .physical_transition
+        .as_ref()
+        .ok_or_else(invalid)?;
     if terminal.target_revision != head.id()
         || terminal.target_schema_revision != head.semantic_revision().schema
-        || terminal.incremental || terminal.relations.as_slice() != head_physical.relations.as_slice()
+        || terminal.incremental
+        || terminal.relations.as_slice() != head_physical.relations.as_slice()
     {
         return Err(invalid());
     }
@@ -3709,10 +4206,16 @@ pub fn certify_historical_bag_union_causal_candidate765(
         semantic_context: head.semantic_context().clone(),
     };
     old.certify_native_rowfree_bag_union765(
-        archived, &head_physical, store.materialization_specs(),
-        material.checkpoint(), head, material.semantic_registry(),
-        &source_reader, &head_reader,
-    ).map_err(|_| invalid())
+        archived,
+        &head_physical,
+        store.materialization_specs(),
+        material.checkpoint(),
+        head,
+        material.semantic_registry(),
+        &source_reader,
+        &head_reader,
+    )
+    .map_err(|_| invalid())
 }
 
 /// First published vertical slice of selective migration retention. All
@@ -3727,7 +4230,9 @@ pub fn publish_selective_migration_retention748(
     retention_epoch: u64,
 ) -> Result<kernel_durability::DurableGenerationReceipt, RuntimeRecoveryError> {
     publish_selective_migration_retention_inner762(
-        store, head, retention_epoch,
+        store,
+        head,
+        retention_epoch,
         #[cfg(feature = "test-crash697")]
         None,
     )
@@ -3743,7 +4248,10 @@ pub fn test_publish_selective_migration_retention_crash762(
     marker: &std::path::Path,
 ) -> Result<kernel_durability::DurableGenerationReceipt, RuntimeRecoveryError> {
     publish_selective_migration_retention_inner762(
-        store, head, retention_epoch, Some((point, marker)),
+        store,
+        head,
+        retention_epoch,
+        Some((point, marker)),
     )
 }
 
@@ -3751,46 +4259,53 @@ fn publish_selective_migration_retention_inner762(
     store: &mut kernel_durability::DurableRevisionStore,
     head: &kernel_revision::Revision,
     retention_epoch: u64,
-    #[cfg(feature = "test-crash697")]
-    crash: Option<(u8, &std::path::Path)>,
+    #[cfg(feature = "test-crash697")] crash: Option<(u8, &std::path::Path)>,
 ) -> Result<kernel_durability::DurableGenerationReceipt, RuntimeRecoveryError> {
     let invalid = || RuntimeRecoveryError::BaseRevisionMismatch;
-    let candidate = certify_selective_boundary_checkpoint_candidate740(
-        store, head, retention_epoch,
-    )?;
+    let candidate =
+        certify_selective_boundary_checkpoint_candidate740(store, head, retention_epoch)?;
     candidate.verify_independent_replay740(head)?;
     let boundary = kernel_durability::decode_revision_checkpoint_candidate740(
-        &candidate.canonical_checkpoint, &candidate.semantic_registry,
-    ).map_err(|_| invalid())?;
-    let normalized = certify_boundary_normalized_retained_sources746(
-        store, head, retention_epoch,
-    )?;
+        &candidate.canonical_checkpoint,
+        &candidate.semantic_registry,
+    )
+    .map_err(|_| invalid())?;
+    let normalized = certify_boundary_normalized_retained_sources746(store, head, retention_epoch)?;
     if normalized.len() != candidate.retained_effects.len() {
         return Err(invalid());
     }
     let capsule = store.issue_boundary_normalized_generation_capsule747(
-        head, retention_epoch, &boundary, &candidate.physical_checkpoint,
+        head,
+        retention_epoch,
+        &boundary,
+        &candidate.physical_checkpoint,
     )?;
     store.certify_boundary_normalized_generation_capsule747(
-        head, retention_epoch, &boundary, &candidate.physical_checkpoint, &capsule,
+        head,
+        retention_epoch,
+        &boundary,
+        &candidate.physical_checkpoint,
+        &capsule,
     )?;
-    let (_, original, suffix) = store.issue_retained_suffix_replay_inputs737(
-        head, retention_epoch,
-    )?;
+    let (_, original, suffix) =
+        store.issue_retained_suffix_replay_inputs737(head, retention_epoch)?;
     if suffix != candidate.retained_suffix {
         return Err(invalid());
     }
-    let original_head = crate::runtime_impl::recover_cold_historical_physical_source721(
-        &original, head,
-    )?;
+    let original_head =
+        crate::runtime_impl::recover_cold_historical_physical_source721(&original, head)?;
     original_head.certify_revision(head, &candidate.semantic_registry)?;
     let identity_scans = store.materialization_specs().iter().any(|spec| {
         kernel_durability::DurableCausalCheckpoint416::b1_identity_scan_source761(
-            &spec.query, original.checkpoint().semantic_context(),
-        ).is_some()
-        || kernel_durability::DurableCausalCheckpoint416::rowfree_bag_union_sources765(
-            &spec.query, original.checkpoint().semantic_context(),
-        ).is_some()
+            &spec.query,
+            original.checkpoint().semantic_context(),
+        )
+        .is_some()
+            || kernel_durability::DurableCausalCheckpoint416::rowfree_bag_union_sources765(
+                &spec.query,
+                original.checkpoint().semantic_context(),
+            )
+            .is_some()
     });
     if b1_frontiers740(&original_head)? != candidate.head_b1_frontiers {
         return Err(invalid());
@@ -3806,7 +4321,8 @@ fn publish_selective_migration_retention_inner762(
     };
     if identity_scans {
         let original_source = crate::runtime_impl::recover_cold_historical_physical_source721(
-            &original, original.checkpoint(),
+            &original,
+            original.checkpoint(),
         )?;
         let source_b1 = crate::runtime_impl::IssuedPhysicalCheckpoint372 {
             root: original_source,
@@ -3819,25 +4335,49 @@ fn publish_selective_migration_retention_inner762(
         #[cfg(feature = "test-crash697")]
         if let Some((point, marker)) = crash {
             return Ok(store.test_publish_verified_mixed_b1_source_crash762(
-                head, retention_epoch, &boundary, &candidate.physical_checkpoint,
-                &head_physical, &capsule, &source_b1, &target_b1, point, marker,
+                head,
+                retention_epoch,
+                &boundary,
+                &candidate.physical_checkpoint,
+                &head_physical,
+                &capsule,
+                &source_b1,
+                &target_b1,
+                point,
+                marker,
             )?);
         }
         Ok(store.publish_verified_mixed_retention_b1_source762(
-            head, retention_epoch, &boundary, &candidate.physical_checkpoint,
-            &head_physical, &capsule, &source_b1, &target_b1,
+            head,
+            retention_epoch,
+            &boundary,
+            &candidate.physical_checkpoint,
+            &head_physical,
+            &capsule,
+            &source_b1,
+            &target_b1,
         )?)
     } else {
         #[cfg(feature = "test-crash697")]
         if let Some((point, marker)) = crash {
             return Ok(store.test_publish_verified_mixed_retention_crash749(
-                head, retention_epoch, &boundary, &candidate.physical_checkpoint,
-                &head_physical, &capsule, point, marker,
+                head,
+                retention_epoch,
+                &boundary,
+                &candidate.physical_checkpoint,
+                &head_physical,
+                &capsule,
+                point,
+                marker,
             )?);
         }
         Ok(store.publish_verified_mixed_retention748(
-            head, retention_epoch, &boundary,
-            &candidate.physical_checkpoint, &head_physical, &capsule,
+            head,
+            retention_epoch,
+            &boundary,
+            &candidate.physical_checkpoint,
+            &head_physical,
+            &capsule,
         )?)
     }
 }

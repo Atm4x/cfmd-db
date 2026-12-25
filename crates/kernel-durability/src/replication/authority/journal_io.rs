@@ -1,10 +1,10 @@
 use std::io::{Read, Seek, SeekFrom, Write};
 
 use super::{ReplicationAuthorityJournal, corruption};
+use crate::binary_codec::MAX_CANONICAL_PAYLOAD_LEN as MAX_PAYLOAD_LEN;
 use crate::binary_codec::{crc32c, read_u16, read_u32};
 use crate::replication::codec::{FRAME_HEADER_LEN, REPLICATION_FORMAT_TAG, REPLICATION_MAGIC};
 use crate::runtime::{CodecError, DurabilityError};
-use crate::binary_codec::MAX_CANONICAL_PAYLOAD_LEN as MAX_PAYLOAD_LEN;
 
 pub(in crate::replication::authority) fn encode_replication_frame(
     kind: u8,

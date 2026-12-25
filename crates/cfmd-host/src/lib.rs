@@ -313,12 +313,25 @@ where
 {
     /// Trusted strict deployment entrypoint. Existing hosted protocol/session
     /// operations run on the admitted native target, not a second database.
-    #[cfg(target_os="linux")]
-    pub fn from_strict_custody1023(service: cfmd_runtime::native::StrictNativeCustodyService1022,
-        authenticator: A, authorizer: Z, limits: ServerLimits) -> Result<Self> {
-        let database = Database::from_strict_custody1023(service).map_err(|_|
-            HostError::new(HostErrorCode::AccessDenied, "strict native serving admission denied"))?;
-        Ok(Self::with_limits(database, authenticator, authorizer, limits))
+    #[cfg(target_os = "linux")]
+    pub fn from_strict_custody1023(
+        service: cfmd_runtime::native::StrictNativeCustodyService1022,
+        authenticator: A,
+        authorizer: Z,
+        limits: ServerLimits,
+    ) -> Result<Self> {
+        let database = Database::from_strict_custody1023(service).map_err(|_| {
+            HostError::new(
+                HostErrorCode::AccessDenied,
+                "strict native serving admission denied",
+            )
+        })?;
+        Ok(Self::with_limits(
+            database,
+            authenticator,
+            authorizer,
+            limits,
+        ))
     }
 
     #[must_use]
@@ -376,7 +389,8 @@ where
     /// Local host shutdown barrier, not a distributed resource activation proof.
     #[must_use]
     pub fn is_cutover_quiescent1023(&self) -> bool {
-        self.is_closed() && self.active_connections() == 0
+        self.is_closed()
+            && self.active_connections() == 0
             && self.state.request_admission1023.load(Ordering::Acquire) == SEALED_REQUESTS1023
     }
 
@@ -571,7 +585,9 @@ where
     }
 
     pub fn close(&self) {
-        self.state.request_admission1023.fetch_or(SEALED_REQUESTS1023, Ordering::AcqRel);
+        self.state
+            .request_admission1023
+            .fetch_or(SEALED_REQUESTS1023, Ordering::AcqRel);
         let previous = self
             .state
             .lifecycle
@@ -694,9 +710,11 @@ struct ServerRequestPermit1023<'a>(&'a AtomicUsize);
 
 impl<'a> ServerRequestPermit1023<'a> {
     fn acquire(counter: &'a AtomicUsize) -> cfmd_protocol::Result<Self> {
-        counter.fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
-            (current < SEALED_REQUESTS1023 - 1).then_some(current + 1)
-        }).map_err(|_| session_closed())?;
+        counter
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
+                (current < SEALED_REQUESTS1023 - 1).then_some(current + 1)
+            })
+            .map_err(|_| session_closed())?;
         Ok(Self(counter))
     }
 }
@@ -713,13 +731,24 @@ fn cont1023_sealed_host_admission_counts_preexisting_requests() {
     let state = ServerState::new();
     let first = ServerRequestPermit1023::acquire(&state.request_admission1023).unwrap();
     let second = ServerRequestPermit1023::acquire(&state.request_admission1023).unwrap();
-    state.request_admission1023.fetch_or(SEALED_REQUESTS1023, Ordering::AcqRel);
+    state
+        .request_admission1023
+        .fetch_or(SEALED_REQUESTS1023, Ordering::AcqRel);
     assert!(ServerRequestPermit1023::acquire(&state.request_admission1023).is_err());
-    assert_eq!(state.request_admission1023.load(Ordering::Acquire), SEALED_REQUESTS1023 + 2);
+    assert_eq!(
+        state.request_admission1023.load(Ordering::Acquire),
+        SEALED_REQUESTS1023 + 2
+    );
     drop(first);
-    assert_eq!(state.request_admission1023.load(Ordering::Acquire), SEALED_REQUESTS1023 + 1);
+    assert_eq!(
+        state.request_admission1023.load(Ordering::Acquire),
+        SEALED_REQUESTS1023 + 1
+    );
     drop(second);
-    assert_eq!(state.request_admission1023.load(Ordering::Acquire), SEALED_REQUESTS1023);
+    assert_eq!(
+        state.request_admission1023.load(Ordering::Acquire),
+        SEALED_REQUESTS1023
+    );
     assert!(ServerRequestPermit1023::acquire(&state.request_admission1023).is_err());
 }
 

@@ -2,13 +2,15 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
-use cfmd_atomic_publish::{NamespaceCommitState, PinnedDirectory1013};
+use crate::{IndependentSourceWitness979, WsfrReadSession983, WsfrSource982};
 #[cfg(not(target_os = "linux"))]
 use cfmd_atomic_publish::publish_directory_noreplace;
+use cfmd_atomic_publish::{NamespaceCommitState, PinnedDirectory1013};
 #[cfg(target_os = "linux")]
-use cfmd_atomic_publish::{publish_pinned_directory_noreplace1013, reconcile_pinned_directory_noreplace1013};
+use cfmd_atomic_publish::{
+    publish_pinned_directory_noreplace1013, reconcile_pinned_directory_noreplace1013,
+};
 use kernel_auth::TrustRootSet;
-use crate::{IndependentSourceWitness979, WsfrReadSession983, WsfrSource982};
 use kernel_types::RevisionId;
 
 use crate::replication::{
@@ -20,10 +22,13 @@ use crate::runtime::DurabilityError;
 
 use super::DurableRevisionStore;
 use super::file_io::sync_directory;
-use super::owner_resource1011::{SourceCustody1011, resource1011, destination1011, context1011, completion1011, peer_contract1011, PreparedTarget1013, target_completion1013};
 use super::generation_layout::native_causal_path;
 use super::manifest::{
     immutable_files833, issued_root833, publish_manifest_with_hook, read_current_manifest,
+};
+use super::owner_resource1011::{
+    PreparedTarget1013, SourceCustody1011, completion1011, context1011, destination1011,
+    peer_contract1011, resource1011, target_completion1013,
 };
 use super::publication_protocol::{NoStoreFault, PublicationAttempt};
 
@@ -44,27 +49,43 @@ enum ForeignCheckpointReadAuthority972<'a> {
         grant: &'a SignedReplicationPeerEvidence,
         receiver_authority: &'a mut DurableRevisionStore,
         witnesses: Vec<IndependentSourceWitness979<'a>>,
-        execution: Option<(SourceCustody1011, crate::wsfr_generation999::ExecutionBinding1011, [u8;32], [u8;32])>,
+        execution: Option<(
+            SourceCustody1011,
+            crate::wsfr_generation999::ExecutionBinding1011,
+            [u8; 32],
+            [u8; 32],
+        )>,
         intent: Option<PreparedTarget1013>,
     },
     VerifiedWire(&'a super::foreign_wire910::VerifiedWireSource972<'a>),
 }
 
 impl<'a> ForeignCheckpointRead972<'a> {
-    #[cfg(any(test, feature="legacy-testkit"))]
+    #[cfg(any(test, feature = "legacy-testkit"))]
     pub fn original(
         grant: &'a SignedReplicationPeerEvidence,
         receiver_authority: &'a mut DurableRevisionStore,
         witnesses: Vec<IndependentSourceWitness979<'a>>,
         wsfr: WsfrReadSession983,
     ) -> Self {
-        Self { authority: ForeignCheckpointReadAuthority972::Original {
-            wsfr: Some(wsfr), grant, receiver_authority, witnesses, execution: None, intent: None,
-        } }
+        Self {
+            authority: ForeignCheckpointReadAuthority972::Original {
+                wsfr: Some(wsfr),
+                grant,
+                receiver_authority,
+                witnesses,
+                execution: None,
+                intent: None,
+            },
+        }
     }
 
-    pub(super) fn verified_wire(proof: &'a super::foreign_wire910::VerifiedWireSource972<'a>) -> Self {
-        Self { authority: ForeignCheckpointReadAuthority972::VerifiedWire(proof) }
+    pub(super) fn verified_wire(
+        proof: &'a super::foreign_wire910::VerifiedWireSource972<'a>,
+    ) -> Self {
+        Self {
+            authority: ForeignCheckpointReadAuthority972::VerifiedWire(proof),
+        }
     }
 
     fn authenticate(
@@ -78,39 +99,79 @@ impl<'a> ForeignCheckpointRead972<'a> {
     ) -> Result<Option<File>, DurabilityError> {
         match &mut self.authority {
             ForeignCheckpointReadAuthority972::Original {
-                wsfr, grant, receiver_authority, witnesses, execution, ..
+                wsfr,
+                grant,
+                receiver_authority,
+                witnesses,
+                execution,
+                ..
             } => {
                 if receiver_authority.replication.strict_transport1015() {
-                    return Err(refuse("strict transport requires independent target custodian; original local install disabled"));
+                    return Err(refuse(
+                        "strict transport requires independent target custodian; original local install disabled",
+                    ));
                 }
                 let source = WsfrSource982::from_verified_original(
-                    source_trust, policy, original_issue, wsfr.as_ref().ok_or_else(|| refuse("original read lacks WSFR permit"))?.source_issuer_key(),
+                    source_trust,
+                    policy,
+                    original_issue,
+                    wsfr.as_ref()
+                        .ok_or_else(|| refuse("original read lacks WSFR permit"))?
+                        .source_issuer_key(),
                 )?;
-                wsfr.as_ref().ok_or_else(|| refuse("original read requires active WSFR session"))?
+                wsfr.as_ref()
+                    .ok_or_else(|| refuse("original read requires active WSFR session"))?
                     .verify_exact_source(source)?;
-                let presented = crate::ReceiverWitnessEnrollment980::new(policy.cluster, witnesses)?;
-                if wsfr.as_ref().ok_or_else(|| refuse("WSFR read session is missing"))?
-                    .enrollment_commitment() != presented.commitment()
+                let presented =
+                    crate::ReceiverWitnessEnrollment980::new(policy.cluster, witnesses)?;
+                if wsfr
+                    .as_ref()
+                    .ok_or_else(|| refuse("WSFR read session is missing"))?
+                    .enrollment_commitment()
+                    != presented.commitment()
                 {
-                    return Err(refuse("WSFR permit and receiver immutable witness cohort disagree"));
+                    return Err(refuse(
+                        "WSFR permit and receiver immutable witness cohort disagree",
+                    ));
                 }
 
                 ensure_distinct_receiver_authority977(
-                    receiver_authority.replication_journal_path(), source_directory,
+                    receiver_authority.replication_journal_path(),
+                    source_directory,
                 )?;
                 receiver_authority.verify_fenced_foreign_source_issue911(
-                    source_trust, policy, original_issue,
+                    source_trust,
+                    policy,
+                    original_issue,
                 )?;
                 receiver_authority.durably_observe_source_witness_intersection980(
-                    witnesses, source_trust, policy, original_issue,
+                    witnesses,
+                    source_trust,
+                    policy,
+                    original_issue,
                 )?;
-                if execution.is_some() { return Err(refuse("original execution already bound")); }
+                if execution.is_some() {
+                    return Err(refuse("original execution already bound"));
+                }
                 let custody = SourceCustody1011::acquire(source_directory)?;
-                let authority_resource = resource1011(receiver_authority.directory()
-                    .ok_or_else(|| refuse("original receiver lacks resource directory"))?)?;
+                let authority_resource = resource1011(
+                    receiver_authority
+                        .directory()
+                        .ok_or_else(|| refuse("original receiver lacks resource directory"))?,
+                )?;
                 let target_resource = destination1011(receiver_directory)?;
-                let context = context1011(2, &[custody.identity(), authority_resource, target_resource, peer_contract1011(grant)]);
-                let binding = wsfr.as_ref().ok_or_else(|| refuse("original execution lacks WSFR owner"))?
+                let context = context1011(
+                    2,
+                    &[
+                        custody.identity(),
+                        authority_resource,
+                        target_resource,
+                        peer_contract1011(grant),
+                    ],
+                );
+                let binding = wsfr
+                    .as_ref()
+                    .ok_or_else(|| refuse("original execution lacks WSFR owner"))?
                     .bind_target_execution1013(context)?;
                 custody.verify_path(source_directory)?;
                 *execution = Some((custody, binding, context, target_resource));
@@ -120,7 +181,9 @@ impl<'a> ForeignCheckpointRead972<'a> {
                 let mut frames = Vec::new();
                 journal_file.read_to_end(&mut frames)?;
                 let source_journal = super::ReplicationAuthorityJournal::open_single_file(
-                    &journal_path, &frames, &[],
+                    &journal_path,
+                    &frames,
+                    &[],
                 )?;
                 source_journal.authenticate_source_read971(issue, grant)?;
                 Ok(Some(journal_file))
@@ -134,44 +197,97 @@ impl<'a> ForeignCheckpointRead972<'a> {
             }
         }
     }
-    fn retain_stage_for_intent1021(&self)->bool {
+    fn retain_stage_for_intent1021(&self) -> bool {
         matches!(&self.authority,ForeignCheckpointReadAuthority972::VerifiedWire(proof) if proof.retain_stage_for_intent1021())
     }
 
-    fn prepare_publication1013(&mut self, staging: &Path, target: &Path,
-        issue: &ReplicationSourceIssue834, parent: [u8;24], stage: [u8;24]) -> Result<(), DurabilityError> {
+    fn prepare_publication1013(
+        &mut self,
+        staging: &Path,
+        target: &Path,
+        issue: &ReplicationSourceIssue834,
+        parent: [u8; 24],
+        stage: [u8; 24],
+    ) -> Result<(), DurabilityError> {
         match &mut self.authority {
-            ForeignCheckpointReadAuthority972::Original { wsfr, execution, intent, .. } => {
-                if intent.is_some() { return Err(refuse("original target intent already prepared")); }
-                let (_, binding, _, destination) = execution.as_ref().ok_or_else(|| refuse("original target intent lacks execution"))?;
-                *intent = Some(PreparedTarget1013::prepare(wsfr.as_ref().ok_or_else(|| refuse("original target intent lacks owner"))?,
-                    binding, staging, target, issue, *destination, parent, stage)?);
+            ForeignCheckpointReadAuthority972::Original {
+                wsfr,
+                execution,
+                intent,
+                ..
+            } => {
+                if intent.is_some() {
+                    return Err(refuse("original target intent already prepared"));
+                }
+                let (_, binding, _, destination) = execution
+                    .as_ref()
+                    .ok_or_else(|| refuse("original target intent lacks execution"))?;
+                *intent = Some(PreparedTarget1013::prepare(
+                    wsfr.as_ref()
+                        .ok_or_else(|| refuse("original target intent lacks owner"))?,
+                    binding,
+                    staging,
+                    target,
+                    issue,
+                    *destination,
+                    parent,
+                    stage,
+                )?);
                 Ok(())
-            },
-            ForeignCheckpointReadAuthority972::VerifiedWire(proof) => proof.prepare_publication1013(staging, target, issue, parent, stage),
+            }
+            ForeignCheckpointReadAuthority972::VerifiedWire(proof) => {
+                proof.prepare_publication1013(staging, target, issue, parent, stage)
+            }
         }
     }
 
-    fn record_publication1011(&self, target: &Path, issue: &ReplicationSourceIssue834)
-        -> Result<(), DurabilityError> {
+    fn record_publication1011(
+        &self,
+        target: &Path,
+        issue: &ReplicationSourceIssue834,
+    ) -> Result<(), DurabilityError> {
         match &self.authority {
-            ForeignCheckpointReadAuthority972::VerifiedWire(proof) => proof.record_publication1011(target, issue),
-            ForeignCheckpointReadAuthority972::Original { intent, .. } => intent.as_ref()
-                .ok_or_else(|| refuse("original publication lacks pre-rename intent"))?.verify(target, issue),
+            ForeignCheckpointReadAuthority972::VerifiedWire(proof) => {
+                proof.record_publication1011(target, issue)
+            }
+            ForeignCheckpointReadAuthority972::Original { intent, .. } => intent
+                .as_ref()
+                .ok_or_else(|| refuse("original publication lacks pre-rename intent"))?
+                .verify(target, issue),
         }
     }
 
-    fn release_after_publication(&mut self, target: &Path, issue: &ReplicationSourceIssue834) -> Result<(), DurabilityError> {
-        if let ForeignCheckpointReadAuthority972::Original { wsfr, execution, intent, .. } = &mut self.authority {
-            let (custody, binding, context, target_resource) = execution.take()
+    fn release_after_publication(
+        &mut self,
+        target: &Path,
+        issue: &ReplicationSourceIssue834,
+    ) -> Result<(), DurabilityError> {
+        if let ForeignCheckpointReadAuthority972::Original {
+            wsfr,
+            execution,
+            intent,
+            ..
+        } = &mut self.authority
+        {
+            let (custody, binding, context, target_resource) = execution
+                .take()
                 .ok_or_else(|| refuse("original publication lacks exact resource execution"))?;
             custody.verify()?;
-            if destination1011(target)? != target_resource { return Err(refuse("original destination changed")); }
-            let prepared = intent.take().ok_or_else(|| refuse("original release lacks target intent"))?;
+            if destination1011(target)? != target_resource {
+                return Err(refuse("original destination changed"));
+            }
+            let prepared = intent
+                .take()
+                .ok_or_else(|| refuse("original release lacks target intent"))?;
             prepared.verify(target, issue)?;
-            let result = target_completion1013(completion1011(2, context, issue, Some(resource1011(target)?)),
-                prepared.intent, binding.digest1012());
-            let session = wsfr.take().ok_or_else(|| refuse("original WSFR session already consumed"))?;
+            let result = target_completion1013(
+                completion1011(2, context, issue, Some(resource1011(target)?)),
+                prepared.intent,
+                binding.digest1012(),
+            );
+            let session = wsfr
+                .take()
+                .ok_or_else(|| refuse("original WSFR session already consumed"))?;
             session.finish_target_execution1013(binding, result, prepared.intent)?;
             drop(custody);
         }
@@ -186,22 +302,35 @@ impl<'a> ForeignCheckpointRead972<'a> {
         original_issue: &SignedReplicationPeerEvidence,
     ) -> Result<(), DurabilityError> {
         if let ForeignCheckpointReadAuthority972::Original {
-            receiver_authority, witnesses, execution, ..
-        } = &mut self.authority {
-            execution.as_ref().ok_or_else(|| refuse("original source lacks resource custody"))?.0.verify_path(source_directory)?;
+            receiver_authority,
+            witnesses,
+            execution,
+            ..
+        } = &mut self.authority
+        {
+            execution
+                .as_ref()
+                .ok_or_else(|| refuse("original source lacks resource custody"))?
+                .0
+                .verify_path(source_directory)?;
             ensure_distinct_receiver_authority977(
-                receiver_authority.replication_journal_path(), source_directory,
+                receiver_authority.replication_journal_path(),
+                source_directory,
             )?;
             receiver_authority.verify_fenced_foreign_source_issue911(
-                source_trust, policy, original_issue,
+                source_trust,
+                policy,
+                original_issue,
             )?;
             receiver_authority.durably_observe_source_witness_intersection980(
-                witnesses, source_trust, policy, original_issue,
+                witnesses,
+                source_trust,
+                policy,
+                original_issue,
             )?;
         }
         Ok(())
     }
-
 }
 
 fn ensure_distinct_receiver_authority977(
@@ -210,14 +339,19 @@ fn ensure_distinct_receiver_authority977(
 ) -> Result<(), DurabilityError> {
     let source_journal = source_directory.join("replication.cfre");
     if fs::canonicalize(receiver_journal)? == fs::canonicalize(&source_journal)? {
-        return Err(refuse("original source cannot authorize itself as receiver"));
+        return Err(refuse(
+            "original source cannot authorize itself as receiver",
+        ));
     }
-    #[cfg(unix)] {
+    #[cfg(unix)]
+    {
         use std::os::unix::fs::MetadataExt;
         let receiver = fs::metadata(receiver_journal)?;
         let source = fs::metadata(source_journal)?;
         if receiver.dev() == source.dev() && receiver.ino() == source.ino() {
-            return Err(refuse("hard-linked original source cannot act as receiver authority"));
+            return Err(refuse(
+                "hard-linked original source cannot act as receiver authority",
+            ));
         }
     }
     Ok(())
@@ -333,21 +467,27 @@ impl DurableRevisionStore {
         original_issue: &SignedReplicationPeerEvidence,
     ) -> Result<(), DurabilityError> {
         if self.requires_recovery() {
-            return Err(refuse("foreign wire rejoin authority requires recovered durable state"));
+            return Err(refuse(
+                "foreign wire rejoin authority requires recovered durable state",
+            ));
         }
-        let source = Self::verify_foreign_signed_source_issue910(
-            trust, policy, original_issue,
-        )?;
-        let current = self.current_replication_membership().ok_or_else(|| {
-            refuse("foreign wire rejoin requires a durable membership epoch")
-        })?;
+        let source = Self::verify_foreign_signed_source_issue910(trust, policy, original_issue)?;
+        let current = self
+            .current_replication_membership()
+            .ok_or_else(|| refuse("foreign wire rejoin requires a durable membership epoch"))?;
         if current.epoch != source.membership_epoch
             || !current.members.contains(&source.origin)
             || self.replication_peer_auth_policy() != Some(policy)
-            || self.replication.source_issue_fenced_by_remote_floor966(source)
-            || self.replication.source_issue_fenced_by_authenticated_issuance967(source)
+            || self
+                .replication
+                .source_issue_fenced_by_remote_floor966(source)
+            || self
+                .replication
+                .source_issue_fenced_by_authenticated_issuance967(source)
         {
-            return Err(refuse("foreign wire source is fenced by canonical membership or peer policy"));
+            return Err(refuse(
+                "foreign wire source is fenced by canonical membership or peer policy",
+            ));
         }
         Ok(())
     }
@@ -358,7 +498,7 @@ impl DurableRevisionStore {
     /// The receiver reopens and verifies *its own* synced bytes before return.
     /// No installer signature, WAL-release permit or remote acknowledgement is
     /// generated here; the receiver must independently sign after this returns.
-    #[cfg(any(test, feature="legacy-testkit"))]
+    #[cfg(any(test, feature = "legacy-testkit"))]
     pub fn receive_foreign_checkpoint836(
         source_directory: &Path,
         receiver_directory: &Path,
@@ -395,7 +535,12 @@ impl DurableRevisionStore {
     {
         let source = Self::verify_foreign_signed_source_issue910(trust, policy, original_issue)?;
         let original_source_read_lease = read_authority.authenticate(
-            source_directory, receiver_directory, trust, policy, original_issue, source,
+            source_directory,
+            receiver_directory,
+            trust,
+            policy,
+            original_issue,
+            source,
         )?;
         if source_directory == receiver_directory
             || receiver_directory.exists()
@@ -430,29 +575,43 @@ impl DurableRevisionStore {
             // After a process crash, a claimed staging inode can remain in a
             // destination-bound private lease. Reuse it only after repeating
             // the original signed durability and native Plan admission.
-            let reconciled = reconcile_pinned_directory_noreplace1013(receiver_directory, publication_parent.identity(), |pending, stage| {
-                let (staged, scan) = Self::open(pending)
+            let reconciled = reconcile_pinned_directory_noreplace1013(
+                receiver_directory,
+                publication_parent.identity(),
+                |pending, stage| {
+                    let (staged, scan) = Self::open(pending)
+                        .map_err(|error| std::io::Error::other(format!("{error:?}")))?;
+                    staged
+                        .verify_foreign_installed_bytes836(source)
+                        .map_err(|error| std::io::Error::other(format!("{error:?}")))?;
+                    drop(staged);
+                    native_validation
+                        .take()
+                        .expect("native validator used only once")(
+                        pending, &scan
+                    )
                     .map_err(|error| std::io::Error::other(format!("{error:?}")))?;
-                staged
-                    .verify_foreign_installed_bytes836(source)
-                    .map_err(|error| std::io::Error::other(format!("{error:?}")))?;
-                drop(staged);
-                native_validation
-                    .take()
-                    .expect("native validator used only once")(pending, &scan)
-                .map_err(|error| std::io::Error::other(format!("{error:?}")))?;
-                let (reopened, _) = Self::open(pending)
-                    .map_err(|error| std::io::Error::other(format!("{error:?}")))?;
-                reopened
-                    .verify_foreign_installed_bytes836(source)
-                    .map_err(|error| std::io::Error::other(format!("{error:?}")))?;
-                drop(reopened);
-                read_authority.verify_fence(source_directory, trust, policy, original_issue)
-                    .map_err(|error| std::io::Error::other(format!("{error:?}")))?;
-                read_authority.prepare_publication1013(pending, receiver_directory, source, publication_parent.identity(), stage)
-                    .map_err(|error| std::io::Error::other(format!("{error:?}")))?;
-                Ok(())
-            });
+                    let (reopened, _) = Self::open(pending)
+                        .map_err(|error| std::io::Error::other(format!("{error:?}")))?;
+                    reopened
+                        .verify_foreign_installed_bytes836(source)
+                        .map_err(|error| std::io::Error::other(format!("{error:?}")))?;
+                    drop(reopened);
+                    read_authority
+                        .verify_fence(source_directory, trust, policy, original_issue)
+                        .map_err(|error| std::io::Error::other(format!("{error:?}")))?;
+                    read_authority
+                        .prepare_publication1013(
+                            pending,
+                            receiver_directory,
+                            source,
+                            publication_parent.identity(),
+                            stage,
+                        )
+                        .map_err(|error| std::io::Error::other(format!("{error:?}")))?;
+                    Ok(())
+                },
+            );
             match reconciled {
                 Ok(true) => {
                     read_authority.verify_fence(source_directory, trust, policy, original_issue)?;
@@ -537,18 +696,27 @@ impl DurableRevisionStore {
         // Once intent publication may have started, its exact staging inode is
         // recovery material. A failed remote reply is not proof that Prepared
         // was never committed. Retain it even when the RPC returns an error.
-        if read_authority.retain_stage_for_intent1021(){
+        if read_authority.retain_stage_for_intent1021() {
             publication_stage.sync_all1020()?;
             publication_parent.sync_all1020()?;
-            staging_guard.armed=false;
+            staging_guard.armed = false;
         }
-        read_authority.prepare_publication1013(&staging, receiver_directory, source, publication_parent.identity(), publication_stage.identity())?;
+        read_authority.prepare_publication1013(
+            &staging,
+            receiver_directory,
+            source,
+            publication_parent.identity(),
+            publication_stage.identity(),
+        )?;
         // Linux claims the exact verified inode into a pinned private lease
         // before publication, so a concurrent namespace substitution cannot
         // redirect the source of the final atomic no-replace rename.
         #[cfg(target_os = "linux")]
         let publication = publish_pinned_directory_noreplace1013(
-            &staging, receiver_directory, publication_parent.identity(), publication_stage.identity(),
+            &staging,
+            receiver_directory,
+            publication_parent.identity(),
+            publication_stage.identity(),
         );
         #[cfg(not(target_os = "linux"))]
         let publication = publish_directory_noreplace(&staging, receiver_directory);
@@ -605,7 +773,7 @@ impl DurableRevisionStore {
     /// RelationData Carrier lineage on unpublished, authenticated staging.
     /// The retention audit precedes any replication-owner pinning and the sole
     /// atomic publication; an invalid Carrier never receives a public name.
-    #[cfg(any(test, feature="legacy-testkit"))]
+    #[cfg(any(test, feature = "legacy-testkit"))]
     pub fn receive_foreign_checkpoint_with_original_carrier_audit900(
         source_directory: &Path,
         receiver_directory: &Path,

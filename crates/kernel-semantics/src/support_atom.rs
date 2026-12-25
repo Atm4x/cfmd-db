@@ -401,22 +401,30 @@ impl<RowId: Ord + Clone> SemanticSupportFabric<RowId> {
         rows: Vec<RowId>,
         classes: Vec<EqClassId>,
     ) -> Result<Self, SemanticSupportFabricError<RowId>> {
-        let expected = rows.len().checked_mul(arity)
-            .ok_or(SemanticSupportFabricError::ArityMismatch {
-                expected: arity, actual: usize::MAX,
-            })?;
+        let expected =
+            rows.len()
+                .checked_mul(arity)
+                .ok_or(SemanticSupportFabricError::ArityMismatch {
+                    expected: arity,
+                    actual: usize::MAX,
+                })?;
         if expected != classes.len() {
             return Err(SemanticSupportFabricError::ArityMismatch {
-                expected, actual: classes.len(),
+                expected,
+                actual: classes.len(),
             });
         }
         if arity == 0 {
             return Self::from_rows_bulk_iter(
-                revision, arity, rows.into_iter().map(|row| (row, &[][..])),
+                revision,
+                arity,
+                rows.into_iter().map(|row| (row, &[][..])),
             );
         }
         Self::from_rows_bulk_iter(
-            revision, arity, rows.into_iter().zip(classes.chunks_exact(arity)),
+            revision,
+            arity,
+            rows.into_iter().zip(classes.chunks_exact(arity)),
         )
     }
 
@@ -430,8 +438,7 @@ impl<RowId: Ord + Clone> SemanticSupportFabric<RowId> {
         S: AsRef<[EqClassId]>,
     {
         let mut signature_ids = HashMap::<Vec<EqClassId>, SemanticSupportAtomId>::new();
-        let mut atom_rows =
-            BTreeMap::<SemanticSupportAtomId, (Vec<EqClassId>, Vec<RowId>)>::new();
+        let mut atom_rows = BTreeMap::<SemanticSupportAtomId, (Vec<EqClassId>, Vec<RowId>)>::new();
         let mut row_to_atom = Vec::<(RowId, SemanticSupportAtomId)>::new();
         let mut inverse =
             vec![BTreeMap::<EqClassId, BTreeSet<SemanticSupportAtomId>>::new(); arity];
@@ -476,18 +483,18 @@ impl<RowId: Ord + Clone> SemanticSupportFabric<RowId> {
         }
 
         row_to_atom.sort_unstable_by(|left, right| left.0.cmp(&right.0));
-        if let Some((row, _)) = row_to_atom.windows(2).find_map(|window| {
-            (window[0].0 == window[1].0).then_some(&window[1])
-        }) {
+        if let Some((row, _)) = row_to_atom
+            .windows(2)
+            .find_map(|window| (window[0].0 == window[1].0).then_some(&window[1]))
+        {
             return Err(SemanticSupportFabricError::DuplicateRow(row.clone()));
         }
         let row_to_atom = PersistentOrdMap::from_sorted_unique_owned(row_to_atom)
             .expect("duplicate row IDs were rejected before freeze");
         let mut ordered_signatures = signature_ids.into_iter().collect::<Vec<_>>();
         ordered_signatures.sort_unstable_by(|left, right| left.0.cmp(&right.0));
-        let signature_to_atom =
-            PersistentOrdMap::from_sorted_unique_owned(ordered_signatures)
-                .expect("temporary signature lookup contains unique keys");
+        let signature_to_atom = PersistentOrdMap::from_sorted_unique_owned(ordered_signatures)
+            .expect("temporary signature lookup contains unique keys");
         let atoms = PersistentOrdMap::from_sorted_unique_owned(
             atom_rows
                 .into_iter()
@@ -935,12 +942,23 @@ mod tests {
             (32768, 1, 32),
         ] {
             let source = (0..count)
-                .map(|i| (i as u64 + 1, (0..arity)
-                    .map(|slot| EqClassId::new(u128::from((i % distinct + slot * 100_003 + 1) as u64)))
-                    .collect::<Vec<_>>()))
+                .map(|i| {
+                    (
+                        i as u64 + 1,
+                        (0..arity)
+                            .map(|slot| {
+                                EqClassId::new(u128::from(
+                                    (i % distinct + slot * 100_003 + 1) as u64,
+                                ))
+                            })
+                            .collect::<Vec<_>>(),
+                    )
+                })
                 .collect::<Vec<_>>();
             let flat_rows = source.iter().map(|(id, _)| *id).collect::<Vec<_>>();
-            let flat_classes = source.iter().flat_map(|(_, signature)| signature.iter().copied())
+            let flat_classes = source
+                .iter()
+                .flat_map(|(_, signature)| signature.iter().copied())
                 .collect::<Vec<_>>();
             let mut old = Vec::new();
             let mut new = Vec::new();
@@ -949,14 +967,21 @@ mod tests {
                     let start = Instant::now();
                     if flat_first {
                         let fabric = SemanticSupportFabric::from_rows_bulk_flat(
-                            context.revision(), arity, flat_rows.clone(), flat_classes.clone(),
-                        ).unwrap();
+                            context.revision(),
+                            arity,
+                            flat_rows.clone(),
+                            flat_classes.clone(),
+                        )
+                        .unwrap();
                         black_box(fabric.row_count());
                         new.push(start.elapsed().as_secs_f64() * 1_000_000.0);
                     } else {
                         let fabric = SemanticSupportFabric::from_rows_bulk(
-                            context.revision(), arity, source.clone(),
-                        ).unwrap();
+                            context.revision(),
+                            arity,
+                            source.clone(),
+                        )
+                        .unwrap();
                         black_box(fabric.row_count());
                         old.push(start.elapsed().as_secs_f64() * 1_000_000.0);
                     }
@@ -964,7 +989,10 @@ mod tests {
             }
             let left = median(old);
             let right = median(new);
-            println!("CONT889_FABRIC rows={count} arity={arity} distinct={distinct} legacy_us={left:.3} flat_us={right:.3} speedup={:.3}",left/right);
+            println!(
+                "CONT889_FABRIC rows={count} arity={arity} distinct={distinct} legacy_us={left:.3} flat_us={right:.3} speedup={:.3}",
+                left / right
+            );
         }
     }
 
@@ -976,19 +1004,31 @@ mod tests {
                 let original = (0..rows)
                     .map(|position| {
                         let signature = (0..arity)
-                            .map(|slot| EqClassId::new(u128::from((position % 7 + slot * 17 + 1) as u64)))
+                            .map(|slot| {
+                                EqClassId::new(u128::from((position % 7 + slot * 17 + 1) as u64))
+                            })
                             .collect::<Vec<_>>();
                         (position as u64 * 2 + 1, signature)
                     })
                     .collect::<Vec<_>>();
                 let original_fabric = SemanticSupportFabric::from_rows_bulk(
-                    context.revision(), arity, original.clone(),
-                ).unwrap();
+                    context.revision(),
+                    arity,
+                    original.clone(),
+                )
+                .unwrap();
                 let row_ids = original.iter().map(|(row, _)| *row).collect();
-                let classes = original.into_iter().flat_map(|(_, signature)| signature).collect();
+                let classes = original
+                    .into_iter()
+                    .flat_map(|(_, signature)| signature)
+                    .collect();
                 let flat_fabric = SemanticSupportFabric::from_rows_bulk_flat(
-                    context.revision(), arity, row_ids, classes,
-                ).unwrap();
+                    context.revision(),
+                    arity,
+                    row_ids,
+                    classes,
+                )
+                .unwrap();
                 assert_eq!(original_fabric, flat_fabric, "arity={arity} rows={rows}");
             }
         }
@@ -999,13 +1039,19 @@ mod tests {
         let (context, _, _, _) = fixture();
         assert!(matches!(
             SemanticSupportFabric::from_rows_bulk_flat(
-                context.revision(), 2, vec![1u64, 2], vec![EqClassId::new(1)],
+                context.revision(),
+                2,
+                vec![1u64, 2],
+                vec![EqClassId::new(1)],
             ),
             Err(SemanticSupportFabricError::ArityMismatch { .. })
         ));
         assert!(matches!(
             SemanticSupportFabric::from_rows_bulk_flat(
-                context.revision(), 1, vec![1u64, 1], vec![EqClassId::new(1), EqClassId::new(1)],
+                context.revision(),
+                1,
+                vec![1u64, 1],
+                vec![EqClassId::new(1), EqClassId::new(1)],
             ),
             Err(SemanticSupportFabricError::DuplicateRow(1))
         ));
@@ -1235,7 +1281,9 @@ mod tests {
                     .map(|ordinal| {
                         let physical = ((ordinal * 353) % 4096) as u64;
                         let classes = (0..arity)
-                            .map(|slot| EqClassId::new((1 + (ordinal % distinct) * arity + slot) as u128))
+                            .map(|slot| {
+                                EqClassId::new((1 + (ordinal % distinct) * arity + slot) as u128)
+                            })
                             .collect::<Vec<_>>();
                         (physical, classes)
                     })
@@ -1245,10 +1293,14 @@ mod tests {
                     reference.insert(*row, classes).unwrap();
                 }
                 let flat = SemanticSupportFabric::from_rows_bulk_flat(
-                    context.revision(), arity,
+                    context.revision(),
+                    arity,
                     rows.iter().map(|(row, _)| *row).collect(),
-                    rows.iter().flat_map(|(_, classes)| classes.iter().copied()).collect(),
-                ).unwrap();
+                    rows.iter()
+                        .flat_map(|(_, classes)| classes.iter().copied())
+                        .collect(),
+                )
+                .unwrap();
                 assert_eq!(flat, reference, "arity={arity} distinct={distinct}");
                 let pinned = flat.clone();
                 let mut mutated = flat;
@@ -1281,7 +1333,10 @@ mod tests {
         ];
         assert!(matches!(
             SemanticSupportFabric::from_rows_bulk(context.revision(), 1, arity_first),
-            Err(SemanticSupportFabricError::ArityMismatch { expected: 1, actual: 2 })
+            Err(SemanticSupportFabricError::ArityMismatch {
+                expected: 1,
+                actual: 2
+            })
         ));
     }
 

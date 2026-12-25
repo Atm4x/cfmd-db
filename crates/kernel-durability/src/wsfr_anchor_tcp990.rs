@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 
-use crate::{DurabilityError, WsfrTrustHead989};
 use crate::wsfr_anchor989::{signed_anchor_bytes990, verify_signed_anchor_bytes990};
+use crate::{DurabilityError, WsfrTrustHead989};
 
 const REQUEST_MAGIC: &[u8; 4] = b"WAR0";
 const RESPONSE_MAGIC: &[u8; 4] = b"WAR1";
@@ -33,17 +33,27 @@ impl TcpWsfrAnchorReadServer990 {
     pub fn from_listener(
         listener: TcpListener,
         directory: impl Into<PathBuf>,
-        pinned_anchor_key: [u8; 32], pinned_witness_key: [u8; 32],
+        pinned_anchor_key: [u8; 32],
+        pinned_witness_key: [u8; 32],
         responder: SigningKey,
     ) -> Result<Self, DurabilityError> {
         if responder.verifying_key().to_bytes() == pinned_anchor_key
             || responder.verifying_key().to_bytes() == pinned_witness_key
-            || pinned_anchor_key == pinned_witness_key {
-            return Err(invalid("WSFR remote responder, anchor and witness keys must differ"));
+            || pinned_anchor_key == pinned_witness_key
+        {
+            return Err(invalid(
+                "WSFR remote responder, anchor and witness keys must differ",
+            ));
         }
         let directory = directory.into();
         signed_anchor_bytes990(&directory, pinned_anchor_key, pinned_witness_key)?;
-        Ok(Self { listener, directory, pinned_anchor_key, pinned_witness_key, responder })
+        Ok(Self {
+            listener,
+            directory,
+            pinned_anchor_key,
+            pinned_witness_key,
+            responder,
+        })
     }
 
     pub fn local_addr(&self) -> Result<SocketAddr, DurabilityError> {
@@ -57,10 +67,14 @@ impl TcpWsfrAnchorReadServer990 {
         let mut request = [0_u8; REQUEST_LEN];
         stream.read_exact(&mut request)?;
         if &request[..4] != REQUEST_MAGIC || request[36..] != self.pinned_witness_key {
-            return Err(invalid("WSFR remote anchor request has wrong version or witness"));
+            return Err(invalid(
+                "WSFR remote anchor request has wrong version or witness",
+            ));
         }
         let anchor_bytes = signed_anchor_bytes990(
-            &self.directory, self.pinned_anchor_key, self.pinned_witness_key,
+            &self.directory,
+            self.pinned_anchor_key,
+            self.pinned_witness_key,
         )?;
         let mut response = Vec::with_capacity(RESPONSE_LEN);
         response.extend_from_slice(RESPONSE_MAGIC);
@@ -190,30 +204,48 @@ pub struct TcpWsfrAnchorReadVerifier990 {
 
 impl TcpWsfrAnchorReadVerifier990 {
     pub fn new(
-        endpoint: SocketAddr, timeout: Duration,
-        pinned_anchor_key: [u8; 32], pinned_witness_key: [u8; 32],
+        endpoint: SocketAddr,
+        timeout: Duration,
+        pinned_anchor_key: [u8; 32],
+        pinned_witness_key: [u8; 32],
         pinned_responder_key: [u8; 32],
     ) -> Result<Self, DurabilityError> {
         if timeout.is_zero()
             || pinned_anchor_key == pinned_witness_key
             || pinned_responder_key == pinned_anchor_key
-            || pinned_responder_key == pinned_witness_key {
-            return Err(invalid("WSFR remote anchor needs independent pinned keys and timeout"));
+            || pinned_responder_key == pinned_witness_key
+        {
+            return Err(invalid(
+                "WSFR remote anchor needs independent pinned keys and timeout",
+            ));
         }
         for key in [pinned_anchor_key, pinned_witness_key, pinned_responder_key] {
-            if key == [0; 32] || VerifyingKey::from_bytes(&key)
-                .map_err(|_| invalid("WSFR remote anchor pinned key is malformed"))?.is_weak() {
+            if key == [0; 32]
+                || VerifyingKey::from_bytes(&key)
+                    .map_err(|_| invalid("WSFR remote anchor pinned key is malformed"))?
+                    .is_weak()
+            {
                 return Err(invalid("WSFR remote anchor pinned key is weak"));
             }
         }
-        Ok(Self { endpoint, timeout, pinned_anchor_key, pinned_witness_key, pinned_responder_key })
+        Ok(Self {
+            endpoint,
+            timeout,
+            pinned_anchor_key,
+            pinned_witness_key,
+            pinned_responder_key,
+        })
     }
 
-    pub fn pinned_witness_key(&self) -> [u8; 32] { self.pinned_witness_key }
+    pub fn pinned_witness_key(&self) -> [u8; 32] {
+        self.pinned_witness_key
+    }
 
     pub fn require_committed990(&self, head: WsfrTrustHead989) -> Result<(), DurabilityError> {
         if head.witness_key() != self.pinned_witness_key {
-            return Err(invalid("WSFR remote anchor verification uses incorrect witness identity"));
+            return Err(invalid(
+                "WSFR remote anchor verification uses incorrect witness identity",
+            ));
         }
         let mut nonce = [0_u8; 32];
         getrandom::fill(&mut nonce)
@@ -233,12 +265,19 @@ impl TcpWsfrAnchorReadVerifier990 {
         let responder = VerifyingKey::from_bytes(&self.pinned_responder_key)
             .map_err(|_| invalid("WSFR remote anchor responder key malformed"))?;
         let signature: [u8; 64] = response[RESPONSE_LEN - 64..]
-            .try_into().map_err(|_| invalid("WSFR remote anchor response signature truncated"))?;
-        responder.verify_strict(&response[..RESPONSE_LEN - 64], &Signature::from_bytes(&signature))
+            .try_into()
+            .map_err(|_| invalid("WSFR remote anchor response signature truncated"))?;
+        responder
+            .verify_strict(
+                &response[..RESPONSE_LEN - 64],
+                &Signature::from_bytes(&signature),
+            )
             .map_err(|_| invalid("WSFR remote anchor response signature invalid"))?;
         verify_signed_anchor_bytes990(
             &response[36..RESPONSE_LEN - 64],
-            self.pinned_anchor_key, self.pinned_witness_key, head,
+            self.pinned_anchor_key,
+            self.pinned_witness_key,
+            head,
         )
     }
 }
@@ -250,10 +289,15 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn head(key: &SigningKey, epoch: u64) -> WsfrTrustHead989 {
-        let content = [b"CFMD/WSFR/REMOTE-ANCHOR-TEST/990".as_slice(), &epoch.to_le_bytes()].concat();
+        let content = [
+            b"CFMD/WSFR/REMOTE-ANCHOR-TEST/990".as_slice(),
+            &epoch.to_le_bytes(),
+        ]
+        .concat();
         let mut bytes = content.clone();
         bytes.extend_from_slice(&key.sign(&content).to_bytes());
-        WsfrTrustHead989::from_signed_snapshot(key.verifying_key().to_bytes(), epoch, &bytes).unwrap()
+        WsfrTrustHead989::from_signed_snapshot(key.verifying_key().to_bytes(), epoch, &bytes)
+            .unwrap()
     }
 
     #[test]
@@ -262,34 +306,61 @@ mod tests {
         let anchor_key = SigningKey::from_bytes(&[202; 32]);
         let responder = SigningKey::from_bytes(&[203; 32]);
         let dir = std::env::temp_dir().join(format!(
-            "cfmd-cont990-anchor-{}-{}", std::process::id(),
-            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos(),
+            "cfmd-cont990-anchor-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos(),
         ));
         let old = head(&witness, 1);
         let next = head(&witness, 2);
-        let mut admin = WsfrMonotoneAnchor989::bootstrap_admin989(&dir, anchor_key.clone(), old).unwrap();
+        let mut admin =
+            WsfrMonotoneAnchor989::bootstrap_admin989(&dir, anchor_key.clone(), old).unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let authority = TcpWsfrAnchorReadServer990::from_listener(
-            listener, &dir, anchor_key.verifying_key().to_bytes(),
-            witness.verifying_key().to_bytes(), responder.clone(),
-        ).unwrap();
+            listener,
+            &dir,
+            anchor_key.verifying_key().to_bytes(),
+            witness.verifying_key().to_bytes(),
+            responder.clone(),
+        )
+        .unwrap();
         let endpoint = authority.local_addr().unwrap();
         let worker = std::thread::spawn(move || {
-            for _ in 0..5 { authority.serve_one().unwrap(); }
+            for _ in 0..5 {
+                authority.serve_one().unwrap();
+            }
         });
         let verifier = TcpWsfrAnchorReadVerifier990::new(
-            endpoint, Duration::from_secs(2), anchor_key.verifying_key().to_bytes(),
-            witness.verifying_key().to_bytes(), responder.verifying_key().to_bytes(),
-        ).unwrap();
+            endpoint,
+            Duration::from_secs(2),
+            anchor_key.verifying_key().to_bytes(),
+            witness.verifying_key().to_bytes(),
+            responder.verifying_key().to_bytes(),
+        )
+        .unwrap();
         assert!(verifier.require_committed990(old).is_ok());
-        assert!(TcpWsfrAnchorReadVerifier990::new(
-            endpoint, Duration::from_secs(2), anchor_key.verifying_key().to_bytes(),
-            witness.verifying_key().to_bytes(), witness.verifying_key().to_bytes(),
-        ).is_err());
+        assert!(
+            TcpWsfrAnchorReadVerifier990::new(
+                endpoint,
+                Duration::from_secs(2),
+                anchor_key.verifying_key().to_bytes(),
+                witness.verifying_key().to_bytes(),
+                witness.verifying_key().to_bytes(),
+            )
+            .is_err()
+        );
         let wrong_responder = TcpWsfrAnchorReadVerifier990::new(
-            endpoint, Duration::from_secs(2), anchor_key.verifying_key().to_bytes(),
-            witness.verifying_key().to_bytes(), SigningKey::from_bytes(&[204; 32]).verifying_key().to_bytes(),
-        ).unwrap();
+            endpoint,
+            Duration::from_secs(2),
+            anchor_key.verifying_key().to_bytes(),
+            witness.verifying_key().to_bytes(),
+            SigningKey::from_bytes(&[204; 32])
+                .verifying_key()
+                .to_bytes(),
+        )
+        .unwrap();
         assert!(wrong_responder.require_committed990(old).is_err());
         admin.prepare989(old, next).unwrap();
         assert!(verifier.require_committed990(old).is_err());
@@ -399,14 +470,19 @@ mod tests {
             let source_server = crate::TcpWsfrSourceStateAnchorServer992::from_listener(
                 TcpListener::bind("127.0.0.1:0").unwrap(),
                 root.join(format!("source-anchor-{i}")),
-                witnesses[i].verifying_key().to_bytes(), responder.clone(),
-            ).unwrap();
+                witnesses[i].verifying_key().to_bytes(),
+                responder.clone(),
+            )
+            .unwrap();
             let source_endpoint = source_server.local_addr().unwrap();
             source_workers.push(std::thread::spawn(move || source_server.serve_one()));
             let source_verifier = crate::TcpWsfrSourceStateAnchorVerifier992::new(
-                source_endpoint, Duration::from_secs(2),
-                witnesses[i].verifying_key().to_bytes(), responder.verifying_key().to_bytes(),
-            ).unwrap();
+                source_endpoint,
+                Duration::from_secs(2),
+                witnesses[i].verifying_key().to_bytes(),
+                responder.verifying_key().to_bytes(),
+            )
+            .unwrap();
             let server = TcpExternalFreshnessAuthorityServer::from_listener(
                 TcpListener::bind("127.0.0.1:0").unwrap(),
                 root.join(format!("witness-{i}")),
@@ -474,7 +550,9 @@ mod tests {
                     .is_err()
             );
         }
-        for worker in source_workers { worker.join().unwrap().unwrap(); }
+        for worker in source_workers {
+            worker.join().unwrap().unwrap();
+        }
         for worker in workers.drain(..) {
             let (first, rollback, partition) = worker.join().unwrap();
             assert!(first.is_ok());
@@ -500,11 +578,21 @@ mod tests {
         let responder = SigningKey::from_bytes(&[207; 32]);
         let old = head(&witness, 1);
         let dir = std::env::temp_dir().join(format!(
-            "cfmd-cont990-replay-{}-{}", std::process::id(),
-            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos(),
+            "cfmd-cont990-replay-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos(),
         ));
-        let admin = WsfrMonotoneAnchor989::bootstrap_admin989(&dir, anchor_key.clone(), old).unwrap();
-        let signed = signed_anchor_bytes990(&dir, anchor_key.verifying_key().to_bytes(), witness.verifying_key().to_bytes()).unwrap();
+        let admin =
+            WsfrMonotoneAnchor989::bootstrap_admin989(&dir, anchor_key.clone(), old).unwrap();
+        let signed = signed_anchor_bytes990(
+            &dir,
+            anchor_key.verifying_key().to_bytes(),
+            witness.verifying_key().to_bytes(),
+        )
+        .unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let endpoint = listener.local_addr().unwrap();
         let worker = std::thread::spawn(move || {
@@ -523,9 +611,15 @@ mod tests {
             }
         });
         let verifier = TcpWsfrAnchorReadVerifier990::new(
-            endpoint, Duration::from_secs(2), anchor_key.verifying_key().to_bytes(),
-            witness.verifying_key().to_bytes(), SigningKey::from_bytes(&[207; 32]).verifying_key().to_bytes(),
-        ).unwrap();
+            endpoint,
+            Duration::from_secs(2),
+            anchor_key.verifying_key().to_bytes(),
+            witness.verifying_key().to_bytes(),
+            SigningKey::from_bytes(&[207; 32])
+                .verifying_key()
+                .to_bytes(),
+        )
+        .unwrap();
         verifier.require_committed990(old).unwrap();
         assert!(verifier.require_committed990(old).is_err());
         worker.join().unwrap();

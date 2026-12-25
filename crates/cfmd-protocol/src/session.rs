@@ -370,7 +370,7 @@ impl HostedSession {
             }
             SnapshotTarget::ContractHead { schema_revision } => {
                 Ok(current.bridge_to_schema_revision530(schema_revision)?)
-            },
+            }
             SnapshotTarget::Revision(_) => Err(ProtocolError::new(
                 ProtocolErrorCode::ContractNotRepresentable,
                 "historical worlds use the detached read-only context",
@@ -398,7 +398,9 @@ impl HostedSession {
             .session()
             .require(cfmd_runtime::Permission::HistoryRead)?;
         let history = match target {
-            SnapshotTarget::Revision(revision) => self.database.at(RevisionId::new(revision))?.history()?,
+            SnapshotTarget::Revision(revision) => {
+                self.database.at(RevisionId::new(revision))?.history()?
+            }
             _ => self.context(target)?.native_history528()?,
         };
         Ok(HostedResponse::History {

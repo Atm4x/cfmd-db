@@ -1,4 +1,5 @@
 use crate::binary_codec::Cursor;
+use crate::binary_codec::MAX_CANONICAL_PAYLOAD_LEN as MAX_PAYLOAD_LEN;
 use crate::replication::codec::{
     SignedMembershipVoteRef, SignedRecoveryAckRef, decode_signed_peer_evidence,
     encode_signed_peer_evidence, signed_peer_evidence_proof_digest,
@@ -9,7 +10,6 @@ use crate::replication::{
     SignedReplicationPeerEvidence,
 };
 use crate::runtime::DurabilityError;
-use crate::binary_codec::MAX_CANONICAL_PAYLOAD_LEN as MAX_PAYLOAD_LEN;
 use kernel_auth::{Sha256Digest, sha256};
 
 use super::session::{
@@ -40,8 +40,14 @@ pub fn replication_transport_signing_message(
         ));
     }
     let (kind, digest) = match &frame.payload {
-        ReplicationTransportPayload::PeerEvidence(peer) => (PAYLOAD_PEER_EVIDENCE, signed_peer_evidence_proof_digest(peer)?),
-        payload => { let (kind, bytes) = encode_payload_with_kind(payload)?; (kind, sha256(&bytes)) }
+        ReplicationTransportPayload::PeerEvidence(peer) => (
+            PAYLOAD_PEER_EVIDENCE,
+            signed_peer_evidence_proof_digest(peer)?,
+        ),
+        payload => {
+            let (kind, bytes) = encode_payload_with_kind(payload)?;
+            (kind, sha256(&bytes))
+        }
     };
     let mut out = Vec::with_capacity(TRANSPORT_DOMAIN.len() + 32 + 8 + 8 + 8 + 1 + 32);
     out.extend_from_slice(TRANSPORT_DOMAIN);
@@ -81,17 +87,32 @@ pub fn encode_signed_replication_transport_frame(
 }
 
 /// Complete semantic transport preimage, not a stateful wire owner reference.
-pub(crate) fn encode_retained_transport1017(signed: &SignedReplicationTransportFrame) -> Result<Vec<u8>, DurabilityError> {
+pub(crate) fn encode_retained_transport1017(
+    signed: &SignedReplicationTransportFrame,
+) -> Result<Vec<u8>, DurabilityError> {
     let (kind, payload) = encode_payload_with_kind(&signed.frame.payload)?;
     let mut bytes = encode_signed_replication_transport_physical(signed, kind, &payload)?;
     bytes[..4].copy_from_slice(b"CFS7");
     Ok(bytes)
 }
 
-pub(crate) fn decode_retained_transport1017(bytes: &[u8]) -> Result<SignedReplicationTransportFrame, DurabilityError> {
-    let DecodedPhysicalTransportFrame { header, kind, payload, signature } = decode_transport_with_magic1017(bytes, *b"CFS7")?;
+pub(crate) fn decode_retained_transport1017(
+    bytes: &[u8],
+) -> Result<SignedReplicationTransportFrame, DurabilityError> {
+    let DecodedPhysicalTransportFrame {
+        header,
+        kind,
+        payload,
+        signature,
+    } = decode_transport_with_magic1017(bytes, *b"CFS7")?;
     let signed = SignedReplicationTransportFrame {
-        frame: ReplicationTransportFrame { cluster: header.cluster, trust_epoch: header.trust_epoch, sender: header.sender, sequence: header.sequence, payload: decode_payload(kind, payload)? },
+        frame: ReplicationTransportFrame {
+            cluster: header.cluster,
+            trust_epoch: header.trust_epoch,
+            sender: header.sender,
+            sequence: header.sequence,
+            payload: decode_payload(kind, payload)?,
+        },
         signature,
     };
     if encode_retained_transport1017(&signed)? != bytes {
@@ -178,7 +199,10 @@ pub(super) fn decode_physical_transport_frame(
     decode_transport_with_magic1017(bytes, TRANSPORT_MAGIC)
 }
 
-fn decode_transport_with_magic1017(bytes: &[u8], magic: [u8; 4]) -> Result<DecodedPhysicalTransportFrame<'_>, DurabilityError> {
+fn decode_transport_with_magic1017(
+    bytes: &[u8],
+    magic: [u8; 4],
+) -> Result<DecodedPhysicalTransportFrame<'_>, DurabilityError> {
     let mut cursor = Cursor::new(bytes);
     if cursor.take(4).map_err(codec)? != magic {
         return Err(protocol("replication transport magic mismatch"));
@@ -419,7 +443,13 @@ pub(super) fn decode_payload(
                     position: cursor.u64().map_err(codec)?,
                     term: cursor.u64().map_err(codec)?,
                     effect: kernel_change::RevisionEffectId(cursor.u128().map_err(codec)?),
-                    effect_digest: Sha256Digest(cursor.take(32).map_err(codec)?.try_into().map_err(|_| protocol("replication lock digest decode"))?),
+                    effect_digest: Sha256Digest(
+                        cursor
+                            .take(32)
+                            .map_err(codec)?
+                            .try_into()
+                            .map_err(|_| protocol("replication lock digest decode"))?,
+                    ),
                 });
             }
             let complete = match cursor.u8().map_err(codec)? {

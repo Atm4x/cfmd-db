@@ -187,8 +187,12 @@ impl<'b, 'a> ComposedSecond<'b, 'a> {
             let mut bucket = root_bucket
                 .cloned()
                 .unwrap_or_else(|| OccurrenceBucket::from_vec(vec![]));
-            let removed = removed1.checked_add(original_removed2).ok_or(RelQueryError::InconsistentIncrementalDelta)?;
-            if removed > bucket.len() { return Err(RelQueryError::InconsistentIncrementalDelta); }
+            let removed = removed1
+                .checked_add(original_removed2)
+                .ok_or(RelQueryError::InconsistentIncrementalDelta)?;
+            if removed > bucket.len() {
+                return Err(RelQueryError::InconsistentIncrementalDelta);
+            }
             bucket.drop_prefix(removed);
             if let Some(frontier) = f1 {
                 if first_insert_removed > frontier.inserted.len() {

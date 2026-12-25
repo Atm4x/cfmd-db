@@ -45,28 +45,32 @@ use crate::{
     topk::{MaterializedTopKDeltaState, TopKDeltaPatch},
 };
 mod continuation_bridge699;
-mod source_native_count1157;
-mod source_native_mixed1159;
-mod source_native_cohort1160;
 mod continuation_bridge702;
 mod continuation_bridge705;
-mod source_graph_replay710;
-mod source_quotient_replay711;
-mod source_quotient_operator712;
-mod source_occurrence_values713;
-mod source_carrier_lineage714;
 mod source_carrier_endpoint1053;
+mod source_carrier_lineage714;
 mod source_carrier_order715;
+mod source_graph_replay710;
+mod source_native_cohort1160;
+mod source_native_count1157;
+mod source_native_mixed1159;
+mod source_occurrence_values713;
+mod source_quotient_operator712;
+mod source_quotient_replay711;
 pub use continuation_bridge699::SourcePlanFactorCountWitness699;
 pub use continuation_bridge702::SourceMultiRootFactorCountWitness702;
 pub use continuation_bridge705::SourceCountExactSumFactorWitness705;
-pub use source_graph_replay710::SourceTypedGraphReplay710;
-pub use source_quotient_replay711::SourceQuotientMassReplay711;
-pub use source_quotient_operator712::{SourceQuotientOperatorReplay712, SourceQuotientOperatorNode712};
-pub use source_occurrence_values713::SourceOccurrenceValueWitness713;
+pub use source_carrier_endpoint1053::{
+    SourceCarrierEndpoint1053, SourceCarrierOverlay1053, SourceHistoricalOrder1110,
+};
 pub use source_carrier_lineage714::SourceCarrierLineage714;
-pub use source_carrier_endpoint1053::{SourceCarrierEndpoint1053, SourceCarrierOverlay1053, SourceHistoricalOrder1110};
 pub use source_carrier_order715::SourceCarrierOrder715;
+pub use source_graph_replay710::SourceTypedGraphReplay710;
+pub use source_occurrence_values713::SourceOccurrenceValueWitness713;
+pub use source_quotient_operator712::{
+    SourceQuotientOperatorNode712, SourceQuotientOperatorReplay712,
+};
+pub use source_quotient_replay711::SourceQuotientMassReplay711;
 
 #[cfg(debug_assertions)]
 use crate::{
@@ -159,19 +163,26 @@ impl RelCausalCapsule {
     /// The caller must authenticate the originating durable observation first.
     #[must_use]
     pub fn with_source_issued_transition_epoch692(&self, epoch: u64) -> Self {
-        if self.source_transition_epoch692() == epoch { return self.clone(); }
+        if self.source_transition_epoch692() == epoch {
+            return self.clone();
+        }
         match &self.payload {
             RelCausalCapsulePayload::Plan(plan) => {
                 let mut plan = plan.as_ref().clone();
                 plan.transition_epoch = epoch;
-                Self { payload: RelCausalCapsulePayload::Plan(Arc::new(plan)) }
+                Self {
+                    payload: RelCausalCapsulePayload::Plan(Arc::new(plan)),
+                }
             }
             RelCausalCapsulePayload::Forest { forest, root } => {
                 let mut forest = forest.as_ref().clone();
                 forest.transition_epoch = epoch;
-                Self { payload: RelCausalCapsulePayload::Forest {
-                    forest: Arc::new(forest), root: *root,
-                } }
+                Self {
+                    payload: RelCausalCapsulePayload::Forest {
+                        forest: Arc::new(forest),
+                        root: *root,
+                    },
+                }
             }
         }
     }
@@ -194,7 +205,9 @@ impl RelCausalCapsule {
 
     /// Selected factor owner within this immutable Forest (not a durable identity).
     pub fn native_factor_owner_route1161(&self) -> Option<usize> {
-        let RelCausalCapsulePayload::Forest { forest, root } = &self.payload else { return None; };
+        let RelCausalCapsulePayload::Forest { forest, root } = &self.payload else {
+            return None;
+        };
         forest.factor_owner_route(*root)
     }
 
@@ -306,9 +319,16 @@ impl RelCausalCapsule {
         registry: &kernel_semantics::SemanticRegistry,
     ) -> bool {
         if let (
-            RelCausalCapsulePayload::Forest { forest: issued, root: issued_root },
-            RelCausalCapsulePayload::Forest { forest: recovered, root: recovered_root },
-        ) = (&self.payload, &other.payload) {
+            RelCausalCapsulePayload::Forest {
+                forest: issued,
+                root: issued_root,
+            },
+            RelCausalCapsulePayload::Forest {
+                forest: recovered,
+                root: recovered_root,
+            },
+        ) = (&self.payload, &other.payload)
+        {
             if [issued.as_ref(), recovered.as_ref()].iter().all(|forest| {
                 forest.factor_nodes.is_empty()
                     && forest.factor_root_programs.iter().all(Option::is_none)
@@ -322,9 +342,14 @@ impl RelCausalCapsule {
                 && recovered.certifies_factorized_source_topology698(registry);
         }
         let (plan, forest, root) = match (&self.payload, &other.payload) {
-            (RelCausalCapsulePayload::Plan(plan), RelCausalCapsulePayload::Forest { forest, root })
-            | (RelCausalCapsulePayload::Forest { forest, root }, RelCausalCapsulePayload::Plan(plan)) =>
-                (plan.as_ref(), forest.as_ref(), *root),
+            (
+                RelCausalCapsulePayload::Plan(plan),
+                RelCausalCapsulePayload::Forest { forest, root },
+            )
+            | (
+                RelCausalCapsulePayload::Forest { forest, root },
+                RelCausalCapsulePayload::Plan(plan),
+            ) => (plan.as_ref(), forest.as_ref(), *root),
             _ => return self.certifies_exact_unshared_continuation684(other),
         };
         if forest.factor_root_programs.iter().any(Option::is_some)
@@ -342,19 +367,35 @@ impl RelCausalCapsule {
         let cells = forest.cells.iter().cloned().collect::<Vec<_>>();
         if forest.fanout.len() != cells.len()
             || forest.fanout_plans.len() != cells.len()
-            || forest.fanout.iter().zip(forest.fanout_plans.iter()).any(|(edges, retained)| {
-                RelObservationForest::compile_fanout_plan(
-                    edges, &cells, forest.semantic_context.context(), registry,
-                ).map_or(true, |issued| issued != *retained)
-            })
+            || forest
+                .fanout
+                .iter()
+                .zip(forest.fanout_plans.iter())
+                .any(|(edges, retained)| {
+                    RelObservationForest::compile_fanout_plan(
+                        edges,
+                        &cells,
+                        forest.semantic_context.context(),
+                        registry,
+                    )
+                    .map_or(true, |issued| issued != *retained)
+                })
         {
             return false;
         }
         let graph = plan.differential.physical_program().execution_graph();
-        let Some(&forest_root) = forest.roots.get(root) else { return false };
-        if !forest.root_routes.get(forest_root).is_some_and(|routes| routes.contains(&root))
+        let Some(&forest_root) = forest.roots.get(root) else {
+            return false;
+        };
+        if !forest
+            .root_routes
+            .get(forest_root)
+            .is_some_and(|routes| routes.contains(&root))
             || !plan.query.scan_relations().iter().all(|relation| {
-                forest.roots_by_relation.get(relation).is_some_and(|routes| routes.contains(&root))
+                forest
+                    .roots_by_relation
+                    .get(relation)
+                    .is_some_and(|routes| routes.contains(&root))
             })
         {
             return false;
@@ -363,32 +404,53 @@ impl RelCausalCapsule {
         let mut plan_nodes = BTreeMap::new();
         while let Some((plan_id, forest_id)) = pending.pop() {
             if let Some(&known) = plan_nodes.get(&plan_id) {
-                if known != forest_id { return false; }
+                if known != forest_id {
+                    return false;
+                }
                 continue;
             }
             plan_nodes.insert(plan_id, forest_id);
-            let Some(expected) = plan.arena.get(plan_id) else { return false };
-            let Some(actual) = forest.cells.get(forest_id) else { return false };
+            let Some(expected) = plan.arena.get(plan_id) else {
+                return false;
+            };
+            let Some(actual) = forest.cells.get(forest_id) else {
+                return false;
+            };
             let mut normalized = actual.state.as_ref().clone();
             let edges = match actual.inputs {
                 RelObservationForestInputs::Source => {
                     if graph.unary_input(plan_id).is_some()
                         || graph.binary_inputs(plan_id).is_some()
                         || !matches!(normalized.kind, FlatMaintainedRelPlanNodeKind::Scan { .. })
-                    { return false; }
+                    {
+                        return false;
+                    }
                     if let FlatMaintainedRelPlanNodeKind::Scan { relation, .. } = normalized.kind {
-                        if forest.sources.get(&relation) != Some(&forest_id) { return false; }
+                        if forest.sources.get(&relation) != Some(&forest_id) {
+                            return false;
+                        }
                     }
                     Vec::new()
                 }
                 RelObservationForestInputs::Unary(forest_input) => {
-                    let Some(plan_input) = graph.unary_input(plan_id) else { return false };
-                    if !normalized.kind.replace_unary_input691(plan_input) { return false; }
+                    let Some(plan_input) = graph.unary_input(plan_id) else {
+                        return false;
+                    };
+                    if !normalized.kind.replace_unary_input691(plan_input) {
+                        return false;
+                    }
                     vec![(plan_input, forest_input, ExecutionInputSlot::Unary)]
                 }
                 RelObservationForestInputs::Binary { left, right } => {
-                    let Some((plan_left, plan_right)) = graph.binary_inputs(plan_id) else { return false };
-                    if !normalized.kind.replace_binary_inputs691(plan_left, plan_right) { return false; }
+                    let Some((plan_left, plan_right)) = graph.binary_inputs(plan_id) else {
+                        return false;
+                    };
+                    if !normalized
+                        .kind
+                        .replace_binary_inputs691(plan_left, plan_right)
+                    {
+                        return false;
+                    }
                     vec![
                         (plan_left, left, ExecutionInputSlot::Left),
                         (plan_right, right, ExecutionInputSlot::Right),
@@ -398,10 +460,14 @@ impl RelCausalCapsule {
             };
             if normalized != **expected
                 || graph.result_type(plan_id) != Some(&actual.state.result_type)
-            { return false; }
+            {
+                return false;
+            }
             for (plan_child, forest_child, slot) in edges {
                 if !forest.fanout.get(forest_child).is_some_and(|fanout| {
-                    fanout.iter().any(|edge| edge.node == forest_id && edge.slot == slot)
+                    fanout
+                        .iter()
+                        .any(|edge| edge.node == forest_id && edge.slot == slot)
                 }) {
                     return false;
                 }
@@ -519,28 +585,44 @@ impl RelCausalCapsule {
     /// One factor transition for a complete ordered cohort. Return no successor
     /// when any observed root changes, including an intermediate ABA step.
     pub fn advance_native_cohort_unchanged1162(
-        capsules: &[Self], target: kernel_types::RevisionId,
+        capsules: &[Self],
+        target: kernel_types::RevisionId,
         deltas: &BTreeMap<kernel_types::SemanticId, RelationDelta>,
         context: &kernel_schema::SemanticContext,
         registry: &kernel_semantics::SemanticRegistry,
     ) -> Result<Option<Vec<Self>>, RelQueryError> {
         let invalid = || RelQueryError::InvalidRevisionTransition;
         let first = capsules.first().ok_or_else(invalid)?;
-        let RelCausalCapsulePayload::Forest { forest, .. } = &first.payload else { return Err(invalid()); };
-        if forest.roots.len() != capsules.len() || forest.factor_nodes.is_empty()
+        let RelCausalCapsulePayload::Forest { forest, .. } = &first.payload else {
+            return Err(invalid());
+        };
+        if forest.roots.len() != capsules.len()
+            || forest.factor_nodes.is_empty()
             || forest.factor_owner_routes.iter().any(Option::is_none)
             || forest.semantic_context.context() != context
-            || forest.world_revision.is_none_or(|revision| revision >= target)
+            || forest
+                .world_revision
+                .is_none_or(|revision| revision >= target)
             || capsules.iter().enumerate().any(|(index, capsule)| {
                 !matches!(&capsule.payload, RelCausalCapsulePayload::Forest { forest: other, root }
                     if Arc::ptr_eq(forest,other) && *root == index)
-            }) { return Err(invalid()); }
-        if deltas.is_empty() { return Ok(Some(capsules.to_vec())); }
-        let (next, effects) = forest.candidate_from_relation_deltas_for_revision(target,deltas,context,registry)?;
-        if effects.iter().any(|delta| !delta.is_empty()) { return Ok(None); }
+            })
+        {
+            return Err(invalid());
+        }
+        if deltas.is_empty() {
+            return Ok(Some(capsules.to_vec()));
+        }
+        let (next, effects) = forest
+            .candidate_from_relation_deltas_for_revision(target, deltas, context, registry)?;
+        if effects.iter().any(|delta| !delta.is_empty()) {
+            return Ok(None);
+        }
         let next = Arc::new(next);
-        (0..capsules.len()).map(|root| Self::capture_forest_root(Arc::clone(&next),root))
-            .collect::<Result<Vec<_>,_>>().map(Some)
+        (0..capsules.len())
+            .map(|root| Self::capture_forest_root(Arc::clone(&next), root))
+            .collect::<Result<Vec<_>, _>>()
+            .map(Some)
     }
 
     /// Produces the next persistent capsule state for the same compiled query.
@@ -962,7 +1044,10 @@ impl FlatMaintainedRelPlanNodeKind {
             | Self::Distinct { input, .. }
             | Self::PromoteToBag { input }
             | Self::Group { input, .. }
-            | Self::TopK { input, .. } => { *input = target; true }
+            | Self::TopK { input, .. } => {
+                *input = target;
+                true
+            }
             _ => false,
         }
     }
@@ -1084,7 +1169,9 @@ impl RelObservationForest {
         for (node, cell) in cells.iter().enumerate() {
             match cell.inputs {
                 RelObservationForestInputs::Source => {
-                    let RelExpr::Scan(relation) = cell.expression else { return false; };
+                    let RelExpr::Scan(relation) = cell.expression else {
+                        return false;
+                    };
                     if !matches!(cell.state.kind, FlatMaintainedRelPlanNodeKind::Scan { relation: bound, .. } if bound == relation)
                         || sources.insert(relation, node).is_some()
                     {
@@ -1092,7 +1179,9 @@ impl RelObservationForest {
                     }
                 }
                 RelObservationForestInputs::Direct => {
-                    let FlatMaintainedRelPlanNodeKind::PersistentFactor { state } = &cell.state.kind else {
+                    let FlatMaintainedRelPlanNodeKind::PersistentFactor { state } =
+                        &cell.state.kind
+                    else {
                         return false;
                     };
                     #[cfg(test)]
@@ -1102,19 +1191,28 @@ impl RelObservationForest {
                     factor_nodes.push(node);
                 }
                 RelObservationForestInputs::Unary(input) => {
-                    let Some(edges) = fanout.get_mut(input) else { return false; };
+                    let Some(edges) = fanout.get_mut(input) else {
+                        return false;
+                    };
                     edges.push(RelObservationForestEdge {
-                        node, slot: ExecutionInputSlot::Unary,
+                        node,
+                        slot: ExecutionInputSlot::Unary,
                     });
                 }
                 RelObservationForestInputs::Binary { left, right } => {
-                    let Some(edges) = fanout.get_mut(left) else { return false; };
+                    let Some(edges) = fanout.get_mut(left) else {
+                        return false;
+                    };
                     edges.push(RelObservationForestEdge {
-                        node, slot: ExecutionInputSlot::Left,
+                        node,
+                        slot: ExecutionInputSlot::Left,
                     });
-                    let Some(edges) = fanout.get_mut(right) else { return false; };
+                    let Some(edges) = fanout.get_mut(right) else {
+                        return false;
+                    };
                     edges.push(RelObservationForestEdge {
-                        node, slot: ExecutionInputSlot::Right,
+                        node,
+                        slot: ExecutionInputSlot::Right,
                     });
                 }
             }
@@ -1134,7 +1232,9 @@ impl RelObservationForest {
         let mut roots_by_relation = BTreeMap::<kernel_types::SemanticId, Vec<usize>>::new();
         let mut referenced_factor_nodes = BTreeSet::new();
         for (route, &root) in self.roots.iter().enumerate() {
-            let Some(cell) = cells.get(root) else { return false; };
+            let Some(cell) = cells.get(root) else {
+                return false;
+            };
             let Ok(result_type) = self.root_expressions[route].typecheck(context, registry) else {
                 return false;
             };
@@ -1155,49 +1255,61 @@ impl RelObservationForest {
                 let RelObservationForestInputs::Unary(owner_node) = cell.inputs else {
                     return false;
                 };
-                let Some(owner) = cells.get(owner_node) else { return false; };
-                let FlatMaintainedRelPlanNodeKind::PersistentFactor { state } = &owner.state.kind else {
+                let Some(owner) = cells.get(owner_node) else {
                     return false;
                 };
-                let FlatMaintainedRelPlanNodeKind::FactorProjection { program } = &cell.state.kind else {
+                let FlatMaintainedRelPlanNodeKind::PersistentFactor { state } = &owner.state.kind
+                else {
+                    return false;
+                };
+                let FlatMaintainedRelPlanNodeKind::FactorProjection { program } = &cell.state.kind
+                else {
                     return false;
                 };
                 referenced_factor_nodes.insert(owner_node);
                 if owner.expression != *owner_expression
                     || self.factor_root_programs[route].is_some()
                     || FactorProgram::compile(&self.root_expressions[route], context, registry)
-                        .as_ref() != Some(program)
+                        .as_ref()
+                        != Some(program)
                     || !state.can_serve(program)
                 {
                     return false;
                 }
             } else if let Some(program) = &self.factor_root_programs[route] {
-                let FlatMaintainedRelPlanNodeKind::PersistentFactor { state } = &cell.state.kind else {
+                let FlatMaintainedRelPlanNodeKind::PersistentFactor { state } = &cell.state.kind
+                else {
                     return false;
                 };
                 referenced_factor_nodes.insert(root);
                 if !matches!(cell.inputs, RelObservationForestInputs::Direct)
                     || FactorProgram::compile(&self.root_expressions[route], context, registry)
-                        .as_ref() != Some(program)
+                        .as_ref()
+                        != Some(program)
                     || !state.can_serve(program)
                 {
                     return false;
                 }
             }
         }
-        if !factor_nodes.iter().all(|node| referenced_factor_nodes.contains(node)) {
+        if !factor_nodes
+            .iter()
+            .all(|node| referenced_factor_nodes.contains(node))
+        {
             return false;
         }
-        if root_routes.iter().zip(self.root_routes.iter())
+        if root_routes
+            .iter()
+            .zip(self.root_routes.iter())
             .any(|(expected, actual)| expected.as_slice() != actual.as_ref())
             || roots_by_relation.len() != self.roots_by_relation.len()
         {
             return false;
         }
         roots_by_relation.iter().all(|(relation, routes)| {
-            self.roots_by_relation.get(relation).is_some_and(|actual| {
-                routes.as_slice() == actual.as_ref()
-            })
+            self.roots_by_relation
+                .get(relation)
+                .is_some_and(|actual| routes.as_slice() == actual.as_ref())
         })
     }
 
@@ -1290,7 +1402,15 @@ impl RelObservationForest {
         binding: &kernel_semantics::SchemaBinding,
         registry: &kernel_semantics::SemanticRegistry,
     ) -> Result<(Self, RelObservationForestBuildStats), RelQueryError> {
-        Self::build_with_stats_inner(roots, old, binding.context(), registry, None, Some(binding), false)
+        Self::build_with_stats_inner(
+            roots,
+            old,
+            binding.context(),
+            registry,
+            None,
+            Some(binding),
+            false,
+        )
     }
 
     pub fn build_with_factor_mass_seeds_bound(
@@ -2700,18 +2820,37 @@ impl RelObservationForest {
 
     /// The single-root observation compiler adopts the already selected
     /// persistent owner. It never repeats row seeding or ownership selection.
-    pub(crate) fn selected_single_factor1120(&self) -> Option<crate::factor_program::CarrierFactorBridge> {
-        if self.roots.len() != 1 || self.factor_owner_route(0) != Some(0) { return None; }
+    pub(crate) fn selected_single_factor1120(
+        &self,
+    ) -> Option<crate::factor_program::CarrierFactorBridge> {
+        if self.roots.len() != 1 || self.factor_owner_route(0) != Some(0) {
+            return None;
+        }
         let root = self.cells.get(self.roots[0])?;
-        let RelObservationForestInputs::Unary(owner) = root.inputs else { return None; };
-        let FlatMaintainedRelPlanNodeKind::FactorProjection { program } = &root.state.kind else { return None; };
+        let RelObservationForestInputs::Unary(owner) = root.inputs else {
+            return None;
+        };
+        let FlatMaintainedRelPlanNodeKind::FactorProjection { program } = &root.state.kind else {
+            return None;
+        };
         let cell = self.cells.get(owner)?;
-        let FlatMaintainedRelPlanNodeKind::PersistentFactor { state } = &cell.state.kind else { return None; };
-        if cell.expression != self.root_expressions[0] { return None; }
-        crate::factor_program::CarrierFactorBridge::from_selected_state1120(state, program, self.root_result_types[0].clone())
+        let FlatMaintainedRelPlanNodeKind::PersistentFactor { state } = &cell.state.kind else {
+            return None;
+        };
+        if cell.expression != self.root_expressions[0] {
+            return None;
+        }
+        crate::factor_program::CarrierFactorBridge::from_selected_state1120(
+            state,
+            program,
+            self.root_result_types[0].clone(),
+        )
     }
 
-    pub(crate) fn selected_blocker1120(&self, root: usize) -> Option<&PersistentFactorBlockerProjection> {
+    pub(crate) fn selected_blocker1120(
+        &self,
+        root: usize,
+    ) -> Option<&PersistentFactorBlockerProjection> {
         let cell = self.cells.get(*self.roots.get(root)?)?;
         match &cell.state.kind {
             FlatMaintainedRelPlanNodeKind::BlockerProjection { state, .. } => Some(state),
@@ -3004,7 +3143,9 @@ impl RelObservationForest {
         context: &kernel_schema::SemanticContext,
         registry: &kernel_semantics::SemanticRegistry,
     ) -> bool {
-        let Some(target_revision) = candidate.world_revision else { return false; };
+        let Some(target_revision) = candidate.world_revision else {
+            return false;
+        };
         if self.world_revision.is_none_or(|old| old >= target_revision)
             || self.semantic_context != candidate.semantic_context
             || deltas.is_empty()
@@ -3015,9 +3156,8 @@ impl RelObservationForest {
         {
             return false;
         }
-        self.candidate_from_relation_deltas_for_revision(
-            target_revision, deltas, context, registry,
-        ).is_ok_and(|(derived, _)| derived == *candidate)
+        self.candidate_from_relation_deltas_for_revision(target_revision, deltas, context, registry)
+            .is_ok_and(|(derived, _)| derived == *candidate)
     }
 
     pub fn rewind_forward_deltas_for_revision_with_stats(
@@ -3112,8 +3252,13 @@ impl RelObservationForest {
         context: &kernel_schema::SemanticContext,
         registry: &kernel_semantics::SemanticRegistry,
     ) -> Result<Self, RelQueryError> {
-        self.rewind_certified_source_epoch_with_stats1149(source_revision, forward, context, registry)
-            .map(|(source, _)| source)
+        self.rewind_certified_source_epoch_with_stats1149(
+            source_revision,
+            forward,
+            context,
+            registry,
+        )
+        .map(|(source, _)| source)
     }
 
     /// Rewind the receipt-certified world and every root's formation anchor.
@@ -3125,7 +3270,10 @@ impl RelObservationForest {
         registry: &kernel_semantics::SemanticRegistry,
     ) -> Result<(Self, usize), RelQueryError> {
         let (mut source, _, visited) = self.rewind_forward_deltas_for_revision_with_stats(
-            source_revision, forward, context, registry,
+            source_revision,
+            forward,
+            context,
+            registry,
         )?;
         source.root_revisions.fill(Some(source_revision));
         Ok((source, visited))
@@ -5023,19 +5171,27 @@ impl MaterializedRelPlanState {
             return false;
         }
         let dependencies = self.query.scan_relations();
-        let relevant = deltas.iter().filter(|(relation, _)| dependencies.contains(relation))
+        let relevant = deltas
+            .iter()
+            .filter(|(relation, _)| dependencies.contains(relation))
             .map(|(relation, delta)| (*relation, delta.clone()))
             .collect::<BTreeMap<_, _>>();
         if relevant.is_empty() {
             return self == candidate;
         }
-        let Some(target_revision) = candidate.revision else { return false; };
+        let Some(target_revision) = candidate.revision else {
+            return false;
+        };
         if self.revision.is_none_or(|old| old >= target_revision) {
             return false;
         }
         self.candidate_from_relation_deltas_for_revision(
-            target_revision, &relevant, context, registry,
-        ).is_ok_and(|(derived, _)| derived == *candidate)
+            target_revision,
+            &relevant,
+            context,
+            registry,
+        )
+        .is_ok_and(|(derived, _)| derived == *candidate)
     }
 
     pub fn output_value(
@@ -5818,10 +5974,12 @@ impl MaterializedRelPlanState {
             return Err(RelQueryError::InvalidRevisionTransition);
         }
         let mut candidate = self.clone();
-        let output_delta =
-            candidate.apply_storage_resolved_deltas_in_place(
-                target_revision, deltas, context, registry,
-            )?;
+        let output_delta = candidate.apply_storage_resolved_deltas_in_place(
+            target_revision,
+            deltas,
+            context,
+            registry,
+        )?;
         candidate.revision = Some(target_revision);
         Ok((candidate, output_delta))
     }
@@ -5909,28 +6067,56 @@ impl MaterializedRelPlanState {
                         return Err(RelQueryError::InconsistentIncrementalDelta);
                     }
                 }
-                if seen_inserted.iter().any(|id| !seen_removed.contains(id) && handles.positions.contains_key(id)) {
+                if seen_inserted
+                    .iter()
+                    .any(|id| !seen_removed.contains(id) && handles.positions.contains_key(id))
+                {
                     return Err(RelQueryError::InconsistentIncrementalDelta);
                 }
-                let updated_handles = seen_removed.intersection(&seen_inserted)
-                    .copied().collect::<BTreeSet<_>>();
-                let old_rows = resolved.removed_handles().iter().copied()
+                let updated_handles = seen_removed
+                    .intersection(&seen_inserted)
+                    .copied()
+                    .collect::<BTreeSet<_>>();
+                let old_rows = resolved
+                    .removed_handles()
+                    .iter()
+                    .copied()
                     .zip(&resolved.delta().removed)
                     .collect::<BTreeMap<_, _>>();
-                let new_rows = resolved.inserted_handles().iter().copied()
+                let new_rows = resolved
+                    .inserted_handles()
+                    .iter()
+                    .copied()
                     .zip(&resolved.delta().inserted)
                     .collect::<BTreeMap<_, _>>();
-                let updates = updated_handles.iter().map(|id| {
-                    Ok((*id,
-                        (*old_rows.get(id).ok_or(RelQueryError::InconsistentIncrementalDelta)?).clone(),
-                        (*new_rows.get(id).ok_or(RelQueryError::InconsistentIncrementalDelta)?).clone()))
-                }).collect::<Result<Vec<_>, RelQueryError>>()?;
-                let retired = resolved.removed_handles().iter().copied()
+                let updates = updated_handles
+                    .iter()
+                    .map(|id| {
+                        Ok((
+                            *id,
+                            (*old_rows
+                                .get(id)
+                                .ok_or(RelQueryError::InconsistentIncrementalDelta)?)
+                            .clone(),
+                            (*new_rows
+                                .get(id)
+                                .ok_or(RelQueryError::InconsistentIncrementalDelta)?)
+                            .clone(),
+                        ))
+                    })
+                    .collect::<Result<Vec<_>, RelQueryError>>()?;
+                let retired = resolved
+                    .removed_handles()
+                    .iter()
+                    .copied()
                     .zip(&resolved.delta().removed)
                     .filter(|(id, _)| !updated_handles.contains(id))
                     .map(|(id, old)| (id, old.clone()))
                     .collect::<Vec<_>>();
-                let born = resolved.inserted_handles().iter().copied()
+                let born = resolved
+                    .inserted_handles()
+                    .iter()
+                    .copied()
                     .zip(&resolved.delta().inserted)
                     .filter(|(id, _)| !updated_handles.contains(id))
                     .map(|(id, new)| (id, new.clone()))
@@ -5938,8 +6124,12 @@ impl MaterializedRelPlanState {
                 let mut updated = Vec::new();
                 let mut removed_handles = Vec::new();
                 let mut inserted = Vec::new();
-                for ((id, key), row) in resolved.inserted_handles().iter().copied()
-                    .zip(resolved.inserted_keys()).zip(&resolved.delta().inserted)
+                for ((id, key), row) in resolved
+                    .inserted_handles()
+                    .iter()
+                    .copied()
+                    .zip(resolved.inserted_keys())
+                    .zip(&resolved.delta().inserted)
                 {
                     if updated_handles.contains(&id) {
                         updated.push((id, key.clone(), row.clone()));
@@ -5952,17 +6142,25 @@ impl MaterializedRelPlanState {
                     Some(witness) if !updates.is_empty() => {
                         let created = born.iter().map(|(_, row)| row.clone()).collect::<Vec<_>>();
                         let issued = witness.advance_exact_source_mixed652(
-                            target_revision, &retired, &updates, &created, registry,
+                            target_revision,
+                            &retired,
+                            &updates,
+                            &created,
+                            registry,
                         )?;
-                        if issued.created_handles() != born.iter().map(|(id, _)| *id).collect::<Vec<_>>() {
+                        if issued.created_handles()
+                            != born.iter().map(|(id, _)| *id).collect::<Vec<_>>()
+                        {
                             return Err(RelQueryError::InconsistentIncrementalDelta);
                         }
                         Some(issued.successor().clone())
                     }
                     Some(witness) => witness.advance_with_expected_handles(
                         kernel_types::RevisionId::new(0),
-                        resolved.delta(), resolved.removed_handles(),
-                        resolved.inserted_handles(), registry,
+                        resolved.delta(),
+                        resolved.removed_handles(),
+                        resolved.inserted_handles(),
+                        registry,
                     )?,
                     None => None,
                 };
@@ -6023,7 +6221,9 @@ impl MaterializedRelPlanState {
             canonical_lookup.push_key(key);
         }
         for (id, key, row) in updated {
-            let position = *handles.positions.get(&id)
+            let position = *handles
+                .positions
+                .get(&id)
                 .expect("validated same-handle Scan update must preserve its position");
             canonical_lookup.replace_position(position, key);
             value.set(position, row);
@@ -6057,9 +6257,8 @@ impl MaterializedRelPlanState {
             context,
             registry,
         )?;
-        let mut validated_frames = self.validate_resolved_leaf_frames(
-            target_revision, deltas, context, registry,
-        )?;
+        let mut validated_frames =
+            self.validate_resolved_leaf_frames(target_revision, deltas, context, registry)?;
         let next_epoch = self
             .transition_epoch
             .checked_add(1)
@@ -7202,7 +7401,6 @@ mod tests {
         (context, registry, eq, order, left, right, model)
     }
 
-
     #[test]
     fn cont595_bag_value_neutrality_does_not_certify_historical_fifo_identity() {
         let (context, registry, _, _, left, right, model) = forest_setup();
@@ -7222,18 +7420,25 @@ mod tests {
             .unwrap();
         let exact = forest
             .rewind_certified_source_epoch(
-                RevisionId::new(59_501), &neutral_as_multiset, &context, &registry,
+                RevisionId::new(59_501),
+                &neutral_as_multiset,
+                &context,
+                &registry,
             )
             .unwrap();
         assert_eq!(invalid_shortcut.revision(), exact.revision());
         assert_eq!(invalid_shortcut.transition_epoch, exact.transition_epoch);
         assert_ne!(
-            invalid_shortcut.root_output_value(0, &context, &registry).unwrap(),
+            invalid_shortcut
+                .root_output_value(0, &context, &registry)
+                .unwrap(),
             exact.root_output_value(0, &context, &registry).unwrap(),
             "Bag rows can have identical multiplicities but different FIFO observations",
         );
         assert_eq!(
-            invalid_shortcut.root_output_value(1, &context, &registry).unwrap(),
+            invalid_shortcut
+                .root_output_value(1, &context, &registry)
+                .unwrap(),
             exact.root_output_value(1, &context, &registry).unwrap(),
         );
     }
@@ -7241,37 +7446,63 @@ mod tests {
     #[test]
     fn cont596_forward_unaffected_epoch_matches_empty_delta_and_keeps_root_anchor() {
         let (context, registry, _, _, left, right, model) = forest_setup();
-        let mut forest = RelObservationForest::build(
-            &[RelExpr::Scan(left)], &model, &context, &registry,
-        ).unwrap();
+        let mut forest =
+            RelObservationForest::build(&[RelExpr::Scan(left)], &model, &context, &registry)
+                .unwrap();
         let first = RevisionId::new(59_600);
         let second = RevisionId::new(59_601);
         forest.bind_revision(first).unwrap();
-        let fast = forest.advance_certified_unaffected_epoch596(second, &context).unwrap();
-        let exact = forest.candidate_from_relation_deltas_for_revision(
-            second, &BTreeMap::new(), &context, &registry,
-        ).unwrap().0;
+        let fast = forest
+            .advance_certified_unaffected_epoch596(second, &context)
+            .unwrap();
+        let exact = forest
+            .candidate_from_relation_deltas_for_revision(
+                second,
+                &BTreeMap::new(),
+                &context,
+                &registry,
+            )
+            .unwrap()
+            .0;
         assert_eq!(fast.revision(), exact.revision());
         assert_eq!(fast.transition_epoch, exact.transition_epoch);
         assert_eq!(fast.root_revision(0), exact.root_revision(0));
         assert_eq!(fast.root_revision(0), Some(first));
-        assert_eq!(fast.root_output_value(0, &context, &registry).unwrap(),
-                   exact.root_output_value(0, &context, &registry).unwrap());
-        assert!(forest.advance_certified_unaffected_epoch596(first, &context).is_err());
-        assert!(forest.advance_certified_unaffected_epoch596(
-            RevisionId::new(59_599), &context,
-        ).is_err());
+        assert_eq!(
+            fast.root_output_value(0, &context, &registry).unwrap(),
+            exact.root_output_value(0, &context, &registry).unwrap()
+        );
+        assert!(
+            forest
+                .advance_certified_unaffected_epoch596(first, &context)
+                .is_err()
+        );
+        assert!(
+            forest
+                .advance_certified_unaffected_epoch596(RevisionId::new(59_599), &context,)
+                .is_err()
+        );
         let mut foreign = context.clone();
-        foreign.schema.define_relation(RelationDef {
-            id: SemanticId::new(59_605),
-            columns: vec![TypeExpr::Scalar(ScalarType::I64)],
-            semantics: RelationSemantics::Bag { column_equivalences: vec![SemanticId::new(101)] },
-        }).unwrap();
-        assert!(forest.advance_certified_unaffected_epoch596(second, &foreign).is_err());
+        foreign
+            .schema
+            .define_relation(RelationDef {
+                id: SemanticId::new(59_605),
+                columns: vec![TypeExpr::Scalar(ScalarType::I64)],
+                semantics: RelationSemantics::Bag {
+                    column_equivalences: vec![SemanticId::new(101)],
+                },
+            })
+            .unwrap();
+        assert!(
+            forest
+                .advance_certified_unaffected_epoch596(second, &foreign)
+                .is_err()
+        );
         let unrelated = BTreeMap::from([(
             right,
             RelationDelta {
-                inserted: vec![vec![Value::I64(8)]], removed: Vec::new(),
+                inserted: vec![vec![Value::I64(8)]],
+                removed: Vec::new(),
                 result_type: RelExpr::Scan(right).typecheck(&context, &registry).unwrap(),
             },
         )]);
@@ -7290,8 +7521,8 @@ mod tests {
                 column_equivalences: vec![eq],
             },
         ];
-        let mut original = RelObservationForest::build(&roots, &model, &context, &registry)
-            .unwrap();
+        let mut original =
+            RelObservationForest::build(&roots, &model, &context, &registry).unwrap();
         original.bind_revision(RevisionId::new(59_402)).unwrap();
         let previous = RevisionId::new(59_401);
         let fast = original
@@ -7306,28 +7537,45 @@ mod tests {
             assert_eq!(fast.root_revision(root), generic.root_revision(root));
             assert_eq!(
                 fast.root_output_value(root, &context, &registry).unwrap(),
-                generic.root_output_value(root, &context, &registry).unwrap()
+                generic
+                    .root_output_value(root, &context, &registry)
+                    .unwrap()
             );
         }
-        assert!(original
-            .rewind_certified_unaffected_epoch594(RevisionId::new(59_402), &context)
-            .is_err());
-        assert!(original
-            .rewind_certified_unaffected_epoch594(RevisionId::new(59_403), &context)
-            .is_err());
+        assert!(
+            original
+                .rewind_certified_unaffected_epoch594(RevisionId::new(59_402), &context)
+                .is_err()
+        );
+        assert!(
+            original
+                .rewind_certified_unaffected_epoch594(RevisionId::new(59_403), &context)
+                .is_err()
+        );
         let mut foreign = context.clone();
-        foreign.schema.define_relation(RelationDef {
-            id: SemanticId::new(59_404),
-            columns: vec![TypeExpr::Scalar(ScalarType::I64)],
-            semantics: RelationSemantics::Bag { column_equivalences: vec![eq] },
-        }).unwrap();
-        assert!(original.rewind_certified_unaffected_epoch594(previous, &foreign).is_err());
-        let older = fast.rewind_certified_unaffected_epoch594(RevisionId::new(59_400), &context).unwrap();
+        foreign
+            .schema
+            .define_relation(RelationDef {
+                id: SemanticId::new(59_404),
+                columns: vec![TypeExpr::Scalar(ScalarType::I64)],
+                semantics: RelationSemantics::Bag {
+                    column_equivalences: vec![eq],
+                },
+            })
+            .unwrap();
+        assert!(
+            original
+                .rewind_certified_unaffected_epoch594(previous, &foreign)
+                .is_err()
+        );
+        let older = fast
+            .rewind_certified_unaffected_epoch594(RevisionId::new(59_400), &context)
+            .unwrap();
         assert_eq!(older.revision(), Some(RevisionId::new(59_400)));
 
-        let mut left_only = RelObservationForest::build(
-            &[RelExpr::Scan(left)], &model, &context, &registry,
-        ).unwrap();
+        let mut left_only =
+            RelObservationForest::build(&[RelExpr::Scan(left)], &model, &context, &registry)
+                .unwrap();
         left_only.bind_revision(RevisionId::new(59_402)).unwrap();
         let unrelated = BTreeMap::from([(
             right,
@@ -7341,7 +7589,9 @@ mod tests {
             left_only.rewind_certified_source_epoch(previous, &unrelated, &context, &registry),
             Err(RelQueryError::UnknownRelation(id)) if id == right
         ));
-        let sparse = left_only.rewind_certified_unaffected_epoch594(previous, &context).unwrap();
+        let sparse = left_only
+            .rewind_certified_unaffected_epoch594(previous, &context)
+            .unwrap();
         assert_eq!(
             left_only.root_output_value(0, &context, &registry).unwrap(),
             sparse.root_output_value(0, &context, &registry).unwrap(),
@@ -7662,54 +7912,84 @@ mod tests {
             RelExpr::AntiJoin {
                 left: Box::new(RelExpr::Scan(left)),
                 right: Box::new(RelExpr::Scan(right)),
-                left_column: 0, right_column: 0, equivalence: eq,
+                left_column: 0,
+                right_column: 0,
+                equivalence: eq,
             },
             RelExpr::Distinct {
-                input: Box::new(RelExpr::Scan(left)), column_equivalences: vec![eq],
+                input: Box::new(RelExpr::Scan(left)),
+                column_equivalences: vec![eq],
             },
             RelExpr::TopKWithTies {
-                input: Box::new(RelExpr::Scan(left)), column: 0,
-                ordering: order, direction: crate::OrderDirection::Descending, k: 2,
+                input: Box::new(RelExpr::Scan(left)),
+                column: 0,
+                ordering: order,
+                direction: crate::OrderDirection::Descending,
+                k: 2,
             },
             RelExpr::Group {
                 input: Box::new(RelExpr::JoinEq {
                     left: Box::new(RelExpr::Scan(left)),
                     right: Box::new(RelExpr::Scan(right)),
-                    left_column: 0, right_column: 0, equivalence: eq,
+                    left_column: 0,
+                    right_column: 0,
+                    equivalence: eq,
                 }),
-                group_columns: vec![0], group_equivalences: vec![eq],
-                aggregate: AggregateSpec::Count { result_equivalence: eq },
+                group_columns: vec![0],
+                group_equivalences: vec![eq],
+                aggregate: AggregateSpec::Count {
+                    result_equivalence: eq,
+                },
             },
         ];
         let image = |model: &FiniteModel, revision: RevisionId| {
-            [left, right].into_iter().map(|relation| {
-                let ty = RelExpr::Scan(relation).typecheck(&context, &registry).unwrap();
-                let mut masses = BTreeMap::<crate::CanonicalRowKey, u64>::new();
-                for row in &model.relations[&relation] {
-                    let key = crate::canonical_row_key(
-                        row, relation_column_equivalences(&ty), &context, &registry,
-                    ).unwrap();
-                    *masses.entry(key).or_default() += 1;
-                }
-                crate::SourceGammaSupportImage662 {
-                    revision, relation,
-                    schema_revision: context.revision().schema,
-                    environment_revision: context.revision().environment,
-                    support: crate::SourceGammaSupportKind662::Historical {
-                        classes: {
-                            let mut encoded = masses.into_iter().map(|(key, mass)|
-                                (kernel_semantics::encode_canonical_eq_key_tuple(key.as_ref()), mass)
-                            ).collect::<Vec<_>>();
-                            encoded.sort_by(|a, b| a.0.cmp(&b.0));
-                            encoded
+            [left, right]
+                .into_iter()
+                .map(|relation| {
+                    let ty = RelExpr::Scan(relation)
+                        .typecheck(&context, &registry)
+                        .unwrap();
+                    let mut masses = BTreeMap::<crate::CanonicalRowKey, u64>::new();
+                    for row in &model.relations[&relation] {
+                        let key = crate::canonical_row_key(
+                            row,
+                            relation_column_equivalences(&ty),
+                            &context,
+                            &registry,
+                        )
+                        .unwrap();
+                        *masses.entry(key).or_default() += 1;
+                    }
+                    crate::SourceGammaSupportImage662 {
+                        revision,
+                        relation,
+                        schema_revision: context.revision().schema,
+                        environment_revision: context.revision().environment,
+                        support: crate::SourceGammaSupportKind662::Historical {
+                            classes: {
+                                let mut encoded = masses
+                                    .into_iter()
+                                    .map(|(key, mass)| {
+                                        (
+                                            kernel_semantics::encode_canonical_eq_key_tuple(
+                                                key.as_ref(),
+                                            ),
+                                            mass,
+                                        )
+                                    })
+                                    .collect::<Vec<_>>();
+                                encoded.sort_by(|a, b| a.0.cmp(&b.0));
+                                encoded
+                            },
                         },
-                    },
-                }
-            }).collect::<Vec<_>>()
+                    }
+                })
+                .collect::<Vec<_>>()
         };
         let initial = RevisionId::new(710_000);
         let first = image(&source, initial);
-        let mut expected = RelObservationForest::build(&roots, &source, &context, &registry).unwrap();
+        let mut expected =
+            RelObservationForest::build(&roots, &source, &context, &registry).unwrap();
         expected.bind_revision(initial).unwrap();
         let mut steps = Vec::new();
         for (i, changes) in [
@@ -7717,60 +7997,102 @@ mod tests {
             vec![(left, 1, false), (right, 2, false)],
             vec![(left, 4, true), (right, 4, true)],
             vec![(left, 4, false), (right, 1, false)],
-        ].into_iter().enumerate() {
+        ]
+        .into_iter()
+        .enumerate()
+        {
             let mut deltas = BTreeMap::new();
             for (relation, value, inserted) in changes {
                 let row = vec![Value::I64(value)];
                 let rows = source.relations.get_mut(&relation).unwrap();
-                if inserted { rows.push(row.clone()); }
-                else { rows.remove(rows.iter().position(|old| *old == row).unwrap()); }
-                deltas.insert(relation, RelationDelta {
-                    inserted: if inserted { vec![row.clone()] } else { vec![] },
-                    removed: if inserted { vec![] } else { vec![row] },
-                    result_type: RelExpr::Scan(relation).typecheck(&context, &registry).unwrap(),
-                });
+                if inserted {
+                    rows.push(row.clone());
+                } else {
+                    rows.remove(rows.iter().position(|old| *old == row).unwrap());
+                }
+                deltas.insert(
+                    relation,
+                    RelationDelta {
+                        inserted: if inserted { vec![row.clone()] } else { vec![] },
+                        removed: if inserted { vec![] } else { vec![row] },
+                        result_type: RelExpr::Scan(relation)
+                            .typecheck(&context, &registry)
+                            .unwrap(),
+                    },
+                );
             }
             let at = RevisionId::new(initial.raw() + i as u64 + 1);
-            expected = expected.candidate_from_relation_deltas_for_revision(
-                at, &deltas, &context, &registry,
-            ).unwrap().0;
+            expected = expected
+                .candidate_from_relation_deltas_for_revision(at, &deltas, &context, &registry)
+                .unwrap()
+                .0;
             steps.push((at, deltas, image(&source, at)));
         }
-        let proof = SourceTypedGraphReplay710::replay(
-            &roots, initial, &first, &steps, &context, &registry,
-        ).unwrap();
+        let proof =
+            SourceTypedGraphReplay710::replay(&roots, initial, &first, &steps, &context, &registry)
+                .unwrap();
         assert_eq!(proof.verified_steps(), 4);
         assert_eq!(proof.forest(), &expected);
         assert_eq!(proof.plans().len(), roots.len());
         let mut tampered = steps.clone();
         if let crate::SourceGammaSupportKind662::Historical { classes } =
-            &mut tampered[1].2[0].support {
+            &mut tampered[1].2[0].support
+        {
             classes[0].1 += 1;
         }
-        assert!(SourceTypedGraphReplay710::replay(
-            &roots, initial, &first, &tampered, &context, &registry,
-        ).is_err(), "an intermediate source rewrite must be rejected");
+        assert!(
+            SourceTypedGraphReplay710::replay(
+                &roots, initial, &first, &tampered, &context, &registry,
+            )
+            .is_err(),
+            "an intermediate source rewrite must be rejected"
+        );
         let mut missing = steps.clone();
         missing.remove(1);
-        assert!(SourceTypedGraphReplay710::replay(
-            &roots, initial, &first, &missing, &context, &registry,
-        ).is_err(), "missing historical transition must not pass final support");
+        assert!(
+            SourceTypedGraphReplay710::replay(
+                &roots, initial, &first, &missing, &context, &registry,
+            )
+            .is_err(),
+            "missing historical transition must not pass final support"
+        );
         let mut invalid_epoch = steps.clone();
         invalid_epoch[2].0 = invalid_epoch[1].0;
-        assert!(SourceTypedGraphReplay710::replay(
-            &roots, initial, &first, &invalid_epoch, &context, &registry,
-        ).is_err());
+        assert!(
+            SourceTypedGraphReplay710::replay(
+                &roots,
+                initial,
+                &first,
+                &invalid_epoch,
+                &context,
+                &registry,
+            )
+            .is_err()
+        );
         let mut invalid_row = first.clone();
         if let crate::SourceGammaSupportKind662::Historical { classes } =
-            &mut invalid_row[0].support {
-            classes.push((kernel_semantics::encode_canonical_eq_key_tuple(&[
-                kernel_semantics::CanonicalEqKey::TextAsciiCaseInsensitive("x".into())
-            ]), 1));
+            &mut invalid_row[0].support
+        {
+            classes.push((
+                kernel_semantics::encode_canonical_eq_key_tuple(&[
+                    kernel_semantics::CanonicalEqKey::TextAsciiCaseInsensitive("x".into()),
+                ]),
+                1,
+            ));
             classes.sort_by(|a, b| a.0.cmp(&b.0));
         }
-        assert!(SourceTypedGraphReplay710::replay(
-            &roots, initial, &invalid_row, &steps, &context, &registry,
-        ).is_err(), "a noninjective class cannot be reified");
+        assert!(
+            SourceTypedGraphReplay710::replay(
+                &roots,
+                initial,
+                &invalid_row,
+                &steps,
+                &context,
+                &registry,
+            )
+            .is_err(),
+            "a noninjective class cannot be reified"
+        );
     }
 
     #[test]
@@ -7784,7 +8106,9 @@ mod tests {
             RelExpr::AntiJoin {
                 left: Box::new(RelExpr::Scan(left)),
                 right: Box::new(RelExpr::Scan(right)),
-                left_column: 0, right_column: 0, equivalence: eq,
+                left_column: 0,
+                right_column: 0,
+                equivalence: eq,
             },
             RelExpr::Distinct {
                 input: Box::new(RelExpr::Scan(left)),
@@ -7792,30 +8116,42 @@ mod tests {
             },
             RelExpr::TopKWithTies {
                 input: Box::new(RelExpr::Scan(left)),
-                column: 0, ordering: order, direction: crate::OrderDirection::Descending,
+                column: 0,
+                ordering: order,
+                direction: crate::OrderDirection::Descending,
                 k: 2,
             },
             RelExpr::Group {
                 input: Box::new(RelExpr::JoinEq {
                     left: Box::new(RelExpr::Scan(left)),
                     right: Box::new(RelExpr::Scan(right)),
-                    left_column: 0, right_column: 0, equivalence: eq,
+                    left_column: 0,
+                    right_column: 0,
+                    equivalence: eq,
                 }),
-                group_columns: vec![0], group_equivalences: vec![eq],
-                aggregate: AggregateSpec::Count { result_equivalence: eq },
+                group_columns: vec![0],
+                group_equivalences: vec![eq],
+                aggregate: AggregateSpec::Count {
+                    result_equivalence: eq,
+                },
             },
         ];
-        let mut forest = RelObservationForest::build(&roots, &source, &context, &registry)
-            .unwrap();
-        let mut independently_replayed = RelObservationForest::build(
-            &roots, &source, &context, &registry,
-        ).unwrap();
-        let mut plans = roots.iter().map(|root| {
-            MaterializedRelPlanState::build(root, &source, &context, &registry).unwrap()
-        }).collect::<Vec<_>>();
+        let mut forest = RelObservationForest::build(&roots, &source, &context, &registry).unwrap();
+        let mut independently_replayed =
+            RelObservationForest::build(&roots, &source, &context, &registry).unwrap();
+        let mut plans = roots
+            .iter()
+            .map(|root| {
+                MaterializedRelPlanState::build(root, &source, &context, &registry).unwrap()
+            })
+            .collect::<Vec<_>>();
         forest.bind_revision(RevisionId::new(70_900)).unwrap();
-        independently_replayed.bind_revision(RevisionId::new(70_900)).unwrap();
-        for plan in &mut plans { plan.bind_revision(RevisionId::new(70_900)).unwrap(); }
+        independently_replayed
+            .bind_revision(RevisionId::new(70_900))
+            .unwrap();
+        for plan in &mut plans {
+            plan.bind_revision(RevisionId::new(70_900)).unwrap();
+        }
 
         let steps: [Vec<(SemanticId, Vec<i64>, Vec<i64>)>; 6] = [
             vec![(right, vec![], vec![2])],
@@ -7829,9 +8165,13 @@ mod tests {
             let mut deltas = BTreeMap::new();
             for (relation, inserted, removed) in changes {
                 let mut rows = source.relations.materialize_owned(&relation).unwrap();
-                let inserted = inserted.into_iter().map(|v| vec![Value::I64(v)])
+                let inserted = inserted
+                    .into_iter()
+                    .map(|v| vec![Value::I64(v)])
                     .collect::<Vec<_>>();
-                let removed = removed.into_iter().map(|v| vec![Value::I64(v)])
+                let removed = removed
+                    .into_iter()
+                    .map(|v| vec![Value::I64(v)])
                     .collect::<Vec<_>>();
                 for row in &removed {
                     let at = rows.iter().position(|old| old == row).unwrap();
@@ -7839,78 +8179,114 @@ mod tests {
                 }
                 rows.extend(inserted.iter().cloned());
                 source.relations.insert(relation, rows);
-                deltas.insert(relation, RelationDelta {
-                    inserted, removed,
-                    result_type: RelExpr::Scan(relation)
-                        .typecheck(&context, &registry).unwrap(),
-                });
+                deltas.insert(
+                    relation,
+                    RelationDelta {
+                        inserted,
+                        removed,
+                        result_type: RelExpr::Scan(relation)
+                            .typecheck(&context, &registry)
+                            .unwrap(),
+                    },
+                );
             }
             let revision = RevisionId::new(70_901 + step as u64);
             let (next_forest, forest_effects) = forest
-                .candidate_from_relation_deltas_for_revision(
-                    revision, &deltas, &context, &registry,
-                ).unwrap();
+                .candidate_from_relation_deltas_for_revision(revision, &deltas, &context, &registry)
+                .unwrap();
             assert_eq!(forest_effects.len(), roots.len());
             let (independent_next, independent_effects) = independently_replayed
-                .candidate_from_relation_deltas_for_revision(
-                    revision, &deltas, &context, &registry,
-                ).unwrap();
-            assert_eq!(next_forest, independent_next,
-                "exact retained graph/owner/dispatch parity at step {step}");
-            assert!(forest.certifies_typed_source_step709(
-                &next_forest, &deltas, &context, &registry,
-            ), "forest step certification must preserve exact owner/dispatch state");
+                .candidate_from_relation_deltas_for_revision(revision, &deltas, &context, &registry)
+                .unwrap();
+            assert_eq!(
+                next_forest, independent_next,
+                "exact retained graph/owner/dispatch parity at step {step}"
+            );
+            assert!(
+                forest.certifies_typed_source_step709(&next_forest, &deltas, &context, &registry,),
+                "forest step certification must preserve exact owner/dispatch state"
+            );
             assert_eq!(forest_effects, independent_effects);
             for root in 0..roots.len() {
-                let issued = RelCausalCapsule::capture_forest_root(
-                    Arc::new(next_forest.clone()), root,
-                ).unwrap();
-                let recovered = RelCausalCapsule::capture_forest_root(
-                    Arc::new(independent_next.clone()), root,
-                ).unwrap();
-                assert!(issued.certifies_exact_shared_continuation691(&recovered, &registry),
-                    "typed continuation differs at step {step}, root {root}");
+                let issued =
+                    RelCausalCapsule::capture_forest_root(Arc::new(next_forest.clone()), root)
+                        .unwrap();
+                let recovered =
+                    RelCausalCapsule::capture_forest_root(Arc::new(independent_next.clone()), root)
+                        .unwrap();
+                assert!(
+                    issued.certifies_exact_shared_continuation691(&recovered, &registry),
+                    "typed continuation differs at step {step}, root {root}"
+                );
             }
             let mut next_plans = Vec::new();
             for (route, plan) in plans.iter().enumerate() {
                 let dependencies = plan.query.scan_relations();
-                let relevant = deltas.iter()
+                let relevant = deltas
+                    .iter()
                     .filter(|(relation, _)| dependencies.contains(relation))
                     .map(|(relation, delta)| (*relation, delta.clone()))
                     .collect::<BTreeMap<_, _>>();
                 let (next, plan_effect) = if relevant.is_empty() {
-                    (plan.clone(), RelationDelta {
-                        inserted: vec![], removed: vec![], result_type: plan.result_type.clone(),
-                    })
+                    (
+                        plan.clone(),
+                        RelationDelta {
+                            inserted: vec![],
+                            removed: vec![],
+                            result_type: plan.result_type.clone(),
+                        },
+                    )
                 } else {
                     plan.candidate_from_relation_deltas_for_revision(
                         revision, &relevant, &context, &registry,
-                    ).unwrap()
+                    )
+                    .unwrap()
                 };
-                assert!(plan.certifies_typed_source_step709(
-                    &next, &deltas, &context, &registry,
-                ), "flat-plan typed local state step certification at route {route}");
+                assert!(
+                    plan.certifies_typed_source_step709(&next, &deltas, &context, &registry,),
+                    "flat-plan typed local state step certification at route {route}"
+                );
                 let expected = roots[route].evaluate(&source, &context, &registry).unwrap();
-                let from_forest = next_forest.root_output_value(route, &context, &registry)
+                let from_forest = next_forest
+                    .root_output_value(route, &context, &registry)
                     .unwrap();
                 let from_plan = next.output_value(&context, &registry).unwrap();
                 let ty = roots[route].typecheck(&context, &registry).unwrap();
                 for actual in [&from_forest, &from_plan] {
-                    assert!(relation_values_semantically_equivalent(
-                        &expected, actual, &ty, &context, &registry,
-                    ).unwrap(), "step {step}, root {route}");
+                    assert!(
+                        relation_values_semantically_equivalent(
+                            &expected, actual, &ty, &context, &registry,
+                        )
+                        .unwrap(),
+                        "step {step}, root {route}"
+                    );
                 }
                 let effect_ty = &plan_effect.result_type;
-                assert!(relation_values_semantically_equivalent(
-                    &relation_value_from_rows(forest_effects[route].inserted.clone(), effect_ty),
-                    &relation_value_from_rows(plan_effect.inserted.clone(), effect_ty),
-                    effect_ty, &context, &registry,
-                ).unwrap(), "insert effects step {step}, root {route}");
-                assert!(relation_values_semantically_equivalent(
-                    &relation_value_from_rows(forest_effects[route].removed.clone(), effect_ty),
-                    &relation_value_from_rows(plan_effect.removed.clone(), effect_ty),
-                    effect_ty, &context, &registry,
-                ).unwrap(), "remove effects step {step}, root {route}");
+                assert!(
+                    relation_values_semantically_equivalent(
+                        &relation_value_from_rows(
+                            forest_effects[route].inserted.clone(),
+                            effect_ty
+                        ),
+                        &relation_value_from_rows(plan_effect.inserted.clone(), effect_ty),
+                        effect_ty,
+                        &context,
+                        &registry,
+                    )
+                    .unwrap(),
+                    "insert effects step {step}, root {route}"
+                );
+                assert!(
+                    relation_values_semantically_equivalent(
+                        &relation_value_from_rows(forest_effects[route].removed.clone(), effect_ty),
+                        &relation_value_from_rows(plan_effect.removed.clone(), effect_ty),
+                        effect_ty,
+                        &context,
+                        &registry,
+                    )
+                    .unwrap(),
+                    "remove effects step {step}, root {route}"
+                );
                 next_plans.push(next);
             }
             assert_eq!(next_forest.transition_epoch, forest.transition_epoch + 1);
@@ -7920,75 +8296,122 @@ mod tests {
         }
 
         let before = forest.clone();
-        let masked = BTreeMap::from([(right, RelationDelta {
-            inserted: vec![vec![Value::I64(4)]],
-            removed: vec![],
-            result_type: RelExpr::Scan(right).typecheck(&context, &registry).unwrap(),
-        })]);
-        let (after, _) = before.candidate_from_relation_deltas_for_revision(
-            RevisionId::new(70_907), &masked, &context, &registry,
-        ).unwrap();
+        let masked = BTreeMap::from([(
+            right,
+            RelationDelta {
+                inserted: vec![vec![Value::I64(4)]],
+                removed: vec![],
+                result_type: RelExpr::Scan(right).typecheck(&context, &registry).unwrap(),
+            },
+        )]);
+        let (after, _) = before
+            .candidate_from_relation_deltas_for_revision(
+                RevisionId::new(70_907),
+                &masked,
+                &context,
+                &registry,
+            )
+            .unwrap();
         for route in 0..roots.len() {
-            assert_eq!(before.root_output_value(route, &context, &registry).unwrap(),
-                       after.root_output_value(route, &context, &registry).unwrap());
+            assert_eq!(
+                before
+                    .root_output_value(route, &context, &registry)
+                    .unwrap(),
+                after.root_output_value(route, &context, &registry).unwrap()
+            );
         }
-        assert_ne!(before, after,
-            "equal result rows must not certify retained blocker state");
-        let forged_equal_output = BTreeMap::from([(right, RelationDelta {
-            inserted: vec![vec![Value::I64(999)]],
-            removed: vec![],
-            result_type: RelExpr::Scan(right).typecheck(&context, &registry).unwrap(),
-        })]);
-        assert!(!before.certifies_typed_source_step709(
-            &after, &forged_equal_output, &context, &registry,
-        ), "same result rows with a different source delta must fail");
+        assert_ne!(
+            before, after,
+            "equal result rows must not certify retained blocker state"
+        );
+        let forged_equal_output = BTreeMap::from([(
+            right,
+            RelationDelta {
+                inserted: vec![vec![Value::I64(999)]],
+                removed: vec![],
+                result_type: RelExpr::Scan(right).typecheck(&context, &registry).unwrap(),
+            },
+        )]);
+        assert!(
+            !before.certifies_typed_source_step709(
+                &after,
+                &forged_equal_output,
+                &context,
+                &registry,
+            ),
+            "same result rows with a different source delta must fail"
+        );
         let mut exhausted = before.clone();
         exhausted.transition_epoch = u64::MAX;
-        assert!(!exhausted.certifies_typed_source_step709(
-            &after, &masked, &context, &registry,
-        ), "transition epoch overflow must fail closed");
-        assert!(!before.certifies_typed_source_step709(
-            &before, &masked, &context, &registry,
-        ), "one-step source certification must reject zero revision progress");
-        let original_capsule = RelCausalCapsule::capture_forest_root(
-            Arc::new(before.clone()), 1,
-        ).unwrap();
-        let changed_capsule = RelCausalCapsule::capture_forest_root(
-            Arc::new(after.clone()), 1,
-        ).unwrap();
-        assert!(!original_capsule.certifies_exact_shared_continuation691(
-            &changed_capsule, &registry,
-        ), "equal observed rows must not authorize Γ continuation");
+        assert!(
+            !exhausted.certifies_typed_source_step709(&after, &masked, &context, &registry,),
+            "transition epoch overflow must fail closed"
+        );
+        assert!(
+            !before.certifies_typed_source_step709(&before, &masked, &context, &registry,),
+            "one-step source certification must reject zero revision progress"
+        );
+        let original_capsule =
+            RelCausalCapsule::capture_forest_root(Arc::new(before.clone()), 1).unwrap();
+        let changed_capsule =
+            RelCausalCapsule::capture_forest_root(Arc::new(after.clone()), 1).unwrap();
+        assert!(
+            !original_capsule.certifies_exact_shared_continuation691(&changed_capsule, &registry,),
+            "equal observed rows must not authorize Γ continuation"
+        );
         assert_ne!(before.transition_epoch, after.transition_epoch);
 
-        let rank_tail_delta = BTreeMap::from([(left, RelationDelta {
-            inserted: vec![vec![Value::I64(-100)]], removed: vec![],
-            result_type: RelExpr::Scan(left).typecheck(&context, &registry).unwrap(),
-        })]);
-        let (rank_tail, _) = before.candidate_from_relation_deltas_for_revision(
-            RevisionId::new(70_907), &rank_tail_delta, &context, &registry,
-        ).unwrap();
-        assert_eq!(before.root_output_value(3, &context, &registry).unwrap(),
-                   rank_tail.root_output_value(3, &context, &registry).unwrap(),
-                   "TopK output hides retained rank-tail changes");
-        let topk_before = RelCausalCapsule::capture_forest_root(
-            Arc::new(before.clone()), 3,
-        ).unwrap();
-        let topk_tail = RelCausalCapsule::capture_forest_root(
-            Arc::new(rank_tail), 3,
-        ).unwrap();
-        assert!(!topk_before.certifies_exact_shared_continuation691(
-            &topk_tail, &registry,
-        ), "equal top-k rows cannot certify retained rank state");
+        let rank_tail_delta = BTreeMap::from([(
+            left,
+            RelationDelta {
+                inserted: vec![vec![Value::I64(-100)]],
+                removed: vec![],
+                result_type: RelExpr::Scan(left).typecheck(&context, &registry).unwrap(),
+            },
+        )]);
+        let (rank_tail, _) = before
+            .candidate_from_relation_deltas_for_revision(
+                RevisionId::new(70_907),
+                &rank_tail_delta,
+                &context,
+                &registry,
+            )
+            .unwrap();
+        assert_eq!(
+            before.root_output_value(3, &context, &registry).unwrap(),
+            rank_tail.root_output_value(3, &context, &registry).unwrap(),
+            "TopK output hides retained rank-tail changes"
+        );
+        let topk_before =
+            RelCausalCapsule::capture_forest_root(Arc::new(before.clone()), 3).unwrap();
+        let topk_tail = RelCausalCapsule::capture_forest_root(Arc::new(rank_tail), 3).unwrap();
+        assert!(
+            !topk_before.certifies_exact_shared_continuation691(&topk_tail, &registry,),
+            "equal top-k rows cannot certify retained rank state"
+        );
 
-        let impossible = BTreeMap::from([(left, RelationDelta {
-            inserted: vec![], removed: vec![vec![Value::I64(999)]],
-            result_type: RelExpr::Scan(left).typecheck(&context, &registry).unwrap(),
-        })]);
-        assert!(before.candidate_from_relation_deltas_for_revision(
-            RevisionId::new(70_908), &impossible, &context, &registry,
-        ).is_err());
-        assert_eq!(forest, before, "rejected transition must not mutate authority");
+        let impossible = BTreeMap::from([(
+            left,
+            RelationDelta {
+                inserted: vec![],
+                removed: vec![vec![Value::I64(999)]],
+                result_type: RelExpr::Scan(left).typecheck(&context, &registry).unwrap(),
+            },
+        )]);
+        assert!(
+            before
+                .candidate_from_relation_deltas_for_revision(
+                    RevisionId::new(70_908),
+                    &impossible,
+                    &context,
+                    &registry,
+                )
+                .is_err()
+        );
+        assert_eq!(
+            forest, before,
+            "rejected transition must not mutate authority"
+        );
     }
 
     #[test]
@@ -8929,14 +9352,19 @@ mod tests {
             value: Value::I64(2),
             equivalence,
         };
-        let mut original = RelObservationForest::build(
-            &[query], &model, &context, &registry,
-        ).unwrap();
+        let mut original =
+            RelObservationForest::build(&[query], &model, &context, &registry).unwrap();
         let beginning = RevisionId::new(67_000);
         let middle = RevisionId::new(67_001);
         let end = RevisionId::new(67_002);
         original.bind_revision(beginning).unwrap();
-        assert!(!original.root_expression(0).unwrap().scan_relations().contains(&right));
+        assert!(
+            !original
+                .root_expression(0)
+                .unwrap()
+                .scan_relations()
+                .contains(&right)
+        );
 
         let compact = original
             .advance_certified_unaffected_epoch596(end, &context)
@@ -8949,8 +9377,12 @@ mod tests {
         assert_eq!(compact.revision(), sequential.revision());
         assert_eq!(compact.root_revision(0), sequential.root_revision(0));
         assert_eq!(compact.root_expression(0), sequential.root_expression(0));
-        assert_eq!(compact.root_output_value(0, &context, &registry).unwrap(),
-                   sequential.root_output_value(0, &context, &registry).unwrap());
+        assert_eq!(
+            compact.root_output_value(0, &context, &registry).unwrap(),
+            sequential
+                .root_output_value(0, &context, &registry)
+                .unwrap()
+        );
         assert_eq!(sequential.transition_epoch, compact.transition_epoch + 1);
         assert_ne!(compact, sequential);
         let mut normalized_sequential = sequential.clone();
@@ -8965,35 +9397,60 @@ mod tests {
                 result_type: RelExpr::Scan(left).typecheck(&context, &registry).unwrap(),
             },
         )]);
-        let compact_capsule = RelCausalCapsule::capture_forest_root(Arc::new(compact.clone()), 0)
-            .unwrap();
-        let sequential_capsule = RelCausalCapsule::capture_forest_root(Arc::new(sequential.clone()), 0)
-            .unwrap();
-        assert_eq!(compact_capsule.impact_relation_deltas(&delta, &context, &registry),
-                   sequential_capsule.impact_relation_deltas(&delta, &context, &registry));
+        let compact_capsule =
+            RelCausalCapsule::capture_forest_root(Arc::new(compact.clone()), 0).unwrap();
+        let sequential_capsule =
+            RelCausalCapsule::capture_forest_root(Arc::new(sequential.clone()), 0).unwrap();
+        assert_eq!(
+            compact_capsule.impact_relation_deltas(&delta, &context, &registry),
+            sequential_capsule.impact_relation_deltas(&delta, &context, &registry)
+        );
         let next = RevisionId::new(67_003);
-        let compact_next = compact.candidate_from_relation_deltas_for_revision(
-            next, &delta, &context, &registry,
-        ).unwrap().0;
-        let sequential_next = sequential.candidate_from_relation_deltas_for_revision(
-            next, &delta, &context, &registry,
-        ).unwrap().0;
-        assert_eq!(compact_next.root_output_value(0, &context, &registry).unwrap(),
-                   sequential_next.root_output_value(0, &context, &registry).unwrap());
-        assert_eq!(compact_next.root_revision(0), sequential_next.root_revision(0));
-        assert_eq!(sequential_next.transition_epoch, compact_next.transition_epoch + 1);
+        let compact_next = compact
+            .candidate_from_relation_deltas_for_revision(next, &delta, &context, &registry)
+            .unwrap()
+            .0;
+        let sequential_next = sequential
+            .candidate_from_relation_deltas_for_revision(next, &delta, &context, &registry)
+            .unwrap()
+            .0;
+        assert_eq!(
+            compact_next
+                .root_output_value(0, &context, &registry)
+                .unwrap(),
+            sequential_next
+                .root_output_value(0, &context, &registry)
+                .unwrap()
+        );
+        assert_eq!(
+            compact_next.root_revision(0),
+            sequential_next.root_revision(0)
+        );
+        assert_eq!(
+            sequential_next.transition_epoch,
+            compact_next.transition_epoch + 1
+        );
         let mut normalized_next = sequential_next.clone();
         normalized_next.transition_epoch = compact_next.transition_epoch;
         assert_eq!(compact_next, normalized_next);
-        let compact_rewound = compact_next.rewind_certified_source_epoch(
-            end, &delta, &context, &registry,
-        ).unwrap();
-        let sequential_rewound = sequential_next.rewind_certified_source_epoch(
-            end, &delta, &context, &registry,
-        ).unwrap();
-        assert_eq!(compact_rewound.root_output_value(0, &context, &registry).unwrap(),
-                   sequential_rewound.root_output_value(0, &context, &registry).unwrap());
-        assert_eq!(sequential_rewound.transition_epoch, compact_rewound.transition_epoch + 1);
+        let compact_rewound = compact_next
+            .rewind_certified_source_epoch(end, &delta, &context, &registry)
+            .unwrap();
+        let sequential_rewound = sequential_next
+            .rewind_certified_source_epoch(end, &delta, &context, &registry)
+            .unwrap();
+        assert_eq!(
+            compact_rewound
+                .root_output_value(0, &context, &registry)
+                .unwrap(),
+            sequential_rewound
+                .root_output_value(0, &context, &registry)
+                .unwrap()
+        );
+        assert_eq!(
+            sequential_rewound.transition_epoch,
+            compact_rewound.transition_epoch + 1
+        );
         let mut normalized_rewound = sequential_rewound.clone();
         normalized_rewound.transition_epoch = compact_rewound.transition_epoch;
         assert_eq!(compact_rewound, normalized_rewound);
@@ -9002,9 +9459,9 @@ mod tests {
     #[test]
     fn cont667_unaffected_rewind_rebinds_dependency_frontier_instead_of_restoring_it() {
         let (context, registry, _, _, left, _, model) = forest_setup();
-        let mut initial = RelObservationForest::build(
-            &[RelExpr::Scan(left)], &model, &context, &registry,
-        ).unwrap();
+        let mut initial =
+            RelObservationForest::build(&[RelExpr::Scan(left)], &model, &context, &registry)
+                .unwrap();
         let before = RevisionId::new(67_100);
         let intermediate = RevisionId::new(67_101);
         let after = RevisionId::new(67_102);
@@ -9019,23 +9476,35 @@ mod tests {
             .rewind_certified_unaffected_epoch594(intermediate, &context)
             .unwrap();
         assert_eq!(rewound.revision(), at_intermediate.revision());
-        assert_eq!(rewound.root_output_value(0, &context, &registry).unwrap(),
-                   at_intermediate.root_output_value(0, &context, &registry).unwrap());
+        assert_eq!(
+            rewound.root_output_value(0, &context, &registry).unwrap(),
+            at_intermediate
+                .root_output_value(0, &context, &registry)
+                .unwrap()
+        );
         assert_eq!(at_intermediate.root_revision(0), Some(before));
         assert_eq!(rewound.root_revision(0), Some(intermediate));
         assert_ne!(rewound.root_revision(0), at_intermediate.root_revision(0));
         assert_ne!(rewound.transition_epoch, at_intermediate.transition_epoch);
         let exact_empty_inverse = at_after
             .rewind_forward_deltas_for_revision_with_stats(
-                intermediate, &BTreeMap::new(), &context, &registry,
-            ).unwrap().0;
+                intermediate,
+                &BTreeMap::new(),
+                &context,
+                &registry,
+            )
+            .unwrap()
+            .0;
         assert_eq!(exact_empty_inverse.root_revision(0), Some(before));
-        assert_eq!(exact_empty_inverse.root_output_value(0, &context, &registry).unwrap(),
-                   rewound.root_output_value(0, &context, &registry).unwrap());
+        assert_eq!(
+            exact_empty_inverse
+                .root_output_value(0, &context, &registry)
+                .unwrap(),
+            rewound.root_output_value(0, &context, &registry).unwrap()
+        );
         let shortcut_capsule = RelCausalCapsule::capture_forest_root(Arc::new(rewound), 0).unwrap();
-        let exact_capsule = RelCausalCapsule::capture_forest_root(
-            Arc::new(exact_empty_inverse), 0,
-        ).unwrap();
+        let exact_capsule =
+            RelCausalCapsule::capture_forest_root(Arc::new(exact_empty_inverse), 0).unwrap();
         assert_eq!(shortcut_capsule.query(), exact_capsule.query());
         assert_eq!(shortcut_capsule.revision(), intermediate);
         assert_eq!(exact_capsule.revision(), before);
@@ -9057,18 +9526,16 @@ mod tests {
                 column_equivalences: vec![equivalence],
             },
         ];
-        let mut initial = RelObservationForest::build(
-            &roots, &model, &context, &registry,
-        ).unwrap();
+        let mut initial = RelObservationForest::build(&roots, &model, &context, &registry).unwrap();
         initial.bind_revision(RevisionId::new(67_200)).unwrap();
-        let mut compact = initial.advance_certified_unaffected_epoch596(
-            RevisionId::new(67_202), &context,
-        ).unwrap();
-        let mut expanded = initial.advance_certified_unaffected_epoch596(
-            RevisionId::new(67_201), &context,
-        ).unwrap().advance_certified_unaffected_epoch596(
-            RevisionId::new(67_202), &context,
-        ).unwrap();
+        let mut compact = initial
+            .advance_certified_unaffected_epoch596(RevisionId::new(67_202), &context)
+            .unwrap();
+        let mut expanded = initial
+            .advance_certified_unaffected_epoch596(RevisionId::new(67_201), &context)
+            .unwrap()
+            .advance_certified_unaffected_epoch596(RevisionId::new(67_202), &context)
+            .unwrap();
         let scan_type = RelExpr::Scan(left).typecheck(&context, &registry).unwrap();
         for step in 0..32_u64 {
             let (before, after) = if step % 2 == 0 { (2, 9) } else { (9, 2) };
@@ -9080,23 +9547,33 @@ mod tests {
                     result_type: scan_type.clone(),
                 },
             )]);
-            assert_eq!(compact.impact_relation_deltas(&delta, &context, &registry),
-                       expanded.impact_relation_deltas(&delta, &context, &registry));
+            assert_eq!(
+                compact.impact_relation_deltas(&delta, &context, &registry),
+                expanded.impact_relation_deltas(&delta, &context, &registry)
+            );
             let target = RevisionId::new(67_203 + step);
-            compact = compact.candidate_from_relation_deltas_for_revision(
-                target, &delta, &context, &registry,
-            ).unwrap().0;
-            expanded = expanded.candidate_from_relation_deltas_for_revision(
-                target, &delta, &context, &registry,
-            ).unwrap().0;
+            compact = compact
+                .candidate_from_relation_deltas_for_revision(target, &delta, &context, &registry)
+                .unwrap()
+                .0;
+            expanded = expanded
+                .candidate_from_relation_deltas_for_revision(target, &delta, &context, &registry)
+                .unwrap()
+                .0;
             assert_eq!(expanded.transition_epoch, compact.transition_epoch + 1);
             let mut normalized = expanded.clone();
             normalized.transition_epoch = compact.transition_epoch;
             assert_eq!(normalized, compact, "execution-state parity at step {step}");
             for root in 0..roots.len() {
                 assert_eq!(compact.root_revision(root), expanded.root_revision(root));
-                assert_eq!(compact.root_output_value(root, &context, &registry).unwrap(),
-                           expanded.root_output_value(root, &context, &registry).unwrap());
+                assert_eq!(
+                    compact
+                        .root_output_value(root, &context, &registry)
+                        .unwrap(),
+                    expanded
+                        .root_output_value(root, &context, &registry)
+                        .unwrap()
+                );
             }
         }
     }
@@ -9110,9 +9587,7 @@ mod tests {
             value: Value::I64(2),
             equivalence,
         };
-        let mut ready = RelObservationForest::build(
-            &[query], &model, &context, &registry,
-        ).unwrap();
+        let mut ready = RelObservationForest::build(&[query], &model, &context, &registry).unwrap();
         ready.bind_revision(RevisionId::new(1)).unwrap();
         let mut exhausted = ready.clone();
         exhausted.transition_epoch = u64::MAX;
@@ -9130,14 +9605,20 @@ mod tests {
             RelationDelta {
                 inserted: vec![vec![Value::I64(2)]],
                 removed: vec![],
-                result_type: RelExpr::Scan(relation).typecheck(&context, &registry).unwrap(),
+                result_type: RelExpr::Scan(relation)
+                    .typecheck(&context, &registry)
+                    .unwrap(),
             },
         )]);
         assert_eq!(
             valid.impact_relation_deltas(&delta, &context, &registry),
             blocked.impact_relation_deltas(&delta, &context, &registry),
         );
-        assert!(valid.advance(RevisionId::new(2), &delta, &context, &registry).is_ok());
+        assert!(
+            valid
+                .advance(RevisionId::new(2), &delta, &context, &registry)
+                .is_ok()
+        );
         assert!(matches!(
             blocked.advance(RevisionId::new(2), &delta, &context, &registry),
             Err(RelQueryError::TransitionEpochExhausted),
@@ -9153,13 +9634,11 @@ mod tests {
             value: Value::I64(2),
             equivalence,
         };
-        let mut state = MaterializedRelPlanState::build(
-            &query, &model, &context, &registry,
-        ).unwrap();
+        let mut state =
+            MaterializedRelPlanState::build(&query, &model, &context, &registry).unwrap();
         state.bind_revision(RevisionId::new(683)).unwrap();
-        let mut forest = RelObservationForest::build(
-            &[query], &model, &context, &registry,
-        ).unwrap();
+        let mut forest =
+            RelObservationForest::build(&[query], &model, &context, &registry).unwrap();
         forest.bind_revision(RevisionId::new(683)).unwrap();
         let plan = RelCausalCapsule::capture(&state).unwrap();
         let shared = RelCausalCapsule::capture_forest_root(Arc::new(forest), 0).unwrap();
@@ -9175,12 +9654,17 @@ mod tests {
             RelationDelta {
                 inserted: vec![vec![Value::I64(2)]],
                 removed: vec![],
-                result_type: RelExpr::Scan(relation).typecheck(&context, &registry).unwrap(),
+                result_type: RelExpr::Scan(relation)
+                    .typecheck(&context, &registry)
+                    .unwrap(),
             },
         )]);
         assert_eq!(
-            plan.impact_relation_deltas(&deltas, &context, &registry).unwrap(),
-            shared.impact_relation_deltas(&deltas, &context, &registry).unwrap(),
+            plan.impact_relation_deltas(&deltas, &context, &registry)
+                .unwrap(),
+            shared
+                .impact_relation_deltas(&deltas, &context, &registry)
+                .unwrap(),
         );
     }
 
@@ -9209,21 +9693,33 @@ mod tests {
             inserted: vec![vec![Value::I64(2)]],
             removed: vec![],
             result_type: RelExpr::Scan(relation)
-                .typecheck(&context, &registry).unwrap(),
+                .typecheck(&context, &registry)
+                .unwrap(),
         };
         let transition = BTreeMap::from([(relation, delta)]);
-        let (next_plan, _) = state.candidate_from_relation_deltas_for_revision(
-            RevisionId::new(685), &transition, &context, &registry,
-        ).unwrap();
-        let (next_forest, _) = forest.candidate_from_relation_deltas_for_revision(
-            RevisionId::new(685), &transition, &context, &registry,
-        ).unwrap();
-        assert!(RelCausalCapsule::capture(&next_plan).unwrap()
-            .certifies_exact_unshared_continuation684(
-                &RelCausalCapsule::capture_forest_root(
-                    Arc::new(next_forest), 0,
-                ).unwrap(),
-            ));
+        let (next_plan, _) = state
+            .candidate_from_relation_deltas_for_revision(
+                RevisionId::new(685),
+                &transition,
+                &context,
+                &registry,
+            )
+            .unwrap();
+        let (next_forest, _) = forest
+            .candidate_from_relation_deltas_for_revision(
+                RevisionId::new(685),
+                &transition,
+                &context,
+                &registry,
+            )
+            .unwrap();
+        assert!(
+            RelCausalCapsule::capture(&next_plan)
+                .unwrap()
+                .certifies_exact_unshared_continuation684(
+                    &RelCausalCapsule::capture_forest_root(Arc::new(next_forest), 0,).unwrap(),
+                )
+        );
         forest.transition_epoch += 1;
         let divergent = RelCausalCapsule::capture_forest_root(Arc::new(forest), 0).unwrap();
         assert_eq!(
@@ -9243,9 +9739,11 @@ mod tests {
             equivalence,
         };
         let queries = vec![make_filter(2), make_filter(3)];
-        let mut forest = RelObservationForest::build(&queries, &model, &context, &registry).unwrap();
+        let mut forest =
+            RelObservationForest::build(&queries, &model, &context, &registry).unwrap();
         forest.bind_revision(RevisionId::new(691)).unwrap();
-        let mut plan = MaterializedRelPlanState::build(&queries[1], &model, &context, &registry).unwrap();
+        let mut plan =
+            MaterializedRelPlanState::build(&queries[1], &model, &context, &registry).unwrap();
         plan.bind_revision(RevisionId::new(691)).unwrap();
         let original = RelCausalCapsule::capture(&plan).unwrap();
         let shared = RelCausalCapsule::capture_forest_root(Arc::new(forest.clone()), 1).unwrap();
@@ -9262,30 +9760,52 @@ mod tests {
         let broken = RelCausalCapsule::capture_forest_root(Arc::new(corrupt_dispatch), 1).unwrap();
         assert!(!original.certifies_exact_shared_continuation691(&broken, &registry));
 
-        let delta = BTreeMap::from([(relation, RelationDelta {
-            inserted: vec![vec![Value::I64(3)]],
-            removed: vec![],
-            result_type: RelExpr::Scan(relation).typecheck(&context, &registry).unwrap(),
-        })]);
-        let (next_plan, _) = plan.candidate_from_relation_deltas_for_revision(
-            RevisionId::new(692), &delta, &context, &registry,
-        ).unwrap();
-        let (next_forest, _) = forest.candidate_from_relation_deltas_for_revision(
-            RevisionId::new(692), &delta, &context, &registry,
-        ).unwrap();
-        assert!(RelCausalCapsule::capture(&next_plan).unwrap()
-            .certifies_exact_shared_continuation691(
-                &RelCausalCapsule::capture_forest_root(Arc::new(next_forest), 1).unwrap(), &registry,
-            ));
+        let delta = BTreeMap::from([(
+            relation,
+            RelationDelta {
+                inserted: vec![vec![Value::I64(3)]],
+                removed: vec![],
+                result_type: RelExpr::Scan(relation)
+                    .typecheck(&context, &registry)
+                    .unwrap(),
+            },
+        )]);
+        let (next_plan, _) = plan
+            .candidate_from_relation_deltas_for_revision(
+                RevisionId::new(692),
+                &delta,
+                &context,
+                &registry,
+            )
+            .unwrap();
+        let (next_forest, _) = forest
+            .candidate_from_relation_deltas_for_revision(
+                RevisionId::new(692),
+                &delta,
+                &context,
+                &registry,
+            )
+            .unwrap();
+        assert!(
+            RelCausalCapsule::capture(&next_plan)
+                .unwrap()
+                .certifies_exact_shared_continuation691(
+                    &RelCausalCapsule::capture_forest_root(Arc::new(next_forest), 1).unwrap(),
+                    &registry,
+                )
+        );
 
         forest.transition_epoch += 1;
-        let wrong_epoch = RelCausalCapsule::capture_forest_root(Arc::new(forest.clone()), 1).unwrap();
+        let wrong_epoch =
+            RelCausalCapsule::capture_forest_root(Arc::new(forest.clone()), 1).unwrap();
         assert!(!original.certifies_exact_shared_continuation691(&wrong_epoch, &registry));
-        let source_issued = wrong_epoch.with_source_issued_transition_epoch692(
-            original.source_transition_epoch692(),
-        );
+        let source_issued = wrong_epoch
+            .with_source_issued_transition_epoch692(original.source_transition_epoch692());
         assert!(original.certifies_exact_shared_continuation691(&source_issued, &registry));
-        assert_ne!(wrong_epoch.source_transition_epoch692(), source_issued.source_transition_epoch692());
+        assert_ne!(
+            wrong_epoch.source_transition_epoch692(),
+            source_issued.source_transition_epoch692()
+        );
         forest.transition_epoch -= 1;
         forest.root_revisions[1] = Some(RevisionId::new(690));
         let wrong_binding = RelCausalCapsule::capture_forest_root(Arc::new(forest), 1).unwrap();
@@ -9298,101 +9818,153 @@ mod tests {
         let join = RelExpr::JoinEq {
             left: Box::new(RelExpr::Scan(left)),
             right: Box::new(RelExpr::Scan(right)),
-            left_column: 0, right_column: 0, equivalence: eq,
+            left_column: 0,
+            right_column: 0,
+            equivalence: eq,
         };
         let query = RelExpr::Group {
             input: Box::new(join),
-            group_columns: vec![0], group_equivalences: vec![eq],
-            aggregate: AggregateSpec::Count { result_equivalence: eq },
+            group_columns: vec![0],
+            group_equivalences: vec![eq],
+            aggregate: AggregateSpec::Count {
+                result_equivalence: eq,
+            },
         };
         let revision = RevisionId::new(69_901);
-        let mut plan = MaterializedRelPlanState::build(&query, &model, &context, &registry).unwrap();
+        let mut plan =
+            MaterializedRelPlanState::build(&query, &model, &context, &registry).unwrap();
         plan.bind_revision(revision).unwrap();
         let (mut factor, stats) = RelObservationForest::build_with_stats(
-            std::slice::from_ref(&query), &model, &context, &registry,
-        ).unwrap();
+            std::slice::from_ref(&query),
+            &model,
+            &context,
+            &registry,
+        )
+        .unwrap();
         assert_eq!(stats.factor_workload_selected_owners, 1);
         factor.bind_revision(revision).unwrap();
         let witness = SourcePlanFactorCountWitness699::issue_from_pinned_source699(
             &plan, &factor, &model, &registry,
-        ).unwrap();
-        let independently_issued = RelCausalCapsule::capture_forest_root(
-            Arc::new(factor.clone()), 0,
-        ).unwrap();
+        )
+        .unwrap();
+        let independently_issued =
+            RelCausalCapsule::capture_forest_root(Arc::new(factor.clone()), 0).unwrap();
         assert!(witness.certifies_recovered_factor699(&independently_issued, &registry));
         let normal_plan = RelCausalCapsule::capture(&plan).unwrap();
-        assert!(!normal_plan.certifies_exact_shared_continuation691(
-            &independently_issued, &registry,
-        ));
+        assert!(
+            !normal_plan.certifies_exact_shared_continuation691(&independently_issued, &registry,)
+        );
         assert!(!witness.certifies_recovered_factor699(&normal_plan, &registry));
         assert!(witness.certifies_issued_plan_source700(&normal_plan, &model, &registry));
-        assert!(!witness.certifies_issued_plan_source700(
-            &independently_issued, &model, &registry,
-        ));
+        assert!(
+            !witness.certifies_issued_plan_source700(&independently_issued, &model, &registry,)
+        );
 
         let mut foreign_input = model.clone();
-        foreign_input.relations.get_mut(&right).unwrap().push(vec![Value::I64(90)]);
+        foreign_input
+            .relations
+            .get_mut(&right)
+            .unwrap()
+            .push(vec![Value::I64(90)]);
         assert_eq!(
             plan.output_value(&context, &registry).unwrap(),
             MaterializedRelPlanState::build(&query, &foreign_input, &context, &registry)
-                .unwrap().output_value(&context, &registry).unwrap(),
+                .unwrap()
+                .output_value(&context, &registry)
+                .unwrap(),
             "unjoined foreign row leaves output identical",
         );
-        assert!(SourcePlanFactorCountWitness699::issue_from_pinned_source699(
-            &plan, &factor, &foreign_input, &registry,
-        ).is_err());
-        assert!(!witness.certifies_issued_plan_source700(
-            &normal_plan, &foreign_input, &registry,
-        ));
+        assert!(
+            SourcePlanFactorCountWitness699::issue_from_pinned_source699(
+                &plan,
+                &factor,
+                &foreign_input,
+                &registry,
+            )
+            .is_err()
+        );
+        assert!(!witness.certifies_issued_plan_source700(&normal_plan, &foreign_input, &registry,));
         let mut bad_owner = factor.clone();
         bad_owner.factor_owner_routes[0] = None;
-        assert!(SourcePlanFactorCountWitness699::issue_from_pinned_source699(
-            &plan, &bad_owner, &model, &registry,
-        ).is_err());
+        assert!(
+            SourcePlanFactorCountWitness699::issue_from_pinned_source699(
+                &plan, &bad_owner, &model, &registry,
+            )
+            .is_err()
+        );
         let altered_owner = RelCausalCapsule::capture_forest_root(Arc::new(bad_owner), 0).unwrap();
         assert!(!witness.certifies_recovered_factor699(&altered_owner, &registry));
         let bad_epoch = independently_issued.with_source_issued_transition_epoch692(2);
         assert!(!witness.certifies_recovered_factor699(&bad_epoch, &registry));
         let mut bad_plan = plan.clone();
         bad_plan.transition_epoch += 1;
-        assert!(SourcePlanFactorCountWitness699::issue_from_pinned_source699(
-            &bad_plan, &factor, &model, &registry,
-        ).is_err());
+        assert!(
+            SourcePlanFactorCountWitness699::issue_from_pinned_source699(
+                &bad_plan, &factor, &model, &registry,
+            )
+            .is_err()
+        );
         let mut other_context = context.clone();
         other_context.schema.revision = SchemaRevisionId::new(509);
         let mut other_factor = RelObservationForest::build(
-            std::slice::from_ref(&query), &model, &other_context, &registry,
-        ).unwrap();
+            std::slice::from_ref(&query),
+            &model,
+            &other_context,
+            &registry,
+        )
+        .unwrap();
         other_factor.bind_revision(revision).unwrap();
-        assert!(SourcePlanFactorCountWitness699::issue_from_pinned_source699(
-            &plan, &other_factor, &model, &registry,
-        ).is_err());
-        let other_capsule = RelCausalCapsule::capture_forest_root(Arc::new(other_factor), 0).unwrap();
+        assert!(
+            SourcePlanFactorCountWitness699::issue_from_pinned_source699(
+                &plan,
+                &other_factor,
+                &model,
+                &registry,
+            )
+            .is_err()
+        );
+        let other_capsule =
+            RelCausalCapsule::capture_forest_root(Arc::new(other_factor), 0).unwrap();
         assert!(!witness.certifies_recovered_factor699(&other_capsule, &registry));
 
         let forward = BTreeMap::from([(
             left,
             RelationDelta {
-                inserted: vec![vec![Value::I64(2)]], removed: vec![],
+                inserted: vec![vec![Value::I64(2)]],
+                removed: vec![],
                 result_type: RelExpr::Scan(left).typecheck(&context, &registry).unwrap(),
             },
         )]);
-        let (next_plan, plan_effect) = plan.candidate_from_relation_deltas_for_revision(
-            RevisionId::new(69_902), &forward, &context, &registry,
-        ).unwrap();
-        let (next_factor, factor_effect) = factor.candidate_from_relation_deltas_for_revision(
-            RevisionId::new(69_902), &forward, &context, &registry,
-        ).unwrap();
+        let (next_plan, plan_effect) = plan
+            .candidate_from_relation_deltas_for_revision(
+                RevisionId::new(69_902),
+                &forward,
+                &context,
+                &registry,
+            )
+            .unwrap();
+        let (next_factor, factor_effect) = factor
+            .candidate_from_relation_deltas_for_revision(
+                RevisionId::new(69_902),
+                &forward,
+                &context,
+                &registry,
+            )
+            .unwrap();
         assert_eq!(factor_effect.len(), 1);
         assert_eq!(plan_effect, factor_effect[0]);
-        assert_eq!(next_plan.output_value(&context, &registry).unwrap(),
-            next_factor.root_output_value(0, &context, &registry).unwrap());
-        let rewound = next_factor.rewind_certified_source_epoch(
-            revision, &forward, &context, &registry,
-        ).unwrap();
-        let rewound = RelCausalCapsule::capture_forest_root(
-            Arc::new(rewound), 0,
-        ).unwrap().with_source_issued_transition_epoch692(1);
+        assert_eq!(
+            next_plan.output_value(&context, &registry).unwrap(),
+            next_factor
+                .root_output_value(0, &context, &registry)
+                .unwrap()
+        );
+        let rewound = next_factor
+            .rewind_certified_source_epoch(revision, &forward, &context, &registry)
+            .unwrap();
+        let rewound = RelCausalCapsule::capture_forest_root(Arc::new(rewound), 0)
+            .unwrap()
+            .with_source_issued_transition_epoch692(1);
         assert!(witness.certifies_recovered_factor699(&rewound, &registry));
     }
 
@@ -9403,21 +9975,28 @@ mod tests {
             input: Box::new(RelExpr::JoinEq {
                 left: Box::new(RelExpr::Scan(left)),
                 right: Box::new(RelExpr::Scan(right)),
-                left_column: 0, right_column: 0, equivalence: eq,
+                left_column: 0,
+                right_column: 0,
+                equivalence: eq,
             }),
-            group_columns: vec![0], group_equivalences: vec![eq],
-            aggregate: AggregateSpec::Count { result_equivalence: eq },
+            group_columns: vec![0],
+            group_equivalences: vec![eq],
+            aggregate: AggregateSpec::Count {
+                result_equivalence: eq,
+            },
         };
         let revision = RevisionId::new(69_910);
-        let mut plan = MaterializedRelPlanState::build(&query, &model, &context, &registry).unwrap();
+        let mut plan =
+            MaterializedRelPlanState::build(&query, &model, &context, &registry).unwrap();
         plan.bind_revision(revision).unwrap();
-        let mut factor = RelObservationForest::build(
-            std::slice::from_ref(&query), &model, &context, &registry,
-        ).unwrap();
+        let mut factor =
+            RelObservationForest::build(std::slice::from_ref(&query), &model, &context, &registry)
+                .unwrap();
         factor.bind_revision(revision).unwrap();
         let witness = SourcePlanFactorCountWitness699::issue_from_pinned_source699(
             &plan, &factor, &model, &registry,
-        ).unwrap();
+        )
+        .unwrap();
         let stream = [
             (left, vec![Value::I64(2)], true),
             (right, vec![Value::I64(2)], true),
@@ -9438,23 +10017,43 @@ mod tests {
             let delta = RelationDelta {
                 inserted: if insert { vec![row.clone()] } else { vec![] },
                 removed: if insert { vec![] } else { vec![row] },
-                result_type: RelExpr::Scan(relation).typecheck(&context, &registry).unwrap(),
+                result_type: RelExpr::Scan(relation)
+                    .typecheck(&context, &registry)
+                    .unwrap(),
             };
             let changes = BTreeMap::from([(relation, delta)]);
-            let (new_plan, plan_delta) = plan.candidate_from_relation_deltas_for_revision(
-                next_revision, &changes, &context, &registry,
-            ).unwrap();
-            let (new_factor, factor_deltas) = factor.candidate_from_relation_deltas_for_revision(
-                next_revision, &changes, &context, &registry,
-            ).unwrap();
+            let (new_plan, plan_delta) = plan
+                .candidate_from_relation_deltas_for_revision(
+                    next_revision,
+                    &changes,
+                    &context,
+                    &registry,
+                )
+                .unwrap();
+            let (new_factor, factor_deltas) = factor
+                .candidate_from_relation_deltas_for_revision(
+                    next_revision,
+                    &changes,
+                    &context,
+                    &registry,
+                )
+                .unwrap();
             assert_eq!(factor_deltas.len(), 1);
             assert_eq!(plan_delta, factor_deltas[0], "impact step {index}");
-            assert_eq!(new_plan.output_value(&context, &registry).unwrap(),
-                new_factor.root_output_value(0, &context, &registry).unwrap(),
-                "output step {index}");
-            let fresh = MaterializedRelPlanState::build(&query, &model, &context, &registry).unwrap();
-            assert_eq!(new_plan.output_value(&context, &registry).unwrap(),
-                fresh.output_value(&context, &registry).unwrap(), "source step {index}");
+            assert_eq!(
+                new_plan.output_value(&context, &registry).unwrap(),
+                new_factor
+                    .root_output_value(0, &context, &registry)
+                    .unwrap(),
+                "output step {index}"
+            );
+            let fresh =
+                MaterializedRelPlanState::build(&query, &model, &context, &registry).unwrap();
+            assert_eq!(
+                new_plan.output_value(&context, &registry).unwrap(),
+                fresh.output_value(&context, &registry).unwrap(),
+                "source step {index}"
+            );
             plan = new_plan;
             factor = new_factor;
         }
@@ -9468,18 +10067,26 @@ mod tests {
         let join = RelExpr::JoinEq {
             left: Box::new(RelExpr::Scan(left)),
             right: Box::new(RelExpr::Scan(right)),
-            left_column: 0, right_column: 0, equivalence: eq,
+            left_column: 0,
+            right_column: 0,
+            equivalence: eq,
         };
         let roots = [
             RelExpr::Group {
                 input: Box::new(join.clone()),
-                group_columns: vec![], group_equivalences: vec![],
-                aggregate: AggregateSpec::Count { result_equivalence: eq },
+                group_columns: vec![],
+                group_equivalences: vec![],
+                aggregate: AggregateSpec::Count {
+                    result_equivalence: eq,
+                },
             },
             RelExpr::Group {
                 input: Box::new(join),
-                group_columns: vec![0], group_equivalences: vec![eq],
-                aggregate: AggregateSpec::Count { result_equivalence: eq },
+                group_columns: vec![0],
+                group_equivalences: vec![eq],
+                aggregate: AggregateSpec::Count {
+                    result_equivalence: eq,
+                },
             },
         ];
         let build = || {
@@ -9495,15 +10102,14 @@ mod tests {
         let restored = build();
         assert!(!std::ptr::eq(&issued, &restored));
         for root in 0..roots.len() {
-            let original = RelCausalCapsule::capture_forest_root(Arc::new(issued.clone()), root)
-                .unwrap();
-            let independent = RelCausalCapsule::capture_forest_root(Arc::new(restored.clone()), root)
-                .unwrap();
+            let original =
+                RelCausalCapsule::capture_forest_root(Arc::new(issued.clone()), root).unwrap();
+            let independent =
+                RelCausalCapsule::capture_forest_root(Arc::new(restored.clone()), root).unwrap();
             assert!(original.certifies_exact_shared_continuation691(&independent, &registry));
             assert!(independent.certifies_exact_shared_continuation691(&original, &registry));
-            let mut ordinary = MaterializedRelPlanState::build(
-                &roots[root], &model, &context, &registry,
-            ).unwrap();
+            let mut ordinary =
+                MaterializedRelPlanState::build(&roots[root], &model, &context, &registry).unwrap();
             ordinary.bind_revision(RevisionId::new(69_800)).unwrap();
             let ordinary = RelCausalCapsule::capture(&ordinary).unwrap();
             assert!(!ordinary.certifies_exact_shared_continuation691(&independent, &registry));
@@ -9525,9 +10131,10 @@ mod tests {
         bad_route.fanout[owner] = Box::new([]);
         rejects(bad_route);
         let mut bad_dispatch = restored.clone();
-        bad_dispatch.fanout_plans[owner].ordinary = Box::from([
-            RelObservationForestEdge { node: owner, slot: ExecutionInputSlot::Unary },
-        ]);
+        bad_dispatch.fanout_plans[owner].ordinary = Box::from([RelObservationForestEdge {
+            node: owner,
+            slot: ExecutionInputSlot::Unary,
+        }]);
         rejects(bad_dispatch);
         let mut bad_input = restored.clone();
         let root = bad_input.roots[0];
@@ -9539,19 +10146,24 @@ mod tests {
         rejects(bad_revision);
         let mut other_context = context.clone();
         other_context.schema.revision = SchemaRevisionId::new(501);
-        let mut foreign_binding = RelObservationForest::build(
-            &roots, &model, &other_context, &registry,
-        ).unwrap();
-        foreign_binding.bind_revision(RevisionId::new(69_800)).unwrap();
+        let mut foreign_binding =
+            RelObservationForest::build(&roots, &model, &other_context, &registry).unwrap();
+        foreign_binding
+            .bind_revision(RevisionId::new(69_800))
+            .unwrap();
         assert_eq!(
             issued.observed_value683(&context, &registry).unwrap(),
-            foreign_binding.root_output_value(0, &other_context, &registry).unwrap(),
+            foreign_binding
+                .root_output_value(0, &other_context, &registry)
+                .unwrap(),
         );
         rejects(foreign_binding);
         let mut bad_program = restored.clone();
         let root = bad_program.roots[0];
         let cell = Arc::make_mut(bad_program.cells.get_mut(root).unwrap());
-        if let FlatMaintainedRelPlanNodeKind::FactorProjection { program } = &mut Arc::make_mut(&mut cell.state).kind {
+        if let FlatMaintainedRelPlanNodeKind::FactorProjection { program } =
+            &mut Arc::make_mut(&mut cell.state).kind
+        {
             *program = FactorProgram::compile(&roots[1], &context, &registry).unwrap();
         } else {
             panic!("expected factorized projection");
@@ -9559,25 +10171,32 @@ mod tests {
         rejects(bad_program);
 
         let mut head_model = model.clone();
-        head_model.relations.get_mut(&left).unwrap().push(vec![Value::I64(2)]);
-        let mut head = RelObservationForest::build(
-            &roots, &head_model, &context, &registry,
-        ).unwrap();
+        head_model
+            .relations
+            .get_mut(&left)
+            .unwrap()
+            .push(vec![Value::I64(2)]);
+        let mut head =
+            RelObservationForest::build(&roots, &head_model, &context, &registry).unwrap();
         head.bind_revision(RevisionId::new(69_801)).unwrap();
-        let forward = BTreeMap::from([(left, RelationDelta {
-            inserted: vec![vec![Value::I64(2)]], removed: vec![],
-            result_type: RelExpr::Scan(left).typecheck(&context, &registry).unwrap(),
-        })]);
-        let restored_history = head.rewind_certified_source_epoch(
-            RevisionId::new(69_800), &forward, &context, &registry,
-        ).unwrap();
-        let recovered = RelCausalCapsule::capture_forest_root(
-            Arc::new(restored_history), 0,
-        ).unwrap().with_source_issued_transition_epoch692(
-            issued.source_transition_epoch692(),
+        let forward = BTreeMap::from([(
+            left,
+            RelationDelta {
+                inserted: vec![vec![Value::I64(2)]],
+                removed: vec![],
+                result_type: RelExpr::Scan(left).typecheck(&context, &registry).unwrap(),
+            },
+        )]);
+        let restored_history = head
+            .rewind_certified_source_epoch(RevisionId::new(69_800), &forward, &context, &registry)
+            .unwrap();
+        let recovered = RelCausalCapsule::capture_forest_root(Arc::new(restored_history), 0)
+            .unwrap()
+            .with_source_issued_transition_epoch692(issued.source_transition_epoch692());
+        assert!(
+            issued.certifies_exact_shared_continuation691(&recovered, &registry),
+            "independent factor rebuild after authenticated inverse must match issued Γ"
         );
-        assert!(issued.certifies_exact_shared_continuation691(&recovered, &registry),
-            "independent factor rebuild after authenticated inverse must match issued Γ");
     }
 
     #[test]
@@ -9586,70 +10205,107 @@ mod tests {
         let join = RelExpr::JoinEq {
             left: Box::new(RelExpr::Scan(left)),
             right: Box::new(RelExpr::Scan(right)),
-            left_column: 0, right_column: 0, equivalence: eq,
+            left_column: 0,
+            right_column: 0,
+            equivalence: eq,
         };
         let roots = [
             RelExpr::Group {
                 input: Box::new(join.clone()),
-                group_columns: vec![], group_equivalences: vec![],
-                aggregate: AggregateSpec::Count { result_equivalence: eq },
+                group_columns: vec![],
+                group_equivalences: vec![],
+                aggregate: AggregateSpec::Count {
+                    result_equivalence: eq,
+                },
             },
             RelExpr::Group {
                 input: Box::new(join),
-                group_columns: vec![0], group_equivalences: vec![eq],
-                aggregate: AggregateSpec::Count { result_equivalence: eq },
+                group_columns: vec![0],
+                group_equivalences: vec![eq],
+                aggregate: AggregateSpec::Count {
+                    result_equivalence: eq,
+                },
             },
         ];
         let revision = RevisionId::new(70_201);
-        let mut plans = roots.iter().map(|root| {
-            let mut plan = MaterializedRelPlanState::build(root, &model, &context, &registry).unwrap();
-            plan.bind_revision(revision).unwrap();
-            plan
-        }).collect::<Vec<_>>();
-        let (mut forest, stats) = RelObservationForest::build_with_stats(
-            &roots, &model, &context, &registry,
-        ).unwrap();
+        let mut plans = roots
+            .iter()
+            .map(|root| {
+                let mut plan =
+                    MaterializedRelPlanState::build(root, &model, &context, &registry).unwrap();
+                plan.bind_revision(revision).unwrap();
+                plan
+            })
+            .collect::<Vec<_>>();
+        let (mut forest, stats) =
+            RelObservationForest::build_with_stats(&roots, &model, &context, &registry).unwrap();
         assert_eq!(stats.factor_workload_selected_owners, 1);
         forest.bind_revision(revision).unwrap();
         let mut witness = SourceMultiRootFactorCountWitness702::issue_from_pinned_source702(
             &plans, &forest, &model, &registry,
-        ).unwrap();
+        )
+        .unwrap();
         assert_eq!(witness.transition_epoch702(), 1);
         let initial_chain = witness.transition_chain703();
         assert_eq!(witness.initial_revision703(), revision);
         let image_at = |source: &kernel_model::FiniteModel, at: RevisionId| {
-            [left, right].into_iter().map(|relation| {
-                let ty = RelExpr::Scan(relation).typecheck(&context, &registry).unwrap();
-                let mut masses = BTreeMap::<crate::CanonicalRowKey, u64>::new();
-                for row in &source.relations[&relation] {
-                    let key = crate::canonical_row_key(
-                        row, relation_column_equivalences(&ty), &context, &registry,
-                    ).unwrap();
-                    *masses.entry(key).or_default() += 1;
-                }
-                crate::SourceGammaSupportImage662 {
-                    revision: at, relation,
-                    schema_revision: context.revision().schema,
-                    environment_revision: context.revision().environment,
-                    support: crate::SourceGammaSupportKind662::Historical {
-                        classes: masses.into_iter().map(|(key, mass)|
-                            (kernel_semantics::encode_canonical_eq_key_tuple(key.as_ref()), mass)
-                        ).collect(),
-                    },
-                }
-            }).collect::<Vec<_>>()
+            [left, right]
+                .into_iter()
+                .map(|relation| {
+                    let ty = RelExpr::Scan(relation)
+                        .typecheck(&context, &registry)
+                        .unwrap();
+                    let mut masses = BTreeMap::<crate::CanonicalRowKey, u64>::new();
+                    for row in &source.relations[&relation] {
+                        let key = crate::canonical_row_key(
+                            row,
+                            relation_column_equivalences(&ty),
+                            &context,
+                            &registry,
+                        )
+                        .unwrap();
+                        *masses.entry(key).or_default() += 1;
+                    }
+                    crate::SourceGammaSupportImage662 {
+                        revision: at,
+                        relation,
+                        schema_revision: context.revision().schema,
+                        environment_revision: context.revision().environment,
+                        support: crate::SourceGammaSupportKind662::Historical {
+                            classes: masses
+                                .into_iter()
+                                .map(|(key, mass)| {
+                                    (
+                                        kernel_semantics::encode_canonical_eq_key_tuple(
+                                            key.as_ref(),
+                                        ),
+                                        mass,
+                                    )
+                                })
+                                .collect(),
+                        },
+                    }
+                })
+                .collect::<Vec<_>>()
         };
         let initial_images = image_at(&model, revision);
         let mut chronological_steps = Vec::new();
         for root in 0..roots.len() {
             let original_plan = witness.capture_original_plan_root703(root).unwrap();
             assert!(witness.certifies_original_root_at_source703(
-                &original_plan, root, &model, &registry,
+                &original_plan,
+                root,
+                &model,
+                &registry,
             ));
             assert!(!witness.certifies_original_root_at_source703(
-                &original_plan, 1 - root, &model, &registry,
+                &original_plan,
+                1 - root,
+                &model,
+                &registry,
             ));
-            let original = RelCausalCapsule::capture_forest_root(Arc::new(forest.clone()), root).unwrap();
+            let original =
+                RelCausalCapsule::capture_forest_root(Arc::new(forest.clone()), root).unwrap();
             assert!(witness.certifies_recovered_root702(&original, root, &registry));
             assert!(!witness.certifies_recovered_root702(&original, 1 - root, &registry));
             let bad_epoch = original.with_source_issued_transition_epoch692(2);
@@ -9657,72 +10313,132 @@ mod tests {
         }
         let mut corrupt = forest.clone();
         corrupt.factor_owner_routes[0] = None;
-        assert!(SourceMultiRootFactorCountWitness702::issue_from_pinned_source702(
-            &plans, &corrupt, &model, &registry,
-        ).is_err());
+        assert!(
+            SourceMultiRootFactorCountWitness702::issue_from_pinned_source702(
+                &plans, &corrupt, &model, &registry,
+            )
+            .is_err()
+        );
         let corrupt_root = RelCausalCapsule::capture_forest_root(Arc::new(corrupt), 0).unwrap();
         assert!(!witness.certifies_recovered_root702(&corrupt_root, 0, &registry));
         let mut changed_input = model.clone();
-        changed_input.relations.get_mut(&right).unwrap().push(vec![Value::I64(999)]);
+        changed_input
+            .relations
+            .get_mut(&right)
+            .unwrap()
+            .push(vec![Value::I64(999)]);
         assert_eq!(
             plans[0].output_value(&context, &registry).unwrap(),
             MaterializedRelPlanState::build(&roots[0], &changed_input, &context, &registry)
-                .unwrap().output_value(&context, &registry).unwrap(),
+                .unwrap()
+                .output_value(&context, &registry)
+                .unwrap(),
         );
-        assert!(SourceMultiRootFactorCountWitness702::issue_from_pinned_source702(
-            &plans, &forest, &changed_input, &registry,
-        ).is_err());
+        assert!(
+            SourceMultiRootFactorCountWitness702::issue_from_pinned_source702(
+                &plans,
+                &forest,
+                &changed_input,
+                &registry,
+            )
+            .is_err()
+        );
         let mut altered_dispatch = forest.clone();
         let owner = altered_dispatch.factor_nodes[0];
         altered_dispatch.fanout[owner] = Box::new([]);
-        assert!(SourceMultiRootFactorCountWitness702::issue_from_pinned_source702(
-            &plans, &altered_dispatch, &model, &registry,
-        ).is_err());
-        let altered_root = RelCausalCapsule::capture_forest_root(
-            Arc::new(altered_dispatch), 0,
-        ).unwrap();
+        assert!(
+            SourceMultiRootFactorCountWitness702::issue_from_pinned_source702(
+                &plans,
+                &altered_dispatch,
+                &model,
+                &registry,
+            )
+            .is_err()
+        );
+        let altered_root =
+            RelCausalCapsule::capture_forest_root(Arc::new(altered_dispatch), 0).unwrap();
         assert!(!witness.certifies_recovered_root702(&altered_root, 0, &registry));
-        let mut independent_replay = RelObservationForest::build(
-            &roots, &model, &context, &registry,
-        ).unwrap();
+        let mut independent_replay =
+            RelObservationForest::build(&roots, &model, &context, &registry).unwrap();
         independent_replay.bind_revision(revision).unwrap();
         let mut next_model = model.clone();
         for (step, (relation, value, insert)) in [
-            (left, 2, true), (right, 2, true), (left, 2, false), (right, 2, false),
-        ].into_iter().enumerate() {
+            (left, 2, true),
+            (right, 2, true),
+            (left, 2, false),
+            (right, 2, false),
+        ]
+        .into_iter()
+        .enumerate()
+        {
             let rows = next_model.relations.get_mut(&relation).unwrap();
             if insert {
                 rows.push(vec![Value::I64(value)]);
             } else {
-                let index = rows.iter().position(|row| *row == vec![Value::I64(value)]).unwrap();
+                let index = rows
+                    .iter()
+                    .position(|row| *row == vec![Value::I64(value)])
+                    .unwrap();
                 rows.remove(index);
             }
-            let deltas = BTreeMap::from([(relation, RelationDelta {
-                inserted: if insert { vec![vec![Value::I64(value)]] } else { vec![] },
-                removed: if insert { vec![] } else { vec![vec![Value::I64(value)]] },
-                result_type: RelExpr::Scan(relation).typecheck(&context, &registry).unwrap(),
-            })]);
+            let deltas = BTreeMap::from([(
+                relation,
+                RelationDelta {
+                    inserted: if insert {
+                        vec![vec![Value::I64(value)]]
+                    } else {
+                        vec![]
+                    },
+                    removed: if insert {
+                        vec![]
+                    } else {
+                        vec![vec![Value::I64(value)]]
+                    },
+                    result_type: RelExpr::Scan(relation)
+                        .typecheck(&context, &registry)
+                        .unwrap(),
+                },
+            )]);
             let target_revision = RevisionId::new(revision.raw() + (step as u64) + 1);
-            let advanced = witness.advance_from_pinned_transition702(
-                target_revision, &deltas, &next_model, &registry,
-            ).unwrap();
+            let advanced = witness
+                .advance_from_pinned_transition702(target_revision, &deltas, &next_model, &registry)
+                .unwrap();
             assert_eq!(advanced.transition_epoch702(), step as u64 + 2);
-            chronological_steps.push((target_revision, deltas.clone(),
-                image_at(&next_model, target_revision)));
-            let (independent, _) = independent_replay.candidate_from_relation_deltas_for_revision(
-                target_revision, &deltas, &context, &registry,
-            ).unwrap();
+            chronological_steps.push((
+                target_revision,
+                deltas.clone(),
+                image_at(&next_model, target_revision),
+            ));
+            let (independent, _) = independent_replay
+                .candidate_from_relation_deltas_for_revision(
+                    target_revision,
+                    &deltas,
+                    &context,
+                    &registry,
+                )
+                .unwrap();
             for root in 0..roots.len() {
-                let recovered = RelCausalCapsule::capture_forest_root(
-                    Arc::new(independent.clone()), root,
-                ).unwrap();
+                let recovered =
+                    RelCausalCapsule::capture_forest_root(Arc::new(independent.clone()), root)
+                        .unwrap();
                 assert!(advanced.certifies_recovered_root702(&recovered, root, &registry));
             }
             let mut corrupted_model = next_model.clone();
-            corrupted_model.relations.get_mut(&right).unwrap().push(vec![Value::I64(999)]);
-            assert!(witness.advance_from_pinned_transition702(
-                target_revision, &deltas, &corrupted_model, &registry,
-            ).is_err());
+            corrupted_model
+                .relations
+                .get_mut(&right)
+                .unwrap()
+                .push(vec![Value::I64(999)]);
+            assert!(
+                witness
+                    .advance_from_pinned_transition702(
+                        target_revision,
+                        &deltas,
+                        &corrupted_model,
+                        &registry,
+                    )
+                    .is_err()
+            );
             witness = advanced;
             independent_replay = independent;
         }
@@ -9731,98 +10447,195 @@ mod tests {
         let mut alternative_model = model.clone();
         let mut alternative_steps = Vec::new();
         for (step, (relation, value, insert)) in [
-            (left, 999, true), (right, 2, true), (left, 999, false), (right, 2, false),
-        ].into_iter().enumerate() {
+            (left, 999, true),
+            (right, 2, true),
+            (left, 999, false),
+            (right, 2, false),
+        ]
+        .into_iter()
+        .enumerate()
+        {
             let rows = alternative_model.relations.get_mut(&relation).unwrap();
             if insert {
                 rows.push(vec![Value::I64(value)]);
             } else {
-                let pos = rows.iter().position(|row| *row == vec![Value::I64(value)]).unwrap();
+                let pos = rows
+                    .iter()
+                    .position(|row| *row == vec![Value::I64(value)])
+                    .unwrap();
                 rows.remove(pos);
             }
             let delta = RelationDelta {
-                inserted: if insert { vec![vec![Value::I64(value)]] } else { vec![] },
-                removed: if insert { vec![] } else { vec![vec![Value::I64(value)]] },
-                result_type: RelExpr::Scan(relation).typecheck(&context, &registry).unwrap(),
+                inserted: if insert {
+                    vec![vec![Value::I64(value)]]
+                } else {
+                    vec![]
+                },
+                removed: if insert {
+                    vec![]
+                } else {
+                    vec![vec![Value::I64(value)]]
+                },
+                result_type: RelExpr::Scan(relation)
+                    .typecheck(&context, &registry)
+                    .unwrap(),
             };
             let target = RevisionId::new(revision.raw() + step as u64 + 1);
-            alternative_steps.push((target, BTreeMap::from([(relation, delta)]),
-                image_at(&alternative_model, target)));
+            alternative_steps.push((
+                target,
+                BTreeMap::from([(relation, delta)]),
+                image_at(&alternative_model, target),
+            ));
         }
         assert_eq!(image_at(&alternative_model, revision), initial_images);
         let (alternate_chain, alternate_epoch) =
             SourceMultiRootFactorCountWitness702::replay_source_chain704(
-                revision, &initial_images, &alternative_steps, &context, &registry,
-            ).unwrap();
+                revision,
+                &initial_images,
+                &alternative_steps,
+                &context,
+                &registry,
+            )
+            .unwrap();
         assert_eq!(alternate_epoch, 5);
-        assert_ne!(alternate_chain, chain_at_five,
-            "distinct intermediate source history must not authenticate the same final masses");
+        assert_ne!(
+            alternate_chain, chain_at_five,
+            "distinct intermediate source history must not authenticate the same final masses"
+        );
         let fresh_key = 90_702;
         for relation in [left, right] {
-            next_model.relations.get_mut(&relation).unwrap().push(vec![Value::I64(fresh_key)]);
+            next_model
+                .relations
+                .get_mut(&relation)
+                .unwrap()
+                .push(vec![Value::I64(fresh_key)]);
         }
-        let simultaneous = [left, right].into_iter().map(|relation| (
-            relation,
-            RelationDelta {
-                inserted: vec![vec![Value::I64(fresh_key)]], removed: vec![],
-                result_type: RelExpr::Scan(relation).typecheck(&context, &registry).unwrap(),
-            },
-        )).collect::<BTreeMap<_, _>>();
+        let simultaneous = [left, right]
+            .into_iter()
+            .map(|relation| {
+                (
+                    relation,
+                    RelationDelta {
+                        inserted: vec![vec![Value::I64(fresh_key)]],
+                        removed: vec![],
+                        result_type: RelExpr::Scan(relation)
+                            .typecheck(&context, &registry)
+                            .unwrap(),
+                    },
+                )
+            })
+            .collect::<BTreeMap<_, _>>();
         let final_revision = RevisionId::new(revision.raw() + 5);
-        let simultaneous_witness = witness.advance_from_pinned_transition702(
-            final_revision, &simultaneous, &next_model, &registry,
-        ).unwrap();
+        let simultaneous_witness = witness
+            .advance_from_pinned_transition702(
+                final_revision,
+                &simultaneous,
+                &next_model,
+                &registry,
+            )
+            .unwrap();
         assert_eq!(simultaneous_witness.transition_epoch702(), 6);
-        chronological_steps.push((final_revision, simultaneous.clone(),
-            image_at(&next_model, final_revision)));
+        chronological_steps.push((
+            final_revision,
+            simultaneous.clone(),
+            image_at(&next_model, final_revision),
+        ));
         let (replayed, epoch) = SourceMultiRootFactorCountWitness702::replay_source_chain704(
-            revision, &initial_images, &chronological_steps, &context, &registry,
-        ).unwrap();
+            revision,
+            &initial_images,
+            &chronological_steps,
+            &context,
+            &registry,
+        )
+        .unwrap();
         assert_eq!(epoch, 6);
         assert_eq!(replayed, simultaneous_witness.transition_chain703());
         let mut altered_intermediate = chronological_steps.clone();
         altered_intermediate[0].2[0].revision = RevisionId::new(revision.raw() + 2);
-        assert!(SourceMultiRootFactorCountWitness702::replay_source_chain704(
-            revision, &initial_images, &altered_intermediate, &context, &registry,
-        ).is_err());
+        assert!(
+            SourceMultiRootFactorCountWitness702::replay_source_chain704(
+                revision,
+                &initial_images,
+                &altered_intermediate,
+                &context,
+                &registry,
+            )
+            .is_err()
+        );
         let mut altered_history = chronological_steps.clone();
         altered_history[0].1.get_mut(&left).unwrap().inserted = vec![vec![Value::I64(999)]];
-        assert!(SourceMultiRootFactorCountWitness702::replay_source_chain704(
-            revision, &initial_images, &altered_history, &context, &registry,
-        ).is_err());
+        assert!(
+            SourceMultiRootFactorCountWitness702::replay_source_chain704(
+                revision,
+                &initial_images,
+                &altered_history,
+                &context,
+                &registry,
+            )
+            .is_err()
+        );
         let mut skipped = chronological_steps.clone();
         skipped.remove(0);
-        assert!(SourceMultiRootFactorCountWitness702::replay_source_chain704(
-            revision, &initial_images, &skipped, &context, &registry,
-        ).is_err());
+        assert!(
+            SourceMultiRootFactorCountWitness702::replay_source_chain704(
+                revision,
+                &initial_images,
+                &skipped,
+                &context,
+                &registry,
+            )
+            .is_err()
+        );
         assert_ne!(simultaneous_witness.transition_chain703(), initial_chain);
         assert_eq!(simultaneous_witness.initial_revision703(), revision);
-        assert_eq!(simultaneous_witness.source_revision703(), Some(final_revision));
+        assert_eq!(
+            simultaneous_witness.source_revision703(),
+            Some(final_revision)
+        );
         for root in 0..roots.len() {
-            let original = simultaneous_witness.capture_original_plan_root703(root).unwrap();
+            let original = simultaneous_witness
+                .capture_original_plan_root703(root)
+                .unwrap();
             assert!(simultaneous_witness.certifies_original_root_at_source703(
-                &original, root, &next_model, &registry,
+                &original,
+                root,
+                &next_model,
+                &registry,
             ));
             let mut altered_source = next_model.clone();
-            altered_source.relations.get_mut(&right).unwrap().push(vec![Value::I64(999)]);
+            altered_source
+                .relations
+                .get_mut(&right)
+                .unwrap()
+                .push(vec![Value::I64(999)]);
             assert!(!simultaneous_witness.certifies_original_root_at_source703(
-                &original, root, &altered_source, &registry,
+                &original,
+                root,
+                &altered_source,
+                &registry,
             ));
         }
-        let (independent, effects) = independent_replay.candidate_from_relation_deltas_for_revision(
-            final_revision, &simultaneous, &context, &registry,
-        ).unwrap();
+        let (independent, effects) = independent_replay
+            .candidate_from_relation_deltas_for_revision(
+                final_revision,
+                &simultaneous,
+                &context,
+                &registry,
+            )
+            .unwrap();
         assert_eq!(effects.len(), 2);
         for root in 0..roots.len() {
-            let capsule = RelCausalCapsule::capture_forest_root(
-                Arc::new(independent.clone()), root,
-            ).unwrap();
+            let capsule =
+                RelCausalCapsule::capture_forest_root(Arc::new(independent.clone()), root).unwrap();
             assert!(simultaneous_witness.certifies_recovered_root702(&capsule, root, &registry));
         }
         plans[0].transition_epoch = 2;
-        assert!(SourceMultiRootFactorCountWitness702::issue_from_pinned_source702(
-            &plans, &forest, &model, &registry,
-        ).is_err());
+        assert!(
+            SourceMultiRootFactorCountWitness702::issue_from_pinned_source702(
+                &plans, &forest, &model, &registry,
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -9832,57 +10645,84 @@ mod tests {
         let base = RevisionId::new(1_705_500);
         let row_type = RelExpr::Scan(left).typecheck(&context, &registry).unwrap();
         let make_images = |model: &FiniteModel, revision| {
-            [left, right].into_iter().map(|relation| {
-                let mut classes = BTreeMap::<Vec<u8>, u64>::new();
-                for row in &model.relations[&relation] {
-                    let key = crate::canonical_row_key(
-                        row, relation_column_equivalences(&row_type), &context, &registry,
-                    ).unwrap();
-                    *classes.entry(kernel_semantics::encode_canonical_eq_key_tuple(
-                        key.as_ref(),
-                    )).or_default() += 1;
-                }
-                crate::SourceGammaSupportImage662 {
-                    revision, relation,
-                    schema_revision: context.revision().schema,
-                    environment_revision: context.revision().environment,
-                    support: crate::SourceGammaSupportKind662::Historical {
-                        classes: classes.into_iter().collect(),
-                    },
-                }
-            }).collect::<Vec<_>>()
+            [left, right]
+                .into_iter()
+                .map(|relation| {
+                    let mut classes = BTreeMap::<Vec<u8>, u64>::new();
+                    for row in &model.relations[&relation] {
+                        let key = crate::canonical_row_key(
+                            row,
+                            relation_column_equivalences(&row_type),
+                            &context,
+                            &registry,
+                        )
+                        .unwrap();
+                        *classes
+                            .entry(kernel_semantics::encode_canonical_eq_key_tuple(
+                                key.as_ref(),
+                            ))
+                            .or_default() += 1;
+                    }
+                    crate::SourceGammaSupportImage662 {
+                        revision,
+                        relation,
+                        schema_revision: context.revision().schema,
+                        environment_revision: context.revision().environment,
+                        support: crate::SourceGammaSupportKind662::Historical {
+                            classes: classes.into_iter().collect(),
+                        },
+                    }
+                })
+                .collect::<Vec<_>>()
         };
         for support in [64, 256, 1024] {
             let mut model = FiniteModel::default();
             for relation in [left, right] {
-                model.relations.insert(relation,
-                    (0..support).map(|x| vec![Value::I64(x)]).collect::<Vec<_>>());
+                model.relations.insert(
+                    relation,
+                    (0..support)
+                        .map(|x| vec![Value::I64(x)])
+                        .collect::<Vec<_>>(),
+                );
             }
             let initial = make_images(&model, base);
             let mut steps = Vec::new();
             for i in 0..24 {
                 let relation = if i % 2 == 0 { left } else { right };
                 let row = vec![Value::I64(20_000 + i)];
-                model.relations.get_mut(&relation).unwrap().push(row.clone());
+                model
+                    .relations
+                    .get_mut(&relation)
+                    .unwrap()
+                    .push(row.clone());
                 let revision = RevisionId::new(base.raw() + 1 + i as u64);
                 let delta = RelationDelta {
-                    inserted: vec![row], removed: vec![], result_type: row_type.clone(),
+                    inserted: vec![row],
+                    removed: vec![],
+                    result_type: row_type.clone(),
                 };
-                steps.push((revision, BTreeMap::from([(relation, delta)]),
-                    make_images(&model, revision)));
+                steps.push((
+                    revision,
+                    BTreeMap::from([(relation, delta)]),
+                    make_images(&model, revision),
+                ));
             }
             let mut samples = Vec::new();
             for _ in 0..5 {
                 let started = std::time::Instant::now();
                 let (hash, epoch) = SourceMultiRootFactorCountWitness702::replay_source_chain704(
                     base, &initial, &steps, &context, &registry,
-                ).unwrap();
+                )
+                .unwrap();
                 std::hint::black_box(hash);
                 assert_eq!(epoch, 25);
                 samples.push(started.elapsed().as_micros());
             }
             samples.sort();
-            eprintln!("CONT705 PFC2 replay support={support} transitions=24 median_us={}", samples[2]);
+            eprintln!(
+                "CONT705 PFC2 replay support={support} transitions=24 median_us={}",
+                samples[2]
+            );
         }
     }
 
@@ -9890,8 +10730,11 @@ mod tests {
     fn cont705_shared_three_way_count_exact_sum_chronological_witness() {
         let key = SemanticId::new(1_705_010);
         let float_eq = SemanticId::new(1_705_011);
-        let relations = [SemanticId::new(1_705_020), SemanticId::new(1_705_021),
-            SemanticId::new(1_705_022)];
+        let relations = [
+            SemanticId::new(1_705_020),
+            SemanticId::new(1_705_021),
+            SemanticId::new(1_705_022),
+        ];
         let mut registry = SemanticRegistry::default();
         let key_digest = registry.install_equivalence(EquivalenceModule::I64Exact);
         let float_digest = registry.install_equivalence(EquivalenceModule::F64Bitwise);
@@ -9900,179 +10743,304 @@ mod tests {
         environment.pin_module(float_eq, float_digest);
         let mut schema = Schema::new(SchemaRevisionId::new(1_705));
         for (i, relation) in relations.iter().enumerate() {
-            schema.define_relation(RelationDef {
-                id: *relation,
-                columns: if i == 0 { vec![TypeExpr::Scalar(ScalarType::I64),
-                    TypeExpr::Scalar(ScalarType::I64), TypeExpr::Scalar(ScalarType::F64)] }
-                    else { vec![TypeExpr::Scalar(ScalarType::I64),
-                        TypeExpr::Scalar(ScalarType::I64)] },
-                semantics: RelationSemantics::Bag {
-                    column_equivalences: if i == 0 { vec![key, key, float_eq] }
-                        else { vec![key, key] },
-                },
-            }).unwrap();
+            schema
+                .define_relation(RelationDef {
+                    id: *relation,
+                    columns: if i == 0 {
+                        vec![
+                            TypeExpr::Scalar(ScalarType::I64),
+                            TypeExpr::Scalar(ScalarType::I64),
+                            TypeExpr::Scalar(ScalarType::F64),
+                        ]
+                    } else {
+                        vec![
+                            TypeExpr::Scalar(ScalarType::I64),
+                            TypeExpr::Scalar(ScalarType::I64),
+                        ]
+                    },
+                    semantics: RelationSemantics::Bag {
+                        column_equivalences: if i == 0 {
+                            vec![key, key, float_eq]
+                        } else {
+                            vec![key, key]
+                        },
+                    },
+                })
+                .unwrap();
         }
-        let context = SemanticContext { schema, environment };
+        let context = SemanticContext {
+            schema,
+            environment,
+        };
         let mut model = FiniteModel::default();
-        model.relations.insert(relations[0], vec![
-            vec![Value::I64(0), Value::I64(10), Value::F64Bits(1.5_f64.to_bits())],
-            vec![Value::I64(1), Value::I64(10), Value::F64Bits(2.0_f64.to_bits())],
-            vec![Value::I64(2), Value::I64(11), Value::F64Bits((-0.5_f64).to_bits())],
-        ]);
-        model.relations.insert(relations[1], vec![
-            vec![Value::I64(10), Value::I64(20)], vec![Value::I64(10), Value::I64(21)],
-            vec![Value::I64(11), Value::I64(20)],
-        ]);
-        model.relations.insert(relations[2], vec![
-            vec![Value::I64(20), Value::I64(30)], vec![Value::I64(21), Value::I64(31)],
-        ]);
+        model.relations.insert(
+            relations[0],
+            vec![
+                vec![
+                    Value::I64(0),
+                    Value::I64(10),
+                    Value::F64Bits(1.5_f64.to_bits()),
+                ],
+                vec![
+                    Value::I64(1),
+                    Value::I64(10),
+                    Value::F64Bits(2.0_f64.to_bits()),
+                ],
+                vec![
+                    Value::I64(2),
+                    Value::I64(11),
+                    Value::F64Bits((-0.5_f64).to_bits()),
+                ],
+            ],
+        );
+        model.relations.insert(
+            relations[1],
+            vec![
+                vec![Value::I64(10), Value::I64(20)],
+                vec![Value::I64(10), Value::I64(21)],
+                vec![Value::I64(11), Value::I64(20)],
+            ],
+        );
+        model.relations.insert(
+            relations[2],
+            vec![
+                vec![Value::I64(20), Value::I64(30)],
+                vec![Value::I64(21), Value::I64(31)],
+            ],
+        );
         let joined = RelExpr::JoinEq {
             left: Box::new(RelExpr::JoinEq {
                 left: Box::new(RelExpr::Scan(relations[0])),
                 right: Box::new(RelExpr::Scan(relations[1])),
-                left_column: 1, right_column: 0, equivalence: key,
+                left_column: 1,
+                right_column: 0,
+                equivalence: key,
             }),
             right: Box::new(RelExpr::Scan(relations[2])),
-            left_column: 4, right_column: 0, equivalence: key,
+            left_column: 4,
+            right_column: 0,
+            equivalence: key,
         };
-        let roots = [RelExpr::Group {
-            input: Box::new(joined.clone()), group_columns: vec![1],
-            group_equivalences: vec![key],
-            aggregate: AggregateSpec::Count { result_equivalence: key },
-        }, RelExpr::Group {
-            input: Box::new(joined), group_columns: vec![1],
-            group_equivalences: vec![key],
-            aggregate: AggregateSpec::ExactF64Sum {
-                value_column: 2, result_equivalence: float_eq,
+        let roots = [
+            RelExpr::Group {
+                input: Box::new(joined.clone()),
+                group_columns: vec![1],
+                group_equivalences: vec![key],
+                aggregate: AggregateSpec::Count {
+                    result_equivalence: key,
+                },
             },
-        }];
+            RelExpr::Group {
+                input: Box::new(joined),
+                group_columns: vec![1],
+                group_equivalences: vec![key],
+                aggregate: AggregateSpec::ExactF64Sum {
+                    value_column: 2,
+                    result_equivalence: float_eq,
+                },
+            },
+        ];
         let revision = RevisionId::new(1_705_100);
-        let plans = roots.iter().map(|query| {
-            let mut plan = MaterializedRelPlanState::build(
-                query, &model, &context, &registry,
-            ).unwrap();
-            plan.bind_revision(revision).unwrap();
-            plan
-        }).collect::<Vec<_>>();
-        let (mut forest, stats) = RelObservationForest::build_with_stats(
-            &roots, &model, &context, &registry,
-        ).unwrap();
+        let plans = roots
+            .iter()
+            .map(|query| {
+                let mut plan =
+                    MaterializedRelPlanState::build(query, &model, &context, &registry).unwrap();
+                plan.bind_revision(revision).unwrap();
+                plan
+            })
+            .collect::<Vec<_>>();
+        let (mut forest, stats) =
+            RelObservationForest::build_with_stats(&roots, &model, &context, &registry).unwrap();
         assert_eq!(stats.factor_workload_selected_owners, 1);
         forest.bind_revision(revision).unwrap();
         let original = model.clone();
         let images = |source: &FiniteModel, at: RevisionId| {
-            relations.iter().map(|relation| {
-                let ty = RelExpr::Scan(*relation).typecheck(&context, &registry).unwrap();
-                let equivalences = relation_column_equivalences(&ty);
-                let mut classes = BTreeMap::<Vec<u8>, u64>::new();
-                for row in &source.relations[relation] {
-                    let key = crate::canonical_row_key(row, equivalences, &context, &registry).unwrap();
-                    let encoded = kernel_semantics::encode_canonical_eq_key_tuple(&key);
-                    *classes.entry(encoded).or_default() += 1;
-                }
-                crate::SourceGammaSupportImage662 {
-                    revision: at, relation: *relation,
-                    schema_revision: context.revision().schema,
-                    environment_revision: context.revision().environment,
-                    support: crate::SourceGammaSupportKind662::Historical {
-                        classes: classes.into_iter().collect(),
-                    },
-                }
-            }).collect::<Vec<_>>()
+            relations
+                .iter()
+                .map(|relation| {
+                    let ty = RelExpr::Scan(*relation)
+                        .typecheck(&context, &registry)
+                        .unwrap();
+                    let equivalences = relation_column_equivalences(&ty);
+                    let mut classes = BTreeMap::<Vec<u8>, u64>::new();
+                    for row in &source.relations[relation] {
+                        let key = crate::canonical_row_key(row, equivalences, &context, &registry)
+                            .unwrap();
+                        let encoded = kernel_semantics::encode_canonical_eq_key_tuple(&key);
+                        *classes.entry(encoded).or_default() += 1;
+                    }
+                    crate::SourceGammaSupportImage662 {
+                        revision: at,
+                        relation: *relation,
+                        schema_revision: context.revision().schema,
+                        environment_revision: context.revision().environment,
+                        support: crate::SourceGammaSupportKind662::Historical {
+                            classes: classes.into_iter().collect(),
+                        },
+                    }
+                })
+                .collect::<Vec<_>>()
         };
         let initial_images = images(&model, revision);
         let mut history706 = Vec::new();
         let mut witness = SourceCountExactSumFactorWitness705::issue_from_pinned_source705(
             &plans, &forest, &model, &registry,
-        ).unwrap();
+        )
+        .unwrap();
         let mut damaged = forest.clone();
         damaged.fanout[damaged.factor_nodes[0]] = Box::new([]);
-        assert!(SourceCountExactSumFactorWitness705::issue_from_pinned_source705(
-            &plans, &damaged, &model, &registry,
-        ).is_err());
+        assert!(
+            SourceCountExactSumFactorWitness705::issue_from_pinned_source705(
+                &plans, &damaged, &model, &registry,
+            )
+            .is_err()
+        );
         let root = RelCausalCapsule::capture_forest_root(Arc::new(damaged), 0).unwrap();
         assert!(!witness.certifies_recovered_root705(&root, 0, &registry));
         let mut unrelated = model.clone();
-        unrelated.relations.get_mut(&relations[2]).unwrap()
+        unrelated
+            .relations
+            .get_mut(&relations[2])
+            .unwrap()
             .push(vec![Value::I64(999), Value::I64(2)]);
-        assert!(SourceCountExactSumFactorWitness705::issue_from_pinned_source705(
-            &plans, &forest, &unrelated, &registry,
-        ).is_err());
+        assert!(
+            SourceCountExactSumFactorWitness705::issue_from_pinned_source705(
+                &plans, &forest, &unrelated, &registry,
+            )
+            .is_err()
+        );
         let mut independent = forest;
         let changes = [
-            (relations[0], vec![Value::I64(5), Value::I64(10),
-                Value::F64Bits(3.0_f64.to_bits())], true),
+            (
+                relations[0],
+                vec![
+                    Value::I64(5),
+                    Value::I64(10),
+                    Value::F64Bits(3.0_f64.to_bits()),
+                ],
+                true,
+            ),
             (relations[2], vec![Value::I64(20), Value::I64(30)], true),
-            (relations[0], vec![Value::I64(5), Value::I64(10),
-                Value::F64Bits(3.0_f64.to_bits())], false),
+            (
+                relations[0],
+                vec![
+                    Value::I64(5),
+                    Value::I64(10),
+                    Value::F64Bits(3.0_f64.to_bits()),
+                ],
+                false,
+            ),
             (relations[2], vec![Value::I64(20), Value::I64(30)], false),
         ];
         for (step, (relation, row, inserted)) in changes.into_iter().enumerate() {
             let rows = model.relations.get_mut(&relation).unwrap();
-            if inserted { rows.push(row.clone()); } else {
+            if inserted {
+                rows.push(row.clone());
+            } else {
                 let i = rows.iter().position(|existing| *existing == row).unwrap();
                 rows.remove(i);
             }
             let revision = RevisionId::new(revision.raw() + step as u64 + 1);
-            let delta = BTreeMap::from([(relation, RelationDelta {
-                inserted: if inserted { vec![row.clone()] } else { vec![] },
-                removed: if inserted { vec![] } else { vec![row] },
-                result_type: RelExpr::Scan(relation).typecheck(&context, &registry).unwrap(),
-            })]);
+            let delta = BTreeMap::from([(
+                relation,
+                RelationDelta {
+                    inserted: if inserted { vec![row.clone()] } else { vec![] },
+                    removed: if inserted { vec![] } else { vec![row] },
+                    result_type: RelExpr::Scan(relation)
+                        .typecheck(&context, &registry)
+                        .unwrap(),
+                },
+            )]);
             history706.push((revision, delta.clone(), images(&model, revision)));
-            let next = witness.advance_pinned705(revision, &delta, &model, &registry).unwrap();
-            let (replayed, _) = independent.candidate_from_relation_deltas_for_revision(
-                revision, &delta, &context, &registry,
-            ).unwrap();
+            let next = witness
+                .advance_pinned705(revision, &delta, &model, &registry)
+                .unwrap();
+            let (replayed, _) = independent
+                .candidate_from_relation_deltas_for_revision(revision, &delta, &context, &registry)
+                .unwrap();
             for root in 0..2 {
-                let capsule = RelCausalCapsule::capture_forest_root(
-                    Arc::new(replayed.clone()), root,
-                ).unwrap();
+                let capsule =
+                    RelCausalCapsule::capture_forest_root(Arc::new(replayed.clone()), root)
+                        .unwrap();
                 assert!(next.certifies_recovered_root705(&capsule, root, &registry));
             }
             independent = replayed;
             witness = next;
         }
         for relation in relations {
-            let mut actual = model.relations[&relation].iter().map(|row| format!("{row:?}")).collect::<Vec<_>>();
-            let mut expected = original.relations[&relation].iter().map(|row| format!("{row:?}")).collect::<Vec<_>>();
+            let mut actual = model.relations[&relation]
+                .iter()
+                .map(|row| format!("{row:?}"))
+                .collect::<Vec<_>>();
+            let mut expected = original.relations[&relation]
+                .iter()
+                .map(|row| format!("{row:?}"))
+                .collect::<Vec<_>>();
             actual.sort();
             expected.sort();
             assert_eq!(actual, expected);
         }
         let triple_rows = [
-            vec![Value::I64(6), Value::I64(12), Value::F64Bits(4.5_f64.to_bits())],
+            vec![
+                Value::I64(6),
+                Value::I64(12),
+                Value::F64Bits(4.5_f64.to_bits()),
+            ],
             vec![Value::I64(12), Value::I64(25)],
             vec![Value::I64(25), Value::I64(35)],
         ];
-        let triple = relations.into_iter().zip(triple_rows).map(|(relation, row)| {
-            model.relations.get_mut(&relation).unwrap().push(row.clone());
-            (relation, RelationDelta {
-                inserted: vec![row], removed: vec![],
-                result_type: RelExpr::Scan(relation).typecheck(&context, &registry).unwrap(),
+        let triple = relations
+            .into_iter()
+            .zip(triple_rows)
+            .map(|(relation, row)| {
+                model
+                    .relations
+                    .get_mut(&relation)
+                    .unwrap()
+                    .push(row.clone());
+                (
+                    relation,
+                    RelationDelta {
+                        inserted: vec![row],
+                        removed: vec![],
+                        result_type: RelExpr::Scan(relation)
+                            .typecheck(&context, &registry)
+                            .unwrap(),
+                    },
+                )
             })
-        }).collect::<BTreeMap<_, _>>();
+            .collect::<BTreeMap<_, _>>();
         let next_revision = RevisionId::new(revision.raw() + 5);
         history706.push((next_revision, triple.clone(), images(&model, next_revision)));
-        let advanced = witness.advance_pinned705(
-            next_revision, &triple, &model, &registry,
-        ).unwrap();
-        let (replayed, _) = independent.candidate_from_relation_deltas_for_revision(
-            next_revision, &triple, &context, &registry,
-        ).unwrap();
+        let advanced = witness
+            .advance_pinned705(next_revision, &triple, &model, &registry)
+            .unwrap();
+        let (replayed, _) = independent
+            .candidate_from_relation_deltas_for_revision(
+                next_revision,
+                &triple,
+                &context,
+                &registry,
+            )
+            .unwrap();
         for root in 0..2 {
-            let recovered = RelCausalCapsule::capture_forest_root(
-                Arc::new(replayed.clone()), root,
-            ).unwrap();
+            let recovered =
+                RelCausalCapsule::capture_forest_root(Arc::new(replayed.clone()), root).unwrap();
             assert!(advanced.certifies_recovered_root705(&recovered, root, &registry));
         }
-        let wrong_revision = advanced.advance_pinned705(
-            next_revision, &triple, &model, &registry,
-        );
+        let wrong_revision = advanced.advance_pinned705(next_revision, &triple, &model, &registry);
         assert!(wrong_revision.is_err());
-        let replayed = SourceCountExactSumFactorWitness705::replay_authenticated_operator_history706(
-            &roots, revision, &initial_images, &history706, &context, &registry,
-        ).unwrap();
+        let replayed =
+            SourceCountExactSumFactorWitness705::replay_authenticated_operator_history706(
+                &roots,
+                revision,
+                &initial_images,
+                &history706,
+                &context,
+                &registry,
+            )
+            .unwrap();
         assert_eq!(replayed.source_epoch706(), (Some(next_revision), 6));
         assert_eq!(replayed.chain_identity706(), advanced.chain_identity706());
         let mut alternative = history706.clone();
@@ -10082,36 +11050,72 @@ mod tests {
         for (index, delta) in [second_insert, first_insert].into_iter().enumerate() {
             for (relation, change) in &delta {
                 for inserted in &change.inserted {
-                    swapped_source.relations.get_mut(relation).unwrap().push(inserted.clone());
+                    swapped_source
+                        .relations
+                        .get_mut(relation)
+                        .unwrap()
+                        .push(inserted.clone());
                 }
             }
             alternative[index].1 = delta;
             alternative[index].2 = images(&swapped_source, alternative[index].0);
         }
-        let swapped = SourceCountExactSumFactorWitness705::replay_authenticated_operator_history706(
-            &roots, revision, &initial_images, &alternative, &context, &registry,
-        ).unwrap();
+        let swapped =
+            SourceCountExactSumFactorWitness705::replay_authenticated_operator_history706(
+                &roots,
+                revision,
+                &initial_images,
+                &alternative,
+                &context,
+                &registry,
+            )
+            .unwrap();
         assert_eq!(swapped.source_epoch706(), replayed.source_epoch706());
         assert_ne!(swapped.chain_identity706(), replayed.chain_identity706());
         let mut damaged_history = history706.clone();
         if let crate::SourceGammaSupportKind662::Historical { classes } =
-            &mut damaged_history[1].2[0].support {
+            &mut damaged_history[1].2[0].support
+        {
             classes[0].1 += 1;
         }
-        assert!(SourceCountExactSumFactorWitness705::replay_authenticated_operator_history706(
-            &roots, revision, &initial_images, &damaged_history, &context, &registry,
-        ).is_err());
+        assert!(
+            SourceCountExactSumFactorWitness705::replay_authenticated_operator_history706(
+                &roots,
+                revision,
+                &initial_images,
+                &damaged_history,
+                &context,
+                &registry,
+            )
+            .is_err()
+        );
         let mut damaged_measure = history706.clone();
         let first = damaged_measure[0].1.get_mut(&relations[0]).unwrap();
         first.inserted[0][2] = Value::F64Bits(99.0_f64.to_bits());
-        assert!(SourceCountExactSumFactorWitness705::replay_authenticated_operator_history706(
-            &roots, revision, &initial_images, &damaged_measure, &context, &registry,
-        ).is_err());
+        assert!(
+            SourceCountExactSumFactorWitness705::replay_authenticated_operator_history706(
+                &roots,
+                revision,
+                &initial_images,
+                &damaged_measure,
+                &context,
+                &registry,
+            )
+            .is_err()
+        );
         let mut wrong_epoch = history706.clone();
         wrong_epoch[2].0 = wrong_epoch[1].0;
-        assert!(SourceCountExactSumFactorWitness705::replay_authenticated_operator_history706(
-            &roots, revision, &initial_images, &wrong_epoch, &context, &registry,
-        ).is_err());
+        assert!(
+            SourceCountExactSumFactorWitness705::replay_authenticated_operator_history706(
+                &roots,
+                revision,
+                &initial_images,
+                &wrong_epoch,
+                &context,
+                &registry,
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -10163,18 +11167,23 @@ mod tests {
             plans, 1,
             "shared forest must be planned once for both roots"
         );
-        let independent = roots.iter().map(|query| {
-            let mut state = MaterializedRelPlanState::build(
-                query, &model, &context, &registry,
-            ).unwrap();
-            state.bind_revision(RevisionId::new(0)).unwrap();
-            RelCausalCapsule::capture(&state).unwrap()
-        }).collect::<Vec<_>>();
+        let independent = roots
+            .iter()
+            .map(|query| {
+                let mut state =
+                    MaterializedRelPlanState::build(query, &model, &context, &registry).unwrap();
+                state.bind_revision(RevisionId::new(0)).unwrap();
+                RelCausalCapsule::capture(&state).unwrap()
+            })
+            .collect::<Vec<_>>();
         let (separate_impacts, separate_plans) =
             RelCausalCapsule::impact_many_relation_deltas_with_stats(
                 &[&independent[0], &independent[1]],
-                &deltas, &context, &registry,
-            ).unwrap();
+                &deltas,
+                &context,
+                &registry,
+            )
+            .unwrap();
         assert_eq!(separate_impacts, batched);
         assert_eq!(separate_plans, 2);
     }
@@ -10503,97 +11512,211 @@ mod tests {
         let initial_revision = RevisionId::new(711_000);
         let row = |text: &str| vec![Value::Text(text.into()), Value::I64(7)];
         let make_images = |revision: RevisionId, left_rows: &[Vec<Value>]| {
-            [left, right].into_iter().map(|relation| {
-                let ty = RelExpr::Scan(relation).typecheck(&context, &registry).unwrap();
-                let mut counts = BTreeMap::<crate::CanonicalRowKey, u64>::new();
-                let rows = if relation == left { left_rows } else { &[] };
-                for row in rows {
-                    let key = crate::canonical_row_key(row, relation_column_equivalences(&ty), &context, &registry).unwrap();
-                    *counts.entry(key).or_default() += 1;
-                }
-                let mut classes = counts.into_iter().map(|(key, mass)|
-                    (kernel_semantics::encode_canonical_eq_key_tuple(key.as_ref()), mass)
-                ).collect::<Vec<_>>();
-                classes.sort_by(|a, b| a.0.cmp(&b.0));
-                crate::SourceGammaSupportImage662 {
-                    revision, relation,
-                    schema_revision: context.revision().schema,
-                    environment_revision: context.revision().environment,
-                    support: crate::SourceGammaSupportKind662::Historical { classes },
-                }
-            }).collect::<Vec<_>>()
+            [left, right]
+                .into_iter()
+                .map(|relation| {
+                    let ty = RelExpr::Scan(relation)
+                        .typecheck(&context, &registry)
+                        .unwrap();
+                    let mut counts = BTreeMap::<crate::CanonicalRowKey, u64>::new();
+                    let rows = if relation == left { left_rows } else { &[] };
+                    for row in rows {
+                        let key = crate::canonical_row_key(
+                            row,
+                            relation_column_equivalences(&ty),
+                            &context,
+                            &registry,
+                        )
+                        .unwrap();
+                        *counts.entry(key).or_default() += 1;
+                    }
+                    let mut classes = counts
+                        .into_iter()
+                        .map(|(key, mass)| {
+                            (
+                                kernel_semantics::encode_canonical_eq_key_tuple(key.as_ref()),
+                                mass,
+                            )
+                        })
+                        .collect::<Vec<_>>();
+                    classes.sort_by(|a, b| a.0.cmp(&b.0));
+                    crate::SourceGammaSupportImage662 {
+                        revision,
+                        relation,
+                        schema_revision: context.revision().schema,
+                        environment_revision: context.revision().environment,
+                        support: crate::SourceGammaSupportKind662::Historical { classes },
+                    }
+                })
+                .collect::<Vec<_>>()
         };
         let first = make_images(initial_revision, &[row("AlPhA")]);
         let change = |removed: &[&str], inserted: &[&str]| {
             let mut deltas = BTreeMap::new();
-            deltas.insert(left, RelationDelta {
-                removed: removed.iter().map(|s| row(s)).collect(),
-                inserted: inserted.iter().map(|s| row(s)).collect(),
-                result_type: RelExpr::Scan(left).typecheck(&context, &registry).unwrap(),
-            });
+            deltas.insert(
+                left,
+                RelationDelta {
+                    removed: removed.iter().map(|s| row(s)).collect(),
+                    inserted: inserted.iter().map(|s| row(s)).collect(),
+                    result_type: RelExpr::Scan(left).typecheck(&context, &registry).unwrap(),
+                },
+            );
             deltas
         };
         let r1 = RevisionId::new(initial_revision.raw() + 1);
         let r2 = RevisionId::new(initial_revision.raw() + 2);
         let r3 = RevisionId::new(initial_revision.raw() + 3);
         let steps = vec![
-            (r1, change(&[], &["alpha"]), make_images(r1, &[row("AlPhA"), row("alpha")])),
-            (r2, change(&["ALPHA"], &[]), make_images(r2, &[row("alpha")])),
-            (r3, change(&["alpha"], &["aLpHa"]), make_images(r3, &[row("aLpHa")])),
+            (
+                r1,
+                change(&[], &["alpha"]),
+                make_images(r1, &[row("AlPhA"), row("alpha")]),
+            ),
+            (
+                r2,
+                change(&["ALPHA"], &[]),
+                make_images(r2, &[row("alpha")]),
+            ),
+            (
+                r3,
+                change(&["alpha"], &["aLpHa"]),
+                make_images(r3, &[row("aLpHa")]),
+            ),
         ];
         let certificate = SourceQuotientMassReplay711::replay(
-            &relations, initial_revision, &first, &steps, &context, &registry,
-        ).unwrap();
+            &relations,
+            initial_revision,
+            &first,
+            &steps,
+            &context,
+            &registry,
+        )
+        .unwrap();
         assert_eq!(certificate.revision(), r3);
         assert_eq!(certificate.verified_steps(), 3);
         assert_eq!(certificate.masses()[&left].values().sum::<u64>(), 1);
         let mut current_first = first.clone();
-        if let crate::SourceGammaSupportKind662::Historical { classes } = &current_first[0].support {
-            let keys = classes.iter().map(|(key, _)| (key.clone(), vec![
-                kernel_types::StableRowHandle { slot: 0, generation: 0 },
-            ])).collect();
+        if let crate::SourceGammaSupportKind662::Historical { classes } = &current_first[0].support
+        {
+            let keys = classes
+                .iter()
+                .map(|(key, _)| {
+                    (
+                        key.clone(),
+                        vec![kernel_types::StableRowHandle {
+                            slot: 0,
+                            generation: 0,
+                        }],
+                    )
+                })
+                .collect();
             current_first[0].support = crate::SourceGammaSupportKind662::Current {
-                next_occurrence_slot: 1, classes: keys,
+                next_occurrence_slot: 1,
+                classes: keys,
             };
         }
-        assert_eq!(SourceQuotientMassReplay711::replay(
-            &relations, initial_revision, &current_first, &steps, &context, &registry,
-        ).unwrap(), certificate, "current and compact historical supports must share a quotient chronology");
+        assert_eq!(
+            SourceQuotientMassReplay711::replay(
+                &relations,
+                initial_revision,
+                &current_first,
+                &steps,
+                &context,
+                &registry,
+            )
+            .unwrap(),
+            certificate,
+            "current and compact historical supports must share a quotient chronology"
+        );
         let alternative = vec![
-            (r1, change(&["AlPhA"], &["alpha"]), make_images(r1, &[row("alpha")])),
-            (r2, change(&["alpha"], &["AlPhA"]), make_images(r2, &[row("AlPhA")])),
-            (r3, change(&["AlPhA"], &["alpha"]), make_images(r3, &[row("alpha")])),
+            (
+                r1,
+                change(&["AlPhA"], &["alpha"]),
+                make_images(r1, &[row("alpha")]),
+            ),
+            (
+                r2,
+                change(&["alpha"], &["AlPhA"]),
+                make_images(r2, &[row("AlPhA")]),
+            ),
+            (
+                r3,
+                change(&["AlPhA"], &["alpha"]),
+                make_images(r3, &[row("alpha")]),
+            ),
         ];
         let other = SourceQuotientMassReplay711::replay(
-            &relations, initial_revision, &first, &alternative, &context, &registry,
-        ).unwrap();
+            &relations,
+            initial_revision,
+            &first,
+            &alternative,
+            &context,
+            &registry,
+        )
+        .unwrap();
         assert_eq!(certificate.masses(), other.masses());
         assert_ne!(certificate.chronology_digest(), other.chronology_digest());
         let mut forged = steps.clone();
-        if let crate::SourceGammaSupportKind662::Historical { classes } = &mut forged[1].2[0].support {
+        if let crate::SourceGammaSupportKind662::Historical { classes } =
+            &mut forged[1].2[0].support
+        {
             classes[0].1 += 1;
         }
-        assert!(SourceQuotientMassReplay711::replay(
-            &relations, initial_revision, &first, &forged, &context, &registry,
-        ).is_err());
+        assert!(
+            SourceQuotientMassReplay711::replay(
+                &relations,
+                initial_revision,
+                &first,
+                &forged,
+                &context,
+                &registry,
+            )
+            .is_err()
+        );
         let mut insufficient = steps.clone();
         insufficient[0].1 = change(&["AlPhA", "alpha"], &[]);
-        assert!(SourceQuotientMassReplay711::replay(
-            &relations, initial_revision, &first, &insufficient, &context, &registry,
-        ).is_err());
+        assert!(
+            SourceQuotientMassReplay711::replay(
+                &relations,
+                initial_revision,
+                &first,
+                &insufficient,
+                &context,
+                &registry,
+            )
+            .is_err()
+        );
         let mut malformed = first.clone();
-        if let crate::SourceGammaSupportKind662::Historical { classes } = &mut malformed[0].support {
+        if let crate::SourceGammaSupportKind662::Historical { classes } = &mut malformed[0].support
+        {
             classes[0].0 = kernel_semantics::encode_canonical_eq_key_tuple(&[
                 kernel_semantics::CanonicalEqKey::TextExact("alpha".into()),
                 kernel_semantics::CanonicalEqKey::I64(7),
             ]);
         }
-        assert!(SourceQuotientMassReplay711::replay(
-            &relations, initial_revision, &malformed, &steps, &context, &registry,
-        ).is_err());
-        assert!(SourceTypedGraphReplay710::replay(
-            &[RelExpr::Scan(left)], initial_revision, &first, &steps, &context, &registry,
-        ).is_err(), "mass-only proof is never an exact operator or occurrence recovery certificate");
+        assert!(
+            SourceQuotientMassReplay711::replay(
+                &relations,
+                initial_revision,
+                &malformed,
+                &steps,
+                &context,
+                &registry,
+            )
+            .is_err()
+        );
+        assert!(
+            SourceTypedGraphReplay710::replay(
+                &[RelExpr::Scan(left)],
+                initial_revision,
+                &first,
+                &steps,
+                &context,
+                &registry,
+            )
+            .is_err(),
+            "mass-only proof is never an exact operator or occurrence recovery certificate"
+        );
     }
 
     #[test]
@@ -10602,85 +11725,245 @@ mod tests {
         let initial = RevisionId::new(712_000);
         let row = |name: &str| vec![Value::Text(name.into()), Value::I64(7)];
         let images = |revision: RevisionId, a: &[Vec<Value>], b: &[Vec<Value>]| {
-            [left, right].into_iter().map(|relation| {
-                let ty = RelExpr::Scan(relation).typecheck(&context, &registry).unwrap();
-                let mut masses = BTreeMap::<crate::CanonicalRowKey, u64>::new();
-                for r in if relation == left { a } else { b } {
-                    *masses.entry(crate::canonical_row_key(r, relation_column_equivalences(&ty), &context, &registry).unwrap()).or_default() += 1;
-                }
-                let mut classes = masses.into_iter().map(|(k, mass)|
-                    (kernel_semantics::encode_canonical_eq_key_tuple(k.as_ref()), mass)
-                ).collect::<Vec<_>>();
-                classes.sort_by(|a, b| a.0.cmp(&b.0));
-                crate::SourceGammaSupportImage662 {
-                    revision, relation,
-                    schema_revision: context.revision().schema,
-                    environment_revision: context.revision().environment,
-                    support: crate::SourceGammaSupportKind662::Historical { classes },
-                }
-            }).collect::<Vec<_>>()
+            [left, right]
+                .into_iter()
+                .map(|relation| {
+                    let ty = RelExpr::Scan(relation)
+                        .typecheck(&context, &registry)
+                        .unwrap();
+                    let mut masses = BTreeMap::<crate::CanonicalRowKey, u64>::new();
+                    for r in if relation == left { a } else { b } {
+                        *masses
+                            .entry(
+                                crate::canonical_row_key(
+                                    r,
+                                    relation_column_equivalences(&ty),
+                                    &context,
+                                    &registry,
+                                )
+                                .unwrap(),
+                            )
+                            .or_default() += 1;
+                    }
+                    let mut classes = masses
+                        .into_iter()
+                        .map(|(k, mass)| {
+                            (
+                                kernel_semantics::encode_canonical_eq_key_tuple(k.as_ref()),
+                                mass,
+                            )
+                        })
+                        .collect::<Vec<_>>();
+                    classes.sort_by(|a, b| a.0.cmp(&b.0));
+                    crate::SourceGammaSupportImage662 {
+                        revision,
+                        relation,
+                        schema_revision: context.revision().schema,
+                        environment_revision: context.revision().environment,
+                        support: crate::SourceGammaSupportKind662::Historical { classes },
+                    }
+                })
+                .collect::<Vec<_>>()
         };
         let scan_l = RelExpr::Scan(left);
         let scan_r = RelExpr::Scan(right);
         let roots = vec![
-            RelExpr::Distinct { input: Box::new(scan_l.clone()), column_equivalences: vec![text_eq, SemanticId::new(101)] },
-            RelExpr::Difference { left: Box::new(scan_l.clone()), right: Box::new(scan_r.clone()) },
-            RelExpr::AntiJoin { left: Box::new(scan_l.clone()), right: Box::new(scan_r.clone()), left_column: 0, right_column: 0, equivalence: text_eq },
-            RelExpr::Union { left: Box::new(scan_l.clone()), right: Box::new(scan_r.clone()) },
-            RelExpr::FilterEqConst { input: Box::new(scan_l.clone()), column: 0, value: Value::Text("ALPHA".into()), equivalence: text_eq },
-            RelExpr::Project { input: Box::new(scan_l.clone()), columns: vec![0] },
-            RelExpr::JoinEq { left: Box::new(scan_l.clone()), right: Box::new(scan_r.clone()),
-                left_column: 0, right_column: 0, equivalence: text_eq },
+            RelExpr::Distinct {
+                input: Box::new(scan_l.clone()),
+                column_equivalences: vec![text_eq, SemanticId::new(101)],
+            },
+            RelExpr::Difference {
+                left: Box::new(scan_l.clone()),
+                right: Box::new(scan_r.clone()),
+            },
+            RelExpr::AntiJoin {
+                left: Box::new(scan_l.clone()),
+                right: Box::new(scan_r.clone()),
+                left_column: 0,
+                right_column: 0,
+                equivalence: text_eq,
+            },
+            RelExpr::Union {
+                left: Box::new(scan_l.clone()),
+                right: Box::new(scan_r.clone()),
+            },
+            RelExpr::FilterEqConst {
+                input: Box::new(scan_l.clone()),
+                column: 0,
+                value: Value::Text("ALPHA".into()),
+                equivalence: text_eq,
+            },
+            RelExpr::Project {
+                input: Box::new(scan_l.clone()),
+                columns: vec![0],
+            },
+            RelExpr::JoinEq {
+                left: Box::new(scan_l.clone()),
+                right: Box::new(scan_r.clone()),
+                left_column: 0,
+                right_column: 0,
+                equivalence: text_eq,
+            },
         ];
         let r1 = RevisionId::new(initial.raw() + 1);
         let r2 = RevisionId::new(initial.raw() + 2);
         let r3 = RevisionId::new(initial.raw() + 3);
         let first = images(initial, &[row("Alpha")], &[row("bEtA")]);
         let change = |relation, inserted: Vec<Vec<Value>>, removed: Vec<Vec<Value>>| {
-            BTreeMap::from([(relation, RelationDelta {
-                inserted, removed,
-                result_type: RelExpr::Scan(relation).typecheck(&context, &registry).unwrap(),
-            })])
+            BTreeMap::from([(
+                relation,
+                RelationDelta {
+                    inserted,
+                    removed,
+                    result_type: RelExpr::Scan(relation)
+                        .typecheck(&context, &registry)
+                        .unwrap(),
+                },
+            )])
         };
         let transitions = vec![
-            (r1, change(left, vec![row("aLpHa")], vec![]), images(r1, &[row("Alpha"), row("aLpHa")], &[row("bEtA")])),
-            (r2, change(right, vec![row("ALPHA")], vec![]), images(r2, &[row("Alpha"), row("aLpHa")], &[row("bEtA"), row("ALPHA")])),
-            (r3, change(left, vec![], vec![row("ALpha")]), images(r3, &[row("Alpha")], &[row("bEtA"), row("ALPHA")])),
+            (
+                r1,
+                change(left, vec![row("aLpHa")], vec![]),
+                images(r1, &[row("Alpha"), row("aLpHa")], &[row("bEtA")]),
+            ),
+            (
+                r2,
+                change(right, vec![row("ALPHA")], vec![]),
+                images(
+                    r2,
+                    &[row("Alpha"), row("aLpHa")],
+                    &[row("bEtA"), row("ALPHA")],
+                ),
+            ),
+            (
+                r3,
+                change(left, vec![], vec![row("ALpha")]),
+                images(r3, &[row("Alpha")], &[row("bEtA"), row("ALPHA")]),
+            ),
         ];
-        let actual = SourceQuotientOperatorReplay712::replay(&roots, initial, &first, &transitions, &context, &registry).unwrap();
+        let actual = SourceQuotientOperatorReplay712::replay(
+            &roots,
+            initial,
+            &first,
+            &transitions,
+            &context,
+            &registry,
+        )
+        .unwrap();
         assert_eq!(actual.revisions(), &[initial, r1, r2, r3]);
         assert_eq!(actual.states()[0][0].classes().values().sum::<u64>(), 1);
-        assert_eq!(actual.states()[1][0].classes().values().sum::<u64>(), 1, "distinct retains input multiplicity in child");
-        assert_eq!(actual.states()[1][0].inputs()[0].classes().values().sum::<u64>(), 2);
+        assert_eq!(
+            actual.states()[1][0].classes().values().sum::<u64>(),
+            1,
+            "distinct retains input multiplicity in child"
+        );
+        assert_eq!(
+            actual.states()[1][0].inputs()[0]
+                .classes()
+                .values()
+                .sum::<u64>(),
+            2
+        );
         assert_eq!(actual.states()[1][1].classes().values().sum::<u64>(), 2);
-        assert_eq!(actual.states()[2][1].classes().values().sum::<u64>(), 1, "bag difference is truncated by right blockers");
-        assert_eq!(actual.states()[2][2].classes().values().sum::<u64>(), 0, "anti-join removes whole matching fiber");
+        assert_eq!(
+            actual.states()[2][1].classes().values().sum::<u64>(),
+            1,
+            "bag difference is truncated by right blockers"
+        );
+        assert_eq!(
+            actual.states()[2][2].classes().values().sum::<u64>(),
+            0,
+            "anti-join removes whole matching fiber"
+        );
         assert_eq!(actual.states()[1][6].classes().values().sum::<u64>(), 0);
-        assert_eq!(actual.states()[2][6].classes().values().sum::<u64>(), 2,
-            "join counts multiply input class masses even for noninjective text");
+        assert_eq!(
+            actual.states()[2][6].classes().values().sum::<u64>(),
+            2,
+            "join counts multiply input class masses even for noninjective text"
+        );
         assert_eq!(actual.states()[3][6].classes().values().sum::<u64>(), 1);
         assert_eq!(actual.states()[3][1].classes().values().sum::<u64>(), 0);
         let same_classes = vec![
-            (r1, change(left, vec![row("ALPHA")], vec![]), images(r1, &[row("Alpha"), row("ALPHA")], &[row("bEtA")])),
-            (r2, change(right, vec![row("alpha")], vec![]), images(r2, &[row("Alpha"), row("ALPHA")], &[row("bEtA"), row("alpha")])),
-            (r3, change(left, vec![], vec![row("alpha")]), images(r3, &[row("Alpha")], &[row("bEtA"), row("alpha")])),
+            (
+                r1,
+                change(left, vec![row("ALPHA")], vec![]),
+                images(r1, &[row("Alpha"), row("ALPHA")], &[row("bEtA")]),
+            ),
+            (
+                r2,
+                change(right, vec![row("alpha")], vec![]),
+                images(
+                    r2,
+                    &[row("Alpha"), row("ALPHA")],
+                    &[row("bEtA"), row("alpha")],
+                ),
+            ),
+            (
+                r3,
+                change(left, vec![], vec![row("alpha")]),
+                images(r3, &[row("Alpha")], &[row("bEtA"), row("alpha")]),
+            ),
         ];
-        assert_eq!(actual, SourceQuotientOperatorReplay712::replay(&roots, initial, &first, &same_classes, &context, &registry).unwrap(),
-            "quotient-congruent operator support states must not depend on selected case variants");
+        assert_eq!(
+            actual,
+            SourceQuotientOperatorReplay712::replay(
+                &roots,
+                initial,
+                &first,
+                &same_classes,
+                &context,
+                &registry
+            )
+            .unwrap(),
+            "quotient-congruent operator support states must not depend on selected case variants"
+        );
         let mut forged = transitions.clone();
-        if let crate::SourceGammaSupportKind662::Historical { classes } = &mut forged[1].2[0].support {
+        if let crate::SourceGammaSupportKind662::Historical { classes } =
+            &mut forged[1].2[0].support
+        {
             classes[0].1 += 1;
         }
-        assert!(SourceQuotientOperatorReplay712::replay(&roots, initial, &first, &forged, &context, &registry).is_err());
+        assert!(
+            SourceQuotientOperatorReplay712::replay(
+                &roots, initial, &first, &forged, &context, &registry
+            )
+            .is_err()
+        );
         let unsupported = RelExpr::Group {
-            input: Box::new(scan_l.clone()), group_columns: vec![0],
+            input: Box::new(scan_l.clone()),
+            group_columns: vec![0],
             group_equivalences: vec![text_eq],
-            aggregate: crate::AggregateSpec::Count { result_equivalence: SemanticId::new(101) },
+            aggregate: crate::AggregateSpec::Count {
+                result_equivalence: SemanticId::new(101),
+            },
         };
-        assert!(unsupported.typecheck(&context, &registry).is_ok(), "unsupported must be a valid typed operator");
-        assert!(SourceQuotientOperatorReplay712::replay(&[unsupported], initial, &first, &transitions, &context, &registry).is_err());
-        assert!(SourceTypedGraphReplay710::replay(&roots, initial, &first, &transitions, &context, &registry).is_err(),
-            "quotient-state congruence cannot certify raw retained Plan/Forest state");
+        assert!(
+            unsupported.typecheck(&context, &registry).is_ok(),
+            "unsupported must be a valid typed operator"
+        );
+        assert!(
+            SourceQuotientOperatorReplay712::replay(
+                &[unsupported],
+                initial,
+                &first,
+                &transitions,
+                &context,
+                &registry
+            )
+            .is_err()
+        );
+        assert!(
+            SourceTypedGraphReplay710::replay(
+                &roots,
+                initial,
+                &first,
+                &transitions,
+                &context,
+                &registry
+            )
+            .is_err(),
+            "quotient-state congruence cannot certify raw retained Plan/Forest state"
+        );
     }
-
 }

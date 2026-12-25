@@ -18,7 +18,12 @@ pub(crate) fn encode_migration_complements(
     out: &mut impl crate::binary_codec::BinarySink,
     complements: &[DurableMigrationComplement],
 ) -> Result<(), CodecError> {
-    crate::binary_codec::require_fixed_wire_floor1612(out,complements.len(),2*8+2*16+4+3,4)?;
+    crate::binary_codec::require_fixed_wire_floor1612(
+        out,
+        complements.len(),
+        2 * 8 + 2 * 16 + 4 + 3,
+        4,
+    )?;
     push_len(out, complements.len())?;
     let mut previous_target = None;
     for complement in complements {
@@ -162,11 +167,18 @@ pub(super) fn encode_artifact_cores(
     push_len(out, cores.len())?;
     for core in cores {
         match core {
-            DurableArtifactCore::SemanticQuotientFactor { source_revision, relation, key_parts, encoded_keys_by_ordinal } => {
+            DurableArtifactCore::SemanticQuotientFactor {
+                source_revision,
+                relation,
+                key_parts,
+                encoded_keys_by_ordinal,
+            } => {
                 out.push(3);
                 push_u64(out, source_revision.raw());
                 push_u128(out, relation.raw());
-                if key_parts.is_empty() { return Err(CodecError::CollectionTooLarge); }
+                if key_parts.is_empty() {
+                    return Err(CodecError::CollectionTooLarge);
+                }
                 push_len(out, key_parts.len())?;
                 for part in &key_parts {
                     push_len(out, part.column)?;
@@ -177,13 +189,19 @@ pub(super) fn encode_artifact_cores(
                     let keys = kernel_semantics::decode_canonical_eq_key_tuple(&tuple)
                         .map_err(|_| CodecError::CollectionTooLarge)?;
                     if keys.len() != key_parts.len()
-                        || kernel_semantics::encode_canonical_eq_key_tuple(&keys) != tuple {
+                        || kernel_semantics::encode_canonical_eq_key_tuple(&keys) != tuple
+                    {
                         return Err(CodecError::CollectionTooLarge);
                     }
                     push_bytes(out, &tuple)?;
                 }
             }
-            DurableArtifactCore::SemanticStatistics { source_revision, relation, key_parts, encoded_keys_by_ordinal } => {
+            DurableArtifactCore::SemanticStatistics {
+                source_revision,
+                relation,
+                key_parts,
+                encoded_keys_by_ordinal,
+            } => {
                 out.push(2);
                 push_u64(out, source_revision.raw());
                 push_u128(out, relation.raw());
@@ -196,20 +214,30 @@ pub(super) fn encode_artifact_cores(
                 for tuple in encoded_keys_by_ordinal {
                     let decoded = kernel_semantics::decode_canonical_eq_key_tuple(&tuple)
                         .map_err(|_| CodecError::CollectionTooLarge)?;
-                    if decoded.len() != key_parts.len() || kernel_semantics::encode_canonical_eq_key_tuple(&decoded) != tuple {
+                    if decoded.len() != key_parts.len()
+                        || kernel_semantics::encode_canonical_eq_key_tuple(&decoded) != tuple
+                    {
                         return Err(CodecError::CollectionTooLarge);
                     }
                     push_bytes(out, &tuple)?;
                 }
             }
-            DurableArtifactCore::I64Index { source_revision, relation, key_column, equivalence, keys_by_ordinal } => {
+            DurableArtifactCore::I64Index {
+                source_revision,
+                relation,
+                key_column,
+                equivalence,
+                keys_by_ordinal,
+            } => {
                 out.push(1);
                 push_u64(out, source_revision.raw());
                 push_u128(out, relation.raw());
                 push_len(out, key_column)?;
                 push_u128(out, equivalence.raw());
                 push_len(out, keys_by_ordinal.len())?;
-                for key in keys_by_ordinal { out.extend_from_slice(&key.to_le_bytes()); }
+                for key in keys_by_ordinal {
+                    out.extend_from_slice(&key.to_le_bytes());
+                }
             }
             DurableArtifactCore::ObservableAtom {
                 source_revision,
@@ -249,7 +277,9 @@ pub(super) fn decode_artifact_cores(
                 let source_revision = RevisionId::new(cursor.u64()?);
                 let relation = SemanticId::new(cursor.u128()?);
                 let key_count = cursor.len()?;
-                if key_count == 0 { return Err("empty quotient factor artifact key"); }
+                if key_count == 0 {
+                    return Err("empty quotient factor artifact key");
+                }
                 let mut key_parts = Vec::with_capacity(cursor.bounded_capacity(key_count));
                 for _ in 0..key_count {
                     key_parts.push(DurableSemanticKeyPart {
@@ -258,27 +288,34 @@ pub(super) fn decode_artifact_cores(
                     });
                 }
                 let row_count = cursor.len()?;
-                let mut encoded_keys_by_ordinal = Vec::with_capacity(cursor.bounded_capacity(row_count));
+                let mut encoded_keys_by_ordinal =
+                    Vec::with_capacity(cursor.bounded_capacity(row_count));
                 for _ in 0..row_count {
                     let len = cursor.len()?;
                     let tuple = cursor.take_owned(len)?;
                     let keys = kernel_semantics::decode_canonical_eq_key_tuple(&tuple)
                         .map_err(|_| "invalid quotient factor artifact key")?;
                     if keys.len() != key_parts.len()
-                        || kernel_semantics::encode_canonical_eq_key_tuple(&keys) != tuple {
+                        || kernel_semantics::encode_canonical_eq_key_tuple(&keys) != tuple
+                    {
                         return Err("noncanonical quotient factor artifact key");
                     }
                     encoded_keys_by_ordinal.push(tuple);
                 }
                 DurableArtifactCore::SemanticQuotientFactor {
-                    source_revision, relation, key_parts, encoded_keys_by_ordinal,
+                    source_revision,
+                    relation,
+                    key_parts,
+                    encoded_keys_by_ordinal,
                 }
             }
             2 => {
                 let source_revision = RevisionId::new(cursor.u64()?);
                 let relation = SemanticId::new(cursor.u128()?);
                 let key_count = cursor.len()?;
-                if key_count == 0 { return Err("empty statistics artifact key"); }
+                if key_count == 0 {
+                    return Err("empty statistics artifact key");
+                }
                 let mut key_parts = Vec::with_capacity(cursor.bounded_capacity(key_count));
                 for _ in 0..key_count {
                     key_parts.push(DurableSemanticKeyPart {
@@ -287,19 +324,25 @@ pub(super) fn decode_artifact_cores(
                     });
                 }
                 let row_count = cursor.len()?;
-                let mut encoded_keys_by_ordinal = Vec::with_capacity(cursor.bounded_capacity(row_count));
+                let mut encoded_keys_by_ordinal =
+                    Vec::with_capacity(cursor.bounded_capacity(row_count));
                 for _ in 0..row_count {
                     let len = cursor.len()?;
                     let tuple = cursor.take_owned(len)?;
                     let keys = kernel_semantics::decode_canonical_eq_key_tuple(&tuple)
                         .map_err(|_| "invalid statistics artifact key")?;
-                    if keys.len() != key_parts.len() || kernel_semantics::encode_canonical_eq_key_tuple(&keys) != tuple {
+                    if keys.len() != key_parts.len()
+                        || kernel_semantics::encode_canonical_eq_key_tuple(&keys) != tuple
+                    {
                         return Err("noncanonical statistics artifact key");
                     }
                     encoded_keys_by_ordinal.push(tuple);
                 }
                 DurableArtifactCore::SemanticStatistics {
-                    source_revision, relation, key_parts, encoded_keys_by_ordinal,
+                    source_revision,
+                    relation,
+                    key_parts,
+                    encoded_keys_by_ordinal,
                 }
             }
             1 => {
@@ -311,10 +354,16 @@ pub(super) fn decode_artifact_cores(
                 let mut keys_by_ordinal = Vec::with_capacity(cursor.bounded_capacity(count));
                 for _ in 0..count {
                     let bytes = cursor.take_owned(8)?;
-                    keys_by_ordinal.push(i64::from_le_bytes(bytes.try_into().map_err(|_| "invalid i64 core")?));
+                    keys_by_ordinal.push(i64::from_le_bytes(
+                        bytes.try_into().map_err(|_| "invalid i64 core")?,
+                    ));
                 }
                 DurableArtifactCore::I64Index {
-                    source_revision, relation, key_column, equivalence, keys_by_ordinal,
+                    source_revision,
+                    relation,
+                    key_column,
+                    equivalence,
+                    keys_by_ordinal,
                 }
             }
             0 => {
