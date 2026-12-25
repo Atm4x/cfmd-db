@@ -41,6 +41,103 @@ fn cleanup(path: &std::path::Path, storage: Storage) {
 }
 
 #[test]
+fn bsp1597_rejected_stage_preserves_accepted_scope_and_published_database() {
+    use cfmd::{ErrorKind, Object};
+    use cfmd::dynamic::Query;
+    for late_refusal in [false, true] {
+        let path = path();
+        let db = cfmd::Database::builder(&path).storage(Storage::SingleFile)
+            .create_authoritative::<Model942>().unwrap();
+        let seed = db.context::<Model942>().unwrap()
+            .with_idempotency_key(TransactionId::new(1602_1)).unwrap();
+        for id in 1..=4 {
+            seed.targets.add(Target942 { id: Id::new(id), score: 7 }).unwrap();
+        }
+        seed.commit().unwrap();
+        drop(seed);
+        let original = db.snapshot().unwrap();
+        let revision = original.revision();
+        let query = Query::scan(Target942::relation_id());
+        let initial = original.execute(&query).unwrap().rows().to_vec();
+        let mut scope = db.scope488().unwrap();
+        scope.stage(|draft, prior| {
+            assert_eq!(prior.observe489(&query)?.rows(), initial.as_slice());
+            draft.set_scalar(Id::<Target942>::new(1), |r| r.score(), 11)?;
+            Ok(())
+        }).unwrap();
+        let accepted = scope.read();
+        let expected = accepted.execute(&query).unwrap().rows().to_vec();
+        let before_len = std::fs::metadata(&path).unwrap().len();
+        // Windows holds an exclusive byte-range lock on the live container.
+        // On systems supporting a separate read handle, also compare its bytes.
+        #[cfg(not(windows))]
+        let before = std::fs::read(&path).unwrap();
+        let observations = scope.observation_count489();
+        let mut escaped = None;
+        let mut callback_returned_ok = false;
+        let err = scope.stage(|draft, prior| {
+            assert_eq!(prior.observe489(&query)?.rows(), expected.as_slice());
+            escaped = Some(prior.clone());
+            let separate = db.snapshot()?;
+            assert_eq!(separate.revision(), revision);
+            assert_eq!(separate.execute(&query)?.rows(), initial.as_slice());
+            draft.set_scalar(Id::<Target942>::new(2), |r| r.score(), 99)?;
+            if !late_refusal {
+                return prior.require_flat490::<Target942>(Id::new(1), |row| {
+                    assert_eq!(row.unwrap().score, 11);
+                    false
+                });
+            }
+            draft.reserve_graph_birth942(Id::<Target942>::new(5))?;
+            callback_returned_ok = true;
+            Ok(())
+        }).unwrap_err();
+        assert_eq!(callback_returned_ok, late_refusal);
+        assert_eq!(err.kind(), if late_refusal { ErrorKind::InvalidPlan } else { ErrorKind::TransactionConflict });
+        assert_eq!(scope.observation_count489(), observations);
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), before_len);
+        #[cfg(not(windows))]
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        let escaped = escaped.unwrap();
+        for read in [&accepted, &escaped, &scope.read()] {
+            assert_eq!(read.execute(&query).unwrap().rows(), expected.as_slice());
+            assert_eq!(read.get_flat490::<Target942>(Id::new(2)).unwrap().unwrap().score, 7);
+        }
+        assert_eq!(escaped.observe489(&query).unwrap_err().kind(), ErrorKind::InvalidPlan);
+        scope.stage(|draft, prior| {
+            assert_eq!(prior.observe489(&query)?.rows(), expected.as_slice());
+            draft.set_scalar(Id::<Target942>::new(2), |r| r.score(), 22)?;
+            Ok(())
+        }).unwrap();
+        assert!(matches!(scope.commit(&db, TransactionId::new(1602_2)).unwrap(), CommitOutcome::Committed { .. }));
+        assert_eq!(original.execute(&query).unwrap().rows(), initial.as_slice());
+        assert_eq!(accepted.execute(&query).unwrap().rows(), expected.as_slice());
+        let pinned = db.snapshot().unwrap();
+        let committed = pinned.execute(&query).unwrap().rows().to_vec();
+        let mut follow = db.scope488().unwrap();
+        follow.stage(|draft, prior| {
+            assert_eq!(prior.observe489(&query)?.rows(), committed.as_slice());
+            draft.set_scalar(Id::<Target942>::new(3), |r| r.score(), 33)?;
+            Ok(())
+        }).unwrap();
+        assert!(matches!(follow.commit(&db, TransactionId::new(1602_3)).unwrap(), CommitOutcome::Committed { .. }));
+        assert_eq!(pinned.execute(&query).unwrap().rows(), committed.as_slice());
+        let final_rows = db.snapshot().unwrap().execute(&query).unwrap().rows().to_vec();
+        drop((follow, pinned, scope, escaped, accepted, original, db));
+        let reopened = cfmd::Database::builder(&path).storage(Storage::SingleFile).open().unwrap();
+        assert_eq!(reopened.snapshot().unwrap().execute(&query).unwrap().rows(), final_rows.as_slice());
+        assert_eq!(reopened.at(revision).unwrap().execute(&query).unwrap().rows(), initial.as_slice());
+        let read = reopened.scope488().unwrap();
+        for (id, score) in [(1, 11), (2, 22), (3, 33), (4, 7)] {
+            assert_eq!(read.read().get_flat490::<Target942>(Id::new(id)).unwrap().unwrap().score, score);
+        }
+        assert!(read.read().get_flat490::<Target942>(Id::new(5)).unwrap().is_none());
+        drop((read, reopened));
+        cleanup(&path, Storage::SingleFile);
+    }
+}
+
+#[test]
 fn speculative_ref_and_many_query_evaluate_overlay_not_pinned_source() {
     for storage in [Storage::Directory, Storage::SingleFile] {
         let path = path();

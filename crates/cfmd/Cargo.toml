@@ -17,7 +17,6 @@ workspace = true
 
 [dev-dependencies]
 cfmd-allocator = { path = "../cfmd-allocator" }
-kernel-revision = { path = "../kernel-revision" }
 
 [[example]]
 name = "todo"

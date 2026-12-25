@@ -62,7 +62,6 @@ dependencies = [
  "cfmd-allocator",
  "cfmd-derive",
  "cfmd-runtime",
- "kernel-revision",
 ]
 
 [[package]]

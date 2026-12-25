@@ -83,7 +83,9 @@ publish_start = store.find('fn publish_manifest_with_hook(')
 publish_end = store.find('\nfn encode_manifest', publish_start)
 publish = store[publish_start:publish_end]
 publish_needles = [
-    'file.sync_all()?;',
+    'stage_issued_manifest_h0010(directory, prepared, hook)?;',
+    'commit_pending_manifest_h0010(directory, prepared.record.generation, hook, publication)',
+    'io_work::sync_all(&file)?;',
     'hook.hit(StoreFaultPoint::AfterPendingManifestSync)?;',
     'publication.mark_manifest_rename_attempted();',
     'fs::rename(&pending_path, &final_path)?;',
@@ -103,9 +105,9 @@ rotate = store[rotate_start:rotate_end]
 rotate_needles = [
     'publish_manifest_with_hook(',
     'self.generation = generation;',
-    'self.checkpoint = revision.clone();',
+    'self.checkpoint = authority;',
     'self.wal = wal.into();',
-    'self.advance_external_freshness_generation_with_digest(generation, 0, freshness_digest)?;',
+    'self.advance_external_freshness_generation_with_digest(',
 ]
 pos = [rotate.find(n) for n in rotate_needles]
 if any(p < 0 for p in pos) or pos != sorted(pos):
@@ -131,10 +133,9 @@ stream_start = store.find('pub fn begin_streaming_checkpoint(')
 stream_end = store.find('pub fn write_streaming_checkpoint_chunks(', stream_start)
 start_stream = store[stream_start:stream_end]
 for needle in [
+    'self.wal\n            .durability_barrier()',
     'write_prepared_cut_capsule(',
-    'write_metadata_file(',
-    'FileRevisionWal::create_at_lsn(',
-    'shadow_wal.durability_barrier()?;',
+    'write_metadata_root1035(',
     'sync_directory(&directory)?;',
 ]:
     if needle not in start_stream:
@@ -163,13 +164,15 @@ if any(position < 0 for position in positions) or positions != sorted(positions)
     raise SystemExit(f'directory streaming chunk durability order changed: {positions}')
 
 final_start = store.find('pub fn finalize_streaming_checkpoint(')
-final_end = store.find('pub fn abort_streaming_checkpoint', final_start)
+final_end = store.find('fn finalize_single_file_streaming_checkpoint(', final_start)
 if final_end < 0:
     final_end = store.find('pub fn ', final_start + 40)
 finalize = store[final_start:final_end]
 final_needles = [
     '.durability_barrier()',
     'self.barrier_streaming_shadow();',
+    'NativeCausalAppendJournal::create_with_cut_seeds(',
+    '.carry_since_cut(&mut candidate, job.wal_first_lsn)?;',
     'read_checkpoint_generation(',
     'prepared_capsule_path(',
     'sync_directory(&directory)?;',
@@ -180,7 +183,7 @@ if any(p < 0 for p in pos) or pos != sorted(pos):
     raise SystemExit(f'streaming finalize refinement changed: {pos}')
 
 # Generation creation remains monotone by construction through next_generation.
-if 'let generation = next_generation(&directory)?;' not in rotate:
+if not re.search(r'let generation\s*=\s*next_generation\(&directory\)\?;', rotate):
     raise SystemExit('generation monotonicity binding changed')
 
 encoding_start = store.find('fn prepare_store_checkpoint_encoding(')
@@ -191,14 +194,14 @@ encoding = store[encoding_start:encoding_end]
 for needle in ['next_generation(store.backend.directory_root()?)?', '.checked_add(1)']:
     if needle not in encoding:
         raise SystemExit(f'streaming generation monotonicity binding missing: {needle}')
-if 'prepare_store_checkpoint_encoding(self, revision, chunk_size)?' not in start_stream:
+if 'prepare_store_checkpoint_encoding(self, section, chunk_size)' not in start_stream:
     raise SystemExit('streaming start no longer uses monotone generation preparation')
 
 # Immutable generation artifacts must be created as new files rather than
 # opened for in-place overwrite.
 for fn_name in [
     'fn write_checkpoint_generation(',
-    'fn write_metadata_file(',
+    'fn write_metadata_root_at_predecessor_h0010(',
     'fn write_prepared_cut_capsule(',
 ]:
     start = store.find(fn_name)

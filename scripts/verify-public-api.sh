@@ -3,33 +3,40 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-if grep -Eq '^kernel-[A-Za-z0-9_-]+[[:space:]]*=' crates/cfmd/Cargo.toml; then
-  echo 'public cfmd crate must not depend on kernel-* crates' >&2
-  exit 1
-fi
-
 python3 - <<'PYAPI'
+import json
 from pathlib import Path
-import tomllib
+import re
+import subprocess
 
-manifest = tomllib.loads(Path("crates/cfmd/Cargo.toml").read_text(encoding="utf-8"))
-dependencies = set(manifest.get("dependencies", {}))
+metadata = json.loads(subprocess.check_output([
+    "cargo", "metadata", "--no-deps", "--format-version", "1", "--locked", "--offline",
+]))
+facade = next(package for package in metadata["packages"] if package["name"] == "cfmd")
+dependencies = {dep["name"] for dep in facade["dependencies"] if dep["kind"] is None}
 if dependencies != {"cfmd-runtime", "cfmd-derive"}:
     raise SystemExit(
         "public cfmd crate may depend only on cfmd-runtime and cfmd-derive, "
         f"got {sorted(dependencies)}"
     )
+for dependency in facade["dependencies"]:
+    if dependency["name"].startswith("kernel-"):
+        raise SystemExit(f"public cfmd crate depends directly on {dependency['name']}")
+
+facade_root = Path(facade["manifest_path"]).parent
+library = list((facade_root / "src").rglob("*.rs"))
+consumers = [
+    Path(target["src_path"]) for target in facade["targets"]
+    if {"test", "example"}.intersection(target["kind"])
+]
+for paths, pattern in (
+    (library + consumers, r"\bkernel_[A-Za-z0-9_]+\s*::"),
+    (consumers, r"\b(?:cfmd_runtime|cfmd_derive)\b"),
+):
+    for path in paths:
+        if re.search(pattern, path.read_text(encoding="utf-8")):
+            raise SystemExit(f"public cfmd boundary exposes an implementation crate in {path}")
 PYAPI
-
-if rg -n '\bkernel_[A-Za-z0-9_]+' crates/cfmd/src crates/cfmd/tests crates/cfmd/examples >/dev/null; then
-  echo 'public cfmd source leaked a kernel crate path' >&2
-  exit 1
-fi
-
-if rg -n '\b(cfmd_runtime|cfmd_derive)\b' crates/cfmd/tests crates/cfmd/examples >/dev/null; then
-  echo 'public facade consumer tests/examples must import only cfmd, not implementation crates' >&2
-  exit 1
-fi
 
 cargo check -p cfmd --all-targets --locked --offline
 cargo test -p cfmd --all-targets --locked --offline

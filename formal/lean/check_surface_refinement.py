@@ -93,7 +93,7 @@ for needle in [
 ]: require(plan, needle, 'kernel-plan')
 
 # Non-relational normative surface rows must have concrete kernel witnesses.
-for needle in ['pub struct CapabilityDef', 'inclusions: BTreeSet<(SemanticId, SemanticId)>',
+for needle in ['pub struct CapabilityDef', 'inclusions: Arc<BTreeSet<(SemanticId, SemanticId)>>',
                'pub fn include(', 'LiveEntityRef', 'HistoricalEntityId']:
     require(schema, needle, 'kernel-schema')
 require(change, 'pub struct PreparedRewrite<T, I = ()>', 'kernel-change')
