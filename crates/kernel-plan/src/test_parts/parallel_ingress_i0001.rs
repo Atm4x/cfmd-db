@@ -351,7 +351,6 @@ fn cont1153_atomic_reprepare_crash_matrix() {
     }
 }
 
-#[cfg(target_os = "linux")]
 fn cont1154_edit<'a>(relation: SemanticId, delta: &'a RelationDelta) -> RevisionRelationMutation<'a> {
     RevisionRelationMutation { relation, delta, object_field_writes: &[], authorization: kernel_durability::DurableRelationAuthorization::default() }
 }

@@ -23,6 +23,10 @@ name = "todo"
 path = "examples/todo.rs"
 
 [[example]]
+name = "profile_transactions"
+path = "examples/profile_transactions.rs"
+
+[[example]]
 name = "cont954_wal_cutover_probe"
 path = "examples/cont954_wal_cutover_probe.rs"
 

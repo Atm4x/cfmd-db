@@ -856,7 +856,7 @@ ae7fcbf51015fab75e77eb21fc600c5eddb4f73391065ef76921c6fe1e2996b8  ./artifacts/ve
 cf228863afe71de6a57c7272920b13e4b0e37970074ec119f4616669e841e4e2  ./crates/cfmd-allocator/tools/abba.py
 7f03b6cbaa3bb16adc7ff2233e6dd73fe0f2b224be674938e53860e3be541a5c  ./crates/cfmd-allocator/tools/ordered_map_abba.py
 9257c27bb0e2ee839fbaef060781d61578a765826a9f7271c45a747830fa79f6  ./crates/cfmd-atomic-publish/Cargo.toml
-5fa302736f64863e8f628cda6cfb4cd8042b3e3d67ff86a1086d0ce4dd18b555  ./crates/cfmd-atomic-publish/src/lib.rs
+73366c26605a509c9a4c9ce217ab185ee84f5ca8a994c7795958b32d257f4d6b  ./crates/cfmd-atomic-publish/src/lib.rs
 bcc23afb2ef3bbe35fdbc8372d7b52fe49e6251b29b25a7cf2c127ea2054e42e  ./crates/cfmd-atomic-publish/src/owned_staging_cleanup.rs
 1419b448d8738f39459f6ee0340e5e04c6a2c0d4f5dca69c33390433764e8b12  ./crates/cfmd-atomic-publish/src/owned_staging_publish.rs
 b1bb51d4ba7d95c8c2521c726b72087f44e4437036a257c18bac252e255f3c7e  ./crates/cfmd-atomic-publish/src/tests.rs
@@ -938,14 +938,14 @@ a01ae164715f6cbed3a9eb71509bbfcd86f75b9780a2f76985e82369358c231d  ./crates/cfmd-
 e012bb7adfcbc21d25c8264cddb4e94de682b3a478563187df00a9376a4a1616  ./crates/cfmd-secure-memory/examples/microbench.rs
 36e4214cfc4da412f782155feeed8ea5ae9c5bca09f00c6f96614c23939bbdf8  ./crates/cfmd-secure-memory/src/lib.rs
 c0ab98790a77fd754b47df04646b36503425fe170f025065912f197bda2b5ada  ./crates/cfmd-secure-memory/src/platform/linux.rs
-e59a6fa52fad5cb6c850f4394f2c21d172a173b6db5c632b4d6317a65a8c8a5b  ./crates/cfmd-secure-memory/src/platform/mod.rs
+2e95b16ed54a779645f3bdfac5eea9046ae0da0565ec5e3f2ecf05fbcd00f576  ./crates/cfmd-secure-memory/src/platform/mod.rs
 c413ea5993ae6f73cb5f17d89757954138dc2794657f752ccd469d2062a15cd5  ./crates/cfmd-secure-memory/tests/linux_resource_limits.rs
 8e401a3d7ee98b680f7537e47c5b193dd8dfc1c35fe781b67631322b6ec7977b  ./crates/cfmd-transport-local/Cargo.toml
 61c3df83ffc88001774005fb6551337807a2b8fb122e49ea1add07e5c0a9ca0a  ./crates/cfmd-transport-local/src/lib.rs
 0f3d003e1cf8b923ac3cedd8ae792695bb8d50090dc1b69e8e445375f4dc7a3d  ./crates/cfmd-transport-local/src/unix.rs
 f07b260d890980edd0e20e780b4d7261329ed1cab4009a387cb0f1fb69569576  ./crates/cfmd-transport-local/tests/unix.rs
-5ebbb6b92e595d3b93a828e1ea337b1d1bc9e5e0c2a1e911b439f60278c299c8  ./crates/cfmd/Cargo.toml
-c134c10541efe2c939c26a10db8ad851aec6fec04f7825a58e67e0d2d77c3b84  ./crates/cfmd/examples/cont1050_public_sqlite_probe.rs
+a42407e6ac13141581c044d3ab0e2f67584e0a6be024ca19d49f6ca3ec2b3242  ./crates/cfmd/Cargo.toml
+450a0c4ae50d19d38ea05eb22032754d8db02142b554732a36bf1ac8d52d1bfd  ./crates/cfmd/examples/cont1050_public_sqlite_probe.rs
 50c9a1515ba6e9565e1094f2c3e063d81b145c47bcc75fa0baf2deb884e080c7  ./crates/cfmd/examples/cont1051_scalar_effect_probe.rs
 aa403dc8116eecd2cf1ed2b934960cdba2313666f23c7a2b7624cd3f2dff06a6  ./crates/cfmd/examples/cont1054_history_source_probe.rs
 8f8be7f30bb5877cf894d8d6fca5edbe50c8411da1064120482bb5030f99bc27  ./crates/cfmd/examples/cont1061_gamma_bag_probe.rs
@@ -962,6 +962,7 @@ a99ac43b31a1a90d856e3cbebb0b548a0334eb2db6a3031d039b1b10e47ad9c3  ./crates/cfmd/
 acdbdcd85137a27031b2662a7b8f45b79ce40538c9f05f003ee5ea9ae55947c5  ./crates/cfmd/examples/pass641_first_insert.rs
 6080d1aa0d45c013e032724419183777bc86c832e7f53f6c6b97cbaf128efa47  ./crates/cfmd/examples/pass649_owned_orphan_delete.rs
 3d32ed06e53ccb4c3a43f87544ee26fccd70f436cc0e642bfbcd47cb7db91430  ./crates/cfmd/examples/pass651_owned_orphan_delete.rs
+227d92e15bd3bcaf5c9408110656379a36c41962b0cb814d369736bf867bc8d5  ./crates/cfmd/examples/profile_transactions.rs
 10d54348f3a45d1a6b46769ed0b97d4bdfca52f9cff48493340e83b442174e63  ./crates/cfmd/examples/todo.rs
 b31c24bf19a89bc3409021813a9c81e7f60ab3860acee75e25a922ff27989403  ./crates/cfmd/src/diagnostic.rs
 76d11555cc5746fcde1b33fa5b2a76f0b61bf60064b5a34511d4f2ff3809ab0b  ./crates/cfmd/src/lib.rs
@@ -1109,7 +1110,7 @@ ea29198577921b5d318f2828bbab7e9e93cf6ae1cacf99a9f461108b7a491565  ./crates/kerne
 6f48b01bfef4dcf4776a8b27c5ace7c5f8f503fc1aa4b7ecb3a255203d516bf2  ./crates/kernel-durability/src/freshness_tcp.rs
 cc1cc4c1a3c95031a7b93bd0ee66d19b025e6a283919ba68efc296339a41af47  ./crates/kernel-durability/src/historical_ack1025.rs
 4be198534902c5fc6f71c54ab97d461b848e71ec15d74e5d0574d6164cf2f216  ./crates/kernel-durability/src/history_frames1034.rs
-f7555dfbfb88545835ec5caeecc6e789bdaf155a77478efdf48b86e2f46cc59b  ./crates/kernel-durability/src/lib.rs
+81678e6e183db8bfd467aed157d41726b9bd35016a49415d5069c84b4b45c459  ./crates/kernel-durability/src/lib.rs
 4d3850ddae00a647cae1fc314182d5075b345118a4972dd6cebcc18fdf0ba903  ./crates/kernel-durability/src/metadata.rs
 6c1af8955abb208919d16d8de18c47f8fa91422f5b8306b36ddce0dfcec50532  ./crates/kernel-durability/src/metadata/aggregate.rs
 40e0111637f906366669f34a73a484d24458d6bbcf51dc97c14012fff96725f2  ./crates/kernel-durability/src/metadata/artifact_codec.rs
@@ -1174,7 +1175,7 @@ ae6fbafcfdc97ff890df93a7642218f5cb1f789b947a5ac3a218743cd099080c  ./crates/kerne
 92326bc4a8662b757a0e839d4a219a54365362153c76eb21a46e923784580f84  ./crates/kernel-durability/src/runtime/protocol.rs
 151e847fa7c0cfb98d8bf7c6bffe8e0ef7d8e232c385989a7e51b95bebf93e6b  ./crates/kernel-durability/src/runtime/recovery.rs
 972ea10821abf5964acc808f995b6c6cb501c6783f62e8cd946d329dd6b988e9  ./crates/kernel-durability/src/semantic_compiler_policy.rs
-819a642b2839271342f6bf5eb75b9c0860fdf31e18d2ef111efac11d322f05c7  ./crates/kernel-durability/src/single_file.rs
+f5d492c3dbfbd3dddae2dbd86e8a74df4efbec6dfb7ec9e612612a56a3c4d069  ./crates/kernel-durability/src/single_file.rs
 3d02525fa098c69d5282da0c2b9c042563b564a3715a1c2bc582e41b4044e115  ./crates/kernel-durability/src/single_file/committed_head.rs
 99c528e187a00b84e201a37ee8834044aae35a905980cd2d92b9e4d2a10b74ac  ./crates/kernel-durability/src/single_file/compaction_io.rs
 a94e523db098958664c5667b4627943de7e9e37a14c31b2767aab66f68d1322e  ./crates/kernel-durability/src/single_file/compaction_protocol.rs
@@ -1250,7 +1251,7 @@ a7d1afd9a45b9a64aea8d5fd2d2deff128b5664025ee502ab7d6b21601ea9679  ./crates/kerne
 eb01041b252a4a160851d70dffb12b02a48b100b5a1048e48bb1f696cd015078  ./crates/kernel-durability/src/wsfr982.rs
 469512e5c5debbf2348205c67704b4a2acd752c0ac8c942e05ade3d013a5f8b5  ./crates/kernel-durability/src/wsfr_anchor989.rs
 1993f00e791566792ca33b4ad921acda2c59c66a13751927cd3e64e9864ced6f  ./crates/kernel-durability/src/wsfr_anchor_tcp990.rs
-60693361599b3c3dc1366d854b15d899c21313d5bfbc8047195e89128976f423  ./crates/kernel-durability/src/wsfr_generation999.rs
+2aa05336fdc1e03f3e880e5ef097c4b53410a643d73f4e5000e4c9e9f24bed67  ./crates/kernel-durability/src/wsfr_generation999.rs
 d89b1cb7311567e776eeb784f910541b45b446ee93fa0f8032a2524538d15e1e  ./crates/kernel-durability/src/wsfr_generation999/execution1011.rs
 ffc354911ccdf3effb67d2460c8a9a40be40f96bec35379fa33659b948cecdcc  ./crates/kernel-durability/src/wsfr_generation999/gc1009.rs
 d79d3744a8dcd0219b4988c56432e368cb5b762118b2211404ab315f840f2176  ./crates/kernel-durability/src/wsfr_generation999/target_evidence1014.rs
@@ -1536,7 +1537,7 @@ ee4ee3de494391ad43e604566c797003515fd0324c1c3fbd7519bfc204982d57  ./crates/kerne
 b29a9e908419b2f0c78e1201f9c60af222f8e965a958ca5ddba03a7ea7ee86ed  ./crates/kernel-plan/src/test_parts/native_receiver_cont909.rs
 1a7c2bbd04279ee5ebd1d4b1a5fe23fccf6a0b5ab84d03b17938b3a23999830e  ./crates/kernel-plan/src/test_parts/parallel_history_h0001.rs
 8d88b37c53044dd12a84b8f470ccc786b9e0b12746596efe7d0a296019476833  ./crates/kernel-plan/src/test_parts/parallel_history_h0016.rs
-a647d1b916ae5120892c196e77e6f16012c657d78980b595effcd0c058d69bd9  ./crates/kernel-plan/src/test_parts/parallel_ingress_i0001.rs
+4fb080e6525c492da75fd169318d115c72e7961be80ddb9f0a1f03ee50dd2eee  ./crates/kernel-plan/src/test_parts/parallel_ingress_i0001.rs
 ac0a77499cc9005a97baaa56f3aa92ac952c0712b1f76e163e4cd898cddcea0b  ./crates/kernel-plan/src/test_parts/parallel_ingress_i0002.rs
 1a1cc7430a2de28eefa843bf8167a69b0aff534f62d2bdda97fb5fea385b6c7f  ./crates/kernel-plan/src/test_parts/parallel_ingress_i0003.rs
 1de1fece360101a7272092d08d245526bc69c4c965a1a896a50990a97efb21b3  ./crates/kernel-plan/src/test_parts/parallel_ingress_i0004.rs

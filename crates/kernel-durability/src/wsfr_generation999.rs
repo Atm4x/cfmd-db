@@ -1830,7 +1830,6 @@ mod tests {
         drop(reopened); worker.join().unwrap(); fs::remove_dir_all(directory).unwrap();
     }
 
-    #[cfg(target_os = "linux")]
     fn cont1005_journal_fixture_receipts(directory: &Path, cert: &WsfrGenerationReservation999)
         -> (SignedWsfrTransition982, Vec<WsfrReceipt982>) {
         let issuer = SigningKey::from_bytes(&[63;32]);

@@ -58,6 +58,12 @@ pub fn publish_directory_noreplace(
     platform::publish(staging, destination)
 }
 
+/// Publishes a flushed staging file in the same directory without replacing the destination.
+#[cfg(windows)]
+pub fn publish_file_noreplace(staging: &Path, destination: &Path) -> Result<(), PublishFailure> {
+    platform::publish(staging, destination)
+}
+
 /// Holds the exact directory object across publication. Identity does not depend
 /// on the staging name, and the retained handle prevents live inode reuse.
 pub struct PinnedDirectory1013 {

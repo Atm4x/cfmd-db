@@ -380,11 +380,13 @@ pub fn canonical_relation_mutations_identity(
     metadata::canonical_relation_mutations_identity(mutations)
 }
 
+#[cfg(target_os = "linux")]
+pub use platform_assurance::current_mount_durability_evidence;
 pub use platform_assurance::{
     DestructiveDurabilityCampaignEvidence, DestructiveDurabilityCut, DurabilityPlatformEvidence,
     SignedDestructiveDurabilityCampaignEvidence, SupportedDurabilityProfile,
     VerifiedDestructiveDurabilityCampaignEvidence, certify_supported_durability_platform,
-    current_mount_durability_evidence, durability_platform_fingerprint,
+    durability_platform_fingerprint,
     prepare_destructive_durability_case, probe_durability_primitives,
     verify_destructive_durability_case, verify_signed_destructive_durability_campaign,
     verify_supported_durability_platform,

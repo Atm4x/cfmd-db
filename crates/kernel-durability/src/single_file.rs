@@ -1219,26 +1219,36 @@ impl SingleFileContainer {
         let path = path.as_ref().to_path_buf();
         let (encryption_header, opened) = prepare_encryption_header(encryption)?;
         let crypto = opened.crypto;
-        let mut file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create_new(true)
-            .open(&path)?;
-        file.lock()?;
-        write_header(&mut file, &encryption_header)?;
-        file.set_len(DATA_OFFSET)?;
-        file.sync_all()?;
-        sync_parent(&path)?;
-        let root = publish_generation_to_file(
-            &mut file,
-            None,
-            generation,
-            1,
-            sections,
-            None,
-            crypto.as_ref(),
-            &mut |_| Ok(()),
-        )?;
+        let initialize = |file: &mut File| {
+            file.lock()?;
+            write_header(file, &encryption_header)?;
+            file.set_len(DATA_OFFSET)?;
+            file.sync_all()?;
+            #[cfg(not(windows))]
+            sync_parent(&path)?;
+            publish_generation_to_file(
+                file,
+                None,
+                generation,
+                1,
+                sections,
+                None,
+                crypto.as_ref(),
+                &mut |_| Ok(()),
+            )
+        };
+        #[cfg(not(windows))]
+        let (file, root) = {
+            let mut file = OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create_new(true)
+                .open(&path)?;
+            let root = initialize(&mut file)?;
+            (file, root)
+        };
+        #[cfg(windows)]
+        let (file, root) = create_and_publish_file(&path, initialize)?;
         Ok(Self {
             path,
             file,
@@ -4607,6 +4617,41 @@ fn validate_section_inputs(sections: &[SingleFileSectionInput<'_>]) -> Result<()
     Ok(())
 }
 
+#[cfg(windows)]
+fn create_and_publish_file(
+    path: &Path,
+    initialize: impl FnOnce(&mut File) -> Result<RootRecord, DurabilityError>,
+) -> Result<(File, RootRecord), DurabilityError> {
+    if path.file_name().is_none() {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "database path needs a file name").into());
+    }
+    let mut nonce = [0; 16];
+    getrandom::fill(&mut nonce).map_err(|_| DurabilityError::Protocol {
+        offset: 0,
+        reason: "database staging name entropy unavailable",
+    })?;
+    let staging = path.with_file_name(format!(".cfmd-create-{:032x}.tmp", u128::from_le_bytes(nonce)));
+    let mut file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .open(&staging)?;
+    let result = initialize(&mut file).and_then(|root| {
+        cfmd_atomic_publish::publish_file_noreplace(&staging, path)
+            .map_err(cfmd_atomic_publish::PublishFailure::into_io_error)?;
+        Ok(root)
+    });
+    match result {
+        Ok(root) => Ok((file, root)),
+        Err(error) => {
+            drop(file);
+            let _ = std::fs::remove_file(staging);
+            Err(error)
+        }
+    }
+}
+
+#[cfg(not(windows))]
 fn sync_parent(path: &Path) -> Result<(), DurabilityError> {
     let Some(parent) = path.parent() else {
         return Ok(());

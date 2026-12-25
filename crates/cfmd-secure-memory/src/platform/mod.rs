@@ -38,7 +38,7 @@ mod unsupported {
             unreachable!("unsupported platform cannot create an allocation")
         }
 
-        pub(crate) fn protection(&self) -> MemoryProtection {
+        pub(crate) const fn protection() -> MemoryProtection {
             MemoryProtection {
                 page_locked: false,
                 native_crash_dump_excluded: false,
