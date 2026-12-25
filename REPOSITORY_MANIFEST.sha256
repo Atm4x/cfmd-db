@@ -1634,7 +1634,7 @@ ae3aa9f8b317f44cbaa593593b990ae1b255ff4a9bb1ab46097975f8ae48c2aa  ./crates/kerne
 33ffdcedf58471fe25df7b6983cb7742392feb396afa441ddce5dfb8a2c265fc  ./crates/kernel-query/src/prepared_rel.rs
 f749dba34822c4d15491d9fff1979619ce3ef4370bd2105252c47f9c58431abf  ./crates/kernel-query/src/product_compound1143.rs
 0792698d8757d0003b46af6da59bc05d47865fef1e807ef6ce0b053c51885db7  ./crates/kernel-query/src/projection.rs
-644490677d18c99c1de3cf5af5b2482c923937910b8cab1d660a225118075881  ./crates/kernel-query/src/quotient.rs
+de54b6f54c966774d5edfa80a56436c4abb9fed7e4a03e6b82ecca3f5bf819be  ./crates/kernel-query/src/quotient.rs
 b1aa510ea1179f8f9add0a0d3964d7499c42b15ce24d4e8a5c5f7e949992f624  ./crates/kernel-query/src/recursive_query.rs
 12cd04acc9a63e10bca342253f6244fa4bfd6a592788c228175818636ae7ec26  ./crates/kernel-query/src/rel_eval.rs
 a0371d244c222c42af3eb7c9c6fb2e1e59f596b18316b5f422efe41b684f455b  ./crates/kernel-query/src/rel_eval_group1216.rs

@@ -246,28 +246,7 @@ pub(super) fn canonical_row_position_index(
     context: &kernel_schema::SemanticContext,
     registry: &kernel_semantics::SemanticRegistry,
 ) -> Result<CanonicalRowPositionIndex, RelQueryError> {
-    let mut by_key = PersistentOrdMap::<CanonicalRowKey, PersistentVec<usize>>::default();
-    let mut by_position = PersistentVec::default();
-    let mut bucket_slot_by_position = PersistentVec::default();
-    let mut scratch = CanonicalKeyScratch::new(column_equivalences.len());
-    for (index, row) in rows.iter().enumerate() {
-        if row.len() != column_equivalences.len() { return Err(RelQueryError::EquivalenceArityMismatch); }
-        scratch.fill(row.iter().zip(column_equivalences).map(|(value, eq)| registry.canonical_equivalence_key(context, *eq, value).map_err(Into::into)))?;
-        let (shared_key, mut bucket) = by_key.get_key_value(scratch.as_slice()).map_or_else(
-            || (scratch.take_key(), PersistentVec::default()),
-            |(shared, bucket)| (shared.clone(), bucket.clone()),
-        );
-        let bucket_slot = bucket.len();
-        bucket.push(index);
-        by_key.insert(shared_key.clone(), bucket);
-        by_position.push(shared_key);
-        bucket_slot_by_position.push(bucket_slot);
-    }
-    Ok(CanonicalRowPositionIndex {
-        by_key,
-        by_position,
-        bucket_slot_by_position,
-    })
+    canonical_row_position_index_sealed1597(rows, column_equivalences, context, registry)
 }
 
 pub(super) fn canonical_row_position_index_from_keys<'a>(
@@ -399,4 +378,56 @@ mod position_index_tests {
             );
         }
     }
+}
+
+/// Private, move-only construction state. No handles/borrowed views escape.
+struct UnsealedPositions1597 {
+    by_key: PersistentOrdMap<CanonicalRowKey, PersistentVec<usize>>,
+    by_position: PersistentVec<CanonicalRowKey>,
+    bucket_slot_by_position: PersistentVec<usize>,
+}
+
+impl UnsealedPositions1597 {
+    fn new() -> Self {
+        Self { by_key: PersistentOrdMap::default(), by_position: PersistentVec::default(),
+               bucket_slot_by_position: PersistentVec::default() }
+    }
+    fn push_checked(mut self, scratch: &mut CanonicalKeyScratch, position: usize) -> Self {
+        let (first, slot) = if let Some((representative, _)) = self.by_key.get_key_value(scratch.as_slice()) {
+            let first = representative.clone();
+            let bucket = self.by_key.get_mut(scratch.as_slice()).expect("stable owned index key");
+            let slot = bucket.len();
+            bucket.push(position);
+            (first, slot)
+        } else {
+            let first = scratch.take_key();
+            let mut bucket = PersistentVec::default();
+            bucket.push(position);
+            let (next, _) = self.by_key.into_insert1085(first.clone(), bucket);
+            self.by_key = next;
+            (first, 0)
+        };
+        self.by_position.push(first);
+        self.bucket_slot_by_position.push(slot);
+        self
+    }
+    fn seal(self) -> CanonicalRowPositionIndex {
+        CanonicalRowPositionIndex { by_key: self.by_key, by_position: self.by_position,
+                                   bucket_slot_by_position: self.bucket_slot_by_position }
+    }
+}
+
+#[inline(never)]
+fn canonical_row_position_index_sealed1597(
+    rows: &[Row], column_equivalences: &[kernel_types::SemanticId],
+    context: &kernel_schema::SemanticContext, registry: &kernel_semantics::SemanticRegistry,
+) -> Result<CanonicalRowPositionIndex, RelQueryError> {
+    let mut open = UnsealedPositions1597::new();
+    let mut scratch = CanonicalKeyScratch::new(column_equivalences.len());
+    for (index, row) in rows.iter().enumerate() {
+        if row.len() != column_equivalences.len() { return Err(RelQueryError::EquivalenceArityMismatch); }
+        scratch.fill(row.iter().zip(column_equivalences).map(|(value, eq)| registry.canonical_equivalence_key(context, *eq, value).map_err(Into::into)))?;
+        open = open.push_checked(&mut scratch, index);
+    }
+    Ok(open.seal())
 }
