@@ -836,6 +836,7 @@ impl DurableRevisionStore {
         if self.checkpoint_realization.is_some() || self.external_freshness.is_some()
             || (self.early_source687.is_some() && !self.published_relative_root1046()?
                 && !self.finite_relation_history1048() && !self.portable_relation_archive1049()
+                && !self.initial_mixed_archive1225()
                 && self.historical_epoch_anchors.is_empty())
             || (self.historical_epoch_anchors.is_empty()
                 && (!self.portable_historical_epochs.is_empty()
@@ -845,6 +846,12 @@ impl DurableRevisionStore {
                 offset: 0,
                 reason: "native single-file rotation requires separate history/freshness certification",
             });
+        }
+        // Mixed history before the first schema cut is not a relation-only
+        // archive. Admit only the dedicated mixed transcript predicate, then
+        // independently certify its existing source before issuing the successor.
+        if self.initial_mixed_archive1225() {
+            self.certify_retained_initial_mixed_archive1225()?;
         }
         // Carry the exact persistent registry; physical GC retains its generations.
         let issued_history = self.issue_durable_historical_epoch_closures659()?;

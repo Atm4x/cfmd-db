@@ -90,6 +90,16 @@ struct Model { parents: EntitySet<Parent>, children: EntitySet<Child> }
 #[test]
 fn object_first_cascade_inverse_and_redo_from_history_after_gc() {
     for (storage,encryption) in profiles() {
+        object_first_cascade_inverse_and_redo_profile(storage,encryption,true);
+    }
+}
+
+#[test]
+fn object_first_cascade_inverse_and_redo_across_singlefile_rotations() {
+    object_first_cascade_inverse_and_redo_profile(Storage::SingleFile,Encryption::None,false);
+}
+
+fn object_first_cascade_inverse_and_redo_profile(storage: Storage, encryption: Encryption, compact: bool) {
         let fixture=Fixture::new(); let path=fixture.path();
         let db=Database::builder(&path).storage(storage).encryption(encryption.clone()).create_authoritative::<Model>().unwrap();
         let seed=db.context::<Model>().unwrap().with_idempotency_key(TransactionId::new(201)).unwrap();
@@ -102,7 +112,9 @@ fn object_first_cascade_inverse_and_redo_from_history_after_gc() {
         assert_eq!(before.objects::<Child>().unwrap().get(Id::new(2)).unwrap().unwrap().value().value,20); drop(before);
         let disjoint=db.context::<Model>().unwrap().with_idempotency_key(TransactionId::new(203)).unwrap();
         disjoint.children.set(Id::new(5),|c|c.value(),55_i64).unwrap(); disjoint.commit().unwrap(); drop(disjoint);
-        db.checkpoint_source_native466().unwrap(); db.compact_obsolete_source_native938().unwrap(); drop(db);
+        db.checkpoint_source_native466().unwrap();
+        if compact { db.compact_obsolete_source_native938().unwrap(); }
+        drop(db);
         let db=Database::builder(&path).storage(storage).encryption(encryption.clone()).open().unwrap();
         let original=effect(&db,202);
         assert!(matches!(db.commit_inverse(TransactionId::new(204),original).unwrap(),CommitOutcome::Committed { .. }));
@@ -113,7 +125,9 @@ fn object_first_cascade_inverse_and_redo_from_history_after_gc() {
         let undo=effect(&db,204);
         assert!(matches!(db.commit_inverse(TransactionId::new(205),undo).unwrap(),CommitOutcome::Committed { .. }));
         assert!(db.context::<Model>().unwrap().children.get(Id::new(2)).unwrap().is_none());
-        db.checkpoint_source_native466().unwrap(); db.compact_obsolete_source_native938().unwrap(); drop(db);
+        db.checkpoint_source_native466().unwrap();
+        if compact { db.compact_obsolete_source_native938().unwrap(); }
+        drop(db);
         let db=Database::builder(&path).storage(storage).encryption(encryption.clone()).open().unwrap();
         assert!(matches!(db.commit_inverse(TransactionId::new(204),original).unwrap(),CommitOutcome::AlreadyCommitted { .. }));
         assert!(matches!(db.commit_inverse(TransactionId::new(205),undo).unwrap(),CommitOutcome::AlreadyCommitted { .. }));
@@ -121,7 +135,6 @@ fn object_first_cascade_inverse_and_redo_from_history_after_gc() {
         assert!(ctx.children.get(Id::new(2)).unwrap().is_none());
         assert_eq!(ctx.children.require(Id::new(5)).unwrap().value,55);
         assert_eq!(ctx.parents.require(Id::new(1)).unwrap().children.count().unwrap(),1);
-    }
 }
 
 #[test]

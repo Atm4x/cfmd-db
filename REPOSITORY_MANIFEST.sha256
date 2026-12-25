@@ -966,7 +966,7 @@ acdbdcd85137a27031b2662a7b8f45b79ce40538c9f05f003ee5ea9ae55947c5  ./crates/cfmd/
 b31c24bf19a89bc3409021813a9c81e7f60ab3860acee75e25a922ff27989403  ./crates/cfmd/src/diagnostic.rs
 76d11555cc5746fcde1b33fa5b2a76f0b61bf60064b5a34511d4f2ff3809ab0b  ./crates/cfmd/src/lib.rs
 6e294aa32c60cdf3e32d49958ca14398df88c45582fb17a9d55f0a6ef90c4116  ./crates/cfmd/tests/compiled_pair_in_memory.rs
-84c4c0858b4127ea798d11ac621e770415dac2c12f291a92f938bda835dbd8ef  ./crates/cfmd/tests/cont1041_retained_native_inverse.rs
+1f6c3624fef45ab7e591c88090bdb5fdb7d206b53611eac6548aefe557291b87  ./crates/cfmd/tests/cont1041_retained_native_inverse.rs
 1262c00eea53c557af1b58eec92f6fc9bd86a9621cd82b1378235b23d74fa557  ./crates/cfmd/tests/cont1042_finite_ingress.rs
 fc376072f23e3095c07c78b8a54fa11b9aef9895043bc8ab862223498c8abe17  ./crates/cfmd/tests/cont1050_default_workflow.rs
 a5ea7ad1d8a751c4771430b72e52778551cf9fe3801af780f2bf29017ffd9d94  ./crates/cfmd/tests/cont1086_online_migration.rs
@@ -1232,7 +1232,7 @@ b4f8c21abb5cd9df57404b528ef67bedaa929cfeacaf8cbc158fb2dc2839c5d0  ./crates/kerne
 4e44e421ea087df08aadf4216ca449b59f467e3d13d046c34de74163ec9735ab  ./crates/kernel-durability/src/store/retry_history.rs
 3a8acbcf245de607f810774832ffc36a53cef8b95ece66b830adbe8ea79bd5c9  ./crates/kernel-durability/src/store/rowless_checkpoint.rs
 88a5aa601a9ae5c26e68efa3eb087376509e01281ce6e00cebc0df8f3c632c11  ./crates/kernel-durability/src/store/semantic_deployment.rs
-17917610b31a49435b36849ea7474527b8fb7c521ee9415276c45f57597cd63b  ./crates/kernel-durability/src/store/single_file_backend.rs
+f61b4e2130a4af12e5f292d8aa97ac3cb2065fc7053917bd27a9ac3d09deb8cd  ./crates/kernel-durability/src/store/single_file_backend.rs
 096259306861014cb66e2fd06da44c176d5a43860dd30ff281f09a11fe77cf10  ./crates/kernel-durability/src/store/streaming_checkpoint.rs
 ddb586f9fd7999f213828507b0cf149a123a94b11b5dfd4f347b9feb428cbce3  ./crates/kernel-durability/src/store/tests.rs
 b1a7bd4549751af8adcdd6b59dd4261d31666ebd4ee5531fd402b66f470224db  ./crates/kernel-durability/src/store/transition.rs
