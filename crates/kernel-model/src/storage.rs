@@ -2965,11 +2965,6 @@ fn cont1698_fresh_rewrite_rows_transfer_the_same_backing() {
             .is_none()
     );
     assert_eq!(original.iter().next(), Some(&vec![Value::I64(13)]));
-    assert_eq!(
-        original
-            .into_fresh_materialized_rows1698()
-            .unwrap()
-            .as_ptr(),
-        outer
-    );
+    let restored_rows = original.into_fresh_materialized_rows1698().unwrap();
+    assert_eq!(restored_rows.as_ptr(), outer);
 }

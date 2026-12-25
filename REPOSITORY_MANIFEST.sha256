@@ -1249,14 +1249,14 @@ b3ddfd75ddea8442722c4e3556a926bcca69d05c34728b06d340a65c60834b2b  ./crates/kerne
 7368b7a6fcc46dbfa375fb32e324a22c10f2033947ef48371294bf68e1af690f  ./crates/kernel-durability/src/wal_frame.rs
 cd906e7d19e10f1e242830f3636a6f0c00037e4c73e3a939a59bc6bc410d21ad  ./crates/kernel-durability/src/wal_payload.rs
 735323f80d4d3189e1c5e4e07677254e15c7ad43abd0830a1f4a18ba3e53e4da  ./crates/kernel-durability/src/wsfr982.rs
-69e91931ea9645858fe7077b17ea145b07a109fc51362081041f6c39e31c325f  ./crates/kernel-durability/src/wsfr_anchor989.rs
+c5721913665ee29801bda4c858a25b0f9376a745987f187e3a41a29eb8c54cba  ./crates/kernel-durability/src/wsfr_anchor989.rs
 67148a48116c1711a9210b73ade780dbcb765cfb501f645de63f52adbf31944e  ./crates/kernel-durability/src/wsfr_anchor_tcp990.rs
-8baeb7e28a7f056c891b4aad308e434dd8baf7dc498698d48f08b8e6091446d7  ./crates/kernel-durability/src/wsfr_generation999.rs
+35f724e5bfd65b0ca62ea12fb71a2fae97f8a3c27c7ae733722ce9d8fcfdd10c  ./crates/kernel-durability/src/wsfr_generation999.rs
 a608f3956cfca0ff6201472e0b49d8f9529089c4593604029d1262d1e10689a0  ./crates/kernel-durability/src/wsfr_generation999/execution1011.rs
 fd3bd8dce5c6b8456b39555d190186c5adda9a0ddef304a3c65aeefcc2b87e8b  ./crates/kernel-durability/src/wsfr_generation999/gc1009.rs
 8c700d72e6e652c1fceceab661c5d35cbb35ff6fa872584bb2ca69025117b3b0  ./crates/kernel-durability/src/wsfr_generation999/target_evidence1014.rs
 11fde922a5ce6ae44ea0809c6d4ddac6a2ea39026dd9756a2efe0f21af95e0d8  ./crates/kernel-durability/src/wsfr_history1010.rs
-869a6322dd309b40c6b82f835aeece137aa6adfc496fd85416477814039cf11a  ./crates/kernel-durability/src/wsfr_state_anchor992.rs
+936db7b6efec752775a99d35e0841e22f2e032ecec4bff3d649ebfc0436ac79c  ./crates/kernel-durability/src/wsfr_state_anchor992.rs
 7b7eb13476079d7ab13f8eeca6070992ca82214463fbea2efc77a0ecb4be48d0  ./crates/kernel-durability/tests/cont1090_staged_migration.rs
 2a0354a697b2f7fea5835f60cc785a444d05433dbc1da5210d01dd2232647701  ./crates/kernel-durability/tests/external_freshness_multiprocess.rs
 a46567629d1eda02df86069d2589a211900b8373c2067dbfa80e56032044e3af  ./crates/kernel-durability/tests/replication_transport_multiprocess.rs
@@ -1293,7 +1293,7 @@ da452eb74c943c482cb74f36f6a31a9da1f5dfcbbb31519ecc2963c6e61be73f  ./crates/kerne
 b852eedbfe242dc4388558cdcae6f07948a7a8653ab6e56d67583b11ad3f4d23  ./crates/kernel-model/src/lib.rs
 a4d9b9f9fae1fe733746e340fb815cb8f01a1449d1f887ac50cbb60d725874db  ./crates/kernel-model/src/live_refs.rs
 5494b42d97db12cd7fe688fcb0712eda25ae79915efd4eb18c740638dbd48e56  ./crates/kernel-model/src/state.rs
-2479c78cf6b3baed9844d376859e23cd35c1f16124048f19c20e195a257ce6b4  ./crates/kernel-model/src/storage.rs
+a91cb62f5e8e4c21c35d4ef7d7537abd27790a6bdcce4efcd3979046125a9d3f  ./crates/kernel-model/src/storage.rs
 e9bee4c00798593d5417a347782e6ec8dfb64fcf14b7e3bf4f21fbbf4c8b37f2  ./crates/kernel-model/src/value.rs
 29e16944849f2dba770070ac8665e3f8fc2ace07dfb0423adbaf39d4387a0673  ./crates/kernel-persistent/Cargo.toml
 fa1b8dfa80b3b65f5b1a8a4ff770bcc6702e5e971c5617a8ab60cb74e7cbaad9  ./crates/kernel-persistent/examples/cont1036_allocator_build.rs
@@ -1357,7 +1357,7 @@ e8c0d62ff1a796ec037fb04a662fd4f2088fad8f3fd68f3580df472075e7ea6a  ./crates/kerne
 b5dd22ed493ccc251d6c0bc08d9c78491eb9516e4acddf8b9a85111a3635a909  ./crates/kernel-plan/src/filter_shape.rs
 0cf84c9d869f9fa1f4aa00411d8ed24b3bf3bbdf29bcfd25456511462cf4ff5b  ./crates/kernel-plan/src/fused_i64_pair.rs
 c7b963a1e0cd8696fb616231638e446627ecc77108049856a7179dc869c0fb28  ./crates/kernel-plan/src/fused_i64_pair/snapshot_v1.rs
-3031ef6792da402b6d88353595a9d2fd554423279904cea4303f07d30f8e87dd  ./crates/kernel-plan/src/fused_i64_pair/wal_v1.rs
+2004d7ac13066607e263aa17e304f1b686f92af071d18e59dc1167d90fe482b0  ./crates/kernel-plan/src/fused_i64_pair/wal_v1.rs
 a7184522aa8369bc096b3b51cc84c9a38c8ebc74bc53db4b99c1e61a1add1170  ./crates/kernel-plan/src/join_access.rs
 6d9e3b44bdd49dc8d2cfb8a8e8171d3c836523af891d9f8837048baada48ed9b  ./crates/kernel-plan/src/join_shape.rs
 4ecd48dc8414b446256b09131eda697665e5fbd8db89e24db0b7f62f13127df4  ./crates/kernel-plan/src/lib.rs
@@ -1381,7 +1381,7 @@ ff0f24d1cc47112b2d19309b7b0fc8e2fa57cbf6272cd4faad0ab606053b982e  ./crates/kerne
 ea0eba1cbbaaccfff00eb73e8e43ca67f2e98c5d5ea9d3f59fe3cd5a5e8bd288  ./crates/kernel-plan/src/multiway/test_support.rs
 fb7191ecea417e4289e27f6c9e1527b9066e97455f8029bb3b70f7154cbc3b91  ./crates/kernel-plan/src/multiway/tests.rs
 ab0438c163cab2363050f39ade4b3ba4747a1e548807891e93a7fe7300ad2ef3  ./crates/kernel-plan/src/native_relation.rs
-a56699e2cb1804d973e7d23a777c0a15a8b16c378a1a6ce26cbf0b089384e64f  ./crates/kernel-plan/src/native_storage.rs
+0ca79511aa2aa750845e4b607c1955a3b8c4929595b9eebf07d078badab2643f  ./crates/kernel-plan/src/native_storage.rs
 cd3d631ba95f88879c1d5529f3429cc93cf956edafbc22381189abd36e6d06f6  ./crates/kernel-plan/src/native_storage/chunk_authority_cont62_rnd.rs
 924e67ff4e63211467c492d10e52ce5948991bbfd1e0c2922ab8f73e2b3e3485  ./crates/kernel-plan/src/native_storage/column.rs
 91f4c0edd56bc8309b912ff52e124cdb582b2cc70a8fcecd16f61533feb84c51  ./crates/kernel-plan/src/native_storage/cont884_relation_workloads.rs

@@ -231,6 +231,7 @@ impl TcpWsfrSourceStateAnchorServer992 {
         File::open(&directory)?.sync_all()?;
         let lock = OpenOptions::new()
             .create(true)
+            .truncate(false)
             .read(true)
             .write(true)
             .open(directory.join(".cfmd-wsfr992.lock"))?;

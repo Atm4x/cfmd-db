@@ -511,9 +511,9 @@ mod rnd126_toggle_physical_end_to_end {
             &[PhysicalShape63::I64], (0..count).map(|i| vec![Value::I64(i as i64)]),
             ChunkCodec::TypedColumnsV3,
         ).unwrap();
-        let mut file = OpenOptions::new().create(true).read(true).write(true).open(&path).unwrap();
+        let mut file = OpenOptions::new().create(true).truncate(false).read(true).write(true).open(&path).unwrap();
         let mut head = if new && !single {
-            Some(OpenOptions::new().create(true).read(true).write(true).open(&head_path).unwrap())
+            Some(OpenOptions::new().create(true).truncate(false).read(true).write(true).open(&head_path).unwrap())
         } else { None };
         let start = Instant::now();
         let mut root = None;
